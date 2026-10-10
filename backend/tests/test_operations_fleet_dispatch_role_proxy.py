@@ -104,7 +104,12 @@ def _configure_mock_client(MockClient, mock_instance):
 
 
 class TestReadRoles:
-    def test_proxies_coords_read_untouched(self, auth_client: TestClient):
+    # Both spellings: during the rename coord may serve either, and the read
+    # path must stay untyped (passed through), never validated against ours.
+    @pytest.mark.parametrize("no_lanes_role", ["testbed", "bench"])
+    def test_proxies_coords_read_untouched(
+        self, auth_client: TestClient, no_lanes_role: str
+    ):
         # Coord's `DispatchRolesResponse` (qontinui-coord#3015
         # dispatch_role_routes.rs), including the fields added after the
         # draft: `roster_truncated`, `not_registered` lanes and a redacted
@@ -155,7 +160,15 @@ class TestReadRoles:
                         "start_unrecorded": None,
                     },
                     "a_field_a_newer_coord_adds": True,
-                }
+                },
+                {
+                    "kind": "workstation",
+                    "device_id": DEVICE_ID,
+                    "name": "monster",
+                    "assignment": "assigned",
+                    "role": {"dispatch_role": no_lanes_role, "version": 1},
+                    "behaves_as": no_lanes_role,
+                },
             ],
             "older_machines_omitted": 0,
             "unidentifiable_ci_runner_rows": 0,
