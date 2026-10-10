@@ -106,14 +106,16 @@ const MACHINES = {
       registration: "registered",
       assignment: "assigned",
       role: {
-        dispatch_role: "testbed",
+      // Served under the PRE-RENAME spelling `bench` (a coord predating plan
+      // Amendment 2026-10-10 A2): the panel must read it as Testbed.
+        dispatch_role: "bench",
         reason: "local box",
         version: 1,
         // A non-admin's read: coord redacts operator emails.
         updated_by: "[redacted]",
         updated_at: "2026-10-08T10:00:00Z",
       },
-      behaves_as: "testbed",
+      behaves_as: "bench",
       suggestion: null,
       lanes: {
         agent: {
@@ -564,6 +566,23 @@ describe("FleetRolesSection", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     const [msg] = vi.mocked(toast.success).mock.calls[0] as [string];
     expect(msg).not.toContain("live session");
+  });
+
+  it("a role coord still serves as legacy `bench` reads as Testbed, marked legacy, and can be re-saved", async () => {
+    // nomad's fixture row is stored under the pre-rename spelling (plan
+    // Amendment 2026-10-10 A2/A6): it is Testbed, never "unrecognised".
+    render(<FleetRolesSection />);
+    expect(await screen.findByText('Testbed (legacy "bench")')).toBeTruthy();
+    expect(screen.queryByText(/Unrecognised role/)).toBeNull();
+    fireEvent.click(screen.getByText("nomad"));
+    const current = screen.getByTestId(
+      "fleet-roles-set-testbed"
+    ) as HTMLButtonElement;
+    // It IS the current role, but stays enabled so the row can be re-saved
+    // under the current spelling.
+    expect(current.disabled).toBe(false);
+    expect(current.getAttribute("aria-pressed")).toBe("true");
+    expect(current.title).toContain('legacy name "bench"');
   });
 
   it("hides the write controls from a non-admin", async () => {
