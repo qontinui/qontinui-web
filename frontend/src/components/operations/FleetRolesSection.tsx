@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Roles — set each machine's dispatch role (Workhorse / Bench / CI node).
+ * Roles — set each machine's dispatch role (Workhorse / Testbed / CI node).
  *
  * Plan `2026-10-02-fleet-machine-roles-workhorse-bench-ci-node` Phase 6, the
  * MINIMAL cut (operator request 2026-10-08, from coord finding e4a7e7e9:
@@ -224,7 +224,7 @@ function NotRegisteredBadge({
 
 /**
  * Per lane: coord's role layer and drain layer, side by side (§D2). The role
- * layer is coord's FLEET-effective role, so a co-tenant's Bench shows here as
+ * layer is coord's FLEET-effective role, so a co-tenant's Testbed shows here as
  * closed even when this tenant assigned Workhorse.
  */
 function LanesTable({ m, maybeCut }: { m: RoleMachine; maybeCut: boolean }) {
@@ -453,7 +453,7 @@ export function FleetRolesSection() {
               .join("; ")}.`
           : null;
       // Stays until dismissed: this is the only place the page says what coord
-      // did not do (e.g. GitHub still routes jobs to a machine just benched).
+      // did not do (e.g. GitHub still routes jobs to a machine just made a Testbed).
       toast.success(message);
       if (notApplied)
         toast.warning(notApplied, { duration: Infinity, closeButton: true });
@@ -529,7 +529,7 @@ export function FleetRolesSection() {
       >
         <p className="mb-2 text-xs text-muted-foreground break-words">
           What kind of work coord may send each machine. Workhorse takes CI and
-          agent sessions; Bench takes nothing; CI node takes CI only. A role is
+          agent sessions; Testbed takes nothing; CI node takes CI only. A role is
           standing and separate from a drain, which is a temporary hold.
         </p>
 
@@ -822,7 +822,7 @@ export function FleetRolesSection() {
                   role="group"
                   aria-label="Role for host"
                 >
-                  {(["ci_node", "bench"] as const).map((r) => (
+                  {(["ci_node", "testbed"] as const).map((r) => (
                     <Button
                       key={r}
                       type="button"
