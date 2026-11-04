@@ -79,7 +79,7 @@
  * reaches it, not that work has stopped being sent, because coord's dispatchers
  * rank machines by load and only prefer (`ci_dispatch.rs`).
  *
- * Beside the device-status stream's own reads, it opens NINE POLLS, each of a
+ * Beside the device-status stream's own reads, it opens TEN POLLS, each of a
  * DIFFERENT route: `/fleet/health` here at
  * 10 s, `/fleet/resource-samples` inside `FleetResourcesSection` (which passes
  * the same rows to both the strip and the CI panel), `/fleet/machines` here at
@@ -97,7 +97,12 @@
  * Phase 8 — a trailing-window percentile no other read on the page carries,
  * which is why the strip's one badge built from it is the single exception to
  * R1's "derived from data already on the page": the page owns that read, and
- * the strip still only renders what it was handed). Two
+ * the strip still only renders what it was handed). An EIGHTH,
+ * `/coord/dependency-advisories` at 5 min, is owned by
+ * `DependencyAdvisoriesSection` itself (plan
+ * `2026-11-02-rust-advisories-have-no-fleet-consumer` Phase 5): the fleet Rust
+ * advisory census, one row per repo, read by nothing else on the page — and
+ * mounted operator-only, so presentation mode makes no such read. Two
  * polls of ONE route would be two chances to disagree about what the fleet
  * looks like right now; one poll per route is one read per fact, which is the
  * shape this page is built on — worktree-slot occupancy is a fact from a
@@ -162,6 +167,7 @@ import {
   usePresentationMode,
 } from "@/components/presentation";
 import {
+  DependencyAdvisoriesSection,
   FleetConditionsPanel,
   FleetOverview,
   FleetResourcesSection,
@@ -807,6 +813,15 @@ export default function CoordDevOpsPage() {
           rather than `devices`: a machine the plan does not carry has no
           slot counts to show, and the Resources section above still lists it. */}
       <FleetCapacitySection capacity={fleetCapacity} />
+      {/* The fleet Rust advisory census, one row per repo (plan
+          `2026-11-02-rust-advisories-have-no-fleet-consumer` Phase 5): the
+          audited sha, the advisory-DB commit, the census age and coord's
+          state, so a stale or UNKNOWN census is visible — and a missing one
+          reads UNKNOWN, never clean. Operator-only: open advisories name
+          exploitable packages in the tenant's repos, which is not material
+          for the presentation lens, and unmounting it here means
+          presentation mode makes no read for it. */}
+      {!presenting && <DependencyAdvisoriesSection nowMs={nowMs} />}
 
       {/* 5. Who changed what. Plan
           `2026-08-20-fleet-page-runner-enable-disable-switch` Phase 5.
