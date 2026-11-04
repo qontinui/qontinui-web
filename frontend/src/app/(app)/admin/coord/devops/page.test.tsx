@@ -3960,6 +3960,26 @@ describe("/admin/coord/devops — Rust advisory census", () => {
     ).toHaveTextContent("list truncated");
   });
 
+  it("keeps the truncated flag when the returned page holds no Rust row", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        truncated: true,
+        census: [censusRow({ repo: "qontinui/npm-only", ecosystem: "npm" })],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-truncated-badge")
+    ).toHaveTextContent("list truncated");
+    const empty = screen.getByTestId("dependency-advisories-empty");
+    expect(empty).toHaveTextContent("Coord truncated its census list");
+    expect(empty).not.toHaveTextContent("for any repo");
+  });
+
   it("shows no truncated badge when coord did not truncate", async () => {
     mockWithCensus({
       status: 200,
