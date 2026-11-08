@@ -67,12 +67,14 @@ from app.overview.permissions import (
 from app.overview.phase_progress import router as timeline_routes
 from app.overview.registry import REGISTRY
 from app.overview.reports import router as reports_routes
+from app.overview.reports import withhold_logged_text
 from app.overview.resource import (
     RecordNotFound,
     ResourceSpec,
     StaleVersion,
     StoreContext,
     StoreRefused,
+    WithheldSlot,
 )
 from app.overview.schedule_routes import router as schedule_routes
 from app.spend.router import router as spend_routes
@@ -182,6 +184,11 @@ class ChangeLogEntry(BaseModel):
     #: The session the client reported (``X-Overview-Session``) — a label,
     #: never proof.
     via_session: str | None
+    #: The fields of ``before`` / ``after`` this read did not serve
+    #: (``after.title``): for a resource whose reads withhold text naming
+    #: the project's current confidential terms (``ResourceSpec.served_text``),
+    #: each such field reads ``[withheld]``. The logged row is unchanged.
+    withheld: list[WithheldSlot]
 
 
 class ChangeLogPage(BaseModel):
@@ -224,7 +231,10 @@ async def read_change_log(
     without one is refused (403 ``not_shared_with_you``, by
     :func:`get_overview_access`) for every resource, ``marked`` ones too:
     each row carries a write's before and after values, which would show an
-    unshared document's text."""
+    unshared document's text. Served as the records' own reads are: a resource
+    whose reads withhold text naming the project's current confidential terms
+    (``served_text``) has the same fields withheld from the copies here, which
+    were logged before a term may have been added."""
     if resource not in REGISTRY:
         raise HTTPException(status_code=404, detail="unknown_resource")
     rows = await change_log.history(
@@ -234,6 +244,13 @@ async def read_change_log(
         record_id=record_id,
         limit=limit,
         source=source,
+    )
+    page = rows[:limit]
+    served = await withhold_logged_text(
+        db,
+        access.tenant_id,
+        REGISTRY[resource].served_text,
+        [(r.before, r.after) for r in page],
     )
     return ChangeLogPage(
         entries=[
@@ -247,12 +264,13 @@ async def read_change_log(
                 created_at=r.created_at,
                 version_before=r.version_before,
                 version_after=r.version_after,
-                before=r.before,
-                after=r.after,
+                before=before,
+                after=after,
                 via_device=r.via_device,
                 via_session=r.via_session,
+                withheld=withheld,
             )
-            for r in rows[:limit]
+            for r, (before, after, withheld) in zip(page, served, strict=True)
         ],
         truncated=len(rows) > limit,
     )
