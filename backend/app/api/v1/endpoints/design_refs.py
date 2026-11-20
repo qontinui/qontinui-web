@@ -2031,9 +2031,9 @@ async def _measured_example(
         page=PageIdentityOut(
             id=page.id,
             site_id=page.site_id,
-            url=page.url,
+            url=svc.measured_url(page.url),
             captured_at=page.captured_at,
-            viewports=list(page.viewports or []),
+            viewports=svc.measured_viewports(page.viewports),
         ),
         captures=[svc.measured_capture(c) for c in captures],
         labels=labels,
