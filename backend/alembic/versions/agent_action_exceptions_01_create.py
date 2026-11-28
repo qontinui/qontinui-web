@@ -89,7 +89,9 @@ Column authority
   and Phase 4's ``prompt_document.write:<kind>/*`` end in ``/*``, and a
   ``.*``/``:*``-only rule would refuse them. The ``*_class_star_final`` CHECK on both tables
   refuses a ``*`` anywhere but that final position, so every stored key is
-  either exact (no ``*``) or a well-formed class. coord never writes
+  either exact (no ``*``) or a well-formed class with a non-empty prefix: a
+  bare ``.*``, ``:*`` or ``/*`` would be a class matching every key, closing
+  every action for the tenant in one row, so it is refused. coord never writes
   ``is_class``; an INSERT naming it is an error.
 * ``source_ref`` on an exception is NULL for an entry the operator typed by
   hand (it has no source); a migrated or reserved entry carries the stored row,
@@ -218,7 +220,7 @@ def upgrade() -> None:
                 (removed_at IS NULL) = (removed_by IS NULL)
             ),
             CONSTRAINT agent_action_exceptions_class_star_final CHECK (
-                action_key ~ '^[^*]*$' OR action_key ~ '^[^*]*[.:/][*]$'
+                action_key ~ '^[^*]*$' OR action_key ~ '^[^*]+[.:/][*]$'
             )
         )
         """
@@ -292,6 +294,15 @@ def upgrade() -> None:
             decided_at  timestamptz,
             CONSTRAINT agent_action_exception_suggestions_tenant_key_unique
                 UNIQUE (tenant_id, action_key),
+            CONSTRAINT agent_action_exception_suggestions_action_key_nonblank CHECK (
+                btrim(action_key) <> ''
+            ),
+            CONSTRAINT agent_action_exception_suggestions_rationale_nonblank CHECK (
+                btrim(rationale) <> ''
+            ),
+            CONSTRAINT agent_action_exception_suggestions_source_ref_nonblank CHECK (
+                btrim(source_ref) <> ''
+            ),
             CONSTRAINT agent_action_exception_suggestions_status_check CHECK (
                 status IN ('pending', 'added', 'dismissed')
             ),
@@ -302,7 +313,7 @@ def upgrade() -> None:
                 (decided_at IS NULL) = (decided_by IS NULL)
             ),
             CONSTRAINT agent_action_exception_suggestions_class_star_final CHECK (
-                action_key ~ '^[^*]*$' OR action_key ~ '^[^*]*[.:/][*]$'
+                action_key ~ '^[^*]*$' OR action_key ~ '^[^*]+[.:/][*]$'
             )
         )
         """
