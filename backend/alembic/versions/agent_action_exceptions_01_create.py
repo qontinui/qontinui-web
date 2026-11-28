@@ -167,7 +167,7 @@ coupled edits: ``down_revision``, the ``Revises:`` line below, and
 ``tests/test_agent_action_exceptions_01_create_migration.py``.
 
 Revision ID: agent_action_exceptions_01_create
-Revises: coord_sm_delivered_via_01
+Revises: pr_events_escalate_matched_idx_01
 Create Date: 2026-11-27
 
 """
@@ -178,7 +178,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "agent_action_exceptions_01_create"
-down_revision: str | None = "coord_sm_delivered_via_01"
+down_revision: str | None = "pr_events_escalate_matched_idx_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
