@@ -38,6 +38,13 @@ tell "deselected with disposition degrade" from "never seeded" — the two look
 identical from ``coord_agent_registry_effective``, and only the second is the
 truth. This script closes that gap.
 
+It is an optional BULK tool, not the only way a role row comes to exist. The
+``/admin/coord/agent-registry`` page lists coord's catalog
+(``GET /coord/agent-registry/catalog``) — declared roles, harness built-ins,
+spawn kinds and observed names included — and an admin's "Spawns: Off" on an
+entry with no row writes that row through coord's admin-switch door (plan
+``2026-11-24-tenant-admins-switch-agent-spawns-off-per-agent-type`` Phase 7).
+
 ## What it writes
 
 One row per ``.claude/agents/<name>.md``, via
@@ -62,8 +69,10 @@ One row per ``.claude/agents/<name>.md``, via
  ``allowed_dispositions`` all three on a NEW row (``block``, ``degrade``,
                        ``warn_proceed``); an existing row's value is
                        PRESERVED, for the same reason ``default_enabled``
-                       is — a narrowed set is a recorded operator choice,
-                       and coord REPLACES this column rather than merging it
+                       is — a narrowed set is a recorded operator choice.
+                       coord's upsert keeps a column the request OMITS
+                       (``COALESCE``) but takes a SENT list whole, with no
+                       merge, so echoing the full set would widen it
  ``fanout_bound``      1
  ``definition_body``   the markdown body, so the registry carries the
                        definition and not just a name
@@ -454,9 +463,13 @@ def build_body(
     # account because someone updated one list and not the other.
     #
     # `allowed_dispositions` is preserved for exactly the same reason, and it
-    # needs saying separately because coord REPLACES that column rather than
-    # merging it: re-sending the full set would widen an operator's narrowed
-    # one back to all three without anyone deciding to.
+    # needs saying separately because of how coord's upsert treats a LIST.
+    # Every column but `default_enabled` is `COALESCE(new, current)`
+    # (`upsert_registry_row`, qontinui-coord `agent_registry.rs`): an OMITTED
+    # value keeps the stored one, but a SENT value is taken whole — coord never
+    # merges two lists. So re-sending the full set would widen an operator's
+    # narrowed one back to all three without anyone deciding to; sending the
+    # stored set back is a no-op.
     if existing is not None:
         enabled = bool(existing.get("default_enabled", True))
         dispositions = list(
@@ -654,20 +667,26 @@ def load_spawn_contract(
 
 def contract_names(contract: dict) -> set[str]:
     """Every agent name the spawn contract owns: its kind seeds (`operator_spawn`
-    among them), every class row (seeded or not) and every `spawn_path` value.
-    The last two are the runner's per-path fallback keys, so a row by one of
-    those names governs a whole spawn class. A contract missing any of the
-    three lists, or carrying one empty, is not one this seeder can trust to
-    protect anything."""
+    among them), every class row (seeded or not), every `spawn_path` value and
+    every `runner_keys` name. The class and path values are the runner's per-path
+    fallback keys, so a row by one of those names governs a whole spawn class; a
+    `runner_keys` name is one the runner authorizes a spawn under by name
+    (`runner-instance`, `orchestration-fix-agent`, the `/sessions/spawn` roles),
+    so a DISABLED row by that name would block every spawn under that key. A
+    contract missing any of the four lists, or carrying one empty, is not one
+    this seeder can trust to protect anything."""
     try:
         kinds = {k["agent_name"] for k in contract["kind_seeds"]}
         classes = {c["spawn_path"] for c in contract["class_seeds"]}
         paths = set(contract["spawn_paths"])
+        runner = {k["agent_name"] for k in contract["runner_keys"]}
     except (KeyError, TypeError) as e:
         raise UnprovenError(f"the spawn contract is missing {e}") from e
-    if not kinds or not classes or not paths:
-        raise UnprovenError("the spawn contract lists no kinds, classes or spawn paths")
-    return kinds | classes | paths
+    if not kinds or not classes or not paths or not runner:
+        raise UnprovenError(
+            "the spawn contract lists no kinds, classes, spawn paths or runner keys"
+        )
+    return kinds | classes | paths | runner
 
 
 def find_orphans(
