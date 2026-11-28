@@ -1,7 +1,7 @@
 """coord.device_resource_samples.cgroup_slices — COMMENT names the CPU keys
 
 Revision ID: slice_tel_02
-Revises: coord_ci_runs_head_sha_idx_01
+Revises: pr_events_escalate_matched_idx_01
 Create Date: 2026-11-12
 
 Follow-up to ``slice_tel_01`` (plan
@@ -76,7 +76,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "slice_tel_02"
-down_revision: str | Sequence[str] | None = "coord_ci_runs_head_sha_idx_01"
+down_revision: str | Sequence[str] | None = "pr_events_escalate_matched_idx_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
