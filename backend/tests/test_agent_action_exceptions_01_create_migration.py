@@ -407,6 +407,9 @@ def test_the_three_tables_have_the_declared_shape(exceptions_db: Engine) -> None
         "agent_action_exception_suggestions_decided_iff_not_pending",
         "agent_action_exception_suggestions_decided_pair",
         "agent_action_exception_suggestions_class_star_final",
+        "agent_action_exception_suggestions_action_key_nonblank",
+        "agent_action_exception_suggestions_rationale_nonblank",
+        "agent_action_exception_suggestions_source_ref_nonblank",
     }
     assert "agent_action_exceptions_class_star_final" in _constraints(
         engine, _EXCEPTIONS, "c"
@@ -525,8 +528,18 @@ def test_the_exception_checks_refuse_what_the_plan_forbids(
         ),
     )
     # A `*` anywhere but a final `.*` / `:*` / `/*` is refused, so a bare
-    # trailing `*` (`shell:rm -rf *`) never becomes a prefix class.
-    for bad_key in ("shell:rm -rf *", "tool.call:coord_*", "a.*:b", "a.b:*/*", "*"):
+    # trailing `*` (`shell:rm -rf *`) never becomes a prefix class, and an
+    # empty-prefix class (`.*`, `:*`, `/*`) never matches every key.
+    for bad_key in (
+        "shell:rm -rf *",
+        "tool.call:coord_*",
+        "a.*:b",
+        "a.b:*/*",
+        "*",
+        ".*",
+        ":*",
+        "/*",
+    ):
         cases = (
             *cases,
             (
@@ -592,6 +605,29 @@ def test_suggestions_default_pending_and_the_checks_hold(exceptions_db: Engine) 
     assert excinfo.value.orig.diag.constraint_name == (  # type: ignore[union-attr]
         "agent_action_exception_suggestions_class_star_final"
     )
+    for blank_column, constraint in (
+        ("action_key", "agent_action_exception_suggestions_action_key_nonblank"),
+        ("rationale", "agent_action_exception_suggestions_rationale_nonblank"),
+        ("source_ref", "agent_action_exception_suggestions_source_ref_nonblank"),
+    ):
+        values = {"action_key": "a.blank", "rationale": "r", "source_ref": "s"}
+        values[blank_column] = "  "
+        with pytest.raises(IntegrityError) as excinfo:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO coord.agent_action_exception_suggestions "
+                        "(tenant_id, action_key, rationale, source_ref) "
+                        "VALUES (:t, :k, :r, :s)"
+                    ),
+                    {
+                        "t": tenant,
+                        "k": values["action_key"],
+                        "r": values["rationale"],
+                        "s": values["source_ref"],
+                    },
+                )
+        assert excinfo.value.orig.diag.constraint_name == constraint, blank_column  # type: ignore[union-attr]
     with engine.begin() as conn:
         conn.execute(
             text(
