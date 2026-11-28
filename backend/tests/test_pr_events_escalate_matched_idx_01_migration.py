@@ -111,7 +111,7 @@ sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
 import check_coord_column_drops as guard  # noqa: E402
 
 _REVISION_ID = "pr_events_escalate_matched_idx_01"
-_PARENT_REVISION_ID = "overview_07_schedule_last_known"
+_PARENT_REVISION_ID = "coord_sm_delivered_via_01"
 _REVISION_FILENAME = f"{_REVISION_ID}.py"
 _INDEX_NAME = "idx_pr_events_escalate_matched_repo_pr"
 
