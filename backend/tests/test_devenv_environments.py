@@ -41,6 +41,7 @@ from app.crud import devenv_machine_crud
 from app.models.organization import Organization
 from app.schemas.devenv import ConfigEnvelope
 from app.services import devenv_drift
+from tests._coord_proxy_sleep import patch_coord_proxy_sleep
 
 API_PREFIX = "/api/v1/devenv"
 
@@ -3983,6 +3984,1007 @@ class TestCiNodeModelAccessRoundTrip:
             ci_node = captured["/devenv/ci-node-dispatch"]["body"]["ci_node"]
             assert "model_access" not in ci_node
             assert r.json()["requested"]["model_access"] is None
+
+
+def _coord_echoing_without(captured: dict, *dropped: str):
+    """A coord double whose 2xx echoes the published directive as ``applied``,
+    minus ``dropped`` — i.e. a coord that predates those fields and silently
+    ignores them (its ``CiNodeDirective`` is lenient: no ``deny_unknown_fields``
+    on the operator door)."""
+
+    async def _fake_post(path, *, headers, json_body, log_event, **kw):
+        captured[path] = {"headers": headers, "body": json_body}
+        if "ci_node" not in json_body:  # the enroll dispatch
+            return httpx.Response(200, json={"dispatched": True})
+        applied = {k: v for k, v in json_body["ci_node"].items() if k not in dropped}
+        return httpx.Response(200, json={"dispatched": True, "applied": applied})
+
+    return _fake_post
+
+
+def _applied(**fields: object) -> httpx.Response:
+    return httpx.Response(200, json={"dispatched": True, "applied": fields})
+
+
+_GRANT_DROPPED_NOTE = (
+    "A runner that does not yet keep a toolchain-convergence grant nothing was "
+    "sent for reads its absence as a revoke, so on such a runner the settings "
+    "that did arrive turned toolchain convergence off."
+)
+
+
+class TestConsentRelayProblem:
+    """``_consent_relay_problem`` — whether a save's consent/grant choices
+    (``model_access``, ``canonical_converge``) can be counted as delivered,
+    judged from coord's ``applied`` echo. Unit-level, so every arm of both
+    fields is pinned without a database; the endpoint tests below enter
+    through the PUT."""
+
+    @staticmethod
+    def _problem(resp: httpx.Response, **cfg: object):
+        from app.api.v1.endpoints.devenv import _consent_relay_problem
+        from app.schemas.devenv import CiNodeConfig
+
+        return _consent_relay_problem(CiNodeConfig(enabled=True, **cfg), resp)
+
+    @pytest.mark.parametrize(
+        "resp",
+        [
+            httpx.Response(200, content=b"<html>proxy page</html>"),
+            httpx.Response(200, json={"dispatched": True}),
+            _applied(enabled=True),
+        ],
+        ids=["unparseable", "no_applied", "applied_without_either"],
+    )
+    def test_a_save_that_set_neither_has_nothing_to_confirm(
+        self, resp: httpx.Response
+    ) -> None:
+        assert self._problem(resp) is None
+
+    @pytest.mark.parametrize("field", ["model_access", "canonical_converge"])
+    @pytest.mark.parametrize("value", [True, False])
+    def test_an_echoed_value_is_delivered(self, field: str, value: bool) -> None:
+        assert self._problem(_applied(**{field: value}), **{field: value}) is None
+
+    def test_both_echoed_is_delivered(self) -> None:
+        resp = _applied(model_access=False, canonical_converge=True)
+        assert self._problem(resp, model_access=False, canonical_converge=True) is None
+
+    @pytest.mark.parametrize("value", [True, False])
+    def test_a_grant_an_older_coord_dropped_is_not_relayed(self, value: bool) -> None:
+        """The realistic deploy order: coord already carries ``model_access``
+        but predates ``canonical_converge``, so its echo lacks only the grant.
+
+        The detail must not stop at "did not reach the machine": the directive
+        coord DID publish carries no grant, and a runner predating the
+        keep-an-unstated-grant fix reads that as a revoke."""
+        problem = self._problem(
+            _applied(model_access=True),
+            model_access=True,
+            canonical_converge=value,
+        )
+        assert problem is not None
+        assert problem.code == "coord_predates_canonical_converge"
+        assert problem.codes == ["coord_predates_canonical_converge"]
+        assert problem.detail == (
+            "The coordinator accepted the other settings, but it does not yet carry "
+            "the toolchain-convergence grant, so that choice did not reach the "
+            f"machine. {_GRANT_DROPPED_NOTE} It is saved here; apply again once the "
+            "coordinator is updated."
+        )
+
+    @pytest.mark.parametrize(
+        ("field", "sent", "echoed"),
+        [
+            ("canonical_converge", True, False),
+            ("canonical_converge", False, True),
+            ("canonical_converge", True, None),
+            ("model_access", False, True),
+        ],
+        ids=[
+            "grant_true_echo_false",
+            "grant_false_echo_true",
+            "grant_echo_null",
+            "model_access",
+        ],
+    )
+    def test_an_echo_carrying_a_different_value_is_an_echo_mismatch(
+        self, field: str, sent: bool, echoed: bool | None
+    ) -> None:
+        """A coord whose echo CARRIES the key knows the field, so calling it
+        older would misname it: a different value is its own code, for both
+        fields alike."""
+        problem = self._problem(_applied(**{field: echoed}), **{field: sent})
+        assert problem is not None
+        assert problem.code == f"{field}_echo_mismatch"
+        assert problem.codes == [f"{field}_echo_mismatch"]
+        assert "with a different value than this save sent" in problem.detail
+        assert "does not yet carry" not in problem.detail
+        # The coordinator already carries the field, so "once the coordinator
+        # is updated" would be the wrong advice.
+        assert "once the coordinator is updated" not in problem.detail
+        assert problem.detail.endswith(
+            "It is saved here; the coordinator carries that choice but changed it, "
+            "so apply again; if it still differs, the coordinator is changing it — "
+            "report this to support@qontinui.io."
+        )
+
+    @pytest.mark.parametrize(
+        "resp",
+        [
+            httpx.Response(200, content=b"<html>proxy page</html>"),
+            httpx.Response(200, json={"dispatched": True}),
+            httpx.Response(200, json={"dispatched": True, "applied": "yes"}),
+            httpx.Response(200, json=[{"applied": {"canonical_converge": True}}]),
+        ],
+        ids=["unparseable", "no_applied", "applied_not_object", "non_object_body"],
+    )
+    def test_an_answer_that_cannot_confirm_the_grant_is_unconfirmed(
+        self, resp: httpx.Response
+    ) -> None:
+        problem = self._problem(resp, canonical_converge=True)
+        assert problem is not None
+        assert problem.code == "canonical_converge_unconfirmed"
+        assert problem.codes == ["canonical_converge_unconfirmed"]
+        assert (
+            "whether the toolchain-convergence grant reached the machine is unknown"
+            in problem.detail
+        )
+        # It may have been dropped, so the possible revoke is said too.
+        assert (
+            "If it was dropped, a runner that does not yet keep a "
+            "toolchain-convergence grant nothing was sent for read its absence as "
+            "a revoke and turned toolchain convergence off." in problem.detail
+        )
+
+    def test_model_access_codes_and_sentences_are_unchanged(self) -> None:
+        """The generalisation must not move the codes the panel matches on, nor
+        the sentences an owner already reads, for a model-access-only save.
+
+        The one intentional change to model-access codes and sentences is the
+        echo-mismatch edge: an echo carrying ``model_access`` with another
+        value now reads ``model_access_echo_mismatch`` instead of
+        ``coord_predates_model_access``, which misnamed a coord that does carry
+        the field. Every other code and sentence below is byte-identical.
+
+        Separately, and not a code or sentence change: model-access INPUT is
+        now ``StrictBool``, so a body carrying ``"true"`` or ``1`` is a 422
+        where lax ``bool`` read it as ``True`` (pinned by
+        ``test_model_access_accepts_only_a_real_boolean`` and the route's
+        ``test_a_non_boolean_choice_is_refused_by_the_route``)."""
+        not_relayed = self._problem(_applied(), model_access=False)
+        assert not_relayed is not None
+        assert (not_relayed.code, not_relayed.detail) == (
+            "coord_predates_model_access",
+            "The coordinator accepted the other settings, but it does not yet carry "
+            "the model-access choice, so that choice did not reach the machine. It is "
+            "saved here; apply again once the coordinator is updated.",
+        )
+        unconfirmed = self._problem(
+            httpx.Response(200, json={"dispatched": True}), model_access=False
+        )
+        assert unconfirmed is not None
+        assert (unconfirmed.code, unconfirmed.detail) == (
+            "model_access_unconfirmed",
+            "The coordinator accepted the settings, but its answer did not say what it "
+            "sent, so whether the model-access choice reached the machine is unknown. "
+            "It is saved here; apply again to retry.",
+        )
+        mismatch = self._problem(_applied(model_access=True), model_access=False)
+        assert mismatch is not None
+        assert mismatch.code == "model_access_echo_mismatch"
+
+    def test_two_dropped_choices_report_the_first_code_and_name_both(self) -> None:
+        """One ``dispatch_error`` slot: it carries the first problem in field
+        order (a joined value would break the exact match clients key on);
+        ``codes`` lists both, and the detail — what the owner reads — names
+        BOTH, so neither is lost."""
+        problem = self._problem(_applied(), model_access=False, canonical_converge=True)
+        assert problem is not None
+        assert problem.code == "coord_predates_model_access"
+        assert problem.codes == [
+            "coord_predates_model_access",
+            "coord_predates_canonical_converge",
+        ]
+        assert (
+            "the model-access choice and the toolchain-convergence grant"
+            in problem.detail
+        )
+        assert "those choices did not reach the machine." in problem.detail
+        assert _GRANT_DROPPED_NOTE in problem.detail
+        assert problem.detail.endswith(
+            "They are saved here; apply again once the coordinator is updated."
+        )
+
+    def test_a_dropped_and_a_mismatched_choice_are_both_named(self) -> None:
+        problem = self._problem(
+            _applied(canonical_converge=False),
+            model_access=True,
+            canonical_converge=True,
+        )
+        assert problem is not None
+        assert problem.code == "coord_predates_model_access"
+        assert problem.codes == [
+            "coord_predates_model_access",
+            "canonical_converge_echo_mismatch",
+        ]
+        assert "does not yet carry the model-access choice" in problem.detail
+        assert (
+            "Its answer also carried the toolchain-convergence grant with a different "
+            "value than this save sent" in problem.detail
+        )
+        # The grant was CARRIED (with another value), so no "dropped" note.
+        assert _GRANT_DROPPED_NOTE not in problem.detail
+        # Closing advice per kind: the dropped choice waits on a coordinator
+        # update; the changed one is carried already, so updating is not the
+        # remedy; an owner cannot inspect the coordinator, so the advice is to
+        # apply again and report a choice that still differs.
+        assert problem.detail.endswith(
+            "They are saved here. Apply again for the model-access choice once the "
+            "coordinator is updated; the coordinator carries the "
+            "toolchain-convergence grant but changed it, so apply again; if it still "
+            "differs, the coordinator is changing it — report this to support@qontinui.io."
+        )
+
+    def test_two_mismatched_choices_close_with_the_plural_advice(self) -> None:
+        """Both choices carried, both changed: the plural closing, with no
+        "once the coordinator is updated" (the coordinator knows both
+        fields)."""
+        problem = self._problem(
+            _applied(model_access=True, canonical_converge=False),
+            model_access=False,
+            canonical_converge=True,
+        )
+        assert problem is not None
+        assert problem.code == "model_access_echo_mismatch"
+        assert problem.codes == [
+            "model_access_echo_mismatch",
+            "canonical_converge_echo_mismatch",
+        ]
+        assert "once the coordinator is updated" not in problem.detail
+        assert problem.detail.endswith(
+            "They are saved here; the coordinator carries those choices but changed "
+            "them, so apply again; if they still differ, the coordinator is changing "
+            "them — report this to support@qontinui.io."
+        )
+
+    def test_two_unconfirmed_choices_report_the_first_code_and_name_both(self) -> None:
+        problem = self._problem(
+            httpx.Response(200, content=b"accepted"),
+            model_access=True,
+            canonical_converge=False,
+        )
+        assert problem is not None
+        assert problem.code == "model_access_unconfirmed"
+        assert problem.codes == [
+            "model_access_unconfirmed",
+            "canonical_converge_unconfirmed",
+        ]
+        assert (
+            "whether the model-access choice and the toolchain-convergence grant "
+            "reached the machine is unknown."
+        ) in problem.detail
+        assert problem.detail.endswith("They are saved here; apply again to retry.")
+
+
+class TestCiNodeCanonicalConvergeRoundTrip:
+    """``canonical_converge`` — the device's toolchain-convergence grant —
+    through the route the panel uses, ``PUT /devenv/machines/{id}/ci-node``
+    (plan ``2026-11-28-a-coord-relayed-ci-node-directive-revokes-the-canonical-convergence-grant``
+    Phase 3). A save carries the key only when the owner chose Grant or
+    Revoke; "Leave as set on the machine" carries none, so a runner carrying
+    that plan's Phase 1 keeps the grant it holds."""
+
+    async def _machine(self, client, device_id: str, name: str) -> str:
+        r = await client.post(
+            f"{API_PREFIX}/machines/dispatch-enroll",
+            json={"name": name, "target_device_id": device_id},
+        )
+        assert r.status_code == 201, r.text
+        return r.json()["machine"]["id"]
+
+    @pytest.mark.asyncio
+    async def test_a_grant_is_forwarded_delivered_and_read_back(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """The arming check: Grant answers ``dispatched: true`` with no
+        ``coord_predates_canonical_converge``, against a coord that echoes the
+        key back. Revoke then travels as an explicit false."""
+        app = _build_app(db_session=async_db_session, user=test_user)
+        captured: dict = {}
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv.post_to_coord",
+            _coord_echoing_without(captured),
+        )
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "grant-box")
+            # The mount prefix is spelled out (not built from API_PREFIX) so the
+            # request is visibly the route the panel calls: PUT /devenv/machines/{id}/ci-node.
+            url = f"/api/v1/devenv/machines/{machine_id}/ci-node"
+            assert url.startswith(API_PREFIX)
+            r = await client.put(
+                url, json={"enabled": True, "canonical_converge": True}
+            )
+            assert r.status_code == 200, r.text
+            body = r.json()
+            assert body["dispatched"] is True
+            assert body["dispatch_error"] is None
+            assert body["consent_relay_errors"] is None
+            assert body["dispatched_at"] is not None
+            assert body["requested"]["canonical_converge"] is True
+            ci_node = captured["/devenv/ci-node-dispatch"]["body"]["ci_node"]
+            assert ci_node["canonical_converge"] is True
+            # The grant rides alone: an unset model-access choice still sends
+            # no key of its own.
+            assert "model_access" not in ci_node
+
+            r = await client.get(url)
+            assert r.status_code == 200, r.text
+            assert r.json()["requested"]["canonical_converge"] is True
+
+            r = await client.put(
+                url, json={"enabled": True, "canonical_converge": False}
+            )
+            assert r.status_code == 200, r.text
+            assert r.json()["dispatched"] is True
+            ci_node = captured["/devenv/ci-node-dispatch"]["body"]["ci_node"]
+            assert ci_node["canonical_converge"] is False
+            r = await client.get(url)
+            assert r.json()["requested"]["canonical_converge"] is False
+
+    @pytest.mark.asyncio
+    async def test_leave_as_set_on_the_machine_sends_no_key(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """The other half of the arming check: a save that never chose sends
+        no key — so a runner carrying Phase 1 KEEPS its grant — and needs no
+        echo, even from a coord that predates the field."""
+        app = _build_app(db_session=async_db_session, user=test_user)
+        captured: dict = {}
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv.post_to_coord",
+            _coord_echoing_without(captured, "canonical_converge"),
+        )
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "leave-grant-box")
+            # The mount prefix is spelled out (not built from API_PREFIX) so the
+            # request is visibly the route the panel calls: PUT /devenv/machines/{id}/ci-node.
+            url = f"/api/v1/devenv/machines/{machine_id}/ci-node"
+            assert url.startswith(API_PREFIX)
+            r = await client.get(url)
+            assert r.status_code == 200, r.text
+            assert r.json()["requested"]["canonical_converge"] is None
+
+            r = await client.put(url, json={"enabled": True})
+            assert r.status_code == 200, r.text
+            ci_node = captured["/devenv/ci-node-dispatch"]["body"]["ci_node"]
+            assert "canonical_converge" not in ci_node
+            assert r.json()["dispatched"] is True
+            assert r.json()["requested"]["canonical_converge"] is None
+
+            # An explicit JSON null is the same "not set here".
+            r = await client.put(
+                url, json={"enabled": True, "canonical_converge": None}
+            )
+            assert r.status_code == 200, r.text
+            ci_node = captured["/devenv/ci-node-dispatch"]["body"]["ci_node"]
+            assert "canonical_converge" not in ci_node
+            assert r.json()["dispatched"] is True
+
+    @pytest.mark.asyncio
+    async def test_a_coord_predating_the_grant_is_not_reported_as_delivered(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """A coord that already carries ``model_access`` but predates
+        ``canonical_converge`` drops the grant with a 2xx. The owner's Grant
+        must not read as delivered; the other settings were still handed off,
+        so ``dispatched_at`` moves."""
+        app = _build_app(db_session=async_db_session, user=test_user)
+        captured: dict = {}
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv.post_to_coord",
+            _coord_echoing_without(captured, "canonical_converge"),
+        )
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "old-coord-grant-box")
+            r = await client.put(
+                # The route the panel calls, spelled out: PUT /devenv/machines/{id}/ci-node.
+                f"/api/v1/devenv/machines/{machine_id}/ci-node",
+                json={
+                    "enabled": True,
+                    "model_access": True,
+                    "canonical_converge": True,
+                },
+            )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["dispatched"] is False
+        assert body["dispatch_status"] == 200
+        assert body["dispatch_error"] == "coord_predates_canonical_converge"
+        assert body["consent_relay_errors"] == ["coord_predates_canonical_converge"]
+        assert "toolchain-convergence grant" in body["dispatch_detail"]
+        assert "model-access" not in body["dispatch_detail"]
+        # The directive that DID arrive carried no grant: on an older runner
+        # that revoked it, and the owner is told so.
+        assert _GRANT_DROPPED_NOTE in body["dispatch_detail"]
+        assert body["dispatched_at"] is not None
+        assert body["requested"]["canonical_converge"] is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            httpx.Response(200, content=b"<html>proxy page</html>"),
+            httpx.Response(200, json={"dispatched": True}),
+        ],
+        ids=["unparseable_body", "no_applied_object"],
+    )
+    async def test_an_answer_that_cannot_confirm_the_grant_is_unconfirmed(
+        self,
+        async_db_session: AsyncSession,
+        test_user,
+        monkeypatch,
+        answer: httpx.Response,
+    ) -> None:
+        app = _build_app(db_session=async_db_session, user=test_user)
+
+        async def _fake_post(path, *, headers, json_body, log_event, **kw):
+            if "ci_node" not in json_body:  # the enroll dispatch
+                return httpx.Response(200, json={"dispatched": True})
+            return answer
+
+        monkeypatch.setattr("app.api.v1.endpoints.devenv.post_to_coord", _fake_post)
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "unconfirmed-grant-box")
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                json={"enabled": True, "canonical_converge": False},
+            )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["dispatched"] is False
+        assert body["dispatch_error"] == "canonical_converge_unconfirmed"
+        assert body["consent_relay_errors"] == ["canonical_converge_unconfirmed"]
+        assert "unknown" in body["dispatch_detail"]
+        assert "turned toolchain convergence off" in body["dispatch_detail"]
+
+    @pytest.mark.asyncio
+    async def test_two_dropped_choices_are_both_named(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """A coord predating both fields: the one code slot carries the first
+        (``model_access``, byte-identical to before), ``consent_relay_errors``
+        lists both, and the detail the owner reads names the grant too."""
+        app = _build_app(db_session=async_db_session, user=test_user)
+        captured: dict = {}
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv.post_to_coord",
+            _coord_echoing_without(captured, "model_access", "canonical_converge"),
+        )
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "both-dropped-box")
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                json={
+                    "enabled": True,
+                    "model_access": False,
+                    "canonical_converge": True,
+                },
+            )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["dispatched"] is False
+        assert body["dispatch_error"] == "coord_predates_model_access"
+        assert body["consent_relay_errors"] == [
+            "coord_predates_model_access",
+            "coord_predates_canonical_converge",
+        ]
+        assert "model-access choice" in body["dispatch_detail"]
+        assert "toolchain-convergence grant" in body["dispatch_detail"]
+
+    @pytest.mark.asyncio
+    async def test_a_coord_echoing_another_grant_is_an_echo_mismatch(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """A coord that carries the field but echoes another value is not an
+        older coord, and is not called one."""
+        app = _build_app(db_session=async_db_session, user=test_user)
+
+        async def _fake_post(path, *, headers, json_body, log_event, **kw):
+            if "ci_node" not in json_body:  # the enroll dispatch
+                return httpx.Response(200, json={"dispatched": True})
+            applied = dict(json_body["ci_node"], canonical_converge=False)
+            return httpx.Response(200, json={"dispatched": True, "applied": applied})
+
+        monkeypatch.setattr("app.api.v1.endpoints.devenv.post_to_coord", _fake_post)
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "echo-mismatch-box")
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                json={"enabled": True, "canonical_converge": True},
+            )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["dispatched"] is False
+        assert body["dispatch_error"] == "canonical_converge_echo_mismatch"
+        assert body["consent_relay_errors"] == ["canonical_converge_echo_mismatch"]
+        assert "with a different value than this save sent" in body["dispatch_detail"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("field", ["canonical_converge", "model_access"])
+    @pytest.mark.parametrize(
+        "value",
+        ["yes", "on", "1", 1, "true"],
+        ids=["yes", "on", "str1", "int1", "true"],
+    )
+    async def test_a_non_boolean_choice_is_refused_by_the_route(
+        self,
+        async_db_session: AsyncSession,
+        test_user,
+        monkeypatch,
+        field: str,
+        value: object,
+    ) -> None:
+        """A consent or grant is a JSON boolean and nothing else: the lax
+        coercion that read ``"yes"`` as a grant is refused with a 422, nothing
+        is saved and nothing reaches coord."""
+        app = _build_app(db_session=async_db_session, user=test_user)
+        captured: dict = {}
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv.post_to_coord", _capturing_post(captured)
+        )
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, f"strict-{field}-box")
+            url = f"{API_PREFIX}/machines/{machine_id}/ci-node"
+            r = await client.put(url, json={"enabled": True, field: value})
+            assert r.status_code == 422, r.text
+            assert "/devenv/ci-node-dispatch" not in captured
+            r = await client.get(url)
+            assert r.json()["configured"] is False
+
+
+class _CiNodeCoordTransport:
+    """Stands in for ``httpx.AsyncClient`` UNDER ``post_to_coord``.
+
+    The enroll dispatch gets a 200; every CI-node dispatch attempt gets
+    ``answer``. Stubbing the transport rather than ``post_to_coord`` keeps the
+    proxy's gateway-retry policy in the path, which is where a 502 is decided.
+    """
+
+    def __init__(self, answer: httpx.Response) -> None:
+        self.answer = answer
+        self.ci_node_attempts = 0
+
+    def __call__(self, *args, **kwargs) -> _CiNodeCoordTransport:
+        return self
+
+    async def __aenter__(self) -> _CiNodeCoordTransport:
+        return self
+
+    async def __aexit__(self, *exc) -> bool:
+        return False
+
+    def scoped_httpx(self) -> object:
+        """An ``httpx`` stand-in for ``coord_proxy`` ONLY: ``AsyncClient`` is
+        this transport, every other attribute the real module's. Patching
+        ``httpx.AsyncClient`` itself would also replace the test's own ASGI
+        client, which is an ``httpx.AsyncClient`` too."""
+        transport = self
+
+        class _ScopedHttpx:
+            AsyncClient = transport
+
+            def __getattr__(self, name: str) -> object:
+                return getattr(httpx, name)
+
+        return _ScopedHttpx()
+
+    async def post(self, url: str, **kwargs) -> httpx.Response:
+        if url.endswith("/devenv/ci-node-dispatch"):
+            self.ci_node_attempts += 1
+            return self.answer
+        return httpx.Response(200, json={"dispatched": True})
+
+
+_STORED_DETAIL = (
+    "A runner that fetches saved settings on connect receives them the next "
+    "time it connects; otherwise apply them again once it is connected."
+)
+_COORD_PUBLISH_FAILED_MESSAGE = "The directive could not be published (redis down)."
+
+
+def _publish_failed(status: int, extra: dict) -> httpx.Response:
+    body = {
+        "error": "directive_publish_failed",
+        "message": _COORD_PUBLISH_FAILED_MESSAGE,
+    }
+    body.update(extra)
+    return httpx.Response(status, json=body)
+
+
+class TestCiNodeStoredButUnpublished:
+    """Under plan ``2026-11-22-ci-node-directive-replays-on-connect`` Phase 2,
+    coord stores every accepted CI-node directive before publishing it, and the
+    runner fetches the stored one on connect (Phase 3). A failed publish after a
+    successful store is a 502 carrying ``stored: true``: the PUT must say the
+    machine applies the settings on its next connect, under its own
+    ``dispatch_error``, not report a refusal or an unreachable coord (Phase
+    2b). Every other answer keeps today's reading exactly, which is what makes
+    this safe to deploy before coord emits the field.
+
+    These run through the real ``post_to_coord`` (only its transport and its
+    backoff sleep are stubbed), because that proxy retries every 502 as a
+    gateway failure unless the caller recognises it."""
+
+    async def _machine(self, client, device_id: str, name: str) -> str:
+        r = await client.post(
+            f"{API_PREFIX}/machines/dispatch-enroll",
+            json={"name": name, "target_device_id": device_id},
+        )
+        assert r.status_code == 201, r.text
+        return r.json()["machine"]["id"]
+
+    async def _put(
+        self, async_db_session, test_user, monkeypatch, answer, name
+    ) -> tuple[dict, int]:
+        app = _build_app(db_session=async_db_session, user=test_user)
+        transport = _CiNodeCoordTransport(answer)
+        monkeypatch.setattr("app.services.coord_proxy.httpx", transport.scoped_httpx())
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        with patch_coord_proxy_sleep():
+            async with _bearer_client(app) as client:
+                machine_id = await self._machine(client, device_id, name)
+                r = await client.put(
+                    f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                    json={"enabled": True},
+                )
+        assert r.status_code == 200, r.text
+        return r.json(), transport.ci_node_attempts
+
+    @pytest.mark.asyncio
+    async def test_ci_node_stored_but_unpublished_applies_on_next_connect(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        body, attempts = await self._put(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            _publish_failed(502, {"stored": True}),
+            "stored-502-box",
+        )
+        # Coord's own answer, taken on the first attempt: not retried (each
+        # retry would store and try to publish the directive again).
+        assert attempts == 1
+        assert body["dispatched"] is False
+        assert body["dispatch_status"] == 502
+        # A web-owned code, distinct from coord's refusal code, so a client
+        # can tell deferred from refused without reading prose.
+        assert body["dispatch_error"] == "stored_for_next_connect"
+        assert body["dispatch_detail"] == _STORED_DETAIL
+        # Nothing reached the machine now, so nothing may read as "sent".
+        assert body["dispatched_at"] is None
+        assert body["requested"]["enabled"] is True
+
+    @pytest.mark.asyncio
+    async def test_ci_node_stored_keeps_an_earlier_dispatched_at(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """A machine sent settings before keeps that send's timestamp when a
+        later save is stored but not published."""
+        app = _build_app(db_session=async_db_session, user=test_user)
+        transport = _CiNodeCoordTransport(
+            httpx.Response(200, json={"dispatched": True})
+        )
+        monkeypatch.setattr("app.services.coord_proxy.httpx", transport.scoped_httpx())
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        with patch_coord_proxy_sleep():
+            async with _bearer_client(app) as client:
+                machine_id = await self._machine(client, device_id, "earlier-box")
+                url = f"{API_PREFIX}/machines/{machine_id}/ci-node"
+                first = await client.put(url, json={"enabled": True})
+                assert first.status_code == 200, first.text
+                sent_at = first.json()["dispatched_at"]
+                assert sent_at is not None
+                transport.answer = _publish_failed(502, {"stored": True})
+                second = await client.put(url, json={"enabled": False})
+        assert second.status_code == 200, second.text
+        body = second.json()
+        assert body["dispatch_error"] == "stored_for_next_connect"
+        assert body["dispatched_at"] == sent_at
+
+    @pytest.mark.asyncio
+    async def test_ci_node_set_config_handler_reports_stored_for_next_connect(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """The same outcome, entered through the route handler itself (what
+        the FastAPI router calls) with the real ``post_to_coord`` below it."""
+        from starlette.requests import Request
+
+        from app.api.v1.endpoints.devenv import set_ci_node_config
+        from app.schemas.devenv import CiNodeConfig
+
+        app = _build_app(db_session=async_db_session, user=test_user)
+        transport = _CiNodeCoordTransport(_publish_failed(502, {"stored": True}))
+        monkeypatch.setattr("app.services.coord_proxy.httpx", transport.scoped_httpx())
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "handler-box")
+        request = Request(
+            {
+                "type": "http",
+                "method": "PUT",
+                "path": f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                "headers": [(b"authorization", f"Bearer {_CALLER_TOKEN}".encode())],
+                "query_string": b"",
+            }
+        )
+        with patch_coord_proxy_sleep():
+            response = await set_ci_node_config(
+                UUID(machine_id),
+                CiNodeConfig(enabled=True),
+                request,
+                db=async_db_session,
+                current_user=test_user,
+            )
+        assert transport.ci_node_attempts == 1
+        assert response.dispatched is False
+        assert response.dispatch_status == 502
+        assert response.dispatch_error == "stored_for_next_connect"
+        assert response.dispatch_detail == _STORED_DETAIL
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            _publish_failed(502, {}),
+            _publish_failed(502, {"stored": False}),
+            _publish_failed(502, {"stored": "true"}),
+            httpx.Response(502, content=b"<html>bad gateway</html>"),
+            httpx.Response(502, json=[{"stored": True}]),
+            httpx.Response(502, json={"error": "other", "stored": True}),
+            _publish_failed(503, {"stored": True}),
+            _publish_failed(504, {"stored": True}),
+        ],
+        ids=[
+            "absent_older_coord",
+            "stored_false",
+            "stored_not_a_bool",
+            "unparseable_body",
+            "non_object_body",
+            "stored_beside_another_error_code",
+            "stored_beside_a_503",
+            "stored_beside_a_504",
+        ],
+    )
+    async def test_ci_node_502_without_stored_true_reads_as_today(
+        self,
+        async_db_session: AsyncSession,
+        test_user,
+        monkeypatch,
+        answer: httpx.Response,
+    ) -> None:
+        """Today a 502 is a gateway failure to ``post_to_coord``: retried to
+        exhaustion, then reported as coord being unavailable. Unchanged."""
+        body, attempts = await self._put(
+            async_db_session, test_user, monkeypatch, answer, "not-stored-502-box"
+        )
+        assert attempts == 3
+        assert body["dispatched"] is False
+        assert body["dispatch_status"] is None
+        assert body["dispatch_error"] is None
+        assert body["dispatch_detail"] == (
+            "Coord is temporarily unavailable (likely a rolling deploy); retry shortly."
+        )
+        assert body["dispatched_at"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [400, 404], ids=["a_400", "a_404"])
+    async def test_ci_node_stored_beside_a_refusal_is_still_a_refusal(
+        self,
+        async_db_session: AsyncSession,
+        test_user,
+        monkeypatch,
+        status: int,
+    ) -> None:
+        body, attempts = await self._put(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            _publish_failed(status, {"stored": True}),
+            f"stored-beside-{status}-box",
+        )
+        assert attempts == 1
+        assert body["dispatched"] is False
+        assert body["dispatch_status"] == status
+        assert body["dispatch_error"] == "directive_publish_failed"
+        # Today's reading: coord's own message, verbatim.
+        assert body["dispatch_detail"] == _COORD_PUBLISH_FAILED_MESSAGE
+
+    @pytest.mark.asyncio
+    async def test_ci_node_200_carrying_stored_true_is_delivered_as_today(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        body, attempts = await self._put(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            httpx.Response(200, json={"dispatched": True, "stored": True}),
+            "stored-200-box",
+        )
+        assert attempts == 1
+        assert body["dispatched"] is True
+        assert body["dispatch_error"] is None
+        assert body["dispatched_at"] is not None
+
+
+_SUPERSEDED_DETAIL = (
+    "The coordinator already holds a newer settings change for this machine "
+    "and will use it instead of this one, so the settings saved here may not "
+    "be what the machine is using."
+)
+_SUPERSEDED_BODY = {"dispatched": False, "stored": False, "superseded_by_newer": True}
+
+
+class TestCiNodeSupersededByNewer:
+    """Coord answers 200 ``{"dispatched": false, "superseded_by_newer": true}``
+    when a concurrent, newer directive for the same device won its store race
+    (qontinui-coord#4406): nothing was published for THIS request, so the PUT
+    must not report it as delivered. A 2xx whose body carries no
+    ``dispatched: false`` keeps today's delivered reading."""
+
+    async def _machine(self, client, device_id: str, name: str) -> str:
+        r = await client.post(
+            f"{API_PREFIX}/machines/dispatch-enroll",
+            json={"name": name, "target_device_id": device_id},
+        )
+        assert r.status_code == 201, r.text
+        return r.json()["machine"]["id"]
+
+    async def _two_puts(
+        self,
+        async_db_session,
+        test_user,
+        monkeypatch,
+        second_answer,
+        name,
+        second_payload: dict | None = None,
+    ) -> tuple[str, dict, int]:
+        """A first PUT coord delivers, then a second PUT answered with
+        ``second_answer``. Returns the first send's ``dispatched_at``, the
+        second PUT's body, and the dispatch attempt count."""
+        app = _build_app(db_session=async_db_session, user=test_user)
+        transport = _CiNodeCoordTransport(
+            httpx.Response(200, json={"dispatched": True})
+        )
+        monkeypatch.setattr("app.services.coord_proxy.httpx", transport.scoped_httpx())
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        with patch_coord_proxy_sleep():
+            async with _bearer_client(app) as client:
+                machine_id = await self._machine(client, device_id, name)
+                url = f"{API_PREFIX}/machines/{machine_id}/ci-node"
+                first = await client.put(url, json={"enabled": True})
+                assert first.status_code == 200, first.text
+                sent_at = first.json()["dispatched_at"]
+                assert sent_at is not None
+                transport.answer = second_answer
+                second = await client.put(
+                    url, json=second_payload or {"enabled": False}
+                )
+        assert second.status_code == 200, second.text
+        return sent_at, second.json(), transport.ci_node_attempts
+
+    @pytest.mark.asyncio
+    async def test_superseded_200_is_not_delivered(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        sent_at, body, attempts = await self._two_puts(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            httpx.Response(200, json=_SUPERSEDED_BODY),
+            "superseded-box",
+        )
+        assert attempts == 2
+        assert body["dispatched"] is False
+        assert body["dispatch_status"] == 200
+        assert body["dispatch_error"] == "superseded_by_newer"
+        assert body["dispatch_detail"] == _SUPERSEDED_DETAIL
+        # Nothing was published for this request: the earlier send's
+        # timestamp stands.
+        assert body["dispatched_at"] == sent_at
+        # The save itself still landed.
+        assert body["requested"]["enabled"] is False
+
+    @pytest.mark.asyncio
+    async def test_superseded_wins_over_the_model_access_relay_check(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """A superseded body carries no ``applied`` echo, so a save that set
+        ``model_access`` would read as ``model_access_unconfirmed`` if the
+        relay check ran first. It must read as superseded."""
+        sent_at, body, _ = await self._two_puts(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            httpx.Response(200, json=_SUPERSEDED_BODY),
+            "superseded-model-access-box",
+            second_payload={"enabled": False, "model_access": True},
+        )
+        assert body["dispatched"] is False
+        assert body["dispatch_error"] == "superseded_by_newer"
+        assert body["dispatched_at"] == sent_at
+
+    @pytest.mark.asyncio
+    async def test_dispatched_false_without_a_known_reason_is_not_delivered(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """``dispatched: false`` with no ``superseded_by_newer: true`` is still
+        not a delivery, and is not given the superseded copy."""
+        sent_at, body, _ = await self._two_puts(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            httpx.Response(
+                200, json={"dispatched": False, "superseded_by_newer": "yes"}
+            ),
+            "not-dispatched-box",
+        )
+        assert body["dispatched"] is False
+        assert body["dispatch_status"] == 200
+        assert body["dispatch_error"] == "coord_not_dispatched"
+        assert body["dispatched_at"] == sent_at
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            httpx.Response(200, json={"dispatched": True}),
+            httpx.Response(200, json={"ok": True}),
+            httpx.Response(200, json={"dispatched": "false"}),
+            httpx.Response(200, json=[{"dispatched": False}]),
+            httpx.Response(200, content=b"accepted"),
+        ],
+        ids=[
+            "dispatched_true",
+            "field_absent_older_coord",
+            "dispatched_not_a_bool",
+            "non_object_body",
+            "non_json_body",
+        ],
+    )
+    async def test_200_without_dispatched_false_is_delivered_as_today(
+        self,
+        async_db_session: AsyncSession,
+        test_user,
+        monkeypatch,
+        answer: httpx.Response,
+    ) -> None:
+        sent_at, body, attempts = await self._two_puts(
+            async_db_session, test_user, monkeypatch, answer, "delivered-box"
+        )
+        assert attempts == 2
+        assert body["dispatched"] is True
+        assert body["dispatch_error"] is None
+        assert body["dispatched_at"] is not None
+        assert body["dispatched_at"] >= sent_at
 
 
 async def _new_user(db: AsyncSession, label: str):
