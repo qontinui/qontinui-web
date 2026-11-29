@@ -78,7 +78,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "coord_pr_events_merged_repo_created_idx"
-_PARENT_REVISION_ID = "coord_second_tier_idx_01"
+_PARENT_REVISION_ID = "agent_action_exceptions_01_create"
 _REVISION_FILENAME = f"{_REVISION_ID}.py"
 _INDEX_NAME = "idx_pr_events_merged_repo_created"
 _REPO = "o/merged-idx-test"
