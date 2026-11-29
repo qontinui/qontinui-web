@@ -48,9 +48,10 @@ What this migration creates
 Why these tables carry an FK when newer session-linked columns do not
 =====================================================================
 
-``coord.gates.agent_session_id`` and the lineage tables deliberately omit an
-FK to ``coord.agent_sessions(id)`` because their writes may race ahead of the
-session-row upsert. Neither table here has that race: every write is keyed by
+``coord.gates.agent_session_id`` and the newer lineage tables
+(``agent_logs``, ``prompt_injection_events``, ``footprint_drift_events``)
+deliberately omit an FK to ``coord.agent_sessions(id)`` because their writes
+may race ahead of the session-row upsert. Neither table here has that race: every write is keyed by
 a session that ``validated_provenance_session`` has already proven, and that
 proof is ``agent_sessions::session_on_device`` — a read of the very
 ``coord.agent_sessions`` row the FK names. So the FK can never refuse a
@@ -77,6 +78,10 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Create both tables and the activity index. Idempotent."""
+    # Each FK takes SHARE ROW EXCLUSIVE on coord.agent_sessions, which coord
+    # writes on every session upsert. Bound the wait so a blocked apply fails
+    # fast instead of queueing every writer behind it.
+    op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute("CREATE SCHEMA IF NOT EXISTS coord")
     op.execute(
         """
