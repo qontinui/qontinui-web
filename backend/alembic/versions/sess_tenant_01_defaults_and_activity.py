@@ -48,10 +48,11 @@ What this migration creates
 Why these tables carry an FK when newer session-linked columns do not
 =====================================================================
 
-``coord.gates.agent_session_id`` and the newer lineage tables
-(``agent_logs``, ``prompt_injection_events``, ``footprint_drift_events``)
-deliberately omit an FK to ``coord.agent_sessions(id)`` because their writes
-may race ahead of the session-row upsert. Neither table here has that race: every write is keyed by
+``coord.gates.agent_session_id`` deliberately omits an FK to
+``coord.agent_sessions(id)`` because a gate registration may race ahead of the
+session-row upsert (``coord_sesscompl_03_gates_agent_session_id``), matching
+the newer lineage tables (``agent_logs``, ``prompt_injection_events``,
+``footprint_drift_events``), which treat the column as a best-effort link. Neither table here has that race: every write is keyed by
 a session that ``validated_provenance_session`` has already proven, and that
 proof is ``agent_sessions::session_on_device`` — a read of the very
 ``coord.agent_sessions`` row the FK names. So the FK can never refuse a
@@ -123,5 +124,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Drop both tables (the index goes with its table). Idempotent."""
+    # Dropping an FK-bearing table also locks coord.agent_sessions; bound it.
+    op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute("DROP TABLE IF EXISTS coord.session_tenant_activity")
     op.execute("DROP TABLE IF EXISTS coord.session_tenant_defaults")
