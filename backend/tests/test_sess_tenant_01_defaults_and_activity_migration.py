@@ -144,11 +144,15 @@ def _primary_key(engine: Engine, table: str) -> list[str]:
         return [r[0] for r in conn.execute(sql, {"qualified": f"{_SCHEMA}.{table}"})]
 
 
-def _cascade_fks(engine: Engine, table: str) -> list[tuple[str, str]]:
-    """(referenced table, delete action) for each FK on ``table``."""
+def _cascade_fks(engine: Engine, table: str) -> list[tuple[bool, str]]:
+    """(references coord.agent_sessions?, delete action) for each FK on ``table``.
+
+    Compared by OID, not by ``regclass::text``, whose rendering drops the
+    schema when ``coord`` is on the connection's search_path.
+    """
     sql = text(
         """
-        SELECT c.confrelid::regclass::text, c.confdeltype
+        SELECT c.confrelid = to_regclass('coord.agent_sessions'), c.confdeltype
           FROM pg_constraint c
          WHERE c.contype = 'f'
            AND c.conrelid = to_regclass(:qualified)
@@ -175,7 +179,7 @@ def _assert_shape(engine: Engine, label: str) -> None:
                 assert got is not None and default in got, (label, table, name, got)
         assert _primary_key(engine, table) == _PRIMARY_KEYS[table], (label, table)
         # 'c' = ON DELETE CASCADE.
-        assert _cascade_fks(engine, table) == [("coord.agent_sessions", "c")], (
+        assert _cascade_fks(engine, table) == [(True, "c")], (
             label,
             table,
         )
