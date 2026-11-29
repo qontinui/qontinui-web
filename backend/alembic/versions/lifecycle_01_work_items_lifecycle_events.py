@@ -221,7 +221,7 @@ coupled edits: ``down_revision`` and the ``Revises:`` line below (the test
 parses its parent from this file).
 
 Revision ID: lifecycle_01_work_items_lifecycle_events
-Revises: coord_subprojects_05_note_events
+Revises: pressure_stops_01_resource_pressure_stop_events
 Create Date: 2026-11-24
 
 """
@@ -234,7 +234,9 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "lifecycle_01_work_items_lifecycle_events"
-down_revision: str | Sequence[str] | None = "coord_subprojects_05_note_events"
+down_revision: str | Sequence[str] | None = (
+    "pressure_stops_01_resource_pressure_stop_events"
+)
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
