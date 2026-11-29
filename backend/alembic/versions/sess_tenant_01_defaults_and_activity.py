@@ -1,7 +1,7 @@
 """coord.session_tenant_defaults + coord.session_tenant_activity
 
 Revision ID: sess_tenant_01_defaults_and_activity
-Revises: agent_action_exceptions_01_create
+Revises: pressure_stops_01_resource_pressure_stop_events
 Create Date: 2026-11-29
 
 Phase 1 of plan
@@ -72,7 +72,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "sess_tenant_01_defaults_and_activity"
-down_revision: str | Sequence[str] | None = "agent_action_exceptions_01_create"
+down_revision: str | Sequence[str] | None = "pressure_stops_01_resource_pressure_stop_events"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
