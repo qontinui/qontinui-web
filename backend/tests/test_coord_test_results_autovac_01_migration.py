@@ -26,7 +26,7 @@ from tests._alembic_harness import (
     run_alembic,
 )
 
-_PARENT_REVISION_ID = "agent_action_exceptions_01_create"
+_PARENT_REVISION_ID = "coord_pr_events_merged_repo_created_idx"
 _AUTOVAC_REVISION_ID = "coord_test_results_autovac_01"
 
 
