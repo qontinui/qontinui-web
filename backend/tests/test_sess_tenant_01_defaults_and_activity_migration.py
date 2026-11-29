@@ -32,7 +32,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "sess_tenant_01_defaults_and_activity"
-_PARENT_REVISION_ID = "agent_action_exceptions_01_create"
+_PARENT_REVISION_ID = "pressure_stops_01_resource_pressure_stop_events"
 _REVISION_FILENAME = "sess_tenant_01_defaults_and_activity.py"
 
 _SCHEMA = "coord"
