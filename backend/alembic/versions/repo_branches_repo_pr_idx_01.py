@@ -103,7 +103,7 @@ the three point reads (as generic plans) and the ``LATERAL`` realizations shape 
 on the index.
 
 Revision ID: repo_branches_repo_pr_idx_01
-Revises: wtcensus_volpath_01_resolved_volume_paths
+Revises: sess_tenant_01_defaults_and_activity
 Create Date: 2026-11-28
 
 """
@@ -114,7 +114,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "repo_branches_repo_pr_idx_01"
-down_revision: str | Sequence[str] | None = "wtcensus_volpath_01_resolved_volume_paths"
+down_revision: str | Sequence[str] | None = "sess_tenant_01_defaults_and_activity"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
