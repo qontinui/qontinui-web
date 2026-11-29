@@ -15918,6 +15918,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/plans/{slug}/schedule-metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Coord Plan Schedule Metadata
+         * @description Write a work-unit's SCHEDULE metadata (tenant-scoped, admin-gated).
+         *
+         *     Plan ``2026-11-25-overview-timeline-and-milestones-derive-from-coord``
+         *     Phase 5: the Project Overview derives its phases, phase-to-unit links and
+         *     milestone links from a unit's ``metadata`` and shows nothing a person
+         *     cannot correct in coord, so this is the person's door for exactly those
+         *     keys. The dashboard sends ``{"metadata_patch": {...}, "from_updated_at"?}``;
+         *     coord's ``POST /coord/work-units/{slug}/operator-schedule-metadata`` owns
+         *     the closed key set (``phases``, ``phase_units``, ``parent``,
+         *     ``parent_phase``, ``intent_initiative``) and every validation, and its typed
+         *     422 (``{"error": "metadata_key_not_allowed", "key": ...}``) is forwarded
+         *     verbatim. ``by_actor`` is the authenticated operator, never the browser's.
+         */
+        patch: operations["api_v1_operations_plans_slug_schedule_metadata_patch"];
+        trace?: never;
+    };
     "/api/v1/operations/plans/{slug}/transition": {
         parameters: {
             query?: never;
@@ -32041,9 +32072,10 @@ export interface components {
          * CiNodeConfig
          * @description The ``CiNodeSettings`` fields, with the runner's own defaults.
          *
-         *     ``model_access`` is the exception: its default is ``None`` ("not set
-         *     here"), not the runner's ``True``, because an absent value must leave the
-         *     runner's stored consent alone rather than overwrite it.
+         *     ``model_access`` and ``canonical_converge`` are the exceptions: their
+         *     default is ``None`` ("not set here"), not the runner's own value, because
+         *     an absent value must leave the runner's stored consent or grant alone
+         *     rather than overwrite it.
          *
          *     The defaults are copied from the Rust ``Default for CiNodeSettings`` impl
          *     on purpose: a machine that has never been configured here must round-trip
@@ -32052,6 +32084,8 @@ export interface components {
          *     from the host — not a fixed number.
          */
         CiNodeConfig: {
+            /** Canonical Converge */
+            canonical_converge?: boolean | null;
             /**
              * Enabled
              * @default false
@@ -32077,7 +32111,10 @@ export interface components {
          *     now" is named for what it actually is. Web has no read-back channel for the
          *     runner's settings file, so it reports what was requested, when it was
          *     handed to coord, and whether coord could even reach the device — and never
-         *     asserts that the device applied it.
+         *     asserts that the device applied it. So ``requested.model_access`` and
+         *     ``requested.canonical_converge`` reading ``None`` mean the latest save here
+         *     did not set them (nothing was ever saved, or the owner chose to leave them
+         *     as set on the machine), not that the device holds no consent or grant.
          */
         CiNodeConfigResponse: {
             /**
@@ -32085,6 +32122,8 @@ export interface components {
              * @default false
              */
             configured: boolean;
+            /** Consent Relay Errors */
+            consent_relay_errors?: string[] | null;
             /** Coord Device Id */
             coord_device_id?: string | null;
             /** Dispatch Detail */
@@ -84975,6 +85014,43 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_plans_slug_schedule_metadata_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
