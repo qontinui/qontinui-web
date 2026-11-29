@@ -9485,8 +9485,19 @@
         "type": "object"
       },
       "CiNodeConfig": {
-        "description": "The ``CiNodeSettings`` fields, with the runner's own defaults.\n\n``model_access`` is the exception: its default is ``None`` (\"not set\nhere\"), not the runner's ``True``, because an absent value must leave the\nrunner's stored consent alone rather than overwrite it.\n\nThe defaults are copied from the Rust ``Default for CiNodeSettings`` impl\non purpose: a machine that has never been configured here must round-trip\nas the posture the runner actually ships with, never as a friendlier one.\nSince qontinui-runner#1684 that posture's capacity is ``None`` \u2014 derived\nfrom the host \u2014 not a fixed number.",
+        "description": "The ``CiNodeSettings`` fields, with the runner's own defaults.\n\n``model_access`` and ``canonical_converge`` are the exceptions: their\ndefault is ``None`` (\"not set here\"), not the runner's own value, because\nan absent value must leave the runner's stored consent or grant alone\nrather than overwrite it.\n\nThe defaults are copied from the Rust ``Default for CiNodeSettings`` impl\non purpose: a machine that has never been configured here must round-trip\nas the posture the runner actually ships with, never as a friendlier one.\nSince qontinui-runner#1684 that posture's capacity is ``None`` \u2014 derived\nfrom the host \u2014 not a fixed number.",
         "properties": {
+          "canonical_converge": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Converge"
+          },
           "enabled": {
             "default": false,
             "title": "Enabled",
@@ -9536,12 +9547,26 @@
         "type": "object"
       },
       "CiNodeConfigResponse": {
-        "description": "A machine's DESIRED CI-node configuration and how far it has travelled.\n\nEvery field that could be mistaken for \"what the runner is running right\nnow\" is named for what it actually is. Web has no read-back channel for the\nrunner's settings file, so it reports what was requested, when it was\nhanded to coord, and whether coord could even reach the device \u2014 and never\nasserts that the device applied it.",
+        "description": "A machine's DESIRED CI-node configuration and how far it has travelled.\n\nEvery field that could be mistaken for \"what the runner is running right\nnow\" is named for what it actually is. Web has no read-back channel for the\nrunner's settings file, so it reports what was requested, when it was\nhanded to coord, and whether coord could even reach the device \u2014 and never\nasserts that the device applied it. So ``requested.model_access`` and\n``requested.canonical_converge`` reading ``None`` mean the latest save here\ndid not set them (nothing was ever saved, or the owner chose to leave them\nas set on the machine), not that the device holds no consent or grant.",
         "properties": {
           "configured": {
             "default": false,
             "title": "Configured",
             "type": "boolean"
+          },
+          "consent_relay_errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Relay Errors"
           },
           "coord_device_id": {
             "anyOf": [
@@ -13734,6 +13759,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -13967,6 +13997,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -24051,6 +24086,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -27963,6 +28003,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -32163,6 +32208,15 @@
             "title": "Version",
             "type": "integer"
           },
+          "visibility": {
+            "default": "internal",
+            "enum": [
+              "internal",
+              "shared"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          },
           "withdrawn": {
             "default": false,
             "title": "Withdrawn",
@@ -32186,7 +32240,7 @@
         "type": "object"
       },
       "IntentDocumentUpdate": {
-        "description": "Absent fields are left alone. ``overview_order: null`` returns the\ndocument to the page's default order; ``body`` cannot be cleared.",
+        "description": "Absent fields are left alone. ``overview_order: null`` returns the\ndocument to the page's default order; ``body`` cannot be cleared.\n``visibility`` sets the frontmatter's ``visibility:`` key and nothing else\nin the block; ``visibility: null`` leaves it alone, like an absent field.",
         "properties": {
           "body": {
             "anyOf": [
@@ -32213,6 +32267,21 @@
               }
             ],
             "title": "Overview Order"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "enum": [
+                  "internal",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
           }
         },
         "title": "IntentDocumentUpdate",
@@ -32262,6 +32331,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -37658,6 +37732,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -41471,6 +41550,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -42478,6 +42562,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -49491,6 +49580,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -51924,6 +52018,10 @@
             "title": "Can Edit",
             "type": "boolean"
           },
+          "can_read": {
+            "title": "Can Read",
+            "type": "boolean"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -51963,6 +52061,7 @@
           "description",
           "operations",
           "can_edit",
+          "can_read",
           "schemas"
         ],
         "title": "ResourceDescriptor",
@@ -83638,6 +83737,49 @@
           }
         ],
         "summary": "Create Package",
+        "tags": [
+          "code-packages"
+        ]
+      }
+    },
+    "/api/v1/code-packages/packages/by-slug/{slug}": {
+      "get": {
+        "description": "Get detailed package information by the package's URL slug.",
+        "operationId": "api_v1_code_packages_packages_by_slug_slug_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageDetailRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Package Details By Slug",
         "tags": [
           "code-packages"
         ]
@@ -115718,6 +115860,70 @@
         ]
       }
     },
+    "/api/v1/operations/plans/{slug}/schedule-metadata": {
+      "patch": {
+        "description": "Write a work-unit's SCHEDULE metadata (tenant-scoped, admin-gated).\n\nPlan ``2026-11-25-overview-timeline-and-milestones-derive-from-coord``\nPhase 5: the Project Overview derives its phases, phase-to-unit links and\nmilestone links from a unit's ``metadata`` and shows nothing a person\ncannot correct in coord, so this is the person's door for exactly those\nkeys. The dashboard sends ``{\"metadata_patch\": {...}, \"from_updated_at\"?}``;\ncoord's ``POST /coord/work-units/{slug}/operator-schedule-metadata`` owns\nthe closed key set (``phases``, ``phase_units``, ``parent``,\n``parent_phase``, ``intent_initiative``) and every validation, and its typed\n422 (``{\"error\": \"metadata_key_not_allowed\", \"key\": ...}``) is forwarded\nverbatim. ``by_actor`` is the authenticated operator, never the browser's.",
+        "operationId": "api_v1_operations_plans_slug_schedule_metadata_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "pattern": "^\\.*[A-Za-z0-9_-][A-Za-z0-9._-]*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Patch Coord Plan Schedule Metadata Api V1 Operations Plans  Slug  Schedule Metadata Patch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Coord Plan Schedule Metadata",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/v1/operations/plans/{slug}/transition": {
       "post": {
         "description": "Transition a work-unit to a new status (tenant-scoped, admin-gated).\n\nThe dashboard sends ``{\"status\": \"<new>\", \"note\": \"<optional>\"}``. The\ncoord ``POST /coord/work-units/{slug}/operator-transition`` route expects\n``{\"to_status\": \"<new>\", \"by_actor\": \"<who>\", \"reason\": \"<optional>\"}``\n(``to_status`` + ``by_actor`` both required, non-empty) \u2014 the SAME wire\nshape the retired ``/coord/plans/{slug}/transition`` used. Remap the\noperator-friendly body onto that contract here so the dashboard control\nstays unchanged. ``by_actor`` is stamped with the operator marker (this\nsurface is an admin lever audited via the history ``by_actor`` column).",
@@ -121586,7 +121792,7 @@
     },
     "/api/v1/overview/change-log": {
       "get": {
-        "description": "Newest first. Readable by any member, like the records it describes.",
+        "description": "Newest first. Readable by any member holding a team role. A caller\nwithout one is refused (403 ``not_shared_with_you``, by\n:func:`get_overview_access`) for every resource, ``marked`` ones too:\neach row carries a write's before and after values, which would show an\nunshared document's text.",
         "operationId": "api_v1_overview_change_log_get",
         "parameters": [
           {
