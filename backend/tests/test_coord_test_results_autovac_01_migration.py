@@ -26,7 +26,7 @@ from tests._alembic_harness import (
     run_alembic,
 )
 
-_PARENT_REVISION_ID = "wtcensus_volpath_01_resolved_volume_paths"
+_PARENT_REVISION_ID = "sess_tenant_01_defaults_and_activity"
 _AUTOVAC_REVISION_ID = "coord_test_results_autovac_01"
 
 
