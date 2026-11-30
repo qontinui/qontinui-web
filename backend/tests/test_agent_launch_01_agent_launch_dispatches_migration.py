@@ -87,6 +87,7 @@ _CONSTRAINT_NAMES = frozenset(
         "ck_agent_launch_dispatches_dispatch_source_nonempty",
         "ck_agent_launch_dispatches_refused_reason",
         "ck_agent_launch_dispatches_replay_count",
+        "ck_agent_launch_dispatches_consumed_xor_refused",
     }
 )
 
@@ -217,13 +218,45 @@ def test_the_pending_index_is_partial_on_unconsumed_unrefused_rows() -> None:
     )
 
 
-def test_no_token_column_is_declared() -> None:
-    # Mutant killed: a `jwt` / `token` column added beside the payload (plan D2).
-    create_sql = _collapsed(upgrade_execute_calls(_revision_path())[0].sql)
-    declared = {c[0] for c in _COLUMNS}
+_COLUMN_DECL = re.compile(
+    r"[(,]\s*([a-z_][a-z0-9_]*)\s+(uuid|text|jsonb|timestamptz|integer|bigint)\b"
+)
+
+
+def _declared_columns(create_sql: str) -> list[str]:
+    """The column names the CREATE TABLE literal declares, in order.
+
+    ``--`` comments are stripped BEFORE collapsing, so a column written on the
+    line after a comment still follows its separating comma.
+    """
+    without_comments = re.sub(r"--[^\n]*", "", create_sql)
+    return [name for name, _ in _COLUMN_DECL.findall(_collapsed(without_comments))]
+
+
+def test_the_create_table_declares_exactly_the_contract_columns() -> None:
+    # Mutant killed: any column added to (or dropped from) the CREATE TABLE
+    # literal -- in particular a `jwt text,` / `token_jti text,` beside the
+    # payload (plan D2). The parse reads the revision's SQL, not _COLUMNS.
+    create_sql = upgrade_execute_calls(_revision_path())[0].sql
+    assert create_sql is not None
+    declared = _declared_columns(create_sql)
+    assert declared == [c[0] for c in _COLUMNS]
     for forbidden in ("jwt", "jwt_exp", "token", "token_jti"):
         assert forbidden not in declared
-        assert not re.search(rf"^\s*{forbidden}\s+\w", create_sql, re.M)
+
+
+def test_the_column_parser_sees_an_injected_token_column() -> None:
+    # Proves the test above can fail: the same parser over the real SQL with
+    # a `jwt text,` declaration spliced in (after a comment line, the hardest
+    # placement) reports it.
+    create_sql = upgrade_execute_calls(_revision_path())[0].sql
+    assert create_sql is not None
+    anchor = "replay_count      integer"
+    assert anchor in create_sql
+    mutated = create_sql.replace(
+        anchor, "-- a planted token\n            jwt text,\n            " + anchor
+    )
+    assert "jwt" in _declared_columns(mutated)
 
 
 # ---------------------------------------------------------------------------
@@ -245,9 +278,10 @@ _INSERT = text(
     """
     INSERT INTO coord.agent_launch_dispatches
         (agent_id, tenant_id, target_device_id, spawn_kind, dispatch_source,
-         payload, refused_at, refused_reason, replay_count)
+         payload, consumed_at, refused_at, refused_reason, replay_count)
     VALUES (:a, :t, :d, :spawn_kind, :dispatch_source, CAST(:payload AS jsonb),
-            CAST(:refused_at AS timestamptz), :refused_reason, :replay_count)
+            CAST(:consumed_at AS timestamptz), CAST(:refused_at AS timestamptz),
+            :refused_reason, :replay_count)
     """
 )
 
@@ -261,6 +295,7 @@ def _insert(engine: Engine, **overrides: Any) -> str:
         "spawn_kind": "escalate_review",
         "dispatch_source": "escalate_review_lane",
         "payload": {"agent_id": agent_id, "worktrees": []},
+        "consumed_at": None,
         "refused_at": None,
         "refused_reason": None,
         "replay_count": 0,
@@ -429,6 +464,14 @@ def test_the_payload_check_is_top_level_only(launches_db: Engine) -> None:
             "ck_agent_launch_dispatches_refused_reason",
         ),
         ({"replay_count": -1}, "ck_agent_launch_dispatches_replay_count"),
+        # A launch the runner acked as started is not a refusal.
+        (
+            {
+                "consumed_at": "2026-11-30T00:00:00Z",
+                "refused_at": "2026-11-30T00:00:01Z",
+            },
+            "ck_agent_launch_dispatches_consumed_xor_refused",
+        ),
     ],
 )
 def test_each_check_refuses_its_bad_row(
@@ -443,6 +486,54 @@ def test_a_refusal_may_carry_a_reason_or_none(launches_db: Engine) -> None:
         launches_db, refused_at="2026-11-30T00:00:00Z", refused_reason="publish refused"
     )
     _insert(launches_db, refused_at="2026-11-30T00:00:00Z", refused_reason=None)
+
+
+@_needs_pg
+def test_a_consumed_launch_is_accepted_and_a_refusal_stamp_on_it_is_refused(
+    launches_db: Engine,
+) -> None:
+    # Mutant killed: dropping ck_agent_launch_dispatches_consumed_xor_refused,
+    # which would let a late spawn-failed turn a started launch into a refusal.
+    agent_id = _insert(launches_db, consumed_at="2026-11-30T00:00:00Z")
+    with pytest.raises(IntegrityError) as excinfo:
+        with launches_db.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE coord.agent_launch_dispatches SET refused_at = now() "
+                    "WHERE agent_id = CAST(:a AS uuid)"
+                ),
+                {"a": agent_id},
+            )
+    assert excinfo.value.orig.diag.constraint_name == (  # type: ignore[union-attr]
+        "ck_agent_launch_dispatches_consumed_xor_refused"
+    )
+    # coord's own guarded stamp is a no-op on a consumed row, not an error.
+    with launches_db.begin() as conn:
+        updated = conn.execute(
+            text(
+                "UPDATE coord.agent_launch_dispatches SET refused_at = now() "
+                "WHERE agent_id = CAST(:a AS uuid) AND consumed_at IS NULL"
+            ),
+            {"a": agent_id},
+        ).rowcount
+    assert updated == 0
+
+
+_TENANT_ROLES = ("coord_tenant", "coord_tenant_preflight")
+
+
+@_needs_pg
+def test_the_tenant_roles_can_use_the_new_table(launches_db: Engine) -> None:
+    """``coordrls_01``'s default privileges must reach the new table, or the
+    first tenant-scoped coord write is a ``42501``."""
+    with launches_db.connect() as conn:
+        for role in _TENANT_ROLES:
+            for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                granted = conn.execute(
+                    text("SELECT has_table_privilege(:r, :rel, :p)"),
+                    {"r": role, "rel": f"coord.{_TABLE}", "p": privilege},
+                ).scalar_one()
+                assert granted is True, (role, privilege)
 
 
 @_needs_pg

@@ -45,6 +45,12 @@ Column authority
   ``ck_agent_launch_dispatches_refused_reason`` lets a reason exist only beside
   a ``refused_at``; a refusal with no reason is allowed (the refusal is the
   fact, the reason is detail).
+* ``ck_agent_launch_dispatches_consumed_xor_refused`` keeps ``consumed_at``
+  and ``refused_at`` from both being set: a launch the runner acked as started
+  is not a refusal (a session that started and then died is a different case,
+  read elsewhere). coord therefore stamps ``refused_at`` only ``WHERE
+  consumed_at IS NULL``, so a late ``spawn-failed`` after the ack is a no-op
+  rather than a constraint error.
 * ``replay_count`` counts replays served to the runner; never negative.
 * ``spawn_kind`` and ``dispatch_source`` are free text with a non-empty CHECK
   rather than an enumeration: the set of spawn kinds and dispatching lanes is
@@ -135,7 +141,9 @@ def upgrade() -> None:
             CONSTRAINT ck_agent_launch_dispatches_refused_reason
                 CHECK (refused_reason IS NULL OR refused_at IS NOT NULL),
             CONSTRAINT ck_agent_launch_dispatches_replay_count
-                CHECK (replay_count >= 0)
+                CHECK (replay_count >= 0),
+            CONSTRAINT ck_agent_launch_dispatches_consumed_xor_refused
+                CHECK (consumed_at IS NULL OR refused_at IS NULL)
         )
         """
     )
