@@ -55,7 +55,9 @@ function reasonOf(body: string | null): string | null {
   if (body === null) return null;
   const found = candidates(body);
   const innermost = found[found.length - 1];
-  if (!innermost) return str(body);
+  // A body that is not JSON (an HTML page from a proxy in front of coord) is
+  // not a reason anyone wrote for this refusal.
+  if (!innermost) return null;
   const error = str(innermost.error);
   const required = innermost.required;
   const requiredText = Array.isArray(required)

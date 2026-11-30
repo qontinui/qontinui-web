@@ -48,8 +48,8 @@ export default function ConditionsPage() {
             <p className="mt-1 text-sm text-muted-foreground">
               CI checks the code. This page keeps what ran, when and against
               which build: the product’s CI acceptance checks, checks of the
-              deployed site, and judged checks an AI agent runs against a
-              target URL. Judged checks are uncalibrated and gate nothing.
+              deployed site, and judged checks an AI agent runs against a target
+              URL. Judged checks are uncalibrated and gate nothing.
             </p>
           </div>
         </div>

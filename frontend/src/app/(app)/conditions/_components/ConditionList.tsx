@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { CheckHistory } from "./CheckHistory";
+import { groupIsIngested } from "./facets";
 import type {
   CheckHistoryResponse,
   Condition,
@@ -68,7 +69,11 @@ export function ConditionList({
   loadHistory,
 }: ConditionListProps) {
   const [newText, setNewText] = useState("");
-  const otherGroups = allGroups.filter((g) => g.group_id !== groupId);
+  // An ingested group's checks are its source's definitions: coord refuses a
+  // move into one (409 group_is_ingested), so it is not offered as a target.
+  const otherGroups = allGroups.filter(
+    (g) => g.group_id !== groupId && !groupIsIngested(g)
+  );
 
   // Swap the condition at `index` with its neighbor in `direction` (-1 up,
   // +1 down) and persist the full new order; the backend renumbers positions.

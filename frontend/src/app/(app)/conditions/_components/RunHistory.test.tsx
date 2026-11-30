@@ -501,6 +501,21 @@ describe("RunHistory: kinds, oracles and builds", () => {
     );
   });
 
+  it("says the build is unknown when coord could not read the run's facets", async () => {
+    await showRuns(
+      wireRun({
+        status: "unknown",
+        facets_unavailable: "store_columns_unavailable",
+      })
+    );
+    for (const el of screen.getAllByTestId("run-build")) {
+      expect(el.textContent).toContain("Build unknown");
+      expect(el.textContent).not.toContain("not recorded");
+    }
+    expect(screen.queryByTestId("run-kind")).toBeNull();
+    expect(screen.getByTestId("run-facets-unavailable")).toBeTruthy();
+  });
+
   it("says a run recorded no build, rather than showing nothing", async () => {
     await showRuns(deterministicRun({ status: "pass" }));
     const builds = screen.getAllByTestId("run-build");

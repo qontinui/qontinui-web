@@ -321,6 +321,26 @@ describe("GroupList kinds", () => {
     expect(screen.getByText("Shop acceptance")).toBeTruthy();
   });
 
+  it("drops a filter whose kind left the list, rather than hiding every group", async () => {
+    route({ groups: [JUDGED, INGESTED], health: { devices: [] } });
+    const { unmount } = render(<GroupList />);
+    await screen.findByText("Menu");
+    await userEvent.click(screen.getByTestId("kind-filter"));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "CI acceptance" })
+    );
+    await waitFor(() => expect(screen.queryByText("Menu")).toBeNull());
+    // A reload drops the filtered kind: the list now holds only the judged
+    // group (as after the last ingested group was deleted elsewhere).
+    route({ groups: [JUDGED], health: { devices: [] } });
+    patch.mockResolvedValue(undefined);
+    await userEvent.click(
+      within(rowOf("Shop acceptance")).getByRole("switch", { name: "Enabled" })
+    );
+    expect(await screen.findByText("Menu")).toBeTruthy();
+    unmount();
+  });
+
   it("offers no kind filter when every group is one kind", async () => {
     route({ groups: [JUDGED], health: { devices: [] } });
     render(<GroupList />);

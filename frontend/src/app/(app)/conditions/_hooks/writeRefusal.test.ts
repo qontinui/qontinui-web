@@ -56,6 +56,15 @@ describe("describeWriteFailure", () => {
     expect(text).toContain("Read-only: add condition: this group's results");
   });
 
+  it("does not quote a non-JSON 403 body as a reason", () => {
+    const err = new Error(
+      "PATCH x failed: 403 - <!DOCTYPE html><html>Forbidden</html>"
+    );
+    expect(describeWriteFailure(err, "Failed to update group")).toBe(
+      "Not allowed: the server refused this change without saying why."
+    );
+  });
+
   it("leaves any other failure as its own message", () => {
     const err = new Error("POST x failed: 500 - boom");
     expect(describeWriteFailure(err, "Failed to add condition")).toBe(

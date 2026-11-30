@@ -199,8 +199,15 @@ export function GroupList() {
 
   // Kinds present, so the filter offers only what can narrow the list.
   const kinds = [...new Set(groups.map((g) => g.kind ?? ""))].filter(Boolean);
+  // A filter on a kind no group has any more (its last group was deleted, or
+  // a reload dropped it) would hide every group with no control left to clear
+  // it, so it reads as "all kinds".
+  const activeKind =
+    kindFilter !== ALL_KINDS && kinds.length > 1 && kinds.includes(kindFilter)
+      ? kindFilter
+      : ALL_KINDS;
   const visible = groups
-    .filter((g) => kindFilter === ALL_KINDS || g.kind === kindFilter)
+    .filter((g) => activeKind === ALL_KINDS || g.kind === activeKind)
     .map((g, i) => ({ g, i }))
     .sort((a, b) => attentionRank(a.g) - attentionRank(b.g) || a.i - b.i)
     .map(({ g }) => g);
@@ -233,7 +240,7 @@ export function GroupList() {
 
       <div className="flex items-center justify-end gap-2">
         {kinds.length > 1 && (
-          <Select value={kindFilter} onValueChange={setKindFilter}>
+          <Select value={activeKind} onValueChange={setKindFilter}>
             <SelectTrigger
               className="h-9 w-48"
               aria-label="Filter by kind"
@@ -328,6 +335,16 @@ export function GroupList() {
                       </span>
                       <KindBadge kind={group.kind} />
                     </div>
+                    {group.facets_unavailable && (
+                      <p
+                        className="mt-0.5 text-xs text-muted-foreground"
+                        data-testid="group-facets-unavailable"
+                      >
+                        Kind, source and oracle could not be read (
+                        {group.facets_unavailable}); whether this group is read
+                        from a source is unknown.
+                      </p>
+                    )}
                     {ingested ? (
                       <div className="mt-0.5 space-y-0.5 text-xs text-muted-foreground">
                         <p className="truncate" data-testid="ingest-source">
@@ -363,7 +380,10 @@ export function GroupList() {
 
                   {groupIsUncalibrated(group) &&
                   isVerdictStatus(group.last_status) ? (
-                    <UncalibratedBadge said={group.last_status as string} />
+                    <UncalibratedBadge
+                      said={group.last_status as string}
+                      oracle={group.oracle}
+                    />
                   ) : (
                     <StatusBadge
                       status={group.last_status}

@@ -165,6 +165,8 @@ interface VerdictRowProps {
   changedSince?: boolean;
   /** A model gave this verdict: it is attention, never a pass or a fail. */
   uncalibrated?: boolean;
+  /** Who gave an uncalibrated verdict, in words ("model", "source"). */
+  saidBy?: string;
 }
 
 function VerdictRow({
@@ -174,9 +176,10 @@ function VerdictRow({
   evidence,
   changedSince = false,
   uncalibrated = false,
+  saidBy = "model",
 }: VerdictRowProps) {
   const modelVerdict = uncalibrated && isVerdictStatus(verdict);
-  const shownLabel = modelVerdict ? `model said ${verdict}` : label;
+  const shownLabel = modelVerdict ? `${saidBy} said ${verdict}` : label;
   return (
     <li className="flex items-start gap-2">
       <VerdictMark verdict={modelVerdict ? "attention" : verdict} />
@@ -371,7 +374,7 @@ function RunRow({ run, getRun, conditionText, currentText }: RunRowProps) {
       <button
         type="button"
         onClick={() => void toggle()}
-        className="flex w-full items-center gap-3 px-3 py-2 text-left"
+        className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left"
         aria-expanded={expanded}
       >
         {expanded ? (
@@ -380,7 +383,7 @@ function RunRow({ run, getRun, conditionText, currentText }: RunRowProps) {
           <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
         )}
         {uncalibrated && isVerdictStatus(shown.status) ? (
-          <UncalibratedBadge said={shown.status} />
+          <UncalibratedBadge said={shown.status} oracle={shown.oracle} />
         ) : (
           <StatusBadge
             status={shown.status}
@@ -395,8 +398,11 @@ function RunRow({ run, getRun, conditionText, currentText }: RunRowProps) {
           sha={shown.build_sha}
           basis={shown.build_sha_basis}
           branch={shown.source_git_ref}
-          className="hidden md:inline"
+          unavailable={shown.facets_unavailable}
         />
+        <span className="hidden text-xs text-muted-foreground sm:inline">
+          {oracleLabel(shown.oracle)}
+        </span>
         <span className="ml-auto text-xs text-muted-foreground">
           {fmtTime(shown.started_at)}
           {duration ? ` · ${duration}` : ""}
@@ -452,6 +458,11 @@ function RunRow({ run, getRun, conditionText, currentText }: RunRowProps) {
                     label={verdictLabel(res.verdict)}
                     evidence={res.evidence}
                     uncalibrated={uncalibrated}
+                    saidBy={
+                      !shown.oracle || shown.oracle === "model"
+                        ? "model"
+                        : "source"
+                    }
                   />
                 );
               })}
@@ -471,20 +482,21 @@ function RunRow({ run, getRun, conditionText, currentText }: RunRowProps) {
           )}
 
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span data-testid="run-kind">Kind: {kindLabel(shown.kind)}</span>
-            <span data-testid="run-oracle">
-              Oracle: {oracleLabel(shown.oracle)}
-              {uncalibrated ? " (uncalibrated)" : ""}
-            </span>
-            <BuildLabel
-              sha={shown.build_sha}
-              basis={shown.build_sha_basis}
-              branch={shown.source_git_ref}
-            />
-            {shown.facets_unavailable && (
-              <span>
-                Kind, oracle and build unavailable ({shown.facets_unavailable})
+            {shown.facets_unavailable ? (
+              <span data-testid="run-facets-unavailable">
+                Kind, oracle and build could not be read (
+                {shown.facets_unavailable})
               </span>
+            ) : (
+              <>
+                <span data-testid="run-kind">
+                  Kind: {kindLabel(shown.kind)}
+                </span>
+                <span data-testid="run-oracle">
+                  Oracle: {oracleLabel(shown.oracle)}
+                  {uncalibrated ? " (uncalibrated)" : ""}
+                </span>
+              </>
             )}
             <span>Started: {fmtTime(shown.started_at)}</span>
             <span>Finished: {fmtTime(shown.finished_at)}</span>
