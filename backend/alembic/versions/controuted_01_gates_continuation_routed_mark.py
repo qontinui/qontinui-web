@@ -1,7 +1,7 @@
 """coord.gates — continuation_routed_at / continuation_route, the durable routed mark
 
 Revision ID: controuted_01_gates_continuation_routed_mark
-Revises: coord_ci_runs_head_sha_idx_01
+Revises: coord_pr_holds_02_safety_loosening
 Create Date: 2026-11-10
 
 Phase 0 (web slice, lands FIRST) of plan
@@ -70,7 +70,7 @@ The coord side reads these columns only AFTER this migration is live (the "web
 migration FIRST" rule in ``alembic-sole-authorship``): a missing COLUMN, unlike
 a missing table, sails through coord's boot and fails at query time.
 
-Chains off the current single head ``coord_ci_runs_head_sha_idx_01`` (computed
+Chains off the current single head ``coord_pr_holds_02_safety_loosening`` (computed
 by ``scripts/ci/count_alembic_heads.py`` on this branch 2026-11-10: exactly one
 head across 738 revisions). coord re-points ``down_revision`` at land time if
 the head moves — no head reservation or stacked-on label needed.
@@ -82,7 +82,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "controuted_01_gates_continuation_routed_mark"
-down_revision: str | Sequence[str] | None = "coord_ci_runs_head_sha_idx_01"
+down_revision: str | Sequence[str] | None = "coord_pr_holds_02_safety_loosening"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
