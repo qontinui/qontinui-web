@@ -451,7 +451,13 @@ def test_only_an_authorized_launch_is_pullable(launches_db: Engine) -> None:
         published_at="2026-11-30T00:00:00Z",
         consumed_at="2026-11-30T00:00:01Z",
     )
-    _insert(launches_db, d=device, refused_at="2026-11-30T00:00:01Z")
+    # Published too, so only the refused_at IS NULL term excludes it.
+    _insert(
+        launches_db,
+        d=device,
+        published_at="2026-11-30T00:00:00Z",
+        refused_at="2026-11-30T00:00:01Z",
+    )
     with launches_db.connect() as conn:
         pending = [r.agent_id for r in conn.execute(_PENDING_FOR_DEVICE, {"d": device})]
     assert pending == [published]

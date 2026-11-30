@@ -95,12 +95,17 @@ Chaining
 ========
 
 ``down_revision = "coord_pr_holds_02_safety_loosening"`` — the single
-alembic head of ``origin/main`` after the branch's main merge (re-pointed
-from ``lifecycle_01_work_items_lifecycle_events``, which that merge forked)
-(``scripts/ci/count_alembic_heads.py`` printed ``HEAD_COUNT=1``). A re-point is
-three coupled edits: ``down_revision``, the ``Revises:`` line below, and
-``_PARENT_REVISION_ID`` in
-``tests/test_agent_launch_01_agent_launch_dispatches_migration.py``.
+alembic head of ``origin/main`` after the branch's main merge. It was
+re-pointed from ``lifecycle_01_work_items_lifecycle_events``, which that merge
+forked; afterwards ``scripts/ci/count_alembic_heads.py`` printed
+``HEAD_COUNT=1``.
+
+A re-point is three coupled edits, made together:
+
+1. ``down_revision`` in this file;
+2. the ``Revises:`` line at the end of this docstring;
+3. ``_PARENT_REVISION_ID`` in
+   ``backend/tests/test_agent_launch_01_agent_launch_dispatches_migration.py``.
 
 Hand-authored; ``alembic revision --autogenerate`` was not run.
 
