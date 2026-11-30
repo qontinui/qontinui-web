@@ -68,13 +68,18 @@ def _get(client: TestClient, url: str, body: Any) -> tuple[Any, AsyncMock]:
 
 def test_history_proxies_to_coord_with_limit(client: TestClient):
     body = {"condition_id": "c1", "runs": [], "truncated": False, "limit": 5}
-    response, instance = _get(client, "/api/v1/conditions/items/c1/history?limit=5", body)
+    response, instance = _get(
+        client, "/api/v1/conditions/items/c1/history?limit=5", body
+    )
 
     assert response.status_code == 200
     assert response.json() == body
     assert instance.get.call_args.args[0].endswith("/coord/conditions/c1/history")
     assert instance.get.call_args.kwargs["params"] == {"limit": 5}
-    assert instance.get.call_args.kwargs["headers"]["Authorization"] == "Bearer cognito-token"
+    assert (
+        instance.get.call_args.kwargs["headers"]["Authorization"]
+        == "Bearer cognito-token"
+    )
 
 
 def test_history_without_limit_sends_no_query(client: TestClient):
