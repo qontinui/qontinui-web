@@ -11,6 +11,7 @@ transaction::
          replay_count)
         ix_agent_launch_dispatches_pending
             (target_device_id) WHERE consumed_at IS NULL AND refused_at IS NULL
+                                 AND published_at IS NOT NULL
 
 The coord half (``crates/coord/src/agent_launch_ledger.rs``, plan Phase 1.2)
 and the runner's replay/ack (Phase 1.3) are built against this table, so a
@@ -24,10 +25,11 @@ frame goes to the target runner's live socket and nothing records that it was
 sent or that a session started. A frame lost on a reconnect leaves a
 dispatched review, pr-fix or red-main-fix that never runs, and the lane reads
 the absence as a silent reviewer. This is the ledger behind that seam (plan
-D1): coord stamps the row BEFORE publishing, the runner replays unconsumed
-rows on reconnect and on its backstop poll, acks each one it launched
-(``consumed_at``), and a refused publish or a runner ``spawn-failed`` stamps
-``refused_at``.
+D1): coord stamps the row BEFORE publishing, sets ``published_at`` once its
+publish authorization admits the launch, the runner replays unconsumed
+published rows on reconnect and on its backstop poll, acks each one it
+launched (``consumed_at``), and a refused publish or a runner
+``spawn-failed`` stamps ``refused_at``.
 
 Column authority
 ================
@@ -40,8 +42,13 @@ Column authority
   even with a JSON ``null`` value, since ``->`` on a present key returns a
   jsonb ``null`` rather than SQL NULL. coord re-mints the agent token for the
   stored ``agent_id`` at replay; the token is never at rest here.
-* ``consumed_at`` / ``refused_at`` NULL means "not yet": a row with both NULL
-  is pending and is what the partial index serves.
+* ``published_at`` is NULLable with NO default: NULL means the row is
+  stamped but coord's publish authorization has not decided yet, and coord
+  sets it when the publish is authorized. A row is pullable only once
+  published, so a launch the authorization later refuses is never replayed
+  to a runner in the window between the stamp and the decision.
+* ``consumed_at`` / ``refused_at`` NULL means "not yet": a PUBLISHED row with
+  both NULL is pending and is what the partial index serves.
   ``ck_agent_launch_dispatches_refused_reason`` lets a reason exist only beside
   a ``refused_at``; a refusal with no reason is allowed (the refusal is the
   fact, the reason is detail).
@@ -55,6 +62,8 @@ Column authority
 * ``spawn_kind`` and ``dispatch_source`` are free text with a non-empty CHECK
   rather than an enumeration: the set of spawn kinds and dispatching lanes is
   coord's to grow, and a new lane must not need a migration to be recorded.
+  ``dispatch_source`` stays NOT NULL; coord COALESCEs it with ``spawn_kind``
+  when a caller names no lane.
 * ``tenant_id`` and ``target_device_id`` carry no foreign key, like
   ``coord.resource_pressure_stop_events``: coord takes the tenant from the
   dispatch and a device row may be retired before its history.
@@ -85,8 +94,9 @@ Idempotency / authorship posture
 Chaining
 ========
 
-``down_revision = "lifecycle_01_work_items_lifecycle_events"`` — the single
-alembic head of ``origin/main`` at authoring
+``down_revision = "coord_pr_holds_02_safety_loosening"`` — the single
+alembic head of ``origin/main`` after the branch's main merge (re-pointed
+from ``lifecycle_01_work_items_lifecycle_events``, which that merge forked)
 (``scripts/ci/count_alembic_heads.py`` printed ``HEAD_COUNT=1``). A re-point is
 three coupled edits: ``down_revision``, the ``Revises:`` line below, and
 ``_PARENT_REVISION_ID`` in
@@ -95,7 +105,7 @@ three coupled edits: ``down_revision``, the ``Revises:`` line below, and
 Hand-authored; ``alembic revision --autogenerate`` was not run.
 
 Revision ID: agent_launch_01_agent_launch_dispatches
-Revises: lifecycle_01_work_items_lifecycle_events
+Revises: coord_pr_holds_02_safety_loosening
 Create Date: 2026-11-30
 
 """
@@ -106,7 +116,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "agent_launch_01_agent_launch_dispatches"
-down_revision: str | None = "lifecycle_01_work_items_lifecycle_events"
+down_revision: str | None = "coord_pr_holds_02_safety_loosening"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -123,7 +133,8 @@ def upgrade() -> None:
             dispatch_source   text         NOT NULL,
             -- the LaunchPayload with jwt / jwt_exp removed (plan D2)
             payload           jsonb        NOT NULL,
-            published_at      timestamptz  NOT NULL DEFAULT now(),
+            -- NULL = stamped, publish not yet decided; coord sets it on authorization
+            published_at      timestamptz,
             -- NULL = not yet
             consumed_at       timestamptz,
             refused_at        timestamptz,
@@ -153,7 +164,8 @@ def upgrade() -> None:
             'One row per coord-dispatched agent launch (plan '
             '2026-11-30-an-escalate-review-dispatch-that-never-starts-leaves-an-'
             'author-finished-pr-unlanded). coord stamps it before publishing the '
-            'launch; the runner replays unconsumed rows and acks consumed_at; a '
+            'launch and sets published_at when the publish is authorized; the runner '
+            'replays unconsumed published rows and acks consumed_at; a '
             'refused publish or spawn-failed stamps refused_at. payload never '
             'carries the agent JWT; coord re-mints it at replay. alembic authors '
             'the DDL.'
@@ -171,6 +183,7 @@ def upgrade() -> None:
         CREATE INDEX IF NOT EXISTS ix_agent_launch_dispatches_pending
             ON coord.agent_launch_dispatches (target_device_id)
             WHERE consumed_at IS NULL AND refused_at IS NULL
+              AND published_at IS NOT NULL
         """
     )
 

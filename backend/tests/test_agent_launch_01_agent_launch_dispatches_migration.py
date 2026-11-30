@@ -55,7 +55,7 @@ sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
 import check_coord_column_drops as guard  # noqa: E402
 
 _REVISION_ID = "agent_launch_01_agent_launch_dispatches"
-_PARENT_REVISION_ID = "lifecycle_01_work_items_lifecycle_events"
+_PARENT_REVISION_ID = "coord_pr_holds_02_safety_loosening"
 _REVISION_FILENAME = "agent_launch_01_agent_launch_dispatches.py"
 
 _SCHEMA = "coord"
@@ -72,7 +72,8 @@ _COLUMNS: tuple[tuple[str, str, bool, str | None], ...] = (
     ("spawn_kind", "text", False, None),
     ("dispatch_source", "text", False, None),
     ("payload", "jsonb", False, None),
-    ("published_at", _TIMESTAMPTZ, False, "now()"),
+    # NULL = stamped, publish not yet decided; no default (coord sets it).
+    ("published_at", _TIMESTAMPTZ, True, None),
     ("consumed_at", _TIMESTAMPTZ, True, None),
     ("refused_at", _TIMESTAMPTZ, True, None),
     ("refused_reason", "text", True, None),
@@ -214,7 +215,8 @@ def test_the_pending_index_is_partial_on_unconsumed_unrefused_rows() -> None:
     index_sql = _collapsed(upgrade_execute_calls(_revision_path())[-1].sql)
     assert index_sql == (
         f"CREATE INDEX IF NOT EXISTS {_INDEX} ON coord.agent_launch_dispatches "
-        "(target_device_id) WHERE consumed_at IS NULL AND refused_at IS NULL"
+        "(target_device_id) WHERE consumed_at IS NULL AND refused_at IS NULL "
+        "AND published_at IS NOT NULL"
     )
 
 
@@ -278,9 +280,11 @@ _INSERT = text(
     """
     INSERT INTO coord.agent_launch_dispatches
         (agent_id, tenant_id, target_device_id, spawn_kind, dispatch_source,
-         payload, consumed_at, refused_at, refused_reason, replay_count)
+         payload, published_at, consumed_at, refused_at, refused_reason,
+         replay_count)
     VALUES (:a, :t, :d, :spawn_kind, :dispatch_source, CAST(:payload AS jsonb),
-            CAST(:consumed_at AS timestamptz), CAST(:refused_at AS timestamptz),
+            CAST(:published_at AS timestamptz), CAST(:consumed_at AS timestamptz),
+            CAST(:refused_at AS timestamptz),
             :refused_reason, :replay_count)
     """
 )
@@ -295,6 +299,7 @@ def _insert(engine: Engine, **overrides: Any) -> str:
         "spawn_kind": "escalate_review",
         "dispatch_source": "escalate_review_lane",
         "payload": {"agent_id": agent_id, "worktrees": []},
+        "published_at": None,
         "consumed_at": None,
         "refused_at": None,
         "refused_reason": None,
@@ -391,29 +396,77 @@ def test_upgrade_creates_the_keys_partial_index_and_comments(
     assert index.indexdef == (
         f"CREATE INDEX {_INDEX} ON coord.agent_launch_dispatches "
         "USING btree (target_device_id) "
-        "WHERE ((consumed_at IS NULL) AND (refused_at IS NULL))"
+        "WHERE ((consumed_at IS NULL) AND (refused_at IS NULL) "
+        "AND (published_at IS NOT NULL))"
     )
     assert table_comment and "never carries the agent JWT" in table_comment
     assert payload_comment and "jwt and jwt_exp removed" in payload_comment
 
 
 @_needs_pg
-def test_a_minimal_insert_is_pending_with_defaults(launches_db: Engine) -> None:
+def test_a_minimal_insert_is_stamped_but_not_yet_published(
+    launches_db: Engine,
+) -> None:
+    # Mutant killed: restoring `published_at NOT NULL DEFAULT now()`, which
+    # would make a just-stamped row look published before authorization decides.
     agent_id = _insert(launches_db)
     with launches_db.connect() as conn:
         row = conn.execute(
             text(
                 """
-                SELECT consumed_at, refused_at, refused_reason, replay_count,
-                       published_at IS NOT NULL AS stamped
+                SELECT published_at, consumed_at, refused_at, refused_reason,
+                       replay_count
                   FROM coord.agent_launch_dispatches
                  WHERE agent_id = CAST(:a AS uuid)
                 """
             ),
             {"a": agent_id},
         ).one()
-    assert (row.consumed_at, row.refused_at, row.refused_reason) == (None, None, None)
-    assert (row.replay_count, row.stamped) == (0, True)
+    assert (row.published_at, row.consumed_at, row.refused_at) == (None, None, None)
+    assert (row.refused_reason, row.replay_count) == (None, 0)
+
+
+_PENDING_FOR_DEVICE = text(
+    """
+    SELECT agent_id::text AS agent_id
+      FROM coord.agent_launch_dispatches
+     WHERE target_device_id = CAST(:d AS uuid)
+       AND consumed_at IS NULL AND refused_at IS NULL
+       AND published_at IS NOT NULL
+     ORDER BY agent_id
+    """
+)
+
+
+@_needs_pg
+def test_only_an_authorized_launch_is_pullable(launches_db: Engine) -> None:
+    # The pending read (the index predicate) must not serve a row whose publish
+    # authorization has not decided, nor a refused or consumed one.
+    device = str(uuid.uuid4())
+    stamped = _insert(launches_db, d=device)
+    published = _insert(launches_db, d=device, published_at="2026-11-30T00:00:00Z")
+    _insert(
+        launches_db,
+        d=device,
+        published_at="2026-11-30T00:00:00Z",
+        consumed_at="2026-11-30T00:00:01Z",
+    )
+    _insert(launches_db, d=device, refused_at="2026-11-30T00:00:01Z")
+    with launches_db.connect() as conn:
+        pending = [r.agent_id for r in conn.execute(_PENDING_FOR_DEVICE, {"d": device})]
+    assert pending == [published]
+
+    with launches_db.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE coord.agent_launch_dispatches SET published_at = now() "
+                "WHERE agent_id = CAST(:a AS uuid) AND published_at IS NULL"
+            ),
+            {"a": stamped},
+        )
+    with launches_db.connect() as conn:
+        pending = [r.agent_id for r in conn.execute(_PENDING_FOR_DEVICE, {"d": device})]
+    assert pending == sorted([published, stamped])
 
 
 @_needs_pg
