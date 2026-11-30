@@ -85,6 +85,29 @@ describe("CheckHistory", () => {
     expect(screen.queryByTestId("check-history-text-changed")).toBeNull();
   });
 
+  it("marks a change across a run that recorded no digest", async () => {
+    show(
+      history([
+        run({ run_id: "r3", text_sha256: "d2" }),
+        run({ run_id: "r2", text_sha256: null }),
+        run({ run_id: "r1", text_sha256: "d1" }),
+      ])
+    );
+    const rows = await screen.findAllByTestId("check-history-row");
+    const dividers = screen.getAllByTestId("check-history-text-changed");
+    expect(dividers).toHaveLength(1);
+    expect(rows[0]!.nextElementSibling).toBe(dividers[0]);
+  });
+
+  it("an unknown oracle's verdict is attention, not a pass", async () => {
+    show(history([run({ oracle: "unknown", verdict: "pass" })]));
+    await screen.findAllByTestId("check-history-row");
+    expect(screen.queryByText("Pass")).toBeNull();
+    expect(screen.getByTestId("uncalibrated-badge").textContent).toBe(
+      "Attention — judge unknown"
+    );
+  });
+
   it("an unknown verdict renders neutral, with its reason", async () => {
     show(
       history([

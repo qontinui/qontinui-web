@@ -41,7 +41,7 @@ function HistoryVerdict({ run }: { run: CheckHistoryRun }) {
     isVerdictStatus(run.verdict) &&
     isUncalibrated(run.oracle, run.calibrated, triggerIsDispatched(run.trigger))
   ) {
-    return <UncalibratedBadge said={run.verdict} />;
+    return <UncalibratedBadge said={run.verdict} oracle={run.oracle} />;
   }
   return (
     <StatusBadge
@@ -53,18 +53,21 @@ function HistoryVerdict({ run }: { run: CheckHistoryRun }) {
 }
 
 /**
- * Whether the text checked in `newer` differs from what `older` checked. Only
- * two known digests can differ: a run that recorded none is not a change.
+ * For each row, whether the text it checked differs from the text the next
+ * OLDER run with a known digest checked. A run that recorded no digest is
+ * skipped rather than compared, so A, (none), B still marks the change, on
+ * the newer side of the gap.
  */
-function digestChanged(
-  newer: CheckHistoryRun,
-  older: CheckHistoryRun
-): boolean {
-  return (
-    Boolean(newer.text_sha256) &&
-    Boolean(older.text_sha256) &&
-    newer.text_sha256 !== older.text_sha256
-  );
+function digestChanges(runs: CheckHistoryRun[]): boolean[] {
+  const out = runs.map(() => false);
+  let olderKnown: string | null = null;
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const digest = runs[i]?.text_sha256 || null;
+    if (digest === null) continue;
+    out[i] = olderKnown !== null && digest !== olderKnown;
+    olderKnown = digest;
+  }
+  return out;
 }
 
 export function CheckHistory({ conditionId, loadHistory }: CheckHistoryProps) {
@@ -112,6 +115,7 @@ export function CheckHistory({ conditionId, loadHistory }: CheckHistoryProps) {
   }
 
   const runs = Array.isArray(history.runs) ? history.runs : [];
+  const changes = digestChanges(runs);
   if (runs.length === 0) {
     return (
       <p
@@ -130,7 +134,7 @@ export function CheckHistory({ conditionId, loadHistory }: CheckHistoryProps) {
       </p>
       <ol className="space-y-1">
         {runs.map((run, i) => {
-          const older = runs[i + 1];
+          const changed = changes[i] ?? false;
           return (
             <Fragment key={run.run_id}>
               <li
@@ -147,7 +151,7 @@ export function CheckHistory({ conditionId, loadHistory }: CheckHistoryProps) {
                   {fmtWhen(run.finished_at)}
                 </span>
               </li>
-              {older && digestChanged(run, older) && (
+              {changed && (
                 <li
                   className="px-2 text-[11px] font-medium text-muted-foreground"
                   data-testid="check-history-text-changed"

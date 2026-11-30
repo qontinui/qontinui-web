@@ -84,11 +84,14 @@ export function isUncalibrated(
   dispatched: boolean
 ): boolean {
   if (calibrated === false || oracle === "model") return true;
-  if (oracle) return false;
+  // Only a program's verdict is authoritative. An `unknown` oracle (a grammar
+  // this coord does not know) or a word this build does not know is not one.
+  if (oracle === "deterministic") return false;
+  if (oracle) return true;
   return dispatched;
 }
 
-/** A group's verdicts are a model's. */
+/** A group's verdicts are not a program's (a model's, or an unknown judge's). */
 export function groupIsUncalibrated(group: ConditionGroup): boolean {
   return isUncalibrated(
     group.oracle,
@@ -114,19 +117,31 @@ export function triggerIsDispatched(
  * "Attention — uncalibrated", with the model's own word in small text. An
  * unknown or any other status is not a verdict and is left to `StatusBadge`.
  */
-export function UncalibratedBadge({ said }: { said: string }) {
+export function UncalibratedBadge({
+  said,
+  oracle,
+}: {
+  said: string;
+  /** The served oracle; absent or `model` reads as a model's verdict. */
+  oracle?: string | null;
+}) {
+  const byModel = !oracle || oracle === "model";
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5">
       <Badge
         variant="outline"
         className="text-muted-foreground"
-        title="A model judged this. Its verdicts are not calibrated, so they ask for attention and gate nothing."
+        title={
+          byModel
+            ? "A model judged this. Its verdicts are not calibrated, so they ask for attention and gate nothing."
+            : "Who decided this verdict is unknown, so it asks for attention and is not shown as a pass or a fail."
+        }
         data-testid="uncalibrated-badge"
       >
-        Attention — uncalibrated
+        {byModel ? "Attention — uncalibrated" : "Attention — judge unknown"}
       </Badge>
       <span className="text-[11px] text-muted-foreground">
-        model said {said}
+        {byModel ? "model" : "source"} said {said}
       </span>
     </span>
   );
@@ -150,13 +165,29 @@ export function BuildLabel({
   sha,
   basis,
   branch,
+  unavailable,
   className,
 }: {
   sha: string | null | undefined;
   basis: string | null | undefined;
   branch: string | null | undefined;
+  /**
+   * Coord could not read the run's facets (`facets_unavailable`): the build
+   * is unknown, which is not the same as "not recorded".
+   */
+  unavailable?: string | null;
   className?: string;
 }) {
+  if (!sha && unavailable) {
+    return (
+      <span
+        className={cn("text-xs text-muted-foreground", className)}
+        data-testid="run-build"
+      >
+        Build unknown (not readable: {unavailable})
+      </span>
+    );
+  }
   return (
     <span
       className={cn("text-xs text-muted-foreground", className)}
