@@ -189,10 +189,12 @@ The three concurrent indexes are dropped CONCURRENTLY in an autocommit block.
 Then, under ``SET LOCAL lock_timeout = '3s'``, the plain
 ``ix_session_message_leases_message_id`` index, then the added columns:
 the six ``coord.agent_questions`` columns, ``coord.session_census_device.complete``,
-the ``delivered_evidence`` CHECK with its column, and ``coord.sessions.pane_id``.
-Last come the six tables: ``work_item_events``, ``work_items`` (events before
-items), ``lifecycle_events``, ``work_ledger_arming``,
-``lifecycle_close_latches`` and ``session_message_leases``. Every row in the
+and the ``delivered_evidence`` CHECK with its column. Then the six tables:
+``work_item_events``, ``work_items`` (events before items),
+``lifecycle_events``, ``work_ledger_arming``, ``lifecycle_close_latches`` and
+``session_message_leases``. ``coord.sessions.pane_id`` comes LAST, mirroring
+upgrade(): its ACCESS EXCLUSIVE lock is held to commit, so taking it after the
+table drops keeps the hottest table's lock window shortest. Every row in the
 new tables and new columns is lost; the pre-existing rows survive.
 
 How it lands: authorship and chaining
