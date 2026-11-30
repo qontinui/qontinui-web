@@ -111,7 +111,9 @@ function runIsUncalibrated(run: ConditionRun): boolean {
   return isUncalibrated(
     run.oracle,
     run.calibrated,
-    triggerIsDispatched(run.trigger)
+    // A run whose facets coord could not read has an unread judge: never an
+    // authoritative pass or fail.
+    triggerIsDispatched(run.trigger) || Boolean(run.facets_unavailable)
   );
 }
 
@@ -494,7 +496,9 @@ function RunRow({ run, getRun, conditionText, currentText }: RunRowProps) {
                 </span>
                 <span data-testid="run-oracle">
                   Oracle: {oracleLabel(shown.oracle)}
-                  {uncalibrated ? " (uncalibrated)" : ""}
+                  {uncalibrated && (!shown.oracle || shown.oracle === "model")
+                    ? " (uncalibrated)"
+                    : ""}
                 </span>
               </>
             )}
