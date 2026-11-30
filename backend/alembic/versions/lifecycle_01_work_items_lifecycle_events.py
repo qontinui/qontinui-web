@@ -214,14 +214,14 @@ bind parameter. The two catalog probes (``_index_is_invalid``,
 ``_constraint_exists``) are the exception on purpose: they run through
 ``op.get_bind()`` and DO use ``:idx`` / ``:tbl`` / ``:con`` bind parameters.
 
-``down_revision`` is the single alembic head at authoring, measured 2026-11-24
-with ``alembic heads`` and ``scripts/ci/count_alembic_heads.py``
-(``HEAD_COUNT=1``). A re-point is two
-coupled edits: ``down_revision`` and the ``Revises:`` line below (the test
-parses its parent from this file).
+``down_revision`` is main's single alembic head when this branch was last
+rebased (2026-11-30, ``coord_conditions_04_kinds_and_builds``), not the parent
+measured at authoring on 2026-11-24, which main has since moved past. A
+re-point is two coupled edits: ``down_revision`` and the ``Revises:`` line
+below (the test parses its parent from this file).
 
 Revision ID: lifecycle_01_work_items_lifecycle_events
-Revises: pressure_stops_01_resource_pressure_stop_events
+Revises: coord_conditions_04_kinds_and_builds
 Create Date: 2026-11-24
 
 """
@@ -234,9 +234,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "lifecycle_01_work_items_lifecycle_events"
-down_revision: str | Sequence[str] | None = (
-    "pressure_stops_01_resource_pressure_stop_events"
-)
+down_revision: str | Sequence[str] | None = "coord_conditions_04_kinds_and_builds"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -659,7 +657,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Drop the three concurrent indexes, then the columns, then the tables."""
+    """Drop the concurrent indexes, the columns, the tables, then coord.sessions."""
     with op.get_context().autocommit_block():
         op.execute(
             "DROP INDEX CONCURRENTLY IF EXISTS coord.idx_agent_questions_open_typed"
@@ -695,12 +693,6 @@ def downgrade() -> None:
             DROP COLUMN IF EXISTS delivered_evidence
         """
     )
-    op.execute(
-        """
-        ALTER TABLE coord.sessions
-            DROP COLUMN IF EXISTS pane_id
-        """
-    )
     # Dependency order: events before items; leases (which reference
     # coord.session_messages) are independent of every other new table.
     op.execute("DROP TABLE IF EXISTS coord.work_item_events")
@@ -709,3 +701,12 @@ def downgrade() -> None:
     op.execute("DROP TABLE IF EXISTS coord.work_ledger_arming")
     op.execute("DROP TABLE IF EXISTS coord.lifecycle_close_latches")
     op.execute("DROP TABLE IF EXISTS coord.session_message_leases")
+    # coord.sessions LAST, mirroring upgrade(): its ACCESS EXCLUSIVE lock is
+    # held to commit, so taking it after the table drops keeps the hottest
+    # table's lock window shortest.
+    op.execute(
+        """
+        ALTER TABLE coord.sessions
+            DROP COLUMN IF EXISTS pane_id
+        """
+    )
