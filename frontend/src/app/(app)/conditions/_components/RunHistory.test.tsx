@@ -516,6 +516,18 @@ describe("RunHistory: kinds, oracles and builds", () => {
     expect(screen.getByTestId("run-facets-unavailable")).toBeTruthy();
   });
 
+  it("an ingested run whose facets were unreadable is attention, not a pass", async () => {
+    await showRuns(
+      wireRun({
+        status: "pass",
+        trigger: "ingest",
+        facets_unavailable: "facets_read_failed",
+      })
+    );
+    expect(screen.queryByText("Pass")).toBeNull();
+    expect(screen.getByTestId("uncalibrated-badge")).toBeTruthy();
+  });
+
   it("says a run recorded no build, rather than showing nothing", async () => {
     await showRuns(deterministicRun({ status: "pass" }));
     const builds = screen.getAllByTestId("run-build");
