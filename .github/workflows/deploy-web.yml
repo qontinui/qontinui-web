@@ -175,8 +175,8 @@ jobs:
     # WAIT_CAP_MIN in the script MUST equal this: the script ends itself 3 min
     # before it, so a timeout here is never the verdict.
     timeout-minutes: 120
-    # The trusted lane is GATED (`?`): coord counts it only while
-    # WEB_RELEASE_LANE=self-hosted selects it, so a dormant lane raises no
+    # The trusted lane is GATED (`?`): coord never counts it as a required pool
+    # (it cannot see WEB_RELEASE_LANE), so a dormant lane raises no
     # ci_pool_no_eligible_runner page; a gated lane is also not counted for
     # merge-train capacity. Whoever sets WEB_RELEASE_LANE=self-hosted drops the
     # `?` in the same change that provisions a qontinui-web-trusted runner.
@@ -474,8 +474,8 @@ jobs:
     # the pool MUST run >= 2 jobs at once or the wait starves the migration it
     # waits for. 3 avoids one more serialisation: a prior run's `deploy` still
     # rolling out alongside the next push's wait + migrate.
-    # The trusted lane is GATED (`?`): coord counts it only while
-    # WEB_RELEASE_LANE=self-hosted selects it, so a dormant lane raises no
+    # The trusted lane is GATED (`?`): coord never counts it as a required pool
+    # (it cannot see WEB_RELEASE_LANE), so a dormant lane raises no
     # ci_pool_no_eligible_runner page; a gated lane is also not counted for
     # merge-train capacity. Whoever sets WEB_RELEASE_LANE=self-hosted drops the
     # `?` in the same change that provisions a qontinui-web-trusted runner.

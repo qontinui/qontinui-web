@@ -122,8 +122,8 @@ jobs:
     # schema-order wait is not left waiting on a queued migration. Default
     # (unset) stays `ubuntu-latest`. Inline on purpose: a lane-picking job
     # would itself queue on hosted. Fallback is manual (unset and re-run).
-    # The trusted lane is GATED (`?`): coord counts it only while
-    # WEB_RELEASE_LANE=self-hosted selects it, so a dormant lane raises no
+    # The trusted lane is GATED (`?`): coord never counts it as a required pool
+    # (it cannot see WEB_RELEASE_LANE), so a dormant lane raises no
     # ci_pool_no_eligible_runner page; a gated lane is also not counted for
     # merge-train capacity. Whoever sets WEB_RELEASE_LANE=self-hosted drops the
     # `?` in the same change that provisions a qontinui-web-trusted runner.
