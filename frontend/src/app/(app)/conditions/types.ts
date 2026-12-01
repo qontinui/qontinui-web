@@ -20,8 +20,73 @@
  */
 export type ConditionStatus = "pass" | "fail" | "error" | "running" | "unknown";
 
-/** How a run was triggered. */
-export type ConditionRunTrigger = "manual" | "scheduled";
+/**
+ * How a run was triggered. `ingest` is a run coord READ from a registered
+ * source (a CI job log, a report block) rather than dispatched to an agent.
+ */
+export type ConditionRunTrigger = "manual" | "scheduled" | "ingest";
+
+/**
+ * What a group holds. `judged`: checks a model judges against a target (the
+ * page's own groups). `deployed-watch`: checks run against a deployed target
+ * by a deterministic program. `ingested-spec`: a product repo's acceptance
+ * criteria, whose results coord keeps from CI. The wire may carry a kind added
+ * after this build, so readers render an unknown word as itself.
+ */
+export type ConditionGroupKind = "judged" | "deployed-watch" | "ingested-spec";
+
+/**
+ * Who decides a verdict. `model`: an AI agent judged it — uncalibrated, so its
+ * verdicts are attention, never a pass or a fail. `deterministic`: a program
+ * printed it. `unknown`: the source names a grammar this coord does not know.
+ */
+export type ConditionOracle = "model" | "deterministic" | "unknown";
+
+/**
+ * Where an ingested group's results are read from. Coord serves an allowlist
+ * of keys, never a credential.
+ */
+export interface ConditionIngestSource {
+  producer?: string;
+  repo?: string;
+  workflow?: string;
+  job?: string;
+  events?: string[];
+  grammar?: string;
+  refs?: string[];
+  criteria?: string;
+  topic?: string;
+  target?: string;
+}
+
+/**
+ * Whether coord could read an ingested group's source. `unknown` means the
+ * listing was never made or could not be read — never "nothing new".
+ */
+export interface ConditionIngestState {
+  state: "read" | "unknown" | string;
+  reason?: string | null;
+  unread_since?: string | null;
+  last_error?: string | null;
+  listed_at?: string | null;
+}
+
+/**
+ * A judged check's intake (plan D12): whether a product criterion now covers
+ * it. `unknown` when no ingested registry has been read.
+ */
+export interface ConditionResolution {
+  state: "resolved" | "open_intake" | "unknown" | string;
+  criterion?: string | null;
+  reason?: string | null;
+}
+
+/** One check's text as a run checked it (`coverage.checked`). */
+export interface ConditionChecked {
+  condition_id: string;
+  text_sha256?: string | null;
+  text?: string | null;
+}
 
 /**
  * Per-condition verdict inside a completed run. `unknown` means the condition
@@ -51,6 +116,22 @@ export interface ConditionGroup {
   enabled: boolean;
   condition_count: number;
   auth_setup?: ConditionAuthSetup | null;
+  /**
+   * Absent on a coord that predates the store's kinds, or when coord could
+   * not read them (`facets_unavailable` then says why).
+   */
+  kind?: ConditionGroupKind | string;
+  /** True when results are read from `ingest_source`, never dispatched. */
+  ingested?: boolean;
+  ingest_source?: ConditionIngestSource | null;
+  ingest_state?: ConditionIngestState | null;
+  oracle?: ConditionOracle | string;
+  /** `false` on a model oracle; absent where calibration does not apply. */
+  calibrated?: boolean | null;
+  /** When an ingested group is next read; absent until it was first listed. */
+  next_ingest_at?: string | null;
+  /** Why the facets above are missing: coord could not read them. */
+  facets_unavailable?: string | null;
 }
 
 /** A single natural-language condition within a group. */
@@ -60,6 +141,13 @@ export interface Condition {
   text: string;
   position: number;
   enabled: boolean;
+  /** The source's id for the check, e.g. an acceptance criterion `AC-…`. */
+  external_ref?: string | null;
+  /** The requirement the check belongs to. */
+  parent_ref?: string | null;
+  /** A judged check's intake resolution; absent for other kinds. */
+  resolution?: ConditionResolution | null;
+  facets_unavailable?: string | null;
 }
 
 /**
@@ -126,6 +214,64 @@ export interface ConditionRun {
   unknown_detail?: string | null;
   /** When the agent committed its check plan, before any verdict counted. */
   plan_committed_at?: string | null;
+  /** The build the run checked, and how coord knows it (`build_sha_basis`). */
+  build_sha?: string | null;
+  build_sha_basis?: string | null;
+  /** The branch the run ran on. */
+  source_git_ref?: string | null;
+  /** The source's own reference for the run (e.g. a CI run URL). */
+  source_ref?: string | null;
+  /** Each check's text as this run checked it. */
+  checked?: ConditionChecked[] | null;
+  kind?: ConditionGroupKind | string;
+  oracle?: ConditionOracle | string;
+  calibrated?: boolean | null;
+  facets_unavailable?: string | null;
+}
+
+/** One run of one check (`GET /conditions/{id}/history`). */
+export interface CheckHistoryRun {
+  run_id: string;
+  finished_at?: string | null;
+  run_status?: string | null;
+  trigger?: string | null;
+  build_sha?: string | null;
+  build_sha_basis?: string | null;
+  branch?: string | null;
+  source_ref?: string | null;
+  kind: string;
+  oracle: string;
+  calibrated?: boolean | null;
+  verdict: string;
+  unknown_code?: string | null;
+  unknown_cause?: string | null;
+  evidence?: string | null;
+  text_sha256?: string | null;
+}
+
+/** The group facets a check's history carries. */
+export interface CheckHistoryGroup {
+  group_id: string;
+  kind: string;
+  ingested: boolean;
+  ingest_source?: ConditionIngestSource | null;
+  ingest_state?: ConditionIngestState | null;
+  oracle: string;
+  calibrated?: boolean | null;
+  next_ingest_at?: string | null;
+}
+
+/** `GET /conditions/{condition_id}/history`: newest run first. */
+export interface CheckHistoryResponse {
+  condition_id: string;
+  group_id: string;
+  text: string;
+  external_ref?: string | null;
+  parent_ref?: string | null;
+  group: CheckHistoryGroup;
+  runs: CheckHistoryRun[];
+  limit: number;
+  truncated: boolean;
 }
 
 /** `POST /groups/{group_id}/run` response. */
