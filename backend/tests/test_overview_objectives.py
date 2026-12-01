@@ -585,6 +585,30 @@ async def _get(docs: FakeDocs, findings: FakeFindings) -> httpx.Response:
 
 
 class TestRoute:
+    async def test_a_member_without_a_team_role_is_refused_not_shared(
+        self, docs: FakeDocs, findings: FakeFindings
+    ) -> None:
+        """The route declares no outside read (`require_read` default), so a
+        member without a team role gets main's 403 ``not_shared_with_you``,
+        never a filtered or empty answer. The Summary shows its plain list."""
+        from dataclasses import replace
+
+        from app.overview.permissions import (
+            get_overview_access,
+            resolve_overview_access,
+        )
+
+        app = _app(docs, findings)
+        del app.dependency_overrides[get_overview_access]
+        app.dependency_overrides[resolve_overview_access] = lambda: replace(
+            _access(), team_role=False
+        )
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            response = await c.get(f"{API}/objectives")
+        assert response.status_code == 403, response.text
+        assert "not_shared_with_you" in response.text
+
     async def test_a_plain_member_reads_the_objectives(
         self, docs: FakeDocs, findings: FakeFindings
     ) -> None:
