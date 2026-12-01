@@ -110,7 +110,7 @@ A re-point is three coupled edits, made together:
 Hand-authored; ``alembic revision --autogenerate`` was not run.
 
 Revision ID: agent_launch_01_agent_launch_dispatches
-Revises: coord_pr_holds_02_safety_loosening
+Revises: controuted_01_gates_continuation_routed_mark
 Create Date: 2026-11-30
 
 """
@@ -121,7 +121,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "agent_launch_01_agent_launch_dispatches"
-down_revision: str | None = "coord_pr_holds_02_safety_loosening"
+down_revision: str | None = "controuted_01_gates_continuation_routed_mark"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

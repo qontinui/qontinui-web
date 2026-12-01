@@ -55,7 +55,7 @@ sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
 import check_coord_column_drops as guard  # noqa: E402
 
 _REVISION_ID = "agent_launch_01_agent_launch_dispatches"
-_PARENT_REVISION_ID = "coord_pr_holds_02_safety_loosening"
+_PARENT_REVISION_ID = "controuted_01_gates_continuation_routed_mark"
 _REVISION_FILENAME = "agent_launch_01_agent_launch_dispatches.py"
 
 _SCHEMA = "coord"
