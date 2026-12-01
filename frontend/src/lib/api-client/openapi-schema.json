@@ -9810,8 +9810,19 @@
         "type": "object"
       },
       "CiNodeConfig": {
-        "description": "The ``CiNodeSettings`` fields, with the runner's own defaults.\n\n``model_access`` is the exception: its default is ``None`` (\"not set\nhere\"), not the runner's ``True``, because an absent value must leave the\nrunner's stored consent alone rather than overwrite it.\n\nThe defaults are copied from the Rust ``Default for CiNodeSettings`` impl\non purpose: a machine that has never been configured here must round-trip\nas the posture the runner actually ships with, never as a friendlier one.\nSince qontinui-runner#1684 that posture's capacity is ``None`` \u2014 derived\nfrom the host \u2014 not a fixed number.",
+        "description": "The ``CiNodeSettings`` fields, with the runner's own defaults.\n\n``model_access`` and ``canonical_converge`` are the exceptions: their\ndefault is ``None`` (\"not set here\"), not the runner's own value, because\nan absent value must leave the runner's stored consent or grant alone\nrather than overwrite it.\n\nThe defaults are copied from the Rust ``Default for CiNodeSettings`` impl\non purpose: a machine that has never been configured here must round-trip\nas the posture the runner actually ships with, never as a friendlier one.\nSince qontinui-runner#1684 that posture's capacity is ``None`` \u2014 derived\nfrom the host \u2014 not a fixed number.",
         "properties": {
+          "canonical_converge": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Converge"
+          },
           "enabled": {
             "default": false,
             "title": "Enabled",
@@ -9861,12 +9872,26 @@
         "type": "object"
       },
       "CiNodeConfigResponse": {
-        "description": "A machine's DESIRED CI-node configuration and how far it has travelled.\n\nEvery field that could be mistaken for \"what the runner is running right\nnow\" is named for what it actually is. Web has no read-back channel for the\nrunner's settings file, so it reports what was requested, when it was\nhanded to coord, and whether coord could even reach the device \u2014 and never\nasserts that the device applied it.",
+        "description": "A machine's DESIRED CI-node configuration and how far it has travelled.\n\nEvery field that could be mistaken for \"what the runner is running right\nnow\" is named for what it actually is. Web has no read-back channel for the\nrunner's settings file, so it reports what was requested, when it was\nhanded to coord, and whether coord could even reach the device \u2014 and never\nasserts that the device applied it. So ``requested.model_access`` and\n``requested.canonical_converge`` reading ``None`` mean the latest save here\ndid not set them (nothing was ever saved, or the owner chose to leave them\nas set on the machine), not that the device holds no consent or grant.",
         "properties": {
           "configured": {
             "default": false,
             "title": "Configured",
             "type": "boolean"
+          },
+          "consent_relay_errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Relay Errors"
           },
           "coord_device_id": {
             "anyOf": [
@@ -11152,6 +11177,14 @@
       },
       "CompareHit": {
         "properties": {
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
+            "type": "string"
+          },
           "differences": {
             "items": {
               "$ref": "#/components/schemas/TokenDifference"
@@ -11160,8 +11193,15 @@
             "type": "array"
           },
           "domain": {
-            "title": "Domain",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "labels": {
             "items": {
@@ -11212,7 +11252,8 @@
           "role",
           "token_distance",
           "differences",
-          "labels"
+          "labels",
+          "confirmation"
         ],
         "title": "CompareHit",
         "type": "object"
@@ -14059,6 +14100,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14292,6 +14338,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -17026,6 +17077,40 @@
           }
         },
         "title": "DatasetUpdate",
+        "type": "object"
+      },
+      "DecisionGateRequest": {
+        "additionalProperties": false,
+        "description": "Body for ``POST /operations/gates/decision``.\n\n``extra=\"forbid\"``: ``gate_class`` is deliberately not accepted (see above),\nso a caller that sends it gets a typed 422 instead of a silent drop.",
+        "properties": {
+          "clearance_audience": {
+            "default": "operator",
+            "enum": [
+              "operator",
+              "agent"
+            ],
+            "title": "Clearance Audience",
+            "type": "string"
+          },
+          "phase_name": {
+            "title": "Phase Name",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "work_unit_slug": {
+            "title": "Work Unit Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "work_unit_slug",
+          "phase_name",
+          "prompt"
+        ],
+        "title": "DecisionGateRequest",
         "type": "object"
       },
       "DeferredQuestionBatch": {
@@ -24415,6 +24500,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -24838,6 +24928,7 @@
         "type": "object"
       },
       "ExampleOut": {
+        "description": "A full example record: served for a confirmed reference site (or to an\noperator's ``include_holdout`` read).",
         "properties": {
           "captures": {
             "items": {
@@ -24859,6 +24950,19 @@
             },
             "title": "Components",
             "type": "array"
+          },
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "content": {
+            "const": "full",
+            "title": "Content",
+            "type": "string"
           },
           "descriptions": {
             "items": {
@@ -24908,6 +25012,8 @@
           }
         },
         "required": [
+          "content",
+          "confirmation",
           "level",
           "record",
           "site",
@@ -28327,6 +28433,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -29721,7 +29832,7 @@
       },
       "FollowupAnchorsReplace": {
         "additionalProperties": false,
-        "description": "``PUT /plan-library/edges/{edge_id}/anchors``.\n\n``anchors`` and ``unanchored_reason`` REPLACE what is stored: an empty\n``anchors`` must say why (``unanchored_reason``), and a non-empty one\ncarries no reason (it is cleared). ``size_class`` / ``size_class_source``\nare optional and travel together: supplied, they set the class; omitted,\nthe stored class is kept \u2014 a caller correcting an anchor must not erase a\nclassification it never read.",
+        "description": "``PUT /plan-library/edges/{edge_id}/anchors``.\n\n``anchors`` and ``unanchored_reason`` REPLACE what is stored: an empty\n``anchors`` must say why (``unanchored_reason``), and a non-empty one\ncarries no reason (it is cleared). ``size_class`` / ``size_class_source``\nare optional and travel together: supplied, they set the class; omitted,\nthe stored class is kept \u2014 a caller correcting an anchor must not erase a\nclassification it never read. ``clear_size_class: true`` is the one way to\nerase a class: it nulls ``size_class`` and ``size_class_source`` together,\nonly where the stored source is ``sweep`` (a ``declared`` class is a 422\n``size_class_not_sweep_set``), and contradicts supplying either field.",
         "properties": {
           "anchors": {
             "items": {
@@ -29730,6 +29841,11 @@
             "maxItems": 100,
             "title": "Anchors",
             "type": "array"
+          },
+          "clear_size_class": {
+            "default": false,
+            "title": "Clear Size Class",
+            "type": "boolean"
           },
           "size_class": {
             "anyOf": [
@@ -32682,6 +32798,15 @@
             "title": "Version",
             "type": "integer"
           },
+          "visibility": {
+            "default": "internal",
+            "enum": [
+              "internal",
+              "shared"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          },
           "withdrawn": {
             "default": false,
             "title": "Withdrawn",
@@ -32705,7 +32830,7 @@
         "type": "object"
       },
       "IntentDocumentUpdate": {
-        "description": "Absent fields are left alone. ``overview_order: null`` returns the\ndocument to the page's default order; ``body`` cannot be cleared.",
+        "description": "Absent fields are left alone. ``overview_order: null`` returns the\ndocument to the page's default order; ``body`` cannot be cleared.\n``visibility`` sets the frontmatter's ``visibility:`` key and nothing else\nin the block; ``visibility: null`` leaves it alone, like an absent field.",
         "properties": {
           "body": {
             "anyOf": [
@@ -32732,6 +32857,21 @@
               }
             ],
             "title": "Overview Order"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "enum": [
+                  "internal",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
           }
         },
         "title": "IntentDocumentUpdate",
@@ -32781,6 +32921,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -36193,6 +36338,161 @@
         "title": "MatchLocation",
         "type": "object"
       },
+      "MeasuredCaptureOut": {
+        "description": "One capture reduced to machine-measured numbers. Every field is an\nidentity or a number; no blob key, no text. Built only by\n``services.design_refs.measured_capture``.",
+        "properties": {
+          "captured_at": {
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "dropped_non_numeric": {
+            "title": "Dropped Non Numeric",
+            "type": "integer"
+          },
+          "facets": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Facets",
+            "type": "object"
+          },
+          "facets_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facets Method"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "layout_bands": {
+            "items": {},
+            "title": "Layout Bands",
+            "type": "array"
+          },
+          "motion_summary": {
+            "additionalProperties": true,
+            "title": "Motion Summary",
+            "type": "object"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          },
+          "tokens_state": {
+            "enum": [
+              "measured",
+              "unknown"
+            ],
+            "title": "Tokens State",
+            "type": "string"
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewport"
+          }
+        },
+        "required": [
+          "id",
+          "page_id",
+          "run_id",
+          "viewport",
+          "captured_at",
+          "facets",
+          "facets_method",
+          "tokens",
+          "tokens_state",
+          "layout_bands",
+          "motion_summary",
+          "dropped_non_numeric"
+        ],
+        "title": "MeasuredCaptureOut",
+        "type": "object"
+      },
+      "MeasuredExampleOut": {
+        "description": "A page of an unconfirmed reference site: measured facts only. It has\nno ``descriptions``, ``ratings``, ``comparisons``, ``personality`` or\n``components`` field, so absence cannot be read as \"none exist\".",
+        "properties": {
+          "captures": {
+            "items": {
+              "$ref": "#/components/schemas/MeasuredCaptureOut"
+            },
+            "title": "Captures",
+            "type": "array"
+          },
+          "confirmation": {
+            "const": "proposed",
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "content": {
+            "const": "measured_facts",
+            "title": "Content",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "level": {
+            "const": "page",
+            "title": "Level",
+            "type": "string"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageIdentityOut"
+          },
+          "site": {
+            "$ref": "#/components/schemas/SiteIdentityOut"
+          }
+        },
+        "required": [
+          "content",
+          "confirmation",
+          "level",
+          "site",
+          "page",
+          "captures",
+          "labels"
+        ],
+        "title": "MeasuredExampleOut",
+        "type": "object"
+      },
       "MemoryAgeFacet": {
         "description": "Age distribution of the LIVE corpus, in days since ``created_at``.\n\nAll three are ``null`` on an empty corpus rather than a fabricated\n``0``: \"there is nothing to measure\" is a different statement from\n\"everything was written today\", and collapsing them is the same\nabsence-reads-as-a-value bug these facets exist to prevent.",
         "properties": {
@@ -38177,6 +38477,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -41251,6 +41556,60 @@
         "title": "PageCreate",
         "type": "object"
       },
+      "PageIdentityOut": {
+        "description": "What it takes to cite a page: no title, type, job or tags.",
+        "properties": {
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "viewports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Viewports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "site_id",
+          "url",
+          "captured_at",
+          "viewports"
+        ],
+        "title": "PageIdentityOut",
+        "type": "object"
+      },
       "PageItem": {
         "properties": {
           "can_edit": {
@@ -42019,6 +42378,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -43026,6 +43390,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -50039,6 +50408,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -52654,6 +53028,10 @@
             "title": "Can Edit",
             "type": "boolean"
           },
+          "can_read": {
+            "title": "Can Read",
+            "type": "boolean"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -52693,6 +53071,7 @@
           "description",
           "operations",
           "can_edit",
+          "can_read",
           "schemas"
         ],
         "title": "ResourceDescriptor",
@@ -55890,9 +56269,24 @@
       },
       "SearchHit": {
         "properties": {
-          "domain": {
-            "title": "Domain",
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
             "type": "string"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "facet_exact": {
             "title": "Facet Exact",
@@ -56032,7 +56426,8 @@
           "personality_distance",
           "personality_basis",
           "labels",
-          "snippet"
+          "snippet",
+          "confirmation"
         ],
         "title": "SearchHit",
         "type": "object"
@@ -59106,6 +59501,42 @@
           "domain"
         ],
         "title": "SiteCreate",
+        "type": "object"
+      },
+      "SiteIdentityOut": {
+        "description": "What it takes to cite a site: no context, no tags.",
+        "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "private",
+              "public"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "domain",
+          "tier"
+        ],
+        "title": "SiteIdentityOut",
         "type": "object"
       },
       "SiteOut": {
@@ -62911,9 +63342,24 @@
       },
       "StyleHit": {
         "properties": {
-          "domain": {
-            "title": "Domain",
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
             "type": "string"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "labels": {
             "items": {
@@ -62963,7 +63409,8 @@
           "domain",
           "role",
           "token_distance",
-          "labels"
+          "labels",
+          "confirmation"
         ],
         "title": "StyleHit",
         "type": "object"
@@ -85768,6 +86215,49 @@
         ]
       }
     },
+    "/api/v1/code-packages/packages/by-slug/{slug}": {
+      "get": {
+        "description": "Get detailed package information by the package's URL slug.",
+        "operationId": "api_v1_code_packages_packages_by_slug_slug_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageDetailRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Package Details By Slug",
+        "tags": [
+          "code-packages"
+        ]
+      }
+    },
     "/api/v1/code-packages/packages/popular": {
       "get": {
         "description": "Get most popular packages by download count.",
@@ -86932,6 +87422,148 @@
           }
         },
         "summary": "Update Condition",
+        "tags": [
+          "conditions"
+        ]
+      }
+    },
+    "/api/v1/conditions/items/{condition_id}/history": {
+      "get": {
+        "description": "One check's finished runs, newest first.\n\nProxies coord's ``GET /coord/conditions/{condition_id}/history`` (plan\n``2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci``\nPhase 12). Each run carries its build and basis, branch, kind, oracle,\n``calibrated``, verdict and text digest. Coord bounds ``limit`` (default\n50, at most 200) and says ``truncated`` when it cut the list.",
+        "operationId": "api_v1_conditions_items_condition_id_history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "condition_id",
+            "required": true,
+            "schema": {
+              "title": "Condition Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Condition History Api V1 Conditions Items  Condition Id  History Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Condition History",
+        "tags": [
+          "conditions"
+        ]
+      }
+    },
+    "/api/v1/conditions/results": {
+      "get": {
+        "description": "Per check under a requirement or an id prefix: its latest result on\n``main``, its latest result anywhere and a verdict count over its recent\nruns.\n\nProxies coord's ``GET /coord/condition-results``. Coord requires exactly\none of ``parent_ref`` and ``external_ref_prefix`` and validates ``kind``;\nits 400 passes through, so this proxy adds no second copy of either rule.",
+        "operationId": "api_v1_conditions_results_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "parent_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Ref"
+            }
+          },
+          {
+            "in": "query",
+            "name": "external_ref_prefix",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "External Ref Prefix"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Condition Results Api V1 Conditions Results Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Condition Results",
         "tags": [
           "conditions"
         ]
@@ -90592,7 +91224,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ExampleOut"
+                  "discriminator": {
+                    "mapping": {
+                      "full": "#/components/schemas/ExampleOut",
+                      "measured_facts": "#/components/schemas/MeasuredExampleOut"
+                    },
+                    "propertyName": "content"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ExampleOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MeasuredExampleOut"
+                    }
+                  ],
+                  "title": "Response Get Example Api V1 Design Refs Examples  Level   Target Id  Get"
                 }
               }
             },
@@ -115454,7 +116101,7 @@
     },
     "/api/v1/operations/fleet/worktree-slots": {
       "get": {
-        "description": "Proxy coord's ``GET /coord/fleet/worktree-slots`` (tenant-scoped).\n\nFleet-wide worktree-allocation-slot occupancy: how many of each device's\n``COORD_MAX_WORKTREES`` slots are occupied, and by what. Response shape\nis coord-authored and passed through untouched::\n\n    {\"tenant_id\": \"<uuid>\", \"device_count\": <int>, \"truncated\": false,\n     \"device_cap\": 100, \"census_window_secs\": 900,\n     \"devices\": [{\"device_id\": \"<uuid>\", \"hostname\": \"<string>|null\",\n         \"active_worktrees\": <int>, \"max_worktrees\": 8,\n         \"census_recent_rows\": <int>,\n         \"occupants\": {\"shown\": 0, \"total\": 0, \"truncated\": false,\n                        \"rows\": []}}]}\n\n``census_recent_rows == 0`` means coord has no recent census hit for\nthat device within the narrow (``census_window_secs``, default 900s)\nwindow, so ``active_worktrees`` for that device could not be\ncorroborated as live and the caller MUST render that row UNKNOWN \u2014 never\nan idle/empty machine and never a healthy ``0/8`` \u2014 see the frontend\nhook and `FleetResourceStrip`'s existing honesty rules.\n\nError answers pass through verbatim, status and JSON body, for the same\nreason as :func:`get_fleet_volumes`: the section renders coord's\n``503 deadline`` and ``404 route_disabled`` bodies specifically.",
+        "description": "Proxy coord's ``GET /coord/fleet/worktree-slots`` (tenant-scoped).\n\nFleet-wide worktree-allocation-slot occupancy: how many of each device's\n``max_worktrees`` slots are occupied, and by what. Response shape\nis coord-authored and passed through untouched::\n\n    {\"tenant_id\": \"<uuid>\", \"device_count\": <int>, \"truncated\": false,\n     \"device_cap\": 100, \"census_window_secs\": 900,\n     \"devices\": [{\"device_id\": \"<uuid>\", \"hostname\": \"<string>|null\",\n         \"active_worktrees\": <int>, \"max_worktrees\": <int>,\n         \"census_recent_rows\": <int>,\n         \"occupants\": {\"shown\": 0, \"total\": 0, \"truncated\": false,\n                        \"rows\": []}}]}\n\n``census_recent_rows == 0`` means coord has no recent census hit for\nthat device within the narrow (``census_window_secs``, default 900s)\nwindow, so ``active_worktrees`` for that device could not be\ncorroborated as live and the caller MUST render that row UNKNOWN \u2014 never\nan idle/empty machine and never a healthy ``0/<max>`` \u2014 see the frontend\nhook and `FleetResourceStrip`'s existing honesty rules.\n\nError answers pass through verbatim, status and JSON body, for the same\nreason as :func:`get_fleet_volumes`: the section renders coord's\n``503 deadline`` and ``404 route_disabled`` bodies specifically.",
         "operationId": "api_v1_operations_fleet_worktree_slots_get",
         "responses": {
           "200": {
@@ -115469,6 +116116,48 @@
           }
         },
         "summary": "Get Fleet Worktree Slots",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/gates/decision": {
+      "post": {
+        "description": "Register a decision gate: ``operator_approval`` anchored on a work unit.\n\n1. ``GET /coord/work-units/{slug}`` (operator bearer, active tenant) for the\n   unit id. A slug coord does not know in this tenant is coord's own error,\n   passed through.\n2. ``POST /coord/gates/register`` with the predicate\n   ``{\"kind\": \"operator_approval\", \"prompt\": ...}``, anchor\n   ``(work_unit_id, phase_name)``, ``clearance_audience`` from the form and\n   the fixed ``gate_class`` above.\n\nReturns coord's registration outcome (``gate_id``, ``warnings``, ...).",
+        "operationId": "api_v1_operations_gates_decision_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionGateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyWhenGreenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Register Decision Gate",
         "tags": [
           "operations"
         ]
@@ -117796,6 +118485,70 @@
           }
         },
         "summary": "Get Coord Plan History",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/plans/{slug}/schedule-metadata": {
+      "patch": {
+        "description": "Write a work-unit's SCHEDULE metadata (tenant-scoped, admin-gated).\n\nPlan ``2026-11-25-overview-timeline-and-milestones-derive-from-coord``\nPhase 5: the Project Overview derives its phases, phase-to-unit links and\nmilestone links from a unit's ``metadata`` and shows nothing a person\ncannot correct in coord, so this is the person's door for exactly those\nkeys. The dashboard sends ``{\"metadata_patch\": {...}, \"from_updated_at\"?}``;\ncoord's ``POST /coord/work-units/{slug}/operator-schedule-metadata`` owns\nthe closed key set (``phases``, ``phase_units``, ``parent``,\n``parent_phase``, ``intent_initiative``) and every validation, and its typed\n422 (``{\"error\": \"metadata_key_not_allowed\", \"key\": ...}``) is forwarded\nverbatim. ``by_actor`` is the authenticated operator, never the browser's.",
+        "operationId": "api_v1_operations_plans_slug_schedule_metadata_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "pattern": "^\\.*[A-Za-z0-9_-][A-Za-z0-9._-]*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Patch Coord Plan Schedule Metadata Api V1 Operations Plans  Slug  Schedule Metadata Patch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Coord Plan Schedule Metadata",
         "tags": [
           "operations"
         ]
@@ -123794,7 +124547,7 @@
     },
     "/api/v1/overview/change-log": {
       "get": {
-        "description": "Newest first. Readable by any member, like the records it describes.",
+        "description": "Newest first. Readable by any member holding a team role. A caller\nwithout one is refused (403 ``not_shared_with_you``, by\n:func:`get_overview_access`) for every resource, ``marked`` ones too:\neach row carries a write's before and after values, which would show an\nunshared document's text.",
         "operationId": "api_v1_overview_change_log_get",
         "parameters": [
           {
@@ -127434,7 +128187,7 @@
     },
     "/api/v1/plan-library/edges/{edge_id}/anchors": {
       "put": {
-        "description": "Say which files a follow-up is about \u2014 or why it names none.\n\n``anchors`` REPLACES the stored set: each is ``owner/name`` + a\nrepo-relative file path (forward slashes, no leading ``/``, no ``.`` /\n``..`` segment, not a directory), with optional ``line_start`` /\n``line_end`` / ``symbol`` hints. Matching is exact on ``(repo, path)``;\nlines drift and are hints only. An EMPTY set needs ``unanchored_reason``\n(an unanchored follow-up is visibly unanchored, never silently\nunmatchable); a non-empty one clears it.\n\n``size_class`` + ``size_class_source`` (``declared`` | ``sweep``), when\nsupplied together, set the class; omitted, the stored class is kept.\n\nThis is the correction door for anchors: a wrong set is corrected by\nPUTting the right one. ``changed: false`` means the body restated what was\nstored and nothing was written. Works on any ``spawned_followup`` \u2014 open,\nresolved or claimed \u2014 because what a follow-up is ABOUT does not change\nwith how it was closed.",
+        "description": "Say which files a follow-up is about \u2014 or why it names none.\n\n``anchors`` REPLACES the stored set: each is ``owner/name`` + a\nrepo-relative file path (forward slashes, no leading ``/``, no ``.`` /\n``..`` segment, not a directory), with optional ``line_start`` /\n``line_end`` / ``symbol`` hints. Matching is exact on ``(repo, path)``;\nlines drift and are hints only. An EMPTY set needs ``unanchored_reason``\n(an unanchored follow-up is visibly unanchored, never silently\nunmatchable); a non-empty one clears it.\n\n``size_class`` + ``size_class_source`` (``declared`` | ``sweep``), when\nsupplied together, set the class; omitted, the stored class is kept.\n``clear_size_class: true`` (default false) nulls both columns together \u2014\nonly for a ``sweep``-set class (a ``declared`` one is a 422 with error\n``size_class_not_sweep_set``, row unchanged; an unclassified row reports\n``changed: false``) \u2014 and is a 422 beside ``size_class``.\n\nThis is the correction door for anchors: a wrong set is corrected by\nPUTting the right one. ``changed: false`` means the body restated what was\nstored and nothing was written. Works on any ``spawned_followup`` \u2014 open,\nresolved or claimed \u2014 because what a follow-up is ABOUT does not change\nwith how it was closed.",
         "operationId": "api_v1_plan_library_edges_edge_id_anchors_put",
         "parameters": [
           {
