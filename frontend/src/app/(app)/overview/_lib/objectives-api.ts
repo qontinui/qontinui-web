@@ -301,3 +301,20 @@ export interface ObjectivesRead {
 export function fetchObjectives(): Promise<ObjectivesRead> {
   return httpClient.get<ObjectivesRead>(OBJECTIVES_URL);
 }
+
+/**
+ * Whether a failed objectives read is the overview's 403
+ * `not_shared_with_you`: the caller is a member without a team role, and
+ * the route declares no outside read. That is a refusal, not a fault. The
+ * Summary then shows its plain list of the documents shared with the
+ * reader, as it does without this read. `httpClient.get` throws
+ * `GET <url> failed: <status> - <body>`, so the status and the code are
+ * both read from that message.
+ */
+export function isNotSharedRefusal(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return (
+    / failed: 403 - /.test(err.message) &&
+    err.message.includes("not_shared_with_you")
+  );
+}
