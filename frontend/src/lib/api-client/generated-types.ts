@@ -19456,9 +19456,12 @@ export interface paths {
          * Read Objectives
          * @description What the project is aiming for, and how each measure is doing.
          *
-         *     Readable by any member of the active project (the same membership the
-         *     Summary requires), under the ``intent_documents`` resource's own rule
-         *     (``coord_admin``): a device principal gets the typed 403
+         *     Readable by any member of the active project holding a team role, under
+         *     the ``intent_documents`` resource's own rule (``coord_admin``). A member
+         *     without a team role is refused with 403 ``not_shared_with_you``, because
+         *     this route declares no outside read: it joins every metric with coord's
+         *     findings, and those are not filtered per shared document. The Summary
+         *     falls back to its plain list for such a reader. A device principal gets the typed 403
          *     ``device_not_supported_for_coord_backed_resource`` before anything is
          *     read. Coord authorizes the forwarded bearer on every upstream read, so
          *     this route widens nothing. A gap upstream is a ``sources`` entry and an
