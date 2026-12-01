@@ -88,7 +88,7 @@ Phase 3 lands only after this revision is applied on production
 (alembic-sole-authorship: the web migration lands first).
 
 Revision ID: git_ref_events_default_branch_push_01
-Revises: controuted_01_gates_continuation_routed_mark
+Revises: agent_launch_01_agent_launch_dispatches
 Create Date: 2026-11-30
 
 """
@@ -99,7 +99,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "git_ref_events_default_branch_push_01"
-down_revision: str | Sequence[str] | None = "controuted_01_gates_continuation_routed_mark"
+down_revision: str | Sequence[str] | None = "agent_launch_01_agent_launch_dispatches"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
