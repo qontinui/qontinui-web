@@ -158,8 +158,10 @@ const MINUTE_MS = 60_000;
  *     that from the fleet's open stream listeners, so it is what every tab
  *     whose stream is down — including a stream this lane just refused —
  *     gets. It also clears the pending reconnect, so for a refused stream the
- *     forced reopen lands on the reconnect tick it replaces and the steady
- *     state stays one open per 10 s with no excess (measured in
+ *     forced reopen replaces the reconnect tick it cancels (in the test's
+ *     lockstep clock they coincide; in a browser the forced open is early by
+ *     the difference between the heartbeat and 503 latencies) and the steady
+ *     state stays one open per 10 s on average with no excess (measured in
  *     `route.real-sdk.test.ts`; before 0.69.0 the first false answer added
  *     one open in the window where the outage starts — the plan's Phase 7
  *     (f)). A healthy stream reported unregistered twice in a row still gets
