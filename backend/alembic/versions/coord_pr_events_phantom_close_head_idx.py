@@ -12,7 +12,9 @@ coord's ``repo_intake`` gate predicate reads open-PR counts through
 (``query_open_prs_on`` in ``crates/coord/src/pr_merge/mod.rs``) under
 ``INTAKE_STATEMENT_TIMEOUT_MS = 4000``. From 2026-11-29 to 2026-12-01 coord
 logged ``repo intake open-PR read failed`` 163 times (baseline 8 per 48 h),
-every one a statement timeout on ``SELECT open PRs from coord.repo_branches``.
+every one a statement timeout on ``SELECT open PRs from coord.repo_branches``
+(per coord finding ``e1cba4d3``: a CloudWatch count of
+``/ecs/qontinui-staging/coord``).
 
 Measured per the plan's §Why
 ------------------------------------------------------------------------------
@@ -20,7 +22,8 @@ The CloudWatch counts and the production ``EXPLAIN (ANALYZE, BUFFERS)`` are
 recorded in the plan's §Why and in finding ``e1cba4d3``; they are cited there,
 not copied here. In outline: in the prepared shape production runs, the
 ``PHANTOM_CLOSE_NOTICE_NOT_EXISTS`` sub-plan is the dominant node (about 13k
-loops and half of the statement's 126k buffers). Each loop goes through
+loops and half of the statement's 126k buffers, per coord finding ``e1cba4d3``:
+a read-only production EXPLAIN). Each loop goes through
 ``idx_pr_events_repo_pr_kind_created (repo, pr_number, event_kind, created_at
 DESC)`` to every phantom notice of the PR, then fetches the heap for each one,
 because ``payload->>'head_sha'`` and ``payload->>'closed'`` can only be checked
@@ -90,9 +93,9 @@ the same precedent as ``repair_rerun_01_partial_idx`` and
 ``coord_pr_events_merged_repo_created_idx``. On the CI fresh DB the table is
 empty, so the build is instant there. **On production it is not:** CONCURRENTLY
 scans all of ``coord.pr_events`` twice (a plain ``count(*)`` there exceeded 60 s
-on 2026-12-01) and then waits for every transaction older than the build. Only
-phantom notices enter the index (about 10k rows in total), so its insert cost is
-negligible.
+on 2026-12-01, per the plan's Risks) and then waits for every transaction
+older than the build. Only phantom notices enter the index (about 10k rows in
+total, per the plan's Risks), so its insert cost is negligible.
 
 A second migrator does not kill the build: ``alembic/env.py`` takes a
 session-level advisory lock before upgrading (``app/db/migration_lock.py``), and

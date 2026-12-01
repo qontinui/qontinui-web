@@ -15,8 +15,9 @@ What is asserted
 Without a database (always runs):
 
 1. **Chain wiring.** ``revision`` / ``down_revision`` match the pins below, the
-   parent names exactly one real sibling, and the docstring's ``Revises:`` header
-   agrees with the assignment.
+   parent names exactly one real sibling, no other revision declares the same
+   parent (read through the head gate's own parser, so a fork is caught here
+   too), and the docstring's ``Revises:`` header agrees with the assignment.
 2. **The upgrade path is what coord's merge classifier auto-lands**: one static
    ``CREATE INDEX CONCURRENTLY IF NOT EXISTS`` literal in an autocommit block, and
    every call in ``upgrade()`` pinned (the block, ``op.execute``, nothing more);
@@ -39,25 +40,30 @@ Against a real Postgres (skipped when none is reachable):
    keeps it a sub-plan rather than an anti-join), run as a prepared statement
    with the repo array bound, as coord runs it. Each correlated PR carries a
    ``phantom_close_notice`` row at another head plus a long run of
-   ``closed: false`` rows at its own head, so the no-index baseline (which still
-   has ``idx_pr_events_repo_pr_kind_created``) reads every notice and rejects
-   most in the heap, whether it probes per row or hashes the sub-plan. Its plan
-   names this index (never as an ``Index Only Scan``, see the revision's
-   docstring), and its buffers are at least 3x lower than that baseline's. On
-   this seed both modes hash the sub-plan at both revisions; production's
-   prepared shape probed per row at the parent revision (finding ``e1cba4d3``),
-   and the plan's Phase 3 EXPLAIN reads which form it takes after the deploy.
-7. **Implication, not cost.** With every other index dropped and sequential
+   ``closed: false`` rows at its own head. On this seed both modes hash the
+   sub-plan at both revisions: the no-index baseline is a sequential scan that
+   reads every notice and rejects the ``closed: false`` runs in the heap. With
+   the index the plan names it (never as an ``Index Only Scan``, see the
+   revision's docstring) and its buffers are at least 3x lower than that
+   baseline's. Production's prepared shape probed per row at the parent revision
+   (per coord finding ``e1cba4d3``); assertion 7 covers that form, and the plan's
+   Phase 3 EXPLAIN reads which form production takes after the deploy.
+7. **The per-row probe rides it, under BOTH plan modes.** The NOT EXISTS's own
+   body as one prepared statement, with ``rb.repo`` / ``rb.pr_number`` /
+   ``rb.head_sha`` as bound ``$1`` / ``$2`` / ``$3`` (each execution of the
+   correlated sub-plan is exactly this lookup), plans on this index with an
+   ``Index Cond`` on all three key columns, the ``head_sha`` expression included.
+8. **Implication, not cost.** With every other index dropped and sequential
    scans priced out, the NOT EXISTS still plans on it in both modes, and a variant
    without the ``closed`` conjunct, whose rows are not a subset of the index's,
    cannot.
-8. A re-run leaves the VALID index untouched (same oid), and KEEPS an INVALID
+9. A re-run leaves the VALID index untouched (same oid), and KEEPS an INVALID
    one while reporting success. There is deliberately no in-migration repair:
    coord's migration classifier rejects ``op.get_bind().execute`` and a ``DROP``
    on the upgrade path, so assertion 2 also pins that none is added. The
    post-deploy ``indisvalid`` read owns the repair.
-9. Downgrade removes the index and leaves every row; a second upgrade
-   re-applies.
+10. Downgrade removes the index and leaves every row; a second upgrade
+    re-applies.
 
 The statement's answer over the seed is checked only so the plans above are
 measured over rows it actually returns; that it returns the same rows with and
@@ -86,6 +92,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    declared_parent_revision_ids,
     ephemeral_database,
     index_definition,
     index_exists,
@@ -107,7 +114,6 @@ _REVISION_ID = "coord_pr_events_phantom_close_head_idx"
 _PARENT_REVISION_ID = "agent_launch_01_agent_launch_dispatches"
 _REVISION_FILENAME = f"{_REVISION_ID}.py"
 _INDEX_NAME = "idx_pr_events_phantom_close_head"
-_BASELINE_INDEX = "idx_pr_events_repo_pr_kind_created"
 
 _REPO = "o/phantom-idx-test"
 # `_REPO`'s PRs: the rows the listing correlates. Each carries one delivered
@@ -161,6 +167,17 @@ def _listing_sql(not_exists: str) -> str:
         "ORDER BY rb.repo, rb.pr_number"
     )
 
+
+# The NOT EXISTS's body with its three correlated references bound, which is
+# exactly the lookup each execution of the correlated sub-plan makes.
+_PROBE_SQL = (
+    "SELECT 1 FROM coord.pr_events pce "
+    "WHERE pce.repo = $1 AND pce.pr_number = $2 "
+    "AND pce.event_kind = 'phantom_close_notice' "
+    "AND pce.payload->>'head_sha' = $3 "
+    "AND COALESCE(pce.payload->>'closed', 'true') = 'true'"
+)
+_PROBE_PARAMS = "text, bigint, text"
 
 _LISTING_SQL = _listing_sql(_PHANTOM_NOT_EXISTS)
 _LISTING_NO_CLOSED_SQL = _listing_sql(_PHANTOM_NOT_EXISTS_NO_CLOSED)
@@ -242,6 +259,20 @@ def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
     assert len(siblings) == 1, (
         f"down_revision {_PARENT_REVISION_ID!r} must name exactly one existing "
         f"revision (found {[f.name for f in siblings]})"
+    )
+    # No other revision may hang off the same parent: that is a fork, two heads.
+    # Read through the head gate's own parser, so a merge tuple or a wrapped
+    # assignment is read the way the gate reads it.
+    forks = [
+        f.name
+        for f in (backend_root() / "alembic" / "versions").glob("*.py")
+        if f.name != _REVISION_FILENAME
+        and _PARENT_REVISION_ID
+        in (declared_parent_revision_ids(f.read_text(encoding="utf-8")) or [])
+    ]
+    assert not forks, (
+        f"{forks} also declare {_PARENT_REVISION_ID!r} as a parent: re-point this "
+        "revision onto the current single head"
     )
     assert module.branch_labels is None
     assert module.depends_on is None
@@ -338,7 +369,7 @@ def test_the_partial_predicate_spells_coords_literals() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 4-9. real Postgres
+# 4-10. real Postgres
 # ---------------------------------------------------------------------------
 
 
@@ -501,6 +532,49 @@ def _prepared(
             tx.rollback()
 
 
+def _probe_plan(engine: Engine, mode: str, repo: str, pr: int, head: str) -> str:
+    """The plan of one per-row probe, prepared and executed under ``mode``."""
+    with engine.connect() as conn:
+        tx = conn.begin()
+        try:
+            conn.exec_driver_sql("DEALLOCATE ALL")
+            conn.exec_driver_sql(f"SET LOCAL plan_cache_mode = {mode}")
+            conn.exec_driver_sql(f"PREPARE probe({_PROBE_PARAMS}) AS {_PROBE_SQL}")
+            args = ", ".join(
+                [
+                    "'" + repo.replace("'", "''") + "'",
+                    str(int(pr)),
+                    "'" + head.replace("'", "''") + "'",
+                ]
+            )
+            rows = conn.exec_driver_sql(
+                f"EXPLAIN (ANALYZE, BUFFERS) EXECUTE probe({args})"
+            ).all()
+            conn.exec_driver_sql("DEALLOCATE probe")
+            return "\n".join(str(r[0]) for r in rows)
+        finally:
+            tx.rollback()
+
+
+def _index_cond(plan: str, index: str) -> str:
+    """The ``Index Cond`` of the scan node on ``index``; fails when there is none.
+
+    The node's own detail lines are the ones indented deeper than its header, so
+    the search stops at the first line back at the header's depth or shallower.
+    """
+    lines = plan.splitlines()
+    for i, line in enumerate(lines):
+        if f"using {index} on" in line:
+            depth = len(line) - len(line.lstrip(" -"))
+            for detail in lines[i + 1 :]:
+                if len(detail) - len(detail.lstrip(" -")) <= depth:
+                    break
+                if "Index Cond:" in detail:
+                    return detail.split("Index Cond:", 1)[1].strip()
+            raise AssertionError(f"no Index Cond on {index}:\n{plan}")
+    raise AssertionError(f"the plan does not scan {index}:\n{plan}")
+
+
 def _plan(rows: list[tuple[object, ...]]) -> str:
     return "\n".join(str(r[0]) for r in rows)
 
@@ -544,10 +618,6 @@ def test_coord_pr_events_phantom_close_head_idx_serves_the_not_exists() -> None:
         #    measure the listing without the index, the baseline assertion 6 beats.
         run_alembic(root, url, "upgrade", _PARENT_REVISION_ID)
         assert not index_exists(engine, _INDEX_NAME)
-        assert index_exists(engine, _BASELINE_INDEX), (
-            "the baseline is meant to be measured with the index production "
-            "probes today"
-        )
         expected = _seed(engine)
         baseline = {}
         for mode in _MODES:
@@ -596,7 +666,25 @@ def test_coord_pr_events_phantom_close_head_idx_serves_the_not_exists() -> None:
                 f"shape, or the index stopped removing it:\n{plan}"
             )
 
-            # 7. Implication: the NOT EXISTS can use it with no alternative; a
+            # 7. The per-row probe, as the correlated sub-plan runs it, rides the
+            #    index on all three key columns, under this plan mode. PR 1 has a
+            #    delivered marker only at another head, so the probe finds none;
+            #    PR 3 has one at its own head, so it finds that one.
+            for pr in (1, 3):
+                plan = _probe_plan(engine, mode, _REPO, pr, f"h-{pr}")
+                cond = _index_cond(plan, _INDEX_NAME)
+                assert f"Index Only Scan using {_INDEX_NAME}" not in plan, plan
+                assert re.search(r"\brepo = ", cond), (mode, cond)
+                assert re.search(r"\bpr_number = ", cond), (mode, cond)
+                assert re.search(r"payload ->> 'head_sha'::text\)+ = ", cond), (
+                    f"{mode}: the head_sha expression is not an index condition: "
+                    f"{cond}\n{plan}"
+                )
+                found = re.search(r"actual time=\S+ rows=(\d+)", plan)
+                assert found is not None, plan
+                assert int(found.group(1)) == (1 if pr == 3 else 0), plan
+
+            # 8. Implication: the NOT EXISTS can use it with no alternative; a
             #    variant without the `closed` conjunct cannot.
             plan = _plan(
                 _prepared(
@@ -639,7 +727,7 @@ def test_coord_pr_events_phantom_close_head_idx_lifecycle() -> None:
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert index_state(engine, _INDEX_NAME)[0]
 
-        # 8. A re-run leaves the VALID index untouched...
+        # 9. A re-run leaves the VALID index untouched...
         oid_before = index_oid(engine, _INDEX_NAME)
         run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, url, "upgrade", _REVISION_ID)
@@ -663,11 +751,11 @@ def test_coord_pr_events_phantom_close_head_idx_lifecycle() -> None:
             )
         else:
             warnings.warn(
-                "not a superuser: the INVALID-index half of assertion 8 did not run",
+                "not a superuser: the INVALID-index half of assertion 9 did not run",
                 stacklevel=1,
             )
 
-        # 9. Downgrade removes the index (INVALID or not); every row survives.
+        # 10. Downgrade removes the index (INVALID or not); every row survives.
         #    Re-upgrade builds a VALID one.
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert not index_exists(engine, _INDEX_NAME)
