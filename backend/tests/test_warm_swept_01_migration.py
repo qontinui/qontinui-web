@@ -47,6 +47,8 @@ from tests._alembic_harness import (
     index_definition,
     index_exists,
     index_state,
+    invalidate_index,
+    is_superuser,
     run_alembic,
     scalar,
 )
@@ -177,8 +179,10 @@ def test_warm_swept_01_column_index_and_candidate_semantics() -> None:
             )
         assert _INDEX_NAME in plan, f"the unswept batch must ride the index:\n{plan}"
 
-        # 5. Semantics: every aged closed session starts as a candidate; a mark
-        #    removes it; a re-close after the mark (newer closed_at) restores it.
+        # 5. Semantics of coord's predicate (documentation, not evidence about the
+        #    index: Postgres returns the same rows with or without it): every aged
+        #    closed session starts as a candidate; a mark removes it; a re-close
+        #    after the mark (newer closed_at) restores it.
         before = _candidates(engine)
         assert len(before) == 2000, "3000 aged closed sessions, capped at 2000"
         swept = next(iter(before))
@@ -207,5 +211,39 @@ def test_warm_swept_01_column_index_and_candidate_semantics() -> None:
         assert not index_exists(engine, _INDEX_NAME)
         assert column_info(engine, "sessions", "warm_swept_at") is None
         assert int(scalar(engine, "SELECT count(*) FROM coord.sessions")) == total
+        run_alembic(root, url, "upgrade", _REVISION_ID)
+        assert index_state(engine, _INDEX_NAME)[0], "re-applied index must be VALID"
+
+
+@pytest.mark.skipif(
+    not can_connect(admin_database_url()),
+    reason=(
+        "Postgres not reachable at the conftest URL. CI provisions a postgres "
+        "service; locally, set QONTINUI_TEST_PG to a reachable host:port."
+    ),
+)
+def test_warm_swept_01_refuses_an_invalid_leftover_with_a_non_blocking_recovery() -> (
+    None
+):
+    """A killed CONCURRENTLY build's INVALID index is refused, never skipped."""
+    root = backend_root()
+    with ephemeral_database(admin_database_url(), "warm_swept_01_inv_test") as (
+        engine,
+        url,
+    ):
+        if not is_superuser(engine):
+            pytest.skip("marking an index INVALID writes pg_index: needs superuser")
+        run_alembic(root, url, "upgrade", _REVISION_ID)
+        invalidate_index(engine, _INDEX_NAME)
+        run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
+        proc = run_alembic(root, url, "upgrade", _REVISION_ID, expect_success=False)
+        assert proc.returncode != 0
+        assert "is INVALID after CREATE INDEX CONCURRENTLY" in proc.stderr, proc.stderr
+        assert f"DROP INDEX CONCURRENTLY coord.{_INDEX_NAME}" in proc.stderr, (
+            proc.stderr
+        )
+        # The recovery the message names works.
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.execute(text(f"DROP INDEX CONCURRENTLY coord.{_INDEX_NAME}"))
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert index_state(engine, _INDEX_NAME)[0], "re-applied index must be VALID"
