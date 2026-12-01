@@ -39,8 +39,9 @@ backlog over its first ticks.
 Built ``CONCURRENTLY`` so ``coord.sessions`` (a hot table: heartbeats, status)
 is never write-blocked. A killed concurrent build leaves an INVALID index that
 ``IF NOT EXISTS`` would then skip and report as success, so the create is
-followed by an ``indisvalid`` check that raises with the recovery (the
-``census_idx_01`` / ``coord_test_results_idx_01`` precedent). The ``ADD COLUMN``
+followed by an ``indisvalid`` check that raises with the recovery, a
+``DROP INDEX CONCURRENTLY`` that never write-blocks the table (the
+``cirscope_02`` precedent). The ``ADD COLUMN``
 of a nullable column with no default is a catalog-only change.
 """
 
@@ -52,7 +53,9 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "warm_swept_01_sessions_warm_swept_at"
-down_revision: str | Sequence[str] | None = "lifecycle_02_session_message_leases_tenant_fk"
+down_revision: str | Sequence[str] | None = (
+    "lifecycle_02_session_message_leases_tenant_fk"
+)
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -76,11 +79,19 @@ def _require_valid() -> None:
         .scalar()
     )
     if valid is not True:
-        state = "INVALID" if valid is False else "absent"
+        if valid is None:
+            raise RuntimeError(
+                f"coord.{INDEX_NAME} is absent after CREATE INDEX CONCURRENTLY IF "
+                "NOT EXISTS reported success; nothing was left to drop. Re-run "
+                "this revision and inspect the database if it persists."
+            )
         raise RuntimeError(
-            f"coord.{INDEX_NAME} is {state} after CREATE INDEX CONCURRENTLY IF NOT EXISTS "
-            "— a killed concurrent build left it (IF NOT EXISTS skipped it). "
-            f"Remove that index by hand (a plain, non-concurrent drop of coord.{INDEX_NAME}) and re-run this revision."
+            f"coord.{INDEX_NAME} is INVALID after CREATE INDEX CONCURRENTLY IF NOT "
+            "EXISTS — a killed concurrent build left it (IF NOT EXISTS skipped it). "
+            "If pg_stat_progress_create_index shows no build still running on "
+            f"coord.sessions, run `DROP INDEX CONCURRENTLY coord.{INDEX_NAME}` "
+            "(it drops an INVALID index without blocking the table) and re-run "
+            "this revision."
         )
 
 
