@@ -11,12 +11,21 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { fetchObjectives, type ObjectivesRead } from "../_lib/objectives-api";
+import {
+  fetchObjectives,
+  isNotSharedRefusal,
+  type ObjectivesRead,
+} from "../_lib/objectives-api";
 import { summaryMetricsFrom, type SummaryMetrics } from "../_lib/objectives";
 
 export type ObjectivesState =
   | { state: "loading" }
-  | { state: "error"; message: string }
+  | {
+      state: "error";
+      message: string;
+      /** The 403 `not_shared_with_you` a member without a team role gets. */
+      notShared?: boolean;
+    }
   | { state: "ready"; read: ObjectivesRead };
 
 export function useObjectives(projectId: string | null, hold: boolean) {
@@ -34,6 +43,7 @@ export function useObjectives(projectId: string | null, hold: boolean) {
         setResult({
           state: "error",
           message: err instanceof Error ? err.message : String(err),
+          notShared: isNotSharedRefusal(err),
         })
     );
     return () => {
@@ -45,9 +55,17 @@ export function useObjectives(projectId: string | null, hold: boolean) {
   return { objectives: result, reload };
 }
 
-/** The Summary's view of the read: which metrics to list, and their status. */
-export function summaryMetricsOf(state: ObjectivesState): SummaryMetrics {
+/**
+ * The Summary's view of the read: which metrics to list, and their status.
+ * `undefined` when the read was refused as not shared with this reader: the
+ * section then renders its plain list of the documents the reader may see,
+ * as it does without the objectives read.
+ */
+export function summaryMetricsOf(
+  state: ObjectivesState
+): SummaryMetrics | undefined {
   if (state.state === "loading") return { state: "loading" };
+  if (state.state === "error" && state.notShared) return undefined;
   if (state.state === "error")
     return { state: "failed", message: state.message };
   return summaryMetricsFrom(state.read);
