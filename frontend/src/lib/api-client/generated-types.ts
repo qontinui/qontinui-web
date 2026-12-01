@@ -15968,6 +15968,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/plans/{slug}/attribution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Coord Plan Attribution
+         * @description Return who shipped a work unit, as session DISPLAY NAMES (operator only).
+         *
+         *     Proxies coord's admin-console-only ``GET /coord/work-units/{slug}/attribution``
+         *     (plan ``2026-09-19-plan-library-cannot-answer-what-to-work-on-next`` Phase
+         *     0d / Phase 7, ``work_unit_attribution.rs``): ``{"slug",
+         *     "attribution_available", "shipped_by": [{"session_name", "pr_refs":
+         *     [{"repo", "pr_number", "merged", "attribution_is_single_session"}]}],
+         *     "unnamed_session_count", "unverified_session_count",
+         *     "unattributed_pr_count"}`` — or, when coord cannot tenant-confine the
+         *     attribution, ``attribution_available: false`` with ``unavailable_reason``,
+         *     ``unavailable_detail`` and every count ``null``. A coord that predates
+         *     ``unverified_session_count`` omits it; the console reads that as "not
+         *     reported", never as zero. Passed through UNMODELLED;
+         *     coord never puts a raw session id on this body, and nothing here adds one.
+         *
+         *     Operator tier ONLY, mechanically: :func:`get_tenant_id` resolves the
+         *     caller through coord's operator ``/admin/coord/me`` door, which a device
+         *     or agent JWT can never pass, and the forwarded Cognito bearer is what coord
+         *     authorizes on. There is deliberately no device/agent twin of this route.
+         *
+         *     A foreign slug and a nonexistent one are the same coord 404, forwarded.
+         */
+        get: operations["api_v1_operations_plans_slug_attribution_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/plans/{slug}/history": {
         parameters: {
             query?: never;
@@ -85488,6 +85528,37 @@ export interface operations {
         };
     };
     api_v1_operations_plans_slug_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_plans_slug_attribution_get: {
         parameters: {
             query?: never;
             header?: never;
