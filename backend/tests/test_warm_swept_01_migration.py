@@ -51,6 +51,7 @@ from tests._alembic_harness import (
     is_superuser,
     run_alembic,
     scalar,
+    upgrade_execute_calls,
 )
 
 _REVISION_ID = "warm_swept_01_sessions_warm_swept_at"
@@ -207,6 +208,9 @@ def test_warm_swept_01_column_index_and_candidate_semantics() -> None:
         )
 
         # 6. Downgrade: both objects gone, every session kept. Re-upgrade works.
+        #    (DROP COLUMN would cascade the partial index away on its own, so
+        #    this cannot see whether the index went CONCURRENTLY; the static
+        #    shape test below pins that.)
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert not index_exists(engine, _INDEX_NAME)
         assert column_info(engine, "sessions", "warm_swept_at") is None
@@ -247,3 +251,33 @@ def test_warm_swept_01_refuses_an_invalid_leftover_with_a_non_blocking_recovery(
             conn.execute(text(f"DROP INDEX CONCURRENTLY coord.{_INDEX_NAME}"))
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert index_state(engine, _INDEX_NAME)[0], "re-applied index must be VALID"
+
+
+def test_warm_swept_01_downgrade_drops_the_index_concurrently_before_the_column() -> (
+    None
+):
+    """The index goes CONCURRENTLY, outside a transaction, before the column.
+
+    DROP COLUMN cascades the partial index away, so a downgrade that lost its
+    concurrent drop would still leave no index behind - but it would take the
+    drop under the column's ACCESS EXCLUSIVE lock. The DB round trip cannot see
+    that; the revision's own source can.
+    """
+    path = (
+        backend_root()
+        / "alembic"
+        / "versions"
+        / "warm_swept_01_sessions_warm_swept_at.py"
+    )
+    calls = upgrade_execute_calls(path, function="downgrade")
+    sqls = [" ".join((c.sql or "").split()) for c in calls]
+    drop_index = [
+        i
+        for i, sql in enumerate(sqls)
+        if sql.startswith("DROP INDEX CONCURRENTLY IF EXISTS coord." + _INDEX_NAME)
+    ]
+    drop_column = [i for i, sql in enumerate(sqls) if "DROP COLUMN" in sql]
+    assert len(drop_index) == 1, sqls
+    assert calls[drop_index[0]].in_autocommit_block, "CONCURRENTLY needs autocommit"
+    assert len(drop_column) == 1, sqls
+    assert drop_index[0] < drop_column[0], sqls

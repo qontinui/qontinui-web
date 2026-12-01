@@ -8,7 +8,10 @@ Phase 5 of plan
 ``2026-11-08-coord-warm-retention-prune-seq-scans-session-output-every-five-minutes``
 (``qontinui-dev-notes/plans``). **coord authors zero ``coord.*`` DDL** —
 alembic is the sole author — so the column and index land here, hand-authored,
-BEFORE the coord change that reads them.
+BEFORE the coord change that reads them. The reverse order binds the downgrade:
+once that coord reader is deployed, roll it back BEFORE running ``downgrade()``,
+or coord's prune and gc candidate query fails 42703 (undefined column) on every
+tick until it is.
 
 Why
 ------------------------------------------------------------------------------
