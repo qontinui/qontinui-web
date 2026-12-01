@@ -122,7 +122,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Drop the index, then the column. Every other index and column survives."""
+    """Drop the index, then the column. Every other index and column survives.
+
+    Every ``warm_swept_at`` mark is discarded with the column, so a downgrade
+    followed by a re-upgrade returns the whole retained aged-closed population
+    to coord's unswept candidate set; the capped batch re-drains it, oldest
+    first, before reaching newer sessions. No session row is lost.
+    """
     with op.get_context().autocommit_block():
         op.execute(
             "DROP INDEX CONCURRENTLY IF EXISTS coord.idx_sessions_closed_warm_unswept"
