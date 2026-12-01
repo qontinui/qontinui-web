@@ -1,10 +1,10 @@
 # ConditionsPage — Regression Tests (`/conditions`)
 
-_(notes)_ The derived state machine (`state-machine.derived.json`) is not
-authored yet: `/update-spec conditions` needs the page running against a local
-stack with a seeded ingested group (plan
+_(notes)_ The derived state machine is `state-machine.derived.json` beside this
+file, authored 2026-12-01 for plan
 `2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci`
-Phase 14, step 11).
+Phase 14, step 11. How it was authored and verified is under "UI Bridge
+verification" at the end.
 
 ## Audience and questions
 
@@ -101,3 +101,52 @@ here for their outcomes (fleet capacity, landing order, intent documents).
   the operator compares builds by eye. A per-group "latest build checked vs
   latest landed" comparison is left to the read core (a proposed field), not
   computed in the browser.
+
+## UI Bridge verification (2026-12-01)
+
+The page was walked through the UI Bridge on a local stack, not against stubs:
+
+- **Stack.** This branch's backend and frontend (`next dev`), the hermetic
+  local IdP (`backend/scripts/spec_ci_local_idp.py`), Postgres migrated by this
+  branch's alembic heads, and a real coord built from qontinui-coord
+  `origin/main` `c56440990` (it serves the Phase 12 reads, `check_history`
+  included) trusting that IdP.
+- **Seed.** Through coord's own tables: one `ingested-spec` group (grammar
+  `uib-spec-ci-v1`, listing read, three `main` runs at three builds, AC-002's
+  recorded text digest changing between the first and second run, the newest
+  run failing AC-002 and leaving AC-003 unreported); one `deployed-watch` group
+  whose listing is unread (`listing_unread`, with the ingester's 403 text) and
+  which has no run; one `judged` group with a model's pass.
+- **Walk.** Headless Chromium, reading the in-page UI Bridge registry
+  (`window.__qontinuiSpecCi__`) at 1280 and 768 px: the list (88 elements), the
+  ingested group open (109), its newest run open (118) and AC-002's history open
+  (131). Observed: the failed group and the unread source first (both rank first in
+  the gap ordering, and the name order breaks their tie), then the judged
+  group; the ingested group offers no Run now or Edit and shows its source and
+  read state; the unread source reads "Unknown — the source could not be read
+  since …" with the error, never "nothing new"; the judged pass reads
+  "Attention — uncalibrated / model said pass"; each run shows kind, oracle
+  (Deterministic) and build (short sha, basis, branch); the open run lists each
+  check's verdict with AC-003 as Unknown; AC-002's history lists the three
+  builds newest first with the "criterion text changed here" marker between the
+  second and third rows.
+- **Spec.** The states and both transitions were authored from those registry
+  snapshots. `metadata.routeStubs` carries the responses the backend proxy
+  returned from that coord, so hermetic Spec CI (no coord) renders the same
+  page. Run through `tests/spec-ci/run-spec-ci.ts` against a coord-less
+  backend, as CI runs it: full match (12/12 assertions), both transitions
+  passed, no console or server errors. Seen to fail: the same spec with each
+  `textContains` set to text that is not on the page fails exactly those three
+  assertions (match rate 0.33, `passed: false`), and a copy whose AC-002
+  history stub has no digest change times the history transition out.
+- **What the spec does not assert.** The harness checks presence only, so the
+  absence of Run now and Edit on an ingested group is covered by
+  `GroupList.test.tsx`, not by this spec. A transition that throws is also not
+  yet counted against the run's pass rate (coord finding `d5c964c5`, plan
+  `2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail`),
+  so until that lands a failing transition here shows in the report but does
+  not turn Spec CI red.
+- **Registry note.** The CheckHistory container registers as
+  `check-history-loading` and keeps that id after the history loads, because
+  React reuses the loading `div`. The spec therefore targets the row and the
+  text-changed marker, which mount fresh, not the container.
