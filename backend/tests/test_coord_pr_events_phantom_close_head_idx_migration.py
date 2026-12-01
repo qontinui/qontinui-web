@@ -561,10 +561,13 @@ def _index_cond(plan: str, index: str) -> str:
 
     The node's own detail lines are the ones indented deeper than its header, so
     the search stops at the first line back at the header's depth or shallower.
+    A plain or index-only scan prints ``using <index> on``; a bitmap scan prints
+    ``Bitmap Index Scan on <index>``. Both carry the ``Index Cond`` beneath.
     """
+    header = re.compile(rf"(?:using|Bitmap Index Scan on) {re.escape(index)}\b")
     lines = plan.splitlines()
     for i, line in enumerate(lines):
-        if f"using {index} on" in line:
+        if header.search(line):
             depth = len(line) - len(line.lstrip(" -"))
             for detail in lines[i + 1 :]:
                 if len(detail) - len(detail.lstrip(" -")) <= depth:
