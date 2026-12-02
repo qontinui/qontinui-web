@@ -8490,10 +8490,15 @@ async def post_agent_question_policy_void_response(
     The body is :class:`PolicyVoidResponseRequest` (``choice`` + optional
     ``note``, nothing else — an unknown key is a 422 before coord is reached);
     ``responded_by_operator`` is ALWAYS the authenticated web user
-    (:func:`_editor_identity`) — the record is an audit trail. ``question_id`` is a ``UUID`` path parameter, so a malformed
-    id is FastAPI's 422 and never reaches coord. coord's 404 (unknown id), 409
-    (already answered) and 422 (bad choice / no void on the row) pass through
-    verbatim.
+    (:func:`_editor_identity`) — the record is an audit trail.
+    ``question_id`` is a ``UUID`` path parameter, so a malformed id is
+    FastAPI's 422 and never reaches coord.
+
+    The coord side is the qontinui-coord change's DESIGN (in flight, not
+    landed): ``choice: "none"`` is accepted on any row; a NON-``"none"`` choice
+    on a row without a ``policy_void`` is a 422, as is an index with no such
+    suggestion; an unknown id is a 404 and a second answer a 409. Each of
+    those passes through verbatim.
     """
     forwarded: dict[str, Any] = {
         "choice": body.choice,

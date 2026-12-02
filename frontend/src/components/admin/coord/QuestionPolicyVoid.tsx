@@ -31,8 +31,12 @@
  * absence is UNKNOWN (the asker did not say), never "policy was applied", and
  * there is nothing to answer, so no control is offered. A record that is
  * present but malformed says so, and offers ONLY "Do nothing with policy" +
- * submit: coord accepts `choice: "none"` on any row, so the operator can still
- * close the void out, while no suggestion can be read to propose.
+ * submit, so the operator can still close the void out while no suggestion can
+ * be read to propose.
+ *
+ * That rests on the respond contract as the qontinui-coord change DESIGNS it
+ * (in flight, not landed): `choice: "none"` is accepted on any row; a
+ * NON-"none" choice on a row without a `policy_void` is a 422.
  */
 
 import { useState } from "react";
@@ -49,11 +53,18 @@ import { cn } from "@/lib/utils";
 import { respondToPolicyVoid } from "@/lib/api/operations/agentQuestions";
 import { CoordAdminOnly, ReadOnlyNotice } from "./CoordAdminOnly";
 import { formatRelative, type AgentQuestionRow } from "./questionStatus";
+import {
+  derivePolicyVoid,
+  derivePolicyVoidAnswer,
+  policyVoidProposalHref,
+  type PolicyVoidAnswer,
+  type PolicyVoidSuggestion,
+} from "./questionPolicyVoid";
 
 const NONE = "none";
 
 /** The answer fields of a row — what the read-only record renders. */
-type PolicyVoidRecord = Pick<
+export type PolicyVoidRecord = Pick<
   AgentQuestionRow,
   | "policy_void_response"
   | "policy_void_responded_at"
@@ -88,13 +99,6 @@ function recordAfterAnswer(
     policy_void_proposal_id: null,
   };
 }
-import {
-  derivePolicyVoid,
-  derivePolicyVoidAnswer,
-  policyVoidProposalHref,
-  type PolicyVoidAnswer,
-  type PolicyVoidSuggestion,
-} from "./questionPolicyVoid";
 
 const sectionHeading =
   "flex items-center gap-2 text-sm font-semibold text-muted-foreground uppercase tracking-wider";
@@ -120,8 +124,9 @@ export function QuestionPolicyVoid({
   onAnswered,
 }: {
   question: AgentQuestionRow;
-  /** Called after coord recorded the answer, so the page re-reads the row. */
-  onAnswered: () => void;
+  /** Called after coord recorded the answer, with the record now shown, so
+   *  the page can know the void is answered before its re-read lands. */
+  onAnswered: (record: PolicyVoidRecord) => void;
 }) {
   const policyVoid = derivePolicyVoid(question);
   const [choice, setChoice] = useState<string>(NONE);
@@ -154,13 +159,14 @@ export function QuestionPolicyVoid({
       });
       // Show the record now and keep the controls gone; the re-read below
       // only refreshes it. `submitting` stays true on this path on purpose.
-      setRecorded(recordAfterAnswer(returned, choice));
+      const next = recordAfterAnswer(returned, choice);
+      setRecorded(next);
       toast.success(
         choice === NONE
           ? "Recorded: no change to policy"
           : "Pending policy proposal opened for review"
       );
-      onAnswered();
+      onAnswered(next);
     } catch (e) {
       toast.error(
         e instanceof Error ? e.message : "Failed to answer the policy void"
@@ -278,6 +284,16 @@ export function QuestionPolicyVoid({
               </span>
             </p>
           )}
+          {answer.kind === "suggestion" &&
+            !record.policy_void_proposal_id &&
+            record === recorded && (
+              <p
+                className="text-xs text-muted-foreground"
+                data-testid="coord-question-policy-void-proposal-pending-link"
+              >
+                The proposal link appears once the question is re-read.
+              </p>
+            )}
         </div>
       ) : answerable ? (
         <>

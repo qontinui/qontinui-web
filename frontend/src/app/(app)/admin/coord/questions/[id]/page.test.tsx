@@ -1415,6 +1415,99 @@ describe("the policy void is a second question, answered on the same page", () =
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("locks the composer on the 2xx so the sent text cannot be posted twice, even if the re-read fails", async () => {
+    get.mockResolvedValueOnce({ ...VOID_ROW, options: ["pin"] });
+    get.mockRejectedValue(new Error("Failed to fetch"));
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    fireEvent.change(
+      await screen.findByTestId("coord-question-response-textarea"),
+      { target: { value: "pin it" } }
+    );
+    const submit = screen.getByTestId("coord-question-submit");
+    fireEvent.click(submit);
+    const sent = await screen.findByTestId("coord-question-sent-answer");
+    expect(sent).toHaveTextContent("pin it");
+    // A second click on the (now detached) button posts nothing.
+    fireEvent.click(submit);
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByTestId("coord-question-response-textarea")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("coord-question-submit")
+    ).not.toBeInTheDocument();
+    for (const card of screen.getAllByTestId("coord-question-option-card")) {
+      expect(card).toBeDisabled();
+    }
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("locks the effect decision buttons the same way", async () => {
+    get.mockResolvedValueOnce({
+      ...VOID_ROW,
+      options: ["met", "not_met"],
+      effect_kind: "gate",
+      effect_ref: { id: "gate-7", gate_id: "gate-7" },
+    });
+    get.mockRejectedValue(new Error("Failed to fetch"));
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId("coord-question-effect-decision")
+      ).toHaveLength(2)
+    );
+    const notMet = screen.getAllByTestId("coord-question-effect-decision")[1];
+    fireEvent.click(notMet);
+    await screen.findByTestId("coord-question-sent-answer");
+    fireEvent.click(notMet);
+    expect(
+      screen.queryAllByTestId("coord-question-effect-decision")
+    ).toHaveLength(0);
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns to the list after the question when the void was answered first, even if its re-read failed", async () => {
+    get.mockResolvedValueOnce({ ...VOID_ROW, options: ["pin"] });
+    get.mockRejectedValue(new Error("Failed to fetch"));
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    await screen.findByTestId("coord-question-policy-void-record");
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    fireEvent.change(screen.getByTestId("coord-question-response-textarea"), {
+      target: { value: "pin it" },
+    });
+    fireEvent.click(screen.getByTestId("coord-question-submit"));
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/admin/coord/questions")
+    );
+  });
+
+  it("says the proposal link waits for the re-read when the 2xx carried no proposal id", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    post.mockResolvedValue(null);
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    fireEvent.click(
+      voidOptions()[1].querySelector("input[type=radio]") as HTMLElement
+    );
+    fireEvent.click(screen.getByTestId("coord-question-policy-void-submit"));
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-confirm-confirm")
+    );
+    expect(
+      await screen.findByTestId(
+        "coord-question-policy-void-proposal-pending-link"
+      )
+    ).toHaveTextContent("The proposal link appears once the question is re-read.");
+  });
+
   it("[over-correction] still returns to the list when the void is answered or absent", async () => {
     for (const row of [
       QUESTION,

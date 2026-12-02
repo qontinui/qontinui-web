@@ -136,8 +136,10 @@
  * void is independent of answering the question, so the page stays put and
  * re-reads the row; the answered block links the proposal. For the same
  * reason, answering the QUESTION no longer returns to the list while the
- * row's void is still open — the page re-reads and the toast says the void is
- * still waiting. A row with no
+ * row's void is still open — the page re-reads, the toast says the void is
+ * still waiting, and the composer locks at once on the 2xx (`sentAnswer`) so
+ * the sent text cannot be posted twice. A void the block has just answered
+ * counts as answered here even before the re-read shows it. A row with no
  * record shows `coord-question-policy-void-absent` — unknown, not "policy was
  * applied".
  */
@@ -291,6 +293,17 @@ export default function CoordQuestionDetailPage() {
    *  Proposal "approve" APPLIES a policy edit and gate "met" fires a
    *  continuation, so neither is ever a single click. */
   const [confirmText, setConfirmText] = useState<string | null>(null);
+  /** The answer coord just accepted (2xx) on the stay-on-page path, before the
+   *  re-read shows it. Locks the composer and the decision buttons exactly as
+   *  an answered row does: a second submit of the same text is a double-post
+   *  (or a 409), and a failed re-read must not re-open the controls. */
+  const [sentAnswer, setSentAnswer] = useState<{
+    text: string;
+    at: string;
+  } | null>(null);
+  /** The void block recorded its answer (2xx). The served row may not show it
+   *  yet, so `policyVoidOpen` alone would still call the void open. */
+  const [voidAnsweredLocally, setVoidAnsweredLocally] = useState(false);
 
   // Generation guard, for the same reason #1110 put one on each of the three
   // list reads — and here it is not only a rendering concern. App Router keeps
@@ -361,6 +374,9 @@ export default function CoordQuestionDetailPage() {
     setSelectedOption(null);
     // A confirm opened for A must not survive into B and post there.
     setConfirmText(null);
+    // Local "already answered" locks belong to the question they were set on.
+    setSentAnswer(null);
+    setVoidAnsweredLocally(false);
     fetchOne();
   }, [fetchOne]);
 
@@ -368,7 +384,7 @@ export default function CoordQuestionDetailPage() {
    *  and the effect decision buttons, so both carry the same body shape. */
   const postResponse = useCallback(
     async (text: string) => {
-      if (!id || !text.trim()) return;
+      if (!id || !text.trim() || sentAnswer) return;
       setSubmitting(true);
       try {
         await respondToAgentQuestion(id, {
@@ -378,7 +394,13 @@ export default function CoordQuestionDetailPage() {
         // The policy void below is answered separately. Navigating back to
         // the list while it is still open would put it out of reach, so stay
         // and re-read instead; leave only when nothing is left on this page.
-        if (question && policyVoidOpen(question)) {
+        if (question && policyVoidOpen(question) && !voidAnsweredLocally) {
+          // Lock the composer now, not when the re-read lands: `finally`
+          // re-enables `submitting`, and the sent text would otherwise sit in
+          // a live composer one click from a double-post.
+          setSentAnswer({ text: text.trim(), at: new Date().toISOString() });
+          setResponse("");
+          setSelectedOption(null);
           toast.success(
             "Response sent to agent — the policy void below is still open"
           );
@@ -395,7 +417,7 @@ export default function CoordQuestionDetailPage() {
         setSubmitting(false);
       }
     },
-    [id, user?.email, router, question, fetchOne]
+    [id, user?.email, router, question, fetchOne, sentAnswer, voidAnsweredLocally]
   );
 
   // The effect below resets `question` on an `[id]` change, but an effect
@@ -488,8 +510,12 @@ export default function CoordQuestionDetailPage() {
   // precedence now lives in ONE place — the derivation — instead of being
   // re-stated as `!withdrawn && …` here.
   const answered = status.kind === "answered";
-  /** Either terminal state: nobody is waiting, and nothing may be composed. */
-  const terminal = QUESTION_TERMINAL_KINDS.has(status.kind);
+  /** Either terminal state: nobody is waiting, and nothing may be composed.
+   *  An answer coord accepted that the re-read has not shown yet counts too —
+   *  see `sentAnswer`. */
+  const terminal = QUESTION_TERMINAL_KINDS.has(status.kind) || sentAnswer !== null;
+  /** Render the recorded-response slot: served, or just sent. */
+  const showAnswer = answered || (!withdrawn && sentAnswer !== null);
 
   /** The fallback free-text composer. */
   const composer = (
@@ -702,7 +728,7 @@ export default function CoordQuestionDetailPage() {
               <Inbox className="h-4 w-4" />
               {withdrawn
                 ? "Withdrawal record"
-                : answered
+                : showAnswer
                   ? "Recorded response"
                   : "Respond"}
             </h2>
@@ -716,19 +742,32 @@ export default function CoordQuestionDetailPage() {
                   testId="coord-question-withdrawal-detail"
                   className="text-sm"
                 />
-              ) : answered ? (
-                <>
-                  <p className="text-sm whitespace-pre-wrap">
-                    {shown.response}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    answered{" "}
-                    {formatRelative(shown.responded_at ?? undefined)}
-                    {shown.responded_by_operator
-                      ? ` by ${shown.responded_by_operator}`
-                      : ""}
-                  </p>
-                </>
+              ) : showAnswer ? (
+                answered ? (
+                  <>
+                    <p className="text-sm whitespace-pre-wrap">
+                      {shown.response}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      answered{" "}
+                      {formatRelative(shown.responded_at ?? undefined)}
+                      {shown.responded_by_operator
+                        ? ` by ${shown.responded_by_operator}`
+                        : ""}
+                    </p>
+                  </>
+                ) : (
+                  <div data-testid="coord-question-sent-answer">
+                    <p className="text-sm whitespace-pre-wrap">
+                      {sentAnswer?.text}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      sent {formatRelative(sentAnswer?.at)} — coord accepted
+                      it; the recorded response shows once the question is
+                      re-read.
+                    </p>
+                  </div>
+                )
               ) : decisions ? (
                 <div className="space-y-2">
                   {effect?.kind === "proposal" && effect.href && (
@@ -871,7 +910,10 @@ export default function CoordQuestionDetailPage() {
           <QuestionPolicyVoid
             key={shown.question_id}
             question={shown}
-            onAnswered={() => void fetchOne()}
+            onAnswered={() => {
+              setVoidAnsweredLocally(true);
+              void fetchOne();
+            }}
           />
         </>
       ) : notFound ? (
