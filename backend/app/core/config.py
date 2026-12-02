@@ -28,6 +28,13 @@ from pydantic_settings import BaseSettings
 #: signer refuses to use it at all outside a test run
 #: (``app/services/storage/local_backend.py``).
 SHIPPED_DEFAULT_SECRET_KEY = "change-me-in-production-min-32-chars"
+#: Every SECRET_KEY value published in this repository: the field default
+#: above and the placeholder ``backend/.env.example`` ships beside
+#: ``STORAGE_BACKEND=local``. A box set up from either signs with a key anyone
+#: can read, so both get the shipped default's treatment.
+PUBLISHED_SECRET_KEYS = frozenset(
+    {SHIPPED_DEFAULT_SECRET_KEY, "your-secret-key-here-change-in-production"}
+)
 
 # Trust posture is derived FAIL-CLOSED (see ``is_production_posture``): only a
 # literal ``development`` ENVIRONMENT is a local/dev posture that may trust the
@@ -797,7 +804,7 @@ class Settings(BaseSettings):
         (``signing_enabled``) still applies everywhere.
         """
         if (
-            self.SECRET_KEY == SHIPPED_DEFAULT_SECRET_KEY
+            self.SECRET_KEY in PUBLISHED_SECRET_KEYS
             and self.STORAGE_BACKEND == "local"
             and self.ENVIRONMENT != "development"
             and os.getenv("TESTING") != "1"
