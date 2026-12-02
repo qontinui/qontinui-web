@@ -78,7 +78,6 @@ export function useSchedule(
     },
     // `tenantId` names the active-tenant header the request carries, so a new
     // `poll` identity is what makes the poll re-ask.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [tenantId, hold, share]
   );
 

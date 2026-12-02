@@ -17,46 +17,41 @@
  *   merely failed.
  *
  * When it serves, the block shows each checkpoint of the named measure: its
- * name, its due date and the tally of its criteria. The shape is read
- * defensively, field by field, because the objectives view's own types land
- * with that plan; a measure the read does not return is "no measure named …"
- * only when the read says its document list is complete.
+ * name, its due date and the tally of its criteria, in the objectives read's
+ * own types (`objectives-api.ts`). A body that is not a list of measures is
+ * refused as unreadable; a measure the read does not return is "no measure
+ * named …" only when the read says its document list is complete.
  */
 
 import { useEffect, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { describeFailure } from "@/components/overview/LoadFailure";
-import {
-  ResourceError,
-  fetchObjectives,
-} from "@/components/overview/editing/api";
 import { Provenance } from "@/components/presentation/Provenance";
 import { useOverviewProject } from "@/app/(app)/overview/_hooks/useOverviewProject";
+import {
+  fetchObjectives,
+  isNotServed,
+  type CheckpointResultRead,
+  type MetricRead,
+  type ObjectivesRead,
+} from "@/app/(app)/overview/_lib/objectives-api";
 import { formatDay } from "@/app/(app)/overview/_lib/timeline";
 import type { DataBlockProps, ObjectiveCheckpointsArgs } from "./blockArgs";
 import { BlockFrame, BlockNotice } from "./blockChrome";
 
 const SOURCE = "the project's success measures";
 
-type ObjectivesRead =
+type ObjectivesState =
   | { state: "loading" }
   | { state: "not-served" }
   | { state: "failed"; message: string }
-  | { state: "ready"; body: unknown };
-
-interface Checkpoint {
-  id: string;
-  label: string | null;
-  due: string | null;
-  statusReason: string | null;
-  tally: { met: number; missed: number; unknown: number };
-}
+  | { state: "ready"; body: ObjectivesRead };
 
 type Lookup =
   | {
       kind: "found";
       title: string;
-      checkpoints: Checkpoint[];
+      checkpoints: CheckpointResultRead[];
       asOf: string | null;
     }
   | { kind: "absent" }
@@ -66,17 +61,17 @@ type Lookup =
 function useObjectives(
   projectId: string | null,
   hold: boolean
-): ObjectivesRead {
-  const [read, setRead] = useState<ObjectivesRead>({ state: "loading" });
+): ObjectivesState {
+  const [read, setRead] = useState<ObjectivesState>({ state: "loading" });
   useEffect(() => {
     if (hold) return;
     let live = true;
     setRead({ state: "loading" });
-    fetchObjectives<unknown>().then(
+    fetchObjectives().then(
       (body) => live && setRead({ state: "ready", body }),
       (err: unknown) => {
         if (!live) return;
-        if (err instanceof ResourceError && err.status === 404) {
+        if (isNotServed(err)) {
           setRead({ state: "not-served" });
         } else {
           setRead({
@@ -93,66 +88,33 @@ function useObjectives(
   return read;
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-const textOrNull = (v: unknown): string | null | undefined =>
-  v === null ? null : typeof v === "string" ? v : undefined;
-const count = (v: unknown): number | undefined =>
-  typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined;
-
-function readCheckpoint(raw: unknown): Checkpoint | null {
-  if (!isObject(raw) || typeof raw.id !== "string") return null;
-  const label = textOrNull(raw.label);
-  const due = textOrNull(raw.due);
-  const statusReason = textOrNull(raw.status_reason);
-  const tally = isObject(raw.tally) ? raw.tally : null;
-  const met = count(tally?.met);
-  const missed = count(tally?.missed);
-  const unknown = count(tally?.unknown);
-  if (
-    label === undefined ||
-    due === undefined ||
-    statusReason === undefined ||
-    met === undefined ||
-    missed === undefined ||
-    unknown === undefined
-  ) {
-    return null;
-  }
-  return {
-    id: raw.id,
-    label,
-    due,
-    statusReason,
-    tally: { met, missed, unknown },
-  };
-}
-
-/** The named measure in the objectives read, read field by field. */
-export function lookUpMeasure(body: unknown, name: string): Lookup {
-  if (!isObject(body) || !Array.isArray(body.metrics)) {
-    return { kind: "unreadable" };
-  }
-  const metric = body.metrics.find((m) => isObject(m) && m.name === name);
-  if (!isObject(metric)) {
+/** The named measure in the objectives read. A body that is not a list of
+ *  measures (a proxy page, a half-written answer) is unreadable, not empty. */
+export function lookUpMeasure(body: ObjectivesRead, name: string): Lookup {
+  if (!body || !Array.isArray(body.metrics)) return { kind: "unreadable" };
+  const metric: MetricRead | undefined = body.metrics.find(
+    (m) => m?.name === name
+  );
+  if (!metric) {
     // A list the read could not vouch for may be missing this measure.
     return body.document_list_complete === true
       ? { kind: "absent" }
       : { kind: "uncertain" };
   }
   if (!Array.isArray(metric.checkpoint_results)) return { kind: "unreadable" };
-  const checkpoints = metric.checkpoint_results.map(readCheckpoint);
-  if (checkpoints.some((c) => c === null)) return { kind: "unreadable" };
   return {
     kind: "found",
-    title:
-      typeof metric.title === "string" && metric.title ? metric.title : name,
-    checkpoints: checkpoints as Checkpoint[],
-    asOf: typeof body.generated_at === "string" ? body.generated_at : null,
+    title: metric.title || name,
+    checkpoints: metric.checkpoint_results,
+    asOf: body.generated_at ?? null,
   };
 }
 
-function tallyWords({ met, missed, unknown }: Checkpoint["tally"]): string {
+function tallyWords({
+  met,
+  missed,
+  unknown,
+}: CheckpointResultRead["tally"]): string {
   return `${met} met, ${missed} missed, ${unknown} not measured`;
 }
 
@@ -241,9 +203,9 @@ function Body({ metric, uiBridgeId }: { metric: string; uiBridgeId: string }) {
               <p className="text-xs text-muted-foreground">
                 {tallyWords(c.tally)}
               </p>
-              {c.statusReason && (
+              {c.status_reason && (
                 <p className="text-xs text-muted-foreground">
-                  {c.statusReason}
+                  {c.status_reason}
                 </p>
               )}
             </li>
