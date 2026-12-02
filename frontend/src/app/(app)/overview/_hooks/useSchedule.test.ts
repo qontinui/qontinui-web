@@ -97,4 +97,19 @@ describe("useSchedule", () => {
     expect(result.current.a.data).toBe(result.current.b.data);
     expect(fetchSchedule).toHaveBeenCalledTimes(1);
   });
+
+  it("an explicit refresh inside a boundary reads again rather than joining the window's read", async () => {
+    fetchSchedule.mockResolvedValue(envelope());
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      createElement(SharedReadsBoundary, null, children);
+    const { result } = renderHook(() => useSchedule("t-1", false), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+    expect(fetchSchedule).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(fetchSchedule).toHaveBeenCalledTimes(2);
+  });
 });

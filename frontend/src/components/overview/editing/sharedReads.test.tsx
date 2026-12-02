@@ -24,10 +24,12 @@ function Reader({
   name,
   readKey,
   load,
+  scope,
 }: {
   name: string;
   readKey: readonly unknown[];
   load: () => Promise<string>;
+  scope?: string;
 }) {
   const share = useSharedRead();
   const [shown, setShown] = useState<Shown>({ state: "loading" });
@@ -35,7 +37,7 @@ function Reader({
   useEffect(() => {
     let live = true;
     setShown({ state: "loading" });
-    share(readKey, load).then(
+    share(readKey, load, scope).then(
       (value) => live && setShown({ state: "ok", value }),
       (err: unknown) =>
         live &&
@@ -225,6 +227,59 @@ describe("SharedReadsBoundary", () => {
       await waitFor(() => expect(text("a")).toBe("ok:p2-data"));
       expect(p1).toHaveBeenCalledTimes(1);
       expect(p2).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("a scope keeps only its latest read", () => {
+    it("evicts the previous window's read when a new one is stored, and still dedupes each window", async () => {
+      const load = vi.fn(async () => "x");
+      const ui = (windowId: number) => (
+        <SharedReadsBoundary>
+          <Reader
+            name="a"
+            readKey={["schedule", "p1", windowId]}
+            load={load}
+            scope="schedule:p1"
+          />
+          <Reader
+            name="b"
+            readKey={["schedule", "p1", windowId]}
+            load={load}
+            scope="schedule:p1"
+          />
+        </SharedReadsBoundary>
+      );
+      const { rerender } = render(ui(1));
+      await waitFor(() => expect(text("b")).toBe("ok:x"));
+      expect(load).toHaveBeenCalledTimes(1);
+      rerender(ui(2));
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(text("b")).toBe("ok:x"));
+      // Window 2 is shared by both blocks: still one read for it.
+      expect(load).toHaveBeenCalledTimes(2);
+      // Window 1 was evicted: asking for it again reads again.
+      rerender(ui(1));
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
+    });
+
+    it("keeps reads of other scopes", async () => {
+      const load = vi.fn(async () => "x");
+      const ui = (windowId: number) => (
+        <SharedReadsBoundary>
+          <Reader
+            name="a"
+            readKey={["schedule", "p1", windowId]}
+            load={load}
+            scope="schedule:p1"
+          />
+          <Reader name="b" readKey={["work-counts", "p1"]} load={load} />
+        </SharedReadsBoundary>
+      );
+      const { rerender } = render(ui(1));
+      await waitFor(() => expect(text("b")).toBe("ok:x"));
+      rerender(ui(2));
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
+      expect(text("b")).toBe("ok:x");
     });
   });
 });
