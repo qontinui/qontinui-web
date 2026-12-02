@@ -23,7 +23,7 @@ there is no third private copy of the coord plumbing.
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from app.api.v1.endpoints.operations import (
     _proxy_coord_delete,
@@ -182,6 +182,59 @@ async def delete_condition(
     """
     return await _proxy_coord_delete(
         f"/coord/conditions/{condition_id}",
+        tenant_id=tenant_id,
+    )
+
+
+@router.get("/items/{condition_id}/history")
+async def get_condition_history(
+    condition_id: str,
+    limit: int | None = Query(default=None, ge=1),
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> Any:
+    """One check's finished runs, newest first.
+
+    Proxies coord's ``GET /coord/conditions/{condition_id}/history`` (plan
+    ``2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci``
+    Phase 12). Each run carries its build and basis, branch, kind, oracle,
+    ``calibrated``, verdict and text digest. Coord bounds ``limit`` (default
+    50, at most 200) and says ``truncated`` when it cut the list.
+    """
+    params = {"limit": limit} if limit is not None else None
+    return await _proxy_coord_get(
+        f"/coord/conditions/{condition_id}/history",
+        params=params,
+        tenant_id=tenant_id,
+    )
+
+
+@router.get("/results")
+async def get_condition_results(
+    parent_ref: str | None = None,
+    external_ref_prefix: str | None = None,
+    kind: str | None = None,
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> Any:
+    """Per check under a requirement or an id prefix: its latest result on
+    ``main``, its latest result anywhere and a verdict count over its recent
+    runs.
+
+    Proxies coord's ``GET /coord/condition-results``. Coord requires exactly
+    one of ``parent_ref`` and ``external_ref_prefix`` and validates ``kind``;
+    its 400 passes through, so this proxy adds no second copy of either rule.
+    """
+    params = {
+        key: value
+        for key, value in (
+            ("parent_ref", parent_ref),
+            ("external_ref_prefix", external_ref_prefix),
+            ("kind", kind),
+        )
+        if value is not None
+    }
+    return await _proxy_coord_get(
+        "/coord/condition-results",
+        params=params or None,
         tenant_id=tenant_id,
     )
 
