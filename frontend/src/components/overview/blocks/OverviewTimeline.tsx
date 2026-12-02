@@ -1,116 +1,52 @@
 "use client";
 
 /**
- * `overview-timeline` — the built Timeline chart, read-only and compact (plan
- * `2026-09-19-project-overview-for-business-leaders` Phase 9: "the built
- * Timeline section"; plan
+ * `overview-timeline` — the Timeline's own schedule section, read-only (plan
+ * `2026-09-19-project-overview-for-business-leaders` Phase 9; plan
  * `2026-11-07-interactive-stakeholder-reports-in-the-project-overview` D3).
  *
- * The Timeline's own reads (`useTimelineData`) and its own chart
- * (`TimelineChart`), over the whole project: no zoom, no view switch, no gate
- * panel, no export, and each gate drawn as a mark rather than a control.
- * Loading, failure, "no schedule yet" and "nothing to draw" each say so.
+ * It renders `ScheduleSection` — the very component the Timeline page renders
+ * — from the same `GET /overview/schedule` envelope (`useSchedule`), so the
+ * words, the unknown figures ("Not available since … — <reason>") and the
+ * provenance line are the Timeline's. Nothing in it is a control. Loading, a
+ * failed read and a schedule coord could not give each say so; a failed read
+ * is never "no schedule".
  */
 
-import { Skeleton } from "@/components/ui/skeleton";
-import { describeFailure } from "@/components/overview/LoadFailure";
-import { Provenance } from "@/components/presentation/Provenance";
-import { useOverviewProject } from "@/app/(app)/overview/_hooks/useOverviewProject";
-import { useTimelineData } from "@/app/(app)/overview/_hooks/useTimelineData";
-import { TimelineChart } from "@/app/(app)/overview/timeline/_components/TimelineChart";
+import { ScheduleSection } from "@/app/(app)/overview/timeline/_components/ScheduleSection";
 import type { DataBlockProps, OverviewTimelineArgs } from "./blockArgs";
-import { BlockFrame, BlockNotice } from "./blockChrome";
+import { BlockFrame } from "./blockChrome";
+import {
+  RefreshFailedNote,
+  ScheduleFailed,
+  ScheduleLoading,
+  useScheduleRead,
+} from "./scheduleBlock";
 
 const ID = "overview.block.timeline";
-const SOURCE = "the project's estimate and its recorded progress";
-
-function Loading() {
-  return (
-    <div className="space-y-2" aria-hidden data-ui-bridge-id={`${ID}.loading`}>
-      <Skeleton className="h-5 w-48" />
-      <Skeleton className="h-24 w-full" />
-    </div>
-  );
-}
-
-function Failed({ what, message }: { what: string; message: string }) {
-  return (
-    <BlockNotice
-      tone="problem"
-      title={`${what} can't be read right now.`}
-      detail={describeFailure(message)}
-      uiBridgeId={`${ID}.error`}
-    />
-  );
-}
 
 function Body() {
-  const { projectId, hold, tenantsError } = useOverviewProject();
-  const t = useTimelineData(projectId, hold);
-  if (tenantsError)
-    return <Failed what="The Timeline" message={tenantsError} />;
-  if (t.estimates.list.state === "loading") return <Loading />;
-  if (t.estimates.list.state === "error") {
-    return <Failed what="The Timeline" message={t.estimates.list.message} />;
-  }
-  if (!t.estimate) {
+  const read = useScheduleRead();
+  if (read.state === "loading")
+    return <ScheduleLoading uiBridgeId={`${ID}.loading`} />;
+  if (read.state === "error") {
     return (
-      <BlockNotice
-        title="This project has no schedule yet"
-        detail="The Timeline draws the phases of the project's estimate, and no estimate has been entered."
-        uiBridgeId={`${ID}.no-estimate`}
-      />
-    );
-  }
-  if (t.progress.list.state === "loading") return <Loading />;
-  if (t.progress.list.state === "error") {
-    return <Failed what="The phases" message={t.progress.list.message} />;
-  }
-  if (t.phases.length === 0 || t.projectSpan === null) {
-    return (
-      <BlockNotice
-        title="There is nothing to draw yet"
-        detail={
-          t.phases.length === 0
-            ? "The estimate has no phases yet."
-            : "None of the phases has a date yet."
-        }
-        uiBridgeId={`${ID}.empty`}
+      <ScheduleFailed
+        what="The Timeline"
+        message={read.message}
+        uiBridgeId={`${ID}.error`}
       />
     );
   }
   return (
     <>
-      <p className="mb-3 text-xs text-muted-foreground">
-        The schedule of{" "}
-        <span className="text-foreground">{t.estimate.name}</span>, against what
-        has actually happened.
-      </p>
-      <div className="overflow-x-auto">
-        <div className="min-w-[40rem]">
-          <TimelineChart
-            phases={t.phases}
-            milestones={t.milestoneItems}
-            breaks={t.breaks}
-            window={t.projectSpan}
-            today={t.today}
-            uiBridgeId={`${ID}.chart`}
-          />
-        </div>
-      </div>
-      {t.forecast.state === "error" && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          The forecast can&rsquo;t be read right now, so what is still to come
-          is not drawn.
-        </p>
-      )}
-      <div className="mt-2">
-        <Provenance
-          persistent
-          source={SOURCE}
-          asOf={t.forecast.state === "ready" ? t.forecast.forecast.today : null}
+      <ScheduleSection env={read.env} />
+      {read.refreshError && (
+        <RefreshFailedNote
+          message={read.refreshError}
+          uiBridgeId={`${ID}.refresh-error`}
         />
-      </div>
+      )}
     </>
   );
 }

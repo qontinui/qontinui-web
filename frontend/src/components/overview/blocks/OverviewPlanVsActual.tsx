@@ -1,133 +1,116 @@
 "use client";
 
 /**
- * `overview-plan-vs-actual` — each phase's planned start and finish against
- * what actually happened or is now forecast, with the slip in words (plan
+ * `overview-plan-vs-actual` — each phase's planned end against what actually
+ * happened, with the forecast's slip in words (plan
  * `2026-09-19-project-overview-for-business-leaders` Phase 9; plan
  * `2026-11-07-interactive-stakeholder-reports-in-the-project-overview` D3).
  *
- * The Timeline's own reads (`useTimelineData`) and its own words
- * (`describeSlip`, `formatDay`, the phase states): a slip reads "3 weeks
- * late" or "On plan", never a bare negative number, and a slip the forecast
- * cannot give reads "not measured — <reason>". While the forecast is still
- * being read, the block shows that it is loading, never "not measured".
+ * It reads the Timeline's own schedule (`useSchedule`, through
+ * `scheduleBlock.tsx`) and words it with the Timeline's own helpers
+ * (`phaseStateWord`, `describeSlip`, `formatDay`), so a phase here and the same
+ * phase on the Timeline cannot disagree. A slip reads "3 weeks late" or "On
+ * plan", never a bare negative number, and any figure coord could not give
+ * reads "not measured — <reason>", never `0` or a blank.
  */
 
-import { Skeleton } from "@/components/ui/skeleton";
-import { describeFailure } from "@/components/overview/LoadFailure";
 import { Provenance } from "@/components/presentation/Provenance";
-import { useOverviewProject } from "@/app/(app)/overview/_hooks/useOverviewProject";
-import { useTimelineData } from "@/app/(app)/overview/_hooks/useTimelineData";
 import {
-  PHASE_STATE_LABEL,
-  describeSlip,
-  formatDay,
-} from "@/app/(app)/overview/_lib/timeline";
-import type { TimelinePhase } from "@/app/(app)/overview/timeline/_components/model";
+  figureDay,
+  phaseStateWord,
+  unknownWhy,
+} from "@/app/(app)/overview/_lib/schedule";
+import type {
+  PhaseView,
+  ScheduleEnvelope,
+} from "@/app/(app)/overview/_lib/schedule-api";
+import { describeSlip, formatDay } from "@/app/(app)/overview/_lib/timeline";
 import type { DataBlockProps, OverviewPlanVsActualArgs } from "./blockArgs";
 import { BlockFrame, BlockNotice } from "./blockChrome";
+import {
+  RefreshFailedNote,
+  SCHEDULE_SOURCE,
+  ScheduleFailed,
+  ScheduleLoading,
+  useScheduleRead,
+} from "./scheduleBlock";
 import { NotMeasured } from "./served";
 
 const ID = "overview.block.plan-vs-actual";
-const SOURCE = "the project's estimate and its recorded progress";
 
-function span(start: string | null, end: string | null): string {
-  return `${formatDay(start) ?? "no start"} – ${formatDay(end) ?? "no end"}`;
+/** A day, or "not measured — <reason>" when coord could not give it. */
+function Day({ figure }: { figure: PhaseView["planned_end"] }) {
+  const day = figureDay(figure);
+  const text = day.kind === "coord" ? formatDay(day.day) : null;
+  return text ? <>{text}</> : <NotMeasured reason={unknownWhy(figure)} />;
 }
 
-/** What happened, or what the forecast now expects. */
-function actualOrForecast(phase: TimelinePhase, forecastUnread: boolean) {
-  const p = phase.progress;
-  const f = phase.forecast;
-  if (p.actual_end) {
-    return `Ran ${span(p.actual_start, p.actual_end)}`;
+/** What happened: the run, or what is known of it and what is not. */
+function Actual({ phase }: { phase: PhaseView }) {
+  const start = figureDay(phase.actual_start);
+  const end = figureDay(phase.actual_end);
+  const startText = start.kind === "coord" ? formatDay(start.day) : null;
+  const endText = end.kind === "coord" ? formatDay(end.day) : null;
+  if (startText && endText)
+    return (
+      <>
+        Ran {startText} – {endText}
+      </>
+    );
+  if (startText) {
+    return phase.state.value === "in_progress" ? (
+      <>Started {startText}, still running</>
+    ) : (
+      <>
+        Started {startText}; the end is{" "}
+        <NotMeasured reason={unknownWhy(phase.actual_end)} />
+      </>
+    );
   }
-  if (p.actual_start) {
-    return f?.forecast_end
-      ? `Started ${formatDay(p.actual_start)}, expected to end ${formatDay(f.forecast_end)}`
-      : `Started ${formatDay(p.actual_start)}, still running`;
+  if (endText) {
+    return (
+      <>
+        Ended {endText}; the start is{" "}
+        <NotMeasured reason={unknownWhy(phase.actual_start)} />
+      </>
+    );
   }
-  if (f?.forecast_start && f.forecast_end) {
-    return `Expected ${span(f.forecast_start, f.forecast_end)}`;
-  }
+  // Coord says the phase is planned: nothing has started. That is its word,
+  // not a default for a phase it could not read.
+  if (phase.state.value === "planned") return <>Not started</>;
+  return <NotMeasured reason={unknownWhy(phase.actual_start)} />;
+}
+
+/** The forecast's slip against the plan, in words. */
+function Slip({ env }: { env: ScheduleEnvelope }) {
+  const f = env.forecast;
+  const slip = f.value ? describeSlip(f.value.slip_days) : null;
+  if (slip) return <>{slip.text}</>;
   return (
     <NotMeasured
       reason={
-        forecastUnread
-          ? "the forecast can't be read right now"
-          : "not started, and the forecast gives no dates for it"
+        f.value === null ? unknownWhy(f) : "the forecast gives no slip yet"
       }
     />
   );
 }
 
-function slip(phase: TimelinePhase, forecastUnread: boolean) {
-  const words = describeSlip(phase.forecast?.finish_slip_days ?? null);
-  if (words) return words.text;
-  return (
-    <NotMeasured
-      reason={
-        forecastUnread
-          ? "the forecast can't be read right now"
-          : "the forecast can't say for this phase"
-      }
-    />
-  );
-}
-
-function Body() {
-  const { projectId, hold, tenantsError } = useOverviewProject();
-  const t = useTimelineData(projectId, hold);
-  const failed = (what: string, message: string) => (
-    <BlockNotice
-      tone="problem"
-      title={`${what} can't be read right now.`}
-      detail={describeFailure(message)}
-      uiBridgeId={`${ID}.error`}
-    />
-  );
-  const loading = (
-    <div className="space-y-2" aria-hidden data-ui-bridge-id={`${ID}.loading`}>
-      <Skeleton className="h-5 w-48" />
-      <Skeleton className="h-4 w-full" />
-    </div>
-  );
-  if (tenantsError) return failed("The schedule", tenantsError);
-  if (t.estimates.list.state === "loading") return loading;
-  if (t.estimates.list.state === "error") {
-    return failed("The schedule", t.estimates.list.message);
-  }
-  if (!t.estimate) {
-    return (
-      <BlockNotice
-        title="This project has no schedule yet"
-        detail="Phases are planned in the project's estimate, and no estimate has been entered."
-        uiBridgeId={`${ID}.no-estimate`}
-      />
-    );
-  }
-  if (t.progress.list.state === "loading") return loading;
-  if (t.progress.list.state === "error") {
-    return failed("The phases", t.progress.list.message);
-  }
-  if (t.phases.length === 0) {
-    return (
-      <BlockNotice
-        title="The estimate has no phases yet."
-        uiBridgeId={`${ID}.empty`}
-      />
-    );
-  }
-  // Until the forecast answers, every phase it has not dated would read
-  // "not measured" — a claim about the forecast it has not made yet.
-  if (t.forecast.state === "loading") return loading;
-  const forecastUnread = t.forecast.state === "error";
+function Table({
+  env,
+  phases,
+}: {
+  env: ScheduleEnvelope;
+  phases: PhaseView[];
+}) {
   return (
     <>
+      <p className="mb-2 text-foreground" data-ui-bridge-id={`${ID}.slip`}>
+        Against plan: <Slip env={env} />
+      </p>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-sm">
           <caption className="mb-2 text-left text-foreground">
-            Phases of {t.estimate.name}: planned, against what happened
+            Phases: planned end, against what happened
           </caption>
           <thead>
             <tr className="text-left text-muted-foreground">
@@ -135,59 +118,104 @@ function Body() {
                 Phase
               </th>
               <th scope="col" className="px-2 py-1.5 font-medium">
-                Planned
+                State
               </th>
               <th scope="col" className="px-2 py-1.5 font-medium">
-                Actual or expected
+                Planned end
               </th>
               <th scope="col" className="px-2 py-1.5 font-medium">
-                Against plan
+                What happened
               </th>
             </tr>
           </thead>
           <tbody>
-            {t.phases.map((phase) => (
+            {phases.map((p) => (
               <tr
-                key={phase.progress.id}
+                key={`${p.index}:${p.code}`}
                 className="border-t border-border/60"
-                data-ui-bridge-id={`${ID}.phase.${phase.progress.code}`}
+                data-ui-bridge-id={`${ID}.phase.${p.code}`}
               >
                 <th scope="row" className="py-1.5 pr-3 text-left font-normal">
                   <span className="font-mono text-xs text-muted-foreground">
-                    {phase.progress.code}
+                    {p.code}
                   </span>{" "}
-                  {phase.progress.name}
-                  {phase.forecast && (
-                    <span className="block text-xs text-muted-foreground">
-                      {PHASE_STATE_LABEL[phase.forecast.state]}
-                    </span>
-                  )}
+                  {p.name}
                 </th>
-                <td className="px-2 py-1.5">
-                  {span(
-                    phase.progress.planned_start,
-                    phase.progress.planned_end
+                <td
+                  className="px-2 py-1.5"
+                  data-ui-bridge-id={`${ID}.phase.${p.code}.state`}
+                >
+                  {p.state.value ? (
+                    phaseStateWord(p.state.value)
+                  ) : (
+                    <NotMeasured reason={unknownWhy(p.state)} />
                   )}
-                </td>
-                <td className="px-2 py-1.5">
-                  {actualOrForecast(phase, forecastUnread)}
                 </td>
                 <td
                   className="px-2 py-1.5"
-                  data-ui-bridge-id={`${ID}.phase.${phase.progress.code}.slip`}
+                  data-ui-bridge-id={`${ID}.phase.${p.code}.planned-end`}
                 >
-                  {slip(phase, forecastUnread)}
+                  <Day figure={p.planned_end} />
+                </td>
+                <td
+                  className="px-2 py-1.5"
+                  data-ui-bridge-id={`${ID}.phase.${p.code}.actual`}
+                >
+                  <Actual phase={p} />
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+    </>
+  );
+}
+
+function Body() {
+  const read = useScheduleRead();
+  if (read.state === "loading")
+    return <ScheduleLoading uiBridgeId={`${ID}.loading`} />;
+  if (read.state === "error") {
+    return (
+      <ScheduleFailed
+        what="The schedule"
+        message={read.message}
+        uiBridgeId={`${ID}.error`}
+      />
+    );
+  }
+  const { env } = read;
+  const phases = env.phases.value;
+  if (phases === null) {
+    return (
+      <p data-ui-bridge-id={`${ID}.phases-unknown`}>
+        Phases: <NotMeasured reason={unknownWhy(env.phases)} />
+      </p>
+    );
+  }
+  if (phases.length === 0) {
+    return (
+      <BlockNotice
+        title="The project record declares no phases yet."
+        uiBridgeId={`${ID}.empty`}
+      />
+    );
+  }
+  return (
+    <>
+      <Table env={env} phases={phases} />
+      {read.refreshError && (
+        <RefreshFailedNote
+          message={read.refreshError}
+          uiBridgeId={`${ID}.refresh-error`}
+        />
+      )}
       <div className="mt-2">
         <Provenance
           persistent
-          source={SOURCE}
-          asOf={t.forecast.state === "ready" ? t.forecast.forecast.today : null}
+          source={SCHEDULE_SOURCE}
+          asOf={env.observed_at}
         />
       </div>
     </>
