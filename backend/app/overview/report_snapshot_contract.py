@@ -350,7 +350,7 @@ REPORT_SNAPSHOT_PATHS: Final[frozenset[str]] = frozenset(_paths(ReportSnapshotDo
 # Scanners beyond the shared ones
 # ---------------------------------------------------------------------------
 
-_OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])"
+_OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|0*[1-9]?[0-9])"
 #: A dotted-quad IPv4 address, not inside a longer run of digits.
 IPV4_RE: Final = re.compile(rf"(?<![0-9])(?:{_OCTET}\.){{3}}{_OCTET}(?![0-9])")
 #: The IPv4 address an EC2 host name carries — the private
@@ -369,10 +369,13 @@ _H16 = r"[0-9A-Fa-f]{1,4}"
 #: but two are: a path segment after ``::`` (``crate::db::add``,
 #: ``Foo::A::B``) is not an address. The address must carry a decimal digit,
 #: so code text (``the db::add helper``, ``abc::def()``, ``E::A``) is not one.
+#: That digit is tested on the MATCHED text by :func:`_has_ipv6`, not by a
+#: lookahead over the whole hex-and-colon run: that lookahead was rescanned
+#: from every start, so a long run of ``a:`` cost quadratic time.
 #: The trade, accepted and recorded by the plan's author: an all-letter
 #: address such as ``dead::beef`` is no longer caught.
 IPV6_RE: Final = re.compile(
-    r"(?<![0-9A-Za-z.])(?<!::)(?=[0-9A-Fa-f:]*[0-9])"
+    r"(?<![0-9A-Za-z.])(?<!::)"
     rf"(?:(?:{_H16}:){{7}}{_H16}"
     rf"|(?:{_H16}:){{1,7}}:(?:{_H16}(?::{_H16}){{0,5}})?"
     rf"|::{_H16}(?::{_H16}){{0,6}})"
@@ -431,10 +434,18 @@ class TermMatcher:
         )
 
 
+def _has_ipv6(normalized: str) -> bool:
+    """An IPv6 address, carrying a decimal digit (see :data:`IPV6_RE`)."""
+    return any(
+        any(ch.isdigit() for ch in found.group())
+        for found in IPV6_RE.finditer(normalized)
+    )
+
+
 def contains_ip_address(normalized: str) -> bool:
     return (
         IPV4_RE.search(normalized) is not None
-        or IPV6_RE.search(normalized) is not None
+        or _has_ipv6(normalized)
         or EC2_HOST_IP_RE.search(normalized) is not None
     )
 
@@ -810,6 +821,8 @@ def narrative_violations(
     for slot, text in fields.items():
         if text == WITHHELD:
             out.append(Violation(slot, "withheld_marker"))
+        if has_hidden_characters(text, allowed=_ALLOWED_CONTROLS):
+            out.append(Violation(slot, "hidden_character"))
         normalized = normalize_for_scan(text)
         if matcher.matches(text, normalized):
             out.append(Violation(slot, "confidential_term"))
