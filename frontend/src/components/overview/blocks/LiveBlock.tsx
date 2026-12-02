@@ -67,6 +67,7 @@ function BlockLoading({ name }: { name: string }) {
   return (
     <div
       className="not-prose my-6 space-y-2 rounded-md border border-border p-4"
+      role="status"
       aria-busy
       aria-label="Loading this block"
       data-overview-block-loading={name}

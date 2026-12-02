@@ -44,7 +44,13 @@ export function useScheduleRead(): ScheduleRead {
 
 export function ScheduleLoading({ uiBridgeId }: { uiBridgeId: string }) {
   return (
-    <div className="space-y-2" aria-hidden data-ui-bridge-id={uiBridgeId}>
+    <div
+      className="space-y-2"
+      role="status"
+      aria-busy
+      aria-label="Loading the schedule"
+      data-ui-bridge-id={uiBridgeId}
+    >
       <Skeleton className="h-5 w-48" />
       <Skeleton className="h-4 w-full" />
     </div>
@@ -63,6 +69,7 @@ export function ScheduleFailed({
   return (
     <BlockNotice
       tone="problem"
+      live
       title={`${what} can't be read right now.`}
       detail={describeFailure(message)}
       uiBridgeId={uiBridgeId}

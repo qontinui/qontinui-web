@@ -145,28 +145,37 @@ function workReading(figure: KpiFigure, reading: ProgressReading): Reading {
 /** The Summary's work counts; every `work-*` figure on a document shares one
  *  read of them (`sharedReads.tsx`). */
 function useWorkCounts(projectId: string | null, hold: boolean) {
-  const [state, setState] = useState<
-    Loaded<{ reading: ProgressReading; asOf: string | null }>
-  >({ state: "loading" });
+  type Counts = Loaded<{ reading: ProgressReading; asOf: string | null }>;
+  // Held with the project it was read for: after a project switch the
+  // previous project's counts are never shown, not even for a frame.
+  const [held, setHeld] = useState<{ project: string | null; state: Counts }>({
+    project: projectId,
+    state: { state: "loading" },
+  });
   const share = useSharedRead();
   useEffect(() => {
     if (hold) return;
     let live = true;
-    setState({ state: "loading" });
     share(["work-counts", projectId], loadWorkCounts).then(
-      (loaded) => live && setState({ state: "ready", ...loaded }),
+      (loaded) =>
+        live &&
+        setHeld({ project: projectId, state: { state: "ready", ...loaded } }),
       (err: unknown) =>
         live &&
-        setState({
-          state: "error",
-          message: err instanceof Error ? err.message : String(err),
+        setHeld({
+          project: projectId,
+          state: {
+            state: "error",
+            message: err instanceof Error ? err.message : String(err),
+          },
         })
     );
     return () => {
       live = false;
     };
   }, [projectId, hold, share]);
-  return state;
+  const loading: Counts = { state: "loading" };
+  return held.project === projectId ? held.state : loading;
 }
 
 function Figure({
@@ -185,11 +194,17 @@ function Figure({
     <BlockFrame name="overview-kpi" uiBridgeId={uiBridgeId} label={label}>
       <p className="text-sm text-muted-foreground">{label}</p>
       {state.state === "loading" && (
-        <Skeleton className="mt-2 h-8 w-32" aria-hidden />
+        <Skeleton
+          className="mt-2 h-8 w-32"
+          role="status"
+          aria-busy
+          aria-label="Loading this figure"
+        />
       )}
       {state.state === "error" && (
         <BlockNotice
           tone="problem"
+          live
           title="This figure can't be read right now."
           detail={describeFailure(state.message)}
           uiBridgeId={`${uiBridgeId}.error`}

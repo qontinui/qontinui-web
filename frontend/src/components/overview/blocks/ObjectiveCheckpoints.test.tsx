@@ -6,21 +6,44 @@
  * when the read serves, the measure's checkpoints with their tallies.
  */
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   fetchObjectives: vi.fn(),
   fetchPageBacklinks: vi.fn(async () => []),
 }));
-vi.mock("@/app/(app)/overview/_hooks/useOverviewProject", () => ({
-  useOverviewProject: () => ({
-    projectId: "p1",
-    hold: false,
-    tenantsError: null,
-    viewerId: "u1",
-  }),
-}));
+/** The project on screen, as a store the mocked hook subscribes to. */
+const project = vi.hoisted(() => {
+  let id = "p1";
+  const listeners = new Set<() => void>();
+  return {
+    get: () => id,
+    set(next: string) {
+      id = next;
+      listeners.forEach((l) => l());
+    },
+    subscribe(l: () => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+});
+vi.mock("@/app/(app)/overview/_hooks/useOverviewProject", async () => {
+  const React = await import("react");
+  return {
+    useOverviewProject: () => ({
+      projectId: React.useSyncExternalStore(
+        project.subscribe,
+        project.get,
+        project.get
+      ),
+      hold: false,
+      tenantsError: null,
+      viewerId: "u1",
+    }),
+  };
+});
 vi.mock("@/components/overview/editing/api", async (original) => ({
   ...(await original<object>()),
   fetchPageBacklinks: mocks.fetchPageBacklinks,
@@ -44,6 +67,7 @@ const CANT_READ = "Checkpoint results can't be read right now.";
 
 beforeEach(() => {
   mocks.fetchObjectives.mockReset();
+  project.set("p1");
 });
 
 describe("objective-checkpoints when the read fails", () => {
@@ -93,7 +117,7 @@ describe("objective-checkpoints when the read serves", () => {
       '[data-ui-bridge-id="overview.block.objective-checkpoints.review-scorecard.checkpoint.cp2"]'
     )!;
     expect(two.textContent).toMatch(
-      /^cp2no due date given0 met, 0 missed, 4 not measured/
+      /^Checkpoint 2no due date given0 met, 0 missed, 4 not measured/
     );
     expect(two.textContent).toMatch(/Not measured yet: it is due later\./);
     const block = document.querySelector(
@@ -118,5 +142,103 @@ describe("objective-checkpoints when the read serves", () => {
     render(<InPageBody body={BLOCK} />);
     expect(await screen.findByText(/may be incomplete right now/)).toBeTruthy();
     expect(screen.queryByText(/in this project/)).toBeNull();
+  });
+});
+
+describe("objective-checkpoints in one document", () => {
+  it("makes one read for every block of the document", async () => {
+    mocks.fetchObjectives.mockResolvedValue(objectives());
+    render(
+      <InPageBody
+        body={`${BLOCK}
+
+${BLOCK}`}
+      />
+    );
+    await waitFor(() =>
+      expect(screen.getAllByText("Review scorecard: checkpoints")).toHaveLength(
+        2
+      )
+    );
+    expect(mocks.fetchObjectives).toHaveBeenCalledTimes(1);
+  });
+
+  it("never shows the previous project's checkpoints after a switch, not even for a frame", async () => {
+    let answerB: (v: unknown) => void = () => {};
+    mocks.fetchObjectives.mockResolvedValueOnce(objectives());
+    render(<InPageBody body={BLOCK} />);
+    expect(
+      await screen.findByText("Review scorecard: checkpoints")
+    ).toBeTruthy();
+
+    mocks.fetchObjectives.mockImplementationOnce(
+      () => new Promise((resolve) => (answerB = resolve))
+    );
+    act(() => project.set("p2"));
+    // Synchronously after the switch: loading, not project p1's rows.
+    expect(screen.queryByText("Review scorecard: checkpoints")).toBeNull();
+    expect(
+      document.querySelector('[data-ui-bridge-id$=".loading"]')
+    ).not.toBeNull();
+    await act(async () => answerB(objectives({ metrics: [] })));
+    expect(await screen.findByText(/No measure named/)).toBeTruthy();
+  });
+
+  it("falls back to a plain 'Checkpoint N', never the raw id, and serves a withheld label as the notice", async () => {
+    mocks.fetchObjectives.mockResolvedValue(
+      objectives({
+        metrics: [
+          {
+            ...objectives().metrics[0]!,
+            checkpoint_results: [
+              {
+                ...objectives().metrics[0]!.checkpoint_results[0]!,
+                id: "cp-raw-id",
+                label: null,
+              },
+              {
+                ...objectives().metrics[0]!.checkpoint_results[0]!,
+                id: "cp2",
+                label: "[withheld]",
+              },
+            ],
+          },
+        ],
+      })
+    );
+    render(<InPageBody body={BLOCK} />);
+    await screen.findByText("Review scorecard: checkpoints");
+    const text = document.body.textContent ?? "";
+    expect(text).toMatch(/Checkpoint 1/);
+    expect(text).not.toMatch(/cp-raw-id/);
+    expect(text).not.toMatch(/\[withheld\]/);
+    expect(document.querySelector("[data-withheld]")).not.toBeNull();
+  });
+
+  it("announces loading as a status, and a failed read as a live notice — a static notice is not live", async () => {
+    mocks.fetchObjectives.mockImplementation(() => new Promise(() => {}));
+    const first = render(<InPageBody body={BLOCK} />);
+    await waitFor(() =>
+      expect(
+        document
+          .querySelector('[data-ui-bridge-id$=".loading"]')
+          ?.getAttribute("role")
+      ).toBe("status")
+    );
+    first.unmount();
+    mocks.fetchObjectives.mockRejectedValue(failed(500));
+    render(<InPageBody body={BLOCK} />);
+    expect(
+      (await screen.findByText(CANT_READ))
+        .closest("[role]")
+        ?.getAttribute("role")
+    ).toBe("status");
+  });
+
+  it("does not make the 'not available yet' notice a live region", async () => {
+    mocks.fetchObjectives.mockRejectedValue(failed(404, "Not Found"));
+    render(<InPageBody body={BLOCK} />);
+    const notice = (await screen.findByText(NOT_AVAILABLE)).parentElement!;
+    expect(notice.getAttribute("role")).toBeNull();
   });
 });

@@ -25,6 +25,7 @@
 
 import { useEffect, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSharedRead } from "@/components/overview/editing/sharedReads";
 import { describeFailure } from "@/components/overview/LoadFailure";
 import { Provenance } from "@/components/presentation/Provenance";
 import { useOverviewProject } from "@/app/(app)/overview/_hooks/useOverviewProject";
@@ -38,6 +39,7 @@ import {
 import { formatDay } from "@/app/(app)/overview/_lib/timeline";
 import type { DataBlockProps, ObjectiveCheckpointsArgs } from "./blockArgs";
 import { BlockFrame, BlockNotice } from "./blockChrome";
+import { Served } from "./served";
 
 const SOURCE = "the project's success measures";
 
@@ -58,34 +60,46 @@ type Lookup =
   | { kind: "uncertain" }
   | { kind: "unreadable" };
 
+/**
+ * The objectives read, shared by every block of the document, for the project
+ * on screen. What was read is held with the project it was read for, so after
+ * a project switch the previous project's answer is never shown, not even for
+ * a frame: it reads as loading until the new project's own read lands.
+ */
 function useObjectives(
   projectId: string | null,
   hold: boolean
 ): ObjectivesState {
-  const [read, setRead] = useState<ObjectivesState>({ state: "loading" });
+  const share = useSharedRead();
+  const [held, setHeld] = useState<{
+    project: string | null;
+    state: ObjectivesState;
+  }>({ project: projectId, state: { state: "loading" } });
   useEffect(() => {
     if (hold) return;
     let live = true;
-    setRead({ state: "loading" });
-    fetchObjectives().then(
-      (body) => live && setRead({ state: "ready", body }),
+    share(["objectives", projectId], fetchObjectives).then(
+      (body) =>
+        live &&
+        setHeld({ project: projectId, state: { state: "ready", body } }),
       (err: unknown) => {
         if (!live) return;
-        if (isNotServed(err)) {
-          setRead({ state: "not-served" });
-        } else {
-          setRead({
-            state: "failed",
-            message: err instanceof Error ? err.message : String(err),
-          });
-        }
+        setHeld({
+          project: projectId,
+          state: isNotServed(err)
+            ? { state: "not-served" }
+            : {
+                state: "failed",
+                message: err instanceof Error ? err.message : String(err),
+              },
+        });
       }
     );
     return () => {
       live = false;
     };
-  }, [projectId, hold]);
-  return read;
+  }, [projectId, hold, share]);
+  return held.project === projectId ? held.state : { state: "loading" };
 }
 
 /** The named measure in the objectives read. A body that is not a list of
@@ -124,6 +138,7 @@ function Body({ metric, uiBridgeId }: { metric: string; uiBridgeId: string }) {
   const cantRead = (detail: string) => (
     <BlockNotice
       tone="problem"
+      live
       title="Checkpoint results can't be read right now."
       detail={detail}
       uiBridgeId={`${uiBridgeId}.error`}
@@ -134,7 +149,9 @@ function Body({ metric, uiBridgeId }: { metric: string; uiBridgeId: string }) {
     return (
       <div
         className="space-y-2"
-        aria-hidden
+        role="status"
+        aria-busy
+        aria-label="Loading the checkpoint results"
         data-ui-bridge-id={`${uiBridgeId}.loading`}
       >
         <Skeleton className="h-5 w-48" />
@@ -178,7 +195,7 @@ function Body({ metric, uiBridgeId }: { metric: string; uiBridgeId: string }) {
   return (
     <>
       <h3 className="font-medium text-foreground">
-        {found.title}: checkpoints
+        <Served text={found.title} />: checkpoints
       </h3>
       {found.checkpoints.length === 0 ? (
         <p className="mt-1 text-muted-foreground">
@@ -186,14 +203,14 @@ function Body({ metric, uiBridgeId }: { metric: string; uiBridgeId: string }) {
         </p>
       ) : (
         <ul className="mt-2 space-y-2">
-          {found.checkpoints.map((c) => (
+          {found.checkpoints.map((c, i) => (
             <li
               key={c.id}
               className="border-t border-border/60 pt-2"
               data-ui-bridge-id={`${uiBridgeId}.checkpoint.${c.id}`}
             >
               <p className="text-foreground">
-                {c.label ?? c.id}
+                {c.label ? <Served text={c.label} /> : `Checkpoint ${i + 1}`}
                 <span className="ml-2 text-xs text-muted-foreground">
                   {c.due
                     ? `due ${formatDay(c.due) ?? c.due}`
@@ -205,7 +222,7 @@ function Body({ metric, uiBridgeId }: { metric: string; uiBridgeId: string }) {
               </p>
               {c.status_reason && (
                 <p className="text-xs text-muted-foreground">
-                  {c.status_reason}
+                  <Served text={c.status_reason} />
                 </p>
               )}
             </li>

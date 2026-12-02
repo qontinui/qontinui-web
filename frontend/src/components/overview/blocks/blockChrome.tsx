@@ -53,6 +53,7 @@ export function BlockNotice({
   detail,
   uiBridgeId,
   tone = "info",
+  live = false,
   children,
 }: {
   title: ReactNode;
@@ -60,11 +61,17 @@ export function BlockNotice({
   uiBridgeId?: string;
   /** `problem` for a block a writer must fix or a read that failed. */
   tone?: "info" | "problem";
+  /**
+   * A live region, announced when it appears: for a notice that replaces
+   * content already on screen (a read that failed after loading). A notice
+   * that is simply part of the page is not one.
+   */
+  live?: boolean;
   children?: ReactNode;
 }) {
   return (
     <div
-      role="status"
+      role={live ? "status" : undefined}
       className={cn(
         "border-l-2 pl-4",
         tone === "problem" ? "border-destructive" : "border-border"
@@ -94,6 +101,7 @@ export function ReportNotReady({
     return (
       <div
         className="space-y-2"
+        role="status"
         aria-busy
         aria-label="Loading the report"
         data-ui-bridge-id={`${uiBridgeId}.loading`}
@@ -120,6 +128,7 @@ export function ReportNotReady({
   return (
     <BlockNotice
       tone="problem"
+      live
       title="This report can't be read right now."
       detail={describeFailure(state.message)}
       uiBridgeId={`${uiBridgeId}.error`}
