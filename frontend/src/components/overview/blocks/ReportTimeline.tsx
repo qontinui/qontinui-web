@@ -35,6 +35,7 @@ import {
 import {
   snapshotDoc,
   stopsWithheldWhole,
+  useBlockId,
   useReport,
   type ReadyReport,
   type ViewSnapshot,
@@ -336,7 +337,7 @@ export function ReportTimeline({
   report: slug,
 }: ReportBlockProps<ReportTimelineArgs>) {
   const state = useReport(slug);
-  const uiBridgeId = `overview.report.${slug}.timeline`;
+  const uiBridgeId = useBlockId(`overview.report.${slug}.timeline`);
   return (
     <BlockFrame
       name="report-timeline"
