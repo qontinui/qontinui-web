@@ -191,7 +191,7 @@ SNAPSHOT_SERVED_TEXT: frozenset[str] = frozenset(
 )
 
 
-class ReportRead(BaseModel):
+class StakeholderReportRead(BaseModel):
     id: str
     slug: str
     title: str
@@ -312,7 +312,7 @@ class ReportVersionList(BaseModel):
 
 
 class ReportItem(BaseModel):
-    item: ReportRead
+    item: StakeholderReportRead
     can_edit: bool
 
 
@@ -609,7 +609,7 @@ def _report_read(
     with_body: bool,
     provenance: Provenance = NO_PROVENANCE,
     served: _ServedText | None = None,
-) -> ReportRead:
+) -> StakeholderReportRead:
     """``served`` is the text as a reader is served it. Without it the stored
     text is used: the copy every change-log row keeps (``GET /change-log``
     withholds from it as it serves it)."""
@@ -618,7 +618,7 @@ def _report_read(
         if served is not None
         else (_text_fields(report, with_body=with_body), [])
     )
-    return ReportRead(
+    return StakeholderReportRead(
         id=str(report.id),
         slug=report.slug,
         title=fields["title"],
@@ -750,17 +750,19 @@ class ReportStore:
             ]
         )
 
-    async def get(self, ctx: StoreContext, record_id: str) -> ReportRead:
+    async def get(self, ctx: StoreContext, record_id: str) -> StakeholderReportRead:
         return await self._read(ctx, await self._load(ctx, record_id))
 
     async def _read(
         self, ctx: StoreContext, report: Report, provenance: Provenance | None = None
-    ) -> ReportRead:
+    ) -> StakeholderReportRead:
         """The report as a reader is served it (:meth:`served` over the
         stored copy): a read, the view, a stale write's server copy."""
         return await self.served(ctx, await self._stored_read(ctx, report, provenance))
 
-    async def served(self, ctx: StoreContext, record: ReportRead) -> ReportRead:
+    async def served(
+        self, ctx: StoreContext, record: StakeholderReportRead
+    ) -> StakeholderReportRead:
         """A STORED copy — what create, update and adopt return, and what the
         change log keeps — as a reader is served it: its text
         (:data:`REPORT_SERVED_TEXT`) under the project's CURRENT confidential
@@ -786,7 +788,7 @@ class ReportStore:
 
     async def _stored_read(
         self, ctx: StoreContext, report: Report, provenance: Provenance | None = None
-    ) -> ReportRead:
+    ) -> StakeholderReportRead:
         """The report exactly as stored: the copy every change-log row keeps
         (``before`` and ``after`` alike; a deleted report's only remaining
         copy). Never served as it is — :meth:`served` treats it first, and
@@ -797,7 +799,9 @@ class ReportStore:
             )
         return _report_read(report, with_body=True, provenance=provenance)
 
-    async def create(self, ctx: StoreContext, payload: ReportCreate) -> ReportRead:
+    async def create(
+        self, ctx: StoreContext, payload: ReportCreate
+    ) -> StakeholderReportRead:
         assert payload.slug is not None  # set by the model validator
         # The slug and the source are served on every read and the slug is
         # fixed for good, so they get the narrative's scans too.
@@ -860,7 +864,7 @@ class ReportStore:
         ctx: StoreContext,
         payload: ReportCreate,
         created_through_overview: Any,
-    ) -> ReportRead | None:
+    ) -> StakeholderReportRead | None:
         """The report a keyed create refused as ``name_taken`` was really
         creating: the one with the SAME SOURCE and exactly the same slug,
         narrative and commit — a retry whose first answer was lost. Anything
@@ -884,7 +888,7 @@ class ReportStore:
         record_id: str,
         payload: ReportUpdate,
         expected_version: int,
-    ) -> tuple[ReportRead, ReportRead]:
+    ) -> tuple[StakeholderReportRead, StakeholderReportRead]:
         report = await self._load(ctx, record_id, lock=True)
         try:
             refuse_source_mismatch(report, payload, noun="report")
@@ -931,7 +935,7 @@ class ReportStore:
 
     async def delete(
         self, ctx: StoreContext, record_id: str, expected_version: int
-    ) -> ReportRead:
+    ) -> StakeholderReportRead:
         """The report, its versions and its snapshots go together (the
         snapshots' history ends with the report it belonged to)."""
         report = await self._load(ctx, record_id, lock=True)
@@ -1470,7 +1474,7 @@ async def _report_or_404(ctx: StoreContext, report_id: str) -> Report:
 class ReportView(BaseModel):
     """A report's timeline (D10)."""
 
-    report: ReportRead
+    report: StakeholderReportRead
     #: The stops a reader is shown, oldest first, in ``(as_of, seq)`` order.
     snapshots: list[ViewSnapshot]
     #: What this view did not serve (a whole stop, or a slot of one).
@@ -1759,7 +1763,7 @@ async def revert_report(
 __all__ = [
     "PAGE_SIZE",
     "ReportCreate",
-    "ReportRead",
+    "StakeholderReportRead",
     "ReportSnapshotCreate",
     "ReportSnapshotRead",
     "ReportSnapshotStore",
