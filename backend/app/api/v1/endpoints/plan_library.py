@@ -4922,6 +4922,16 @@ async def upsert_work_artifact(
     )
 
 
+def _edge_not_found(edge_id: UUID) -> HTTPException:
+    """The claim door's 404 for an edge it cannot see: an unknown id, and a row
+    deleted between the route's read and the claim's row lock, give the SAME
+    answer (``PlanLibraryNotFound``, a plain ``detail`` string)."""
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Work artifact edge not found: {edge_id}",
+    )
+
+
 def _followup_conflict(
     exc: (
         crud.FollowupAlreadyClaimed
@@ -5060,10 +5070,7 @@ async def claim_followup_edge(
     org_id = await _resolve_org_id(db, current_user)
     found = await crud.get_edge(db, edge_id, org_id=org_id)
     if found is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Work artifact edge not found: {edge_id}",
-        )
+        raise _edge_not_found(edge_id)
     edge, origin = found
 
     if edge.relation != SPAWNED_FOLLOWUP_RELATION:
@@ -5097,10 +5104,7 @@ async def claim_followup_edge(
     except crud.FollowupVanished as exc:
         # Deleted between the read above and the row lock: the same answer an
         # unknown edge id gets, and never a claim conflict.
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Work artifact edge not found: {edge_id}",
-        ) from exc
+        raise _edge_not_found(edge_id) from exc
     except (
         crud.FollowupAlreadyClaimed,
         crud.FollowupDuplicateOwned,

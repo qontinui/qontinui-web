@@ -1,7 +1,7 @@
 """agent.work_artifact_edges - a follow-up is identified by its note, not by its pair
 
 Revision ID: plan_library_12_followup_identity_is_the_note
-Revises: coord_pr_holds_02_safety_loosening
+Revises: warm_swept_01_sessions_warm_swept_at
 Create Date: 2026-11-08
 
 Plan ``2026-11-08-a-plan-can-own-many-followups-from-one-source-plan`` Phase 2
@@ -178,7 +178,7 @@ from alembic import op
 revision: str = "plan_library_12_followup_identity_is_the_note"
 # One line, unannotated - see plan_library_06_scan_root_slug_census for why a
 # wrapped down_revision blocks coord deploys.
-down_revision = "coord_pr_holds_02_safety_loosening"
+down_revision = "warm_swept_01_sessions_warm_swept_at"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
