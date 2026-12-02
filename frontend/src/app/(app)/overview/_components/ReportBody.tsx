@@ -98,22 +98,36 @@ export function ReportBody({
   uiBridgeId: string;
 }) {
   const body = report.body_md ?? "";
+  // A withheld text reads as a placeholder; an editor opened on it would save
+  // the placeholder over the real words.
+  const withheldBody = report.withheld.find((w) => w.slot === "body_md");
   return (
     <>
-      <EditGate resource="reports">
-        <NarrativeActions
-          report={report}
-          update={update}
-          uiBridgeId={uiBridgeId}
-        />
-      </EditGate>
+      {withheldBody ? (
+        <p
+          role="status"
+          className="text-sm text-muted-foreground"
+          data-ui-bridge-id={`${uiBridgeId}.withheld`}
+        >
+          The text of this report is withheld from you, so it can&rsquo;t be
+          edited here ({withheldBody.reason}).
+        </p>
+      ) : (
+        <EditGate resource="reports">
+          <NarrativeActions
+            report={report}
+            update={update}
+            uiBridgeId={uiBridgeId}
+          />
+        </EditGate>
+      )}
       <EditableSection
         projectId={projectId}
         resource="reports"
         recordId={report.id}
         viewerId={viewerId}
         record={asText(report)}
-        canEdit={canEdit}
+        canEdit={canEdit && !withheldBody}
         label={report.title}
         onSave={async (text, version) =>
           asEditableResult(await update({ body_md: text }, version))
