@@ -1841,6 +1841,57 @@ ORDINARY_TEXT: list[str] = [
 ]
 
 
+class TestNarrativeScanner:
+    """The scan free text beside the contract gets, run directly."""
+
+    def test_a_long_run_the_ipv6_pattern_cannot_match_costs_linear_time(self) -> None:
+        import time
+
+        from app.overview.report_snapshot_contract import narrative_violations
+
+        started = time.monotonic()
+        found = narrative_violations({"body_md": "a:" * 125_000}, terms=[])
+        elapsed = time.monotonic() - started
+        assert found == []
+        # Quadratic behaviour measured 10 s at 160k characters; linear is far
+        # under a second here.
+        assert elapsed < 10
+
+    @pytest.mark.parametrize(
+        "text",
+        ["010.000.000.001", "192.000.002.040", "192.0.2.40", "IPv6:2001:db8::5"],
+    )
+    def test_an_ip_address_is_refused_even_zero_padded(self, text: str) -> None:
+        from app.overview.report_snapshot_contract import narrative_violations
+
+        assert [v.kind for v in narrative_violations({"body_md": text}, terms=[])] == [
+            "ip_address"
+        ]
+
+    @pytest.mark.parametrize("text", ["std::vector", "12:30:45", "the db::add helper"])
+    def test_code_and_times_are_not_ip_addresses(self, text: str) -> None:
+        from app.overview.report_snapshot_contract import narrative_violations
+
+        assert narrative_violations({"body_md": text}, terms=[]) == []
+
+    @pytest.mark.parametrize(
+        "text", ["a" + chr(0x200B) + "b", "a" + chr(0x202E) + "b", "a" + chr(0) + "b"]
+    )
+    def test_hidden_characters_in_narrative_are_refused(self, text: str) -> None:
+        from app.overview.report_snapshot_contract import narrative_violations
+
+        kinds = [v.kind for v in narrative_violations({"title": text}, terms=[])]
+        assert "hidden_character" in kinds
+
+    def test_markdown_newlines_and_tabs_are_allowed(self) -> None:
+        from app.overview.report_snapshot_contract import narrative_violations
+
+        assert (
+            narrative_violations({"body_md": "a" + chr(10) + chr(9) + "b"}, terms=[])
+            == []
+        )
+
+
 class TestScanners:
     @pytest.mark.parametrize(
         ("kind", "text", "slot"), PLANTS, ids=[f"{k}-{s}" for k, _t, s in PLANTS]
