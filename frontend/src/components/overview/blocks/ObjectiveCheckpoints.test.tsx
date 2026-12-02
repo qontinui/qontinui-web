@@ -23,46 +23,24 @@ vi.mock("@/app/(app)/overview/_hooks/useOverviewProject", () => ({
 }));
 vi.mock("@/components/overview/editing/api", async (original) => ({
   ...(await original<object>()),
-  ...mocks,
+  fetchPageBacklinks: mocks.fetchPageBacklinks,
+}));
+vi.mock("@/app/(app)/overview/_lib/objectives-api", async (original) => ({
+  ...(await original<object>()),
+  fetchObjectives: mocks.fetchObjectives,
 }));
 
-import { ResourceError } from "@/components/overview/editing/api";
+import { objectives } from "./__fixtures__/objectives";
 import { InPageBody, fence } from "./__fixtures__/render";
+
+/** The error `httpClient.get` throws for a non-2xx answer. */
+const failed = (status: number, body = "x") =>
+  new Error(`GET /api/v1/overview/objectives failed: ${status} - ${body}`);
 
 const BLOCK = fence("objective-checkpoints", "metric: review-scorecard");
 
 const NOT_AVAILABLE = "Checkpoint results are not available yet";
 const CANT_READ = "Checkpoint results can't be read right now.";
-
-function objectives(over: Record<string, unknown> = {}) {
-  return {
-    generated_at: "2026-11-08T09:00:00Z",
-    document_list_complete: true,
-    metrics: [
-      {
-        name: "review-scorecard",
-        title: "Review scorecard",
-        checkpoint_results: [
-          {
-            id: "cp1",
-            label: "Checkpoint 1",
-            due: "2026-10-29",
-            status_reason: null,
-            tally: { met: 2, missed: 1, unknown: 1 },
-          },
-          {
-            id: "cp2",
-            label: null,
-            due: null,
-            status_reason: "Not measured yet: it is due later.",
-            tally: { met: 0, missed: 0, unknown: 4 },
-          },
-        ],
-      },
-    ],
-    ...over,
-  };
-}
 
 beforeEach(() => {
   mocks.fetchObjectives.mockReset();
@@ -70,17 +48,15 @@ beforeEach(() => {
 
 describe("objective-checkpoints when the read fails", () => {
   it("says 'not available yet' for a 404, from a backend that predates the read", async () => {
-    mocks.fetchObjectives.mockRejectedValue(
-      new ResourceError(404, null, "Not Found")
-    );
+    mocks.fetchObjectives.mockRejectedValue(failed(404, "Not Found"));
     render(<InPageBody body={BLOCK} />);
     expect(await screen.findByText(NOT_AVAILABLE)).toBeTruthy();
     expect(screen.queryByText(CANT_READ)).toBeNull();
   });
 
   it.each([
-    ["a server error", () => new ResourceError(500, null, "boom")],
-    ["a refusal", () => new ResourceError(403, null, "no")],
+    ["a server error", () => failed(500, "boom")],
+    ["a refusal", () => failed(403, "no")],
     ["a dropped connection", () => new Error("Failed to fetch")],
   ])(
     "says 'can't be read right now' for %s — never 'not available yet'",
