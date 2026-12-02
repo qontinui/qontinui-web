@@ -474,6 +474,45 @@ export async function revertPage<T>(
   return ((await response.json()) as ResourceItem<T>).item;
 }
 
+/** A report's saved versions, newest first. */
+export async function fetchReportVersions<T>(reportId: string): Promise<T> {
+  const response = await send(
+    "GET",
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/versions`
+  );
+  if (!response.ok) throw await readError(response);
+  return (await response.json()) as T;
+}
+
+/** One version of a report, with its text. */
+export async function fetchReportVersion<T>(
+  reportId: string,
+  version: number
+): Promise<T> {
+  const response = await send(
+    "GET",
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/versions/${version}`
+  );
+  if (!response.ok) throw await readError(response);
+  return (await response.json()) as T;
+}
+
+/** Restore `version` of a report, written on `current` (the version on
+ *  screen). Answers the report as the restore left it. */
+export async function revertReport<T>(
+  reportId: string,
+  version: number,
+  current: number
+): Promise<T> {
+  const response = await send(
+    "POST",
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/versions/${version}/revert`,
+    { ifMatch: current, source: "ui" }
+  );
+  if (!response.ok) throw await refusal<T>(response);
+  return ((await response.json()) as ResourceItem<T>).item;
+}
+
 /** A stored file's bytes, from its authenticated download route (a plain link
  *  would carry no credentials). */
 export async function fetchFileBlob(fileId: string): Promise<Blob> {
