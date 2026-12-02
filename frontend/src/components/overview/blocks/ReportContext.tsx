@@ -47,6 +47,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -91,6 +92,8 @@ interface ReportSource {
   get(slug: string): ReportLoad;
   /** Ask for a report; idempotent. */
   request(slug: string): void;
+  /** Ask again for a report whose load failed. */
+  retry(slug: string): void;
 }
 
 const LOADING: ReportLoad = { state: "loading" };
@@ -99,60 +102,82 @@ const MISSING: ReportLoad = { state: "missing" };
 const SourceContext = createContext<ReportSource | null>(null);
 
 /**
- * Where a block's fence sits in its document's source, when the block was
- * rendered from a fence. It names the block instance across remounts.
+ * The ordinals of one document's report blocks, per UI Bridge id: each live
+ * block holds the lowest number no other live block with that id holds, and
+ * gives it back when it unmounts. Ids are page-global, so every document that
+ * shares a source (two documents under one `ReportProvider`) shares one
+ * registry.
  */
-export const FenceKeyContext = createContext<number | null>(null);
-
-/** Hands out, per id, one ordinal to each block instance of one document. */
-interface InstanceCounter {
-  claim: (base: string, key: number | null) => number;
+interface InstanceRegistry {
+  claim: (base: string) => number;
+  release: (base: string, ordinal: number) => void;
 }
-const InstanceContext = createContext<InstanceCounter | null>(null);
+const InstanceContext = createContext<InstanceRegistry | null>(null);
 
-/** Supplies the document's block counter, unless one above already does. */
+function createRegistry(): InstanceRegistry {
+  const held = new Map<string, Set<number>>();
+  return {
+    claim: (base) => {
+      const mine = held.get(base) ?? new Set<number>();
+      held.set(base, mine);
+      let n = 1;
+      while (mine.has(n)) n += 1;
+      mine.add(n);
+      return n;
+    },
+    release: (base, ordinal) => {
+      held.get(base)?.delete(ordinal);
+    },
+  };
+}
+
+/** Supplies the block registry, unless one above already does. */
 function WithInstances({ children }: { children: ReactNode }) {
   const enclosing = useContext(InstanceContext);
-  const counter = useRef<InstanceCounter | null>(null);
-  if (counter.current === null) {
-    const perId = new Map<
-      string,
-      { next: number; byKey: Map<number, number> }
-    >();
-    counter.current = {
-      claim: (base, key) => {
-        const mine = perId.get(base) ?? { next: 1, byKey: new Map() };
-        perId.set(base, mine);
-        // A block with no fence key has nothing to name it again: each
-        // claim is a new instance.
-        const known = key === null ? undefined : mine.byKey.get(key);
-        if (known !== undefined) return known;
-        const n = mine.next++;
-        if (key !== null) mine.byKey.set(key, n);
-        return n;
-      },
-    };
-  }
+  const [registry] = useState(createRegistry);
   if (enclosing) return <>{children}</>;
   return (
-    <InstanceContext.Provider value={counter.current}>
+    <InstanceContext.Provider value={registry}>
       {children}
     </InstanceContext.Provider>
   );
 }
 
 /**
- * The UI Bridge id of one report block: `base` for the first block with that
- * id to mount in the document, `base#2`, `base#3`, … for the next, so two
- * identical blocks never share an id or a registration. A block rendered from
- * a fence keeps its ordinal when it remounts (the fence names it); one
- * rendered without a fence is a new instance each mount.
+ * The UI Bridge id of one report block, and whether it is settled.
+ *
+ * `base` for the block that holds ordinal 1, `base#2`, `base#3`, ... for the
+ * others, so identical blocks never share an id however a live edit inserts
+ * or removes one. The ordinal is claimed when the block mounts (a layout
+ * effect, so before paint and not in a render that may be discarded or run
+ * twice) and released when it unmounts. Until it is claimed the id is `base`
+ * and `settled` is false: a caller that registers the id with the UI Bridge
+ * waits for `settled`.
  */
+export function useBlockIdState(base: string): {
+  id: string;
+  settled: boolean;
+} {
+  const registry = useContext(InstanceContext);
+  const [claim, setClaim] = useState<{
+    base: string;
+    ordinal: number;
+  } | null>(null);
+  useLayoutEffect(() => {
+    if (!registry) return;
+    const ordinal = registry.claim(base);
+    setClaim({ base, ordinal });
+    return () => registry.release(base, ordinal);
+  }, [registry, base]);
+  const mine = registry === null ? 1 : claim?.base === base ? claim.ordinal : 0;
+  return {
+    id: mine > 1 ? `${base}#${mine}` : base,
+    settled: mine > 0,
+  };
+}
+
 export function useBlockId(base: string): string {
-  const counter = useContext(InstanceContext);
-  const key = useContext(FenceKeyContext);
-  const [ordinal] = useState(() => counter?.claim(base, key) ?? 1);
-  return ordinal > 1 ? `${base}#${ordinal}` : base;
+  return useBlockIdState(base).id;
 }
 
 const BindingContext = createContext<string | null>(null);
@@ -176,69 +201,82 @@ export async function loadReportBySlug(slug: string): Promise<ReportLoad> {
   return MISSING;
 }
 
-/** What one project's boundary holds: the slugs asked and what came back. */
-interface LoadScope {
-  project: string | null;
-  asked: Set<string>;
-}
-
 /**
- * Reports loaded on demand, each once per project.
+ * Reports loaded on demand, each once per visit to a project.
  *
- * Everything held is scoped to the project it was asked under. The document
- * is not remounted when the project changes, so a report loaded for project A
- * must never be served as project B's, and a load still in flight for A must
- * not land under B: the scope is replaced on a project change, and a result
- * whose scope is no longer current is dropped. A load that FAILS is forgotten
- * (the slug is asked again by the next block that asks); a success stays.
+ * Everything held belongs to the VISIT it was asked under. The document is not
+ * remounted when the project changes, so a report loaded for project A must
+ * never be served as project B's, a load still in flight for A must not land
+ * under B, and coming back to A (A, B, A) is a new visit that reads afresh:
+ * a late answer from the first visit is dropped. A visit is a counter adjusted
+ * while rendering, the way `useSchedule` drops a project's data: nothing is
+ * mutated in a render, so a render React discards leaves no trace. A load that
+ * FAILS is forgotten (`retry`, or the next block that asks, reads it again); a
+ * success stays.
  */
 function useLoadedReports(projectId: string | null) {
-  const scope = useRef<LoadScope>({ project: projectId, asked: new Set() });
-  if (scope.current.project !== projectId) {
-    scope.current = { project: projectId, asked: new Set() };
+  const [visit, setVisit] = useState({ project: projectId, n: 0 });
+  if (visit.project !== projectId) {
+    setVisit({ project: projectId, n: visit.n + 1 });
   }
-  const owner = scope.current;
   const [held, setHeld] = useState<{
-    owner: LoadScope;
+    visit: number;
     loads: Record<string, ReportLoad>;
-  }>({ owner, loads: {} });
+  }>({ visit: visit.n, loads: {} });
+  const asked = useRef(new Map<number, Set<string>>());
+  const latest = useRef(visit.n);
   const live = useRef(true);
+  useEffect(() => {
+    latest.current = visit.n;
+    for (const old of [...asked.current.keys()]) {
+      if (old < visit.n) asked.current.delete(old);
+    }
+  }, [visit.n]);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
     };
   }, []);
+  const mine = visit.n;
   const request = useCallback(
     (slug: string) => {
-      const mine = scope.current;
-      if (mine.project !== projectId || mine.asked.has(slug)) return;
-      mine.asked.add(slug);
+      const set = asked.current.get(mine) ?? new Set<string>();
+      asked.current.set(mine, set);
+      if (set.has(slug)) return;
+      set.add(slug);
       const land = (load: ReportLoad) => {
-        if (!live.current || scope.current !== mine) return;
-        if (load.state === "error") mine.asked.delete(slug);
+        if (!live.current || latest.current !== mine) return;
+        if (load.state === "error") set.delete(slug);
         setHeld((prev) => ({
-          owner: mine,
-          loads: { ...(prev.owner === mine ? prev.loads : {}), [slug]: load },
+          visit: mine,
+          loads: { ...(prev.visit === mine ? prev.loads : {}), [slug]: load },
         }));
       };
       loadReportBySlug(slug).then(land, (err: unknown) =>
         land({ state: "error", message: errorMessage(err) })
       );
     },
-    [projectId]
+    [mine]
   );
-  const loads = held.owner === owner ? held.loads : NO_LOADS;
-  return { loads, request };
+  const retry = useCallback(
+    (slug: string) => {
+      asked.current.get(mine)?.delete(slug);
+      request(slug);
+    },
+    [mine, request]
+  );
+  const loads = held.visit === mine ? held.loads : NO_LOADS;
+  return { loads, request, retry };
 }
 
 const NO_LOADS: Record<string, ReportLoad> = {};
 
 function InAppReportSource({ children }: { children: ReactNode }) {
-  const { loads, request } = useLoadedReports(useProjectId());
+  const { loads, request, retry } = useLoadedReports(useProjectId());
   const source = useMemo<ReportSource>(
-    () => ({ get: (slug) => loads[slug] ?? LOADING, request }),
-    [loads, request]
+    () => ({ get: (slug) => loads[slug] ?? LOADING, request, retry }),
+    [loads, request, retry]
   );
   return (
     <SourceContext.Provider value={source}>{children}</SourceContext.Provider>
@@ -286,7 +324,7 @@ export function ReportProvider({
     () => new Map(views.map((v) => [v.report.slug, v] as const)),
     [views]
   );
-  const { loads, request: requestOwn } = own;
+  const { loads, request: requestOwn, retry: retryOwn } = own;
   const source = useMemo<ReportSource>(
     () => ({
       get: (slug) => {
@@ -301,8 +339,13 @@ export function ReportProvider({
         if (enclosing) enclosing.request(slug);
         else requestOwn(slug);
       },
+      retry: (slug) => {
+        if (known.has(slug) || !fetchOthers) return;
+        if (enclosing) enclosing.retry(slug);
+        else retryOwn(slug);
+      },
     }),
-    [known, fetchOthers, enclosing, loads, requestOwn]
+    [known, fetchOthers, enclosing, loads, requestOwn, retryOwn]
   );
   const binding =
     bound !== undefined
@@ -390,7 +433,7 @@ export interface ReadyReport {
 
 export type ReportState =
   | { status: "loading"; slug: string }
-  | { status: "error"; slug: string; message: string }
+  | { status: "error"; slug: string; message: string; retry: () => void }
   | { status: "missing"; slug: string }
   | ({ status: "ready" } & ReadyReport);
 
@@ -402,7 +445,7 @@ export function useReport(slug: string): ReportState {
       "useReport needs a report source: render report blocks through MarkdownView, or inside ReportProvider"
     );
   }
-  const { request } = source;
+  const { request, retry: retryRead } = source;
   useEffect(() => request(slug), [request, slug]);
   const [param, setParam] = useStopParam(slug);
   const load = source.get(slug);
@@ -410,7 +453,12 @@ export function useReport(slug: string): ReportState {
     if (load.state === "loading") return { status: "loading", slug };
     if (load.state === "missing") return { status: "missing", slug };
     if (load.state === "error") {
-      return { status: "error", slug, message: load.message };
+      return {
+        status: "error",
+        slug,
+        message: load.message,
+        retry: () => retryRead(slug),
+      };
     }
     const stops = load.view.snapshots;
     const pinned =
@@ -431,7 +479,7 @@ export function useReport(slug: string): ReportState {
       unmatchedSeq: param !== null && pinned === null ? param : null,
       select: setParam,
     };
-  }, [load, slug, param, setParam]);
+  }, [load, slug, param, setParam, retryRead]);
 }
 
 // ---------------------------------------------------------------------------
