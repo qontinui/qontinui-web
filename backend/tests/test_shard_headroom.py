@@ -58,7 +58,7 @@ T0 = datetime(2026, 9, 29, 7, 20, tzinfo=UTC)
 #: ``fixtures/shard_headroom/`` are real six-shard runs and say so explicitly.
 N = headroom.DEFAULT_EXPECTED_SHARDS
 #: A balanced, within-margin run: slowest 22 min (shard 3), fastest 17 min.
-BALANCED = [20, 18, 22, 19, 21, 17, 20, 19]
+BALANCED = [20, 18, 22, 19, 21, 17, 20, 19, 18, 21]
 #: How many shards the recorded fixture runs had.
 FIXTURE_SHARDS = 6
 
@@ -133,7 +133,7 @@ def test_ok_when_within_margin_and_balanced():
 
 def test_over_margin_when_slowest_exceeds_seventy_percent():
     # 09-21 nightly shape: 37.3 min = 83% of 45.
-    result = headroom.evaluate(_run([20, 37.3, 22, 19, 21, 20, 20, 20]), 45)
+    result = headroom.evaluate(_run([20, 37.3, 22, 19, 21, 20, 20, 20, 20, 20]), 45)
     assert result.verdict == "over_margin"
     assert result.exit_code != 0
     assert result.pct == pytest.approx(37.3 / 45 * 100)
@@ -170,13 +170,13 @@ def test_fractional_budget_is_parsed_exactly():
 
 
 def test_over_margin_takes_precedence_over_skew():
-    result = headroom.evaluate(_run([40, 10, 10, 10, 10, 10, 10, 10]), 45)
+    result = headroom.evaluate(_run([40, 10, 10, 10, 10, 10, 10, 10, 10, 10]), 45)
     assert result.verdict == "over_margin"
 
 
 def test_skewed_when_slowest_over_twice_fastest():
     # 09-20 nightly shape: 29.9 / 9.6 = 3.1x, but 66% is inside the margin.
-    result = headroom.evaluate(_run([29.9, 9.6, 15, 16, 17, 18, 15, 16]), 45)
+    result = headroom.evaluate(_run([29.9, 9.6, 15, 16, 17, 18, 15, 16, 17, 18]), 45)
     assert result.verdict == "skewed"
     assert result.exit_code != 0
     assert result.skew == pytest.approx(29.9 / 9.6)
@@ -184,7 +184,7 @@ def test_skewed_when_slowest_over_twice_fastest():
 
 def test_skewed_names_the_durations_refresh_as_its_remedy():
     """The alarm points at the artifact that fixes it, from the same run."""
-    result = headroom.evaluate(_run([29.9, 9.6, 15, 16, 17, 18, 15, 16]), 45)
+    result = headroom.evaluate(_run([29.9, 9.6, 15, 16, 17, 18, 15, 16, 17, 18]), 45)
     assert result.verdict == "skewed"
     assert headroom.DURATIONS_REF in result.reason
     assert f"`{headroom.PROPOSAL_ARTIFACT}`" in result.reason
@@ -204,14 +204,14 @@ def test_the_named_remedy_exists_in_the_workflow_and_the_tree():
 
 
 def test_a_balanced_over_margin_names_the_matrix_as_the_lever():
-    result = headroom.evaluate(_run([37.3, 30, 32, 33, 34, 35, 31, 36]), 45)
+    result = headroom.evaluate(_run([37.3, 30, 32, 33, 34, 35, 31, 36, 33, 34]), 45)
     assert result.verdict == "over_margin"
     assert "outgrown the matrix" in result.reason
     assert "not the budget" in result.reason
 
 
 def test_a_skewed_over_margin_does_not_blame_the_matrix():
-    result = headroom.evaluate(_run([40, 10, 10, 10, 10, 10, 10, 10]), 45)
+    result = headroom.evaluate(_run([40, 10, 10, 10, 10, 10, 10, 10, 10, 10]), 45)
     assert result.verdict == "over_margin"
     assert "outgrown the matrix" not in result.reason
     assert headroom.DURATIONS_REF in result.reason
@@ -219,7 +219,7 @@ def test_a_skewed_over_margin_does_not_blame_the_matrix():
 
 
 def test_skew_of_exactly_two_is_not_skewed():
-    result = headroom.evaluate(_run([20, 10, 15, 15, 15, 15, 15, 15]), 45)
+    result = headroom.evaluate(_run([20, 10, 15, 15, 15, 15, 15, 15, 15, 15]), 45)
     assert result.verdict == "ok"
 
 
@@ -542,7 +542,7 @@ def test_bad_budget_is_a_measurement_error(base, override):
 
 
 def test_line_format():
-    result = headroom.evaluate(_run([29.9, 9.6, 15, 16, 17, 18, 15, 16]), 45)
+    result = headroom.evaluate(_run([29.9, 9.6, 15, 16, 17, 18, 15, 16, 17, 18]), 45)
     assert headroom.format_line(result) == (
         "shard-headroom: max_min=29.9 min_min=9.6 budget_min=45 pct=66.4 skew=3.11 verdict=skewed"
     )
