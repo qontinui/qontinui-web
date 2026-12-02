@@ -35,7 +35,7 @@ import {
 import {
   snapshotDoc,
   stopsWithheldWhole,
-  useBlockId,
+  useBlockIdState,
   useReport,
   type ReadyReport,
   type ViewSnapshot,
@@ -62,9 +62,12 @@ function plural(n: number, one: string, many: string): string {
 function Stepper({
   report,
   uiBridgeId,
+  settled,
 }: {
   report: ReadyReport;
   uiBridgeId: string;
+  /** The block's id is final: only then is it registered under that id. */
+  settled: boolean;
 }) {
   const { stops, selected, select } = report;
   const prefix = useId();
@@ -129,7 +132,9 @@ function Stepper({
     [stops, index, select]
   );
   useUIComponent({
-    id: uiBridgeId,
+    // Until the block holds its final id it is registered under a private
+    // one, so two identical blocks never register the same id.
+    id: settled ? uiBridgeId : `${uiBridgeId}.pending.${prefix}`,
     name: "Report timeline",
     description: "Chooses which stop of the report this page shows",
     actions,
@@ -347,7 +352,9 @@ export function ReportTimeline({
   report: slug,
 }: ReportBlockProps<ReportTimelineArgs>) {
   const state = useReport(slug);
-  const uiBridgeId = useBlockId(`overview.report.${slug}.timeline`);
+  const { id: uiBridgeId, settled } = useBlockIdState(
+    `overview.report.${slug}.timeline`
+  );
   return (
     <BlockFrame
       name="report-timeline"
@@ -372,7 +379,7 @@ export function ReportTimeline({
               <Caveats report={state} uiBridgeId={uiBridgeId} />
             </>
           ) : (
-            <Stepper report={state} uiBridgeId={uiBridgeId} />
+            <Stepper report={state} uiBridgeId={uiBridgeId} settled={settled} />
           )}
         </>
       )}
