@@ -42,6 +42,7 @@ import {
 } from "./blockChrome";
 import {
   snapshotDoc,
+  useBlockId,
   useReport,
   type ReadyReport,
   type SnapshotChanges,
@@ -342,7 +343,7 @@ export function ReportItems({
 }: ReportBlockProps<ReportItemsArgs>) {
   const state = useReport(slug);
   const groupId = args.group ?? "all";
-  const uiBridgeId = `overview.report.${slug}.items.${groupId}`;
+  const uiBridgeId = useBlockId(`overview.report.${slug}.items.${groupId}`);
   return (
     <BlockFrame
       name="report-items"
