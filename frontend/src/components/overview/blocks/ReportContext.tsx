@@ -381,11 +381,23 @@ export function ReportProvider({
   views,
   bound,
   fetchOthers = true,
+  owned,
   children,
 }: {
   views: readonly ReportView[];
   bound?: string | null;
   fetchOthers?: boolean;
+  /**
+   * A report the page itself reads, whose view is not (or is no longer) among
+   * `views`: its state is the page's, so the provider never loads that slug on
+   * its own and never falls back to an older load of it. `retry` reads it
+   * again.
+   */
+  owned?: {
+    slug: string;
+    load: Exclude<ReportLoad, { state: "ready" }>;
+    retry: () => Promise<void>;
+  };
   children: ReactNode;
 }) {
   const enclosing = useContext(SourceContext);
@@ -400,21 +412,23 @@ export function ReportProvider({
       get: (slug) => {
         const view = known.get(slug);
         if (view) return { state: "ready", view };
+        if (owned?.slug === slug) return owned.load;
         if (!fetchOthers) return MISSING;
         if (enclosing) return enclosing.get(slug);
         return getOwn(slug);
       },
       request: (slug) => {
-        if (known.has(slug) || !fetchOthers) return;
+        if (known.has(slug) || owned?.slug === slug || !fetchOthers) return;
         if (enclosing) enclosing.request(slug);
         else requestOwn(slug);
       },
       retry: (slug) => {
+        if (owned?.slug === slug) return owned.retry();
         if (known.has(slug) || !fetchOthers) return Promise.resolve();
         return enclosing ? enclosing.retry(slug) : retryOwn(slug);
       },
     }),
-    [known, fetchOthers, enclosing, getOwn, requestOwn, retryOwn]
+    [known, owned, fetchOthers, enclosing, getOwn, requestOwn, retryOwn]
   );
   const binding =
     bound !== undefined
