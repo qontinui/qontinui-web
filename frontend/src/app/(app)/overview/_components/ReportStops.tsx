@@ -18,7 +18,12 @@ import {
   useResourceList,
   type SaveResult,
 } from "@/components/overview/editing/useResource";
-import { stopDate, type SnapshotRecord } from "../_lib/reports";
+import {
+  MAX_WITHDRAWN_REASON,
+  STOP_LIST_LIMIT,
+  stopDate,
+  type SnapshotRecord,
+} from "../_lib/reports";
 
 type Patch = { withdrawn: boolean; withdrawn_reason?: string };
 type Change = (
@@ -53,13 +58,30 @@ function StopControls({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeRef = useRef<HTMLParagraphElement>(null);
+  // The one button that opens the form or restores: the same element in both
+  // states, so focus stays on it when a change flips the stop's state.
+  const actionRef = useRef<HTMLButtonElement>(null);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
   const focusAfterRender = useFocusAfterRender();
   const latest = useRef(stop);
   useEffect(() => {
     latest.current = stop;
   }, [stop]);
 
+  useEffect(() => {
+    if (asking) reasonRef.current?.focus();
+  }, [asking]);
+
+  const tooLong = reason.trim().length > MAX_WITHDRAWN_REASON;
+
   const run = async (patch: Patch): Promise<boolean> => {
+    if ((patch.withdrawn_reason?.length ?? 0) > MAX_WITHDRAWN_REASON) {
+      setNotice(
+        `Keep the reason to ${MAX_WITHDRAWN_REASON} characters or fewer.`
+      );
+      focusAfterRender(noticeRef);
+      return false;
+    }
     setBusy(true);
     setNotice(null);
     try {
@@ -72,6 +94,7 @@ function StopControls({
       }
       setAsking(false);
       setReason("");
+      focusAfterRender(actionRef);
       return true;
     } finally {
       setBusy(false);
@@ -106,17 +129,7 @@ function StopControls({
 
   return (
     <div className="mt-2 space-y-2">
-      {stop.withdrawn ? (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() => void run({ withdrawn: false })}
-          data-ui-bridge-id={`${uiBridgeId}.restore`}
-        >
-          {busy ? "Restoring…" : "Restore this stop"}
-        </Button>
-      ) : asking ? (
+      {asking && !stop.withdrawn ? (
         <form
           className="space-y-2"
           onSubmit={(e) => {
@@ -129,22 +142,38 @@ function StopControls({
             className="block text-sm text-muted-foreground"
             htmlFor={`${uiBridgeId}.reason`}
           >
-            Why is this stop being withdrawn?
+            Why is {stop.label} being withdrawn?
           </label>
           <textarea
+            ref={reasonRef}
             id={`${uiBridgeId}.reason`}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             rows={2}
-            maxLength={500}
+            maxLength={MAX_WITHDRAWN_REASON}
+            aria-describedby={`${uiBridgeId}.reason-count`}
             className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
             data-ui-bridge-id={`${uiBridgeId}.reason`}
           />
+          <p
+            id={`${uiBridgeId}.reason-count`}
+            className={
+              tooLong
+                ? "text-xs text-destructive"
+                : "text-xs text-muted-foreground"
+            }
+            data-ui-bridge-id={`${uiBridgeId}.reason-count`}
+          >
+            {tooLong
+              ? `Too long: keep it to ${MAX_WITHDRAWN_REASON} characters or fewer (${reason.trim().length} now).`
+              : `${reason.trim().length} of ${MAX_WITHDRAWN_REASON} characters`}
+          </p>
           <div className="flex gap-2">
             <Button
               size="sm"
               type="submit"
-              disabled={busy || !reason.trim()}
+              disabled={busy || !reason.trim() || tooLong}
+              aria-label={`Confirm withdrawing ${stop.label}`}
               data-ui-bridge-id={`${uiBridgeId}.withdraw-confirm`}
             >
               {busy ? "Withdrawing…" : "Withdraw"}
@@ -154,7 +183,11 @@ function StopControls({
               type="button"
               variant="ghost"
               disabled={busy}
-              onClick={() => setAsking(false)}
+              aria-label={`Cancel withdrawing ${stop.label}`}
+              onClick={() => {
+                setAsking(false);
+                focusAfterRender(actionRef);
+              }}
               data-ui-bridge-id={`${uiBridgeId}.withdraw-cancel`}
             >
               Cancel
@@ -163,12 +196,21 @@ function StopControls({
         </form>
       ) : (
         <Button
+          ref={actionRef}
           size="sm"
           variant="outline"
-          onClick={() => setAsking(true)}
-          data-ui-bridge-id={`${uiBridgeId}.withdraw`}
+          disabled={busy}
+          aria-label={`${stop.withdrawn ? "Restore" : "Withdraw"} this stop: ${stop.label}`}
+          onClick={() =>
+            stop.withdrawn ? void run({ withdrawn: false }) : setAsking(true)
+          }
+          data-ui-bridge-id={`${uiBridgeId}.${stop.withdrawn ? "restore" : "withdraw"}`}
         >
-          Withdraw this stop
+          {stop.withdrawn
+            ? busy
+              ? "Restoring…"
+              : "Restore this stop"
+            : "Withdraw this stop"}
         </Button>
       )}
       {notice && (
@@ -241,6 +283,24 @@ export function ReportStops({
           announce={false}
           uiBridgeId={`${uiBridgeId}.degraded`}
         />
+      )}
+      {list.state === "ready" && list.withheld && (
+        <p
+          className="text-sm text-muted-foreground"
+          role="status"
+          data-ui-bridge-id={`${uiBridgeId}.withheld`}
+        >
+          Some stops are not shared with you, so this list is not complete.
+        </p>
+      )}
+      {list.state === "ready" && list.items.length >= STOP_LIST_LIMIT && (
+        <p
+          className="text-sm text-muted-foreground"
+          role="status"
+          data-ui-bridge-id={`${uiBridgeId}.cut-off`}
+        >
+          Not all stops are shown: this list is cut off at {STOP_LIST_LIMIT}.
+        </p>
       )}
       {list.state === "ready" && !list.degraded && list.items.length === 0 && (
         <p

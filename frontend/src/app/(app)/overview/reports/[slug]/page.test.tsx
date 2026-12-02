@@ -221,14 +221,16 @@ describe("the report page", () => {
       render(<Page />);
       await opened();
       const withdraw = await screen.findAllByRole("button", {
-        name: "Withdraw this stop",
+        name: /^Withdraw this stop: /,
       });
       expect(withdraw).toHaveLength(3);
       // Newest first: the second button belongs to stop 2.
       fireEvent.click(withdraw[1]!);
-      const confirm = screen.getByRole("button", { name: "Withdraw" });
+      const confirm = screen.getByRole("button", {
+        name: /^Confirm withdrawing/,
+      });
       expect((confirm as HTMLButtonElement).disabled).toBe(true);
-      fireEvent.change(screen.getByLabelText(/Why is this stop/), {
+      fireEvent.change(screen.getByLabelText(/Why is .* being withdrawn/), {
         target: { value: "  Wrong data  " },
       });
       const viewReads = api.fetchReportView.mock.calls.length;
@@ -254,7 +256,7 @@ describe("the report page", () => {
       render(<Page />);
       await opened();
       fireEvent.click(
-        await screen.findByRole("button", { name: "Restore this stop" })
+        await screen.findByRole("button", { name: /^Restore this stop: / })
       );
       await waitFor(() =>
         expect(api.updateResource).toHaveBeenCalledWith(
@@ -275,13 +277,15 @@ describe("the report page", () => {
       render(<Page />);
       await opened();
       const withdraw = await screen.findAllByRole("button", {
-        name: "Withdraw this stop",
+        name: /^Withdraw this stop: /,
       });
       fireEvent.click(withdraw[1]!);
-      fireEvent.change(screen.getByLabelText(/Why is this stop/), {
+      fireEvent.change(screen.getByLabelText(/Why is .* being withdrawn/), {
         target: { value: "Wrong data" },
       });
-      fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Confirm withdrawing/ })
+      );
       expect(
         await screen.findByText(/Somebody changed this stop/)
       ).toBeTruthy();
@@ -399,5 +403,192 @@ describe("the report page", () => {
       expect(await screen.findByRole("alert")).toBeTruthy();
       expect(screen.queryByText(/no such report/)).toBeNull();
     });
+  });
+});
+
+describe("the report page, the review follow-ups", () => {
+  const withdrawStop2 = () =>
+    screen.getByRole("button", { name: "Withdraw this stop: Checkpoint 1" });
+
+  it("says a report that exists but is not shared is not shared, never that there is none", async () => {
+    serve({ editor: false });
+    api.listResource.mockResolvedValue({
+      items: [],
+      total: 0,
+      can_edit: false,
+      degraded: null,
+      withheld: true,
+    });
+    render(<Page />);
+    expect(await screen.findByText(/not shared with you/)).toBeTruthy();
+    expect(screen.queryByText(/no such report/)).toBeNull();
+  });
+
+  it("reads the report once on open: one list and one view, the blocks loading nothing of their own", async () => {
+    serve({ editor: false });
+    render(<Page />);
+    await opened();
+    expect(await screen.findAllByRole("tab")).toHaveLength(3);
+    const reportsLists = api.listResource.mock.calls.filter(
+      ([path]) => path === "reports"
+    );
+    expect(reportsLists).toHaveLength(1);
+    expect(api.fetchReportView).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not show a withdrawn stop when the re-read after the withdraw fails", async () => {
+    serve({ editor: true });
+    api.fetchReportView
+      .mockResolvedValueOnce(reportView({ report: report() }))
+      .mockRejectedValue(new Error("GET /reports/x/view failed: 503 - down"));
+    api.updateResource.mockResolvedValue(stops([2])[1]);
+    render(<Page />);
+    await opened();
+    expect(await screen.findAllByRole("tab")).toHaveLength(3);
+    fireEvent.click(withdrawStop2());
+    fireEvent.change(screen.getByLabelText(/Why is .* being withdrawn/), {
+      target: { value: "Wrong data" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Confirm withdrawing/ })
+    );
+    await waitFor(() => expect(screen.queryAllByRole("tab")).toHaveLength(0));
+    expect(await screen.findByText(/can.t be read/i)).toBeTruthy();
+  });
+
+  it("gives each stop its own control names", async () => {
+    serve({ editor: true, withdrawn: [3] });
+    render(<Page />);
+    await opened();
+    for (const label of ["Baseline review", "Checkpoint 1"]) {
+      expect(
+        await screen.findByRole("button", {
+          name: `Withdraw this stop: ${label}`,
+        })
+      ).toBeTruthy();
+    }
+    expect(
+      screen.getByRole("button", { name: "Restore this stop: Re-review" })
+    ).toBeTruthy();
+  });
+
+  it("moves focus into the reason box, back on cancel, and onto the restore button after a withdraw", async () => {
+    serve({ editor: true });
+    api.updateResource.mockResolvedValue(stops([2])[1]);
+    render(<Page />);
+    await opened();
+    await screen.findByRole("button", {
+      name: /^Withdraw this stop: Checkpoint/,
+    });
+    fireEvent.click(withdrawStop2());
+    const box = screen.getByLabelText(/Why is Checkpoint 1 being withdrawn/);
+    expect(document.activeElement).toBe(box);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Cancel withdrawing Checkpoint 1" })
+    );
+    await waitFor(() => expect(document.activeElement).toBe(withdrawStop2()));
+    fireEvent.click(withdrawStop2());
+    fireEvent.change(screen.getByLabelText(/Why is Checkpoint 1/), {
+      target: { value: "Wrong data" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm withdrawing Checkpoint 1" })
+    );
+    const restore = await screen.findByRole("button", {
+      name: "Restore this stop: Checkpoint 1",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(restore));
+  });
+
+  it("refuses a reason past the server limit before asking the server", async () => {
+    serve({ editor: true });
+    render(<Page />);
+    await opened();
+    await screen.findByRole("button", {
+      name: /^Withdraw this stop: Checkpoint/,
+    });
+    fireEvent.click(withdrawStop2());
+    fireEvent.change(screen.getByLabelText(/Why is Checkpoint 1/), {
+      target: { value: "x".repeat(301) },
+    });
+    expect(screen.getByText(/Too long: keep it to 300/)).toBeTruthy();
+    const confirm = screen.getByRole("button", {
+      name: /^Confirm withdrawing/,
+    }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.submit(confirm.closest("form")!);
+    expect(api.updateResource).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Why is Checkpoint 1/), {
+      target: { value: "x".repeat(300) },
+    });
+    expect(screen.getByText("300 of 300 characters")).toBeTruthy();
+    expect(confirm.disabled).toBe(false);
+  });
+
+  it("refuses an over-long reason from an automated walk too", async () => {
+    serve({ editor: true });
+    const seen: { registry: unknown } = { registry: null };
+    function Probe() {
+      seen.registry = useUIBridgeOptional()?.registry ?? null;
+      return null;
+    }
+    render(
+      <UIBridgeProvider>
+        <Probe />
+        <Page />
+      </UIBridgeProvider>
+    );
+    await opened();
+    const registry = seen.registry as {
+      getAllComponents(): {
+        id: string;
+        actions?: {
+          id: string;
+          handler: (p?: unknown) => Promise<boolean>;
+        }[];
+      }[];
+    };
+    const withdraw = await waitFor(() => {
+      const found = registry
+        .getAllComponents()
+        .find((c) => c.id === "overview.reports.stops.stop-2.actions")
+        ?.actions?.find((a) => a.id === "withdraw");
+      expect(found).toBeDefined();
+      return found!;
+    });
+    expect(await withdraw.handler({ reason: "x".repeat(301) })).toBe(false);
+    expect(api.updateResource).not.toHaveBeenCalled();
+  });
+
+  it("shows a notice and opens no editor on a withheld narrative", async () => {
+    serve({
+      editor: true,
+      record: report({
+        body_md: "[withheld]",
+        withheld: [{ slot: "body_md", reason: "names a confidential term" }],
+      }),
+    });
+    render(<Page />);
+    await opened();
+    expect(
+      await screen.findByText(/text of this report is withheld/)
+    ).toBeTruthy();
+    expect(screen.getByText(/Part of this report is withheld/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Edit:/ })).toBeNull();
+  });
+
+  it("says when the stops list reached the server cap, and so may be incomplete", async () => {
+    serve({ editor: false });
+    const many = Array.from({ length: 500 }, (_, i) => ({
+      ...stops()[0]!,
+      id: `many-${i}`,
+      seq: i + 1,
+    }));
+    api.listResource.mockImplementation(async (path: string) => {
+      const items = path === "reports" ? [report()] : many;
+      return { items, total: items.length, can_edit: false, degraded: null };
+    });
+    render(<Page />);
+    expect(await screen.findByText(/Not all stops are shown/)).toBeTruthy();
   });
 });

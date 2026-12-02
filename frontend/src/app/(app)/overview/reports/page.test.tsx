@@ -194,3 +194,20 @@ describe("the Reports list", () => {
     ).toBeTruthy();
   });
 });
+
+describe("the Reports list, stops withheld from the reader", () => {
+  it("says withheld stops are not available, never a count or no stops", async () => {
+    serve({
+      reports: listOf([reportRead()]),
+      stops: listOf([stopOf(REPORT_ID, 1)], { withheld: true }),
+    });
+    render(<ReportsPage />);
+    expect(
+      await screen.findByText(
+        "Stops not available: some are not shared with you."
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText(/ stops?$/)).toBeNull();
+    expect(screen.queryByText("No stops yet.")).toBeNull();
+  });
+});

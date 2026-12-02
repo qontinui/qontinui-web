@@ -31,6 +31,10 @@ export function stopDate(asOf: string): string {
  *  have been cut short, so counting from it would be a guess. */
 export const STOP_LIST_LIMIT = 500;
 
+/** The longest reason a withdrawal takes: the server refuses more
+ *  (`MAX_WITHDRAWN_REASON` in `backend/app/overview/reports.py`). */
+export const MAX_WITHDRAWN_REASON = 300;
+
 /** One report's stops, as the list page summarises them. */
 export interface StopSummary {
   /** Stops a reader sees (withdrawn ones are kept as history, not shown). */

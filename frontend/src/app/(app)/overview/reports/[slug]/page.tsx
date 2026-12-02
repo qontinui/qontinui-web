@@ -13,7 +13,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ReportProvider,
   type ReportView as ReportViewData,
@@ -41,6 +41,12 @@ const historySource: HistorySource<ReportRecord> = {
   one: (id, version) => fetchReportVersion<VersionView>(id, version),
   revert: (id, version, current) =>
     revertReport<ReportRecord>(id, version, current),
+};
+
+const WITHHELD_WORDS: Record<string, string> = {
+  title: "the title",
+  summary: "the summary",
+  body_md: "the text",
 };
 
 function BackToReports() {
@@ -103,10 +109,19 @@ export default function ReportView() {
           address may be mistyped.
         </p>
       )}
+      {page.state.state === "not-shared" && (
+        <p
+          className="text-[15px] text-muted-foreground"
+          data-ui-bridge-id="overview.report.not-shared"
+        >
+          This report exists, but it is not shared with you. Ask a project
+          administrator if you should be able to read it.
+        </p>
+      )}
       {page.state.state === "ready" && (
         <ReportReady
           report={page.state.report}
-          views={view ? [view] : []}
+          view={view}
           canEdit={canEdit}
           projectId={projectId}
           viewerId={viewerId}
@@ -121,7 +136,7 @@ export default function ReportView() {
 
 function ReportReady({
   report,
-  views,
+  view,
   canEdit,
   projectId,
   viewerId,
@@ -130,7 +145,7 @@ function ReportReady({
   onStopsChanged,
 }: {
   report: ReportRecord;
-  views: readonly ReportViewData[];
+  view: ReturnType<typeof useReportView>;
   canEdit: boolean;
   projectId: string | null;
   viewerId: string | null;
@@ -138,6 +153,26 @@ function ReportReady({
   page: ReturnType<typeof useReportPage>;
   onStopsChanged: () => void;
 }) {
+  // The page owns this report's view: the blocks never load it themselves,
+  // and a failed re-read shows as "can't be read", never as an older copy.
+  const views = useMemo<readonly ReportViewData[]>(
+    () => (view.state.state === "ready" ? [view.state.view] : []),
+    [view.state]
+  );
+  const owned = useMemo(
+    () =>
+      view.state.state === "ready"
+        ? undefined
+        : {
+            slug: report.slug,
+            load: view.state,
+            retry: view.retry,
+          },
+    [view.state, view.retry, report.slug]
+  );
+  const withheldWords = report.withheld
+    .map((w) => WITHHELD_WORDS[w.slot])
+    .filter((w): w is string => Boolean(w));
   return (
     <>
       <header className="space-y-1.5">
@@ -155,6 +190,16 @@ function ReportReady({
             {report.summary}
           </p>
         )}
+        {withheldWords.length > 0 && (
+          <p
+            role="status"
+            className="text-sm text-muted-foreground"
+            data-ui-bridge-id="overview.report.withheld"
+          >
+            Part of this report is withheld from you ({withheldWords.join(", ")}
+            ), so what you read here is a placeholder.
+          </p>
+        )}
         <p
           className="text-xs text-muted-foreground"
           data-ui-bridge-id="overview.report.version"
@@ -162,7 +207,7 @@ function ReportReady({
           Version {report.version}
         </p>
       </header>
-      <ReportProvider views={views} bound={report.slug}>
+      <ReportProvider views={views} bound={report.slug} owned={owned}>
         <ReportBody
           report={report}
           canEdit={canEdit}
