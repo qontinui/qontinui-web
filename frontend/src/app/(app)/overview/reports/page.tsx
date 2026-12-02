@@ -41,8 +41,7 @@ function StopsLine({
   if (stops.state === "loading") text = "Loading its stops…";
   else if (stops.state === "error")
     text = "Stops not available: they couldn't be read.";
-  else if (stops.degraded)
-    text = `Stops not available: ${stops.degraded}`;
+  else if (stops.degraded) text = `Stops not available: ${stops.degraded}`;
   else if (stops.items.length >= STOP_LIST_LIMIT)
     text = "Stops not counted: there are too many to count here.";
   else {

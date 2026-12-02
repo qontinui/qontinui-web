@@ -110,7 +110,7 @@ export function PageHistory<R extends { id: string; version: number }>({
     return () => {
       live = false;
     };
-  }, [open, page.id, page.version]);
+  }, [open, page.id, page.version, source]);
 
   const view = (version: number) => {
     const request = (viewing.current += 1);
