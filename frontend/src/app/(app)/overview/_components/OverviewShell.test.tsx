@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientViewFixture } from "@/components/overview/__fixtures__/ClientViewFixture";
@@ -69,6 +70,18 @@ afterEach(() => {
 });
 
 describe("OverviewShell", () => {
+  it("lists Reports in the sub-navigation, after Objectives", () => {
+    inTeamView();
+    const nav = screen.getByRole("navigation", { name: "Overview pages" });
+    const names = within(nav)
+      .getAllByRole("link")
+      .map((l) => l.textContent?.replace(/\(not available yet\)/, "").trim());
+    expect(names.indexOf("Reports")).toBe(names.indexOf("Objectives") + 1);
+    expect(
+      within(nav).getByRole("link", { name: "Reports" }).getAttribute("href")
+    ).toBe("/overview/reports");
+  });
+
   it("lays a page's body out at the viewport's width", () => {
     // Without this a wide table on any overview page widens the whole body, and
     // at phone width everything past the screen's edge is cut off.
@@ -90,7 +103,7 @@ describe("OverviewShell", () => {
   it("keeps the console's links, height and words", () => {
     inTeamView({ projectName: null });
     expect(subnavLinks()).toContain("/overview");
-    expect(subnavLinks()).toHaveLength(10);
+    expect(subnavLinks()).toHaveLength(11);
     for (const href of subnavLinks())
       expect(href).toMatch(/^\/overview(\/[a-z]+)?$/);
     expect(
