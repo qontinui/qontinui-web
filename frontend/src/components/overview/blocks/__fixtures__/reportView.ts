@@ -42,7 +42,10 @@ type Cells = Record<
   { value: number | null; unknown_reason: string | null }
 >;
 
-const cell = (value: number | null, unknown_reason: string | null = null) => ({
+export const cell = (
+  value: number | null,
+  unknown_reason: string | null = null
+) => ({
   value,
   unknown_reason,
 });
