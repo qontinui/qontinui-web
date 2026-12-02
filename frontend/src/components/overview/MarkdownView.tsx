@@ -30,7 +30,7 @@ import ReactMarkdown, {
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
 import { LiveBlock } from "./blocks/LiveBlock";
-import { ReportSourceBoundary } from "./blocks/ReportContext";
+import { FenceKeyContext, ReportSourceBoundary } from "./blocks/ReportContext";
 import { isBlockName } from "./blocks/registry";
 import { SharedReadsBoundary } from "./editing/sharedReads";
 import { remarkWikiLinks, type WikiLinkOptions } from "./wiki-links";
@@ -131,7 +131,15 @@ const componentsWithBlocks: Components = {
   // as react-markdown's own would.
   pre: ({ node, ...rest }) => {
     const block = blockInPre(node);
-    if (block) return <LiveBlock {...block} />;
+    if (block) {
+      // The fence's place in the source names this block instance, so its UI
+      // Bridge id is the same however often it remounts.
+      return (
+        <FenceKeyContext.Provider value={node?.position?.start.offset ?? null}>
+          <LiveBlock {...block} />
+        </FenceKeyContext.Provider>
+      );
+    }
     return <pre {...rest} />;
   },
 };
