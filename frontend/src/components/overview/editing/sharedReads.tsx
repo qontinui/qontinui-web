@@ -19,12 +19,16 @@
  *
  * - A read is shared while it is in flight and after it lands, for the life
  *   of the document, as `ReportSourceBoundary` keeps a report.
+ * - A series of reads under one `scope` keeps only its latest.
  * - A read that FAILS is forgotten once it settles: the blocks waiting on it
  *   all see the failure, and the next block that asks reads again rather
  *   than inheriting it.
  * - The key carries everything the read depends on — the route, its
  *   parameters, the project, the hook's reload counter — so a project switch
  *   or a reload is a new read, never a stale one.
+ * - Reads under one `scope` keep only the latest: storing a new one evicts
+ *   the previous, so a series of timed re-reads does not grow the document's
+ *   memory, while each window still dedupes across blocks.
  * - Outside a boundary, `share` simply makes the read: a page's own reads are
  *   unchanged.
  */
@@ -37,10 +41,18 @@ import {
   type ReactNode,
 } from "react";
 
-/** Make `load`'s read, or share the one already made under `key`. */
+/**
+ * Make `load`'s read, or share the one already made under `key`.
+ *
+ * `scope` names a series of requests where only the latest matters (a
+ * schedule re-read every minute under a new key): storing a read evicts the
+ * one the scope held before, so a document that stays open does not keep one
+ * settled read per interval for its whole life.
+ */
 export type ShareRead = <T>(
   key: readonly unknown[],
-  load: () => Promise<T>
+  load: () => Promise<T>,
+  scope?: string
 ) => Promise<T>;
 
 const readDirectly: ShareRead = (_key, load) => load();
@@ -49,18 +61,30 @@ const SharedReadsContext = createContext<ShareRead | null>(null);
 
 function SharedReads({ children }: { children: ReactNode }) {
   const reads = useRef(new Map<string, Promise<unknown>>());
+  const scopes = useRef(new Map<string, string>());
   const share = useMemo<ShareRead>(() => {
     function shareRead<T>(
       key: readonly unknown[],
-      load: () => Promise<T>
+      load: () => Promise<T>,
+      scope?: string
     ): Promise<T> {
       const id = JSON.stringify(key);
       const known = reads.current.get(id);
       if (known) return known as Promise<T>;
       const read = load();
       reads.current.set(id, read);
+      if (scope !== undefined) {
+        const previous = scopes.current.get(scope);
+        if (previous !== undefined && previous !== id) {
+          reads.current.delete(previous);
+        }
+        scopes.current.set(scope, id);
+      }
       read.catch(() => {
         if (reads.current.get(id) === read) reads.current.delete(id);
+        if (scope !== undefined && scopes.current.get(scope) === id) {
+          scopes.current.delete(scope);
+        }
       });
       return read;
     }
