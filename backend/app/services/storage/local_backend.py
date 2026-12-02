@@ -30,6 +30,7 @@ import structlog
 from fastapi import HTTPException, status
 
 from app.core.config import PUBLISHED_SECRET_KEYS, settings
+from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.services.storage.base import StorageBackend
 
 logger = structlog.get_logger(__name__)
@@ -232,9 +233,12 @@ class LocalBackend(StorageBackend):
         file_path = self._get_file_path(key)
         if not file_path.exists():
             logger.error("local_download_failed", key=key, error="File not found")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"File not found: {key}",
+            raise refusal_error(
+                status.HTTP_404_NOT_FOUND,
+                RefusalCode.not_found,
+                NextActionKind.none_terminal,
+                f"File not found: {key}",
+                discriminator="local_storage_stream_not_found",
             )
         return open(file_path, "rb")
 
