@@ -9777,11 +9777,11 @@ export interface paths {
          *     collapse). 404 when the root does not exist in the caller's tenant
          *     (cross-tenant ids are never disclosed).
          *
-         *     A scope :func:`withheld_scopes` withholds from this principal
-         *     (``session``, for a device JWT) is invisible to the walk: such a root
-         *     answers the same 404 as an unknown one, and the walk never steps onto
-         *     such a node — so neither the node nor any edge into it, nor anything
-         *     reached only through it, is returned.
+         *     A row :func:`scope_visibility` hides from this principal (``session``
+         *     rows and other devices' ``agent`` rows, for a device JWT) is invisible
+         *     to the walk: such a root answers the same 404 as an unknown one, and the
+         *     walk never steps onto such a node — so neither the node nor any edge
+         *     into it, nor anything reached only through it, is returned.
          */
         post: operations["api_v1_memory_graph_post"];
         delete?: never;
@@ -9854,10 +9854,9 @@ export interface paths {
          *     unaccepted model tag), which leaves the job ``claimed`` so the runner
          *     can still post a correct result before its lease expires.
          *
-         *     A job with a target in a scope :func:`withheld_scopes` withholds from
-         *     this principal is the same 404 as an unknown job, on the failure path
-         *     too: such a principal may not write onto that row, nor learn the job
-         *     exists.
+         *     A job with a target :func:`scope_visibility` hides from this principal
+         *     is the same 404 as an unknown job, on the failure path too: such a
+         *     principal may not write onto that row, nor learn the job exists.
          */
         post: operations["api_v1_memory_jobs_job_id_result_post"];
         delete?: never;
@@ -9945,9 +9944,14 @@ export interface paths {
          *     The request body is ``extra="forbid"``: an unrecognized key is a 422
          *     naming the field rather than a silently wider query.
          *
-         *     ``scopes`` naming a scope :func:`withheld_scopes` withholds from this
+         *     ``scopes`` naming a scope :func:`scope_visibility` withholds from this
          *     principal (``session``, for a device JWT) is a 403: the caller asked for
-         *     a partition this door cannot prove is theirs.
+         *     a partition this door cannot prove is theirs. ``scopes`` naming
+         *     ``agent`` resolves ``scope_ref`` first (:func:`_resolve_agent_scope_ref`):
+         *     a device's omitted ref becomes its own device id — the retrieval arms
+         *     match agent rows on ``scope_ref = :scope_ref``, so an unresolved
+         *     omission would return no agent row at all — and another device's ref is
+         *     a 403. ``query_echo.scope_ref`` echoes the RESOLVED ref.
          */
         post: operations["api_v1_memory_query_post"];
         delete?: never;
@@ -9979,10 +9983,11 @@ export interface paths {
          *     batch in random order) and stable under concurrent writes (new rows
          *     only ever prepend).
          *
-         *     Rows in a scope :func:`withheld_scopes` withholds from this principal
-         *     (``session``, for a device JWT) are LEFT OUT — filtered in SQL, so a
-         *     page is still ``limit`` rows of what the caller may see and the cursor
-         *     stays exact — and so is a visible row's link whose target is one.
+         *     Rows :func:`scope_visibility` hides from this principal (``session``
+         *     rows and other devices' ``agent`` rows, for a device JWT) are LEFT OUT —
+         *     filtered in SQL, so a page is still ``limit`` rows of what the caller
+         *     may see and the cursor stays exact — and so is a visible row's link
+         *     whose target is one.
          */
         get: operations["api_v1_memory_records_get"];
         put?: never;
@@ -9996,11 +10001,13 @@ export interface paths {
          *     carries its own caller-computed ``embedding`` (+ ``embedding_model``)
          *     or neither, in which case that row is stored unvectorized.
          *
-         *     A record naming a scope :func:`withheld_scopes` withholds from this
-         *     principal (``session``, for a device JWT) refuses the WHOLE batch with
-         *     403 before anything is written. A record whose CONTENT is already held
-         *     by a live row in such a scope refuses the batch with 409 and no id — see
-         *     :func:`_withheld_duplicate_conflict`.
+         *     A record naming a scope :func:`scope_visibility` withholds from this
+         *     principal (``session``, for a device JWT), or another device's ``agent``
+         *     partition, refuses the WHOLE batch with 403 before anything is written;
+         *     an ``agent`` record that omits ``scope_ref`` is written into the
+         *     caller's own (:func:`_resolve_agent_scope_ref`). A record whose CONTENT
+         *     is already held by a live row the caller cannot see refuses the batch
+         *     with 409 and no id — see :func:`_withheld_duplicate_conflict`.
          */
         post: operations["api_v1_memory_records_post"];
         delete?: never;
@@ -10028,9 +10035,9 @@ export interface paths {
          *     :class:`MemoryRecordByIdResponse` for the precedence. A tombstoned
          *     row's ``title`` and ``content`` are withheld (``null``).
          *
-         *     404 when the id does not exist OR belongs to another tenant OR sits in
-         *     a scope :func:`withheld_scopes` withholds from this principal — the
-         *     three are deliberately indistinguishable. Read-only: does not bump
+         *     404 when the id does not exist OR belongs to another tenant OR is hidden
+         *     from this principal by :func:`scope_visibility` — the three are
+         *     deliberately indistinguishable. Read-only: does not bump
          *     ``access_count``.
          */
         get: operations["api_v1_memory_records_memory_id_get"];
@@ -10040,9 +10047,9 @@ export interface paths {
          * Delete Record
          * @description Tombstone a record (``is_tombstone = true, valid_until = now()``).
          *
-         *     404 for records that don't exist in the caller's tenant, or that sit in
-         *     a scope :func:`withheld_scopes` withholds from this principal — the
-         *     same detail either way, and the withheld row is left untouched.
+         *     404 for records that don't exist in the caller's tenant, or that
+         *     :func:`scope_visibility` hides from this principal — the same detail
+         *     either way, and the hidden row is left untouched.
          */
         delete: operations["api_v1_memory_records_memory_id_delete"];
         options?: never;
@@ -10078,8 +10085,8 @@ export interface paths {
          *     passes.
          *
          *     404 for records that don't exist in the caller's tenant (cross-tenant
-         *     ids are never disclosed), or that sit in a scope :func:`withheld_scopes`
-         *     withholds from this principal — the same detail, and nothing written.
+         *     ids are never disclosed), or that :func:`scope_visibility` hides from
+         *     this principal — the same detail, and nothing written.
          */
         put: operations["api_v1_memory_records_memory_id_hold_put"];
         post?: never;
@@ -10096,8 +10103,8 @@ export interface paths {
          *
          *     Idempotent: releasing an unheld record is a no-op that reports
          *     ``held=False``. 404 only when the record does not exist in the
-         *     caller's tenant, or sits in a scope :func:`withheld_scopes` withholds
-         *     from this principal (the same detail; nothing written).
+         *     caller's tenant, or is hidden from this principal by
+         *     :func:`scope_visibility` (the same detail; nothing written).
          */
         delete: operations["api_v1_memory_records_memory_id_hold_delete"];
         options?: never;
@@ -10127,12 +10134,19 @@ export interface paths {
          *     the comment on the insert below for why the two go opposite ways.
          *     This is the "superseded, or corrected" arm of the plan's Phase 6.
          *
-         *     A predecessor in a scope :func:`withheld_scopes` withholds from this
-         *     principal is the same 404 as an unknown id — checked BEFORE the payload,
-         *     because an omitted ``scope``/``scope_ref`` INHERITS the predecessor's, so
-         *     checking only the payload would let a device supersede a peer's session
-         *     row by id and write the successor into that partition. A payload that
-         *     names a withheld scope itself is a 403.
+         *     A predecessor :func:`scope_visibility` hides from this principal is the
+         *     same 404 as an unknown id — checked BEFORE the payload, because an
+         *     omitted ``scope``/``scope_ref`` INHERITS the predecessor's, so checking
+         *     only the payload would let a device supersede a peer's session (or
+         *     agent) row by id and write the successor into that partition. A payload
+         *     that names a withheld scope itself is a 403.
+         *
+         *     The successor's ``(scope, scope_ref)`` is resolved AFTER inheritance:
+         *     when it lands in ``agent``, a missing ref takes the caller's own and a
+         *     foreign one is a 403 (:func:`_resolve_agent_scope_ref`). That closes
+         *     both inheritance holes — keeping an inherited ``agent`` scope while
+         *     naming another device's ref, and moving a tenant predecessor into
+         *     ``agent`` with no ref.
          */
         post: operations["api_v1_memory_records_memory_id_supersede_post"];
         delete?: never;
@@ -10157,9 +10171,10 @@ export interface paths {
          *     vocabulary. ``corpus_complete`` distinguishes a genuinely small
          *     corpus from a facet read that degraded.
          *
-         *     ``facets`` describes the corpus THIS principal can retrieve: rows in a
-         *     scope :func:`withheld_scopes` withholds (``session``, for a device JWT)
-         *     are excluded from its counts and its title sample. The quota fields
+         *     ``facets`` describes the corpus THIS principal can retrieve: rows
+         *     :func:`scope_visibility` hides (``session`` rows and other devices'
+         *     ``agent`` rows, for a device JWT) are excluded from its counts and its
+         *     title sample. The quota fields
          *     (``row_count``, ``bytes``, ``lifecycle_held``) and ``embedding_coverage``
          *     are tenant posture, not content, and still count every row — an
          *     accepted residual (coord finding ``fd4ffbaa``): a device can see
@@ -19485,6 +19500,37 @@ export interface paths {
         patch: operations["api_v1_overview_milestones_record_id_patch"];
         trace?: never;
     };
+    "/api/v1/overview/objectives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Objectives
+         * @description What the project is aiming for, and how each measure is doing.
+         *
+         *     Readable by any member of the active project holding a team role, under
+         *     the ``intent_documents`` resource's own rule (``coord_admin``). A member
+         *     without a team role is refused with 403 ``not_shared_with_you``, because
+         *     this route declares no outside read: it joins every metric with coord's
+         *     findings, and those are not filtered per shared document. The Summary
+         *     falls back to its plain list for such a reader. A device principal gets the typed 403
+         *     ``device_not_supported_for_coord_backed_resource`` before anything is
+         *     read. Coord authorizes the forwarded bearer on every upstream read, so
+         *     this route widens nothing. A gap upstream is a ``sources`` entry and an
+         *     UNKNOWN on what it touches, never an error page and never a blank.
+         */
+        get: operations["api_v1_overview_objectives_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/overview/pages": {
         parameters: {
             query?: never;
@@ -28053,6 +28099,13 @@ export interface components {
              */
             status: "done" | "dismissed";
         };
+        /** ActionRead */
+        ActionRead: {
+            /** Kind */
+            kind: string;
+            /** Ref */
+            ref: string;
+        };
         /**
          * ActionReliabilityStats
          * @description Reliability statistics for an action type.
@@ -32143,6 +32196,45 @@ export interface components {
              */
             url: string;
         };
+        /** CheckpointDeclRead */
+        CheckpointDeclRead: {
+            /** Due */
+            due: string | null;
+            /** Due Error */
+            due_error?: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string | null;
+        };
+        /** CheckpointResultRead */
+        CheckpointResultRead: {
+            /** Criteria */
+            criteria?: components["schemas"]["CriterionResultRead"][];
+            /** Declared */
+            declared: boolean;
+            /** Due */
+            due: string | null;
+            /** History */
+            history?: components["schemas"]["ReportRead"][];
+            /** Id */
+            id: string;
+            /** Label */
+            label: string | null;
+            report?: components["schemas"]["ReportRead"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "reported" | "reported_prose_only" | "reported_unreadable" | "reported_rows_not_recorded" | "awaiting" | "no_report_found" | "possible_report_unrecorded" | "unreadable" | "checkpoint_results_unreadable" | "not_fully_read";
+            /** Status Reason */
+            status_reason?: string | null;
+            tally?: components["schemas"]["TallyRead"];
+            /** Unresolved Results */
+            unresolved_results?: components["schemas"]["UnresolvedResultRead"][];
+            /** Window Closes At */
+            window_closes_at: string | null;
+        };
         /**
          * CiHostingReading
          * @description One resolved ``github_hosted_ci`` reading. ``level is None`` ⇒ UNKNOWN.
@@ -34711,6 +34803,48 @@ export interface components {
              */
             task_name: string;
         };
+        /** CriterionDeclRead */
+        CriterionDeclRead: {
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Id */
+            id: string;
+            /** Method */
+            method: string | null;
+            /** Target */
+            target: string | null;
+        };
+        /**
+         * CriterionResultRead
+         * @description One declared criterion and the verdict shown for it.
+         */
+        CriterionResultRead: {
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Earlier */
+            earlier?: components["schemas"]["EarlierVerdictRead"][];
+            /** Finding Id */
+            finding_id?: string | null;
+            /** Id */
+            id: string;
+            /** Measured At */
+            measured_at?: string | null;
+            /** Method */
+            method: string | null;
+            out_of_date_notice?: components["schemas"]["LaterReportNotice"] | null;
+            /** Reported Checkpoint */
+            reported_checkpoint?: string | null;
+            row?: components["schemas"]["ResultRowRead"] | null;
+            /** Target */
+            target: string | null;
+            /** Unknown Reason */
+            unknown_reason?: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "met" | "missed" | "unknown";
+        };
         /**
          * CurrencyTotals
          * @description Every figure in one currency. Currencies are never added together:
@@ -34727,6 +34861,25 @@ export interface components {
             spent_to_date_micros: number;
             /** This Month Micros */
             this_month_micros: number;
+        };
+        /**
+         * CurrentValueRead
+         * @description D8. Until coord runs metrics, always ``not_measured`` with a reason.
+         */
+        CurrentValueRead: {
+            /** Reason */
+            reason: string;
+            /**
+             * Source Query Type
+             * @enum {string}
+             */
+            source_query_type: "named" | "http" | "manual" | "untyped" | "absent";
+            /**
+             * Status
+             * @default not_measured
+             * @constant
+             */
+            status: "not_measured";
         };
         /**
          * CustomFunctionListResponse
@@ -37656,6 +37809,20 @@ export interface components {
              */
             outcome: "drain_unreadable";
         };
+        /** EarlierVerdictRead */
+        EarlierVerdictRead: {
+            /** Checkpoint */
+            checkpoint: string;
+            /** Finding Id */
+            finding_id: string;
+            /** Measured At */
+            measured_at: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "met" | "missed" | "unknown";
+        };
         /**
          * EditCommandHistoryResponse
          * @description Schema for command history list
@@ -40213,6 +40380,13 @@ export interface components {
                 };
             };
         };
+        /** ExtraFieldRead */
+        ExtraFieldRead: {
+            /** Key */
+            key: string;
+            /** Text */
+            text: string;
+        };
         /**
          * ExtraFile
          * @description Additional file to export alongside the main data.
@@ -42711,6 +42885,51 @@ export interface components {
              */
             useFallback: boolean;
         };
+        /** InitiativeRead */
+        InitiativeRead: {
+            /** Ends */
+            ends?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Field Errors */
+            field_errors?: {
+                [key: string]: string;
+            };
+            /** Frontmatter Error */
+            frontmatter_error?: string | null;
+            /** Frontmatter Warnings */
+            frontmatter_warnings?: string[];
+            /**
+             * Live
+             * @default false
+             */
+            live: boolean;
+            /** Missing Metric Names */
+            missing_metric_names?: string[];
+            /** Name */
+            name: string;
+            /** Objectives */
+            objectives?: components["schemas"]["ObjectiveRead"][];
+            /** Starts */
+            starts?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "authored" | "skeleton" | "unknown" | "unreadable";
+            /** Status */
+            status?: string | null;
+            /** Success Metrics */
+            success_metrics?: string[];
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string | null;
+            /** Updated By */
+            updated_by: string | null;
+            /** Version */
+            version: number;
+        };
         /** InitiativeView */
         InitiativeView: {
             ends: components["schemas"]["Resolved_date_"];
@@ -43792,6 +44011,24 @@ export interface components {
          * @enum {string}
          */
         LabelKind: "class" | "false_finish";
+        /**
+         * LaterReportNotice
+         * @description D7: a later report exists without readable rows, so this verdict may be
+         *     out of date.
+         */
+        LaterReportNotice: {
+            /** Checkpoint */
+            checkpoint: string;
+            /** Created At */
+            created_at: string | null;
+            /** Finding Id */
+            finding_id: string;
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "structured" | "prose_only" | "unreadable_block" | "rows_not_recorded" | "rows_unread";
+        };
         /**
          * LearnedWorkflowResponse
          * @description Schema for learned workflow response.
@@ -45423,6 +45660,114 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** MetricRead */
+        MetricRead: {
+            /** Baseline */
+            baseline?: number | null;
+            /** Baseline As Of */
+            baseline_as_of?: string | null;
+            /** Baseline Text */
+            baseline_text?: string | null;
+            /** Body */
+            body: string;
+            /** Ceiling */
+            ceiling?: number | null;
+            /** Ceiling Text */
+            ceiling_text?: string | null;
+            /** Checkpoint List Complete */
+            checkpoint_list_complete: boolean;
+            /** Checkpoint Results */
+            checkpoint_results?: components["schemas"]["CheckpointResultRead"][];
+            /**
+             * Checkpoint Results Read
+             * @default not_read
+             * @enum {string}
+             */
+            checkpoint_results_read: "ok" | "truncated" | "unavailable" | "not_read";
+            /** Checkpoints */
+            checkpoints?: components["schemas"]["CheckpointDeclRead"][];
+            /** Checkpoints Text */
+            checkpoints_text?: string | null;
+            /** Criteria */
+            criteria?: components["schemas"]["CriterionDeclRead"][];
+            /** Criteria Latest */
+            criteria_latest?: components["schemas"]["CriterionResultRead"][];
+            current_value: components["schemas"]["CurrentValueRead"];
+            /** Direction */
+            direction?: ("increase" | "decrease") | null;
+            /** Direction Text */
+            direction_text?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Extra Fields */
+            extra_fields?: components["schemas"]["ExtraFieldRead"][];
+            /** Field Errors */
+            field_errors?: {
+                [key: string]: string;
+            };
+            /**
+             * Findings Read
+             * @default not_read
+             * @enum {string}
+             */
+            findings_read: "ok" | "truncated" | "unavailable" | "not_read";
+            /** Floor */
+            floor?: number | null;
+            /** Floor Text */
+            floor_text?: string | null;
+            /** Frontmatter Error */
+            frontmatter_error?: string | null;
+            /** Frontmatter Warnings */
+            frontmatter_warnings?: string[];
+            /** Metric */
+            metric?: string | null;
+            /** Name */
+            name: string;
+            /** Overview Order */
+            overview_order: number | null;
+            /** Related Notes */
+            related_notes?: components["schemas"]["RelatedNoteRead"][];
+            /** Report Topic */
+            report_topic?: string | null;
+            /** Results */
+            results?: components["schemas"]["ResultEntryRead"][];
+            /** Serves */
+            serves?: string[];
+            /** Serves Unchecked */
+            serves_unchecked?: string[];
+            /** Serves Unknown */
+            serves_unknown?: string[];
+            /**
+             * Source Query Type
+             * @default absent
+             * @enum {string}
+             */
+            source_query_type: "named" | "http" | "manual" | "untyped" | "absent";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "authored" | "skeleton" | "unknown" | "unreadable";
+            /** Structured Reporting Since */
+            structured_reporting_since?: string | null;
+            tally_latest?: components["schemas"]["TallyRead"];
+            /** Target */
+            target?: number | null;
+            /** Target Text */
+            target_text?: string | null;
+            /** Title */
+            title: string;
+            /** Unit */
+            unit?: string | null;
+            /** Unresolved Results */
+            unresolved_results?: components["schemas"]["UnresolvedResultRead"][];
+            /** Updated At */
+            updated_at: string | null;
+            /** Updated By */
+            updated_by: string | null;
+            /** Version */
+            version: number;
+        };
         /**
          * MigrationAnchor
          * @description An alembic revision, resolved against ``coord.migration_revisions``.
@@ -46176,6 +46521,59 @@ export interface components {
             initial_verdict_reason?: string | null;
             /** Warnings */
             warnings?: string[];
+        };
+        /**
+         * ObjectiveRead
+         * @description One ``in_scope`` item of an initiative.
+         */
+        ObjectiveRead: {
+            /** Id */
+            id: string;
+            /** Metric Names */
+            metric_names: string[];
+            /** Text */
+            text: string;
+        };
+        /** ObjectivesRead */
+        ObjectivesRead: {
+            /** Document List Complete */
+            document_list_complete: boolean;
+            /** Earlier Initiatives Count */
+            earlier_initiatives_count: number;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Initiative Named Metrics */
+            initiative_named_metrics: string[];
+            /** Initiatives */
+            initiatives: components["schemas"]["InitiativeRead"][];
+            /** Metrics */
+            metrics: components["schemas"]["MetricRead"][];
+            /** Objectives Readable */
+            objectives_readable: boolean;
+            /** Other Metrics */
+            other_metrics: string[];
+            /** Skeletons Hidden */
+            skeletons_hidden: number;
+            sources: components["schemas"]["ObjectivesSources"];
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Void Initiative Names */
+            void_initiative_names: string[];
+            /** Void Metric Names */
+            void_metric_names: string[];
+        };
+        /** ObjectivesSources */
+        ObjectivesSources: {
+            checkpoint_results: components["schemas"]["SourceRead"];
+            findings: components["schemas"]["SourceRead"];
+            findings_by_id: components["schemas"]["SourceRead"];
+            intent_documents: components["schemas"]["SourceRead"];
         };
         /**
          * OnboardingClaimRequest
@@ -50971,6 +51369,24 @@ export interface components {
             ui_thread?: components["schemas"]["RunnerUiThread"] | null;
         };
         /**
+         * RelatedNoteRead
+         * @description A finding at the metric's key that is not a report.
+         */
+        RelatedNoteRead: {
+            /** Created At */
+            created_at: string | null;
+            /** Finding Id */
+            finding_id: string;
+            /** Note */
+            note?: string | null;
+            /** Possible Report For */
+            possible_report_for?: string | null;
+            /** Title */
+            title: string | null;
+            /** Topic */
+            topic: string | null;
+        };
+        /**
          * ReliabilityResponse
          * @description Response schema for transition reliability statistics.
          */
@@ -51588,6 +52004,54 @@ export interface components {
             repo: string;
         };
         /**
+         * ReportRead
+         * @description A finding placed as a checkpoint report (D6 point 2).
+         */
+        ReportRead: {
+            /** Block Error */
+            block_error?: string | null;
+            /** Block Warnings */
+            block_warnings?: string[];
+            /** Body */
+            body: string | null;
+            /** Body Unavailable */
+            body_unavailable?: string | null;
+            /** Checkpoint */
+            checkpoint: string;
+            /** Checkpoint Mismatch */
+            checkpoint_mismatch?: string | null;
+            /** Created At */
+            created_at: string | null;
+            /** Document Version */
+            document_version?: number | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Finding Id */
+            finding_id: string;
+            /** Gate Id */
+            gate_id?: string | null;
+            /** Measured At */
+            measured_at?: string | null;
+            /** Placed By */
+            placed_by: ("table" | "block" | "results" | "checkpoint_key")[];
+            /**
+             * Recorded
+             * @default false
+             */
+            recorded: boolean;
+            /** Rows */
+            rows?: components["schemas"]["ResultRowRead"][];
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "structured" | "prose_only" | "unreadable_block" | "rows_not_recorded" | "rows_unread";
+            /** Title */
+            title: string | null;
+            /** Topic */
+            topic: string | null;
+        };
+        /**
          * ReposApplyDispatchRequest
          * @description Ask a machine's runner to reconcile its cloned repositories.
          *
@@ -51930,6 +52394,53 @@ export interface components {
         ResponsibleUsersResponse: {
             /** Responsible Users */
             responsible_users?: components["schemas"]["ResponsibleUserOut"][];
+        };
+        /**
+         * ResultEntryRead
+         * @description One entry of the document's ``results:`` list.
+         */
+        ResultEntryRead: {
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Finding Id */
+            finding_id: string | null;
+            /** Posted At */
+            posted_at: string | null;
+        };
+        /**
+         * ResultRowRead
+         * @description One verdict row from coord's checkpoint results table, as the
+         *     measurer stated it.
+         */
+        ResultRowRead: {
+            action?: components["schemas"]["ActionRead"] | null;
+            /** Cause */
+            cause?: string | null;
+            /**
+             * Declared
+             * @default true
+             */
+            declared: boolean;
+            /** Door */
+            door?: string | null;
+            /** Id */
+            id: string;
+            /** Method */
+            method?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Unknown Reason */
+            unknown_reason?: string | null;
+            /** Value */
+            value?: number | null;
+            /** Value Text */
+            value_text?: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "met" | "missed" | "unknown";
+            window?: components["schemas"]["WindowRead"] | null;
         };
         /**
          * RevertRequest
@@ -54963,6 +55474,25 @@ export interface components {
             /** Url */
             url?: string | null;
         };
+        /**
+         * SourceRead
+         * @description One upstream read and whether it was complete.
+         */
+        SourceRead: {
+            /** Affected */
+            affected?: string[];
+            /** Details */
+            details?: {
+                [key: string]: string;
+            };
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "unavailable" | "truncated";
+        };
         /** SourceStamp */
         SourceStamp: {
             /**
@@ -56253,6 +56783,24 @@ export interface components {
             ratings: number;
             /** Sites */
             sites: number;
+        };
+        /** TallyRead */
+        TallyRead: {
+            /**
+             * Met
+             * @default 0
+             */
+            met: number;
+            /**
+             * Missed
+             * @default 0
+             */
+            missed: number;
+            /**
+             * Unknown
+             * @default 0
+             */
+            unknown: number;
         };
         /** TaskEffortRead */
         TaskEffortRead: {
@@ -59691,6 +60239,23 @@ export interface components {
             count: number;
         };
         /**
+         * UnresolvedResultRead
+         * @description A ``results:`` entry whose finding could not be shown.
+         */
+        UnresolvedResultRead: {
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Detail */
+            detail: string;
+            /** Finding Id */
+            finding_id: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "superseded_or_missing" | "read_failed" | "not_read_over_limit" | "invalid_id" | "another_project";
+        };
+        /**
          * UpdateStrategyEnum
          * @description How the runner keeps a designated host's build of an app current.
          * @enum {string}
@@ -60785,6 +61350,13 @@ export interface components {
             status: string;
             /** Wake Url */
             wake_url: string;
+        };
+        /** WindowRead */
+        WindowRead: {
+            /** From */
+            from: string;
+            /** To */
+            to: string;
         };
         /**
          * WorkArtifactDetail
@@ -90122,6 +90694,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_objectives_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectivesRead"];
                 };
             };
         };
