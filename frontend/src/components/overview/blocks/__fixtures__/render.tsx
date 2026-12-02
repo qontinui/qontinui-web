@@ -105,6 +105,7 @@ export function InIntentSection({ body }: { body: string }) {
         saveBody: vi.fn(),
         move: vi.fn(),
         createDocument: vi.fn(),
+        setVisibility: vi.fn(),
       }}
     />
   );
