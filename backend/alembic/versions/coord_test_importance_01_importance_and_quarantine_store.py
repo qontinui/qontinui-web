@@ -1,7 +1,7 @@
 """coord test importance store: daily counts, estimates, run ledger, quarantine registry, applications
 
 Revision ID: coord_test_importance_01
-Revises: coord_test_selection_01
+Revises: warm_swept_01_sessions_warm_swept_at
 Create Date: 2026-11-07
 
 Phase 2 of plan
@@ -154,10 +154,11 @@ on ``coord.test_importance.p_plus`` and the migration lifecycle.
 
 ## Chaining
 
-``down_revision`` is ``coord_test_selection_01`` (plan C's
-``coord.test_selection_decisions``), the single head of ``origin/main``
-``37b7aba12`` on 2026-11-25 (re-chained from ``outbound_budget_windows_01``, the
-head at authoring time, once plan C's revision landed). If another revision lands first
+``down_revision`` is ``warm_swept_01_sessions_warm_swept_at``
+(``coord.sessions.warm_swept_at``), the single head of ``origin/main`` on
+2026-12-02 (re-chained from ``coord_test_selection_01`` after
+``agent_action_exceptions_01_create`` and then ``warm_swept_01`` landed;
+originally ``outbound_budget_windows_01`` at authoring time). If another revision lands first
 (plan B's ``coord_test_result_runs_01`` is authored in parallel), re-chain
 onto the new single head. A re-point is three coupled edits: ``down_revision``,
 the ``Revises:`` line above, and ``_PARENT_REVISION_ID`` (with
@@ -201,7 +202,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_test_importance_01"
-down_revision: str | Sequence[str] | None = "coord_test_selection_01"
+down_revision: str | Sequence[str] | None = "warm_swept_01_sessions_warm_swept_at"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

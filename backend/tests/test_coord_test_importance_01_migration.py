@@ -82,9 +82,10 @@ _REVISION_ID = "coord_test_importance_01"
 _REVISION_FILENAME = "coord_test_importance_01_importance_and_quarantine_store.py"
 
 # Pinned as literals, not read back from the module. A re-chain moves the
-# revision's down_revision, its `Revises:` line and these two together.
-_PARENT_REVISION_ID = "coord_test_selection_01"
-_PARENT_TABLE = "test_selection_decisions"
+# revision's down_revision, its `Revises:` line and these constants together.
+_PARENT_REVISION_ID = "warm_swept_01_sessions_warm_swept_at"
+_PARENT_TABLE = "sessions"
+_PARENT_COLUMN = "warm_swept_at"
 
 _SCHEMA = "coord"
 _COUNTS = "test_importance_counts"
@@ -931,12 +932,26 @@ def migrated() -> Iterator[Engine]:
 # ---------------------------------------------------------------------------
 
 
+def _parent_column_exists(engine: Engine) -> bool:
+    """The parent revision adds a COLUMN, so its survival is read per column."""
+    return bool(
+        scalar(
+            engine,
+            "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = :s AND table_name = :t AND column_name = :c)",
+            s=_SCHEMA,
+            t=_PARENT_TABLE,
+            c=_PARENT_COLUMN,
+        )
+    )
+
+
 @_needs_pg
 def test_up_down_up_creates_every_object_and_leaves_no_residue() -> None:
     root = backend_root()
     with ephemeral_database(admin_database_url(), "cti01_rt") as (engine, url):
         run_alembic(root, url, "upgrade", _PARENT_REVISION_ID)
-        assert table_exists(engine, _SCHEMA, _PARENT_TABLE)
+        assert _parent_column_exists(engine)
         assert _residue(engine) == [], "the parent already carries these names"
 
         run_alembic(root, url, "upgrade", _REVISION_ID)
@@ -948,8 +963,8 @@ def test_up_down_up_creates_every_object_and_leaves_no_residue() -> None:
             assert not table_exists(engine, _SCHEMA, table), table
         for index in _ALL_INDEX_NAMES:
             assert not index_exists(engine, index), index
-        assert table_exists(engine, _SCHEMA, _PARENT_TABLE), (
-            "the parent revision's table must survive this downgrade"
+        assert _parent_column_exists(engine), (
+            "the parent revision's column must survive this downgrade"
         )
 
         run_alembic(root, url, "upgrade", _REVISION_ID)
