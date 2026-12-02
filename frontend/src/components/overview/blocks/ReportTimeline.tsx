@@ -362,7 +362,11 @@ export function ReportTimeline({
       label="Report timeline"
     >
       {state.status !== "ready" ? (
-        <ReportNotReady state={state} uiBridgeId={uiBridgeId} />
+        <ReportNotReady
+          state={state}
+          uiBridgeId={uiBridgeId}
+          settled={settled}
+        />
       ) : (
         <>
           <ReportContextLine title={state.view.report.title} stop={null} />
