@@ -106,6 +106,19 @@ export default function DocumentsPage() {
         </Link>
         .
       </p>
+      <p
+        className="max-w-[48rem] text-sm leading-relaxed text-muted-foreground"
+        data-ui-bridge-id="overview.documents.reports-pointer"
+      >
+        Progress reports, with a timeline of how things changed, are on{" "}
+        <Link
+          href="/overview/reports"
+          className="text-primary underline-offset-4 hover:underline"
+        >
+          Reports
+        </Link>
+        .
+      </p>
       <div className="flex max-w-[48rem] flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
           <label

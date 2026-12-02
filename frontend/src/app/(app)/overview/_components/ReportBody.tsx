@@ -1,0 +1,136 @@
+"use client";
+
+/**
+ * A report's narrative: rendered with its live blocks, and editable in place
+ * by an editor the way a page's text is (drafts kept on this device, a guard
+ * on leaving, both versions side by side on a conflict — all from
+ * `EditableSection`). The save names the version the writer's copy was built
+ * on, so somebody else's save in between is a conflict, never an overwrite.
+ */
+
+import { useEffect, useRef } from "react";
+import { useUIComponent } from "@qontinui/ui-bridge/react";
+import { MarkdownView } from "@/components/overview/MarkdownView";
+import {
+  EditableSection,
+  type EditableText,
+} from "@/components/overview/editing/EditableSection";
+import { EditGate } from "@/components/overview/editing/permissions";
+import type { SaveResult } from "@/components/overview/editing/useResource";
+import type { ReportRecord } from "../_lib/reports";
+
+export type UpdateReport = (
+  patch: Record<string, unknown>,
+  baseVersion: number
+) => Promise<SaveResult<ReportRecord>>;
+
+function asText(report: ReportRecord): EditableText {
+  return {
+    text: report.body_md ?? "",
+    version: report.version,
+    updatedBy: report.updated_by,
+    updatedAt: report.updated_at,
+  };
+}
+
+function asEditableResult(
+  result: SaveResult<ReportRecord>
+): SaveResult<EditableText> {
+  if (result.ok) return { ok: true, item: asText(result.item) };
+  if ("conflict" in result)
+    return { ok: false, conflict: asText(result.conflict) };
+  return result;
+}
+
+/**
+ * The narrative's save as an automated walk drives it. Registered only for an
+ * editor (it sits inside `EditGate`), and declared `write`: it changes what
+ * every reader sees.
+ */
+function NarrativeActions({
+  report,
+  update,
+  uiBridgeId,
+}: {
+  report: ReportRecord;
+  update: UpdateReport;
+  uiBridgeId: string;
+}) {
+  const latest = useRef(report);
+  useEffect(() => {
+    latest.current = report;
+  }, [report]);
+  useUIComponent({
+    id: `${uiBridgeId}.actions`,
+    name: "Report narrative",
+    description: "Saves the written text of this report",
+    actions: [
+      {
+        id: "save-narrative",
+        label: "Save the narrative",
+        description: "Replace the report's text with params.text",
+        effect: "write" as const,
+        handler: async (params?: unknown) => {
+          const text = (params as { text?: unknown } | undefined)?.text;
+          if (typeof text !== "string") return false;
+          const saved = await update({ body_md: text }, latest.current.version);
+          return saved.ok;
+        },
+      },
+    ],
+  });
+  return null;
+}
+
+export function ReportBody({
+  report,
+  canEdit,
+  projectId,
+  viewerId,
+  update,
+  uiBridgeId,
+}: {
+  report: ReportRecord;
+  canEdit: boolean;
+  projectId: string | null;
+  viewerId: string | null;
+  update: UpdateReport;
+  uiBridgeId: string;
+}) {
+  const body = report.body_md ?? "";
+  return (
+    <>
+      <EditGate resource="reports">
+        <NarrativeActions
+          report={report}
+          update={update}
+          uiBridgeId={uiBridgeId}
+        />
+      </EditGate>
+      <EditableSection
+        projectId={projectId}
+        resource="reports"
+        recordId={report.id}
+        viewerId={viewerId}
+        record={asText(report)}
+        canEdit={canEdit}
+        label={report.title}
+        onSave={async (text, version) =>
+          asEditableResult(await update({ body_md: text }, version))
+        }
+        uiBridgeId={`${uiBridgeId}.body`}
+      >
+        {body.trim() ? (
+          <MarkdownView headingOffset={1}>{body}</MarkdownView>
+        ) : (
+          <p
+            className="text-[15px] text-muted-foreground"
+            data-ui-bridge-id={`${uiBridgeId}.body.empty`}
+          >
+            This report has no text yet.
+          </p>
+        )}
+      </EditableSection>
+    </>
+  );
+}
