@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import current_active_user, get_async_db
+from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.models.project import Project
 from app.models.snapshot import Screenshot, SnapshotRun
 from app.models.user import User
@@ -603,9 +604,12 @@ async def get_screenshot(
         )
     )
     if owned.first() is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Screenshot not found",
+        raise refusal_error(
+            status.HTTP_404_NOT_FOUND,
+            RefusalCode.not_found,
+            NextActionKind.none_terminal,
+            "Screenshot not found",
+            discriminator="snapshot_run_screenshot_not_owned",
         )
 
     try:
