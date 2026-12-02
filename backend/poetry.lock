@@ -4159,6 +4159,18 @@ files = [
 ]
 
 [[package]]
+name = "types-pyyaml"
+version = "6.0.12.20261103"
+description = "Typing stubs for PyYAML"
+optional = false
+python-versions = ">=3.10"
+groups = ["dev"]
+files = [
+    {file = "types_pyyaml-6.0.12.20261103-py3-none-any.whl", hash = "sha256:444654c61f635dab82c092a511aa96a0ce31164810784b9a37314e3e56532ac8"},
+    {file = "types_pyyaml-6.0.12.20261103.tar.gz", hash = "sha256:7a1b5f837881dd35d5448b5f18275164f89f206185e31e8eae6e0b42607bc001"},
+]
+
+[[package]]
 name = "types-requests"
 version = "2.33.0.20260513"
 description = "Typing stubs for requests"
@@ -4781,4 +4793,4 @@ propcache = ">=0.2.1"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.14.1 || >3.14.1,<3.15"
-content-hash = "be7bc120bf331c110d7ceaa71f58057299d710a9b879c7bcff06d0a7697c495d"
+content-hash = "622860f1f7f1f71096ccdd7168a133473098091141d8224e545b00c7493efa36"

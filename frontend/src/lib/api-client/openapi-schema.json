@@ -805,6 +805,24 @@
         "title": "ActionItemResolveBody",
         "type": "object"
       },
+      "ActionRead": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "ref"
+        ],
+        "title": "ActionRead",
+        "type": "object"
+      },
       "ActionReliabilityStats": {
         "description": "Reliability statistics for an action type.",
         "properties": {
@@ -5315,7 +5333,7 @@
       },
       "BlobAnchor": {
         "additionalProperties": false,
-        "description": "A file at a known content revision.\n\n``sha`` is the GIT BLOB sha \u2014 exactly what\n``GET /repos/{repo}/contents/{path}`` returns, so resolving this\nanchor costs the watcher one call it already makes and no separate\nsha lookup.",
+        "description": "A file at a known content revision.\n\n``sha`` is the GIT BLOB sha \u2014 exactly what\n``GET /repos/{repo}/contents/{path}`` returns, so resolving this\nanchor costs the watcher one call it already makes and no separate\nsha lookup. It is OPTIONAL, as in coord's parser: without it the\nanchor asserts only that the path exists. Omitted, it is omitted from\nthe stored object; present, it must be non-empty (coord would read an\nempty ``sha`` as absent, silently dropping what the writer typed).",
         "properties": {
           "path": {
             "maxLength": 1024,
@@ -5330,10 +5348,17 @@
             "type": "string"
           },
           "sha": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Sha",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha"
           },
           "type": {
             "const": "blob",
@@ -5344,8 +5369,7 @@
         "required": [
           "type",
           "repo",
-          "path",
-          "sha"
+          "path"
         ],
         "title": "BlobAnchor",
         "type": "object"
@@ -9672,6 +9696,171 @@
         "title": "CheckoutSessionResponse",
         "type": "object"
       },
+      "CheckpointDeclRead": {
+        "properties": {
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "due_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "required": [
+          "id",
+          "due",
+          "label"
+        ],
+        "title": "CheckpointDeclRead",
+        "type": "object"
+      },
+      "CheckpointResultRead": {
+        "properties": {
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriterionResultRead"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "declared": {
+            "title": "Declared",
+            "type": "boolean"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ReportRead"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "reported",
+              "reported_prose_only",
+              "reported_unreadable",
+              "reported_rows_not_recorded",
+              "awaiting",
+              "no_report_found",
+              "possible_report_unrecorded",
+              "unreadable",
+              "checkpoint_results_unreadable",
+              "not_fully_read"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "tally": {
+            "$ref": "#/components/schemas/TallyRead"
+          },
+          "unresolved_results": {
+            "items": {
+              "$ref": "#/components/schemas/UnresolvedResultRead"
+            },
+            "title": "Unresolved Results",
+            "type": "array"
+          },
+          "window_closes_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Closes At"
+          }
+        },
+        "required": [
+          "id",
+          "due",
+          "label",
+          "declared",
+          "window_closes_at",
+          "status"
+        ],
+        "title": "CheckpointResultRead",
+        "type": "object"
+      },
       "CiHostingReading": {
         "description": "One resolved ``github_hosted_ci`` reading. ``level is None`` \u21d2 UNKNOWN.",
         "properties": {
@@ -9810,8 +9999,19 @@
         "type": "object"
       },
       "CiNodeConfig": {
-        "description": "The ``CiNodeSettings`` fields, with the runner's own defaults.\n\n``model_access`` is the exception: its default is ``None`` (\"not set\nhere\"), not the runner's ``True``, because an absent value must leave the\nrunner's stored consent alone rather than overwrite it.\n\nThe defaults are copied from the Rust ``Default for CiNodeSettings`` impl\non purpose: a machine that has never been configured here must round-trip\nas the posture the runner actually ships with, never as a friendlier one.\nSince qontinui-runner#1684 that posture's capacity is ``None`` \u2014 derived\nfrom the host \u2014 not a fixed number.",
+        "description": "The ``CiNodeSettings`` fields, with the runner's own defaults.\n\n``model_access`` and ``canonical_converge`` are the exceptions: their\ndefault is ``None`` (\"not set here\"), not the runner's own value, because\nan absent value must leave the runner's stored consent or grant alone\nrather than overwrite it.\n\nThe defaults are copied from the Rust ``Default for CiNodeSettings`` impl\non purpose: a machine that has never been configured here must round-trip\nas the posture the runner actually ships with, never as a friendlier one.\nSince qontinui-runner#1684 that posture's capacity is ``None`` \u2014 derived\nfrom the host \u2014 not a fixed number.",
         "properties": {
+          "canonical_converge": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Converge"
+          },
           "enabled": {
             "default": false,
             "title": "Enabled",
@@ -9861,12 +10061,26 @@
         "type": "object"
       },
       "CiNodeConfigResponse": {
-        "description": "A machine's DESIRED CI-node configuration and how far it has travelled.\n\nEvery field that could be mistaken for \"what the runner is running right\nnow\" is named for what it actually is. Web has no read-back channel for the\nrunner's settings file, so it reports what was requested, when it was\nhanded to coord, and whether coord could even reach the device \u2014 and never\nasserts that the device applied it.",
+        "description": "A machine's DESIRED CI-node configuration and how far it has travelled.\n\nEvery field that could be mistaken for \"what the runner is running right\nnow\" is named for what it actually is. Web has no read-back channel for the\nrunner's settings file, so it reports what was requested, when it was\nhanded to coord, and whether coord could even reach the device \u2014 and never\nasserts that the device applied it. So ``requested.model_access`` and\n``requested.canonical_converge`` reading ``None`` mean the latest save here\ndid not set them (nothing was ever saved, or the owner chose to leave them\nas set on the machine), not that the device holds no consent or grant.",
         "properties": {
           "configured": {
             "default": false,
             "title": "Configured",
             "type": "boolean"
+          },
+          "consent_relay_errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Relay Errors"
           },
           "coord_device_id": {
             "anyOf": [
@@ -11152,6 +11366,14 @@
       },
       "CompareHit": {
         "properties": {
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
+            "type": "string"
+          },
           "differences": {
             "items": {
               "$ref": "#/components/schemas/TokenDifference"
@@ -11160,8 +11382,15 @@
             "type": "array"
           },
           "domain": {
-            "title": "Domain",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "labels": {
             "items": {
@@ -11212,7 +11441,8 @@
           "role",
           "token_distance",
           "differences",
-          "labels"
+          "labels",
+          "confirmation"
         ],
         "title": "CompareHit",
         "type": "object"
@@ -13044,6 +13274,55 @@
         "title": "ConflictSummary",
         "type": "object"
       },
+      "ContentAnchor": {
+        "additionalProperties": false,
+        "description": "A regex over a file's contents \u2014 coord's ``content_matches`` shape.\n\nSymbol-anchored by construction: a pattern does not rot when the file\ngrows above it, which is the failure a line-number citation has.\n``pattern`` is compiled by coord (Rust ``regex``, multi-line), so it is\nNOT checked here beyond its byte cap \u2014 Python's ``re`` is a different\ndialect and would refuse or admit the wrong patterns. ``on_ref``\nfollows ``region``'s defaulting, but coord holds it to no ref grammar\nhere (it is percent-encoded into the contents API query), so neither\ndoes this door.",
+        "properties": {
+          "on_ref": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Ref"
+          },
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "pattern": {
+            "minLength": 1,
+            "title": "Pattern",
+            "type": "string"
+          },
+          "repo": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Repo",
+            "type": "string"
+          },
+          "type": {
+            "const": "content",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "repo",
+          "path",
+          "pattern"
+        ],
+        "title": "ContentAnchor",
+        "type": "object"
+      },
       "ContextConfirm": {
         "additionalProperties": false,
         "description": "The operator confirms the site context, optionally editing fields\nfirst; every edited field is written to the correction log.",
@@ -14059,6 +14338,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14292,6 +14576,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -15364,6 +15653,186 @@
         "title": "CreateChatBody",
         "type": "object"
       },
+      "CriterionDeclRead": {
+        "properties": {
+          "checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "id",
+          "checkpoint",
+          "target",
+          "method"
+        ],
+        "title": "CriterionDeclRead",
+        "type": "object"
+      },
+      "CriterionResultRead": {
+        "description": "One declared criterion and the verdict shown for it.",
+        "properties": {
+          "checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint"
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/EarlierVerdictRead"
+            },
+            "title": "Earlier",
+            "type": "array"
+          },
+          "finding_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "out_of_date_notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LaterReportNotice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reported_checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Checkpoint"
+          },
+          "row": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultRowRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "unknown_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Reason"
+          },
+          "verdict": {
+            "enum": [
+              "met",
+              "missed",
+              "unknown"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "checkpoint",
+          "target",
+          "method",
+          "verdict"
+        ],
+        "title": "CriterionResultRead",
+        "type": "object"
+      },
       "CurrencyTotals": {
         "description": "Every figure in one currency. Currencies are never added together:\nthere is no exchange rate the page could honestly apply.",
         "properties": {
@@ -15396,6 +15865,38 @@
           "awaiting_delivery_micros"
         ],
         "title": "CurrencyTotals",
+        "type": "object"
+      },
+      "CurrentValueRead": {
+        "description": "D8. Until coord runs metrics, always ``not_measured`` with a reason.",
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "source_query_type": {
+            "enum": [
+              "named",
+              "http",
+              "manual",
+              "untyped",
+              "absent"
+            ],
+            "title": "Source Query Type",
+            "type": "string"
+          },
+          "status": {
+            "const": "not_measured",
+            "default": "not_measured",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_query_type",
+          "reason"
+        ],
+        "title": "CurrentValueRead",
         "type": "object"
       },
       "CustomFunctionListResponse": {
@@ -22087,6 +22588,46 @@
         "title": "DrainUnreadableOutcome",
         "type": "object"
       },
+      "EarlierVerdictRead": {
+        "properties": {
+          "checkpoint": {
+            "title": "Checkpoint",
+            "type": "string"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          },
+          "verdict": {
+            "enum": [
+              "met",
+              "missed",
+              "unknown"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkpoint",
+          "verdict",
+          "measured_at",
+          "finding_id"
+        ],
+        "title": "EarlierVerdictRead",
+        "type": "object"
+      },
       "EditCommandHistoryResponse": {
         "description": "Schema for command history list",
         "properties": {
@@ -24449,6 +24990,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -24872,6 +25418,7 @@
         "type": "object"
       },
       "ExampleOut": {
+        "description": "A full example record: served for a confirmed reference site (or to an\noperator's ``include_holdout`` read).",
         "properties": {
           "captures": {
             "items": {
@@ -24893,6 +25440,19 @@
             },
             "title": "Components",
             "type": "array"
+          },
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "content": {
+            "const": "full",
+            "title": "Content",
+            "type": "string"
           },
           "descriptions": {
             "items": {
@@ -24942,6 +25502,8 @@
           }
         },
         "required": [
+          "content",
+          "confirmation",
           "level",
           "record",
           "site",
@@ -27217,6 +27779,24 @@
         "title": "ExportResponse",
         "type": "object"
       },
+      "ExtraFieldRead": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "text"
+        ],
+        "title": "ExtraFieldRead",
+        "type": "object"
+      },
       "ExtraFile": {
         "description": "Additional file to export alongside the main data.",
         "properties": {
@@ -28361,6 +28941,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -28825,6 +29410,48 @@
           "name"
         ],
         "title": "FlagAnchor",
+        "type": "object"
+      },
+      "FlagStateAnchor": {
+        "additionalProperties": false,
+        "description": "A catalogued flag's STATE \u2014 the half ``flag`` (existence) cannot see.\n\n``expect.armed`` is part of the anchor's identity: two claims asserting\nopposite states of one flag are two anchors.",
+        "properties": {
+          "expect": {
+            "$ref": "#/components/schemas/FlagStateExpectation"
+          },
+          "name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "const": "flag_state",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "expect"
+        ],
+        "title": "FlagStateAnchor",
+        "type": "object"
+      },
+      "FlagStateExpectation": {
+        "additionalProperties": false,
+        "description": "The asserted state of a ``flag_state`` anchor's flag.\n\n``armed`` is the state of the BEHAVIOUR the flag governs, not the\ntruthiness of its env var: an unset ``*_DISABLED`` kill switch is\n``armed: true``. Required and a real boolean \u2014 a block that names a\nflag but asserts nothing about it has no falsifier.",
+        "properties": {
+          "armed": {
+            "title": "Armed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "armed"
+        ],
+        "title": "FlagStateExpectation",
         "type": "object"
       },
       "FleetDeferredQuestionListResponse": {
@@ -32329,6 +32956,160 @@
         "title": "InferenceConfigSchema",
         "type": "object"
       },
+      "InitiativeRead": {
+        "properties": {
+          "ends": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "field_errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Field Errors",
+            "type": "object"
+          },
+          "frontmatter_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frontmatter Error"
+          },
+          "frontmatter_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Frontmatter Warnings",
+            "type": "array"
+          },
+          "live": {
+            "default": false,
+            "title": "Live",
+            "type": "boolean"
+          },
+          "missing_metric_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Metric Names",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "objectives": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectiveRead"
+            },
+            "title": "Objectives",
+            "type": "array"
+          },
+          "starts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts"
+          },
+          "state": {
+            "enum": [
+              "authored",
+              "skeleton",
+              "unknown",
+              "unreadable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "success_metrics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Success Metrics",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "state",
+          "version",
+          "updated_at",
+          "updated_by"
+        ],
+        "title": "InitiativeRead",
+        "type": "object"
+      },
       "InitiativeView": {
         "properties": {
           "ends": {
@@ -32721,6 +33502,15 @@
             "title": "Version",
             "type": "integer"
           },
+          "visibility": {
+            "default": "internal",
+            "enum": [
+              "internal",
+              "shared"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          },
           "withdrawn": {
             "default": false,
             "title": "Withdrawn",
@@ -32744,7 +33534,7 @@
         "type": "object"
       },
       "IntentDocumentUpdate": {
-        "description": "Absent fields are left alone. ``overview_order: null`` returns the\ndocument to the page's default order; ``body`` cannot be cleared.",
+        "description": "Absent fields are left alone. ``overview_order: null`` returns the\ndocument to the page's default order; ``body`` cannot be cleared.\n``visibility`` sets the frontmatter's ``visibility:`` key and nothing else\nin the block; ``visibility: null`` leaves it alone, like an absent field.",
         "properties": {
           "body": {
             "anyOf": [
@@ -32771,6 +33561,21 @@
               }
             ],
             "title": "Overview Order"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "enum": [
+                  "internal",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
           }
         },
         "title": "IntentDocumentUpdate",
@@ -32820,6 +33625,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -34805,6 +35615,49 @@
         "title": "LabelKind",
         "type": "string"
       },
+      "LaterReportNotice": {
+        "description": "D7: a later report exists without readable rows, so this verdict may be\nout of date.",
+        "properties": {
+          "checkpoint": {
+            "title": "Checkpoint",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "shape": {
+            "enum": [
+              "structured",
+              "prose_only",
+              "unreadable_block",
+              "rows_not_recorded",
+              "rows_unread"
+            ],
+            "title": "Shape",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "checkpoint",
+          "created_at",
+          "shape"
+        ],
+        "title": "LaterReportNotice",
+        "type": "object"
+      },
       "LearnedWorkflowResponse": {
         "description": "Schema for learned workflow response.",
         "properties": {
@@ -36232,6 +37085,161 @@
         "title": "MatchLocation",
         "type": "object"
       },
+      "MeasuredCaptureOut": {
+        "description": "One capture reduced to machine-measured numbers. Every field is an\nidentity or a number; no blob key, no text. Built only by\n``services.design_refs.measured_capture``.",
+        "properties": {
+          "captured_at": {
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "dropped_non_numeric": {
+            "title": "Dropped Non Numeric",
+            "type": "integer"
+          },
+          "facets": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Facets",
+            "type": "object"
+          },
+          "facets_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facets Method"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "layout_bands": {
+            "items": {},
+            "title": "Layout Bands",
+            "type": "array"
+          },
+          "motion_summary": {
+            "additionalProperties": true,
+            "title": "Motion Summary",
+            "type": "object"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          },
+          "tokens_state": {
+            "enum": [
+              "measured",
+              "unknown"
+            ],
+            "title": "Tokens State",
+            "type": "string"
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewport"
+          }
+        },
+        "required": [
+          "id",
+          "page_id",
+          "run_id",
+          "viewport",
+          "captured_at",
+          "facets",
+          "facets_method",
+          "tokens",
+          "tokens_state",
+          "layout_bands",
+          "motion_summary",
+          "dropped_non_numeric"
+        ],
+        "title": "MeasuredCaptureOut",
+        "type": "object"
+      },
+      "MeasuredExampleOut": {
+        "description": "A page of an unconfirmed reference site: measured facts only. It has\nno ``descriptions``, ``ratings``, ``comparisons``, ``personality`` or\n``components`` field, so absence cannot be read as \"none exist\".",
+        "properties": {
+          "captures": {
+            "items": {
+              "$ref": "#/components/schemas/MeasuredCaptureOut"
+            },
+            "title": "Captures",
+            "type": "array"
+          },
+          "confirmation": {
+            "const": "proposed",
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "content": {
+            "const": "measured_facts",
+            "title": "Content",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "level": {
+            "const": "page",
+            "title": "Level",
+            "type": "string"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageIdentityOut"
+          },
+          "site": {
+            "$ref": "#/components/schemas/SiteIdentityOut"
+          }
+        },
+        "required": [
+          "content",
+          "confirmation",
+          "level",
+          "site",
+          "page",
+          "captures",
+          "labels"
+        ],
+        "title": "MeasuredExampleOut",
+        "type": "object"
+      },
       "MemoryAgeFacet": {
         "description": "Age distribution of the LIVE corpus, in days since ``created_at``.\n\nAll three are ``null`` on an empty corpus rather than a fabricated\n``0``: \"there is nothing to measure\" is a different statement from\n\"everything was written today\", and collapsing them is the same\nabsence-reads-as-a-value bug these facets exist to prevent.",
         "properties": {
@@ -37325,9 +38333,14 @@
               "discriminator": {
                 "mapping": {
                   "blob": "#/components/schemas/BlobAnchor",
+                  "content": "#/components/schemas/ContentAnchor",
                   "flag": "#/components/schemas/FlagAnchor",
+                  "flag_state": "#/components/schemas/FlagStateAnchor",
                   "migration": "#/components/schemas/MigrationAnchor",
                   "pr": "#/components/schemas/PRAnchor",
+                  "publication": "#/components/schemas/PublicationAnchor",
+                  "region": "#/components/schemas/RegionAnchor",
+                  "run_outcome": "#/components/schemas/RunOutcomeAnchor",
                   "schema": "#/components/schemas/SchemaAnchor"
                 },
                 "propertyName": "type"
@@ -37335,6 +38348,9 @@
               "oneOf": [
                 {
                   "$ref": "#/components/schemas/BlobAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/RegionAnchor"
                 },
                 {
                   "$ref": "#/components/schemas/PRAnchor"
@@ -37347,6 +38363,18 @@
                 },
                 {
                   "$ref": "#/components/schemas/FlagAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/FlagStateAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/ContentAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/RunOutcomeAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/PublicationAnchor"
                 }
               ]
             },
@@ -37770,6 +38798,421 @@
           "config_id"
         ],
         "title": "MergeRecordingRequest",
+        "type": "object"
+      },
+      "MetricRead": {
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "baseline_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline As Of"
+          },
+          "baseline_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Text"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "ceiling": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
+          },
+          "ceiling_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling Text"
+          },
+          "checkpoint_list_complete": {
+            "title": "Checkpoint List Complete",
+            "type": "boolean"
+          },
+          "checkpoint_results": {
+            "items": {
+              "$ref": "#/components/schemas/CheckpointResultRead"
+            },
+            "title": "Checkpoint Results",
+            "type": "array"
+          },
+          "checkpoint_results_read": {
+            "default": "not_read",
+            "enum": [
+              "ok",
+              "truncated",
+              "unavailable",
+              "not_read"
+            ],
+            "title": "Checkpoint Results Read",
+            "type": "string"
+          },
+          "checkpoints": {
+            "items": {
+              "$ref": "#/components/schemas/CheckpointDeclRead"
+            },
+            "title": "Checkpoints",
+            "type": "array"
+          },
+          "checkpoints_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoints Text"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriterionDeclRead"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "criteria_latest": {
+            "items": {
+              "$ref": "#/components/schemas/CriterionResultRead"
+            },
+            "title": "Criteria Latest",
+            "type": "array"
+          },
+          "current_value": {
+            "$ref": "#/components/schemas/CurrentValueRead"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "increase",
+                  "decrease"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "direction_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction Text"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "extra_fields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraFieldRead"
+            },
+            "title": "Extra Fields",
+            "type": "array"
+          },
+          "field_errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Field Errors",
+            "type": "object"
+          },
+          "findings_read": {
+            "default": "not_read",
+            "enum": [
+              "ok",
+              "truncated",
+              "unavailable",
+              "not_read"
+            ],
+            "title": "Findings Read",
+            "type": "string"
+          },
+          "floor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Floor"
+          },
+          "floor_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Floor Text"
+          },
+          "frontmatter_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frontmatter Error"
+          },
+          "frontmatter_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Frontmatter Warnings",
+            "type": "array"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "overview_order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview Order"
+          },
+          "related_notes": {
+            "items": {
+              "$ref": "#/components/schemas/RelatedNoteRead"
+            },
+            "title": "Related Notes",
+            "type": "array"
+          },
+          "report_topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Topic"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ResultEntryRead"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "serves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Serves",
+            "type": "array"
+          },
+          "serves_unchecked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Serves Unchecked",
+            "type": "array"
+          },
+          "serves_unknown": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Serves Unknown",
+            "type": "array"
+          },
+          "source_query_type": {
+            "default": "absent",
+            "enum": [
+              "named",
+              "http",
+              "manual",
+              "untyped",
+              "absent"
+            ],
+            "title": "Source Query Type",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "authored",
+              "skeleton",
+              "unknown",
+              "unreadable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "structured_reporting_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structured Reporting Since"
+          },
+          "tally_latest": {
+            "$ref": "#/components/schemas/TallyRead"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "target_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Text"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unresolved_results": {
+            "items": {
+              "$ref": "#/components/schemas/UnresolvedResultRead"
+            },
+            "title": "Unresolved Results",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "state",
+          "version",
+          "updated_at",
+          "updated_by",
+          "overview_order",
+          "body",
+          "checkpoint_list_complete",
+          "current_value"
+        ],
+        "title": "MetricRead",
         "type": "object"
       },
       "MigrationAnchor": {
@@ -38216,6 +39659,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -39442,6 +40890,149 @@
         "title": "NotifyWhenGreenResponse",
         "type": "object"
       },
+      "ObjectiveRead": {
+        "description": "One ``in_scope`` item of an initiative.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "metric_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Metric Names",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "metric_names"
+        ],
+        "title": "ObjectiveRead",
+        "type": "object"
+      },
+      "ObjectivesRead": {
+        "properties": {
+          "document_list_complete": {
+            "title": "Document List Complete",
+            "type": "boolean"
+          },
+          "earlier_initiatives_count": {
+            "title": "Earlier Initiatives Count",
+            "type": "integer"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "initiative_named_metrics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Initiative Named Metrics",
+            "type": "array"
+          },
+          "initiatives": {
+            "items": {
+              "$ref": "#/components/schemas/InitiativeRead"
+            },
+            "title": "Initiatives",
+            "type": "array"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricRead"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "objectives_readable": {
+            "title": "Objectives Readable",
+            "type": "boolean"
+          },
+          "other_metrics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Other Metrics",
+            "type": "array"
+          },
+          "skeletons_hidden": {
+            "title": "Skeletons Hidden",
+            "type": "integer"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/ObjectivesSources"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "void_initiative_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Void Initiative Names",
+            "type": "array"
+          },
+          "void_metric_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Void Metric Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "generated_at",
+          "initiatives",
+          "earlier_initiatives_count",
+          "objectives_readable",
+          "document_list_complete",
+          "metrics",
+          "initiative_named_metrics",
+          "other_metrics",
+          "skeletons_hidden",
+          "void_metric_names",
+          "void_initiative_names",
+          "sources"
+        ],
+        "title": "ObjectivesRead",
+        "type": "object"
+      },
+      "ObjectivesSources": {
+        "properties": {
+          "checkpoint_results": {
+            "$ref": "#/components/schemas/SourceRead"
+          },
+          "findings": {
+            "$ref": "#/components/schemas/SourceRead"
+          },
+          "findings_by_id": {
+            "$ref": "#/components/schemas/SourceRead"
+          },
+          "intent_documents": {
+            "$ref": "#/components/schemas/SourceRead"
+          }
+        },
+        "required": [
+          "intent_documents",
+          "findings",
+          "findings_by_id",
+          "checkpoint_results"
+        ],
+        "title": "ObjectivesSources",
+        "type": "object"
+      },
       "OnboardingClaimRequest": {
         "description": "Body for ``POST /pr-merge/onboarding/claim``.\n\n``code`` \u2014 the short-lived GitHub OAuth code. Comes from EITHER the\nSetup-URL post-install redirect (fresh install) OR the\n``login/oauth/authorize`` user-authorization callback (the only way to get\na code for an org whose App is ALREADY installed \u2014 GitHub issues no\nSetup-URL code on a re-visit).\n\n``installation_id`` / ``account_login`` \u2014 which installation to claim. The\nSetup-URL redirect carries ``installation_id``; the authorize callback\ncarries neither, so that path names the org via ``account_login`` and coord\nresolves the id from the caller's own ``/user/installations``. Exactly one\nis required (coord 400s ``target_required`` otherwise); ``installation_id``\nwins if both are sent. NEITHER selects a tenant \u2014 the tenant always comes\nfrom the caller's auth \u2014 and coord 403s ``installation_not_administered``\nfor an installation the caller cannot REACH, whichever key is used. That\ngate proves MEMBERSHIP, not AUTHORITY: ``/user/installations`` lists every\ninstall the caller can reach and carries no role field, so an ordinary org\nmember passes it (plan ``2026-08-01-onboarding-bind-requires-org-admin``,\nF8). The wire code keeps its historical spelling.\n\n``bind_only`` \u2014 when true, coord binds the account WITHOUT enrolling its\nrepos (no bootstrap PRs); for the clone-only path. Defaults false =\nbind + enroll (today's behavior).\n\n``connect_state`` \u2014 the single-use token minted by\n``POST /pr-merge/onboarding/connect-state`` before the browser was sent to\nGitHub, round-tripped through GitHub's ``state`` param. Coord binds to\nthe TOKEN's tenant (and requires the caller's own tenant to match), which\nis what stops a caller from binding an org into a tenant that never\ninitiated the flow. Optional on this wire during the transition: coord\nenforces it behind ``COORD_REQUIRE_CONNECT_STATE`` (default off), so a web\nbuild that forwards it to a coord that predates the feature is simply\nignored rather than rejected.\n\nWhy ``account_login`` and ``connect_state`` are bounded here\n-----------------------------------------------------------\n\nSame fail-early reason as :class:`OnboardingConnectStateRequest`: the\nbrowser validates both before it ever POSTs, but this route is directly\nreachable, and an out-of-range value should fail as a typed 422 rather than\nas an opaque coord 400 (or, worse, ride through to coord unexamined).\n\n``account_login`` gets the SAME bound + charset as its counterpart\n``target_login`` \u2014 the two name the same kind of thing (a GitHub org/user\nlogin) and coord compares them, so a reader must not have to wonder which\nof the pair is checked. Like ``target_login`` the pattern is deliberately\nlooser than GitHub's real login rule (it permits consecutive and trailing\nhyphens); coord and GitHub stay the authoritative check, and this only\nexcludes values that cannot be a login at all \u2014 in particular the ``~``\nthat delimits the GitHub ``state`` wire format.\n\n``connect_state`` is the bearer-equivalent token on this body, and it was\nthe more glaring of the two omissions: the *frontend* already asserts a\ncharset on it (``WIRE_SAFE_TOKEN_RE = /^[A-Za-z0-9._-]+$/`` in\n``lib/onboarding-connect-state.ts``), so the browser was stricter than the\nserver-side proxy it posts to, which is backwards. The charset here mirrors\nthat regex exactly \u2014 the two must agree, or a token the browser is willing\nto send would 422 here. The length cap is deliberately far above what coord\ncan legitimately produce: coord stores a lowercase sha256 hex (64 chars, see\n``hash_connect_state``), so 256 leaves room for a future token format\nwithout ever admitting an unbounded blob into a proxied request body.\n\nNeither pattern uses a lookahead, so both compile under pydantic's default\nrust-regex engine, whose ``$`` is end-of-haystack \u2014 a trailing newline is\nrejected rather than tolerated.",
         "properties": {
@@ -40583,6 +42174,7 @@
         "description": "A pull request, resolved against coord's PR twin.",
         "properties": {
           "number": {
+            "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "Number",
             "type": "integer"
@@ -41288,6 +42880,60 @@
           "title"
         ],
         "title": "PageCreate",
+        "type": "object"
+      },
+      "PageIdentityOut": {
+        "description": "What it takes to cite a page: no title, type, job or tags.",
+        "properties": {
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "viewports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Viewports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "site_id",
+          "url",
+          "captured_at",
+          "viewports"
+        ],
+        "title": "PageIdentityOut",
         "type": "object"
       },
       "PageItem": {
@@ -42058,6 +43704,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -43065,6 +44716,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -47908,6 +49564,50 @@
         "title": "PublicBuildRecord",
         "type": "object"
       },
+      "PublicationAnchor": {
+        "additionalProperties": false,
+        "description": "A prompt document published at ``min_version`` or later, intact.\n\nResolved against coord's ``coord.prompt_document_publications``\nchannel: confirmed iff the LATEST publication of ``(kind, name)`` has\n``publication_version >= min_version`` and its stored digest matches\nits stored body. Fleet-scoped \u2014 publications are readable by every\ntenant by design.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "policy",
+              "response_prompt",
+              "continuation_rules",
+              "agent_playbook",
+              "prompt_template",
+              "session_briefing",
+              "claude_settings"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "min_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Min Version",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "const": "publication",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "kind",
+          "name",
+          "min_version"
+        ],
+        "title": "PublicationAnchor",
+        "type": "object"
+      },
       "PushDeviceRegister": {
         "description": "Schema for registering a push device token.",
         "properties": {
@@ -50078,6 +51778,11 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -50331,6 +52036,67 @@
         "title": "RedisHealth",
         "type": "object"
       },
+      "RegionAnchor": {
+        "additionalProperties": false,
+        "description": "A line span of a file, pinned by a digest of its normalized content.\n\n``digest`` is sha256 over the region with trailing whitespace stripped\nper line, line endings normalized to ``\\n`` and the line numbers\nexcluded \u2014 64 lowercase hex characters, optionally ``sha256:``-prefixed.\nLine numbers are absolute and 1-based, and they drift; coord's bounded\nre-anchor search finds a region that moved without changing. A\nmalformed digest can never equal a live one, so it would read ``moved``\nforever, and is refused here instead.\n\n``on_ref`` is optional: omitted, the region resolves against the repo's\ndefault-branch head; present, against exactly that ref.",
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "end_line": {
+            "maximum": 4294967295.0,
+            "minimum": 1.0,
+            "title": "End Line",
+            "type": "integer"
+          },
+          "on_ref": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Ref"
+          },
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "repo": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Repo",
+            "type": "string"
+          },
+          "start_line": {
+            "maximum": 4294967295.0,
+            "minimum": 1.0,
+            "title": "Start Line",
+            "type": "integer"
+          },
+          "type": {
+            "const": "region",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "repo",
+          "path",
+          "start_line",
+          "end_line",
+          "digest"
+        ],
+        "title": "RegionAnchor",
+        "type": "object"
+      },
       "RegisteredRunner": {
         "description": "A runner in the fleet.",
         "properties": {
@@ -50449,6 +52215,78 @@
           "last_heartbeat"
         ],
         "title": "RegisteredRunner",
+        "type": "object"
+      },
+      "RelatedNoteRead": {
+        "description": "A finding at the metric's key that is not a report.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "possible_report_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Possible Report For"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
+          }
+        },
+        "required": [
+          "finding_id",
+          "title",
+          "topic",
+          "created_at"
+        ],
+        "title": "RelatedNoteRead",
         "type": "object"
       },
       "ReliabilityResponse": {
@@ -51820,6 +53658,196 @@
         "title": "RepoUnbindRequest",
         "type": "object"
       },
+      "ReportRead": {
+        "description": "A finding placed as a checkpoint report (D6 point 2).",
+        "properties": {
+          "block_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Error"
+          },
+          "block_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Block Warnings",
+            "type": "array"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "body_unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Unavailable"
+          },
+          "checkpoint": {
+            "title": "Checkpoint",
+            "type": "string"
+          },
+          "checkpoint_mismatch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint Mismatch"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "document_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Version"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "gate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Id"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          },
+          "placed_by": {
+            "items": {
+              "enum": [
+                "table",
+                "block",
+                "results",
+                "checkpoint_key"
+              ],
+              "type": "string"
+            },
+            "title": "Placed By",
+            "type": "array"
+          },
+          "recorded": {
+            "default": false,
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ResultRowRead"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "shape": {
+            "enum": [
+              "structured",
+              "prose_only",
+              "unreadable_block",
+              "rows_not_recorded",
+              "rows_unread"
+            ],
+            "title": "Shape",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
+          }
+        },
+        "required": [
+          "finding_id",
+          "title",
+          "topic",
+          "body",
+          "created_at",
+          "expires_at",
+          "checkpoint",
+          "placed_by",
+          "shape"
+        ],
+        "title": "ReportRead",
+        "type": "object"
+      },
       "ReposApplyDispatchRequest": {
         "description": "Ask a machine's runner to reconcile its cloned repositories.\n\nThe server **requests**; the box decides and acts. Nothing here runs a clone\non a developer's machine \u2014 the target's own runner receives the directive,\napplies its LOCAL policy (workspace-root resolution, the incomparable-scope\nrefusal, the disk floor, per-repo auth), and reports. That separation is the\nsame one that retired the agent-dispatch model on 2026-07-13: a clone is\narbitrary code arriving on disk, so the authority to perform one stays with\nthe box that owns the box.",
         "properties": {
@@ -52693,6 +54721,10 @@
             "title": "Can Edit",
             "type": "boolean"
           },
+          "can_read": {
+            "title": "Can Read",
+            "type": "boolean"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -52732,6 +54764,7 @@
           "description",
           "operations",
           "can_edit",
+          "can_read",
           "schemas"
         ],
         "title": "ResourceDescriptor",
@@ -52770,6 +54803,177 @@
           }
         },
         "title": "ResponsibleUsersResponse",
+        "type": "object"
+      },
+      "ResultEntryRead": {
+        "description": "One entry of the document's ``results:`` list.",
+        "properties": {
+          "checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint"
+          },
+          "finding_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Id"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          }
+        },
+        "required": [
+          "checkpoint",
+          "finding_id",
+          "posted_at"
+        ],
+        "title": "ResultEntryRead",
+        "type": "object"
+      },
+      "ResultRowRead": {
+        "description": "One verdict row from coord's checkpoint results table, as the\nmeasurer stated it.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "declared": {
+            "default": true,
+            "title": "Declared",
+            "type": "boolean"
+          },
+          "door": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Door"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unknown_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Reason"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "value_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Text"
+          },
+          "verdict": {
+            "enum": [
+              "met",
+              "missed",
+              "unknown"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "verdict"
+        ],
+        "title": "ResultRowRead",
         "type": "object"
       },
       "RevertRequest": {
@@ -52977,6 +55181,125 @@
         ],
         "title": "RoleWrite",
         "type": "object"
+      },
+      "RunConclusionAnchor": {
+        "additionalProperties": false,
+        "description": "``run_outcome``, CONCLUSION arm: this workflow ran on this ref and concluded X.\n\nResolved from coord's CI twin. ``ref`` is a full 40-hex sha or a branch\n(``refs/heads/`` optional); an abbreviated sha is refused. The NEWEST\nrun of the workflow on the ref decides.",
+        "properties": {
+          "expect": {
+            "enum": [
+              "success",
+              "failure",
+              "cancelled",
+              "skipped",
+              "neutral",
+              "timed_out",
+              "action_required",
+              "stale"
+            ],
+            "title": "Expect",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          },
+          "repo": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Repo",
+            "type": "string"
+          },
+          "type": {
+            "const": "run_outcome",
+            "title": "Type",
+            "type": "string"
+          },
+          "workflow": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "repo",
+          "workflow",
+          "ref",
+          "expect"
+        ],
+        "title": "RunConclusionAnchor",
+        "type": "object"
+      },
+      "RunMetricAnchor": {
+        "additionalProperties": false,
+        "description": "``run_outcome``, METRIC arm: the latest run of a task scored at least X.\n\nResolved against the latest ``coord.run_outcomes`` row for\n``(tenant, source, subject, task)`` \u2014 the tenant is the citing record's\nown, bound by coord's memory pass and never read from the JSON, so a\nclaim cannot name another tenant's runs. Confirmed iff ``metric`` is\n``>= at_least`` AND the run executed ``>= min_cases`` cases;\n``min_cases`` is at least 1, because a floor of 0 is confirmed by a\nrun that executed nothing. ``ref``, when present, must be a full sha:\nan outcome row records the commit its dispatch ran, never a branch.",
+        "properties": {
+          "at_least": {
+            "title": "At Least",
+            "type": "number"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "min_cases": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Min Cases",
+            "type": "integer"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "subject": {
+            "minLength": 1,
+            "title": "Subject",
+            "type": "string"
+          },
+          "task": {
+            "minLength": 1,
+            "title": "Task",
+            "type": "string"
+          },
+          "type": {
+            "const": "run_outcome",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "source",
+          "subject",
+          "task",
+          "metric",
+          "at_least",
+          "min_cases"
+        ],
+        "title": "RunMetricAnchor",
+        "type": "object"
+      },
+      "RunOutcomeAnchor": {
+        "description": "``run_outcome`` \u2014 ONE ``type`` tag over two mutually exclusive arms.\n\nA root model rather than two members of :data:`Anchor`'s union: the\nouter union discriminates on ``type`` and ``run_outcome`` is a single\ntag, so the arm is a second, key-driven choice made INSIDE it. A root\nmodel also gives the OpenAPI discriminator mapping a named schema to\npoint at (``oneOf`` the two arms); a bare nested union there is an\nobject where the mapping requires a string, and FastAPI refuses to\nbuild the document at all.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RunConclusionAnchor"
+          },
+          {
+            "$ref": "#/components/schemas/RunMetricAnchor"
+          }
+        ],
+        "title": "RunOutcomeAnchor"
       },
       "RunStatus": {
         "description": "Status of an execution run.",
@@ -55929,9 +58252,24 @@
       },
       "SearchHit": {
         "properties": {
-          "domain": {
-            "title": "Domain",
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
             "type": "string"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "facet_exact": {
             "title": "Facet Exact",
@@ -56071,7 +58409,8 @@
           "personality_distance",
           "personality_basis",
           "labels",
-          "snippet"
+          "snippet",
+          "confirmation"
         ],
         "title": "SearchHit",
         "type": "object"
@@ -59147,6 +61486,42 @@
         "title": "SiteCreate",
         "type": "object"
       },
+      "SiteIdentityOut": {
+        "description": "What it takes to cite a site: no context, no tags.",
+        "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "private",
+              "public"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "domain",
+          "tier"
+        ],
+        "title": "SiteIdentityOut",
+        "type": "object"
+      },
       "SiteOut": {
         "properties": {
           "audience": {
@@ -60717,6 +63092,51 @@
           "key"
         ],
         "title": "SourcePart",
+        "type": "object"
+      },
+      "SourceRead": {
+        "description": "One upstream read and whether it was complete.",
+        "properties": {
+          "affected": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected",
+            "type": "array"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Details",
+            "type": "object"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded",
+              "unavailable",
+              "truncated"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "SourceRead",
         "type": "object"
       },
       "SourceStamp": {
@@ -62950,9 +65370,24 @@
       },
       "StyleHit": {
         "properties": {
-          "domain": {
-            "title": "Domain",
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
             "type": "string"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "labels": {
             "items": {
@@ -63002,7 +65437,8 @@
           "domain",
           "role",
           "token_distance",
-          "labels"
+          "labels",
+          "confirmation"
         ],
         "title": "StyleHit",
         "type": "object"
@@ -63069,9 +65505,14 @@
                   "discriminator": {
                     "mapping": {
                       "blob": "#/components/schemas/BlobAnchor",
+                      "content": "#/components/schemas/ContentAnchor",
                       "flag": "#/components/schemas/FlagAnchor",
+                      "flag_state": "#/components/schemas/FlagStateAnchor",
                       "migration": "#/components/schemas/MigrationAnchor",
                       "pr": "#/components/schemas/PRAnchor",
+                      "publication": "#/components/schemas/PublicationAnchor",
+                      "region": "#/components/schemas/RegionAnchor",
+                      "run_outcome": "#/components/schemas/RunOutcomeAnchor",
                       "schema": "#/components/schemas/SchemaAnchor"
                     },
                     "propertyName": "type"
@@ -63079,6 +65520,9 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/BlobAnchor"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RegionAnchor"
                     },
                     {
                       "$ref": "#/components/schemas/PRAnchor"
@@ -63091,6 +65535,18 @@
                     },
                     {
                       "$ref": "#/components/schemas/FlagAnchor"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FlagStateAnchor"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContentAnchor"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RunOutcomeAnchor"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicationAnchor"
                     }
                   ]
                 },
@@ -63593,6 +66049,27 @@
           "do_not_capture"
         ],
         "title": "TakedownResult",
+        "type": "object"
+      },
+      "TallyRead": {
+        "properties": {
+          "met": {
+            "default": 0,
+            "title": "Met",
+            "type": "integer"
+          },
+          "missed": {
+            "default": 0,
+            "title": "Missed",
+            "type": "integer"
+          },
+          "unknown": {
+            "default": 0,
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "title": "TallyRead",
         "type": "object"
       },
       "TaskEffortRead": {
@@ -71354,6 +73831,56 @@
         "title": "UnreadCountResponse",
         "type": "object"
       },
+      "UnresolvedResultRead": {
+        "description": "A ``results:`` entry whose finding could not be shown.",
+        "properties": {
+          "checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "finding_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Id"
+          },
+          "reason": {
+            "enum": [
+              "superseded_or_missing",
+              "read_failed",
+              "not_read_over_limit",
+              "invalid_id",
+              "another_project"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkpoint",
+          "finding_id",
+          "reason",
+          "detail"
+        ],
+        "title": "UnresolvedResultRead",
+        "type": "object"
+      },
       "UpdateStrategyEnum": {
         "description": "How the runner keeps a designated host's build of an app current.",
         "enum": [
@@ -73659,6 +76186,24 @@
           "expires_at"
         ],
         "title": "WakeRequiredResponse",
+        "type": "object"
+      },
+      "WindowRead": {
+        "properties": {
+          "from": {
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "WindowRead",
         "type": "object"
       },
       "WorkArtifactDetail": {
@@ -85807,6 +88352,49 @@
         ]
       }
     },
+    "/api/v1/code-packages/packages/by-slug/{slug}": {
+      "get": {
+        "description": "Get detailed package information by the package's URL slug.",
+        "operationId": "api_v1_code_packages_packages_by_slug_slug_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageDetailRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Package Details By Slug",
+        "tags": [
+          "code-packages"
+        ]
+      }
+    },
     "/api/v1/code-packages/packages/popular": {
       "get": {
         "description": "Get most popular packages by download count.",
@@ -86971,6 +89559,148 @@
           }
         },
         "summary": "Update Condition",
+        "tags": [
+          "conditions"
+        ]
+      }
+    },
+    "/api/v1/conditions/items/{condition_id}/history": {
+      "get": {
+        "description": "One check's finished runs, newest first.\n\nProxies coord's ``GET /coord/conditions/{condition_id}/history`` (plan\n``2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci``\nPhase 12). Each run carries its build and basis, branch, kind, oracle,\n``calibrated``, verdict and text digest. Coord bounds ``limit`` (default\n50, at most 200) and says ``truncated`` when it cut the list.",
+        "operationId": "api_v1_conditions_items_condition_id_history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "condition_id",
+            "required": true,
+            "schema": {
+              "title": "Condition Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Condition History Api V1 Conditions Items  Condition Id  History Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Condition History",
+        "tags": [
+          "conditions"
+        ]
+      }
+    },
+    "/api/v1/conditions/results": {
+      "get": {
+        "description": "Per check under a requirement or an id prefix: its latest result on\n``main``, its latest result anywhere and a verdict count over its recent\nruns.\n\nProxies coord's ``GET /coord/condition-results``. Coord requires exactly\none of ``parent_ref`` and ``external_ref_prefix`` and validates ``kind``;\nits 400 passes through, so this proxy adds no second copy of either rule.",
+        "operationId": "api_v1_conditions_results_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "parent_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Ref"
+            }
+          },
+          {
+            "in": "query",
+            "name": "external_ref_prefix",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "External Ref Prefix"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Condition Results Api V1 Conditions Results Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Condition Results",
         "tags": [
           "conditions"
         ]
@@ -90631,7 +93361,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ExampleOut"
+                  "discriminator": {
+                    "mapping": {
+                      "full": "#/components/schemas/ExampleOut",
+                      "measured_facts": "#/components/schemas/MeasuredExampleOut"
+                    },
+                    "propertyName": "content"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ExampleOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MeasuredExampleOut"
+                    }
+                  ],
+                  "title": "Response Get Example Api V1 Design Refs Examples  Level   Target Id  Get"
                 }
               }
             },
@@ -117839,6 +120584,52 @@
         ]
       }
     },
+    "/api/v1/operations/plans/{slug}/attribution": {
+      "get": {
+        "description": "Return who shipped a work unit, as session DISPLAY NAMES (operator only).\n\nProxies coord's admin-console-only ``GET /coord/work-units/{slug}/attribution``\n(plan ``2026-09-19-plan-library-cannot-answer-what-to-work-on-next`` Phase\n0d / Phase 7, ``work_unit_attribution.rs``): ``{\"slug\",\n\"attribution_available\", \"shipped_by\": [{\"session_name\", \"pr_refs\":\n[{\"repo\", \"pr_number\", \"merged\", \"attribution_is_single_session\"}]}],\n\"unnamed_session_count\", \"unverified_session_count\",\n\"unattributed_pr_count\"}`` \u2014 or, when coord cannot tenant-confine the\nattribution, ``attribution_available: false`` with ``unavailable_reason``,\n``unavailable_detail`` and every count ``null``. A coord that predates\n``unverified_session_count`` omits it; the console reads that as \"not\nreported\", never as zero. Passed through UNMODELLED;\ncoord never puts a raw session id on this body, and nothing here adds one.\n\nOperator tier ONLY, mechanically: :func:`get_tenant_id` resolves the\ncaller through coord's operator ``/admin/coord/me`` door, which a device\nor agent JWT can never pass, and the forwarded Cognito bearer is what coord\nauthorizes on. There is deliberately no device/agent twin of this route.\n\nA foreign slug and a nonexistent one are the same coord 404, forwarded.",
+        "operationId": "api_v1_operations_plans_slug_attribution_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Coord Plan Attribution Api V1 Operations Plans  Slug  Attribution Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Coord Plan Attribution",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/v1/operations/plans/{slug}/history": {
       "get": {
         "description": "Return the status-transition history for a work-unit (tenant-scoped).\n\nProxies coord ``GET /coord/work-units/{slug}/history``.",
@@ -117877,6 +120668,70 @@
           }
         },
         "summary": "Get Coord Plan History",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/plans/{slug}/schedule-metadata": {
+      "patch": {
+        "description": "Write a work-unit's SCHEDULE metadata (tenant-scoped, admin-gated).\n\nPlan ``2026-11-25-overview-timeline-and-milestones-derive-from-coord``\nPhase 5: the Project Overview derives its phases, phase-to-unit links and\nmilestone links from a unit's ``metadata`` and shows nothing a person\ncannot correct in coord, so this is the person's door for exactly those\nkeys. The dashboard sends ``{\"metadata_patch\": {...}, \"from_updated_at\"?}``;\ncoord's ``POST /coord/work-units/{slug}/operator-schedule-metadata`` owns\nthe closed key set (``phases``, ``phase_units``, ``parent``,\n``parent_phase``, ``intent_initiative``) and every validation, and its typed\n422 (``{\"error\": \"metadata_key_not_allowed\", \"key\": ...}``) is forwarded\nverbatim. ``by_actor`` is the authenticated operator, never the browser's.",
+        "operationId": "api_v1_operations_plans_slug_schedule_metadata_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "pattern": "^\\.*[A-Za-z0-9_-][A-Za-z0-9._-]*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Patch Coord Plan Schedule Metadata Api V1 Operations Plans  Slug  Schedule Metadata Patch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Coord Plan Schedule Metadata",
         "tags": [
           "operations"
         ]
@@ -123875,7 +126730,7 @@
     },
     "/api/v1/overview/change-log": {
       "get": {
-        "description": "Newest first. Readable by any member, like the records it describes.",
+        "description": "Newest first. Readable by any member holding a team role. A caller\nwithout one is refused (403 ``not_shared_with_you``, by\n:func:`get_overview_access`) for every resource, ``marked`` ones too:\neach row carries a write's before and after values, which would show an\nunshared document's text.",
         "operationId": "api_v1_overview_change_log_get",
         "parameters": [
           {
@@ -125710,6 +128565,36 @@
         "tags": [
           "overview",
           "overview:milestones"
+        ]
+      }
+    },
+    "/api/v1/overview/objectives": {
+      "get": {
+        "description": "What the project is aiming for, and how each measure is doing.\n\nReadable by any member of the active project holding a team role, under\nthe ``intent_documents`` resource's own rule (``coord_admin``). A member\nwithout a team role is refused with 403 ``not_shared_with_you``, because\nthis route declares no outside read: it joins every metric with coord's\nfindings, and those are not filtered per shared document. The Summary\nfalls back to its plain list for such a reader. A device principal gets the typed 403\n``device_not_supported_for_coord_backed_resource`` before anything is\nread. Coord authorizes the forwarded bearer on every upstream read, so\nthis route widens nothing. A gap upstream is a ``sources`` entry and an\nUNKNOWN on what it touches, never an error page and never a blank.",
+        "operationId": "api_v1_overview_objectives_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectivesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Objectives",
+        "tags": [
+          "overview"
         ]
       }
     },

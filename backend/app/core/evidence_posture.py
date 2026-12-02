@@ -581,6 +581,8 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     #   provenance, where a bare re-POST would mint an unlinked row.
     ("POST", f"{_V1}/memory/records"): Evidence(
         closed_fields=(
+            "records[].anchors[].expect",
+            "records[].anchors[].kind",
             "records[].anchors[].type",
             "records[].kind",
             "records[].links[].relation",
@@ -600,7 +602,13 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         ),
     ),
     ("POST", f"{_V1}/memory/records/{{memory_id}}/supersede"): Evidence(
-        closed_fields=("anchors[].type", "kind", "scope"),
+        closed_fields=(
+            "anchors[].expect",
+            "anchors[].kind",
+            "anchors[].type",
+            "kind",
+            "scope",
+        ),
         store="memory_records",
         # A wrong successor is itself superseded, forward, by the same verb.
         correction=Verb(
@@ -1041,6 +1049,18 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         "device_not_supported_for_coord_backed_resource before the coord store "
         "runs, so a device mutates nothing through this door; a person's write "
         "is coord's, proxied, and outside this table's scope"
+    ),
+    # The /operations proxy for a work unit's schedule metadata. It is in the
+    # population only because it takes ``get_audit_actor_user_optional`` as an
+    # EXTRA (to label ``by_actor``); its gate is ``require_coord_tenant_admin``,
+    # which resolves a signed-in web operator, not a device.
+    ("PATCH", "/api/v1/operations/plans/{slug}/schedule-metadata"): Read(
+        "a person's door: gated by require_coord_tenant_admin, which needs a "
+        "signed-in web operator with the admin role in the effective tenant; "
+        "the one device-admitting dependency is the optional audit-actor "
+        "lookup that only labels by_actor, so a device mutates nothing "
+        "through this door; the write itself is coord's, proxied, and outside "
+        "this table's scope"
     ),
     # ── design reference library (``get_memory_tenant``) ─────────────────
     **_design_refs_record_rows(
