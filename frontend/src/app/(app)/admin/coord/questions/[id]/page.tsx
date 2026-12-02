@@ -118,6 +118,24 @@
  * has no fixed vocabulary here and keeps the composer. The meta block carries
  * a linked `<QuestionEffectChip>` to the effect's own page. A row with no
  * effect renders exactly as before.
+ *
+ * ## The policy void — a second question/context/options/respond block
+ *
+ * Plan
+ * `2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it`.
+ * A question should reach the operator only when served fleet policy could not
+ * answer it, and the asker records why in `policy_void`. Below the question
+ * block, `<QuestionPolicyVoid>` (`coord-question-policy-void`) renders that
+ * record with the same four parts — why policy could not answer, the clauses
+ * consulted, option cards (`coord-question-policy-void-option`: "Do nothing
+ * with policy" first and selected by default, then one per suggested clause),
+ * and an admin-only respond (`coord-question-policy-void-submit`) that posts to
+ * `/agent-questions/{id}/policy-void/respond`. A suggestion is confirmed first:
+ * it opens a PENDING policy proposal, it does not change policy. Answering the
+ * void is independent of answering the question, so the page stays put and
+ * re-reads the row; the answered block links the proposal. A row with no
+ * record shows `coord-question-policy-void-absent` — unknown, not "policy was
+ * applied".
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -157,6 +175,7 @@ import {
 } from "@/components/admin/coord/questionStatus";
 import { QuestionWithdrawalRecord } from "@/components/admin/coord/QuestionWithdrawalRecord";
 import { QuestionEffectChip } from "@/components/admin/coord/QuestionEffectChip";
+import { QuestionPolicyVoid } from "@/components/admin/coord/QuestionPolicyVoid";
 import {
   CoordAdminOnly,
   ReadOnlyNotice,
@@ -814,6 +833,16 @@ export default function CoordQuestionDetailPage() {
               ) : null}
             </ConfirmDestructiveDialog>
           </section>
+
+          {/* The policy void is answered separately from the question, so it
+              re-reads the row rather than navigating away. Keyed by id so a
+              choice or note staged for one question cannot survive into the
+              next. */}
+          <QuestionPolicyVoid
+            key={shown.question_id}
+            question={shown}
+            onAnswered={() => void fetchOne()}
+          />
         </>
       ) : notFound ? (
         /* Something in the chain ANSWERED. That is a different fact from a

@@ -4468,6 +4468,8 @@ async def get_dev_action_detail(
 # - GET    /operations/agent-questions/{id}              — Wave-3a single lookup
 # - GET    /operations/agent-questions/by-session/{sid}  — Wave-3a by-session
 # - POST   /operations/agent-questions/{id}/respond      — Wave-3 prep
+# - POST   /operations/agent-questions/{id}/policy-void/respond
+#                                                        — answer the policy void (admin)
 # - GET    /operations/agent-logs/by-agent/{agent_id}    — Wave-3 prep
 # - GET    /operations/agent-logs/by-session/{session_id} — Wave 3b
 # - GET    /operations/agent-logs/recent                 — Wave 3b
@@ -8432,6 +8434,53 @@ async def post_agent_question_response(
 
     return await _proxy_coord_post(
         f"/coord/agent-questions/{path_id}/respond",
+        forwarded,
+        tenant_id=tenant_id,
+    )
+
+
+@router.post("/agent-questions/{question_id}/policy-void/respond")
+async def post_agent_question_policy_void_response(
+    question_id: UUID,
+    body: dict[str, Any],
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+    current_user: UserModel = Depends(get_current_active_user_async),
+) -> Any:
+    """The operator answers a question's POLICY VOID. Tenant-admin only.
+
+    Plan ``2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it``
+    (D4). A question that reaches the operator carries the asker's statement of
+    why served fleet policy could not answer it, plus 0..N suggested clauses
+    that would fill the void. Answering the void is independent of answering
+    the question:
+
+    * ``choice: "none"`` (the default) records that nothing changes in policy;
+    * ``choice: "<index>"`` makes coord open a PENDING
+      ``coord.prompt_document_proposals`` row for that suggestion. Policy is
+      NOT edited until the operator approves the proposal on its own page.
+
+    Gated on tenant admin unconditionally — unlike the question ``/respond``
+    door, every non-``none`` answer here authors a policy proposal, and the
+    proposal doors already require :func:`require_coord_tenant_admin`. Gating
+    by choice would make the gate depend on a client-supplied field.
+
+    Only ``choice`` and ``note`` are forwarded from the body;
+    ``responded_by_operator`` is ALWAYS the authenticated web user
+    (:func:`_editor_identity`), never the client's value — the record is an
+    audit trail. ``question_id`` is a ``UUID`` path parameter, so a malformed
+    id is FastAPI's 422 and never reaches coord. coord's 404 (unknown id), 409
+    (already answered) and 422 (bad choice / no void on the row) pass through
+    verbatim.
+    """
+    forwarded: dict[str, Any] = {
+        "choice": body.get("choice"),
+        "responded_by_operator": _editor_identity(current_user),
+    }
+    note = body.get("note")
+    if note is not None:
+        forwarded["note"] = note
+    return await _proxy_coord_post(
+        f"/coord/agent-questions/{question_id}/policy-void/respond",
         forwarded,
         tenant_id=tenant_id,
     )

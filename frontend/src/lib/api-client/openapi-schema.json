@@ -110556,6 +110556,67 @@
         ]
       }
     },
+    "/api/v1/operations/agent-questions/{question_id}/policy-void/respond": {
+      "post": {
+        "description": "The operator answers a question's POLICY VOID. Tenant-admin only.\n\nPlan ``2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it``\n(D4). A question that reaches the operator carries the asker's statement of\nwhy served fleet policy could not answer it, plus 0..N suggested clauses\nthat would fill the void. Answering the void is independent of answering\nthe question:\n\n* ``choice: \"none\"`` (the default) records that nothing changes in policy;\n* ``choice: \"<index>\"`` makes coord open a PENDING\n  ``coord.prompt_document_proposals`` row for that suggestion. Policy is\n  NOT edited until the operator approves the proposal on its own page.\n\nGated on tenant admin unconditionally \u2014 unlike the question ``/respond``\ndoor, every non-``none`` answer here authors a policy proposal, and the\nproposal doors already require :func:`require_coord_tenant_admin`. Gating\nby choice would make the gate depend on a client-supplied field.\n\nOnly ``choice`` and ``note`` are forwarded from the body;\n``responded_by_operator`` is ALWAYS the authenticated web user\n(:func:`_editor_identity`), never the client's value \u2014 the record is an\naudit trail. ``question_id`` is a ``UUID`` path parameter, so a malformed\nid is FastAPI's 422 and never reaches coord. coord's 404 (unknown id), 409\n(already answered) and 422 (bad choice / no void on the row) pass through\nverbatim.",
+        "operationId": "api_v1_operations_agent_questions_question_id_policy_void_respond_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Agent Question Policy Void Response Api V1 Operations Agent Questions  Question Id  Policy Void Respond Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Post Agent Question Policy Void Response",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/v1/operations/agent-questions/{question_id}/respond": {
       "post": {
         "description": "A tenant member (Developer or Administrator) answers an agent question.\n\nAn ORDINARY question (``effect_kind`` absent, null or ``'none'``) is\nintentionally NOT admin-gated: a Developer must be able to answer their own\nrunning agent's questions. Coord scopes the respond route to the caller's\ntenant, so this stays within the shared account. Its auth is exactly what\nit always was \u2014 ``get_tenant_id`` alone; the web user is resolved\nOPTIONALLY and is not required for it.\n\nA DECISION-EFFECT row (plan\n``2026-09-12-one-decision-row-one-inbox-clause-model-is-the-home-for-proposed-policy``)\nis different: coord routes its answer through the effect's own core \u2014\n``operator_approval`` gate approve/reject, proposal ``decide_core`` \u2014 so\nanswering it IS clearing a gate or applying a policy edit. Those doors\n(:func:`approve_gate`, :func:`approve_prompt_document_proposal`) require\n:func:`require_coord_tenant_admin`, and this door must not be a way around\nthem. So the row is read from coord first and, for any effect other than\n``none`` (including a kind this build does not recognise), an active web\nuser is required (403 ``inactive_or_unknown_user`` when absent \u2014 not 401,\nwhich the frontend reads as session expiry) and the same admin check runs\nhere. ``effect_kind`` matching is exact: only absent, null, ``''`` and\n``'none'`` are ordinary.\n\nThe optional current-user dependency runs on EVERY request, so this route\nnow touches the web DB (the user lookup) even for an ordinary row whose\nanswer does not need it. That is the price of deciding the gate from the\nrow rather than the path; it is deliberate, not an oversight.\n\nFail-closed: nothing is POSTed unless the row was read and positively\nidentified \u2014 a JSON object whose ``question_id`` equals the requested id\n(lowercased). A coord 4xx on the read (401 expired session, 403\n``tenant_not_resolved``, 404) is re-raised unchanged (a malformed id never\nreaches coord: the ``UUID`` path parameter answers FastAPI's 422 first),\nsince it is coord's own answer about the request. A coord 5xx, an\nunreachable coord, a non-JSON or non-object body, any other transport\nerror, a row that does not carry the requested ``question_id`` (a wrapper\nbody, ``{}``, a different id), or a malformed ``effect_kind`` is a 503\n``agent_question_unreadable``: whether admin is required is exactly what\ncould not be decided.\n\nAttribution: for an effect row the recorded ``responded_by_operator`` is\nthe AUTHENTICATED web user (:func:`_editor_identity`), never the\nclient-supplied value \u2014 the gate / proposal decision it drives is an audit\nrecord, as it is on those doors (where coord stamps the decider from the\nforwarded bearer). An ordinary row keeps the body's value, as before.",

@@ -1168,3 +1168,204 @@ describe("a decision-effect row is answered with the effect's own values", () =>
     ).not.toBeInTheDocument();
   });
 });
+
+describe("the policy void is a second question, answered on the same page", () => {
+  const VOID = {
+    why_policy_cannot_answer: "No clause decides dependency pinning.",
+    clauses_consulted: [
+      { doc: "escalation-bar", clause: "escalation-closed-list", version: 11 },
+      { doc: "engineering-priorities", clause: "design-tradeoff-ranking" },
+    ],
+    suggestions: [
+      {
+        label: "Pin by default",
+        doc: "engineering-priorities",
+        clause_name: "pin-dependencies-by-default",
+        clause_text: "Pin every dependency.",
+        rationale: "Reproducible builds.",
+      },
+    ],
+  };
+  const VOID_ROW = { ...QUESTION, policy_void: VOID };
+  const VOID_URL = "/api/v1/operations/agent-questions/q-1/policy-void/respond";
+  const voidOptions = () =>
+    screen.queryAllByTestId("coord-question-policy-void-option");
+
+  it("keeps the question block and adds the void block below it", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    render(<CoordQuestionDetailPage />);
+    const block = await screen.findByTestId("coord-question-policy-void");
+    expect(screen.getByTestId("coord-question-respond")).toBeInTheDocument();
+    expect(block).toHaveTextContent("Why fleet policy could not answer this");
+    expect(block).toHaveTextContent("No clause decides dependency pinning.");
+    const clauses = screen.getAllByTestId("coord-question-policy-void-clause");
+    expect(clauses[0]).toHaveTextContent(
+      "escalation-bar · escalation-closed-list · v11"
+    );
+    expect(clauses[1]).toHaveTextContent(
+      "engineering-priorities · design-tradeoff-ranking"
+    );
+    expect(clauses[1]).not.toHaveTextContent(/· v/);
+    // Document order: the question's respond section precedes the void.
+    expect(
+      screen
+        .getByTestId("coord-question-respond")
+        .compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("offers 'Do nothing with policy' first, selected by default", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    const [none, suggestion] = voidOptions();
+    expect(none).toHaveTextContent("Do nothing with policy");
+    expect(none.getAttribute("data-option-value")).toBe("none");
+    expect(none.getAttribute("data-selected")).toBe("true");
+    expect(suggestion.getAttribute("data-selected")).toBe("false");
+    expect(suggestion).toHaveTextContent("Pin by default");
+    expect(suggestion).toHaveTextContent("policy/engineering-priorities");
+    expect(suggestion).toHaveTextContent("pin-dependencies-by-default");
+    expect(suggestion).toHaveTextContent("Reproducible builds.");
+  });
+
+  it("submits choice 'none' without a confirm, then re-reads the row", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(VOID_URL, { choice: "none" })
+    );
+    expect(
+      screen.queryByTestId("coord-question-policy-void-confirm")
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  });
+
+  it("requires a confirm for a suggestion, and the copy says it opens a pending proposal", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    fireEvent.click(
+      voidOptions()[1].querySelector("input[type=radio]") as HTMLElement
+    );
+    expect(voidOptions()[1].getAttribute("data-selected")).toBe("true");
+    fireEvent.change(screen.getByTestId("coord-question-policy-void-note"), {
+      target: { value: "worth a rule" },
+    });
+    fireEvent.click(screen.getByTestId("coord-question-policy-void-submit"));
+    const dialog = await screen.findByTestId(
+      "coord-question-policy-void-confirm"
+    );
+    expect(post).not.toHaveBeenCalled();
+    expect(dialog).toHaveTextContent(/PENDING proposal/);
+    expect(dialog).toHaveTextContent(/does not change policy/);
+
+    fireEvent.click(
+      screen.getByTestId("coord-question-policy-void-confirm-confirm")
+    );
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(VOID_URL, {
+        choice: "0",
+        note: "worth a rule",
+      })
+    );
+  });
+
+  it("cancelling the suggestion confirm posts nothing", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    fireEvent.click(
+      voidOptions()[1].querySelector("input[type=radio]") as HTMLElement
+    );
+    fireEvent.click(screen.getByTestId("coord-question-policy-void-submit"));
+    await screen.findByTestId("coord-question-policy-void-confirm");
+    fireEvent.click(
+      screen.getByTestId("coord-question-policy-void-confirm-cancel")
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("coord-question-policy-void-confirm")
+      ).not.toBeInTheDocument()
+    );
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("hides the submit from a non-admin, with a notice", async () => {
+    isCoordAdmin = false;
+    get.mockResolvedValue(VOID_ROW);
+    render(<CoordQuestionDetailPage />);
+    await screen.findByTestId("coord-question-policy-void-admin-only");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-submit")
+    ).not.toBeInTheDocument();
+  });
+
+  it("says the record is absent — unknown, not 'policy was applied'", async () => {
+    get.mockResolvedValue(QUESTION);
+    render(<CoordQuestionDetailPage />);
+    const notice = await screen.findByTestId("coord-question-policy-void-absent");
+    expect(notice).toHaveTextContent(
+      "This question reached you without a policy-void record: the asker did not state why fleet policy could not answer it."
+    );
+    expect(
+      screen.queryByTestId("coord-question-policy-void")
+    ).not.toBeInTheDocument();
+  });
+
+  it("names a malformed record unreadable instead of rendering options", async () => {
+    get.mockResolvedValue({ ...QUESTION, policy_void: { suggestions: [] } });
+    render(<CoordQuestionDetailPage />);
+    await screen.findByTestId("coord-question-policy-void-unreadable");
+    expect(voidOptions()).toHaveLength(0);
+    expect(
+      screen.queryByTestId("coord-question-policy-void-submit")
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders an answered void read-only, with who, and the proposal link", async () => {
+    get.mockResolvedValue({
+      ...VOID_ROW,
+      policy_void_response: "suggestion:0",
+      policy_void_responded_at: "2026-12-02T10:00:00Z",
+      policy_void_responded_by: "op@example.com",
+      policy_void_proposal_id: "p-9",
+    });
+    render(<CoordQuestionDetailPage />);
+    const record = await screen.findByTestId(
+      "coord-question-policy-void-record"
+    );
+    expect(record).toHaveTextContent("Pin by default");
+    expect(record).toHaveTextContent("by op@example.com");
+    expect(
+      screen
+        .getByTestId("coord-question-policy-void-proposal-link")
+        .getAttribute("href")
+    ).toBe("/admin/coord/prompt-document-proposals?proposal=p-9");
+    expect(voidOptions()).toHaveLength(0);
+    expect(
+      screen.queryByTestId("coord-question-policy-void-submit")
+    ).not.toBeInTheDocument();
+  });
+
+  it("records 'none' without a proposal link", async () => {
+    get.mockResolvedValue({
+      ...VOID_ROW,
+      policy_void_response: "none",
+      policy_void_responded_by: "op@example.com",
+    });
+    render(<CoordQuestionDetailPage />);
+    const record = await screen.findByTestId(
+      "coord-question-policy-void-record"
+    );
+    expect(record).toHaveTextContent("Do nothing with policy");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-proposal-link")
+    ).not.toBeInTheDocument();
+  });
+});
