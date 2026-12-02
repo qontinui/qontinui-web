@@ -158,12 +158,13 @@ on ``coord.test_importance.p_plus`` and the migration lifecycle.
 (``coord.sessions.warm_swept_at``), the single head of ``origin/main`` on
 2026-12-02 (re-chained from ``coord_test_selection_01`` after
 ``agent_action_exceptions_01_create`` and then ``warm_swept_01`` landed;
-originally ``outbound_budget_windows_01`` at authoring time). If another revision lands first
-(plan B's ``coord_test_result_runs_01`` is authored in parallel), re-chain
-onto the new single head. A re-point is three coupled edits: ``down_revision``,
+originally ``outbound_budget_windows_01`` at authoring time). If another revision
+lands first (plan B's ``coord_test_result_runs_01`` is authored in parallel),
+re-chain onto the new single head. A re-point is three coupled edits: ``down_revision``,
 the ``Revises:`` line above, and ``_PARENT_REVISION_ID`` (with
-``_PARENT_TABLE``) in ``tests/test_coord_test_importance_01_migration.py``. Do
-not add an ``alembic merge``: this repo keeps strict single-head discipline.
+``_PARENT_TABLE`` / ``_PARENT_COLUMN`` / ``_PARENT_INDEX``) in
+``tests/test_coord_test_importance_01_migration.py``. Do not add an
+``alembic merge``: this repo keeps strict single-head discipline.
 
 ## Merge-train classifier disposition
 
