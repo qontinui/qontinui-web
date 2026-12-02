@@ -93,7 +93,7 @@ interface ReportSource {
   /** Ask for a report; idempotent. */
   request(slug: string): void;
   /** Ask again for a report whose load failed. */
-  retry(slug: string): void;
+  retry(slug: string): Promise<void>;
 }
 
 const LOADING: ReportLoad = { state: "loading" };
@@ -104,9 +104,10 @@ const SourceContext = createContext<ReportSource | null>(null);
 /**
  * The ordinals of one document's report blocks, per UI Bridge id: each live
  * block holds the lowest number no other live block with that id holds, and
- * gives it back when it unmounts. Ids are page-global, so every document that
- * shares a source (two documents under one `ReportProvider`) shares one
- * registry.
+ * gives it back when it unmounts. One registry serves every document under one
+ * source: the `ReportProvider` above them, or the single `MarkdownView` when
+ * there is none. Two documents with no provider above them are separate
+ * registries and do not know of each other.
  */
 interface InstanceRegistry {
   claim: (base: string) => number;
@@ -147,8 +148,10 @@ function WithInstances({ children }: { children: ReactNode }) {
  * The UI Bridge id of one report block, and whether it is settled.
  *
  * `base` for the block that holds ordinal 1, `base#2`, `base#3`, ... for the
- * others, so identical blocks never share an id however a live edit inserts
- * or removes one. The ordinal is claimed when the block mounts (a layout
+ * others, so identical blocks sharing a registry never share an id however a
+ * live edit inserts or removes one. Ordinals are claimed in mount order, which
+ * is not necessarily document order. The ordinal is claimed when the block
+ * mounts (a layout
  * effect, so before paint and not in a render that may be discarded or run
  * twice) and released when it unmounts. Until it is claimed the id is `base`
  * and `settled` is false: a caller that registers the id with the UI Bridge
@@ -174,10 +177,6 @@ export function useBlockIdState(base: string): {
     id: mine > 1 ? `${base}#${mine}` : base,
     settled: mine > 0,
   };
-}
-
-export function useBlockId(base: string): string {
-  return useBlockIdState(base).id;
 }
 
 const BindingContext = createContext<string | null>(null);
@@ -214,20 +213,39 @@ export async function loadReportBySlug(slug: string): Promise<ReportLoad> {
  * FAILS is forgotten (`retry`, or the next block that asks, reads it again); a
  * success stays.
  */
+interface HeldLoads {
+  visit: number;
+  loads: Record<string, ReportLoad>;
+}
+
+/**
+ * The held loads after `load` for `slug` lands from visit `mine`. An answer
+ * from an older visit than the one already held is dropped, judged on the
+ * state itself rather than on anything an effect updates later, so a late
+ * answer can never overwrite a newer visit's loads.
+ */
+export function landLoad(
+  prev: HeldLoads,
+  mine: number,
+  slug: string,
+  load: ReportLoad
+): HeldLoads {
+  if (prev.visit > mine) return prev;
+  return {
+    visit: mine,
+    loads: { ...(prev.visit === mine ? prev.loads : {}), [slug]: load },
+  };
+}
+
 function useLoadedReports(projectId: string | null) {
   const [visit, setVisit] = useState({ project: projectId, n: 0 });
   if (visit.project !== projectId) {
     setVisit({ project: projectId, n: visit.n + 1 });
   }
-  const [held, setHeld] = useState<{
-    visit: number;
-    loads: Record<string, ReportLoad>;
-  }>({ visit: visit.n, loads: {} });
+  const [held, setHeld] = useState<HeldLoads>({ visit: visit.n, loads: {} });
   const asked = useRef(new Map<number, Set<string>>());
-  const latest = useRef(visit.n);
   const live = useRef(true);
   useEffect(() => {
-    latest.current = visit.n;
     for (const old of [...asked.current.keys()]) {
       if (old < visit.n) asked.current.delete(old);
     }
@@ -239,32 +257,35 @@ function useLoadedReports(projectId: string | null) {
     };
   }, []);
   const mine = visit.n;
-  const request = useCallback(
-    (slug: string) => {
+  const start = useCallback(
+    (slug: string): Promise<void> => {
       const set = asked.current.get(mine) ?? new Set<string>();
       asked.current.set(mine, set);
-      if (set.has(slug)) return;
+      if (set.has(slug)) return Promise.resolve();
       set.add(slug);
       const land = (load: ReportLoad) => {
-        if (!live.current || latest.current !== mine) return;
+        if (!live.current) return;
         if (load.state === "error") set.delete(slug);
-        setHeld((prev) => ({
-          visit: mine,
-          loads: { ...(prev.visit === mine ? prev.loads : {}), [slug]: load },
-        }));
+        setHeld((prev) => landLoad(prev, mine, slug, load));
       };
-      loadReportBySlug(slug).then(land, (err: unknown) =>
+      return loadReportBySlug(slug).then(land, (err: unknown) =>
         land({ state: "error", message: errorMessage(err) })
       );
     },
     [mine]
   );
-  const retry = useCallback(
+  const request = useCallback(
     (slug: string) => {
-      asked.current.get(mine)?.delete(slug);
-      request(slug);
+      void start(slug);
     },
-    [mine, request]
+    [start]
+  );
+  const retry = useCallback(
+    (slug: string): Promise<void> => {
+      asked.current.get(mine)?.delete(slug);
+      return start(slug);
+    },
+    [mine, start]
   );
   const loads = held.visit === mine ? held.loads : NO_LOADS;
   return { loads, request, retry };
@@ -340,9 +361,8 @@ export function ReportProvider({
         else requestOwn(slug);
       },
       retry: (slug) => {
-        if (known.has(slug) || !fetchOthers) return;
-        if (enclosing) enclosing.retry(slug);
-        else retryOwn(slug);
+        if (known.has(slug) || !fetchOthers) return Promise.resolve();
+        return enclosing ? enclosing.retry(slug) : retryOwn(slug);
       },
     }),
     [known, fetchOthers, enclosing, loads, requestOwn, retryOwn]
@@ -433,7 +453,13 @@ export interface ReadyReport {
 
 export type ReportState =
   | { status: "loading"; slug: string }
-  | { status: "error"; slug: string; message: string; retry: () => void }
+  | {
+      status: "error";
+      slug: string;
+      message: string;
+      /** Read again; settles once the read has landed. */
+      retry: () => Promise<void>;
+    }
   | { status: "missing"; slug: string }
   | ({ status: "ready" } & ReadyReport);
 

@@ -27,7 +27,7 @@ import {
 import { DeltaMark, formatValue } from "./delta";
 import {
   snapshotDoc,
-  useBlockId,
+  useBlockIdState,
   useReport,
   type ReadyReport,
 } from "./ReportContext";
@@ -265,7 +265,9 @@ export function ReportFigures({
 }: ReportBlockProps<ReportFiguresArgs>) {
   const state = useReport(slug);
   const set = args.set ?? "all";
-  const uiBridgeId = useBlockId(`overview.report.${slug}.figures.${set}`);
+  const { id: uiBridgeId, settled } = useBlockIdState(
+    `overview.report.${slug}.figures.${set}`
+  );
   return (
     <BlockFrame
       name="report-figures"
@@ -275,7 +277,11 @@ export function ReportFigures({
       {state.status === "ready" ? (
         <Figures report={state} set={set} uiBridgeId={uiBridgeId} />
       ) : (
-        <ReportNotReady state={state} uiBridgeId={uiBridgeId} />
+        <ReportNotReady
+          state={state}
+          uiBridgeId={uiBridgeId}
+          settled={settled}
+        />
       )}
     </BlockFrame>
   );
