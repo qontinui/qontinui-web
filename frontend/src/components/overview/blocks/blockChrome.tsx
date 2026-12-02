@@ -11,7 +11,14 @@
  * is not available yet each say so, in the overview's plain voice.
  */
 
-import type { ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useUIComponent } from "@qontinui/ui-bridge/react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { describeFailure } from "@/components/overview/LoadFailure";
@@ -91,16 +98,58 @@ export function BlockNotice({
   );
 }
 
-/** "Try again" for a report that failed to load: reads it again. */
+/**
+ * "Try again" for a report that failed to load: reads it again.
+ *
+ * One read at a time: while a re-read is outstanding the button is disabled
+ * and busy, and a repeat click or UI Bridge call is ignored. When the re-read
+ * fails too the notice says so ("Still can't be read"), so the live region
+ * announces something new instead of staying silent.
+ *
+ * The UI Bridge registration and the button share one id, and it is not
+ * registered under the block's bare id until the block's ordinal is final
+ * (`settled`): until then it holds a private id, so it can never replace or
+ * remove another block's registration.
+ */
 function RetryRead({
   retry,
   uiBridgeId,
+  settled,
 }: {
-  retry: () => void;
+  retry: () => Promise<void>;
   uiBridgeId: string;
+  settled: boolean;
 }) {
+  const pending = useId();
+  const [busy, setBusy] = useState(false);
+  const [failures, setFailures] = useState(0);
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const run = useCallback(async () => {
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await retry();
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) {
+        setBusy(false);
+        // Still mounted once the read has landed: it failed again.
+        setFailures((n) => n + 1);
+      }
+    }
+    return true;
+  }, [retry]);
+  const id = settled ? uiBridgeId : `${uiBridgeId}.pending.${pending}`;
   useUIComponent({
-    id: uiBridgeId,
+    id,
     name: "Try again",
     description: "Reads this report again",
     actions: [
@@ -108,22 +157,30 @@ function RetryRead({
         id: "retry",
         label: "Try again",
         effect: "read" as const,
-        handler: () => {
-          retry();
-          return true;
-        },
+        handler: () => run(),
       },
     ],
   });
   return (
-    <button
-      type="button"
-      onClick={retry}
-      className="mt-2 rounded-md border border-border px-3 py-1.5 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      data-ui-bridge-id={`${uiBridgeId}.button`}
-    >
-      Try again
-    </button>
+    <>
+      {failures > 0 && (
+        <p className="mt-1 text-sm text-muted-foreground">
+          Still can&rsquo;t be read
+          {failures > 1 ? ` (tried again ${failures} times)` : " (tried again)"}
+          .
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={() => void run()}
+        disabled={busy}
+        aria-busy={busy}
+        className="mt-2 rounded-md border border-border px-3 py-1.5 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+        data-ui-bridge-id={id}
+      >
+        {busy ? "Trying again\u2026" : "Try again"}
+      </button>
+    </>
   );
 }
 
@@ -131,9 +188,12 @@ function RetryRead({
 export function ReportNotReady({
   state,
   uiBridgeId,
+  settled,
 }: {
   state: Exclude<ReportState, { status: "ready" }>;
   uiBridgeId: string;
+  /** The block's id is final: only then is Try again registered under it. */
+  settled: boolean;
 }) {
   if (state.status === "loading") {
     return (
@@ -171,7 +231,11 @@ export function ReportNotReady({
       detail={describeFailure(state.message)}
       uiBridgeId={`${uiBridgeId}.error`}
     >
-      <RetryRead retry={state.retry} uiBridgeId={`${uiBridgeId}.retry`} />
+      <RetryRead
+        retry={state.retry}
+        uiBridgeId={`${uiBridgeId}.retry`}
+        settled={settled}
+      />
       <details className="mt-2 text-xs text-muted-foreground">
         <summary className="inline-block cursor-pointer select-none rounded-sm py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           Technical details

@@ -27,7 +27,7 @@ import { formatValue } from "./delta";
 import {
   ownEntry,
   snapshotDoc,
-  useBlockId,
+  useBlockIdState,
   useReport,
   type ReadyReport,
 } from "./ReportContext";
@@ -237,7 +237,9 @@ export function ReportChanges({
   report: slug,
 }: ReportBlockProps<ReportChangesArgs>) {
   const state = useReport(slug);
-  const uiBridgeId = useBlockId(`overview.report.${slug}.changes`);
+  const { id: uiBridgeId, settled } = useBlockIdState(
+    `overview.report.${slug}.changes`
+  );
   return (
     <BlockFrame
       name="report-changes"
@@ -247,7 +249,11 @@ export function ReportChanges({
       {state.status === "ready" ? (
         <Changes report={state} uiBridgeId={uiBridgeId} />
       ) : (
-        <ReportNotReady state={state} uiBridgeId={uiBridgeId} />
+        <ReportNotReady
+          state={state}
+          uiBridgeId={uiBridgeId}
+          settled={settled}
+        />
       )}
     </BlockFrame>
   );

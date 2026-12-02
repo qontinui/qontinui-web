@@ -55,7 +55,8 @@ vi.mock("@/contexts/tenant-context", async (original) => {
   };
 });
 
-import { ReportProvider } from "./ReportContext";
+import { renderInPresentationMode } from "@/test/presentation";
+import { ReportProvider, landLoad, type ReportLoad } from "./ReportContext";
 import { InPageBody, fence } from "./__fixtures__/render";
 import { SLUG, reportRead, reportView } from "./__fixtures__/reportView";
 
@@ -277,9 +278,7 @@ describe("a report that failed to load", () => {
     serveAfterFailure();
     render(<InPageBody body={BLOCK} />);
     const button = await screen.findByRole("button", { name: "Try again" });
-    expect(button.getAttribute("data-ui-bridge-id")).toBe(
-      `${PLAIN}.retry.button`
-    );
+    expect(button.getAttribute("data-ui-bridge-id")).toBe(`${PLAIN}.retry`);
     expect(api.listResource).toHaveBeenCalledTimes(1);
     fireEvent.click(button);
     await waitFor(() => expect(shows("Alpha review")).toBe(true));
@@ -298,3 +297,93 @@ function serveAfterFailure() {
   }));
   api.fetchReportView.mockResolvedValue(view);
 }
+
+/** The ids the UI Bridge registry holds, read from the registry itself. */
+function registered(view: ReturnType<typeof renderInPresentationMode>) {
+  const bridge = view.uiBridge;
+  if (!("registry" in bridge)) throw new Error("no registry to read");
+  return bridge.registry.getAllComponents().map((c) => c.id);
+}
+
+describe("Try again's UI Bridge registration", () => {
+  it("never replaces or removes another block's, and leaves no private id behind", async () => {
+    api.listResource.mockRejectedValue(
+      new Error("GET /api/v1/overview/reports failed: 503 - down")
+    );
+    const view = renderInPresentationMode(<InPageBody body={BLOCK} />);
+    await screen.findByRole("button", { name: "Try again" });
+    await waitFor(() => expect(registered(view)).toContain(`${PLAIN}.retry`));
+
+    // An identical block mounts while the first is registered.
+    view.rerender(<InPageBody body={[BLOCK, BLOCK].join("\n\n")} />);
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(
+        2
+      )
+    );
+    await waitFor(() => expect(registered(view)).toContain(`${PLAIN}#2.retry`));
+    const ids = registered(view).filter((id) => id.includes(".retry"));
+    expect(ids).toContain(`${PLAIN}.retry`);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => id.includes(".pending."))).toEqual([]);
+  });
+});
+
+describe("Try again while a read is outstanding", () => {
+  it("is busy and issues no second read, and says so when the read fails again", async () => {
+    api.listResource.mockRejectedValueOnce(
+      new Error("GET /api/v1/overview/reports failed: 503 - down")
+    );
+    render(<InPageBody body={BLOCK} />);
+    const button = await screen.findByRole("button", { name: "Try again" });
+    expect(api.listResource).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Still can.t be read/)).toBeNull();
+
+    let fail: (e: Error) => void = () => {};
+    api.listResource.mockImplementationOnce(
+      () => new Promise((_, reject) => (fail = reject))
+    );
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(api.listResource).toHaveBeenCalledTimes(2));
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(api.listResource).toHaveBeenCalledTimes(2);
+
+    await act(async () => fail(new Error("GET /x failed: 503 - still down")));
+    await waitFor(() =>
+      expect(screen.getByText(/Still can.t be read/).textContent).toMatch(
+        /tried again\)/
+      )
+    );
+    const again = screen.getByRole("button", { name: "Try again" });
+    expect(again.hasAttribute("disabled")).toBe(false);
+
+    // A second failure changes the announced text again.
+    api.listResource.mockRejectedValueOnce(new Error("failed: 503 - down"));
+    fireEvent.click(again);
+    await waitFor(() =>
+      expect(screen.getByText(/Still can.t be read/).textContent).toMatch(
+        /tried again 2 times/
+      )
+    );
+  });
+});
+
+describe("landLoad", () => {
+  const ready = (title: string): ReportLoad => ({
+    state: "error",
+    message: title,
+  });
+  it("drops an answer from an older visit than the one held, and applies a newer one", () => {
+    const held = { visit: 2, loads: { a: ready("current") } };
+    expect(landLoad(held, 1, "a", ready("stale"))).toBe(held);
+    const next = landLoad(held, 3, "b", ready("newer"));
+    expect(next).toEqual({ visit: 3, loads: { b: ready("newer") } });
+    const same = landLoad(held, 2, "b", ready("same visit"));
+    expect(same.loads).toEqual({
+      a: ready("current"),
+      b: ready("same visit"),
+    });
+  });
+});

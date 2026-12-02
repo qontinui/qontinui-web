@@ -42,7 +42,7 @@ import {
 } from "./blockChrome";
 import {
   snapshotDoc,
-  useBlockId,
+  useBlockIdState,
   useReport,
   type ReadyReport,
   type SnapshotChanges,
@@ -343,7 +343,9 @@ export function ReportItems({
 }: ReportBlockProps<ReportItemsArgs>) {
   const state = useReport(slug);
   const groupId = args.group ?? "all";
-  const uiBridgeId = useBlockId(`overview.report.${slug}.items.${groupId}`);
+  const { id: uiBridgeId, settled } = useBlockIdState(
+    `overview.report.${slug}.items.${groupId}`
+  );
   return (
     <BlockFrame
       name="report-items"
@@ -353,7 +355,11 @@ export function ReportItems({
       {state.status === "ready" ? (
         <Items report={state} groupId={groupId} uiBridgeId={uiBridgeId} />
       ) : (
-        <ReportNotReady state={state} uiBridgeId={uiBridgeId} />
+        <ReportNotReady
+          state={state}
+          uiBridgeId={uiBridgeId}
+          settled={settled}
+        />
       )}
     </BlockFrame>
   );
