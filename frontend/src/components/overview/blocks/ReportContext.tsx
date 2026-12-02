@@ -57,6 +57,7 @@ import {
   fetchReportView,
   listResource,
 } from "@/components/overview/editing/api";
+import { useOptionalTenant } from "@/contexts/tenant-context";
 import type { components } from "@/lib/api-client/generated-types";
 
 type Schemas = components["schemas"];
@@ -73,6 +74,11 @@ export type ViewSnapshot = Schemas["ViewSnapshot"];
 export type SnapshotDoc = Schemas["ReportSnapshotDoc"];
 export type SnapshotChanges = Schemas["SnapshotChanges"];
 export type WithheldEntry = Schemas["WithheldEntry"];
+
+/** The project on screen, or null when no tenant provider names one. */
+function useProjectId(): string | null {
+  return useOptionalTenant()?.activeTenantId ?? null;
+}
 
 /** One report, as a source holds it. */
 export type ReportLoad =
@@ -112,10 +118,32 @@ export async function loadReportBySlug(slug: string): Promise<ReportLoad> {
   return MISSING;
 }
 
-/** Reports loaded on demand, each once. */
-function useLoadedReports() {
-  const [loads, setLoads] = useState<Record<string, ReportLoad>>({});
-  const asked = useRef(new Set<string>());
+/** What one project's boundary holds: the slugs asked and what came back. */
+interface LoadScope {
+  project: string | null;
+  asked: Set<string>;
+}
+
+/**
+ * Reports loaded on demand, each once per project.
+ *
+ * Everything held is scoped to the project it was asked under. The document
+ * is not remounted when the project changes, so a report loaded for project A
+ * must never be served as project B's, and a load still in flight for A must
+ * not land under B: the scope is replaced on a project change, and a result
+ * whose scope is no longer current is dropped. A load that FAILS is forgotten
+ * (the slug is asked again by the next block that asks); a success stays.
+ */
+function useLoadedReports(projectId: string | null) {
+  const scope = useRef<LoadScope>({ project: projectId, asked: new Set() });
+  if (scope.current.project !== projectId) {
+    scope.current = { project: projectId, asked: new Set() };
+  }
+  const owner = scope.current;
+  const [held, setHeld] = useState<{
+    owner: LoadScope;
+    loads: Record<string, ReportLoad>;
+  }>({ owner, loads: {} });
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -123,24 +151,33 @@ function useLoadedReports() {
       live.current = false;
     };
   }, []);
-  const request = useCallback((slug: string) => {
-    if (asked.current.has(slug)) return;
-    asked.current.add(slug);
-    loadReportBySlug(slug).then(
-      (load) => live.current && setLoads((prev) => ({ ...prev, [slug]: load })),
-      (err: unknown) =>
-        live.current &&
-        setLoads((prev) => ({
-          ...prev,
-          [slug]: { state: "error", message: errorMessage(err) },
-        }))
-    );
-  }, []);
+  const request = useCallback(
+    (slug: string) => {
+      const mine = scope.current;
+      if (mine.project !== projectId || mine.asked.has(slug)) return;
+      mine.asked.add(slug);
+      const land = (load: ReportLoad) => {
+        if (!live.current || scope.current !== mine) return;
+        if (load.state === "error") mine.asked.delete(slug);
+        setHeld((prev) => ({
+          owner: mine,
+          loads: { ...(prev.owner === mine ? prev.loads : {}), [slug]: load },
+        }));
+      };
+      loadReportBySlug(slug).then(land, (err: unknown) =>
+        land({ state: "error", message: errorMessage(err) })
+      );
+    },
+    [projectId]
+  );
+  const loads = held.owner === owner ? held.loads : NO_LOADS;
   return { loads, request };
 }
 
+const NO_LOADS: Record<string, ReportLoad> = {};
+
 function InAppReportSource({ children }: { children: ReactNode }) {
-  const { loads, request } = useLoadedReports();
+  const { loads, request } = useLoadedReports(useProjectId());
   const source = useMemo<ReportSource>(
     () => ({ get: (slug) => loads[slug] ?? LOADING, request }),
     [loads, request]
@@ -182,7 +219,7 @@ export function ReportProvider({
   children: ReactNode;
 }) {
   const enclosing = useContext(SourceContext);
-  const own = useLoadedReports();
+  const own = useLoadedReports(useProjectId());
   const known = useMemo(
     () => new Map(views.map((v) => [v.report.slug, v] as const)),
     [views]
