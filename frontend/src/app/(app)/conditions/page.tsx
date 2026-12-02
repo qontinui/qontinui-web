@@ -3,12 +3,17 @@
 /**
  * /conditions — regression tests as condition groups.
  *
- * Any authenticated user manages "condition groups": each group is a
- * regression test made of natural-language conditions ("no duplicate menu
- * items") run against a target URL, on demand or on a schedule. Conditions can
- * be added, edited, reordered, moved between groups, and their pass/fail run
- * history reviewed. Data is served by the backend proxy at
- * `/api/v1/conditions/*`.
+ * The page keeps check results beside CI rather than repeating it: CI checks
+ * the code, and this page keeps what ran, when and against which build. Each
+ * group has a kind — `ingested-spec` (a product repo's acceptance criteria,
+ * read from its CI job log), `deployed-watch` (checks of a deployed target)
+ * or `judged` (natural-language conditions an AI agent judges, which are
+ * uncalibrated and gate nothing). Judged groups are authored here; ingested
+ * groups are read-only. Data is served by the backend proxy at
+ * `/api/v1/conditions/*`. The page's audience derivation is
+ * `frontend/specs/pages/conditions/notes.md` (plan
+ * `2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci`
+ * Phase 14).
  *
  * A regular `(app)` page (not an admin/coord surface): it talks only to the
  * always-registered `httpClient`, so it mounts for any tenant member.
@@ -41,10 +46,10 @@ export default function ConditionsPage() {
               )}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              Accumulate natural-language checks into condition groups. Each
-              group is a regression test you can run on demand or on a schedule
-              against a target URL — building up a suite of “what must always be
-              true” for your app.
+              CI checks the code. This page keeps what ran, when and against
+              which build: the product’s CI acceptance checks, checks of the
+              deployed site, and judged checks an AI agent runs against a target
+              URL. Judged checks are uncalibrated and gate nothing.
             </p>
           </div>
         </div>
