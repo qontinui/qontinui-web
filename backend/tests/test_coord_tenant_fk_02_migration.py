@@ -83,6 +83,8 @@ def test_the_executed_ddl_swaps_each_key_in_one_statement() -> None:
     )
     assert "COMMIT;" in module.CREATE_PURGE_SQL
     assert "DELETE FROM coord.tenants" not in module.CREATE_PURGE_SQL
+    # A reused ctid slot must never delete another tenant's row.
+    assert "WHERE ctid = ANY ($1) AND tenant_id = $2" in module.CREATE_PURGE_SQL
 
 
 def _admin_url_or_skip() -> str:

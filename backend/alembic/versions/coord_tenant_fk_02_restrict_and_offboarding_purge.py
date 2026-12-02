@@ -325,8 +325,10 @@ BEGIN
         LOOP
             -- Exit on what the SELECT found, not on what the DELETE removed:
             -- a batch whose rows were all concurrently updated deletes
-            -- nothing while rows remain. Both run in one transaction, so the
-            -- ctids stay valid until the DELETE.
+            -- nothing while rows remain. The ctids are only a hint: each
+            -- statement takes its own snapshot, so a slot freed and reused
+            -- between them could name another tenant's row. The tenant_id
+            -- recheck in the DELETE makes that harmless.
             EXECUTE format(
                 'SELECT ARRAY(SELECT ctid FROM coord.%I '
                 'WHERE tenant_id = $1 LIMIT $2)',
@@ -334,8 +336,10 @@ BEGIN
               INTO v_ctids
               USING p_tenant_id, p_batch_size;
             EXIT WHEN cardinality(v_ctids) = 0;
-            EXECUTE format('DELETE FROM coord.%I WHERE ctid = ANY ($1)', v_table)
-              USING v_ctids;
+            EXECUTE format(
+                'DELETE FROM coord.%I WHERE ctid = ANY ($1) AND tenant_id = $2',
+                v_table)
+              USING v_ctids, p_tenant_id;
             GET DIAGNOSTICS v_deleted = ROW_COUNT;
             v_total := v_total + v_deleted;
             COMMIT;
