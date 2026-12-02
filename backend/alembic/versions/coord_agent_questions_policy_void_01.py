@@ -27,14 +27,18 @@ What each column means
 * ``policy_void_proposal_id UUID`` — the PENDING
   ``coord.prompt_document_proposals`` row a suggestion choice opened. Answering
   the void never edits policy; the operator approves the proposal on its own
-  page. No foreign key: coord writes the proposal and this pointer in separate
-  statements, and the proposal table's lifecycle is its own.
+  page. No foreign key: in the in-flight coord design the proposal and this
+  pointer are written by separate statements, and the proposal table's
+  lifecycle is its own.
 
 No default, no backfill: a historic row honestly carries no void record.
 
-coord reads and writes these columns with its existing 42P01/42703 degrade,
-appended LAST to its ``COLS`` projection so the prefix-chain narrowing holds.
-The column NAMES and TYPES are the interface, which is why the migration test
+Nothing reads or writes these columns yet. The qontinui-coord change that
+will is in flight (same plan, D1/D3), and its DESIGN is: read and write them
+with coord's existing 42P01/42703 degrade, appended LAST to its ``COLS``
+projection so the prefix-chain narrowing holds. That is the plan's intent, not
+a property of any landed coord build. The column NAMES and TYPES are the
+interface that change is written against, which is why the migration test
 reads them back from the catalogue.
 
 Locking
@@ -47,7 +51,10 @@ written continuously, so the wait is bounded with ``SET LOCAL lock_timeout =
 ``lock_timeout`` after every step, and coord's migration classifier fails any
 ``RESET`` closed (see ``coord_agent_questions_recommendation`` for the history).
 
-No index: every reader reaches these rows by primary key.
+No index: the coord design above reaches these rows by primary key
+(``question_id``) — the respond door and the single-question read — and
+filters on none of the five columns. Add one with the coord change if that
+stops being true.
 
 Ordering
 ========
@@ -64,8 +71,8 @@ revision lands ahead of this one, re-point this line — together with the
 ``Revises:`` line above and the migration test's ``_PARENT_REVISION_ID`` pin —
 at the new head, not an ``alembic merge``.
 
-Downgrade drops all five columns; every value in them is written by the coord
-change this revision unblocks.
+Downgrade drops all five columns; every value in them would be written by the
+coord change this revision unblocks.
 """
 
 from collections.abc import Sequence

@@ -47,9 +47,10 @@ vi.mock("@/services/service-factory", () => ({
 }));
 
 let routeId: string | undefined = "q-1";
+const push = vi.fn();
 vi.mock("next/navigation", () => ({
   useParams: () => (routeId === undefined ? {} : { id: routeId }),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }));
 
 let isCoordAdmin = true;
@@ -93,6 +94,7 @@ beforeEach(() => {
   isCoordAdmin = true;
   get.mockReset();
   post.mockReset();
+  push.mockReset();
 });
 
 describe("a read that never landed is UNKNOWN, not 'not found'", () => {
@@ -1318,14 +1320,122 @@ describe("the policy void is a second question, answered on the same page", () =
     ).not.toBeInTheDocument();
   });
 
-  it("names a malformed record unreadable instead of rendering options", async () => {
-    get.mockResolvedValue({ ...QUESTION, policy_void: { suggestions: [] } });
+  it("names a malformed record unreadable and offers only 'Do nothing with policy'", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { suggestions: [VOID.suggestions[0]] },
+    });
+    post.mockResolvedValue({});
     render(<CoordQuestionDetailPage />);
     await screen.findByTestId("coord-question-policy-void-unreadable");
+    expect(voidOptions()).toHaveLength(1);
+    expect(voidOptions()[0].getAttribute("data-option-value")).toBe("none");
+    expect(voidOptions()[0].getAttribute("data-selected")).toBe("true");
+    fireEvent.click(screen.getByTestId("coord-question-policy-void-submit"));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(VOID_URL, { choice: "none" })
+    );
+  });
+
+  it("offers no void control on an ABSENT record — nothing to answer", async () => {
+    get.mockResolvedValue(QUESTION);
+    render(<CoordQuestionDetailPage />);
+    await screen.findByTestId("coord-question-policy-void-absent");
     expect(voidOptions()).toHaveLength(0);
     expect(
       screen.queryByTestId("coord-question-policy-void-submit")
     ).not.toBeInTheDocument();
+  });
+
+  it("shows the record at once after a 2xx and leaves no live submit, even if the re-read fails", async () => {
+    get.mockResolvedValueOnce(VOID_ROW);
+    get.mockRejectedValue(new Error("Failed to fetch"));
+    post.mockResolvedValue({
+      ...VOID_ROW,
+      policy_void_response: "none",
+      policy_void_responded_by: "op@example.com",
+    });
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    const record = await screen.findByTestId(
+      "coord-question-policy-void-record"
+    );
+    expect(record).toHaveTextContent("Do nothing with policy");
+    expect(record).toHaveTextContent("by op@example.com");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-submit")
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    // The failed re-read leaves the record up, not the controls.
+    expect(
+      screen.getByTestId("coord-question-policy-void-record")
+    ).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the choice just sent when the 2xx body is not a row", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    post.mockResolvedValue(null);
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    fireEvent.click(
+      voidOptions()[1].querySelector("input[type=radio]") as HTMLElement
+    );
+    fireEvent.click(screen.getByTestId("coord-question-policy-void-submit"));
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-confirm-confirm")
+    );
+    const record = await screen.findByTestId(
+      "coord-question-policy-void-record"
+    );
+    expect(record).toHaveTextContent("Pin by default");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-submit")
+    ).not.toBeInTheDocument();
+  });
+
+  it("stays on the page after answering the QUESTION while the void is open", async () => {
+    get.mockResolvedValue({ ...VOID_ROW, options: ["pin"] });
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    fireEvent.change(
+      await screen.findByTestId("coord-question-response-textarea"),
+      { target: { value: "pin it" } }
+    );
+    fireEvent.click(screen.getByTestId("coord-question-submit"));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        "/api/v1/operations/agent-questions/q-1/respond",
+        { response: "pin it", responded_by_operator: "op@example.com" }
+      )
+    );
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("[over-correction] still returns to the list when the void is answered or absent", async () => {
+    for (const row of [
+      QUESTION,
+      { ...VOID_ROW, policy_void_response: "none" },
+    ]) {
+      push.mockReset();
+      get.mockReset();
+      post.mockReset();
+      get.mockResolvedValue(row);
+      post.mockResolvedValue({});
+      const { unmount } = render(<CoordQuestionDetailPage />);
+      fireEvent.change(
+        await screen.findByTestId("coord-question-response-textarea"),
+        { target: { value: "pin it" } }
+      );
+      fireEvent.click(screen.getByTestId("coord-question-submit"));
+      await waitFor(() =>
+        expect(push).toHaveBeenCalledWith("/admin/coord/questions")
+      );
+      unmount();
+    }
   });
 
   it("renders an answered void read-only, with who, and the proposal link", async () => {

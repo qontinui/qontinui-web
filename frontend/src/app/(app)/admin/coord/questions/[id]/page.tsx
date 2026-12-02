@@ -13,7 +13,8 @@
  *      `{response, responded_by_operator}` where responded_by_operator is
  *      the current admin's email.
  *
- * On success: toast + redirect back to /admin/coord/questions. Already-
+ * On success: toast + redirect back to /admin/coord/questions (unless the
+ * row's policy void is still open — see the last section). Already-
  * answered questions render in a read-only mode with the prior response
  * displayed and the submit composer disabled.
  *
@@ -133,7 +134,10 @@
  * `/agent-questions/{id}/policy-void/respond`. A suggestion is confirmed first:
  * it opens a PENDING policy proposal, it does not change policy. Answering the
  * void is independent of answering the question, so the page stays put and
- * re-reads the row; the answered block links the proposal. A row with no
+ * re-reads the row; the answered block links the proposal. For the same
+ * reason, answering the QUESTION no longer returns to the list while the
+ * row's void is still open — the page re-reads and the toast says the void is
+ * still waiting. A row with no
  * record shows `coord-question-policy-void-absent` — unknown, not "policy was
  * applied".
  */
@@ -176,6 +180,10 @@ import {
 import { QuestionWithdrawalRecord } from "@/components/admin/coord/QuestionWithdrawalRecord";
 import { QuestionEffectChip } from "@/components/admin/coord/QuestionEffectChip";
 import { QuestionPolicyVoid } from "@/components/admin/coord/QuestionPolicyVoid";
+import {
+  derivePolicyVoid,
+  derivePolicyVoidAnswer,
+} from "@/components/admin/coord/questionPolicyVoid";
 import {
   CoordAdminOnly,
   ReadOnlyNotice,
@@ -230,6 +238,18 @@ function decisiveValueFor(
   if (effect?.kind === "proposal" && t === "approve") return "approve";
   if (effect?.kind === "gate" && t === "met") return "met";
   return null;
+}
+
+/**
+ * Whether this row's policy void still wants an answer: a record is present
+ * (readable, or unreadable but still answerable with "none") and coord holds
+ * no answer to it. An ABSENT record has nothing to answer.
+ */
+function policyVoidOpen(row: AgentQuestionRow): boolean {
+  return (
+    derivePolicyVoid(row).kind !== "absent" &&
+    derivePolicyVoidAnswer(row) === null
+  );
 }
 
 function normalizeOptions(
@@ -355,6 +375,16 @@ export default function CoordQuestionDetailPage() {
           response: text.trim(),
           responded_by_operator: user?.email ?? "operator",
         });
+        // The policy void below is answered separately. Navigating back to
+        // the list while it is still open would put it out of reach, so stay
+        // and re-read instead; leave only when nothing is left on this page.
+        if (question && policyVoidOpen(question)) {
+          toast.success(
+            "Response sent to agent — the policy void below is still open"
+          );
+          void fetchOne();
+          return;
+        }
         toast.success("Response sent to agent");
         router.push("/admin/coord/questions");
       } catch (e) {
@@ -365,7 +395,7 @@ export default function CoordQuestionDetailPage() {
         setSubmitting(false);
       }
     },
-    [id, user?.email, router]
+    [id, user?.email, router, question, fetchOne]
   );
 
   // The effect below resets `question` on an `[id]` change, but an effect

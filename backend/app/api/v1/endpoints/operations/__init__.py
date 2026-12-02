@@ -8439,10 +8439,33 @@ async def post_agent_question_response(
     )
 
 
+class PolicyVoidResponseRequest(BaseModel):
+    """Body of ``POST /agent-questions/{id}/policy-void/respond``.
+
+    ``choice`` is ``"none"`` (do nothing with policy) or a suggestion's index
+    as a string; coord decides whether the index exists (422 otherwise).
+    ``extra="forbid"``: ``responded_by_operator`` is stamped from the
+    authenticated user, so a body carrying it — or any other key — is a 422
+    here rather than a value silently dropped.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    choice: str = Field(min_length=1, description='"none" or a suggestion index')
+    note: str | None = None
+
+    @field_validator("choice")
+    @classmethod
+    def _choice_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("choice must not be blank")
+        return value
+
+
 @router.post("/agent-questions/{question_id}/policy-void/respond")
 async def post_agent_question_policy_void_response(
     question_id: UUID,
-    body: dict[str, Any],
+    body: PolicyVoidResponseRequest,
     tenant_id: UUID = Depends(require_coord_tenant_admin),
     current_user: UserModel = Depends(get_current_active_user_async),
 ) -> Any:
@@ -8464,21 +8487,20 @@ async def post_agent_question_policy_void_response(
     proposal doors already require :func:`require_coord_tenant_admin`. Gating
     by choice would make the gate depend on a client-supplied field.
 
-    Only ``choice`` and ``note`` are forwarded from the body;
+    The body is :class:`PolicyVoidResponseRequest` (``choice`` + optional
+    ``note``, nothing else — an unknown key is a 422 before coord is reached);
     ``responded_by_operator`` is ALWAYS the authenticated web user
-    (:func:`_editor_identity`), never the client's value — the record is an
-    audit trail. ``question_id`` is a ``UUID`` path parameter, so a malformed
+    (:func:`_editor_identity`) — the record is an audit trail. ``question_id`` is a ``UUID`` path parameter, so a malformed
     id is FastAPI's 422 and never reaches coord. coord's 404 (unknown id), 409
     (already answered) and 422 (bad choice / no void on the row) pass through
     verbatim.
     """
     forwarded: dict[str, Any] = {
-        "choice": body.get("choice"),
+        "choice": body.choice,
         "responded_by_operator": _editor_identity(current_user),
     }
-    note = body.get("note")
-    if note is not None:
-        forwarded["note"] = note
+    if body.note is not None:
+        forwarded["note"] = body.note
     return await _proxy_coord_post(
         f"/coord/agent-questions/{question_id}/policy-void/respond",
         forwarded,

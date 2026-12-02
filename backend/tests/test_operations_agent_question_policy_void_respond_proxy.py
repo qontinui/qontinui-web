@@ -10,8 +10,10 @@ Pinned here:
 
 * a non-admin is REFUSED (403) and nothing is POSTed to coord;
 * an admin's ``choice`` and ``note`` are forwarded, and
-  ``responded_by_operator`` is the AUTHENTICATED user — a client-supplied value
-  is overwritten, and any other body key is dropped;
+  ``responded_by_operator`` is the AUTHENTICATED user;
+* the body is validated web-side: a client-supplied ``responded_by_operator``
+  or any other extra key, a missing / blank / non-string ``choice`` or a
+  non-string ``note`` is a 422 and reaches no coord;
 * an absent ``note`` is not invented;
 * the admin check runs in the ACTIVE tenant (a Developer there is refused even
   when they administer another tenant);
@@ -122,12 +124,7 @@ def test_non_admin_is_refused_and_nothing_reaches_coord():
 
 def test_admin_choice_is_forwarded_with_the_authenticated_identity():
     resp, instance = _run(
-        {
-            "choice": "1",
-            "note": "fill it",
-            "responded_by_operator": "spoofed@example.com",
-            "tenant_id": str(OTHER_TENANT),
-        },
+        {"choice": "1", "note": "fill it"},
         admin=True,
     )
     assert resp.status_code == 200, resp.text
@@ -181,3 +178,45 @@ def test_malformed_question_id_is_422_and_reaches_no_coord():
     )
     assert resp.status_code == 422
     instance.post.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"choice": "none", "responded_by_operator": "spoofed@example.com"},
+        {"choice": "none", "tenant_id": str(OTHER_TENANT)},
+        {},
+        {"choice": ""},
+        {"choice": "   "},
+        {"choice": 1},
+        {"choice": "none", "note": 5},
+    ],
+    ids=[
+        "spoofed-operator",
+        "extra-key",
+        "no-choice",
+        "empty",
+        "blank",
+        "int",
+        "note-int",
+    ],
+)
+def test_invalid_body_is_422_and_reaches_no_coord(body):
+    resp, instance = _run(body, admin=True)
+    assert resp.status_code == 422, resp.text
+    instance.post.assert_not_called()
+
+
+def test_openapi_documents_the_request_body():
+    from app.api.v1.endpoints.operations import router as operations_router
+
+    app = FastAPI()
+    app.include_router(operations_router, prefix="/api/v1/operations")
+    op = app.openapi()["paths"][
+        "/api/v1/operations/agent-questions/{question_id}/policy-void/respond"
+    ]["post"]
+    ref = op["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+    schema = app.openapi()["components"]["schemas"][ref.rsplit("/", 1)[-1]]
+    assert set(schema["properties"]) == {"choice", "note"}
+    assert schema["required"] == ["choice"]
+    assert schema["additionalProperties"] is False

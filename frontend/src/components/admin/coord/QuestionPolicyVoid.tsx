@@ -21,10 +21,18 @@
  * Once answered (`policy_void_response` set) the block is a read-only record:
  * the choice, who, when, and a link to the proposal when one was opened.
  *
+ * The record shows the moment coord answers 2xx — built from the row the
+ * respond door returns, or from the choice just sent when that body is not a
+ * readable row — and the page re-reads behind it. Waiting for the re-read
+ * would leave a live submit up until it landed (for ever, if it failed), and a
+ * second click is a 409 from coord.
+ *
  * A row with no `policy_void` renders a notice instead of the block — the
- * absence is UNKNOWN (the asker did not say), never "policy was applied". A
- * record that is present but malformed says so rather than rendering a void
- * with no reason.
+ * absence is UNKNOWN (the asker did not say), never "policy was applied", and
+ * there is nothing to answer, so no control is offered. A record that is
+ * present but malformed says so, and offers ONLY "Do nothing with policy" +
+ * submit: coord accepts `choice: "none"` on any row, so the operator can still
+ * close the void out, while no suggestion can be read to propose.
  */
 
 import { useState } from "react";
@@ -41,6 +49,45 @@ import { cn } from "@/lib/utils";
 import { respondToPolicyVoid } from "@/lib/api/operations/agentQuestions";
 import { CoordAdminOnly, ReadOnlyNotice } from "./CoordAdminOnly";
 import { formatRelative, type AgentQuestionRow } from "./questionStatus";
+
+const NONE = "none";
+
+/** The answer fields of a row — what the read-only record renders. */
+type PolicyVoidRecord = Pick<
+  AgentQuestionRow,
+  | "policy_void_response"
+  | "policy_void_responded_at"
+  | "policy_void_responded_by"
+  | "policy_void_proposal_id"
+>;
+
+/** The record to show right after a 2xx: the returned row's own answer
+ *  fields when it carries them, else the choice that was just sent. */
+function recordAfterAnswer(
+  returned: unknown,
+  choice: string
+): PolicyVoidRecord {
+  if (returned && typeof returned === "object" && !Array.isArray(returned)) {
+    const row = returned as Partial<AgentQuestionRow>;
+    if (
+      typeof row.policy_void_response === "string" &&
+      row.policy_void_response.trim()
+    ) {
+      return {
+        policy_void_response: row.policy_void_response,
+        policy_void_responded_at: row.policy_void_responded_at ?? null,
+        policy_void_responded_by: row.policy_void_responded_by ?? null,
+        policy_void_proposal_id: row.policy_void_proposal_id ?? null,
+      };
+    }
+  }
+  return {
+    policy_void_response: choice === NONE ? NONE : `suggestion:${choice}`,
+    policy_void_responded_at: new Date().toISOString(),
+    policy_void_responded_by: null,
+    policy_void_proposal_id: null,
+  };
+}
 import {
   derivePolicyVoid,
   derivePolicyVoidAnswer,
@@ -48,8 +95,6 @@ import {
   type PolicyVoidAnswer,
   type PolicyVoidSuggestion,
 } from "./questionPolicyVoid";
-
-const NONE = "none";
 
 const sectionHeading =
   "flex items-center gap-2 text-sm font-semibold text-muted-foreground uppercase tracking-wider";
@@ -79,23 +124,37 @@ export function QuestionPolicyVoid({
   onAnswered: () => void;
 }) {
   const policyVoid = derivePolicyVoid(question);
-  const answer = derivePolicyVoidAnswer(question);
   const [choice, setChoice] = useState<string>(NONE);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  /** Set on a 2xx, so the record replaces the controls without waiting for
+   *  the page's re-read. The served row wins once it carries an answer. */
+  const [recorded, setRecorded] = useState<PolicyVoidRecord | null>(null);
+  const record: PolicyVoidRecord =
+    derivePolicyVoidAnswer(question) || !recorded ? question : recorded;
+  const answer = derivePolicyVoidAnswer(record);
+  /** Anything but `absent` can be answered — `unreadable` with "none" only. */
+  const answerable = policyVoid.kind !== "absent";
 
   const suggestions =
     policyVoid.kind === "present" ? policyVoid.suggestions : [];
   const chosenSuggestion =
     choice === NONE
       ? null
-      : suggestions.find((s) => String(s.index) === choice);
+      : (suggestions.find((s) => String(s.index) === choice) ?? null);
 
   const post = async () => {
+    if (submitting || recorded) return;
     setSubmitting(true);
     try {
-      await respondToPolicyVoid(question.question_id, { choice, note });
+      const returned = await respondToPolicyVoid(question.question_id, {
+        choice,
+        note,
+      });
+      // Show the record now and keep the controls gone; the re-read below
+      // only refreshes it. `submitting` stays true on this path on purpose.
+      setRecorded(recordAfterAnswer(returned, choice));
       toast.success(
         choice === NONE
           ? "Recorded: no change to policy"
@@ -106,7 +165,6 @@ export function QuestionPolicyVoid({
       toast.error(
         e instanceof Error ? e.message : "Failed to answer the policy void"
       );
-    } finally {
       setSubmitting(false);
     }
   };
@@ -198,17 +256,17 @@ export function QuestionPolicyVoid({
           <p className="text-sm">{answerWords(answer, suggestions)}</p>
           <p className="text-xs text-muted-foreground">
             answered{" "}
-            {question.policy_void_responded_at
-              ? formatRelative(question.policy_void_responded_at)
+            {record.policy_void_responded_at
+              ? formatRelative(record.policy_void_responded_at)
               : "(time not recorded)"}
-            {question.policy_void_responded_by
-              ? ` by ${question.policy_void_responded_by}`
+            {record.policy_void_responded_by
+              ? ` by ${record.policy_void_responded_by}`
               : ""}
           </p>
-          {question.policy_void_proposal_id && (
+          {record.policy_void_proposal_id && (
             <p className="text-sm">
               <Link
-                href={policyVoidProposalHref(question.policy_void_proposal_id)}
+                href={policyVoidProposalHref(record.policy_void_proposal_id)}
                 className="underline underline-offset-2"
                 data-testid="coord-question-policy-void-proposal-link"
               >
@@ -221,7 +279,7 @@ export function QuestionPolicyVoid({
             </p>
           )}
         </div>
-      ) : policyVoid.kind === "present" ? (
+      ) : answerable ? (
         <>
           <div
             className="space-y-2"
@@ -311,7 +369,7 @@ export function QuestionPolicyVoid({
           </div>
 
           <ConfirmDestructiveDialog
-            open={confirmOpen && chosenSuggestion !== null}
+            open={confirmOpen && chosenSuggestion != null}
             onOpenChange={(open) => {
               if (!open) setConfirmOpen(false);
             }}
