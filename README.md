@@ -1,50 +1,32 @@
-# Qontinui Web Builder
+# Qontinui Web
 
-Open-source (AGPL-3.0-or-later) configuration UI for GUI automation projects.
+Open-source (AGPL-3.0-or-later) web application of the [Qontinui](https://github.com/qontinui/qontinui) software factory: the operator console for coord, the plan library, the memory API, and the original workflow editor.
+
+Qontinui is a **software factory**: AI agents develop software autonomously and in parallel against a **digital twin of the software-development process** (served by coord), built on a mathematical model of that process (observation space, transitions, effects, verification credibility; formalised in [qontinui-research](https://github.com/qontinui/qontinui-research)) and governed by served policy, gates and evidence. The project *started* as model-based GUI automation ([Spinak 2025, "Model-Based GUI Automation"](https://link.springer.com/article/10.1007/s10270-025-01319-9), SoSyM); that is its origin, not its focus.
 
 ## Overview
 
-Qontinui Web Builder is a web-based configuration interface for creating and managing GUI automation projects. It provides a visual interface for:
+qontinui-web is the factory's web surface and document store:
 
-- State definition and management
-- Element annotation and training
-- Transition configuration
-- Test scenario creation
-- **Mock execution** for testing automation logic
-- Project export for real execution in qontinui-runner
-
-## Mock Execution
-
-Qontinui Web includes built-in mock execution for testing your automation configurations:
-
-**Purpose**: Validate state machines and automation logic without requiring a GUI environment
-
-**Benefits**:
-- ✅ Test configurations directly in browser
-- ✅ No desktop environment needed
-- ✅ Fast iteration during development
-- ✅ Safe testing without real system interactions
-- ✅ Verify state machine flow and transition logic
-- ✅ Debug process sequences before deployment
-
-**Usage**: Use the "Test Run" feature in the web interface to simulate automation execution
-
-**For real automation**: Export your configuration and run it in [qontinui-runner](https://github.com/jspinak/qontinui-runner), which performs actual GUI interactions.
+- **Operator console for coord** (`/admin/coord/*`) - gates, findings, merge/land history, agents, computers, dossiers, memory, deploys, migrations, and the served policy and intent prompt documents
+- **Plan library** - plan bodies live in `agent.work_artifacts` (`/api/v1/plan-library`), the authoritative read store for plans, with byte-verbatim export
+- **Memory API** (`/api/v1/memory/*`) - the store behind coord's memory tools
+- **Overview** - project documents and wiki pages
+- **Schema authority** - qontinui-web's alembic migrations are the sole author of the `coord.*` schema
+- **Runner connection management** - pairing and monitoring of [qontinui-runner](https://github.com/qontinui/qontinui-runner) machines
+- **Workflow editor** (legacy, from the GUI-automation origin) - visual editing of state, transition and workflow configurations, with mock execution for checking automation logic in the browser. Real GUI execution lives in [qontinui](https://github.com/qontinui/qontinui) and runs through qontinui-runner.
 
 ## Architecture
 
 ```
 qontinui-web/
 ├── backend/          # FastAPI backend
-│   ├── api/         # API endpoints
-│   ├── models/      # Data models
-│   ├── services/    # Business logic
-│   └── database/    # Database operations
-└── frontend/        # Next.js frontend
-    ├── components/  # React components
-    ├── pages/      # Next.js pages
-    ├── services/   # API clients
-    └── styles/     # CSS/Tailwind styles
+│   ├── app/          # api/, services/, models/, schemas/, crud/, worker/ (arq), overview/
+│   └── alembic/      # migrations (sole author of the coord.* schema)
+├── frontend/         # Next.js frontend
+│   └── src/app/      # App Router: (app)/admin/coord/* operator console, (marketing)/
+├── docs/             # architecture and design docs
+└── terraform/        # infrastructure
 ```
 
 ## Tech Stack
@@ -54,15 +36,15 @@ qontinui-web/
 - SQLAlchemy (ORM)
 - PostgreSQL (Database)
 - Redis (Caching/Sessions)
-- Celery (Background tasks)
+- arq (Background tasks)
 
 ### Frontend
-- Next.js 14
-- React 18
+- Next.js 15
+- React 19
 - TypeScript
 - Tailwind CSS
 - Zustand (State management)
-- React Query (Data fetching)
+- TanStack React Query (Data fetching)
 
 ## Getting Started
 
@@ -76,12 +58,10 @@ qontinui-web/
 
 ```bash
 cd backend
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-pip install -r requirements.txt
+poetry install
 cp .env.example .env
 # Edit .env with your configuration
-uvicorn main:app --reload
+poetry run uvicorn app.main:app --reload
 ```
 
 ### Frontend Setup
@@ -89,9 +69,7 @@ uvicorn main:app --reload
 ```bash
 cd frontend
 npm install
-cp .env.example .env.local
-# Edit .env.local with your configuration
-npm run dev
+npm run dev  # serves http://localhost:3001
 ```
 
 ## Development
@@ -99,22 +77,24 @@ npm run dev
 ### Running with Docker
 
 ```bash
-docker-compose up -d
+docker-compose up -d  # Redis and the S3-compatible object store
 ```
 
 ### Database Migrations
 
 ```bash
 cd backend
-alembic upgrade head
+poetry run alembic upgrade head
 ```
+
+Alembic is the sole author of the `coord.*` schema; hand-author revisions rather than running `alembic revision --autogenerate`.
 
 ### Running Tests
 
 Backend:
 ```bash
 cd backend
-pytest
+poetry run pytest
 ```
 
 Frontend:
