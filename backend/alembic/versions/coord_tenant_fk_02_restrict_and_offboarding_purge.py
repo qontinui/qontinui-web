@@ -24,7 +24,10 @@ Table                  Key
 That action can never run: deleting a tenant that owns a row in any of them
 fails with a ``not_null_violation`` raised from inside the RI trigger. They are
 the only SET NULL tenant keys on a NOT NULL column (measured on a fresh
-database at ``launch_budget_02_session_window``). The decision re-points all
+database at ``launch_budget_02_session_window`` by reading ``pg_constraint``
+``confdeltype = 'n'`` keys to ``coord.tenants`` joined to
+``pg_attribute.attnotnull``: seven others are SET NULL, all on nullable
+columns). The decision re-points all
 four to ``ON DELETE RESTRICT`` — it loses nothing and keeps every later choice
 open, where CASCADE would silently destroy history — and adds an explicit
 offboarding step that removes a tenant's rows from these tables before the
@@ -47,9 +50,21 @@ expected shape:
    new rows and already refuses a tenant delete (an action applies whether or
    not the key is validated).
 2. ``VALIDATE CONSTRAINT k`` in its own transaction, scanning under SHARE
-   UPDATE EXCLUSIVE, which blocks neither reads nor writes. Every existing row
-   already satisfied the SET NULL key it replaced, so this cannot fail on data
-   the old key accepted.
+   UPDATE EXCLUSIVE, which blocks neither reads nor writes. When the replaced
+   key was itself validated (the measured state everywhere), every row already
+   satisfied it, so this cannot fail. Where the replaced key was ``NOT VALID``,
+   or there was no key, an orphan row fails it: the key is then left RESTRICT
+   ``NOT VALID`` (still enforcing new rows), and the retry validates it once
+   the orphan is dealt with.
+
+The swap in step 1 also locks ``coord.tenants`` ACCESS EXCLUSIVE: dropping a
+foreign key removes its trigger on the referenced table, where the
+``coord_tenant_fk_01`` idiom only ADDED keys (SHARE ROW EXCLUSIVE). The hold is
+one catalog-only statement per table, and the wait for it is bounded by the
+same 3s ``lock_timeout``; during that window every coord write that FK-checks a
+tenant queues behind it. A writer holding the child table while it FK-checks
+the tenant can also deadlock against the swap, and PostgreSQL then aborts one
+side. Either abort leaves an accepted state below, so the revision is re-run.
 
 The guard reads each key's STRUCTURE from ``pg_constraint`` (the
 ``lifecycle_02`` guard: referenced table, one column on each side, delete and
@@ -102,8 +117,8 @@ decision this revision does not take. ``EXECUTE`` on both is revoked from
 Downgrade
 =========
 
-Drops the two objects, then re-points the four keys back to
-``ON DELETE SET NULL`` with the same idiom and the same lock bound.
+Re-points the four keys back to ``ON DELETE SET NULL`` with the same idiom
+and the same lock bound, then drops the two objects.
 """
 
 import logging
@@ -285,6 +300,7 @@ AS $fn$
 DECLARE
     v_slug text;
     v_table text;
+    v_ctids tid[];
     v_deleted bigint;
     v_total bigint;
 BEGIN
@@ -307,16 +323,24 @@ BEGIN
     LOOP
         v_total := 0;
         LOOP
+            -- Exit on what the SELECT found, not on what the DELETE removed:
+            -- a batch whose rows were all concurrently updated deletes
+            -- nothing while rows remain. Both run in one transaction, so the
+            -- ctids stay valid until the DELETE.
             EXECUTE format(
-                'DELETE FROM coord.%1$I WHERE ctid = ANY (ARRAY('
-                'SELECT ctid FROM coord.%1$I WHERE tenant_id = $1 LIMIT $2))',
+                'SELECT ARRAY(SELECT ctid FROM coord.%I '
+                'WHERE tenant_id = $1 LIMIT $2)',
                 v_table)
+              INTO v_ctids
               USING p_tenant_id, p_batch_size;
+            EXIT WHEN cardinality(v_ctids) = 0;
+            EXECUTE format('DELETE FROM coord.%I WHERE ctid = ANY ($1)', v_table)
+              USING v_ctids;
             GET DIAGNOSTICS v_deleted = ROW_COUNT;
             v_total := v_total + v_deleted;
             COMMIT;
-            EXIT WHEN v_deleted = 0;
         END LOOP;
+        COMMIT;
         RAISE NOTICE 'tenant_offboarding_purge: deleted % row(s) from coord.% for tenant %',
             v_total, v_table, p_tenant_id;
     END LOOP;
@@ -335,7 +359,9 @@ COMMENT_PURGE_SQL = (
     "'Offboarding step 2: deletes the tenant''s rows from memories, "
     "agent_questions, agent_worktrees and agent_logs in committed batches. "
     "CALL outside a transaction block. Refuses unless the slug matches. Does "
-    "not delete the tenant row (coord_tenant_fk_02).'"
+    "not delete the tenant row. Until vacuum, each batch re-walks the dead "
+    "tuples of earlier ones: for a tenant owning most of agent_logs, use a "
+    "large batch and VACUUM between runs (coord_tenant_fk_02).'"
 )
 
 
@@ -351,7 +377,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Drop the offboarding objects, then put the four keys back to SET NULL."""
+    """Put the four keys back to SET NULL, then drop the offboarding objects.
+
+    The drops come AFTER the key moves so they commit with the version update:
+    the autocommit block commits whatever ran before it, and a lock_timeout in
+    it would otherwise leave this revision stamped with its objects gone.
+    """
+    _move_keys(target=_SET_NULL, source=_RESTRICT)
     op.execute(f"DROP PROCEDURE IF EXISTS {PURGE_SIGNATURE}")
     op.execute(f"DROP FUNCTION IF EXISTS {COUNTS_SIGNATURE}")
-    _move_keys(target=_SET_NULL, source=_RESTRICT)

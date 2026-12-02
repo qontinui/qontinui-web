@@ -13,10 +13,11 @@ Plan ``2026-12-02-tenant-delete-restricts-on-four-coord-tables-with-an-offboardi
 3. The purge refuses a wrong slug, an unknown tenant and a non-positive batch,
    and never deletes the tenant row itself.
 4. A RESTRICT key left ``NOT VALID`` by an interrupted run is validated on the
-   retry.
+   retry, a table with no tenant key gets one, and an interrupted downgrade
+   (a SET NULL key left ``NOT VALID``) is finished by the retry.
 5. A tenant key of a shape the revision never measured refuses the upgrade
    before ANY table is written.
-6. A second run changes nothing. A downgrade restores SET NULL and drops the
+6. A second run changes nothing (the same constraint rows, not rebuilt ones). A downgrade restores SET NULL and drops the
    offboarding objects; a re-upgrade restores RESTRICT.
 
 Substrate comes from ``_alembic_harness``: an ephemeral database inside the
@@ -125,6 +126,15 @@ def _keys(engine: Engine) -> dict[str, list[tuple[str, str, bool]]]:
 
 def _all(definition: str) -> dict[str, list[tuple[str, str, bool]]]:
     return {t: [(f"{t}_tenant_id_fkey", definition, True)] for t in _TABLES}
+
+
+def _key_oids(engine: Engine) -> list[int]:
+    rows = _exec(
+        engine,
+        "SELECT oid FROM pg_constraint WHERE conname = ANY(:names) ORDER BY conname",
+        {"names": [f"{t}_tenant_id_fkey" for t in _TABLES]},
+    ).fetchall()
+    return [r[0] for r in rows]
 
 
 def _offboarding_objects(engine: Engine) -> set[str]:
@@ -257,10 +267,13 @@ def test_a_tenant_delete_restricts_and_the_purge_clears_the_way() -> None:
         assert _delete_tenant_sqlstate(engine, gone) is None
         assert not _tenant_exists(engine, gone)
 
-        # Second run: unchanged.
+        # Second run: a no-op, not a rebuild (the same constraint rows).
+        oids = _key_oids(engine)
+        assert len(oids) == len(_TABLES)
         run_alembic(root, db_url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, db_url, "upgrade", _REVISION_ID)
         assert _keys(engine) == _all(_RESTRICT)
+        assert _key_oids(engine) == oids
 
         # Down restores SET NULL and drops the objects; re-up restores RESTRICT.
         run_alembic(root, db_url, "downgrade", _PARENT_REVISION_ID)
@@ -321,6 +334,36 @@ def test_a_restrict_key_left_not_valid_is_validated_on_the_retry() -> None:
         ]
         run_alembic(root, db_url, "upgrade", _REVISION_ID)
         assert _keys(engine) == _all(_RESTRICT)
+
+
+def test_a_table_with_no_tenant_key_gets_the_restrict_key() -> None:
+    admin_url = _admin_url_or_skip()
+    root = backend_root()
+    with ephemeral_database(admin_url, "tenantfk02nk") as (engine, db_url):
+        run_alembic(root, db_url, "upgrade", _PARENT_REVISION_ID)
+        _exec(
+            engine,
+            "ALTER TABLE coord.agent_logs DROP CONSTRAINT agent_logs_tenant_id_fkey",
+        )
+        assert _keys(engine)["agent_logs"] == []
+        run_alembic(root, db_url, "upgrade", _REVISION_ID)
+        assert _keys(engine) == _all(_RESTRICT)
+
+
+def test_an_interrupted_downgrade_is_finished_on_the_retry() -> None:
+    """The interrupted-downgrade state: agent_logs swapped back NOT VALID."""
+    admin_url = _admin_url_or_skip()
+    root = backend_root()
+    with ephemeral_database(admin_url, "tenantfk02dn") as (engine, db_url):
+        run_alembic(root, db_url, "upgrade", _REVISION_ID)
+        module = load_revision_module(_revision_path(), "_rev_coord_tenant_fk_02_dn")
+        _exec(engine, module.repoint_sql("agent_logs", "n"))
+        assert _keys(engine)["agent_logs"] == [
+            ("agent_logs_tenant_id_fkey", _SET_NULL + " NOT VALID", False)
+        ]
+        run_alembic(root, db_url, "downgrade", _PARENT_REVISION_ID)
+        assert _keys(engine) == _all(_SET_NULL)
+        assert _offboarding_objects(engine) == set()
 
 
 @pytest.mark.parametrize(
