@@ -5,7 +5,14 @@
  * next block that asks while a success stays cached.
  */
 
-import { act, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -48,13 +55,9 @@ vi.mock("@/contexts/tenant-context", async (original) => {
   };
 });
 
+import { ReportProvider } from "./ReportContext";
 import { InPageBody, fence } from "./__fixtures__/render";
-import {
-  REPORT_ID,
-  SLUG,
-  reportRead,
-  reportView,
-} from "./__fixtures__/reportView";
+import { SLUG, reportRead, reportView } from "./__fixtures__/reportView";
 
 const BLOCK = fence("report-items", `report: ${SLUG}`);
 const viewTitled = (title: string) =>
@@ -153,35 +156,145 @@ describe("a failed load", () => {
       ).toHaveLength(3)
     );
     expect(api.listResource).toHaveBeenCalledTimes(2);
-    expect(REPORT_ID).toBeTruthy();
   });
 });
 
-describe("two identical blocks in one document", () => {
-  it("get distinct UI Bridge ids, the first keeping the plain one", async () => {
+const ITEM = '[data-overview-block="report-items"]';
+const blockIds = () =>
+  [...document.querySelectorAll(ITEM)].map((el) =>
+    el.getAttribute("data-ui-bridge-id")
+  );
+const allIds = () =>
+  [...document.querySelectorAll("[data-ui-bridge-id]")].map((el) =>
+    el.getAttribute("data-ui-bridge-id")
+  );
+const duplicates = (ids: (string | null)[]) =>
+  ids.filter((id, i) => ids.indexOf(id) !== i);
+const PLAIN = `overview.report.${SLUG}.items.all`;
+
+async function blocks(count: number) {
+  await waitFor(() =>
+    expect(document.querySelectorAll(ITEM)).toHaveLength(count)
+  );
+  await waitFor(() => expect(shows("Alpha review")).toBe(true));
+}
+
+describe("identical blocks in one document", () => {
+  it("get distinct UI Bridge ids, one keeping the plain id", async () => {
+    serve(viewTitled("Alpha review"));
+    render(<InPageBody body={[BLOCK, BLOCK].join("\n\n")} />);
+    await blocks(2);
+    expect(new Set(blockIds()).size).toBe(2);
+    expect(blockIds()).toContain(PLAIN);
+    expect(duplicates(allIds())).toEqual([]);
+  });
+
+  it("stay unique when a live edit inserts an identical fence above, and when one is removed", async () => {
+    serve(viewTitled("Alpha review"));
+    const { rerender } = render(
+      <InPageBody body={[BLOCK, BLOCK].join("\n\n")} />
+    );
+    await blocks(2);
+
+    rerender(<InPageBody body={[BLOCK, BLOCK, BLOCK].join("\n\n")} />);
+    await blocks(3);
+    expect(new Set(blockIds()).size).toBe(3);
+    expect(duplicates(allIds())).toEqual([]);
+
+    rerender(<InPageBody body={BLOCK} />);
+    await blocks(1);
+    expect(blockIds()).toEqual([PLAIN]);
+    expect(duplicates(allIds())).toEqual([]);
+
+    // The numbers a removed block gave back are handed out again.
+    rerender(<InPageBody body={[BLOCK, BLOCK].join("\n\n")} />);
+    await blocks(2);
+    expect([...blockIds()].sort()).toEqual([PLAIN, `${PLAIN}#2`].sort());
+  });
+
+  it("keeps the plain id for a lone block under StrictMode", async () => {
     serve(viewTitled("Alpha review"));
     render(
-      <InPageBody
-        body={`${BLOCK}
+      <StrictMode>
+        <InPageBody body={BLOCK} />
+      </StrictMode>
+    );
+    await blocks(1);
+    expect(blockIds()).toEqual([PLAIN]);
+  });
 
-${BLOCK}`}
-      />
+  it("do not collide across two documents under one provider", async () => {
+    serve(viewTitled("Alpha review"));
+    render(
+      <ReportProvider views={[]}>
+        <InPageBody body={BLOCK} />
+        <InPageBody body={BLOCK} />
+      </ReportProvider>
     );
-    await waitFor(() =>
-      expect(
-        document.querySelectorAll('[data-overview-block="report-items"]')
-      ).toHaveLength(2)
-    );
-    await waitFor(() => expect(shows("Alpha review")).toBe(true));
-    const ids = [
-      ...document.querySelectorAll('[data-overview-block="report-items"]'),
-    ].map((el) => el.getAttribute("data-ui-bridge-id"));
-    expect(new Set(ids).size).toBe(2);
-    expect(ids).toContain(`overview.report.${SLUG}.items.all`);
-    // No id on the page is used twice.
-    const all = [...document.querySelectorAll("[data-ui-bridge-id]")].map(
-      (el) => el.getAttribute("data-ui-bridge-id")
-    );
-    expect(all.filter((id, i) => all.indexOf(id) !== i)).toEqual([]);
+    await blocks(2);
+    expect(new Set(blockIds()).size).toBe(2);
+    expect(
+      duplicates(allIds().filter((id) => id?.startsWith("overview.report.")))
+    ).toEqual([]);
   });
 });
+
+describe("a project visited again", () => {
+  it("reads afresh on A -> B -> A and drops the first visit's late answer", async () => {
+    let answerFirstA: (v: unknown) => void = () => {};
+    api.listResource.mockImplementationOnce(
+      () => new Promise((resolve) => (answerFirstA = resolve))
+    );
+    render(<InPageBody body={BLOCK} />);
+    await waitFor(() => expect(api.listResource).toHaveBeenCalledTimes(1));
+
+    serve(viewTitled("Beta review"));
+    act(() => project.set("project-b"));
+    await waitFor(() => expect(shows("Beta review")).toBe(true));
+
+    serve(viewTitled("Alpha again"));
+    act(() => project.set("project-a"));
+    await waitFor(() => expect(shows("Alpha again")).toBe(true));
+    // A new visit: a fresh read, not the first visit's.
+    expect(api.listResource).toHaveBeenCalledTimes(3);
+
+    const stale = viewTitled("Alpha first visit");
+    api.fetchReportView.mockResolvedValue(stale);
+    await act(async () => {
+      answerFirstA({ items: [stale.report], total: 1, degraded: null });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(shows("Alpha first visit")).toBe(false);
+    expect(shows("Alpha again")).toBe(true);
+  });
+});
+
+describe("a report that failed to load", () => {
+  it("offers Try again, which reads it again", async () => {
+    api.listResource.mockRejectedValueOnce(
+      new Error("GET /api/v1/overview/reports failed: 503 - down")
+    );
+    serveAfterFailure();
+    render(<InPageBody body={BLOCK} />);
+    const button = await screen.findByRole("button", { name: "Try again" });
+    expect(button.getAttribute("data-ui-bridge-id")).toBe(
+      `${PLAIN}.retry.button`
+    );
+    expect(api.listResource).toHaveBeenCalledTimes(1);
+    fireEvent.click(button);
+    await waitFor(() => expect(shows("Alpha review")).toBe(true));
+    expect(api.listResource).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+function serveAfterFailure() {
+  const view = viewTitled("Alpha review");
+  api.listResource.mockImplementation(async () => ({
+    items: [view.report],
+    total: 1,
+    can_edit: false,
+    degraded: null,
+  }));
+  api.fetchReportView.mockResolvedValue(view);
+}

@@ -12,6 +12,7 @@
  */
 
 import type { ReactNode } from "react";
+import { useUIComponent } from "@qontinui/ui-bridge/react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { describeFailure } from "@/components/overview/LoadFailure";
 import { Provenance } from "@/components/presentation/Provenance";
@@ -53,7 +54,7 @@ export function BlockNotice({
   detail,
   uiBridgeId,
   tone = "info",
-  live = false,
+  live,
   children,
 }: {
   title: ReactNode;
@@ -62,16 +63,17 @@ export function BlockNotice({
   /** `problem` for a block a writer must fix or a read that failed. */
   tone?: "info" | "problem";
   /**
-   * A live region, announced when it appears: for a notice that replaces
-   * content already on screen (a read that failed after loading). A notice
-   * that is simply part of the page is not one.
+   * A live region, announced when it appears. Defaults to true for a
+   * `problem` notice (a read that failed, a block that cannot show: it
+   * replaces content a reader was waiting for) and false for an informational
+   * one, which is simply part of the page. An explicit value wins.
    */
   live?: boolean;
   children?: ReactNode;
 }) {
   return (
     <div
-      role={live ? "status" : undefined}
+      role={(live ?? tone === "problem") ? "status" : undefined}
       className={cn(
         "border-l-2 pl-4",
         tone === "problem" ? "border-destructive" : "border-border"
@@ -86,6 +88,42 @@ export function BlockNotice({
       )}
       {children}
     </div>
+  );
+}
+
+/** "Try again" for a report that failed to load: reads it again. */
+function RetryRead({
+  retry,
+  uiBridgeId,
+}: {
+  retry: () => void;
+  uiBridgeId: string;
+}) {
+  useUIComponent({
+    id: uiBridgeId,
+    name: "Try again",
+    description: "Reads this report again",
+    actions: [
+      {
+        id: "retry",
+        label: "Try again",
+        effect: "read" as const,
+        handler: () => {
+          retry();
+          return true;
+        },
+      },
+    ],
+  });
+  return (
+    <button
+      type="button"
+      onClick={retry}
+      className="mt-2 rounded-md border border-border px-3 py-1.5 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      data-ui-bridge-id={`${uiBridgeId}.button`}
+    >
+      Try again
+    </button>
   );
 }
 
@@ -133,6 +171,7 @@ export function ReportNotReady({
       detail={describeFailure(state.message)}
       uiBridgeId={`${uiBridgeId}.error`}
     >
+      <RetryRead retry={state.retry} uiBridgeId={`${uiBridgeId}.retry`} />
       <details className="mt-2 text-xs text-muted-foreground">
         <summary className="inline-block cursor-pointer select-none rounded-sm py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           Technical details
