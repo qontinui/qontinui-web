@@ -43,7 +43,7 @@ export interface HistorySource<R> {
   revert: (id: string, version: number, current: number) => Promise<R>;
 }
 
-const pageSource: HistorySource<PageRecord> = {
+export const pageHistorySource: HistorySource<PageRecord> = {
   list: (id) => fetchPageVersions<PageVersionList>(id),
   one: (id, version) => fetchPageVersion<VersionView>(id, version),
   revert: (id, version, current) =>
@@ -59,17 +59,17 @@ export function PageHistory<R extends { id: string; version: number }>({
   canEdit,
   onRestored,
   uiBridgeId,
-  source = pageSource as unknown as HistorySource<R>,
-  noun = "page",
+  source,
+  noun,
 }: {
   page: R;
   canEdit: boolean;
   /** The record as the restore (or a newer save somebody else made) left it. */
   onRestored: (page: R) => void;
   uiBridgeId: string;
-  source?: HistorySource<R>;
-  /** What the record is called in the sentences about it. */
-  noun?: string;
+  source: HistorySource<R>;
+  /** What the record is called in the sentences about it ("page"). */
+  noun: string;
 }) {
   const [open, setOpen] = useState(false);
   const [versions, setVersions] = useState<Loadable<PageVersionList>>({

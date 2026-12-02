@@ -15,7 +15,7 @@ vi.mock("@/components/overview/editing/api", async (importOriginal) => ({
 }));
 
 import { VersionConflictError } from "@/components/overview/editing/api";
-import { PageHistory } from "./PageHistory";
+import { PageHistory, pageHistorySource } from "./PageHistory";
 
 const page: PageRecord = {
   id: "p1",
@@ -75,6 +75,8 @@ async function openVersionOne(canEdit: boolean, onRestored = vi.fn()) {
       canEdit={canEdit}
       onRestored={onRestored}
       uiBridgeId="t.h"
+      source={pageHistorySource}
+      noun="page"
     />
   );
   fireEvent.click(screen.getByRole("button", { name: "Version history (2)" }));
@@ -171,6 +173,8 @@ describe("PageHistory", () => {
         canEdit={false}
         onRestored={vi.fn()}
         uiBridgeId="t.h"
+        source={pageHistorySource}
+        noun="page"
       />
     );
     fireEvent.click(
@@ -226,6 +230,8 @@ describe("PageHistory", () => {
         canEdit={false}
         onRestored={vi.fn()}
         uiBridgeId="t.h"
+        source={pageHistorySource}
+        noun="page"
       />
     );
     fireEvent.click(

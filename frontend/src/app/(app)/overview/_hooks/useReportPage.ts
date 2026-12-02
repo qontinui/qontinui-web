@@ -24,6 +24,8 @@ export type ReportPageState =
   | { state: "loading" }
   | { state: "error"; message: string }
   | { state: "missing" }
+  /** The report exists but is not shared with this reader. */
+  | { state: "not-shared" }
   | { state: "ready"; report: ReportRecord };
 
 export function useReportPage(
@@ -53,9 +55,11 @@ export function useReportPage(
     state = { state: "error", message: found.list.message };
   else if (!match) {
     // The store answered but could not see its data: "none" would be a guess.
-    state = found.list.degraded
-      ? { state: "error", message: found.list.degraded }
-      : { state: "missing" };
+    // And a report withheld from this reader exists: it is not "no such".
+    if (found.list.degraded)
+      state = { state: "error", message: found.list.degraded };
+    else if (found.list.withheld) state = { state: "not-shared" };
+    else state = { state: "missing" };
   } else if (
     record.record.state === "loading" ||
     (record.record.state === "ready" && record.record.item.id !== match.id)
@@ -79,29 +83,61 @@ export function useReportPage(
   return { state, update: record.update, replace: record.replace, reload };
 }
 
+export type ReportViewState =
+  | { state: "loading" }
+  | { state: "error"; message: string }
+  | { state: "ready"; view: ReportView };
+
 /**
- * The report's view for the blocks. A refresh keeps the last view until the
- * new one lands (so the page does not flash), and drops it when the new read
- * fails: a stale view would show a stop somebody has since withdrawn.
- * `null` hands the blocks to the provider's own load, which says what failed.
+ * The report's view for the blocks, as the page owns it. A refresh keeps the
+ * last view until the new one lands (so the page does not flash); a refresh
+ * that FAILS is an error, never the last view, which would show a stop
+ * somebody has since withdrawn. `retry` reads again and settles once it has.
  */
 export function useReportView(
   reportId: string | null,
   { hold, refreshKey }: { hold: boolean; refreshKey: unknown }
-): ReportView | null {
-  const [view, setView] = useState<{ id: string; view: ReportView } | null>(
-    null
-  );
+) {
+  const [held, setHeld] = useState<{
+    id: string;
+    result: ReportViewState;
+  } | null>(null);
   useEffect(() => {
     if (hold || reportId === null) return;
     let live = true;
     fetchReportView<ReportView>(reportId).then(
-      (next) => live && setView({ id: reportId, view: next }),
-      () => live && setView(null)
+      (view) =>
+        live && setHeld({ id: reportId, result: { state: "ready", view } }),
+      (err: unknown) =>
+        live &&
+        setHeld({
+          id: reportId,
+          result: {
+            state: "error",
+            message: err instanceof Error ? err.message : String(err),
+          },
+        })
     );
     return () => {
       live = false;
     };
   }, [reportId, hold, refreshKey]);
-  return view && view.id === reportId ? view.view : null;
+  const retry = useCallback(async () => {
+    if (reportId === null) return;
+    try {
+      const view = await fetchReportView<ReportView>(reportId);
+      setHeld({ id: reportId, result: { state: "ready", view } });
+    } catch (err) {
+      setHeld({
+        id: reportId,
+        result: {
+          state: "error",
+          message: err instanceof Error ? err.message : String(err),
+        },
+      });
+    }
+  }, [reportId]);
+  const state: ReportViewState =
+    held && held.id === reportId ? held.result : { state: "loading" };
+  return { state, retry };
 }
