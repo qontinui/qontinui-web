@@ -64,7 +64,7 @@ import {
 const NONE = "none";
 
 /** The answer fields of a row — what the read-only record renders. */
-export type PolicyVoidRecord = Pick<
+type PolicyVoidRecord = Pick<
   AgentQuestionRow,
   | "policy_void_response"
   | "policy_void_responded_at"
@@ -124,9 +124,9 @@ export function QuestionPolicyVoid({
   onAnswered,
 }: {
   question: AgentQuestionRow;
-  /** Called after coord recorded the answer, with the record now shown, so
-   *  the page can know the void is answered before its re-read lands. */
-  onAnswered: (record: PolicyVoidRecord) => void;
+  /** Called after coord recorded the answer (2xx), so the page knows the void
+   *  is answered before its re-read lands, and re-reads the row. */
+  onAnswered: () => void;
 }) {
   const policyVoid = derivePolicyVoid(question);
   const [choice, setChoice] = useState<string>(NONE);
@@ -159,14 +159,13 @@ export function QuestionPolicyVoid({
       });
       // Show the record now and keep the controls gone; the re-read below
       // only refreshes it. `submitting` stays true on this path on purpose.
-      const next = recordAfterAnswer(returned, choice);
-      setRecorded(next);
+      setRecorded(recordAfterAnswer(returned, choice));
       toast.success(
         choice === NONE
           ? "Recorded: no change to policy"
           : "Pending policy proposal opened for review"
       );
-      onAnswered(next);
+      onAnswered();
     } catch (e) {
       toast.error(
         e instanceof Error ? e.message : "Failed to answer the policy void"
