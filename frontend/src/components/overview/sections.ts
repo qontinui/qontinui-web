@@ -32,6 +32,7 @@ import {
 export type OverviewClientKey =
   | "summary"
   | "objectives"
+  | "reports"
   | "timeline"
   | "costs"
   | "team"
@@ -89,7 +90,7 @@ const SECTIONS: readonly Omit<OverviewSection, "clientKey">[] = [
   {
     id: "overview-reports",
     label: "Reports",
-    route: "/overview/reports",
+    route: "/reports",
     icon: ChartLine,
     description:
       "Progress reports for stakeholders, with a timeline of how things changed",
