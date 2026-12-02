@@ -132,7 +132,7 @@ ACCESS EXCLUSIVE lock queues behind any long reader and stalls every coord read
 and write on the table behind it) and re-run the CREATE below by hand.
 
 Revision ID: coord_pr_events_phantom_close_head_idx
-Revises: agent_launch_01_agent_launch_dispatches
+Revises: warm_swept_01_sessions_warm_swept_at
 Create Date: 2026-12-01
 
 """
@@ -143,7 +143,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_pr_events_phantom_close_head_idx"
-down_revision: str | None = "agent_launch_01_agent_launch_dispatches"
+down_revision: str | None = "warm_swept_01_sessions_warm_swept_at"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

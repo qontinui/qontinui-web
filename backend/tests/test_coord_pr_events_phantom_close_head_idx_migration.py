@@ -111,7 +111,7 @@ sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
 import check_coord_column_drops as guard  # noqa: E402
 
 _REVISION_ID = "coord_pr_events_phantom_close_head_idx"
-_PARENT_REVISION_ID = "agent_launch_01_agent_launch_dispatches"
+_PARENT_REVISION_ID = "warm_swept_01_sessions_warm_swept_at"
 _REVISION_FILENAME = f"{_REVISION_ID}.py"
 _INDEX_NAME = "idx_pr_events_phantom_close_head"
 
