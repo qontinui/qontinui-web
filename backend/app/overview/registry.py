@@ -35,11 +35,11 @@ from app.overview.reports import (
     REPORT_SERVED_TEXT,
     SNAPSHOT_SERVED_TEXT,
     ReportCreate,
-    ReportRead,
     ReportSnapshotCreate,
     ReportSnapshotRead,
     ReportSnapshotUpdate,
     ReportUpdate,
+    StakeholderReportRead,
     report_snapshot_store,
     report_store,
 )
@@ -299,7 +299,7 @@ REGISTRY: dict[str, ResourceSpec] = {
                 "fixed and always served."
             ),
             permission="editing_roles",
-            read_model=ReportRead,
+            read_model=StakeholderReportRead,
             create_model=ReportCreate,
             update_model=ReportUpdate,
             operations=frozenset({"list", "get", "create", "update", "delete"}),
