@@ -29,7 +29,14 @@ import {
   fence,
   serveReports,
 } from "./__fixtures__/render";
-import { SLUG, reportView } from "./__fixtures__/reportView";
+import {
+  SLUG,
+  cell,
+  docAt,
+  reportView,
+  scorecard,
+  stopAt,
+} from "./__fixtures__/reportView";
 
 const SCORECARD = fence(
   "report-scorecard",
@@ -186,5 +193,28 @@ describe("report-scorecard", () => {
       await screen.findByText("This report can't be read right now.")
     ).toBeTruthy();
     expect(screen.queryByText(/No report named/)).toBeNull();
+  });
+
+  it("reads a column named like an inherited property as an unmeasured cell, never NaN", async () => {
+    const table = scorecard({
+      intake: { clarity: cell(2), leanness: cell(3) },
+      billing: { clarity: cell(3), leanness: cell(4) },
+      overall: { clarity: cell(2.5), leanness: cell(3.5) },
+    });
+    table.columns.push({ id: "constructor", label: "Odd", help: null });
+    serveReports(api, [
+      reportView({
+        snapshots: [
+          stopAt(1),
+          stopAt(2),
+          stopAt(3, { data: docAt(3, { tables: [table] }) }),
+        ],
+      }),
+    ]);
+    render(<InIntentSection body={SCORECARD} />);
+    await shown();
+    const odd = cellAt("intake", "constructor")!;
+    expect(odd.textContent).toMatch(/not measured/);
+    expect(odd.textContent).not.toMatch(/NaN|function|\[native/);
   });
 });
