@@ -3,7 +3,7 @@
  * `2026-09-19-project-overview-for-business-leaders` Phase 9; plan
  * `2026-11-07-interactive-stakeholder-reports-in-the-project-overview` D3):
  * one headline figure, read the way the page that owns it reads it — the
- * Timeline's forecast through its hooks, the work counts through the
+ * Timeline's schedule through `useSchedule`, the work counts through the
  * Summary's own loader — with its source and as-of, and "not measured —
  * <reason>" for a figure that cannot be produced.
  */
@@ -12,10 +12,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  listResource: vi.fn(),
-  getResource: vi.fn(),
+  fetchSchedule: vi.fn(),
   fetchChangeLog: vi.fn(async () => ({ entries: [], truncated: false })),
-  fetchForecast: vi.fn(),
   fetchProjectState: vi.fn(),
 }));
 vi.mock("@/app/(app)/overview/_hooks/useOverviewProject", () => ({
@@ -28,13 +26,11 @@ vi.mock("@/app/(app)/overview/_hooks/useOverviewProject", () => ({
 }));
 vi.mock("@/components/overview/editing/api", async (original) => ({
   ...(await original<object>()),
-  listResource: mocks.listResource,
-  getResource: mocks.getResource,
   fetchChangeLog: mocks.fetchChangeLog,
 }));
-vi.mock("@/app/(app)/overview/_lib/timeline-api", async (original) => ({
+vi.mock("@/app/(app)/overview/_lib/schedule-api", async (original) => ({
   ...(await original<object>()),
-  fetchForecast: mocks.fetchForecast,
+  fetchSchedule: mocks.fetchSchedule,
 }));
 vi.mock("@/lib/api/operations/projectState", async (original) => ({
   ...(await original<object>()),
@@ -44,8 +40,14 @@ vi.mock("@/components/overview/editing/permissions", () => ({
   useResourceDescriptor: () => null,
 }));
 
+import { known, unknown } from "@/app/(app)/overview/_lib/schedule-fixtures";
+import type {
+  ForecastValue,
+  GateView,
+  PhaseView,
+} from "@/app/(app)/overview/_lib/schedule-api";
 import { InIntentSection, fence } from "./__fixtures__/render";
-import { ESTIMATE, FORECAST, serveSchedule } from "./__fixtures__/timeline";
+import { FORECAST_VALUE, GATES, knownSchedule } from "./__fixtures__/schedule";
 
 function kpi(figure: string) {
   return document.querySelector(
@@ -90,24 +92,32 @@ const STATE = {
   },
 };
 
+const SOURCE = /^source: the project record, as the Timeline shows it · as of /;
+const NO_DATES =
+  "not measured — the phases have no planned dates to forecast from";
+
+function both(a: string, b: string): string {
+  return [fence(`overview-kpi ${a}`), "", fence(`overview-kpi ${b}`)].join(
+    "\n"
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  serveSchedule(mocks.listResource);
-  mocks.getResource.mockResolvedValue({ item: ESTIMATE, can_edit: false });
-  mocks.fetchForecast.mockResolvedValue(FORECAST);
+  mocks.fetchSchedule.mockResolvedValue(knownSchedule());
   mocks.fetchProjectState.mockResolvedValue(STATE);
 });
 
 describe("overview-kpi — the Timeline's figures", () => {
   it("reads Phase 9's shorthand and shows the forecast finish with its source and as-of", async () => {
     render(<InIntentSection body={fence("overview-kpi forecast-finish")} />);
-    expect((await value("forecast-finish")).textContent).toBe("17 Apr 2026");
+    expect((await value("forecast-finish")).textContent).toBe("12 Feb 2027");
     const block = kpi("forecast-finish")!;
     expect(block.textContent).toMatch(/^Expected to finish/);
     expect(block.querySelector("[data-provenance]")?.textContent).toMatch(
-      /^source: the project's estimate and its recorded progress · as of /
+      SOURCE
     );
-    expect(mocks.fetchForecast).toHaveBeenCalledWith("e1");
+    expect(mocks.fetchSchedule).toHaveBeenCalled();
   });
 
   it("words a slip — never a bare signed number", async () => {
@@ -115,72 +125,95 @@ describe("overview-kpi — the Timeline's figures", () => {
     expect((await value("slip")).textContent).toBe("3 weeks late");
   });
 
-  it("says where the project is now, and its next gate with what passing it takes", async () => {
-    render(
-      <InIntentSection
-        body={[
-          fence("overview-kpi current-phase"),
-          "",
-          fence("overview-kpi next-gate"),
-        ].join("\n")}
-      />
-    );
-    expect((await value("current-phase")).textContent).toBe("A1 Discovery");
+  it("says where the project is now, and its next gate", async () => {
+    render(<InIntentSection body={both("current-phase", "next-gate")} />);
+    expect((await value("current-phase")).textContent).toBe("F2 First release");
     expect(kpi("current-phase")!.textContent).toMatch(
-      /The phase under way now\./
+      /1 of 3 phases have no confirmed state yet\./
     );
-    expect((await value("next-gate")).textContent).toBe("A1 Discovery");
-    expect(kpi("next-gate")!.textContent).toMatch(/Gate A1/);
+    expect((await value("next-gate")).textContent).toBe("Release readiness");
   });
 
-  it("says 'not measured' with the server's reason when there is no forecast — never 0 or a blank", async () => {
-    mocks.fetchForecast.mockResolvedValue({
-      ...FORECAST,
-      forecast_finish: null,
-      slip_days: null,
-      unavailable: [
-        {
-          figure: "forecast",
-          reason: "phase_dates_missing",
-          detail: "No forecast while A2 (Build) has no planned start and end.",
+  it("says every gate is decided only when the record holds gates and none is pending", async () => {
+    mocks.fetchSchedule.mockResolvedValue(
+      knownSchedule({
+        gates: {
+          ...knownSchedule().gates,
+          items: known<GateView[]>([GATES[0]!]),
         },
-      ],
-    });
-    render(
-      <InIntentSection
-        body={[
-          fence("overview-kpi forecast-finish"),
-          "",
-          fence("overview-kpi slip"),
-        ].join("\n")}
-      />
+      })
     );
+    render(<InIntentSection body={fence("overview-kpi next-gate")} />);
+    expect((await value("next-gate")).textContent).toBe("All gates decided");
+  });
+
+  it("says 'not measured' with the reason when the forecast is unknown — never 0 or a blank", async () => {
+    mocks.fetchSchedule.mockResolvedValue(
+      knownSchedule({ forecast: unknown("phase_dates_missing") })
+    );
+    render(<InIntentSection body={both("forecast-finish", "slip")} />);
     for (const figure of ["forecast-finish", "slip"]) {
       const shown = await value(figure);
-      expect(shown.textContent).toBe(
-        "not measured — No forecast while A2 (Build) has no planned start and end."
-      );
+      expect(shown.textContent).toBe(NO_DATES);
       expect(shown.textContent).not.toMatch(/\b0\b/);
     }
   });
 
-  it("says 'not measured' for a project with no schedule yet", async () => {
-    serveSchedule(mocks.listResource, { estimates: [] });
-    render(<InIntentSection body={fence("overview-kpi forecast-finish")} />);
-    expect((await value("forecast-finish")).textContent).toBe(
-      "not measured — this project has no schedule yet"
+  it("says 'not measured' when a known forecast carries no slip or finish", async () => {
+    mocks.fetchSchedule.mockResolvedValue(
+      knownSchedule({
+        forecast: known<ForecastValue>({
+          ...FORECAST_VALUE,
+          slip_days: null,
+          forecast_finish: null,
+        }),
+      })
     );
-    expect(mocks.fetchForecast).not.toHaveBeenCalled();
+    render(<InIntentSection body={both("forecast-finish", "slip")} />);
+    expect((await value("forecast-finish")).textContent).toBe(
+      "not measured — the forecast gives no finish date"
+    );
+    expect((await value("slip")).textContent).toBe(
+      "not measured — the forecast gives no slip yet"
+    );
   });
 
-  it("says the figure can't be read when the forecast read fails", async () => {
-    mocks.fetchForecast.mockRejectedValue(
-      new Error("GET /api/v1/overview/estimates/e1/forecast failed: 503 - down")
+  it("says 'not measured' for phases and gates the record does not hold, with the reason", async () => {
+    mocks.fetchSchedule.mockResolvedValue(
+      knownSchedule({
+        phases: unknown<PhaseView[]>("no_programme"),
+        gates: { ...knownSchedule().gates, items: known<GateView[]>([]) },
+      })
+    );
+    render(<InIntentSection body={both("current-phase", "next-gate")} />);
+    expect((await value("current-phase")).textContent).toBe(
+      "not measured — no delivery programme is recorded for this project"
+    );
+    expect((await value("next-gate")).textContent).toBe(
+      "not measured — no decision gates are recorded for this project"
+    );
+  });
+
+  it("shows loading while the schedule is read — not a figure, not a failure", async () => {
+    mocks.fetchSchedule.mockImplementation(() => new Promise(() => {}));
+    render(<InIntentSection body={fence("overview-kpi slip")} />);
+    await waitFor(() => expect(kpi("slip")).not.toBeNull());
+    expect(kpi("slip")!.textContent).not.toMatch(/not measured/);
+    expect(kpi("slip")!.textContent).not.toMatch(/can't be read/);
+    expect(
+      kpi("slip")!.querySelector('[data-ui-bridge-id$=".value"]')
+    ).toBeNull();
+  });
+
+  it("says the figure can't be read when the schedule read fails — not 'not measured'", async () => {
+    mocks.fetchSchedule.mockRejectedValue(
+      new Error("GET /api/v1/overview/schedule failed: 503 - down")
     );
     render(<InIntentSection body={fence("overview-kpi slip")} />);
     expect(
       await screen.findByText("This figure can't be read right now.")
     ).toBeTruthy();
+    expect(kpi("slip")!.textContent).not.toMatch(/not measured/);
   });
 });
 
@@ -211,8 +244,8 @@ describe("overview-kpi — the work counts", () => {
   });
 
   it("shares one read per request across the document's blocks", async () => {
-    // Three work figures and two forecast figures: coord's project state is
-    // read once and the forecast once — not once per block.
+    // Three work figures and two schedule figures: coord's project state is
+    // read once and the schedule once — not once per block.
     render(
       <InIntentSection
         body={[
@@ -227,14 +260,10 @@ describe("overview-kpi — the work counts", () => {
     expect((await value("work-done")).textContent).toBe("4");
     expect((await value("work-in-progress")).textContent).toBe("3");
     expect((await value("work-planned")).textContent).toBe("3");
-    expect((await value("forecast-finish")).textContent).toBe("17 Apr 2026");
+    expect((await value("forecast-finish")).textContent).toBe("12 Feb 2027");
     expect((await value("slip")).textContent).toBe("3 weeks late");
     expect(mocks.fetchProjectState).toHaveBeenCalledTimes(1);
-    expect(mocks.fetchForecast).toHaveBeenCalledTimes(1);
-    // The estimates both forecast figures plan from: one read as well.
-    expect(
-      mocks.listResource.mock.calls.filter(([path]) => path === "estimates")
-    ).toHaveLength(1);
+    expect(mocks.fetchSchedule).toHaveBeenCalledTimes(1);
   });
 
   it("says 'not measured' when the count could not be read — never zeros", async () => {
