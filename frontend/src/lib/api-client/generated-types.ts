@@ -9777,11 +9777,11 @@ export interface paths {
          *     collapse). 404 when the root does not exist in the caller's tenant
          *     (cross-tenant ids are never disclosed).
          *
-         *     A scope :func:`withheld_scopes` withholds from this principal
-         *     (``session``, for a device JWT) is invisible to the walk: such a root
-         *     answers the same 404 as an unknown one, and the walk never steps onto
-         *     such a node — so neither the node nor any edge into it, nor anything
-         *     reached only through it, is returned.
+         *     A row :func:`scope_visibility` hides from this principal (``session``
+         *     rows and other devices' ``agent`` rows, for a device JWT) is invisible
+         *     to the walk: such a root answers the same 404 as an unknown one, and the
+         *     walk never steps onto such a node — so neither the node nor any edge
+         *     into it, nor anything reached only through it, is returned.
          */
         post: operations["api_v1_memory_graph_post"];
         delete?: never;
@@ -9854,10 +9854,9 @@ export interface paths {
          *     unaccepted model tag), which leaves the job ``claimed`` so the runner
          *     can still post a correct result before its lease expires.
          *
-         *     A job with a target in a scope :func:`withheld_scopes` withholds from
-         *     this principal is the same 404 as an unknown job, on the failure path
-         *     too: such a principal may not write onto that row, nor learn the job
-         *     exists.
+         *     A job with a target :func:`scope_visibility` hides from this principal
+         *     is the same 404 as an unknown job, on the failure path too: such a
+         *     principal may not write onto that row, nor learn the job exists.
          */
         post: operations["api_v1_memory_jobs_job_id_result_post"];
         delete?: never;
@@ -9945,9 +9944,14 @@ export interface paths {
          *     The request body is ``extra="forbid"``: an unrecognized key is a 422
          *     naming the field rather than a silently wider query.
          *
-         *     ``scopes`` naming a scope :func:`withheld_scopes` withholds from this
+         *     ``scopes`` naming a scope :func:`scope_visibility` withholds from this
          *     principal (``session``, for a device JWT) is a 403: the caller asked for
-         *     a partition this door cannot prove is theirs.
+         *     a partition this door cannot prove is theirs. ``scopes`` naming
+         *     ``agent`` resolves ``scope_ref`` first (:func:`_resolve_agent_scope_ref`):
+         *     a device's omitted ref becomes its own device id — the retrieval arms
+         *     match agent rows on ``scope_ref = :scope_ref``, so an unresolved
+         *     omission would return no agent row at all — and another device's ref is
+         *     a 403. ``query_echo.scope_ref`` echoes the RESOLVED ref.
          */
         post: operations["api_v1_memory_query_post"];
         delete?: never;
@@ -9979,10 +9983,11 @@ export interface paths {
          *     batch in random order) and stable under concurrent writes (new rows
          *     only ever prepend).
          *
-         *     Rows in a scope :func:`withheld_scopes` withholds from this principal
-         *     (``session``, for a device JWT) are LEFT OUT — filtered in SQL, so a
-         *     page is still ``limit`` rows of what the caller may see and the cursor
-         *     stays exact — and so is a visible row's link whose target is one.
+         *     Rows :func:`scope_visibility` hides from this principal (``session``
+         *     rows and other devices' ``agent`` rows, for a device JWT) are LEFT OUT —
+         *     filtered in SQL, so a page is still ``limit`` rows of what the caller
+         *     may see and the cursor stays exact — and so is a visible row's link
+         *     whose target is one.
          */
         get: operations["api_v1_memory_records_get"];
         put?: never;
@@ -9996,11 +10001,13 @@ export interface paths {
          *     carries its own caller-computed ``embedding`` (+ ``embedding_model``)
          *     or neither, in which case that row is stored unvectorized.
          *
-         *     A record naming a scope :func:`withheld_scopes` withholds from this
-         *     principal (``session``, for a device JWT) refuses the WHOLE batch with
-         *     403 before anything is written. A record whose CONTENT is already held
-         *     by a live row in such a scope refuses the batch with 409 and no id — see
-         *     :func:`_withheld_duplicate_conflict`.
+         *     A record naming a scope :func:`scope_visibility` withholds from this
+         *     principal (``session``, for a device JWT), or another device's ``agent``
+         *     partition, refuses the WHOLE batch with 403 before anything is written;
+         *     an ``agent`` record that omits ``scope_ref`` is written into the
+         *     caller's own (:func:`_resolve_agent_scope_ref`). A record whose CONTENT
+         *     is already held by a live row the caller cannot see refuses the batch
+         *     with 409 and no id — see :func:`_withheld_duplicate_conflict`.
          */
         post: operations["api_v1_memory_records_post"];
         delete?: never;
@@ -10028,9 +10035,9 @@ export interface paths {
          *     :class:`MemoryRecordByIdResponse` for the precedence. A tombstoned
          *     row's ``title`` and ``content`` are withheld (``null``).
          *
-         *     404 when the id does not exist OR belongs to another tenant OR sits in
-         *     a scope :func:`withheld_scopes` withholds from this principal — the
-         *     three are deliberately indistinguishable. Read-only: does not bump
+         *     404 when the id does not exist OR belongs to another tenant OR is hidden
+         *     from this principal by :func:`scope_visibility` — the three are
+         *     deliberately indistinguishable. Read-only: does not bump
          *     ``access_count``.
          */
         get: operations["api_v1_memory_records_memory_id_get"];
@@ -10040,9 +10047,9 @@ export interface paths {
          * Delete Record
          * @description Tombstone a record (``is_tombstone = true, valid_until = now()``).
          *
-         *     404 for records that don't exist in the caller's tenant, or that sit in
-         *     a scope :func:`withheld_scopes` withholds from this principal — the
-         *     same detail either way, and the withheld row is left untouched.
+         *     404 for records that don't exist in the caller's tenant, or that
+         *     :func:`scope_visibility` hides from this principal — the same detail
+         *     either way, and the hidden row is left untouched.
          */
         delete: operations["api_v1_memory_records_memory_id_delete"];
         options?: never;
@@ -10078,8 +10085,8 @@ export interface paths {
          *     passes.
          *
          *     404 for records that don't exist in the caller's tenant (cross-tenant
-         *     ids are never disclosed), or that sit in a scope :func:`withheld_scopes`
-         *     withholds from this principal — the same detail, and nothing written.
+         *     ids are never disclosed), or that :func:`scope_visibility` hides from
+         *     this principal — the same detail, and nothing written.
          */
         put: operations["api_v1_memory_records_memory_id_hold_put"];
         post?: never;
@@ -10096,8 +10103,8 @@ export interface paths {
          *
          *     Idempotent: releasing an unheld record is a no-op that reports
          *     ``held=False``. 404 only when the record does not exist in the
-         *     caller's tenant, or sits in a scope :func:`withheld_scopes` withholds
-         *     from this principal (the same detail; nothing written).
+         *     caller's tenant, or is hidden from this principal by
+         *     :func:`scope_visibility` (the same detail; nothing written).
          */
         delete: operations["api_v1_memory_records_memory_id_hold_delete"];
         options?: never;
@@ -10127,12 +10134,19 @@ export interface paths {
          *     the comment on the insert below for why the two go opposite ways.
          *     This is the "superseded, or corrected" arm of the plan's Phase 6.
          *
-         *     A predecessor in a scope :func:`withheld_scopes` withholds from this
-         *     principal is the same 404 as an unknown id — checked BEFORE the payload,
-         *     because an omitted ``scope``/``scope_ref`` INHERITS the predecessor's, so
-         *     checking only the payload would let a device supersede a peer's session
-         *     row by id and write the successor into that partition. A payload that
-         *     names a withheld scope itself is a 403.
+         *     A predecessor :func:`scope_visibility` hides from this principal is the
+         *     same 404 as an unknown id — checked BEFORE the payload, because an
+         *     omitted ``scope``/``scope_ref`` INHERITS the predecessor's, so checking
+         *     only the payload would let a device supersede a peer's session (or
+         *     agent) row by id and write the successor into that partition. A payload
+         *     that names a withheld scope itself is a 403.
+         *
+         *     The successor's ``(scope, scope_ref)`` is resolved AFTER inheritance:
+         *     when it lands in ``agent``, a missing ref takes the caller's own and a
+         *     foreign one is a 403 (:func:`_resolve_agent_scope_ref`). That closes
+         *     both inheritance holes — keeping an inherited ``agent`` scope while
+         *     naming another device's ref, and moving a tenant predecessor into
+         *     ``agent`` with no ref.
          */
         post: operations["api_v1_memory_records_memory_id_supersede_post"];
         delete?: never;
@@ -10157,9 +10171,10 @@ export interface paths {
          *     vocabulary. ``corpus_complete`` distinguishes a genuinely small
          *     corpus from a facet read that degraded.
          *
-         *     ``facets`` describes the corpus THIS principal can retrieve: rows in a
-         *     scope :func:`withheld_scopes` withholds (``session``, for a device JWT)
-         *     are excluded from its counts and its title sample. The quota fields
+         *     ``facets`` describes the corpus THIS principal can retrieve: rows
+         *     :func:`scope_visibility` hides (``session`` rows and other devices'
+         *     ``agent`` rows, for a device JWT) are excluded from its counts and its
+         *     title sample. The quota fields
          *     (``row_count``, ``bytes``, ``lifecycle_held``) and ``embedding_coverage``
          *     are tenant posture, not content, and still count every row — an
          *     accepted residual (coord finding ``fd4ffbaa``): a device can see
