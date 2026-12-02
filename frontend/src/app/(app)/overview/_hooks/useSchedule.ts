@@ -18,7 +18,7 @@
  * the read is made directly.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
 import { useSharedRead } from "@/components/overview/editing/sharedReads";
 import {
@@ -27,6 +27,9 @@ import {
   isScheduleEnvelope,
   type ScheduleEnvelope,
 } from "../_lib/schedule-api";
+
+/** Numbers explicit refreshes, so each one reads past the shared window. */
+let refreshSeq = 0;
 
 export interface UseScheduleResult {
   data: ScheduleEnvelope | null;
@@ -44,6 +47,7 @@ export function useSchedule(
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const share = useSharedRead();
+  const bypass = useRef(false);
   const [dataTenant, setDataTenant] = useState<string | null>(tenantId);
   if (dataTenant !== tenantId) {
     setDataTenant(tenantId);
@@ -58,10 +62,20 @@ export function useSchedule(
       try {
         // The window is part of the key so a document that stays open reads
         // again each interval instead of keeping its first answer for good.
-        const body = await share(
-          ["schedule", tenantId, Math.floor(Date.now() / SCHEDULE_POLL_MS)],
-          fetchSchedule
-        );
+        // A poll that joins a shared read can therefore be up to one
+        // interval old (the server caches for that long anyway); an explicit
+        // `refresh()` takes a key of its own and so always reads afresh. The
+        // scope keeps only the latest read of this project, so the document's
+        // memory does not grow with the windows.
+        const asked = bypass.current;
+        bypass.current = false;
+        const key: unknown[] = [
+          "schedule",
+          tenantId,
+          Math.floor(Date.now() / SCHEDULE_POLL_MS),
+        ];
+        if (asked) key.push("refresh", ++refreshSeq);
+        const body = await share(key, fetchSchedule, `schedule:${tenantId}`);
         if (!isCurrent()) return;
         if (!isScheduleEnvelope(body)) {
           setError("the service answered without a schedule");
@@ -81,9 +95,14 @@ export function useSchedule(
     [tenantId, hold, share]
   );
 
-  const { refresh } = useSingleFlightPoll(poll, SCHEDULE_POLL_MS, {
+  const { refresh: pollNow } = useSingleFlightPoll(poll, SCHEDULE_POLL_MS, {
     supersedeOnChange: true,
   });
+  /** Read again now, past any read the document already shares. */
+  const refresh = useCallback(() => {
+    bypass.current = true;
+    return pollNow();
+  }, [pollNow]);
 
   return { data, loading, error, refresh };
 }
