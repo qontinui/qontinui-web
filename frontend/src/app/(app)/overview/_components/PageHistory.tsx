@@ -17,38 +17,74 @@ import {
   fetchPageVersion,
   fetchPageVersions,
   revertPage,
+  type RequestOptions,
 } from "@/components/overview/editing/api";
 import {
   useOverviewPin,
   usePinnedState,
 } from "@/components/overview/view-context";
 import { formatRelativeTime } from "@/lib/time-utils";
-import type {
-  PageRecord,
-  PageVersionList,
-  PageVersionRecord,
-} from "../_lib/pages";
+import type { PageRecord, PageVersionList } from "../_lib/pages";
 
 type Loadable<T> =
   | { state: "loading" }
   | { state: "error"; message: string }
   | { state: "ready"; value: T };
 
+/** What a past version shows: its title and its text. */
+export interface VersionView {
+  version: number;
+  title: string;
+  body_md: string;
+}
+
+/**
+ * Where a record's versions are read and restored. Pages are the default;
+ * reports pass their own (the same pattern over `/reports/{id}/versions`).
+ */
+export interface HistorySource<R> {
+  list: (id: string, options: RequestOptions) => Promise<PageVersionList>;
+  one: (
+    id: string,
+    version: number,
+    options: RequestOptions
+  ) => Promise<VersionView>;
+  revert: (
+    id: string,
+    version: number,
+    current: number,
+    options: RequestOptions
+  ) => Promise<R>;
+}
+
+const pageSource: HistorySource<PageRecord> = {
+  list: (id, options) => fetchPageVersions<PageVersionList>(id, options),
+  one: (id, version, options) =>
+    fetchPageVersion<VersionView>(id, version, options),
+  revert: (id, version, current, options) =>
+    revertPage<PageRecord>(id, version, current, options),
+};
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function PageHistory({
+export function PageHistory<R extends { id: string; version: number }>({
   page,
   canEdit,
   onRestored,
   uiBridgeId,
+  source = pageSource as unknown as HistorySource<R>,
+  noun = "page",
 }: {
-  page: PageRecord;
+  page: R;
   canEdit: boolean;
-  /** The page as the restore (or a newer save somebody else made) left it. */
-  onRestored: (page: PageRecord) => void;
+  /** The record as the restore (or a newer save somebody else made) left it. */
+  onRestored: (page: R) => void;
   uiBridgeId: string;
+  source?: HistorySource<R>;
+  /** What the record is called in the sentences about it. */
+  noun?: string;
 }) {
   const pin = useOverviewPin();
   const [open, setOpen] = useState(false);
@@ -58,7 +94,7 @@ export function PageHistory({
       state: "loading",
     }
   );
-  const [shown, setShown] = usePinnedState<Loadable<PageVersionRecord> | null>(
+  const [shown, setShown] = usePinnedState<Loadable<VersionView> | null>(
     pin,
     null
   );
@@ -88,7 +124,7 @@ export function PageHistory({
     if (!open) return;
     let live = true;
     setVersions({ state: "loading" });
-    fetchPageVersions<PageVersionList>(page.id, { pin }).then(
+    source.list(page.id, { pin }).then(
       (value) => live && setVersions({ state: "ready", value }),
       (err: unknown) =>
         live && setVersions({ state: "error", message: errorText(err) })
@@ -102,7 +138,7 @@ export function PageHistory({
     const request = (viewing.current += 1);
     setNotice(null);
     setShown({ state: "loading" });
-    fetchPageVersion<PageVersionRecord>(page.id, version, { pin }).then(
+    source.one(page.id, version, { pin }).then(
       (value) =>
         request === viewing.current && setShown({ state: "ready", value }),
       (err: unknown) =>
@@ -115,24 +151,21 @@ export function PageHistory({
     setRestoring(true);
     setNotice(null);
     try {
-      const saved = await revertPage<PageRecord>(
-        page.id,
-        version,
-        page.version,
-        { pin }
-      );
+      const saved = await source.revert(page.id, version, page.version, {
+        pin,
+      });
       onRestored(saved);
       closeVersion();
       announce(
         saved.version === page.version
-          ? `Version ${version} already matches the page, so nothing changed.`
+          ? `Version ${version} already matches the ${noun}, so nothing changed.`
           : `Version ${version} is restored, as version ${saved.version}.`
       );
     } catch (err) {
       if (err instanceof VersionConflictError) {
-        onRestored(err.current as PageRecord);
+        onRestored(err.current as R);
         announce(
-          "Somebody saved this page since you opened it, so nothing was restored. Their version is shown now; restore again if you still want to."
+          `Somebody saved this ${noun} since you opened it, so nothing was restored. Their version is shown now; restore again if you still want to.`
         );
       } else {
         announce(describeWriteFailure(err));
