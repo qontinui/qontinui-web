@@ -25,7 +25,12 @@ import {
   ReportNotReady,
 } from "./blockChrome";
 import { DeltaMark, formatValue } from "./delta";
-import { snapshotDoc, useReport, type ReadyReport } from "./ReportContext";
+import {
+  snapshotDoc,
+  useBlockId,
+  useReport,
+  type ReadyReport,
+} from "./ReportContext";
 import { NotMeasured, Served, servedText } from "./served";
 import { VERDICT, betterWords, deltaOf } from "./vocabulary";
 
@@ -260,7 +265,7 @@ export function ReportFigures({
 }: ReportBlockProps<ReportFiguresArgs>) {
   const state = useReport(slug);
   const set = args.set ?? "all";
-  const uiBridgeId = `overview.report.${slug}.figures.${set}`;
+  const uiBridgeId = useBlockId(`overview.report.${slug}.figures.${set}`);
   return (
     <BlockFrame
       name="report-figures"

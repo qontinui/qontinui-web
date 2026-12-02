@@ -25,6 +25,7 @@ import {
 import { DeltaMark, formatValue } from "./delta";
 import {
   snapshotDoc,
+  useBlockId,
   useReport,
   type ReadyReport,
   type SnapshotChanges,
@@ -279,7 +280,9 @@ export function ReportScorecard({
   report: slug,
 }: ReportBlockProps<ReportScorecardArgs>) {
   const state = useReport(slug);
-  const uiBridgeId = `overview.report.${slug}.scorecard.${args.table}`;
+  const uiBridgeId = useBlockId(
+    `overview.report.${slug}.scorecard.${args.table}`
+  );
   return (
     <BlockFrame
       name="report-scorecard"

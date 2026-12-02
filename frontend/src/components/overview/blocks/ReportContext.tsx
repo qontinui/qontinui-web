@@ -97,6 +97,64 @@ const LOADING: ReportLoad = { state: "loading" };
 const MISSING: ReportLoad = { state: "missing" };
 
 const SourceContext = createContext<ReportSource | null>(null);
+
+/**
+ * Where a block's fence sits in its document's source, when the block was
+ * rendered from a fence. It names the block instance across remounts.
+ */
+export const FenceKeyContext = createContext<number | null>(null);
+
+/** Hands out, per id, one ordinal to each block instance of one document. */
+interface InstanceCounter {
+  claim: (base: string, key: number | null) => number;
+}
+const InstanceContext = createContext<InstanceCounter | null>(null);
+
+/** Supplies the document's block counter, unless one above already does. */
+function WithInstances({ children }: { children: ReactNode }) {
+  const enclosing = useContext(InstanceContext);
+  const counter = useRef<InstanceCounter | null>(null);
+  if (counter.current === null) {
+    const perId = new Map<
+      string,
+      { next: number; byKey: Map<number, number> }
+    >();
+    counter.current = {
+      claim: (base, key) => {
+        const mine = perId.get(base) ?? { next: 1, byKey: new Map() };
+        perId.set(base, mine);
+        // A block with no fence key has nothing to name it again: each
+        // claim is a new instance.
+        const known = key === null ? undefined : mine.byKey.get(key);
+        if (known !== undefined) return known;
+        const n = mine.next++;
+        if (key !== null) mine.byKey.set(key, n);
+        return n;
+      },
+    };
+  }
+  if (enclosing) return <>{children}</>;
+  return (
+    <InstanceContext.Provider value={counter.current}>
+      {children}
+    </InstanceContext.Provider>
+  );
+}
+
+/**
+ * The UI Bridge id of one report block: `base` for the first block with that
+ * id to mount in the document, `base#2`, `base#3`, … for the next, so two
+ * identical blocks never share an id or a registration. A block rendered from
+ * a fence keeps its ordinal when it remounts (the fence names it); one
+ * rendered without a fence is a new instance each mount.
+ */
+export function useBlockId(base: string): string {
+  const counter = useContext(InstanceContext);
+  const key = useContext(FenceKeyContext);
+  const [ordinal] = useState(() => counter?.claim(base, key) ?? 1);
+  return ordinal > 1 ? `${base}#${ordinal}` : base;
+}
+
 const BindingContext = createContext<string | null>(null);
 
 function errorMessage(err: unknown): string {
@@ -194,7 +252,11 @@ function InAppReportSource({ children }: { children: ReactNode }) {
 export function ReportSourceBoundary({ children }: { children: ReactNode }) {
   const enclosing = useContext(SourceContext);
   if (enclosing) return <>{children}</>;
-  return <InAppReportSource>{children}</InAppReportSource>;
+  return (
+    <WithInstances>
+      <InAppReportSource>{children}</InAppReportSource>
+    </WithInstances>
+  );
 }
 
 /**
@@ -249,11 +311,13 @@ export function ReportProvider({
         ? views[0]!.report.slug
         : null;
   return (
-    <SourceContext.Provider value={source}>
-      <BindingContext.Provider value={binding}>
-        {children}
-      </BindingContext.Provider>
-    </SourceContext.Provider>
+    <WithInstances>
+      <SourceContext.Provider value={source}>
+        <BindingContext.Provider value={binding}>
+          {children}
+        </BindingContext.Provider>
+      </SourceContext.Provider>
+    </WithInstances>
   );
 }
 

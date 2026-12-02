@@ -156,3 +156,32 @@ describe("a failed load", () => {
     expect(REPORT_ID).toBeTruthy();
   });
 });
+
+describe("two identical blocks in one document", () => {
+  it("get distinct UI Bridge ids, the first keeping the plain one", async () => {
+    serve(viewTitled("Alpha review"));
+    render(
+      <InPageBody
+        body={`${BLOCK}
+
+${BLOCK}`}
+      />
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[data-overview-block="report-items"]')
+      ).toHaveLength(2)
+    );
+    await waitFor(() => expect(shows("Alpha review")).toBe(true));
+    const ids = [
+      ...document.querySelectorAll('[data-overview-block="report-items"]'),
+    ].map((el) => el.getAttribute("data-ui-bridge-id"));
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).toContain(`overview.report.${SLUG}.items.all`);
+    // No id on the page is used twice.
+    const all = [...document.querySelectorAll("[data-ui-bridge-id]")].map(
+      (el) => el.getAttribute("data-ui-bridge-id")
+    );
+    expect(all.filter((id, i) => all.indexOf(id) !== i)).toEqual([]);
+  });
+});

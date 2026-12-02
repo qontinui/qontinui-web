@@ -24,7 +24,12 @@ import {
   StopProvenance,
 } from "./blockChrome";
 import { formatValue } from "./delta";
-import { snapshotDoc, useReport, type ReadyReport } from "./ReportContext";
+import {
+  snapshotDoc,
+  useBlockId,
+  useReport,
+  type ReadyReport,
+} from "./ReportContext";
 import { NotMeasured, Served, servedText } from "./served";
 import { VERDICT, methodWords, statusWords } from "./vocabulary";
 
@@ -228,7 +233,7 @@ export function ReportChanges({
   report: slug,
 }: ReportBlockProps<ReportChangesArgs>) {
   const state = useReport(slug);
-  const uiBridgeId = `overview.report.${slug}.changes`;
+  const uiBridgeId = useBlockId(`overview.report.${slug}.changes`);
   return (
     <BlockFrame
       name="report-changes"
