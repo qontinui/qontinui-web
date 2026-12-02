@@ -80,14 +80,8 @@ function Stepper({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const moves: Record<string, number> = {
-      ArrowRight: index + 1,
-      ArrowLeft: index - 1,
-      Home: 0,
-      End: stops.length - 1,
-    };
-    const to = moves[event.key];
-    if (to === undefined) return;
+    const to = target(event.key, index, stops.length);
+    if (to === null) return;
     event.preventDefault();
     choose(Math.min(Math.max(to, 0), stops.length - 1));
   };
@@ -331,6 +325,22 @@ function Caveats({
       )}
     </ul>
   );
+}
+
+/** Where a key moves the selection, or null for a key that does not. */
+function target(key: string, index: number, count: number): number | null {
+  switch (key) {
+    case "ArrowRight":
+      return index + 1;
+    case "ArrowLeft":
+      return index - 1;
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    default:
+      return null;
+  }
 }
 
 export function ReportTimeline({
