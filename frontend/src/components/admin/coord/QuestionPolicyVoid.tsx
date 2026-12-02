@@ -59,7 +59,7 @@ import {
   policyVoidProposalHref,
   type PolicyVoidAnswer,
   type PolicyVoidSuggestion,
-} from "./questionPolicyVoid";
+} from "./policyVoidRecord";
 
 const NONE = "none";
 

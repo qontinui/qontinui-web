@@ -185,7 +185,7 @@ import { QuestionPolicyVoid } from "@/components/admin/coord/QuestionPolicyVoid"
 import {
   derivePolicyVoid,
   derivePolicyVoidAnswer,
-} from "@/components/admin/coord/questionPolicyVoid";
+} from "@/components/admin/coord/policyVoidRecord";
 import {
   CoordAdminOnly,
   ReadOnlyNotice,

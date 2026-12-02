@@ -1,5 +1,5 @@
 /**
- * questionPolicyVoid — pure parsing of a question's POLICY VOID.
+ * policyVoidRecord — pure parsing of a question's POLICY VOID.
  *
  * Plan
  * `2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it`.

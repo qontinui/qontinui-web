@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { derivePolicyVoid, derivePolicyVoidAnswer } from "./questionPolicyVoid";
+import { derivePolicyVoid, derivePolicyVoidAnswer } from "./policyVoidRecord";
 
 describe("derivePolicyVoid", () => {
   it("separates an absent record from an unreadable one", () => {

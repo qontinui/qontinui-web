@@ -87,7 +87,7 @@ export interface AgentQuestionRow {
   // JSONB on the coord side, authored by the ASKER:
   // `{why_policy_cannot_answer, clauses_consulted: [{doc, clause, version?}],
   // suggestions: [{label, doc, clause_name, clause_text, rationale?}]}`.
-  // `unknown` here; narrowed in `questionPolicyVoid.ts`. Absent on every row
+  // `unknown` here; narrowed in `policyVoidRecord.ts`. Absent on every row
   // that predates the column and on a coord build that omits it — which reads
   // as UNKNOWN, never as "policy was applied".
   policy_void?: unknown;
