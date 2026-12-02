@@ -30,9 +30,15 @@ Two routes, and nothing else under ``uploads/`` is reachable over HTTP:
 import re
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query, status
 from fastapi.responses import FileResponse
 
+from app.core.refusal import (
+    NextActionKind,
+    RefusalCode,
+    RefusalHTTPException,
+    refusal_error,
+)
 from app.services.avatar_service import AvatarService
 from app.services.storage import object_storage
 from app.services.storage.local_backend import (
@@ -58,7 +64,17 @@ _AVATAR_FILENAME = re.compile(
     r"\.(?:jpg|jpeg|png|webp)$"
 )
 
-_NOT_FOUND = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+def _not_found() -> RefusalHTTPException:
+    # One answer for "no such object", "not the local backend" and "bad key",
+    # so the route says nothing about what exists in the store.
+    return refusal_error(
+        status.HTTP_404_NOT_FOUND,
+        RefusalCode.not_found,
+        NextActionKind.none_terminal,
+        "Not found",
+        discriminator="local_storage_object_not_found",
+    )
 
 
 @router.api_route(
@@ -74,26 +90,32 @@ def read_signed_object(
     """Serve one local-storage object against a valid, unexpired signature."""
     backend = object_storage.backend
     if not isinstance(backend, LocalBackend):
-        raise _NOT_FOUND
+        raise _not_found()
     if not signing_enabled():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Local-storage URL signing is disabled: SECRET_KEY is the "
-            "shipped default",
+        raise refusal_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            RefusalCode.service_unavailable,
+            NextActionKind.set_setting,
+            "Local-storage URL signing is disabled: SECRET_KEY is the shipped default",
+            discriminator="local_storage_signing_disabled",
+            target="SECRET_KEY",
         )
     # HEAD is authorised by the GET signature (S3 semantics); the signer only
     # ever mints read URLs for GET.
     if not verify_object_url(key, expires, signature, http_method="GET"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Invalid or expired signature",
+        raise refusal_error(
+            status.HTTP_403_FORBIDDEN,
+            RefusalCode.credential_rejected,
+            NextActionKind.fix_request,
+            "Invalid or expired signature",
+            discriminator="local_storage_signature_rejected",
         )
     try:
         path = backend.resolve_key(key)
     except InvalidStorageKey:
-        raise _NOT_FOUND
+        raise _not_found()
     if not path.is_file():
-        raise _NOT_FOUND
+        raise _not_found()
     content_type = backend.get_file_metadata(key).get("content_type")
     return FileResponse(
         path,
@@ -108,11 +130,11 @@ def read_signed_object(
 def read_avatar(filename: str) -> FileResponse:
     """Serve one locally stored avatar (public by design — see module docstring)."""
     if not _AVATAR_FILENAME.fullmatch(filename):
-        raise _NOT_FOUND
+        raise _not_found()
     avatar_dir = Path(AvatarService.UPLOAD_DIR).resolve()
     path = (avatar_dir / filename).resolve()
     if path.parent != avatar_dir or not path.is_file():
-        raise _NOT_FOUND
+        raise _not_found()
     return FileResponse(
         path,
         media_type="image/jpeg",
