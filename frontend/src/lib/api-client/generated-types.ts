@@ -3401,6 +3401,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/code-packages/packages/by-slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Package Details By Slug
+         * @description Get detailed package information by the package's URL slug.
+         */
+        get: operations["api_v1_code_packages_packages_by_slug_slug_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/code-packages/packages/popular": {
         parameters: {
             query?: never;
@@ -3779,6 +3799,58 @@ export interface paths {
          *     Proxies coord's ``PATCH /coord/conditions/{condition_id}``.
          */
         patch: operations["api_v1_conditions_items_condition_id_patch"];
+        trace?: never;
+    };
+    "/api/v1/conditions/items/{condition_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Condition History
+         * @description One check's finished runs, newest first.
+         *
+         *     Proxies coord's ``GET /coord/conditions/{condition_id}/history`` (plan
+         *     ``2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci``
+         *     Phase 12). Each run carries its build and basis, branch, kind, oracle,
+         *     ``calibrated``, verdict and text digest. Coord bounds ``limit`` (default
+         *     50, at most 200) and says ``truncated`` when it cut the list.
+         */
+        get: operations["api_v1_conditions_items_condition_id_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conditions/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Condition Results
+         * @description Per check under a requirement or an id prefix: its latest result on
+         *     ``main``, its latest result anywhere and a verdict count over its recent
+         *     runs.
+         *
+         *     Proxies coord's ``GET /coord/condition-results``. Coord requires exactly
+         *     one of ``parent_ref`` and ``external_ref_prefix`` and validates ``kind``;
+         *     its 400 passes through, so this proxy adds no second copy of either rule.
+         */
+        get: operations["api_v1_conditions_results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/conditions/runs/{run_id}": {
@@ -14700,13 +14772,13 @@ export interface paths {
          * @description Proxy coord's ``GET /coord/fleet/worktree-slots`` (tenant-scoped).
          *
          *     Fleet-wide worktree-allocation-slot occupancy: how many of each device's
-         *     ``COORD_MAX_WORKTREES`` slots are occupied, and by what. Response shape
+         *     ``max_worktrees`` slots are occupied, and by what. Response shape
          *     is coord-authored and passed through untouched::
          *
          *         {"tenant_id": "<uuid>", "device_count": <int>, "truncated": false,
          *          "device_cap": 100, "census_window_secs": 900,
          *          "devices": [{"device_id": "<uuid>", "hostname": "<string>|null",
-         *              "active_worktrees": <int>, "max_worktrees": 8,
+         *              "active_worktrees": <int>, "max_worktrees": <int>,
          *              "census_recent_rows": <int>,
          *              "occupants": {"shown": 0, "total": 0, "truncated": false,
          *                             "rows": []}}]}
@@ -14715,7 +14787,7 @@ export interface paths {
          *     that device within the narrow (``census_window_secs``, default 900s)
          *     window, so ``active_worktrees`` for that device could not be
          *     corroborated as live and the caller MUST render that row UNKNOWN — never
-         *     an idle/empty machine and never a healthy ``0/8`` — see the frontend
+         *     an idle/empty machine and never a healthy ``0/<max>`` — see the frontend
          *     hook and `FleetResourceStrip`'s existing honesty rules.
          *
          *     Error answers pass through verbatim, status and JSON body, for the same
@@ -14725,6 +14797,36 @@ export interface paths {
         get: operations["api_v1_operations_fleet_worktree_slots_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/gates/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Register Decision Gate
+         * @description Register a decision gate: ``operator_approval`` anchored on a work unit.
+         *
+         *     1. ``GET /coord/work-units/{slug}`` (operator bearer, active tenant) for the
+         *        unit id. A slug coord does not know in this tenant is coord's own error,
+         *        passed through.
+         *     2. ``POST /coord/gates/register`` with the predicate
+         *        ``{"kind": "operator_approval", "prompt": ...}``, anchor
+         *        ``(work_unit_id, phase_name)``, ``clearance_audience`` from the form and
+         *        the fixed ``gate_class`` above.
+         *
+         *     Returns coord's registration outcome (``gate_id``, ``warnings``, ...).
+         */
+        post: operations["api_v1_operations_gates_decision_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15866,6 +15968,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/plans/{slug}/attribution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Coord Plan Attribution
+         * @description Return who shipped a work unit, as session DISPLAY NAMES (operator only).
+         *
+         *     Proxies coord's admin-console-only ``GET /coord/work-units/{slug}/attribution``
+         *     (plan ``2026-09-19-plan-library-cannot-answer-what-to-work-on-next`` Phase
+         *     0d / Phase 7, ``work_unit_attribution.rs``): ``{"slug",
+         *     "attribution_available", "shipped_by": [{"session_name", "pr_refs":
+         *     [{"repo", "pr_number", "merged", "attribution_is_single_session"}]}],
+         *     "unnamed_session_count", "unverified_session_count",
+         *     "unattributed_pr_count"}`` — or, when coord cannot tenant-confine the
+         *     attribution, ``attribution_available: false`` with ``unavailable_reason``,
+         *     ``unavailable_detail`` and every count ``null``. A coord that predates
+         *     ``unverified_session_count`` omits it; the console reads that as "not
+         *     reported", never as zero. Passed through UNMODELLED;
+         *     coord never puts a raw session id on this body, and nothing here adds one.
+         *
+         *     Operator tier ONLY, mechanically: :func:`get_tenant_id` resolves the
+         *     caller through coord's operator ``/admin/coord/me`` door, which a device
+         *     or agent JWT can never pass, and the forwarded Cognito bearer is what coord
+         *     authorizes on. There is deliberately no device/agent twin of this route.
+         *
+         *     A foreign slug and a nonexistent one are the same coord 404, forwarded.
+         */
+        get: operations["api_v1_operations_plans_slug_attribution_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/plans/{slug}/history": {
         parameters: {
             query?: never;
@@ -15886,6 +16028,37 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/plans/{slug}/schedule-metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Coord Plan Schedule Metadata
+         * @description Write a work-unit's SCHEDULE metadata (tenant-scoped, admin-gated).
+         *
+         *     Plan ``2026-11-25-overview-timeline-and-milestones-derive-from-coord``
+         *     Phase 5: the Project Overview derives its phases, phase-to-unit links and
+         *     milestone links from a unit's ``metadata`` and shows nothing a person
+         *     cannot correct in coord, so this is the person's door for exactly those
+         *     keys. The dashboard sends ``{"metadata_patch": {...}, "from_updated_at"?}``;
+         *     coord's ``POST /coord/work-units/{slug}/operator-schedule-metadata`` owns
+         *     the closed key set (``phases``, ``phase_units``, ``parent``,
+         *     ``parent_phase``, ``intent_initiative``) and every validation, and its typed
+         *     422 (``{"error": "metadata_key_not_allowed", "key": ...}``) is forwarded
+         *     verbatim. ``by_actor`` is the authenticated operator, never the browser's.
+         */
+        patch: operations["api_v1_operations_plans_slug_schedule_metadata_patch"];
         trace?: never;
     };
     "/api/v1/operations/plans/{slug}/transition": {
@@ -18980,7 +19153,11 @@ export interface paths {
         };
         /**
          * Read Change Log
-         * @description Newest first. Readable by any member, like the records it describes.
+         * @description Newest first. Readable by any member holding a team role. A caller
+         *     without one is refused (403 ``not_shared_with_you``, by
+         *     :func:`get_overview_access`) for every resource, ``marked`` ones too:
+         *     each row carries a write's before and after values, which would show an
+         *     unshared document's text.
          */
         get: operations["api_v1_overview_change_log_get"];
         put?: never;
@@ -19935,6 +20112,10 @@ export interface paths {
          *
          *     ``size_class`` + ``size_class_source`` (``declared`` | ``sweep``), when
          *     supplied together, set the class; omitted, the stored class is kept.
+         *     ``clear_size_class: true`` (default false) nulls both columns together —
+         *     only for a ``sweep``-set class (a ``declared`` one is a 422 with error
+         *     ``size_class_not_sweep_set``, row unchanged; an unclassified row reports
+         *     ``changed: false``) — and is a 422 beside ``size_class``.
          *
          *     This is the correction door for anchors: a wrong set is corrected by
          *     PUTting the right one. ``changed: false`` means the body restated what was
@@ -30087,7 +30268,10 @@ export interface components {
          *     ``sha`` is the GIT BLOB sha — exactly what
          *     ``GET /repos/{repo}/contents/{path}`` returns, so resolving this
          *     anchor costs the watcher one call it already makes and no separate
-         *     sha lookup.
+         *     sha lookup. It is OPTIONAL, as in coord's parser: without it the
+         *     anchor asserts only that the path exists. Omitted, it is omitted from
+         *     the stored object; present, it must be non-empty (coord would read an
+         *     empty ``sha`` as absent, silently dropping what the writer typed).
          */
         BlobAnchor: {
             /** Path */
@@ -30095,7 +30279,7 @@ export interface components {
             /** Repo */
             repo: string;
             /** Sha */
-            sha: string;
+            sha?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -32003,9 +32187,10 @@ export interface components {
          * CiNodeConfig
          * @description The ``CiNodeSettings`` fields, with the runner's own defaults.
          *
-         *     ``model_access`` is the exception: its default is ``None`` ("not set
-         *     here"), not the runner's ``True``, because an absent value must leave the
-         *     runner's stored consent alone rather than overwrite it.
+         *     ``model_access`` and ``canonical_converge`` are the exceptions: their
+         *     default is ``None`` ("not set here"), not the runner's own value, because
+         *     an absent value must leave the runner's stored consent or grant alone
+         *     rather than overwrite it.
          *
          *     The defaults are copied from the Rust ``Default for CiNodeSettings`` impl
          *     on purpose: a machine that has never been configured here must round-trip
@@ -32014,6 +32199,8 @@ export interface components {
          *     from the host — not a fixed number.
          */
         CiNodeConfig: {
+            /** Canonical Converge */
+            canonical_converge?: boolean | null;
             /**
              * Enabled
              * @default false
@@ -32039,7 +32226,10 @@ export interface components {
          *     now" is named for what it actually is. Web has no read-back channel for the
          *     runner's settings file, so it reports what was requested, when it was
          *     handed to coord, and whether coord could even reach the device — and never
-         *     asserts that the device applied it.
+         *     asserts that the device applied it. So ``requested.model_access`` and
+         *     ``requested.canonical_converge`` reading ``None`` mean the latest save here
+         *     did not set them (nothing was ever saved, or the owner chose to leave them
+         *     as set on the machine), not that the device holds no consent or grant.
          */
         CiNodeConfigResponse: {
             /**
@@ -32047,6 +32237,8 @@ export interface components {
              * @default false
              */
             configured: boolean;
+            /** Consent Relay Errors */
+            consent_relay_errors?: string[] | null;
             /** Coord Device Id */
             coord_device_id?: string | null;
             /** Dispatch Detail */
@@ -32615,10 +32807,15 @@ export interface components {
         };
         /** CompareHit */
         CompareHit: {
+            /**
+             * Confirmation
+             * @enum {string}
+             */
+            confirmation: "confirmed" | "proposed";
             /** Differences */
             differences: components["schemas"]["TokenDifference"][];
             /** Domain */
-            domain: string;
+            domain: string | null;
             /** Labels */
             labels: string[];
             /**
@@ -33479,6 +33676,34 @@ export interface components {
             unresolved_conflicts: number;
         };
         /**
+         * ContentAnchor
+         * @description A regex over a file's contents — coord's ``content_matches`` shape.
+         *
+         *     Symbol-anchored by construction: a pattern does not rot when the file
+         *     grows above it, which is the failure a line-number citation has.
+         *     ``pattern`` is compiled by coord (Rust ``regex``, multi-line), so it is
+         *     NOT checked here beyond its byte cap — Python's ``re`` is a different
+         *     dialect and would refuse or admit the wrong patterns. ``on_ref``
+         *     follows ``region``'s defaulting, but coord holds it to no ref grammar
+         *     here (it is percent-encoded into the contents API query), so neither
+         *     does this door.
+         */
+        ContentAnchor: {
+            /** On Ref */
+            on_ref?: string | null;
+            /** Path */
+            path: string;
+            /** Pattern */
+            pattern: string;
+            /** Repo */
+            repo: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "content";
+        };
+        /**
          * ContextConfirm
          * @description The operator confirms the site context, optionally editing fields
          *     first; every edited field is written to the correction log.
@@ -33879,6 +34104,11 @@ export interface components {
             items: components["schemas"]["CostCategoryRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /** CostCategoryCreate */
         CostCategoryCreate: {
@@ -33958,6 +34188,11 @@ export interface components {
             items: components["schemas"]["CostEntryRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /** CostEntryCreate */
         CostEntryCreate: {
@@ -35088,6 +35323,27 @@ export interface components {
             description?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * DecisionGateRequest
+         * @description Body for ``POST /operations/gates/decision``.
+         *
+         *     ``extra="forbid"``: ``gate_class`` is deliberately not accepted (see above),
+         *     so a caller that sends it gets a typed 422 instead of a silent drop.
+         */
+        DecisionGateRequest: {
+            /**
+             * Clearance Audience
+             * @default operator
+             * @enum {string}
+             */
+            clearance_audience: "operator" | "agent";
+            /** Phase Name */
+            phase_name: string;
+            /** Prompt */
+            prompt: string;
+            /** Work Unit Slug */
+            work_unit_slug: string;
         };
         /**
          * DeferredQuestionBatch
@@ -38423,6 +38679,11 @@ export interface components {
             items: components["schemas"]["EstimateRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * EvaluationDatasetCreate
@@ -38657,7 +38918,11 @@ export interface components {
             /** Note */
             note?: string | null;
         };
-        /** ExampleOut */
+        /**
+         * ExampleOut
+         * @description A full example record: served for a confirmed reference site (or to an
+         *     operator's ``include_holdout`` read).
+         */
         ExampleOut: {
             /** Captures */
             captures: components["schemas"]["CaptureOut"][];
@@ -38665,6 +38930,16 @@ export interface components {
             comparisons: components["schemas"]["ComparisonOut"][];
             /** Components */
             components: components["schemas"]["ComponentOut"][];
+            /**
+             * Confirmation
+             * @enum {string}
+             */
+            confirmation: "confirmed" | "proposed";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            content: "full";
             /** Descriptions */
             descriptions: components["schemas"]["DescriptionOut"][];
             /** Labels */
@@ -40550,6 +40825,11 @@ export interface components {
             items: components["schemas"]["FileRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * FilterNarrowing
@@ -40750,6 +41030,36 @@ export interface components {
              * @enum {string}
              */
             type: "flag";
+        };
+        /**
+         * FlagStateAnchor
+         * @description A catalogued flag's STATE — the half ``flag`` (existence) cannot see.
+         *
+         *     ``expect.armed`` is part of the anchor's identity: two claims asserting
+         *     opposite states of one flag are two anchors.
+         */
+        FlagStateAnchor: {
+            expect: components["schemas"]["FlagStateExpectation"];
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "flag_state";
+        };
+        /**
+         * FlagStateExpectation
+         * @description The asserted state of a ``flag_state`` anchor's flag.
+         *
+         *     ``armed`` is the state of the BEHAVIOUR the flag governs, not the
+         *     truthiness of its env var: an unset ``*_DISABLED`` kill switch is
+         *     ``armed: true``. Required and a real boolean — a block that names a
+         *     flag but asserts nothing about it has no falsifier.
+         */
+        FlagStateExpectation: {
+            /** Armed */
+            armed: boolean;
         };
         /**
          * FleetDeferredQuestionListResponse
@@ -41169,11 +41479,19 @@ export interface components {
          *     carries no reason (it is cleared). ``size_class`` / ``size_class_source``
          *     are optional and travel together: supplied, they set the class; omitted,
          *     the stored class is kept — a caller correcting an anchor must not erase a
-         *     classification it never read.
+         *     classification it never read. ``clear_size_class: true`` is the one way to
+         *     erase a class: it nulls ``size_class`` and ``size_class_source`` together,
+         *     only where the stored source is ``sweep`` (a ``declared`` class is a 422
+         *     ``size_class_not_sweep_set``), and contradicts supplying either field.
          */
         FollowupAnchorsReplace: {
             /** Anchors */
             anchors: components["schemas"]["FollowupAnchorIn"][];
+            /**
+             * Clear Size Class
+             * @default false
+             */
+            clear_size_class: boolean;
             /** Size Class */
             size_class?: ("trivial" | "small" | "plan_sized") | null;
             /** Size Class Source */
@@ -42540,6 +42858,12 @@ export interface components {
             /** Version */
             version: number;
             /**
+             * Visibility
+             * @default internal
+             * @enum {string}
+             */
+            visibility: "internal" | "shared";
+            /**
              * Withdrawn
              * @default false
              */
@@ -42549,12 +42873,16 @@ export interface components {
          * IntentDocumentUpdate
          * @description Absent fields are left alone. ``overview_order: null`` returns the
          *     document to the page's default order; ``body`` cannot be cleared.
+         *     ``visibility`` sets the frontmatter's ``visibility:`` key and nothing else
+         *     in the block; ``visibility: null`` leaves it alone, like an absent field.
          */
         IntentDocumentUpdate: {
             /** Body */
             body?: string | null;
             /** Overview Order */
             overview_order?: number | null;
+            /** Visibility */
+            visibility?: ("internal" | "shared") | null;
         };
         /** IntentDocumentsItem */
         IntentDocumentsItem: {
@@ -42572,6 +42900,11 @@ export interface components {
             items: components["schemas"]["IntentDocumentRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * InvitationAccept
@@ -44084,6 +44417,88 @@ export interface components {
             y: number;
         };
         /**
+         * MeasuredCaptureOut
+         * @description One capture reduced to machine-measured numbers. Every field is an
+         *     identity or a number; no blob key, no text. Built only by
+         *     ``services.design_refs.measured_capture``.
+         */
+        MeasuredCaptureOut: {
+            /**
+             * Captured At
+             * Format: date-time
+             */
+            captured_at: string;
+            /** Dropped Non Numeric */
+            dropped_non_numeric: number;
+            /** Facets */
+            facets: {
+                [key: string]: number;
+            };
+            /** Facets Method */
+            facets_method: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Layout Bands */
+            layout_bands: unknown[];
+            /** Motion Summary */
+            motion_summary: {
+                [key: string]: unknown;
+            };
+            /**
+             * Page Id
+             * Format: uuid
+             */
+            page_id: string;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Tokens */
+            tokens: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Tokens State
+             * @enum {string}
+             */
+            tokens_state: "measured" | "unknown";
+            /** Viewport */
+            viewport: string | null;
+        };
+        /**
+         * MeasuredExampleOut
+         * @description A page of an unconfirmed reference site: measured facts only. It has
+         *     no ``descriptions``, ``ratings``, ``comparisons``, ``personality`` or
+         *     ``components`` field, so absence cannot be read as "none exist".
+         */
+        MeasuredExampleOut: {
+            /** Captures */
+            captures: components["schemas"]["MeasuredCaptureOut"][];
+            /**
+             * Confirmation
+             * @constant
+             */
+            confirmation: "proposed";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            content: "measured_facts";
+            /** Labels */
+            labels: string[];
+            /**
+             * Level
+             * @constant
+             */
+            level: "page";
+            page: components["schemas"]["PageIdentityOut"];
+            site: components["schemas"]["SiteIdentityOut"];
+        };
+        /**
          * MemoryAgeFacet
          * @description Age distribution of the LIVE corpus, in days since ``created_at``.
          *
@@ -44795,7 +45210,7 @@ export interface components {
          */
         MemoryRecordIn: {
             /** Anchors */
-            anchors?: (components["schemas"]["BlobAnchor"] | components["schemas"]["PRAnchor"] | components["schemas"]["MigrationAnchor"] | components["schemas"]["SchemaAnchor"] | components["schemas"]["FlagAnchor"])[];
+            anchors?: (components["schemas"]["BlobAnchor"] | components["schemas"]["RegionAnchor"] | components["schemas"]["PRAnchor"] | components["schemas"]["MigrationAnchor"] | components["schemas"]["SchemaAnchor"] | components["schemas"]["FlagAnchor"] | components["schemas"]["FlagStateAnchor"] | components["schemas"]["ContentAnchor"] | components["schemas"]["RunOutcomeAnchor"] | components["schemas"]["PublicationAnchor"])[];
             /** Content */
             content: string;
             /** Embedding */
@@ -45158,6 +45573,11 @@ export interface components {
             items: components["schemas"]["MilestoneRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /** MilestonesSection */
         MilestonesSection: {
@@ -46629,6 +47049,28 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * PageIdentityOut
+         * @description What it takes to cite a page: no title, type, job or tags.
+         */
+        PageIdentityOut: {
+            /** Captured At */
+            captured_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /** Url */
+            url: string | null;
+            /** Viewports */
+            viewports: string[];
+        };
         /** PageItem */
         PageItem: {
             /** Can Edit */
@@ -46858,6 +47300,11 @@ export interface components {
             items: components["schemas"]["PageRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * PaginatedAnnotationsResponse
@@ -47414,6 +47861,11 @@ export interface components {
             items: components["schemas"]["PhaseProgressRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * PhaseProgressRead
@@ -49402,6 +49854,32 @@ export interface components {
             version: number;
         };
         /**
+         * PublicationAnchor
+         * @description A prompt document published at ``min_version`` or later, intact.
+         *
+         *     Resolved against coord's ``coord.prompt_document_publications``
+         *     channel: confirmed iff the LATEST publication of ``(kind, name)`` has
+         *     ``publication_version >= min_version`` and its stored digest matches
+         *     its stored body. Fleet-scoped — publications are readable by every
+         *     tenant by design.
+         */
+        PublicationAnchor: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "policy" | "response_prompt" | "continuation_rules" | "agent_playbook" | "prompt_template" | "session_briefing" | "claude_settings";
+            /** Min Version */
+            min_version: number;
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "publication";
+        };
+        /**
          * PushDeviceRegister
          * @description Schema for registering a push device token.
          */
@@ -50301,6 +50779,11 @@ export interface components {
             items: components["schemas"]["RecurringCostRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * RecurringPeriod
@@ -50412,6 +50895,40 @@ export interface components {
              * @description Redis uptime in seconds
              */
             uptime_seconds?: number | null;
+        };
+        /**
+         * RegionAnchor
+         * @description A line span of a file, pinned by a digest of its normalized content.
+         *
+         *     ``digest`` is sha256 over the region with trailing whitespace stripped
+         *     per line, line endings normalized to ``\n`` and the line numbers
+         *     excluded — 64 lowercase hex characters, optionally ``sha256:``-prefixed.
+         *     Line numbers are absolute and 1-based, and they drift; coord's bounded
+         *     re-anchor search finds a region that moved without changing. A
+         *     malformed digest can never equal a live one, so it would read ``moved``
+         *     forever, and is refused here instead.
+         *
+         *     ``on_ref`` is optional: omitted, the region resolves against the repo's
+         *     default-branch head; present, against exactly that ref.
+         */
+        RegionAnchor: {
+            /** Digest */
+            digest: string;
+            /** End Line */
+            end_line: number;
+            /** On Ref */
+            on_ref?: string | null;
+            /** Path */
+            path: string;
+            /** Repo */
+            repo: string;
+            /** Start Line */
+            start_line: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "region";
         };
         /**
          * RegisteredRunner
@@ -51373,6 +51890,8 @@ export interface components {
         ResourceDescriptor: {
             /** Can Edit */
             can_edit: boolean;
+            /** Can Read */
+            can_read: boolean;
             /** Description */
             description: string;
             /** Name */
@@ -51500,6 +52019,79 @@ export interface components {
              */
             responsibility: string;
         };
+        /**
+         * RunConclusionAnchor
+         * @description ``run_outcome``, CONCLUSION arm: this workflow ran on this ref and concluded X.
+         *
+         *     Resolved from coord's CI twin. ``ref`` is a full 40-hex sha or a branch
+         *     (``refs/heads/`` optional); an abbreviated sha is refused. The NEWEST
+         *     run of the workflow on the ref decides.
+         */
+        RunConclusionAnchor: {
+            /**
+             * Expect
+             * @enum {string}
+             */
+            expect: "success" | "failure" | "cancelled" | "skipped" | "neutral" | "timed_out" | "action_required" | "stale";
+            /** Ref */
+            ref: string;
+            /** Repo */
+            repo: string;
+            /**
+             * Type
+             * @constant
+             */
+            type: "run_outcome";
+            /** Workflow */
+            workflow: string;
+        };
+        /**
+         * RunMetricAnchor
+         * @description ``run_outcome``, METRIC arm: the latest run of a task scored at least X.
+         *
+         *     Resolved against the latest ``coord.run_outcomes`` row for
+         *     ``(tenant, source, subject, task)`` — the tenant is the citing record's
+         *     own, bound by coord's memory pass and never read from the JSON, so a
+         *     claim cannot name another tenant's runs. Confirmed iff ``metric`` is
+         *     ``>= at_least`` AND the run executed ``>= min_cases`` cases;
+         *     ``min_cases`` is at least 1, because a floor of 0 is confirmed by a
+         *     run that executed nothing. ``ref``, when present, must be a full sha:
+         *     an outcome row records the commit its dispatch ran, never a branch.
+         */
+        RunMetricAnchor: {
+            /** At Least */
+            at_least: number;
+            /** Metric */
+            metric: string;
+            /** Min Cases */
+            min_cases: number;
+            /** Ref */
+            ref?: string;
+            /** Source */
+            source: string;
+            /** Subject */
+            subject: string;
+            /** Task */
+            task: string;
+            /**
+             * Type
+             * @constant
+             */
+            type: "run_outcome";
+        };
+        /**
+         * RunOutcomeAnchor
+         * @description ``run_outcome`` — ONE ``type`` tag over two mutually exclusive arms.
+         *
+         *     A root model rather than two members of :data:`Anchor`'s union: the
+         *     outer union discriminates on ``type`` and ``run_outcome`` is a single
+         *     tag, so the arm is a second, key-driven choice made INSIDE it. A root
+         *     model also gives the OpenAPI discriminator mapping a named schema to
+         *     point at (``oneOf`` the two arms); a bare nested union there is an
+         *     object where the mapping requires a string, and FastAPI refuses to
+         *     build the document at all.
+         */
+        RunOutcomeAnchor: components["schemas"]["RunConclusionAnchor"] | components["schemas"]["RunMetricAnchor"];
         /**
          * RunStatus
          * @description Status of an execution run.
@@ -52710,8 +53302,13 @@ export interface components {
         };
         /** SearchHit */
         SearchHit: {
+            /**
+             * Confirmation
+             * @enum {string}
+             */
+            confirmation: "confirmed" | "proposed";
             /** Domain */
-            domain: string;
+            domain: string | null;
             /** Facet Exact */
             facet_exact: boolean;
             /** Labels */
@@ -53784,6 +54381,24 @@ export interface components {
             style_family?: string | null;
             /** Tags */
             tags?: string[];
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "private" | "public";
+        };
+        /**
+         * SiteIdentityOut
+         * @description What it takes to cite a site: no context, no tags.
+         */
+        SiteIdentityOut: {
+            /** Domain */
+            domain: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /**
              * Tier
              * @enum {string}
@@ -55316,8 +55931,13 @@ export interface components {
         };
         /** StyleHit */
         StyleHit: {
+            /**
+             * Confirmation
+             * @enum {string}
+             */
+            confirmation: "confirmed" | "proposed";
             /** Domain */
-            domain: string;
+            domain: string | null;
             /** Labels */
             labels: string[];
             /**
@@ -55410,7 +56030,7 @@ export interface components {
          */
         SupersedeRequest: {
             /** Anchors */
-            anchors?: (components["schemas"]["BlobAnchor"] | components["schemas"]["PRAnchor"] | components["schemas"]["MigrationAnchor"] | components["schemas"]["SchemaAnchor"] | components["schemas"]["FlagAnchor"])[] | null;
+            anchors?: (components["schemas"]["BlobAnchor"] | components["schemas"]["RegionAnchor"] | components["schemas"]["PRAnchor"] | components["schemas"]["MigrationAnchor"] | components["schemas"]["SchemaAnchor"] | components["schemas"]["FlagAnchor"] | components["schemas"]["FlagStateAnchor"] | components["schemas"]["ContentAnchor"] | components["schemas"]["RunOutcomeAnchor"] | components["schemas"]["PublicationAnchor"])[] | null;
             /** Content */
             content: string;
             /** Embedding */
@@ -66667,6 +67287,37 @@ export interface operations {
             };
         };
     };
+    api_v1_code_packages_packages_by_slug_slug_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_code_packages_packages_popular_get: {
         parameters: {
             query?: {
@@ -67427,6 +68078,72 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_conditions_items_condition_id_history_get: {
+        parameters: {
+            query?: {
+                limit?: number | null;
+            };
+            header?: never;
+            path: {
+                condition_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_conditions_results_get: {
+        parameters: {
+            query?: {
+                parent_ref?: string | null;
+                external_ref_prefix?: string | null;
+                kind?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -69438,7 +70155,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExampleOut"];
+                    "application/json": components["schemas"]["ExampleOut"] | components["schemas"]["MeasuredExampleOut"];
                 };
             };
             /** @description Validation Error */
@@ -83466,6 +84183,39 @@ export interface operations {
             };
         };
     };
+    api_v1_operations_gates_decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionGateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyWhenGreenResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_operations_gates_list_get: {
         parameters: {
             query?: {
@@ -84810,6 +85560,37 @@ export interface operations {
             };
         };
     };
+    api_v1_operations_plans_slug_attribution_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_operations_plans_slug_history_get: {
         parameters: {
             query?: never;
@@ -84820,6 +85601,43 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_plans_slug_schedule_metadata_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

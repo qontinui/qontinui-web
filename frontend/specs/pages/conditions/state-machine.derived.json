@@ -1,0 +1,1125 @@
+{
+  "version": "1.0",
+  "id": "conditions",
+  "name": "ConditionsPage",
+  "description": "Regression Tests (/conditions), as plan 2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci Phase 14 (web #2443) left it: groups of three kinds (ingested-spec, deployed-watch, judged), ordered by the gap operator.1 asks about; ingested groups read-only with their source and read state; each run's kind, oracle and build; each check's history split at a criterion-text change; a model's verdict as uncalibrated attention. Audience derivation: notes.md beside this file. metadata.routeStubs is load-bearing: hermetic Spec CI runs no coord, so every /api/v1/conditions/* read the page and its two transitions make is stubbed. The bodies are the responses the PR's backend proxy returned from a real local coord (qontinui-coord origin/main c56440990, serving the Phase 12 reads) over a seeded store of one ingested-spec group (three main runs, AC-002's text digest changing between the first and second), one deployed-watch group whose listing is unread and has no run, and one judged group with a model pass — captured 2026-12-01 together with the in-page UI Bridge registry snapshots these criteria were authored from (88 elements on load, 131 with the group and AC-002's history open). Glob patterns are exact paths (no trailing **), so no stub swallows another. Structural assertions only; dates in the bodies are not asserted.",
+  "provenance": {
+    "source": "ai-generated",
+    "appId": "qontinui-web"
+  },
+  "metadata": {
+    "tags": [
+      "conditions",
+      "regression-tests",
+      "acceptance-results",
+      "route-stub",
+      "ui-bridge-instrumented"
+    ],
+    "extraSettleMs": 2500,
+    "settleUntilPresent": [
+      {
+        "id": "ingest-source"
+      },
+      {
+        "id": "uncalibrated-badge"
+      }
+    ],
+    "routeStubs": [
+      {
+        "urlPattern": "**/api/v1/conditions/groups",
+        "status": 200,
+        "contentType": "application/json",
+        "body": [
+          {
+            "calibrated": false,
+            "condition_count": 1,
+            "created_at": "2026-12-01T04:24:56.305882Z",
+            "description": "Natural-language checks an agent judges",
+            "enabled": true,
+            "group_id": "13333333-1111-4111-8111-111111111111",
+            "ingest_source": null,
+            "ingest_state": null,
+            "ingested": false,
+            "kind": "judged",
+            "last_run_at": "2026-12-01T01:24:56.305882Z",
+            "last_status": "pass",
+            "name": "Settings page (judged)",
+            "next_ingest_at": null,
+            "next_run_at": null,
+            "oracle": "model",
+            "schedule_interval_secs": null,
+            "target_url": "https://shop.example.test/settings",
+            "updated_at": "2026-12-01T04:24:56.305882Z"
+          },
+          {
+            "calibrated": null,
+            "condition_count": 0,
+            "created_at": "2026-12-01T04:24:56.305758Z",
+            "description": null,
+            "enabled": true,
+            "group_id": "12222222-1111-4111-8111-111111111111",
+            "ingest_source": {
+              "events": ["workflow_dispatch"],
+              "grammar": "demo-smoke-v1",
+              "job": "smoke",
+              "producer": "github_job_log",
+              "refs": ["main"],
+              "repo": "example-org/shop",
+              "workflow": "demo-smoke.yml"
+            },
+            "ingest_state": {
+              "last_error": "GET /repos/example-org/shop/actions/runs: 403 Resource not accessible by integration",
+              "listed_at": null,
+              "reason": "listing_unread",
+              "state": "unknown",
+              "unread_since": "2026-12-01T02:24:56.305758+00:00"
+            },
+            "ingested": true,
+            "kind": "deployed-watch",
+            "last_run_at": null,
+            "last_status": null,
+            "name": "shop demo smoke",
+            "next_ingest_at": "2026-12-01T04:30:56.305758Z",
+            "next_run_at": "2026-12-01T04:30:56.305758Z",
+            "oracle": "deterministic",
+            "schedule_interval_secs": null,
+            "target_url": "https://demo.shop.example.test",
+            "updated_at": "2026-12-01T04:24:56.305758Z"
+          },
+          {
+            "calibrated": null,
+            "condition_count": 3,
+            "created_at": "2026-12-01T04:24:56.303109Z",
+            "description": "Acceptance criteria read from the shop's spec-ci job log",
+            "enabled": true,
+            "group_id": "11111111-1111-4111-8111-111111111111",
+            "ingest_source": {
+              "criteria": {
+                "path": "requirements/registry.yaml"
+              },
+              "events": ["push"],
+              "grammar": "uib-spec-ci-v1",
+              "job": "spec-ci",
+              "producer": "github_job_log",
+              "refs": ["main"],
+              "repo": "example-org/shop",
+              "workflow": "acceptance.yml"
+            },
+            "ingest_state": {
+              "listed_at": "2026-12-01T04:20:56.303109+00:00",
+              "state": "read"
+            },
+            "ingested": true,
+            "kind": "ingested-spec",
+            "last_run_at": "2026-12-01T03:24:56.303109Z",
+            "last_status": "fail",
+            "name": "shop acceptance (spec-ci)",
+            "next_ingest_at": "2026-12-01T04:30:56.303109Z",
+            "next_run_at": "2026-12-01T04:30:56.303109Z",
+            "oracle": "deterministic",
+            "schedule_interval_secs": null,
+            "target_url": "https://shop.example.test",
+            "updated_at": "2026-12-01T04:24:56.303109Z"
+          }
+        ]
+      },
+      {
+        "urlPattern": "**/api/v1/conditions/groups/11111111-1111-4111-8111-111111111111",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "auth_setup": null,
+          "calibrated": null,
+          "conditions": [
+            {
+              "condition_id": "21111111-1111-4111-8111-111111111111",
+              "created_at": "2026-11-28T04:24:56.304249Z",
+              "enabled": true,
+              "external_ref": "AC-001",
+              "group_id": "11111111-1111-4111-8111-111111111111",
+              "parent_ref": null,
+              "position": 0,
+              "resolution": null,
+              "text": "A signed-in buyer can add a product to the cart from its detail page",
+              "updated_at": "2026-12-01T04:24:56.304249Z"
+            },
+            {
+              "condition_id": "22222222-1111-4111-8111-111111111111",
+              "created_at": "2026-11-28T04:24:56.304249Z",
+              "enabled": true,
+              "external_ref": "AC-002",
+              "group_id": "11111111-1111-4111-8111-111111111111",
+              "parent_ref": null,
+              "position": 1,
+              "resolution": null,
+              "text": "Checkout shows the order total including tax before payment",
+              "updated_at": "2026-12-01T04:24:56.304249Z"
+            },
+            {
+              "condition_id": "23333333-1111-4111-8111-111111111111",
+              "created_at": "2026-11-28T04:24:56.304249Z",
+              "enabled": true,
+              "external_ref": "AC-003",
+              "group_id": "11111111-1111-4111-8111-111111111111",
+              "parent_ref": null,
+              "position": 2,
+              "resolution": null,
+              "text": "An order confirmation email names every line item",
+              "updated_at": "2026-12-01T04:24:56.304249Z"
+            }
+          ],
+          "created_at": "2026-12-01T04:24:56.303109Z",
+          "description": "Acceptance criteria read from the shop's spec-ci job log",
+          "enabled": true,
+          "group_id": "11111111-1111-4111-8111-111111111111",
+          "ingest_source": {
+            "criteria": {
+              "path": "requirements/registry.yaml"
+            },
+            "events": ["push"],
+            "grammar": "uib-spec-ci-v1",
+            "job": "spec-ci",
+            "producer": "github_job_log",
+            "refs": ["main"],
+            "repo": "example-org/shop",
+            "workflow": "acceptance.yml"
+          },
+          "ingest_state": {
+            "listed_at": "2026-12-01T04:20:56.303109+00:00",
+            "state": "read"
+          },
+          "ingested": true,
+          "kind": "ingested-spec",
+          "last_run_at": "2026-12-01T03:24:56.303109Z",
+          "last_status": "fail",
+          "name": "shop acceptance (spec-ci)",
+          "next_ingest_at": "2026-12-01T04:30:56.303109Z",
+          "next_run_at": "2026-12-01T04:30:56.303109Z",
+          "oracle": "deterministic",
+          "schedule_interval_secs": null,
+          "target_url": "https://shop.example.test",
+          "tenant_id": "16c24b9a-fd44-4962-9fab-1b1c65508e9c",
+          "updated_at": "2026-12-01T04:24:56.303109Z"
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/conditions/groups/12222222-1111-4111-8111-111111111111",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "auth_setup": null,
+          "calibrated": null,
+          "conditions": [],
+          "created_at": "2026-12-01T04:24:56.305758Z",
+          "description": null,
+          "enabled": true,
+          "group_id": "12222222-1111-4111-8111-111111111111",
+          "ingest_source": {
+            "events": ["workflow_dispatch"],
+            "grammar": "demo-smoke-v1",
+            "job": "smoke",
+            "producer": "github_job_log",
+            "refs": ["main"],
+            "repo": "example-org/shop",
+            "workflow": "demo-smoke.yml"
+          },
+          "ingest_state": {
+            "last_error": "GET /repos/example-org/shop/actions/runs: 403 Resource not accessible by integration",
+            "listed_at": null,
+            "reason": "listing_unread",
+            "state": "unknown",
+            "unread_since": "2026-12-01T02:24:56.305758+00:00"
+          },
+          "ingested": true,
+          "kind": "deployed-watch",
+          "last_run_at": null,
+          "last_status": null,
+          "name": "shop demo smoke",
+          "next_ingest_at": "2026-12-01T04:30:56.305758Z",
+          "next_run_at": "2026-12-01T04:30:56.305758Z",
+          "oracle": "deterministic",
+          "schedule_interval_secs": null,
+          "target_url": "https://demo.shop.example.test",
+          "tenant_id": "16c24b9a-fd44-4962-9fab-1b1c65508e9c",
+          "updated_at": "2026-12-01T04:24:56.305758Z"
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/conditions/groups/13333333-1111-4111-8111-111111111111",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "auth_setup": null,
+          "calibrated": false,
+          "conditions": [
+            {
+              "condition_id": "24444444-1111-4111-8111-111111111111",
+              "created_at": "2026-11-29T04:24:56.306086Z",
+              "enabled": true,
+              "external_ref": null,
+              "group_id": "13333333-1111-4111-8111-111111111111",
+              "parent_ref": null,
+              "position": 0,
+              "resolution": {
+                "state": "open_intake"
+              },
+              "text": "The settings page shows a Save button that is disabled until a field changes",
+              "updated_at": "2026-12-01T04:24:56.306086Z"
+            }
+          ],
+          "created_at": "2026-12-01T04:24:56.305882Z",
+          "description": "Natural-language checks an agent judges",
+          "enabled": true,
+          "group_id": "13333333-1111-4111-8111-111111111111",
+          "ingest_source": null,
+          "ingest_state": null,
+          "ingested": false,
+          "kind": "judged",
+          "last_run_at": "2026-12-01T01:24:56.305882Z",
+          "last_status": "pass",
+          "name": "Settings page (judged)",
+          "next_ingest_at": null,
+          "next_run_at": null,
+          "oracle": "model",
+          "schedule_interval_secs": null,
+          "target_url": "https://shop.example.test/settings",
+          "tenant_id": "16c24b9a-fd44-4962-9fab-1b1c65508e9c",
+          "updated_at": "2026-12-01T04:24:56.305882Z"
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/conditions/groups/11111111-1111-4111-8111-111111111111/runs",
+        "status": 200,
+        "contentType": "application/json",
+        "body": [
+          {
+            "agent_id": null,
+            "build_sha": "c0ffee1234567890abcdef1234567890abcdef12",
+            "build_sha_basis": "ci_head_sha",
+            "calibrated": null,
+            "checked": [
+              {
+                "condition_id": "21111111-1111-4111-8111-111111111111",
+                "text": "A signed-in buyer can add a product to the cart from its detail page",
+                "text_sha256": "aa01"
+              },
+              {
+                "condition_id": "22222222-1111-4111-8111-111111111111",
+                "text": "Checkout shows the order total including tax before payment",
+                "text_sha256": "bb02"
+              },
+              {
+                "condition_id": "23333333-1111-4111-8111-111111111111",
+                "text": "An order confirmation email names every line item",
+                "text_sha256": "cc01"
+              }
+            ],
+            "device_id": null,
+            "finished_at": "2026-12-01T03:24:56.305096Z",
+            "group_id": "11111111-1111-4111-8111-111111111111",
+            "kind": "ingested-spec",
+            "oracle": "deterministic",
+            "results": [
+              {
+                "condition_id": "21111111-1111-4111-8111-111111111111",
+                "verdict": "pass"
+              },
+              {
+                "condition_id": "22222222-1111-4111-8111-111111111111",
+                "evidence": "total shown without tax line",
+                "verdict": "fail"
+              },
+              {
+                "condition_id": "23333333-1111-4111-8111-111111111111",
+                "unknown_code": "not_reported",
+                "verdict": "unknown"
+              }
+            ],
+            "run_id": "33333333-1111-4111-8111-111111111111",
+            "source_git_ref": "main",
+            "source_ref": "github:example-org/shop/actions/runs/1003/attempts/1",
+            "started_at": "2026-12-01T03:23:56.305096Z",
+            "status": "fail",
+            "summary": null,
+            "tenant_id": "16c24b9a-fd44-4962-9fab-1b1c65508e9c",
+            "trigger": "ingest"
+          },
+          {
+            "agent_id": null,
+            "build_sha": "8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b",
+            "build_sha_basis": "ci_head_sha",
+            "calibrated": null,
+            "checked": [
+              {
+                "condition_id": "21111111-1111-4111-8111-111111111111",
+                "text": "A signed-in buyer can add a product to the cart from its detail page",
+                "text_sha256": "aa01"
+              },
+              {
+                "condition_id": "22222222-1111-4111-8111-111111111111",
+                "text": "Checkout shows the order total including tax before payment",
+                "text_sha256": "bb02"
+              },
+              {
+                "condition_id": "23333333-1111-4111-8111-111111111111",
+                "text": "An order confirmation email names every line item",
+                "text_sha256": "cc01"
+              }
+            ],
+            "device_id": null,
+            "finished_at": "2026-11-30T04:24:56.305096Z",
+            "group_id": "11111111-1111-4111-8111-111111111111",
+            "kind": "ingested-spec",
+            "oracle": "deterministic",
+            "results": [
+              {
+                "condition_id": "21111111-1111-4111-8111-111111111111",
+                "verdict": "pass"
+              },
+              {
+                "condition_id": "22222222-1111-4111-8111-111111111111",
+                "verdict": "pass"
+              },
+              {
+                "condition_id": "23333333-1111-4111-8111-111111111111",
+                "verdict": "pass"
+              }
+            ],
+            "run_id": "32222222-1111-4111-8111-111111111111",
+            "source_git_ref": "main",
+            "source_ref": "github:example-org/shop/actions/runs/1002/attempts/1",
+            "started_at": "2026-11-30T04:23:56.305096Z",
+            "status": "pass",
+            "summary": null,
+            "tenant_id": "16c24b9a-fd44-4962-9fab-1b1c65508e9c",
+            "trigger": "ingest"
+          },
+          {
+            "agent_id": null,
+            "build_sha": "3f9c2a1b7d4e5f60718293a4b5c6d7e8f9a0b1c2",
+            "build_sha_basis": "ci_head_sha",
+            "calibrated": null,
+            "checked": [
+              {
+                "condition_id": "21111111-1111-4111-8111-111111111111",
+                "text": "A signed-in buyer can add a product to the cart from its detail page",
+                "text_sha256": "aa01"
+              },
+              {
+                "condition_id": "22222222-1111-4111-8111-111111111111",
+                "text": "Checkout shows the order total before payment",
+                "text_sha256": "bb01"
+              },
+              {
+                "condition_id": "23333333-1111-4111-8111-111111111111",
+                "text": "An order confirmation email names every line item",
+                "text_sha256": "cc01"
+              }
+            ],
+            "device_id": null,
+            "finished_at": "2026-11-29T04:24:56.305096Z",
+            "group_id": "11111111-1111-4111-8111-111111111111",
+            "kind": "ingested-spec",
+            "oracle": "deterministic",
+            "results": [
+              {
+                "condition_id": "21111111-1111-4111-8111-111111111111",
+                "verdict": "pass"
+              },
+              {
+                "condition_id": "22222222-1111-4111-8111-111111111111",
+                "verdict": "pass"
+              },
+              {
+                "condition_id": "23333333-1111-4111-8111-111111111111",
+                "verdict": "pass"
+              }
+            ],
+            "run_id": "31111111-1111-4111-8111-111111111111",
+            "source_git_ref": "main",
+            "source_ref": "github:example-org/shop/actions/runs/1001/attempts/1",
+            "started_at": "2026-11-29T04:23:56.305096Z",
+            "status": "pass",
+            "summary": null,
+            "tenant_id": "16c24b9a-fd44-4962-9fab-1b1c65508e9c",
+            "trigger": "ingest"
+          }
+        ]
+      },
+      {
+        "urlPattern": "**/api/v1/conditions/groups/12222222-1111-4111-8111-111111111111/runs",
+        "status": 200,
+        "contentType": "application/json",
+        "body": []
+      },
+      {
+        "urlPattern": "**/api/v1/conditions/groups/13333333-1111-4111-8111-111111111111/runs",
+        "status": 200,
+        "contentType": "application/json",
+        "body": [
+          {
+            "agent_id": null,
+            "build_sha": null,
+            "build_sha_basis": null,
+            "calibrated": false,
+            "checked": null,
+            "device_id": null,
+            "finished_at": "2026-12-01T01:24:56.306222Z",
+            "group_id": "13333333-1111-4111-8111-111111111111",
+            "kind": "judged",
+            "oracle": "model",
+            "results": [
+              {
+                "condition_id": "24444444-1111-4111-8111-111111111111",
+                "evidence": "Save is disabled on load and enables after editing the name",
+                "verdict": "pass"
+              }
+            ],
+            "run_id": "34444444-1111-4111-8111-111111111111",
+            "source_git_ref": null,
+            "source_ref": null,
+            "started_at": "2026-12-01T01:22:56.306222Z",
+            "status": "pass",
+            "summary": "all conditions passed",
+            "tenant_id": "16c24b9a-fd44-4962-9fab-1b1c65508e9c",
+            "trigger": "manual"
+          }
+        ]
+      },
+      {
+        "urlPattern": "**/api/v1/conditions/items/21111111-1111-4111-8111-111111111111/history",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "condition_id": "21111111-1111-4111-8111-111111111111",
+          "external_ref": "AC-001",
+          "group": {
+            "calibrated": null,
+            "group_id": "11111111-1111-4111-8111-111111111111",
+            "ingest_source": {
+              "criteria": {
+                "path": "requirements/registry.yaml"
+              },
+              "events": ["push"],
+              "grammar": "uib-spec-ci-v1",
+              "job": "spec-ci",
+              "producer": "github_job_log",
+              "refs": ["main"],
+              "repo": "example-org/shop",
+              "workflow": "acceptance.yml"
+            },
+            "ingest_state": {
+              "listed_at": "2026-12-01T04:20:56.303109+00:00",
+              "state": "read"
+            },
+            "ingested": true,
+            "kind": "ingested-spec",
+            "next_ingest_at": "2026-12-01T04:30:56.303109Z",
+            "oracle": "deterministic"
+          },
+          "group_id": "11111111-1111-4111-8111-111111111111",
+          "limit": 50,
+          "parent_ref": null,
+          "runs": [
+            {
+              "branch": "main",
+              "build_sha": "c0ffee1234567890abcdef1234567890abcdef12",
+              "build_sha_basis": "ci_head_sha",
+              "calibrated": null,
+              "evidence": null,
+              "finished_at": "2026-12-01T03:24:56.305096Z",
+              "kind": "ingested-spec",
+              "oracle": "deterministic",
+              "run_id": "33333333-1111-4111-8111-111111111111",
+              "run_status": "fail",
+              "source_ref": "github:example-org/shop/actions/runs/1003/attempts/1",
+              "text_sha256": "aa01",
+              "trigger": "ingest",
+              "unknown_cause": null,
+              "unknown_code": null,
+              "verdict": "pass"
+            },
+            {
+              "branch": "main",
+              "build_sha": "8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b",
+              "build_sha_basis": "ci_head_sha",
+              "calibrated": null,
+              "evidence": null,
+              "finished_at": "2026-11-30T04:24:56.305096Z",
+              "kind": "ingested-spec",
+              "oracle": "deterministic",
+              "run_id": "32222222-1111-4111-8111-111111111111",
+              "run_status": "pass",
+              "source_ref": "github:example-org/shop/actions/runs/1002/attempts/1",
+              "text_sha256": "aa01",
+              "trigger": "ingest",
+              "unknown_cause": null,
+              "unknown_code": null,
+              "verdict": "pass"
+            },
+            {
+              "branch": "main",
+              "build_sha": "3f9c2a1b7d4e5f60718293a4b5c6d7e8f9a0b1c2",
+              "build_sha_basis": "ci_head_sha",
+              "calibrated": null,
+              "evidence": null,
+              "finished_at": "2026-11-29T04:24:56.305096Z",
+              "kind": "ingested-spec",
+              "oracle": "deterministic",
+              "run_id": "31111111-1111-4111-8111-111111111111",
+              "run_status": "pass",
+              "source_ref": "github:example-org/shop/actions/runs/1001/attempts/1",
+              "text_sha256": "aa01",
+              "trigger": "ingest",
+              "unknown_cause": null,
+              "unknown_code": null,
+              "verdict": "pass"
+            }
+          ],
+          "text": "A signed-in buyer can add a product to the cart from its detail page",
+          "truncated": false
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/conditions/items/22222222-1111-4111-8111-111111111111/history",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "condition_id": "22222222-1111-4111-8111-111111111111",
+          "external_ref": "AC-002",
+          "group": {
+            "calibrated": null,
+            "group_id": "11111111-1111-4111-8111-111111111111",
+            "ingest_source": {
+              "criteria": {
+                "path": "requirements/registry.yaml"
+              },
+              "events": ["push"],
+              "grammar": "uib-spec-ci-v1",
+              "job": "spec-ci",
+              "producer": "github_job_log",
+              "refs": ["main"],
+              "repo": "example-org/shop",
+              "workflow": "acceptance.yml"
+            },
+            "ingest_state": {
+              "listed_at": "2026-12-01T04:20:56.303109+00:00",
+              "state": "read"
+            },
+            "ingested": true,
+            "kind": "ingested-spec",
+            "next_ingest_at": "2026-12-01T04:30:56.303109Z",
+            "oracle": "deterministic"
+          },
+          "group_id": "11111111-1111-4111-8111-111111111111",
+          "limit": 50,
+          "parent_ref": null,
+          "runs": [
+            {
+              "branch": "main",
+              "build_sha": "c0ffee1234567890abcdef1234567890abcdef12",
+              "build_sha_basis": "ci_head_sha",
+              "calibrated": null,
+              "evidence": "total shown without tax line",
+              "finished_at": "2026-12-01T03:24:56.305096Z",
+              "kind": "ingested-spec",
+              "oracle": "deterministic",
+              "run_id": "33333333-1111-4111-8111-111111111111",
+              "run_status": "fail",
+              "source_ref": "github:example-org/shop/actions/runs/1003/attempts/1",
+              "text_sha256": "bb02",
+              "trigger": "ingest",
+              "unknown_cause": null,
+              "unknown_code": null,
+              "verdict": "fail"
+            },
+            {
+              "branch": "main",
+              "build_sha": "8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b",
+              "build_sha_basis": "ci_head_sha",
+              "calibrated": null,
+              "evidence": null,
+              "finished_at": "2026-11-30T04:24:56.305096Z",
+              "kind": "ingested-spec",
+              "oracle": "deterministic",
+              "run_id": "32222222-1111-4111-8111-111111111111",
+              "run_status": "pass",
+              "source_ref": "github:example-org/shop/actions/runs/1002/attempts/1",
+              "text_sha256": "bb02",
+              "trigger": "ingest",
+              "unknown_cause": null,
+              "unknown_code": null,
+              "verdict": "pass"
+            },
+            {
+              "branch": "main",
+              "build_sha": "3f9c2a1b7d4e5f60718293a4b5c6d7e8f9a0b1c2",
+              "build_sha_basis": "ci_head_sha",
+              "calibrated": null,
+              "evidence": null,
+              "finished_at": "2026-11-29T04:24:56.305096Z",
+              "kind": "ingested-spec",
+              "oracle": "deterministic",
+              "run_id": "31111111-1111-4111-8111-111111111111",
+              "run_status": "pass",
+              "source_ref": "github:example-org/shop/actions/runs/1001/attempts/1",
+              "text_sha256": "bb01",
+              "trigger": "ingest",
+              "unknown_cause": null,
+              "unknown_code": null,
+              "verdict": "pass"
+            }
+          ],
+          "text": "Checkout shows the order total including tax before payment",
+          "truncated": false
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/conditions/items/23333333-1111-4111-8111-111111111111/history",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "condition_id": "23333333-1111-4111-8111-111111111111",
+          "external_ref": "AC-003",
+          "group": {
+            "calibrated": null,
+            "group_id": "11111111-1111-4111-8111-111111111111",
+            "ingest_source": {
+              "criteria": {
+                "path": "requirements/registry.yaml"
+              },
+              "events": ["push"],
+              "grammar": "uib-spec-ci-v1",
+              "job": "spec-ci",
+              "producer": "github_job_log",
+              "refs": ["main"],
+              "repo": "example-org/shop",
+              "workflow": "acceptance.yml"
+            },
+            "ingest_state": {
+              "listed_at": "2026-12-01T04:20:56.303109+00:00",
+              "state": "read"
+            },
+            "ingested": true,
+            "kind": "ingested-spec",
+            "next_ingest_at": "2026-12-01T04:30:56.303109Z",
+            "oracle": "deterministic"
+          },
+          "group_id": "11111111-1111-4111-8111-111111111111",
+          "limit": 50,
+          "parent_ref": null,
+          "runs": [
+            {
+              "branch": "main",
+              "build_sha": "c0ffee1234567890abcdef1234567890abcdef12",
+              "build_sha_basis": "ci_head_sha",
+              "calibrated": null,
+              "evidence": null,
+              "finished_at": "2026-12-01T03:24:56.305096Z",
+              "kind": "ingested-spec",
+              "oracle": "deterministic",
+              "run_id": "33333333-1111-4111-8111-111111111111",
+              "run_status": "fail",
+              "source_ref": "github:example-org/shop/actions/runs/1003/attempts/1",
+              "text_sha256": "cc01",
+              "trigger": "ingest",
+              "unknown_cause": null,
+              "unknown_code": "not_reported",
+              "verdict": "unknown"
+            },
+            {
+              "branch": "main",
+              "build_sha": "8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b",
+              "build_sha_basis": "ci_head_sha",
+              "calibrated": null,
+              "evidence": null,
+              "finished_at": "2026-11-30T04:24:56.305096Z",
+              "kind": "ingested-spec",
+              "oracle": "deterministic",
+              "run_id": "32222222-1111-4111-8111-111111111111",
+              "run_status": "pass",
+              "source_ref": "github:example-org/shop/actions/runs/1002/attempts/1",
+              "text_sha256": "cc01",
+              "trigger": "ingest",
+              "unknown_cause": null,
+              "unknown_code": null,
+              "verdict": "pass"
+            },
+            {
+              "branch": "main",
+              "build_sha": "3f9c2a1b7d4e5f60718293a4b5c6d7e8f9a0b1c2",
+              "build_sha_basis": "ci_head_sha",
+              "calibrated": null,
+              "evidence": null,
+              "finished_at": "2026-11-29T04:24:56.305096Z",
+              "kind": "ingested-spec",
+              "oracle": "deterministic",
+              "run_id": "31111111-1111-4111-8111-111111111111",
+              "run_status": "pass",
+              "source_ref": "github:example-org/shop/actions/runs/1001/attempts/1",
+              "text_sha256": "cc01",
+              "trigger": "ingest",
+              "unknown_cause": null,
+              "unknown_code": null,
+              "verdict": "pass"
+            }
+          ],
+          "text": "An order confirmation email names every line item",
+          "truncated": false
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/conditions/runs/33333333-1111-4111-8111-111111111111",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "agent_id": null,
+          "build_sha": "c0ffee1234567890abcdef1234567890abcdef12",
+          "build_sha_basis": "ci_head_sha",
+          "calibrated": null,
+          "checked": [
+            {
+              "condition_id": "21111111-1111-4111-8111-111111111111",
+              "text": "A signed-in buyer can add a product to the cart from its detail page",
+              "text_sha256": "aa01"
+            },
+            {
+              "condition_id": "22222222-1111-4111-8111-111111111111",
+              "text": "Checkout shows the order total including tax before payment",
+              "text_sha256": "bb02"
+            },
+            {
+              "condition_id": "23333333-1111-4111-8111-111111111111",
+              "text": "An order confirmation email names every line item",
+              "text_sha256": "cc01"
+            }
+          ],
+          "device_id": null,
+          "finished_at": "2026-12-01T03:24:56.305096Z",
+          "group_id": "11111111-1111-4111-8111-111111111111",
+          "kind": "ingested-spec",
+          "oracle": "deterministic",
+          "results": [
+            {
+              "condition_id": "21111111-1111-4111-8111-111111111111",
+              "verdict": "pass"
+            },
+            {
+              "condition_id": "22222222-1111-4111-8111-111111111111",
+              "evidence": "total shown without tax line",
+              "verdict": "fail"
+            },
+            {
+              "condition_id": "23333333-1111-4111-8111-111111111111",
+              "unknown_code": "not_reported",
+              "verdict": "unknown"
+            }
+          ],
+          "run_id": "33333333-1111-4111-8111-111111111111",
+          "source_git_ref": "main",
+          "source_ref": "github:example-org/shop/actions/runs/1003/attempts/1",
+          "started_at": "2026-12-01T03:23:56.305096Z",
+          "status": "fail",
+          "summary": null,
+          "tenant_id": "16c24b9a-fd44-4962-9fab-1b1c65508e9c",
+          "trigger": "ingest"
+        }
+      }
+    ]
+  },
+  "states": [
+    {
+      "id": "conditions-header",
+      "name": "Page header and list controls",
+      "isInitial": true,
+      "description": "The page title, the description saying what the page keeps beside CI (plan Phase 14 step 9), the kind filter (offered because the stubbed list holds three kinds) and the New Group control.",
+      "assertions": [
+        {
+          "id": "conditions-header-elem-0",
+          "description": "h1 'Regression Tests' — the page mounted authed, not redirected to /login.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "role": "heading",
+              "text": "Regression Tests"
+            },
+            "label": "Page title"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "conditions-header-elem-1",
+          "description": "The description says CI checks the code and this page keeps what ran, when and against which build (step 9).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "textContains": "CI checks the code"
+            },
+            "label": "Page description"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "conditions-header-elem-2",
+          "description": "The kind filter (step 3) — rendered only when more than one kind is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "kind-filter"
+            },
+            "label": "Kind filter"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "conditions-header-elem-3",
+          "description": "New Group — judged groups are authored here.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "new-group"
+            },
+            "label": "New Group button"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    },
+    {
+      "id": "conditions-ingested-group",
+      "name": "An ingested group row (read-only)",
+      "description": "The ingested-spec group row: its kind badge, its source line (repo › workflow › job · grammar) and its read state (step 4). It is the first row with the stubbed data: its failed run and the unread source both rank first in operator.1's gap ordering, and the name order breaks the tie.",
+      "assertions": [
+        {
+          "id": "conditions-ingested-group-elem-0",
+          "description": "The ingested group's name, as a disclosure button.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "button-shop-acceptance"
+            },
+            "label": "Ingested group name"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "conditions-ingested-group-elem-1",
+          "description": "The first group's kind badge (CI acceptance).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "group-kind"
+            },
+            "label": "Kind badge"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "conditions-ingested-group-elem-2",
+          "description": "The ingested group's source: repo, workflow, job and grammar (step 4).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ingest-source"
+            },
+            "label": "Ingest source line"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "conditions-ingested-group-elem-3",
+          "description": "The ingested group's read state — a read listing shows when it was last read and the next read (step 4).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ingest-state"
+            },
+            "label": "Ingest read state"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    },
+    {
+      "id": "conditions-dispatched-and-unread",
+      "name": "An unread source and a judged group",
+      "description": "The deployed-watch group whose listing could not be read renders 'Unknown — the source could not be read', never an empty 'nothing new' (operator.4); the judged group's model pass renders 'Attention — uncalibrated', never the pass badge (operator.3); the judged group offers Run now and Edit. The walk observed that the ingested groups offer neither, but this harness asserts presence only, so that absence is covered by GroupList.test.tsx, not here.",
+      "assertions": [
+        {
+          "id": "conditions-dispatched-and-unread-elem-0",
+          "description": "An unread listing reads as unknown with the ingester's error, never 'nothing new' (step 4, 'an unread listing renders unknown'). Matched on its text, so it does not depend on which row holds the source.",
+          "category": "data-display",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "textContains": "the source could not be read"
+            },
+            "label": "Unread source state"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "conditions-dispatched-and-unread-elem-1",
+          "description": "A model's verdict renders as uncalibrated attention, not the pass badge (step 5).",
+          "category": "data-display",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "uncalibrated-badge",
+              "textContains": "uncalibrated"
+            },
+            "label": "Uncalibrated badge"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "conditions-dispatched-and-unread-elem-2",
+          "description": "Run now — offered on the judged group.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "run-group"
+            },
+            "label": "Run now (judged)"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "conditions-dispatched-and-unread-elem-3",
+          "description": "Edit — offered on the judged group.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "edit-group"
+            },
+            "label": "Edit group (judged)"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    }
+  ],
+  "transitions": [
+    {
+      "id": "conditions-open-ingested-group",
+      "name": "Open the ingested group: read-only criteria and run history with builds",
+      "description": "Behavioral READ: click the ingested group's name; the expanded group mounts its read-only acceptance criteria (each by AC id with its text, step 4) and its run history, each run showing its build (short sha, basis, branch, step 5). The pass condition is the run-build element appearing.",
+      "fromStates": ["conditions-ingested-group"],
+      "activateStates": [],
+      "exitStates": [],
+      "effect": "read",
+      "actions": [
+        {
+          "type": "click",
+          "target": {
+            "id": "button-shop-acceptance"
+          },
+          "waitAfter": {
+            "type": "element",
+            "query": {
+              "id": "run-build"
+            },
+            "timeout": 10000
+          }
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    },
+    {
+      "id": "conditions-open-check-history",
+      "name": "Open AC-002's history: verdicts over builds, split where the criterion text changed",
+      "description": "Behavioral READ, after the group is open: click AC-002's history control; CheckHistory (step 6) lists the check's results newest first with build and branch, and marks the row where the run-recorded text digest changed (the stubbed history carries one change). The pass condition is the text-changed marker appearing.",
+      "fromStates": ["conditions-ingested-group"],
+      "activateStates": [],
+      "exitStates": [],
+      "effect": "read",
+      "actions": [
+        {
+          "type": "click",
+          "target": {
+            "id": "button-show-this-checks-history-1"
+          },
+          "waitAfter": {
+            "type": "element",
+            "query": {
+              "id": "check-history-text-changed"
+            },
+            "timeout": 10000
+          }
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    }
+  ]
+}
