@@ -2901,7 +2901,8 @@ class TestView:
 
 DEVICE = UUID("dddddddd-0000-4000-8000-0000000000f9")
 ADMIN_TOKEN = "report-device-admin"
-VIEWER_TOKEN = "report-device-viewer"
+OPERATOR_TOKEN = "report-device-operator"
+OUTSIDE_TOKEN = "report-device-outside"
 SESSION = "eeeeeeee-0000-4000-8000-0000000000f8"
 
 
@@ -2913,7 +2914,8 @@ class _FakeCoord:
         self.user_id = user_id
         self.memberships = {
             ADMIN_TOKEN: [(TENANT_A, ["admin"])],
-            VIEWER_TOKEN: [(TENANT_A, ["viewer"])],
+            OPERATOR_TOKEN: [(TENANT_A, ["operator"])],
+            OUTSIDE_TOKEN: [(TENANT_A, ["viewer"])],
         }
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -3011,13 +3013,20 @@ class TestAgents:
         assert item["via_device"] == str(DEVICE) and item["via_session"] == SESSION
         (row,) = await _log(async_db_session, "report_snapshots")
         assert row.via_device == DEVICE and row.actor == api_user.email
-        # A device's user without an editing role reads but cannot write.
-        viewer = device(VIEWER_TOKEN)
+        # A device's user with a team role but no editing role reads, and
+        # cannot write.
+        operator = device(OPERATOR_TOKEN)
         assert (
-            await viewer.get(f"{API}/reports/{report['id']}/view")
+            await operator.get(f"{API}/reports/{report['id']}/view")
         ).status_code == 200
-        denied = await _post(viewer, report["id"], _stop(5))
+        denied = await _post(operator, report["id"], _stop(5))
         assert denied.status_code == 403
+        # A device's user holding only an outside role is not shown the report
+        # at all: reports declare no outside read, so the default refuses.
+        outside = device(OUTSIDE_TOKEN)
+        refused = await outside.get(f"{API}/reports/{report['id']}/view")
+        assert refused.status_code == 403
+        assert "not_shared_with_you" in refused.text
 
     async def test_a_device_needs_configured_owners_to_publish_a_github_link(
         self, device, async_db_session: AsyncSession
