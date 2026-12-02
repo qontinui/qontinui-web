@@ -24,6 +24,7 @@ import {
 } from "./blockChrome";
 import { DeltaMark, formatValue } from "./delta";
 import {
+  ownEntry,
   snapshotDoc,
   useBlockId,
   useReport,
@@ -136,7 +137,7 @@ function ScoreTable({
             data-ui-bridge-id={`${uiBridgeId}.cell.${row.id}.${column.id}`}
           >
             <ScoreCell
-              cell={row.cells[column.id]}
+              cell={ownEntry(row.cells, column.id)}
               change={moved.get(cellKey(row.id, column.id))}
               comparing={comparing}
               comparedLabel={comparedLabel}

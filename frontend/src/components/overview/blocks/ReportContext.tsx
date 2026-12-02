@@ -439,6 +439,18 @@ export function useReport(slug: string): ReportState {
 // ---------------------------------------------------------------------------
 
 /**
+ * The entry of `table` named by `id`, or undefined. A column id is served
+ * text, so a name an object inherits (`constructor`, `toString`) must not
+ * resolve to a function: only an own entry counts.
+ */
+export function ownEntry<T>(
+  table: Readonly<Record<string, T>>,
+  id: string
+): T | undefined {
+  return Object.hasOwn(table, id) ? table[id] : undefined;
+}
+
+/**
  * A stop's `report-snapshot/v1` document. The server validated it against
  * the contract before serving it; this only confirms the shape the blocks
  * read, so a document that is not one renders as unreadable, never as empty.

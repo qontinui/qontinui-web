@@ -25,6 +25,7 @@ import {
 } from "./blockChrome";
 import { formatValue } from "./delta";
 import {
+  ownEntry,
   snapshotDoc,
   useBlockId,
   useReport,
@@ -97,17 +98,20 @@ function Changes({
   ) : (
     "the stop before"
   );
+  const cellOf = (row: ReturnType<typeof rowIn>, columnId: string) =>
+    row ? ownEntry(row.cells, columnId) : undefined;
   const tableOf = (id: string) => doc?.tables.find((t) => t.id === id);
   const rowOf = (tableId: string, rowId: string) => rowIn(doc, tableId, rowId);
   const cellReason = (tableId: string, rowId: string, columnId: string) =>
-    rowOf(tableId, rowId)?.cells[columnId]?.unknown_reason ?? null;
+    cellOf(rowOf(tableId, rowId), columnId)?.unknown_reason ?? null;
   const cellReasonBefore = (
     tableId: string,
     rowId: string,
     columnId: string
   ) =>
     before
-      ? (rowIn(before, tableId, rowId)?.cells[columnId]?.unknown_reason ?? null)
+      ? (cellOf(rowIn(before, tableId, rowId), columnId)?.unknown_reason ??
+        null)
       : REASON_ON_THAT_STOP;
   const columnOf = (tableId: string, columnId: string) =>
     tableOf(tableId)?.columns.find((c) => c.id === columnId);
