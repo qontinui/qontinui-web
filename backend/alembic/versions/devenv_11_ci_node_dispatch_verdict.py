@@ -1,7 +1,7 @@
 """devenv_11: persist the last CI-node dispatch verdict on devenv.machines
 
 Revision ID: devenv_11_ci_node_dispatch_verdict
-Revises: coord_subprojects_05_note_events
+Revises: launch_budget_02_session_window
 Create Date: 2026-11-25
 
 Phase 1 of plan ``2026-11-25-ci-node-dispatch-verdict-survives-reload``.
@@ -29,7 +29,7 @@ nullable columns with no default (catalog-only, no rewrite), static
 back with ``SET LOCAL lock_timeout = DEFAULT``.
 
 ``down_revision`` is main's single head when authored
-(``coord_subprojects_05_note_events``; ``scripts/ci/count_alembic_heads.py``
+(``launch_budget_02_session_window``, re-pointed 2026-12-02; ``scripts/ci/count_alembic_heads.py``
 read HEAD_COUNT=1). Coord re-points it at land time if main moves again.
 """
 
@@ -39,7 +39,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "devenv_11_ci_node_dispatch_verdict"
-down_revision: str | Sequence[str] | None = "coord_subprojects_05_note_events"
+down_revision: str | Sequence[str] | None = "launch_budget_02_session_window"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
