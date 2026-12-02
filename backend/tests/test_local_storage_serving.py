@@ -21,7 +21,12 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app.core.config import SHIPPED_DEFAULT_SECRET_KEY, Settings, settings
+from app.core.config import (
+    PUBLISHED_SECRET_KEYS,
+    SHIPPED_DEFAULT_SECRET_KEY,
+    Settings,
+    settings,
+)
 from app.services.avatar_service import AvatarService
 from app.services.storage import object_storage
 from app.services.storage.local_backend import (
@@ -362,9 +367,11 @@ def test_a_validly_signed_url_beyond_the_cap_is_refused(
 # --- fail closed on the shipped SECRET_KEY ----------------------------------
 
 
-@pytest.fixture
-def shipped_secret_outside_tests(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "SECRET_KEY", SHIPPED_DEFAULT_SECRET_KEY)
+@pytest.fixture(params=sorted(PUBLISHED_SECRET_KEYS))
+def shipped_secret_outside_tests(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    monkeypatch.setattr(settings, "SECRET_KEY", request.param)
     monkeypatch.delenv("TESTING", raising=False)
 
 
@@ -394,16 +401,17 @@ def test_shipped_secret_refuses_to_serve(
     assert SECRET_BYTES not in response.content
 
 
+@pytest.mark.parametrize("published_key", sorted(PUBLISHED_SECRET_KEYS))
 @pytest.mark.parametrize("environment", ["staging", "production"])
 def test_config_rejects_the_shipped_secret_under_local_storage(
-    monkeypatch: pytest.MonkeyPatch, environment: str
+    monkeypatch: pytest.MonkeyPatch, environment: str, published_key: str
 ) -> None:
     from pydantic import ValidationError
 
     monkeypatch.delenv("TESTING", raising=False)
     monkeypatch.setenv("ENVIRONMENT", environment)
     monkeypatch.setenv("STORAGE_BACKEND", "local")
-    monkeypatch.setenv("SECRET_KEY", SHIPPED_DEFAULT_SECRET_KEY)
+    monkeypatch.setenv("SECRET_KEY", published_key)
     with pytest.raises(ValidationError, match="STORAGE_BACKEND=local"):
         Settings(_env_file=None)  # type: ignore[call-arg]
 

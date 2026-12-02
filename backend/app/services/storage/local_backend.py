@@ -29,7 +29,7 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 import structlog
 from fastapi import HTTPException, status
 
-from app.core.config import SHIPPED_DEFAULT_SECRET_KEY, settings
+from app.core.config import PUBLISHED_SECRET_KEYS, settings
 from app.services.storage.base import StorageBackend
 
 logger = structlog.get_logger(__name__)
@@ -59,14 +59,14 @@ class SigningDisabled(RuntimeError):
 
 
 def signing_enabled() -> bool:
-    """False when ``SECRET_KEY`` is the shipped default outside a test run.
+    """False when ``SECRET_KEY`` is a published value outside a test run.
 
     The default is public, so a signature keyed from it is forgeable by
     anyone; minting or honouring one would make every object world-readable
     again. Fails closed: refuse to sign AND refuse to serve.
     """
     return (
-        settings.SECRET_KEY != SHIPPED_DEFAULT_SECRET_KEY or os.getenv("TESTING") == "1"
+        settings.SECRET_KEY not in PUBLISHED_SECRET_KEYS or os.getenv("TESTING") == "1"
     )
 
 
