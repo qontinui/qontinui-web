@@ -2,19 +2,17 @@
  * `overview-timeline` in a document (plan
  * `2026-09-19-project-overview-for-business-leaders` Phase 9; plan
  * `2026-11-07-interactive-stakeholder-reports-in-the-project-overview` D3):
- * the Timeline's own chart over its own reads, read-only — each gate a mark,
- * not a control — with its source and as-of, and "no schedule yet" said
- * rather than drawn empty.
+ * the Timeline's own schedule section over the Timeline's own read of
+ * `GET /overview/schedule`, read-only, with its provenance — and loading, a
+ * failed read and figures coord could not give each said apart.
  */
 
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  listResource: vi.fn(),
-  getResource: vi.fn(),
+  fetchSchedule: vi.fn(),
   fetchPageBacklinks: vi.fn(async () => []),
-  fetchForecast: vi.fn(),
 }));
 vi.mock("@/app/(app)/overview/_hooks/useOverviewProject", () => ({
   useOverviewProject: () => ({
@@ -26,84 +24,109 @@ vi.mock("@/app/(app)/overview/_hooks/useOverviewProject", () => ({
 }));
 vi.mock("@/components/overview/editing/api", async (original) => ({
   ...(await original<object>()),
-  listResource: mocks.listResource,
-  getResource: mocks.getResource,
   fetchPageBacklinks: mocks.fetchPageBacklinks,
 }));
-vi.mock("@/app/(app)/overview/_lib/timeline-api", async (original) => ({
+vi.mock("@/app/(app)/overview/_lib/schedule-api", async (original) => ({
   ...(await original<object>()),
-  fetchForecast: mocks.fetchForecast,
+  fetchSchedule: mocks.fetchSchedule,
 }));
 
+import { unknown } from "@/app/(app)/overview/_lib/schedule-fixtures";
+import type { PhaseView } from "@/app/(app)/overview/_lib/schedule-api";
 import { InPageBody, fence } from "./__fixtures__/render";
-import { ESTIMATE, FORECAST, serveSchedule } from "./__fixtures__/timeline";
+import { knownSchedule } from "./__fixtures__/schedule";
 
-const CHART = '[data-ui-bridge-id="overview.block.timeline.chart"]';
+const block = () =>
+  document.querySelector('[data-overview-block="overview-timeline"]')!;
+const bridge = (id: string) =>
+  document.querySelector(`[data-ui-bridge-id="${id}"]`);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  serveSchedule(mocks.listResource);
-  mocks.getResource.mockResolvedValue({ item: ESTIMATE, can_edit: false });
-  mocks.fetchForecast.mockResolvedValue(FORECAST);
+  mocks.fetchSchedule.mockResolvedValue(knownSchedule());
 });
 
 describe("overview-timeline", () => {
-  it("draws the Timeline's chart of every phase, with its source and as-of", async () => {
+  it("renders the Timeline's schedule section, with its provenance line", async () => {
     render(<InPageBody body={fence("overview-timeline")} />);
-    await waitFor(() => expect(document.querySelector(CHART)).not.toBeNull());
-    for (const code of ["A0", "A1", "A2"]) {
-      expect(
-        document.querySelector(
-          `[data-ui-bridge-id="overview.block.timeline.chart.phase.${code}"]`
-        )
-      ).not.toBeNull();
-    }
-    const block = document.querySelector(
-      '[data-overview-block="overview-timeline"]'
-    )!;
-    expect(block.textContent).toMatch(/The schedule of Estimate v0\.1/);
-    expect(block.querySelector("[data-provenance]")?.textContent).toMatch(
-      /^source: the project's estimate and its recorded progress · as of /
+    await waitFor(() =>
+      expect(bridge("overview.schedule.header")).not.toBeNull()
     );
+    expect(bridge("overview.schedule.phases")).not.toBeNull();
+    expect(block().textContent).toMatch(/F2 First release/);
+    expect(block().textContent).toMatch(/Release readiness/);
+    expect(block().textContent).toMatch(/Launch review/);
+    expect(bridge("overview.schedule.provenance.line")?.textContent).toMatch(
+      /^From the project record, as of /
+    );
+    expect(mocks.fetchSchedule).toHaveBeenCalled();
   });
 
-  it("is read-only: each gate is a mark, not a control", async () => {
+  it("is read-only: nothing in it is a control", async () => {
     render(<InPageBody body={fence("overview-timeline")} />);
-    await waitFor(() => expect(document.querySelector(CHART)).not.toBeNull());
-    expect(screen.queryByRole("button", { name: /Show the gate/ })).toBeNull();
-    const passed = screen.getByRole("img", { name: "Gate A0: Passed" });
-    expect(passed.getAttribute("data-gate-status")).toBe("passed");
-    expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.queryByText("Copy as mermaid gantt")).toBeNull();
+    await waitFor(() =>
+      expect(bridge("overview.schedule.header")).not.toBeNull()
+    );
+    expect(block().querySelector("input, select, textarea, button")).toBeNull();
   });
 
-  it("says a project with no estimate has no schedule yet — never an empty chart", async () => {
-    serveSchedule(mocks.listResource, { estimates: [] });
+  it("says a figure coord could not give, with its reason — never 0 or a blank", async () => {
+    mocks.fetchSchedule.mockResolvedValue(
+      knownSchedule({ forecast: unknown("phase_dates_missing") })
+    );
     render(<InPageBody body={fence("overview-timeline")} />);
-    expect(
-      await screen.findByText("This project has no schedule yet")
-    ).toBeTruthy();
-    expect(document.querySelector(CHART)).toBeNull();
+    await waitFor(() =>
+      expect(bridge("overview.schedule.header.forecast.unknown")).not.toBeNull()
+    );
+    const finish = bridge("overview.schedule.header.forecast.unknown")!;
+    expect(finish.textContent).toBe(
+      "Not available — the phases have no planned dates to forecast from"
+    );
+    expect(finish.getAttribute("data-unknown")).toBe("true");
   });
 
-  it("says the Timeline can't be read when the estimates read fails", async () => {
-    mocks.listResource.mockRejectedValue(
-      new Error("GET /api/v1/overview/estimates failed: 503 - down")
+  it("says the phases are not available when coord could not give them, not that there are none", async () => {
+    mocks.fetchSchedule.mockResolvedValue(
+      knownSchedule({ phases: unknown<PhaseView[]>("coord_unreachable") })
+    );
+    render(<InPageBody body={fence("overview-timeline")} />);
+    await waitFor(() =>
+      expect(bridge("overview.schedule.phases.unknown")).not.toBeNull()
+    );
+    expect(bridge("overview.schedule.phases.unknown")!.textContent).toMatch(
+      /the project record could not be reached/
+    );
+    expect(bridge("overview.schedule.phases.none")).toBeNull();
+  });
+
+  it("shows that it is loading, not a schedule and not a failure", async () => {
+    mocks.fetchSchedule.mockImplementation(() => new Promise(() => {}));
+    render(<InPageBody body={fence("overview-timeline")} />);
+    await waitFor(() =>
+      expect(bridge("overview.block.timeline.loading")).not.toBeNull()
+    );
+    expect(bridge("overview.schedule")).toBeNull();
+    expect(bridge("overview.block.timeline.error")).toBeNull();
+  });
+
+  it("says the Timeline can't be read when the read fails — not 'no schedule'", async () => {
+    mocks.fetchSchedule.mockRejectedValue(
+      new Error("GET /api/v1/overview/schedule failed: 503 - down")
     );
     render(<InPageBody body={fence("overview-timeline")} />);
     expect(
       await screen.findByText("The Timeline can't be read right now.")
     ).toBeTruthy();
+    expect(bridge("overview.schedule")).toBeNull();
+    expect(block().textContent).not.toMatch(/no phases|no schedule/i);
   });
 
-  it("still draws what happened when only the forecast can't be read, and says so", async () => {
-    mocks.fetchForecast.mockRejectedValue(
-      new Error("forecast failed: 500 - x")
-    );
+  it("refuses a malformed body as a failed read, not an empty schedule", async () => {
+    mocks.fetchSchedule.mockResolvedValue({ phases: [] });
     render(<InPageBody body={fence("overview-timeline")} />);
-    await waitFor(() => expect(document.querySelector(CHART)).not.toBeNull());
     expect(
-      screen.getByText(/The forecast can.t be read right now/)
+      await screen.findByText("The Timeline can't be read right now.")
     ).toBeTruthy();
+    expect(bridge("overview.schedule")).toBeNull();
   });
 });

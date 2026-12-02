@@ -9,9 +9,9 @@
  * the way the pages that own them read them:
  *
  * - `forecast-finish`, `slip`, `current-phase`, `next-gate` — the Timeline's
- *   forecast (`GET /estimates/{id}/forecast`) for the project's baseline
- *   estimate, through the Timeline's own hooks, worded as the Timeline's
- *   header words them (a slip is "3 weeks late", never a signed number);
+ *   own schedule (`GET /overview/schedule`, through `useSchedule`), worded as
+ *   the Timeline's header words them (a slip is "3 weeks late", never a signed
+ *   number), so the figure here is the figure on the Timeline;
  * - `work-done`, `work-in-progress`, `work-planned` — coord's project-state
  *   count, through the Summary's own loader and buckets, labelled with the
  *   Summary's words.
@@ -28,19 +28,16 @@ import { Provenance } from "@/components/presentation/Provenance";
 import { useOverviewProject } from "@/app/(app)/overview/_hooks/useOverviewProject";
 import { loadWorkCounts } from "@/app/(app)/overview/_hooks/useSummaryData";
 import {
-  useBaselineEstimate,
-  useForecast,
-} from "@/app/(app)/overview/_hooks/useTimelineData";
-import {
   PROGRESS_BUCKETS,
   type ProgressBucket,
   type ProgressReading,
 } from "@/app/(app)/overview/_lib/progress";
-import type { TimelineForecast } from "@/app/(app)/overview/_lib/timeline-api";
+import { unknownWhy, whereNow } from "@/app/(app)/overview/_lib/schedule";
+import type { ScheduleEnvelope } from "@/app/(app)/overview/_lib/schedule-api";
 import { describeSlip, formatDay } from "@/app/(app)/overview/_lib/timeline";
-import { positionWords } from "@/app/(app)/overview/timeline/_components/TimelineHeader";
 import type { DataBlockProps, KpiFigure, OverviewKpiArgs } from "./blockArgs";
 import { BlockFrame, BlockNotice } from "./blockChrome";
+import { SCHEDULE_SOURCE, useScheduleRead } from "./scheduleBlock";
 import { NotMeasured } from "./served";
 
 /** One figure, ready to show: a value, or the reason there is none. */
@@ -55,7 +52,6 @@ type Loaded<T> =
   | { state: "error"; message: string }
   | ({ state: "ready" } & T);
 
-const FORECAST_SOURCE = "the project's estimate and its recorded progress";
 const WORK_SOURCE = "coord's count of the project's work";
 
 const WORK_BUCKET: Record<string, ProgressBucket> = {
@@ -79,48 +75,58 @@ function kpiLabel(figure: KpiFigure): string {
   return FORECAST_LABEL[figure] ?? figure;
 }
 
-/** Why the forecast has no finish: the server's own sentence, if it gave one. */
-function forecastReason(forecast: TimelineForecast): string {
-  return (
-    forecast.unavailable.find((u) => u.figure === "forecast")?.detail ??
-    "the forecast can't say yet"
-  );
-}
-
-function forecastReading(
-  figure: KpiFigure,
-  forecast: TimelineForecast
-): Reading {
+function forecastReading(figure: KpiFigure, env: ScheduleEnvelope): Reading {
+  const f = env.forecast;
   switch (figure) {
-    case "forecast-finish":
+    case "forecast-finish": {
+      const finish = f.value ? formatDay(f.value.forecast_finish) : null;
       return {
-        value: formatDay(forecast.forecast_finish),
-        reason: forecastReason(forecast),
-        detail:
-          forecast.position === "finished"
+        value: finish,
+        reason: f.value ? "the forecast gives no finish date" : unknownWhy(f),
+        detail: finish
+          ? f.value?.position === "finished"
             ? "When the last phase ended."
-            : "From the phases as recorded so far, against the plan.",
+            : "From the phases as recorded so far, against the plan."
+          : null,
       };
+    }
     case "slip":
       return {
-        value: describeSlip(forecast.slip_days)?.text ?? null,
-        reason: forecastReason(forecast),
+        value: f.value ? (describeSlip(f.value.slip_days)?.text ?? null) : null,
+        reason: f.value ? "the forecast gives no slip yet" : unknownWhy(f),
         detail: null,
       };
     case "current-phase": {
-      const now = positionWords(forecast);
-      return { value: now.value, reason: "", detail: now.detail || null };
+      const phases = env.phases.value;
+      if (phases === null) {
+        return { value: null, reason: unknownWhy(env.phases), detail: null };
+      }
+      const now = whereNow(phases);
+      return { value: now.headline, reason: "", detail: now.detail || null };
     }
-    default:
+    default: {
+      const gates = env.gates.items.value;
+      if (gates === null) {
+        return {
+          value: null,
+          reason: unknownWhy(env.gates.items),
+          detail: null,
+        };
+      }
+      if (gates.length === 0) {
+        return {
+          value: null,
+          reason: "no decision gates are recorded for this project",
+          detail: null,
+        };
+      }
+      const next = gates.find((g) => g.verdict === "pending");
       return {
-        value: forecast.next_gate
-          ? `${forecast.next_gate.code} ${forecast.next_gate.name}`
-          : forecast.position === "no_phases"
-            ? null
-            : "All gates decided",
-        reason: "the estimate has no phases yet",
-        detail: forecast.next_gate?.criteria || null,
+        value: next ? next.title : "All gates decided",
+        reason: "",
+        detail: null,
       };
+    }
   }
 }
 
@@ -239,38 +245,20 @@ function WorkFigure({ figure }: { figure: KpiFigure }) {
 }
 
 function ForecastFigure({ figure }: { figure: KpiFigure }) {
-  const { projectId, hold, tenantsError } = useOverviewProject();
-  const { estimates, estimate } = useBaselineEstimate(projectId, hold);
-  const forecast = useForecast(estimate?.id ?? null, hold, 0);
-  let state: Loaded<{ reading: Reading; asOf: string | null }>;
-  if (tenantsError) {
-    state = { state: "error", message: tenantsError };
-  } else if (estimates.list.state !== "ready") {
-    state = estimates.list;
-  } else if (estimate === null) {
-    state = {
-      state: "ready",
-      reading: {
-        value: null,
-        reason: "this project has no schedule yet",
-        detail: null,
-      },
-      asOf: null,
-    };
-  } else if (forecast.state !== "ready") {
-    state = forecast;
-  } else {
-    state = {
-      state: "ready",
-      reading: forecastReading(figure, forecast.forecast),
-      asOf: forecast.forecast.today,
-    };
-  }
+  const read = useScheduleRead();
+  const state: Loaded<{ reading: Reading; asOf: string | null }> =
+    read.state === "ready"
+      ? {
+          state: "ready",
+          reading: forecastReading(figure, read.env),
+          asOf: read.env.observed_at,
+        }
+      : read;
   return (
     <Figure
       figure={figure}
       state={state}
-      source={FORECAST_SOURCE}
+      source={SCHEDULE_SOURCE}
       uiBridgeId={`overview.block.kpi.${figure}`}
     />
   );
