@@ -365,7 +365,10 @@ def closed_fields() -> list[ClosedFieldVocabulary]:
             note=(
                 "Required on a one-ended spawned_followup POST (422 when "
                 "omitted). UNCLASSIFIED — never read as small — is what a "
-                "legacy row, or one written with to_id, carries without it."
+                "legacy row, or one written with to_id, carries without it. "
+                "On PUT …/anchors, omitting it keeps the stored class; "
+                "`clear_size_class: true` (boolean, not a value of this field) "
+                "nulls a sweep-set class and its source together."
             ),
         ),
         ClosedFieldVocabulary(
@@ -376,6 +379,11 @@ def closed_fields() -> list[ClosedFieldVocabulary]:
             ),
             accepted_by=[_ANCHORS_PUT],
             values=_terms(FollowupSizeClassSource, SIZE_CLASS_SOURCE_MEANINGS),
+            note=(
+                "Only `sweep` is clearable (`clear_size_class: true` on PUT "
+                "…/anchors); clearing a `declared` class is a 422 "
+                "`size_class_not_sweep_set`."
+            ),
         ),
         ClosedFieldVocabulary(
             field="resolution",
