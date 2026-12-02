@@ -1,7 +1,7 @@
 """coord.account_usage_samples.session_window — whether a reading HAD a five-hour window
 
 Revision ID: launch_budget_02_session_window
-Revises: overview_07_schedule_last_known
+Revises: warm_swept_01_sessions_warm_swept_at
 Create Date: 2026-11-26
 
 Phase 3 of plan
@@ -148,7 +148,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "launch_budget_02_session_window"
-down_revision: str | Sequence[str] | None = "overview_07_schedule_last_known"
+down_revision: str | Sequence[str] | None = "warm_swept_01_sessions_warm_swept_at"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
