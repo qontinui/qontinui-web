@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fail when a backend ``Run Tests`` shard nears its job budget, or the shards skew.
 
-``backend-ci.yml`` runs the backend suite as an eight-way matrix of
-``Run Tests (shard N/8)`` jobs, each bounded by the ``test`` job's
+``backend-ci.yml`` runs the backend suite as a ten-way matrix of
+``Run Tests (shard N/10)`` jobs, each bounded by the ``test`` job's
 ``timeout-minutes``. This script reads THIS run's shard jobs back from the
 GitHub API, measures each shard's wall time (``completed_at - started_at``),
 and prints exactly one machine-readable line::
@@ -126,7 +126,7 @@ TIMEOUT_SLACK_MIN = 2
 # measurement: the shard would have run longer. A shard that hit its REAL budget
 # is over the margin by definition, so it forces `over_margin` whatever the
 # (possibly overridden) budget says.
-DEFAULT_EXPECTED_SHARDS = 8
+DEFAULT_EXPECTED_SHARDS = 10
 API_ROOT = "https://api.github.com"
 PER_PAGE = 100
 MAX_PAGES = 10
