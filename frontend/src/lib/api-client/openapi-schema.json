@@ -11177,6 +11177,14 @@
       },
       "CompareHit": {
         "properties": {
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
+            "type": "string"
+          },
           "differences": {
             "items": {
               "$ref": "#/components/schemas/TokenDifference"
@@ -11185,8 +11193,15 @@
             "type": "array"
           },
           "domain": {
-            "title": "Domain",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "labels": {
             "items": {
@@ -11237,7 +11252,8 @@
           "role",
           "token_distance",
           "differences",
-          "labels"
+          "labels",
+          "confirmation"
         ],
         "title": "CompareHit",
         "type": "object"
@@ -24912,6 +24928,7 @@
         "type": "object"
       },
       "ExampleOut": {
+        "description": "A full example record: served for a confirmed reference site (or to an\noperator's ``include_holdout`` read).",
         "properties": {
           "captures": {
             "items": {
@@ -24933,6 +24950,19 @@
             },
             "title": "Components",
             "type": "array"
+          },
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "content": {
+            "const": "full",
+            "title": "Content",
+            "type": "string"
           },
           "descriptions": {
             "items": {
@@ -24982,6 +25012,8 @@
           }
         },
         "required": [
+          "content",
+          "confirmation",
           "level",
           "record",
           "site",
@@ -36521,6 +36553,161 @@
         "title": "MatchLocation",
         "type": "object"
       },
+      "MeasuredCaptureOut": {
+        "description": "One capture reduced to machine-measured numbers. Every field is an\nidentity or a number; no blob key, no text. Built only by\n``services.design_refs.measured_capture``.",
+        "properties": {
+          "captured_at": {
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "dropped_non_numeric": {
+            "title": "Dropped Non Numeric",
+            "type": "integer"
+          },
+          "facets": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Facets",
+            "type": "object"
+          },
+          "facets_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facets Method"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "layout_bands": {
+            "items": {},
+            "title": "Layout Bands",
+            "type": "array"
+          },
+          "motion_summary": {
+            "additionalProperties": true,
+            "title": "Motion Summary",
+            "type": "object"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          },
+          "tokens_state": {
+            "enum": [
+              "measured",
+              "unknown"
+            ],
+            "title": "Tokens State",
+            "type": "string"
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewport"
+          }
+        },
+        "required": [
+          "id",
+          "page_id",
+          "run_id",
+          "viewport",
+          "captured_at",
+          "facets",
+          "facets_method",
+          "tokens",
+          "tokens_state",
+          "layout_bands",
+          "motion_summary",
+          "dropped_non_numeric"
+        ],
+        "title": "MeasuredCaptureOut",
+        "type": "object"
+      },
+      "MeasuredExampleOut": {
+        "description": "A page of an unconfirmed reference site: measured facts only. It has\nno ``descriptions``, ``ratings``, ``comparisons``, ``personality`` or\n``components`` field, so absence cannot be read as \"none exist\".",
+        "properties": {
+          "captures": {
+            "items": {
+              "$ref": "#/components/schemas/MeasuredCaptureOut"
+            },
+            "title": "Captures",
+            "type": "array"
+          },
+          "confirmation": {
+            "const": "proposed",
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "content": {
+            "const": "measured_facts",
+            "title": "Content",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "level": {
+            "const": "page",
+            "title": "Level",
+            "type": "string"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageIdentityOut"
+          },
+          "site": {
+            "$ref": "#/components/schemas/SiteIdentityOut"
+          }
+        },
+        "required": [
+          "content",
+          "confirmation",
+          "level",
+          "site",
+          "page",
+          "captures",
+          "labels"
+        ],
+        "title": "MeasuredExampleOut",
+        "type": "object"
+      },
       "MemoryAgeFacet": {
         "description": "Age distribution of the LIVE corpus, in days since ``created_at``.\n\nAll three are ``null`` on an empty corpus rather than a fabricated\n``0``: \"there is nothing to measure\" is a different statement from\n\"everything was written today\", and collapsing them is the same\nabsence-reads-as-a-value bug these facets exist to prevent.",
         "properties": {
@@ -41582,6 +41769,60 @@
           "title"
         ],
         "title": "PageCreate",
+        "type": "object"
+      },
+      "PageIdentityOut": {
+        "description": "What it takes to cite a page: no title, type, job or tags.",
+        "properties": {
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "viewports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Viewports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "site_id",
+          "url",
+          "captured_at",
+          "viewports"
+        ],
+        "title": "PageIdentityOut",
         "type": "object"
       },
       "PageItem": {
@@ -56257,9 +56498,24 @@
       },
       "SearchHit": {
         "properties": {
-          "domain": {
-            "title": "Domain",
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
             "type": "string"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "facet_exact": {
             "title": "Facet Exact",
@@ -56399,7 +56655,8 @@
           "personality_distance",
           "personality_basis",
           "labels",
-          "snippet"
+          "snippet",
+          "confirmation"
         ],
         "title": "SearchHit",
         "type": "object"
@@ -59473,6 +59730,42 @@
           "domain"
         ],
         "title": "SiteCreate",
+        "type": "object"
+      },
+      "SiteIdentityOut": {
+        "description": "What it takes to cite a site: no context, no tags.",
+        "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "private",
+              "public"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "domain",
+          "tier"
+        ],
+        "title": "SiteIdentityOut",
         "type": "object"
       },
       "SiteOut": {
@@ -63278,9 +63571,24 @@
       },
       "StyleHit": {
         "properties": {
-          "domain": {
-            "title": "Domain",
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
             "type": "string"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "labels": {
             "items": {
@@ -63330,7 +63638,8 @@
           "domain",
           "role",
           "token_distance",
-          "labels"
+          "labels",
+          "confirmation"
         ],
         "title": "StyleHit",
         "type": "object"
@@ -87347,6 +87656,148 @@
         ]
       }
     },
+    "/api/v1/conditions/items/{condition_id}/history": {
+      "get": {
+        "description": "One check's finished runs, newest first.\n\nProxies coord's ``GET /coord/conditions/{condition_id}/history`` (plan\n``2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci``\nPhase 12). Each run carries its build and basis, branch, kind, oracle,\n``calibrated``, verdict and text digest. Coord bounds ``limit`` (default\n50, at most 200) and says ``truncated`` when it cut the list.",
+        "operationId": "api_v1_conditions_items_condition_id_history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "condition_id",
+            "required": true,
+            "schema": {
+              "title": "Condition Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Condition History Api V1 Conditions Items  Condition Id  History Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Condition History",
+        "tags": [
+          "conditions"
+        ]
+      }
+    },
+    "/api/v1/conditions/results": {
+      "get": {
+        "description": "Per check under a requirement or an id prefix: its latest result on\n``main``, its latest result anywhere and a verdict count over its recent\nruns.\n\nProxies coord's ``GET /coord/condition-results``. Coord requires exactly\none of ``parent_ref`` and ``external_ref_prefix`` and validates ``kind``;\nits 400 passes through, so this proxy adds no second copy of either rule.",
+        "operationId": "api_v1_conditions_results_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "parent_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Ref"
+            }
+          },
+          {
+            "in": "query",
+            "name": "external_ref_prefix",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "External Ref Prefix"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Condition Results Api V1 Conditions Results Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Condition Results",
+        "tags": [
+          "conditions"
+        ]
+      }
+    },
     "/api/v1/conditions/runs/{run_id}": {
       "get": {
         "description": "Return a single condition run's detail/results.\n\nProxies coord's ``GET /coord/condition-runs/{run_id}``.",
@@ -91002,7 +91453,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ExampleOut"
+                  "discriminator": {
+                    "mapping": {
+                      "full": "#/components/schemas/ExampleOut",
+                      "measured_facts": "#/components/schemas/MeasuredExampleOut"
+                    },
+                    "propertyName": "content"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ExampleOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MeasuredExampleOut"
+                    }
+                  ],
+                  "title": "Response Get Example Api V1 Design Refs Examples  Level   Target Id  Get"
                 }
               }
             },
@@ -118205,6 +118671,52 @@
           }
         ],
         "summary": "Get Coord Plan",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/plans/{slug}/attribution": {
+      "get": {
+        "description": "Return who shipped a work unit, as session DISPLAY NAMES (operator only).\n\nProxies coord's admin-console-only ``GET /coord/work-units/{slug}/attribution``\n(plan ``2026-09-19-plan-library-cannot-answer-what-to-work-on-next`` Phase\n0d / Phase 7, ``work_unit_attribution.rs``): ``{\"slug\",\n\"attribution_available\", \"shipped_by\": [{\"session_name\", \"pr_refs\":\n[{\"repo\", \"pr_number\", \"merged\", \"attribution_is_single_session\"}]}],\n\"unnamed_session_count\", \"unverified_session_count\",\n\"unattributed_pr_count\"}`` \u2014 or, when coord cannot tenant-confine the\nattribution, ``attribution_available: false`` with ``unavailable_reason``,\n``unavailable_detail`` and every count ``null``. A coord that predates\n``unverified_session_count`` omits it; the console reads that as \"not\nreported\", never as zero. Passed through UNMODELLED;\ncoord never puts a raw session id on this body, and nothing here adds one.\n\nOperator tier ONLY, mechanically: :func:`get_tenant_id` resolves the\ncaller through coord's operator ``/admin/coord/me`` door, which a device\nor agent JWT can never pass, and the forwarded Cognito bearer is what coord\nauthorizes on. There is deliberately no device/agent twin of this route.\n\nA foreign slug and a nonexistent one are the same coord 404, forwarded.",
+        "operationId": "api_v1_operations_plans_slug_attribution_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Coord Plan Attribution Api V1 Operations Plans  Slug  Attribution Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Coord Plan Attribution",
         "tags": [
           "operations"
         ]
