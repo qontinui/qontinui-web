@@ -61,6 +61,7 @@ describe("derivePolicyVoid", () => {
       kind: "present",
       suggestions: [],
       skippedSuggestions: 4,
+      skippedSuggestionIndexes: [0, 1, 2, 3],
       suggestionsUnreadable: false,
     });
   });

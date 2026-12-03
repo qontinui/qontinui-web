@@ -108,13 +108,13 @@ const subHeading =
 function answerWords(
   answer: PolicyVoidAnswer,
   suggestions: PolicyVoidSuggestion[],
-  someUnreadable: boolean
+  isUnreadable: (index: number) => boolean
 ): string {
   if (answer.kind === "none") return "Do nothing with policy";
   if (answer.kind === "suggestion") {
     const s = suggestions.find((x) => x.index === answer.index);
     if (s) return `Propose “${s.label}” (policy/${s.doc})`;
-    return someUnreadable
+    return isUnreadable(answer.index)
       ? `Propose suggestion ${answer.index + 1} (this console could not read it)`
       : `Propose suggestion ${answer.index + 1}`;
   }
@@ -245,7 +245,8 @@ export function QuestionPolicyVoid({
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : policyVoid.clausesUnreadable ||
+            policyVoid.skippedClauses > 0 ? null : (
             <p className="text-xs text-muted-foreground italic">
               The asker listed no readable clause, so which policy it applied is
               unknown.
@@ -256,9 +257,10 @@ export function QuestionPolicyVoid({
               className="text-xs text-muted-foreground italic"
               data-testid="coord-question-policy-void-skipped-clauses"
             >
-              This record&apos;s consulted-clause list could not be read.
+              This record&apos;s consulted-clause list could not be read, so
+              which policy the asker applied is unknown.
             </p>
-          ) : policyVoid.skippedClauses > 0 && policyVoid.clauses.length > 0 ? (
+          ) : policyVoid.skippedClauses > 0 ? (
             <p
               className="text-xs text-muted-foreground italic"
               data-testid="coord-question-policy-void-skipped-clauses"
@@ -296,9 +298,10 @@ export function QuestionPolicyVoid({
             {answerWords(
               answer,
               suggestions,
-              policyVoid.kind === "present" &&
+              (i) =>
+                policyVoid.kind === "present" &&
                 (policyVoid.suggestionsUnreadable ||
-                  policyVoid.skippedSuggestions > 0)
+                  policyVoid.skippedSuggestionIndexes.includes(i))
             )}
           </p>
           <p className="text-xs text-muted-foreground">

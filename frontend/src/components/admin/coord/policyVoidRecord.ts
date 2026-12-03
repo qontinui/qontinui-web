@@ -56,6 +56,9 @@ export type PolicyVoid =
        *  dropped silently: "asked nothing" and "asked something unreadable"
        *  are different answers. */
       skippedSuggestions: number;
+      /** The original indexes of those skipped suggestions, so a recorded
+       *  `suggestion:<i>` can be told apart from an out-of-range one. */
+      skippedSuggestionIndexes: number[];
       /** `suggestions` is present but not an array, so how many it holds is
        *  unknown — never read as "none suggested". */
       suggestionsUnreadable: boolean;
@@ -113,12 +116,12 @@ export function derivePolicyVoid(
   }
 
   const suggestions: PolicyVoidSuggestion[] = [];
-  let skippedSuggestions = 0;
+  const skippedSuggestionIndexes: number[] = [];
   const suggestionsUnreadable = unreadableList(rec.suggestions);
   if (Array.isArray(rec.suggestions)) {
     rec.suggestions.forEach((entry, index) => {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
-        skippedSuggestions += 1;
+        skippedSuggestionIndexes.push(index);
         return;
       }
       const e = entry as Record<string, unknown>;
@@ -130,7 +133,7 @@ export function derivePolicyVoid(
       // skipped (and counted), and the survivors keep their ORIGINAL index,
       // because that index is what coord resolves the choice against.
       if (!label || !doc || !clauseName || !clauseText) {
-        skippedSuggestions += 1;
+        skippedSuggestionIndexes.push(index);
         return;
       }
       suggestions.push({
@@ -151,7 +154,8 @@ export function derivePolicyVoid(
     skippedClauses,
     clausesUnreadable,
     suggestions,
-    skippedSuggestions,
+    skippedSuggestions: skippedSuggestionIndexes.length,
+    skippedSuggestionIndexes,
     suggestionsUnreadable,
   };
 }

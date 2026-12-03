@@ -1381,6 +1381,48 @@ describe("the policy void is a second question, answered on the same page", () =
     ).toHaveTextContent("1 consulted clause in this record could not be read.");
   });
 
+  it("does not blame an unreadable suggestion for an out-of-range choice", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, suggestions: [{ label: "broken" }] },
+      policy_void_response: "suggestion:5",
+    });
+    render(<CoordQuestionDetailPage />);
+    const record = await screen.findByTestId(
+      "coord-question-policy-void-record"
+    );
+    expect(record).toHaveTextContent("Propose suggestion 6");
+    expect(record).not.toHaveTextContent("could not read it");
+  });
+
+  it("counts consulted clauses even when none of them reads", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, clauses_consulted: [{ doc: "x" }] },
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId("coord-question-policy-void-skipped-clauses")
+    ).toHaveTextContent("1 consulted clause in this record could not be read.");
+    expect(
+      screen.getByTestId("coord-question-policy-void-context")
+    ).not.toHaveTextContent("listed no readable clause");
+  });
+
+  it("names a non-array clause list unreadable in one sentence", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, clauses_consulted: "escalation-bar" },
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId("coord-question-policy-void-skipped-clauses")
+    ).toHaveTextContent("consulted-clause list could not be read");
+    expect(
+      screen.getByTestId("coord-question-policy-void-context")
+    ).not.toHaveTextContent("listed no readable clause");
+  });
+
   it("names a non-array suggestions field unreadable, not empty", async () => {
     get.mockResolvedValue({
       ...QUESTION,
