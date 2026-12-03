@@ -1,7 +1,7 @@
 """coord.agent_questions — the policy void and the operator's answer to it
 
 Revision ID: coord_agent_questions_policy_void_01
-Revises: launch_budget_02_session_window
+Revises: devenv_11_ci_node_dispatch_verdict
 Create Date: 2026-12-02
 
 Phase 1 (qontinui-web half) of plan
@@ -66,7 +66,7 @@ writes the columns; that PR carries ``coord:downstream-of`` this one.
 Both directions are idempotent (``IF NOT EXISTS`` / ``IF EXISTS``).
 
 ``down_revision`` is this repo's single alembic head at authoring
-(``launch_budget_02_session_window``, from ``alembic heads``). If another
+(``devenv_11_ci_node_dispatch_verdict``, from ``alembic heads``). If another
 revision lands ahead of this one, re-point this line — together with the
 ``Revises:`` line above and the migration test's ``_PARENT_REVISION_ID`` pin —
 at the new head, not an ``alembic merge``.
@@ -81,7 +81,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_agent_questions_policy_void_01"
-down_revision: str | Sequence[str] | None = "launch_budget_02_session_window"
+down_revision: str | Sequence[str] | None = "devenv_11_ci_node_dispatch_verdict"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

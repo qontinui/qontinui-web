@@ -39,7 +39,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "coord_agent_questions_policy_void_01"
-_PARENT_REVISION_ID = "launch_budget_02_session_window"
+_PARENT_REVISION_ID = "devenv_11_ci_node_dispatch_verdict"
 _REVISION_FILENAME = "coord_agent_questions_policy_void_01.py"
 
 _TABLE = "agent_questions"
