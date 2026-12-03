@@ -1,7 +1,7 @@
 """coord.device_resource_samples process census + per-type handle counts
 
 Revision ID: kernel_census_01
-Revises: overview_07_schedule_last_known
+Revises: repair_not_a_verdict_01_partial_idx
 Create Date: 2026-11-26
 
 Phase 1 of plan
@@ -183,7 +183,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "kernel_census_01"
-down_revision: str | Sequence[str] | None = "overview_07_schedule_last_known"
+down_revision: str | Sequence[str] | None = "repair_not_a_verdict_01_partial_idx"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
