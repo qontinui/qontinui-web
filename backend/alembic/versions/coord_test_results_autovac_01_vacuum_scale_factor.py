@@ -56,7 +56,7 @@ Phase 3. Deliberately NOT extended to ``git_write_ledger`` /
 small fraction of their size, which the default scale factor already handles.
 
 Revision ID: coord_test_results_autovac_01
-Revises: plan_library_12_followup_identity_is_the_note
+Revises: coord_pr_holds_03_idle_parked
 Create Date: 2026-09-30
 
 """
@@ -67,7 +67,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_test_results_autovac_01"
-down_revision: str | None = "plan_library_12_followup_identity_is_the_note"
+down_revision: str | None = "coord_pr_holds_03_idle_parked"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
