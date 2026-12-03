@@ -217,7 +217,7 @@ re-runs the Phase 1 ``EXPLAIN``, expecting the decided-set scan on this index
 and under 8,000 buffers.
 
 Revision ID: repair_not_a_verdict_01_partial_idx
-Revises: coord_ci_runs_head_sha_idx_01
+Revises: devenv_11_ci_node_dispatch_verdict
 Create Date: 2026-11-13
 
 """
@@ -228,7 +228,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "repair_not_a_verdict_01_partial_idx"
-down_revision: str | None = "coord_ci_runs_head_sha_idx_01"
+down_revision: str | None = "devenv_11_ci_node_dispatch_verdict"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
