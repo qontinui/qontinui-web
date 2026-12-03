@@ -51,6 +51,7 @@ from app.api.coord_proxy import _extract_caller_token
 from app.api.deps import get_async_db, get_current_active_user_async
 from app.config.redis_config import get_redis
 from app.core.config import settings
+from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.crud import devenv_machine_crud
 from app.models.devenv import AutoEnrollPolicy, Environment, Machine
 from app.models.device import Device
@@ -1555,8 +1556,12 @@ async def set_ci_node_config(
     # ``now``) so the compare-and-set matches the stored value exactly.
     saved_at = machine.ci_node_requested_at
     if saved_at is None:  # the save above always stamps it
-        raise HTTPException(
-            status_code=500, detail="CI-node save did not record its time"
+        raise refusal_error(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            RefusalCode.internal_error,
+            NextActionKind.report_defect,
+            "CI-node save did not record its time",
+            discriminator="ci_node_save_time_unrecorded",
         )
 
     async def _record_verdict(
