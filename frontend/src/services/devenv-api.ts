@@ -280,9 +280,21 @@ export interface CiNodeConfigState {
   /** When coord last ACCEPTED the directive. Handed off, never confirmed. */
   dispatched_at: string | null;
   reachability: CiNodeReachability;
-  /** Outcome of THIS request's dispatch; null on a read (nothing attempted). */
+  /**
+   * Outcome of THIS request's dispatch. Always null on a read: a GET attempts
+   * nothing, so it must never be mistakable for a push. A read still carries
+   * the LAST save's recorded verdict in `dispatch_status` / `dispatch_error` /
+   * `dispatch_detail` below.
+   */
   dispatched: boolean | null;
   /**
+   * The three `dispatch_*` fields are, on a PUT, this request's own dispatch
+   * outcome; on a read, the verdict recorded for the save at `requested_at`
+   * (cleared by the next save). All three null on a read is ambiguous on its
+   * own (delivered, coord never answered, nothing paired, or a row older than
+   * the record): compare `requested_at` with `dispatched_at` to tell a
+   * delivery from a save not sent since.
+   *
    * The HTTP status coord answered the dispatch with, or null when there was no
    * answer to have (nothing paired, or coord unreachable). This is what tells
    * a refusal the user can fix (400 — a value in this form) apart from one they

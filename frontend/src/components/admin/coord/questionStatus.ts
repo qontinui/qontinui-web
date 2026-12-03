@@ -81,6 +81,22 @@ export interface AgentQuestionRow {
   // (`{gate_id, work_unit_id, phase_name}` | `{proposal_id, …}` |
   // `{kind, name, clause_id}`). `unknown` here; narrowed in `questionEffect.ts`.
   effect_ref?: unknown;
+  // The POLICY VOID, added by alembic revision
+  // `coord_agent_questions_policy_void_01` (plan
+  // `2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it`).
+  // JSONB on the coord side, authored by the ASKER:
+  // `{why_policy_cannot_answer, clauses_consulted: [{doc, clause, version?}],
+  // suggestions: [{label, doc, clause_name, clause_text, rationale?}]}`.
+  // `unknown` here; narrowed in `policyVoidRecord.ts`. Absent on every row
+  // that predates the column and on a coord build that omits it — which reads
+  // as UNKNOWN, never as "policy was applied".
+  policy_void?: unknown;
+  /** `"none"` or `"suggestion:<i>"` once the operator answered the void. */
+  policy_void_response?: string | null;
+  policy_void_responded_at?: string | null;
+  policy_void_responded_by?: string | null;
+  /** The PENDING proposal a suggestion choice opened, when one did. */
+  policy_void_proposal_id?: string | null;
 }
 
 /**
