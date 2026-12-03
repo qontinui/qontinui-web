@@ -2,18 +2,17 @@
 
 Plan ``2026-11-13-not-a-verdict-rerun-behaviour-probe``, Phase 2.
 
-The plan's Phase 3 adds the count query
+The plan's Phase 3 added the count query
 ``repair_not_a_verdict_heads_without_rerun`` to qontinui-coord's
 ``crates/coord/src/count_query/merge_train.rs``, as
-``REPAIR_NOT_A_VERDICT_HEADS_WITHOUT_RERUN_SQL``. It is not on coord's main as
-of 2026-11-13: Phase 3 is qontinui-coord branch
-``agent/eb2155ed4152-d2980fe1/not-a-verdict-count-query-phase-3``. The query
-will be the behaviour anchor for the claim that a failure the CI itself
-declared "not a verdict on this PR" is re-run before anything else. Over the
-trailing 7 days it will count the PR heads the repair classifier decided
-``not_a_verdict`` that stood past a settle bound without the scheduler spending
-their one re-run. Its first step is the decided-set scan. In the plan's
-candidate statement, which Phase 1 measured, that scan reads::
+``REPAIR_NOT_A_VERDICT_HEADS_WITHOUT_RERUN_SQL``. It landed on coord's main on
+2026-11-13 as ``94e73ecaf``. The query will be the behaviour anchor for the
+claim that a failure the CI itself declared "not a verdict on this PR" is
+re-run before anything else. Over the trailing 7 days it will count the PR
+heads the repair classifier decided ``not_a_verdict`` that stood past a settle
+bound without the scheduler spending their one re-run. Its first step is the
+decided-set scan. In the plan's candidate statement, which Phase 1 measured,
+that scan reads::
 
     FROM coord.pr_events e
     WHERE e.event_kind = 'repair_decision'
@@ -81,12 +80,11 @@ statement must spell ``'repair_decision'`` and ``'not_a_verdict'`` as literals,
 the same way ``RERUNS_SPENT_SQL`` spells ``'rerun'`` for
 ``idx_pr_events_repair_rerun``, and the plan's candidate statement does. If one
 side changed a literal alone, coord would stay correct but walk the whole ledger
-again, and nothing would report an error. Until Phase 3 (qontinui-coord branch
-``agent/eb2155ed4152-d2980fe1/not-a-verdict-count-query-phase-3``) lands,
+again, and nothing would report an error. Phase 3 landed with coord's own
+literal-pinning test (``count_query/tests.rs``).
 ``tests/test_repair_not_a_verdict_01_partial_idx_migration.py`` pins the index
-against a copy of the plan's candidate statement. Phase 3 adds coord's own
-literal-pinning test, and the plan's Phase 4 then re-anchors the copy to
-coord's commit.
+against a copy of the plan's candidate statement until the plan's Phase 4
+re-anchors that copy to the statement coord serves.
 
 Mechanics
 ------------------------------------------------------------------------------
@@ -135,6 +133,25 @@ the whole repair in ONE session, in autocommit mode, under ONE hold of the
 migration lock. Take it in step 1. Release it in step 3 if you STOP there,
 and otherwise in step 6. While you hold it, no migrator can build or drop
 this index under you.
+
+Before step 1, clear both timeouts for that session::
+
+    SET statement_timeout = 0;
+    SET lock_timeout = 0;
+
+Steps 4 and 5 wait for every older transaction to end, and those waits are
+lock waits. Step 5 then reads the whole heap twice (the 3 to 30+ minutes
+above). So a session that inherits either timeout, from the role, the
+database, ``PGOPTIONS`` or a client default, can cancel step 4 or 5 part-way.
+A cancelled step leaves an INVALID index behind and sends you back to step 1.
+Use plain ``SET``. In autocommit mode every statement is its own
+transaction, so a ``SET LOCAL`` lapses with the statement that set it, and a
+``RESET`` restores an inherited value instead of clearing it. Ending the
+session discards both settings. The revision cannot clear them itself,
+because coord's classifier rejects a zero ``SET`` (see below). So the
+deploy-time build runs under whatever timeouts the migrator's session
+inherits, and the identity-and-validity read above is what sees a build one
+of them cancelled.
 
 1. Take the lock. Poll until this returns ``t``, sleeping between attempts
    outside any transaction::
@@ -214,7 +231,11 @@ read through ``op.get_bind()``, a ``DROP`` on the upgrade path and a zero
 ``SET``, and a Reject parks the PR on its author. The plan's Phase 2 gate
 runs that identity-and-validity read on production after the deploy. It then
 re-runs the Phase 1 ``EXPLAIN``, expecting the decided-set scan on this index
-and under 8,000 buffers.
+and under 8,000 buffers. That rule reads the whole statement, and this index
+serves only its decided-set scan. The episode-reset lookup above probes once
+per decided head (once per decided row in the ``LATERAL`` form coord's main
+took after ``94e73ecaf``), so its buffers grow with the not-a-verdict rows,
+of which production had none on 2026-11-13.
 
 Revision ID: repair_not_a_verdict_01_partial_idx
 Revises: devenv_11_ci_node_dispatch_verdict
