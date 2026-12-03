@@ -44,7 +44,7 @@ class _Rendezvous:
     while the first holds the lock, so the first is released as soon as a writer
     is SEEN blocked on THIS finding's advisory lock (``pg_locks``), not after a
     timeout for a partner that cannot arrive. Only that one lock counts: the key
-    is the one ``crud`` takes for ``(source, note)``, computed by ``crud``'s own
+    is the one ``identity_crud`` takes for ``(source, note)``, computed by ``identity_crud``'s own
     SQL, so an unrelated backend waiting on some other advisory lock in the same
     database (a migration lock, a parallel test) cannot open the door before the
     second writer has looked up. ``released_by`` records which way the door
