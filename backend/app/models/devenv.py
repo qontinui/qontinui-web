@@ -197,6 +197,19 @@ class Machine(Base):
     ci_node_dispatched_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The VERDICT of dispatching the config saved at ``ci_node_requested_at``,
+    # and of nothing else (migration ``devenv_11_ci_node_dispatch_verdict``).
+    # The same three fields the PUT answers with: coord's HTTP status, the
+    # machine code (coord's own or a web-owned one such as
+    # ``superseded_by_newer``), and the human sentence. Every save clears them
+    # in the same write that stores the config, and only the dispatch of THAT
+    # save may fill them (compare-and-set on ``ci_node_requested_at``).
+    # NULL = no verdict recorded (delivered, never attempted, transport
+    # failure, not paired, or a row from before the columns) — never read a
+    # NULL as "delivered"; ``ci_node_dispatched_at`` says what was handed off.
+    ci_node_dispatch_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ci_node_dispatch_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ci_node_dispatch_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     # ---- Auto-enrollment provenance (plan 2026-08-05, Phase 3) ------------
     # How this machine row came to exist: ``manual`` (the owner created it in
     # the dashboard), ``dispatched`` (operator-pushed enroll directive), or
