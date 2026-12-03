@@ -135,9 +135,8 @@ _EXPECTED_DEFINITION = (
 # measured. The statement binds `$1` (the tenant, which only the authority
 # clause reads) and `$2` (the optional repo). Phase 3 landed the statement in
 # coord as `REPAIR_NOT_A_VERDICT_HEADS_WITHOUT_RERUN_SQL` (`94e73ecaf`,
-# 2026-11-13). A literal copy on purpose: the index will
-# serve coord only while the two WHEREs match, and this is what reddens if the
-# revision's side moves.
+# 2026-11-13). A literal copy on purpose: the index will serve coord only while
+# the two WHEREs match, and this is what reddens if the revision's side moves.
 #
 # RE-ANCHOR to coord's landed Phase 3 commit `94e73ecaf`: replace this WHERE
 # with the one that commit spells and cite it here, the way
