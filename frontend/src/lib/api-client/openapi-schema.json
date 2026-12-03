@@ -97053,7 +97053,7 @@
     },
     "/api/v1/devenv/machines/{machine_id}/ci-node": {
       "get": {
-        "description": "Read the machine's desired CI-node config + its delivery state.\n\n``dispatched`` is always ``None`` here: a read attempts no delivery, and a\nclient must not be able to mistake a GET for a successful push.",
+        "description": "Read the machine's desired CI-node config + its delivery state.\n\n``dispatched`` is always ``None`` here: a read attempts no delivery, and a\nclient must not be able to mistake a GET for a successful push. The\n``dispatch_status`` / ``dispatch_error`` / ``dispatch_detail`` fields are\nthe stored verdict of the LAST save's dispatch (e.g. ``superseded_by_newer``\nor coord's refusal), so a reload shows what the PUT showed. All three NULL\nmeans no verdict was recorded for that save (delivered, never attempted,\ncoord unreachable, or not paired), never \"delivered\" on its own;\n``dispatched_at`` against ``requested_at`` says what was handed off.",
         "operationId": "api_v1_devenv_machines_machine_id_ci_node_get",
         "parameters": [
           {

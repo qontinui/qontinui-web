@@ -5854,7 +5854,13 @@ export interface paths {
          * @description Read the machine's desired CI-node config + its delivery state.
          *
          *     ``dispatched`` is always ``None`` here: a read attempts no delivery, and a
-         *     client must not be able to mistake a GET for a successful push.
+         *     client must not be able to mistake a GET for a successful push. The
+         *     ``dispatch_status`` / ``dispatch_error`` / ``dispatch_detail`` fields are
+         *     the stored verdict of the LAST save's dispatch (e.g. ``superseded_by_newer``
+         *     or coord's refusal), so a reload shows what the PUT showed. All three NULL
+         *     means no verdict was recorded for that save (delivered, never attempted,
+         *     coord unreachable, or not paired), never "delivered" on its own;
+         *     ``dispatched_at`` against ``requested_at`` says what was handed off.
          */
         get: operations["api_v1_devenv_machines_machine_id_ci_node_get"];
         /**
