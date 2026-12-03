@@ -107,13 +107,15 @@ const subHeading =
 
 function answerWords(
   answer: PolicyVoidAnswer,
-  suggestions: PolicyVoidSuggestion[]
+  suggestions: PolicyVoidSuggestion[],
+  isUnreadable: (index: number) => boolean
 ): string {
   if (answer.kind === "none") return "Do nothing with policy";
   if (answer.kind === "suggestion") {
     const s = suggestions.find((x) => x.index === answer.index);
-    return s
-      ? `Propose “${s.label}” (policy/${s.doc})`
+    if (s) return `Propose “${s.label}” (policy/${s.doc})`;
+    return isUnreadable(answer.index)
+      ? `Propose suggestion ${answer.index + 1} (this console could not read it)`
       : `Propose suggestion ${answer.index + 1}`;
   }
   return answer.raw;
@@ -243,14 +245,48 @@ export function QuestionPolicyVoid({
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : policyVoid.clausesUnreadable ||
+            policyVoid.skippedClauses > 0 ? null : (
             <p className="text-xs text-muted-foreground italic">
               The asker listed no readable clause, so which policy it applied is
               unknown.
             </p>
           )}
+          {policyVoid.clausesUnreadable ? (
+            <p
+              className="text-xs text-muted-foreground italic"
+              data-testid="coord-question-policy-void-skipped-clauses"
+            >
+              This record&apos;s consulted-clause list could not be read, so
+              which policy the asker applied is unknown.
+            </p>
+          ) : policyVoid.skippedClauses > 0 ? (
+            <p
+              className="text-xs text-muted-foreground italic"
+              data-testid="coord-question-policy-void-skipped-clauses"
+            >
+              {policyVoid.skippedClauses} consulted clause
+              {policyVoid.skippedClauses === 1 ? "" : "s"} in this record could
+              not be read.
+            </p>
+          ) : null}
         </CollapsiblePanel>
       )}
+
+      {policyVoid.kind === "present" &&
+        (policyVoid.suggestionsUnreadable ||
+          policyVoid.skippedSuggestions > 0) && (
+          <p
+            className="text-xs text-muted-foreground italic"
+            data-testid="coord-question-policy-void-skipped-suggestions"
+          >
+            {policyVoid.suggestionsUnreadable
+              ? "This record's suggestions could not be read, so whether the asker suggested any clause is unknown."
+              : `${policyVoid.skippedSuggestions} suggestion${
+                  policyVoid.skippedSuggestions === 1 ? "" : "s"
+                } in this record could not be read.`}
+          </p>
+        )}
 
       {answer ? (
         <div
@@ -258,7 +294,16 @@ export function QuestionPolicyVoid({
           data-testid="coord-question-policy-void-record"
         >
           <h3 className={subHeading}>Recorded answer</h3>
-          <p className="text-sm">{answerWords(answer, suggestions)}</p>
+          <p className="text-sm">
+            {answerWords(
+              answer,
+              suggestions,
+              (i) =>
+                policyVoid.kind === "present" &&
+                (policyVoid.suggestionsUnreadable ||
+                  policyVoid.skippedSuggestionIndexes.includes(i))
+            )}
+          </p>
           <p className="text-xs text-muted-foreground">
             answered{" "}
             {record.policy_void_responded_at
