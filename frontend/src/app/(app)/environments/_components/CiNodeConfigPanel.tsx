@@ -180,23 +180,27 @@ export interface DispatchRefusal {
 
 /**
  * True when `state` is a READ carrying the verdict recorded for the last save:
- * `dispatched` is null (a GET attempts nothing) but `dispatch_error` names
- * what happened when the save at `requested_at` was dispatched. The verdict
- * describes that save only and says nothing about the machine since.
+ * `dispatched` is null (a GET attempts nothing) but `dispatch_status` or
+ * `dispatch_error` records what coord answered when the save at
+ * `requested_at` was dispatched. A refusal coord sent with no machine code
+ * is recorded with a status and a null error, so either field counts. The
+ * verdict describes that save only and says nothing about the machine since.
  */
 export function isRecordedVerdict(state: CiNodeConfigState): boolean {
   return (
     state.dispatched === null &&
     state.configured &&
-    state.dispatch_error !== null
+    (state.dispatch_status !== null || state.dispatch_error !== null)
   );
 }
 
 /**
  * The one place a read's recorded verdict is mapped onto the PUT-time shape:
- * a recorded verdict is classified exactly as the `dispatched: false` answer
- * that produced it, so the refusal card and Apply behave after a reload as
- * they did right after the Apply. Every other state is returned unchanged; in
+ * a recorded verdict is classified as the `dispatched: false` answer that
+ * produced it, so the refusal card and Apply behave after a reload as they
+ * did right after the Apply. One detail is not recorded: a read carries no
+ * `consent_relay_errors`, so a save where several consent-relay choices
+ * failed is headlined by the first one only. Every other state is returned unchanged; in
  * particular a read with no recorded verdict (all three `dispatch_*` null)
  * stays `dispatched: null` and falls back to {@link savedButUnsent}.
  */

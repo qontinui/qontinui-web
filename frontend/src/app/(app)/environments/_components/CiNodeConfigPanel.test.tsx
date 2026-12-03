@@ -1083,6 +1083,30 @@ describe("CiNodeConfigPanel — recorded verdict after a reload", () => {
     expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
   });
 
+  it("a refusal recorded with no machine code keeps its card and a disabled Apply after a reload", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          reachability: "online",
+          dispatched: null,
+          dispatch_status: 400,
+          dispatch_error: null,
+          dispatch_detail: "The coordinator refused these settings.",
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: "2026-11-22T11:00:00Z",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-dispatch-status", "400");
+    expect(box).toHaveAttribute("data-recorded-verdict", "true");
+    // saved after the last send, so the fallback alone would offer a re-send
+    // that coord would refuse again.
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+  });
+
   it("settings stored for the next connect stay deferred and re-sendable after a reload", async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(
