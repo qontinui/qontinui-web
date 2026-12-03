@@ -245,7 +245,7 @@ main took after ``94e73ecaf``), so their buffers grow with the not-a-verdict
 rows, of which production had none on 2026-11-13.
 
 Revision ID: repair_not_a_verdict_01_partial_idx
-Revises: devenv_11_ci_node_dispatch_verdict
+Revises: coord_agent_questions_policy_void_01
 Create Date: 2026-11-13
 
 """
@@ -256,7 +256,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "repair_not_a_verdict_01_partial_idx"
-down_revision: str | None = "devenv_11_ci_node_dispatch_verdict"
+down_revision: str | None = "coord_agent_questions_policy_void_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
