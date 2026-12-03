@@ -111,7 +111,7 @@ sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
 import check_coord_column_drops as guard  # noqa: E402
 
 _REVISION_ID = "repair_not_a_verdict_01_partial_idx"
-_PARENT_REVISION_ID = "devenv_11_ci_node_dispatch_verdict"
+_PARENT_REVISION_ID = "coord_agent_questions_policy_void_01"
 _REVISION_FILENAME = f"{_REVISION_ID}.py"
 _INDEX_NAME = "idx_pr_events_repair_not_a_verdict"
 
