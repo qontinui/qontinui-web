@@ -1554,7 +1554,10 @@ async def set_ci_node_config(
     # The key of this save's verdict slot, read back from the row (never
     # ``now``) so the compare-and-set matches the stored value exactly.
     saved_at = machine.ci_node_requested_at
-    assert saved_at is not None
+    if saved_at is None:  # the save above always stamps it
+        raise HTTPException(
+            status_code=500, detail="CI-node save did not record its time"
+        )
 
     async def _record_verdict(
         status: int | None,
@@ -1573,8 +1576,12 @@ async def set_ci_node_config(
             dispatched_at=dispatched_at,
         )
         await db.commit()
-        await db.refresh(machine)
-        if not matched:
+        if matched:
+            await db.refresh(machine)
+        else:
+            # A newer save owns the row now. Do not refresh: this response
+            # describes THIS save, so it keeps this save's settings beside
+            # this save's verdict rather than the newer save's settings.
             logger.info(
                 "devenv_ci_node_verdict_superseded_by_newer_save",
                 machine_id=str(machine.id),
