@@ -56,7 +56,7 @@ _REVISION_FILENAME = "devenv_11_ci_node_dispatch_verdict.py"
 
 # Pinned as a literal so a re-point of down_revision is a deliberate change of
 # this line, the assignment, and the Revises header together.
-_PARENT_REVISION_ID = "launch_budget_02_session_window"
+_PARENT_REVISION_ID = "git_ref_events_default_branch_push_01"
 
 _SCHEMA = "devenv"
 _TABLE = "machines"
