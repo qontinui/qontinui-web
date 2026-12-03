@@ -4987,6 +4987,327 @@ class TestCiNodeSupersededByNewer:
         assert body["dispatched_at"] >= sent_at
 
 
+_REFUSAL_MESSAGE = "The repo allowlist may not contain a wildcard."
+
+
+class _NestedSaveTransport(_CiNodeCoordTransport):
+    """Coord for a lost race: the FIRST CI-node dispatch (save A's) issues a
+    whole second PUT (save B) through the app before it answers ``answer``.
+
+    The tests share one ``db_session`` through an in-process ASGI client, so
+    two requests cannot interleave on their own; running B inside A's
+    ``post_to_coord`` is what puts a newer save between A's save and A's
+    verdict write. B's own dispatch is answered ``nested_answer``."""
+
+    def __init__(self, answer: httpx.Response, nested_answer: httpx.Response) -> None:
+        super().__init__(answer)
+        self.nested_answer = nested_answer
+        self.client: httpx.AsyncClient | None = None
+        self.url = ""
+        self.nested_payload: dict = {}
+        self.nested_body: dict | None = None
+        self._armed = False
+
+    def arm(self, client: httpx.AsyncClient, url: str, payload: dict) -> None:
+        self.client, self.url, self.nested_payload = client, url, payload
+        self._armed = True
+
+    async def post(self, url: str, **kwargs) -> httpx.Response:
+        if url.endswith("/devenv/ci-node-dispatch") and self._armed:
+            self._armed = False
+            self.ci_node_attempts += 1
+            outer = self.answer
+            self.answer = self.nested_answer
+            assert self.client is not None
+            r = await self.client.put(self.url, json=self.nested_payload)
+            assert r.status_code == 200, r.text
+            self.nested_body = r.json()
+            self.answer = outer
+            return outer
+        return await super().post(url, **kwargs)
+
+
+class TestCiNodeDispatchVerdictSurvivesReload:
+    """Plan ``2026-11-25-ci-node-dispatch-verdict-survives-reload`` Phase 2:
+    the PUT stores its dispatch verdict on the machine row, keyed to the save
+    it is about, and a GET serves it back in ``dispatch_status`` /
+    ``dispatch_error`` / ``dispatch_detail`` with ``dispatched`` still
+    ``None``. Before this a GET carried no verdict, so after a reload the
+    panel re-enabled exactly the re-send a superseded PUT forbids."""
+
+    async def _machine(self, client, device_id: str, name: str) -> str:
+        r = await client.post(
+            f"{API_PREFIX}/machines/dispatch-enroll",
+            json={"name": name, "target_device_id": device_id},
+        )
+        assert r.status_code == 201, r.text
+        return str(r.json()["machine"]["id"])
+
+    async def _put_then_get(
+        self,
+        async_db_session,
+        test_user,
+        monkeypatch,
+        answers: list[httpx.Response],
+        name: str,
+    ) -> tuple[list[dict], dict]:
+        """One PUT per answer (alternating ``enabled``), then a GET."""
+        app = _build_app(db_session=async_db_session, user=test_user)
+        transport = _CiNodeCoordTransport(answers[0])
+        monkeypatch.setattr("app.services.coord_proxy.httpx", transport.scoped_httpx())
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        puts: list[dict] = []
+        with patch_coord_proxy_sleep():
+            async with _bearer_client(app) as client:
+                machine_id = await self._machine(client, device_id, name)
+                url = f"{API_PREFIX}/machines/{machine_id}/ci-node"
+                for i, answer in enumerate(answers):
+                    transport.answer = answer
+                    r = await client.put(url, json={"enabled": i % 2 == 0})
+                    assert r.status_code == 200, r.text
+                    puts.append(r.json())
+                got = await client.get(url)
+        assert got.status_code == 200, got.text
+        return puts, got.json()
+
+    @pytest.mark.asyncio
+    async def test_superseded_verdict_survives_a_reload(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """(a)"""
+        _, body = await self._put_then_get(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            [httpx.Response(200, json=_SUPERSEDED_BODY)],
+            "reload-superseded-box",
+        )
+        # A read attempted nothing, so it never claims an attempt.
+        assert body["dispatched"] is None
+        assert body["dispatch_status"] == 200
+        assert body["dispatch_error"] == "superseded_by_newer"
+        assert body["dispatch_detail"] == _SUPERSEDED_DETAIL
+        assert body["dispatched_at"] is None
+        assert body["consent_relay_errors"] is None
+
+    @pytest.mark.asyncio
+    async def test_refusal_verdict_survives_a_reload(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """(b) a fixable 400 refusal keeps coord's status, code and message."""
+        _, body = await self._put_then_get(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            [
+                httpx.Response(
+                    400,
+                    json={
+                        "error": "repo_allowlist_wildcard",
+                        "message": _REFUSAL_MESSAGE,
+                    },
+                )
+            ],
+            "reload-refused-box",
+        )
+        assert body["dispatched"] is None
+        assert body["dispatch_status"] == 400
+        assert body["dispatch_error"] == "repo_allowlist_wildcard"
+        assert body["dispatch_detail"] == _REFUSAL_MESSAGE
+
+    @pytest.mark.asyncio
+    async def test_stored_for_next_connect_verdict_survives_a_reload(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """(b) the deferred outcome, too."""
+        _, body = await self._put_then_get(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            [_publish_failed(502, {"stored": True})],
+            "reload-stored-box",
+        )
+        assert body["dispatched"] is None
+        assert body["dispatch_status"] == 502
+        assert body["dispatch_error"] == "stored_for_next_connect"
+        assert body["dispatch_detail"] == _STORED_DETAIL
+        assert body["dispatched_at"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_later_delivered_save_clears_the_verdict(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """(c)"""
+        puts, body = await self._put_then_get(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            [
+                httpx.Response(200, json=_SUPERSEDED_BODY),
+                httpx.Response(200, json={"dispatched": True}),
+            ],
+            "reload-cleared-box",
+        )
+        assert puts[0]["dispatch_error"] == "superseded_by_newer"
+        assert puts[1]["dispatched"] is True
+        assert body["dispatched"] is None
+        assert body["dispatch_status"] is None
+        assert body["dispatch_error"] is None
+        assert body["dispatch_detail"] is None
+        assert body["dispatched_at"] == puts[1]["dispatched_at"]
+        assert body["dispatched_at"] is not None
+
+    @pytest.mark.asyncio
+    async def test_a_transport_failure_records_no_verdict(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """(e) coord never answered: no code to store, and the previous
+        save's verdict is not left attached to these settings either."""
+        puts, body = await self._put_then_get(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            [
+                httpx.Response(200, json=_SUPERSEDED_BODY),
+                # A bare 502 is a gateway failure: retried, then a transport error.
+                httpx.Response(502, content=b"<html>bad gateway</html>"),
+            ],
+            "reload-transport-box",
+        )
+        assert puts[1]["dispatch_status"] is None
+        assert puts[1]["dispatch_error"] is None
+        assert body["dispatched"] is None
+        assert body["dispatch_status"] is None
+        assert body["dispatch_error"] is None
+        assert body["dispatch_detail"] is None
+        assert body["dispatched_at"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_row_with_no_verdict_reads_as_before(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """(f) a saved config whose verdict columns are NULL (a row from before
+        the columns) reads exactly as a GET always has."""
+        from sqlalchemy import update as sa_update
+
+        from app.models.devenv import Machine
+
+        app = _build_app(db_session=async_db_session, user=test_user)
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "reload-legacy-box")
+            await async_db_session.execute(
+                sa_update(Machine)
+                .where(Machine.id == UUID(machine_id))
+                .values(
+                    ci_node_config={"enabled": True},
+                    ci_node_requested_at=datetime.now(UTC),
+                    ci_node_dispatch_status=None,
+                    ci_node_dispatch_error=None,
+                    ci_node_dispatch_detail=None,
+                )
+            )
+            await async_db_session.commit()
+            # The Core UPDATE bypassed the identity map: reload the row the
+            # endpoint will be handed.
+            row = await async_db_session.get(Machine, UUID(machine_id))
+            assert row is not None
+            await async_db_session.refresh(row)
+            r = await client.get(f"{API_PREFIX}/machines/{machine_id}/ci-node")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["configured"] is True
+        assert body["requested"]["enabled"] is True
+        assert body["dispatched"] is None
+        assert body["dispatch_status"] is None
+        assert body["dispatch_error"] is None
+        assert body["dispatch_detail"] is None
+        assert body["dispatched_at"] is None
+        assert body["consent_relay_errors"] is None
+
+    async def _lost_race(
+        self,
+        async_db_session,
+        test_user,
+        monkeypatch,
+        *,
+        a_answer: httpx.Response,
+        b_answer: httpx.Response,
+        name: str,
+    ) -> tuple[dict, dict, dict]:
+        """Save A, then — while A's dispatch is in flight — save B, which
+        dispatches and records its verdict first. Returns (A's PUT body,
+        B's PUT body, a GET after both)."""
+        app = _build_app(db_session=async_db_session, user=test_user)
+        transport = _NestedSaveTransport(a_answer, b_answer)
+        monkeypatch.setattr("app.services.coord_proxy.httpx", transport.scoped_httpx())
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        with patch_coord_proxy_sleep():
+            async with _bearer_client(app) as client:
+                machine_id = await self._machine(client, device_id, name)
+                url = f"{API_PREFIX}/machines/{machine_id}/ci-node"
+                transport.arm(client, url, {"enabled": False})
+                a = await client.put(url, json={"enabled": True})
+                assert a.status_code == 200, a.text
+                got = await client.get(url)
+        assert got.status_code == 200, got.text
+        assert transport.ci_node_attempts == 2
+        assert transport.nested_body is not None
+        return a.json(), transport.nested_body, got.json()
+
+    @pytest.mark.asyncio
+    async def test_a_stale_verdict_does_not_overwrite_a_newer_saves_slot(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """(d) B (newer) is refused; A (older) then comes back superseded. The
+        GET must show B's refusal: A's verdict is about settings that are no
+        longer the saved ones."""
+        a, b, body = await self._lost_race(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            a_answer=httpx.Response(200, json=_SUPERSEDED_BODY),
+            b_answer=httpx.Response(
+                400,
+                json={"error": "repo_allowlist_wildcard", "message": _REFUSAL_MESSAGE},
+            ),
+            name="race-verdict-box",
+        )
+        # Each caller still gets its own in-hand verdict.
+        assert a["dispatch_error"] == "superseded_by_newer"
+        assert b["dispatch_error"] == "repo_allowlist_wildcard"
+        # The saved settings are B's, and so is the stored verdict.
+        assert body["requested"]["enabled"] is False
+        assert body["requested_at"] == b["requested_at"]
+        assert body["dispatch_status"] == 400
+        assert body["dispatch_error"] == "repo_allowlist_wildcard"
+        assert body["dispatch_detail"] == _REFUSAL_MESSAGE
+
+    @pytest.mark.asyncio
+    async def test_a_stale_delivery_does_not_move_dispatched_at(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """(g) B (newer) is superseded, so its settings were never sent; A
+        (older) then comes back delivered. ``dispatched_at`` must not move past
+        B's save, or the panel would read B's settings as sent — and A's
+        all-NULL "delivered" verdict must not clear B's."""
+        a, _b, body = await self._lost_race(
+            async_db_session,
+            test_user,
+            monkeypatch,
+            a_answer=httpx.Response(200, json={"dispatched": True}),
+            b_answer=httpx.Response(200, json=_SUPERSEDED_BODY),
+            name="race-dispatched-at-box",
+        )
+        assert a["dispatched"] is True
+        assert body["requested"]["enabled"] is False
+        assert body["dispatched_at"] is None
+        assert body["dispatch_error"] == "superseded_by_newer"
+
+
 async def _new_user(db: AsyncSession, label: str):
     """Create + persist a real ``auth.users`` row (devenv FKs require one)."""
     from app.models.user import User
