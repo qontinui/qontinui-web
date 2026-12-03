@@ -53,6 +53,7 @@ from sqlalchemy.ext.asyncio import (
 
 from app.crud import work_artifact as crud
 from app.models.work_artifact import (
+    NOTE_TRIM_CHARS,
     SPAWNED_FOLLOWUP_RELATION,
     WORK_ARTIFACT_RELATIONS,
     WorkArtifact,
@@ -2215,18 +2216,29 @@ class TestAFollowupIsIdentifiedByItsNote:
         self, client: httpx.AsyncClient, async_db_session: AsyncSession
     ) -> None:
         """Identity is (source, OWNER, note): an open copy of a note that
-        another artifact owns can be claimed by a different one."""
+        another artifact owns can be claimed by a different one, and each
+        owner's re-post of its own edge is then idempotent."""
         source = await _make_artifact(client, stem="other-owner-source")
         owner = await _make_artifact(client, stem="other-owner-a")
         other = await _make_artifact(client, stem="other-owner-b")
         note = "a finding two plans could take"
-        assert (await _post_owned(client, source, owner, note)).status_code == 201
+        first = await _post_owned(client, source, owner, note)
+        assert first.status_code == 201, first.text
         ghost = await _ghost_open_twin(async_db_session, source=source, note=note)
 
         claimed = await _claim(client, ghost, other)
         assert claimed.status_code == 200, claimed.text
         assert claimed.json()["id"] == ghost
         assert claimed.json()["to_id"] == other
+
+        # Two rows now own the note, one per owner. Each owner's re-post of its
+        # OWN edge is answered with its own row, never refused as claimed by the
+        # other. Both owners re-post, so whichever row the lookup would
+        # otherwise read first (created_at, then id), one of them is the case.
+        for who, row in ((owner, first.json()["id"]), (other, ghost)):
+            again = await _post_owned(client, source, who, note)
+            assert again.status_code == 200, again.text
+            assert (again.json()["id"], again.json()["to_id"]) == (row, who)
 
     async def test_a_twin_is_a_twin_however_its_whitespace_is_spelled(
         self, client: httpx.AsyncClient, async_db_session: AsyncSession
@@ -2828,18 +2840,31 @@ class _Rendezvous:
     writers each look a finding up, each find nothing, and only then write. When
     the code under test serializes them the second writer cannot reach its lookup
     while the first holds the lock, so the first is released as soon as a writer
-    is SEEN blocked on an advisory lock (``pg_locks``), not after a timeout for a
-    partner that cannot arrive. ``released_by`` records which way the door opened;
-    ``"cap"`` means neither happened, and the test then proved nothing.
+    is SEEN blocked on THIS finding's advisory lock (``pg_locks``), not after a
+    timeout for a partner that cannot arrive. Only that one lock counts: the key
+    is the one ``crud`` takes for ``(source, note)``, computed by ``crud``'s own
+    SQL, so an unrelated backend waiting on some other advisory lock in the same
+    database (a migration lock, a parallel test) cannot open the door before the
+    second writer has looked up. ``released_by`` records which way the door
+    opened; ``"cap"`` means neither happened, and the test then proved nothing.
     """
 
     CAP_SECONDS = 20.0
     BOTH = "both writers reached the door"
-    BLOCKED = "a writer is blocked on an advisory lock"
+    BLOCKED = "a writer is blocked on this finding's advisory lock"
     CAP = "cap"
 
-    def __init__(self, engine: AsyncEngine, parties: int = 2) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        *,
+        source: WorkArtifact,
+        note: str,
+        parties: int = 2,
+    ) -> None:
         self.engine = engine
+        self.source_id = source.id
+        self.note = note
         self.parties = parties
         self.arrived = 0
         self.released = asyncio.Event()
@@ -2858,14 +2883,31 @@ class _Rendezvous:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self.CAP_SECONDS
         async with self.engine.connect() as probe:
+            key = (
+                await probe.execute(
+                    text("SELECT " + crud._FOLLOWUP_IDENTITY_KEY_SQL),
+                    {
+                        "from_id": str(self.source_id),
+                        "note": self.note,
+                        "chars": NOTE_TRIM_CHARS,
+                    },
+                )
+            ).scalar_one()
+            # pg_locks shows a one-bigint advisory key as classid = its high 32
+            # bits and objid = its low 32 bits, both unsigned, with objsubid 1.
+            high, low = (key >> 32) & 0xFFFFFFFF, key & 0xFFFFFFFF
             while not self.released.is_set():
                 blocked = (
                     await probe.execute(
                         text(
                             "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' "
-                            "AND NOT granted AND database = (SELECT oid FROM "
+                            "AND NOT granted AND objsubid = 1 "
+                            "AND classid = CAST(:high AS oid) "
+                            "AND objid = CAST(:low AS oid) "
+                            "AND database = (SELECT oid FROM "
                             "pg_database WHERE datname = current_database())"
-                        )
+                        ),
+                        {"high": high, "low": low},
                     )
                 ).scalar_one()
                 if blocked:
@@ -2958,10 +3000,15 @@ class TestRealConcurrentWriters:
 
     @staticmethod
     def _gate_lookup(
-        monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine, attribute: str
+        monkeypatch: pytest.MonkeyPatch,
+        engine: AsyncEngine,
+        attribute: str,
+        *,
+        source: WorkArtifact,
+        note: str,
     ) -> _Rendezvous:
         """Make ``crud.<attribute>`` hold each writer after its lookup."""
-        gate = _Rendezvous(engine)
+        gate = _Rendezvous(engine, source=source, note=note)
         real = getattr(crud, attribute)
 
         async def gated(*args, **kwargs):
@@ -2985,7 +3032,9 @@ class TestRealConcurrentWriters:
         owner_a = await world.artifact("c6-owner-a")
         owner_b = await world.artifact("c6-owner-b")
         note = "a finding two plans post at the same moment"
-        gate = self._gate_lookup(monkeypatch, test_engine, "_find_existing_edge")
+        gate = self._gate_lookup(
+            monkeypatch, test_engine, "_find_existing_edge", source=source, note=note
+        )
 
         async def post(owner: WorkArtifact, spelling: str):
             async with world.sessions() as session:
@@ -3029,7 +3078,9 @@ class TestRealConcurrentWriters:
         source = await world.artifact("c7-source")
         owner = await world.artifact("c7-owner")
         note = "a finding posted open and owned at the same moment"
-        gate = self._gate_lookup(monkeypatch, test_engine, "_find_existing_edge")
+        gate = self._gate_lookup(
+            monkeypatch, test_engine, "_find_existing_edge", source=source, note=note
+        )
 
         async def post(to_artifact: WorkArtifact | None):
             async with world.sessions() as session:
@@ -3079,7 +3130,7 @@ class TestRealConcurrentWriters:
         owner = await world.artifact("deadlock-owner")
         note = "a finding claimed while it is re-posted"
         edge_id = await world.raw_open_followup(source, note)
-        gate = _Rendezvous(test_engine)
+        gate = _Rendezvous(test_engine, source=source, note=note)
         repost_holds_the_advisory_lock = asyncio.Event()
 
         real_twin = crud._owned_twin
