@@ -4,7 +4,7 @@
 Plan 2026-11-11-web-setup-step-deaths-declare-not-a-verdict, Phases 3-4.
 
 An AGGREGATE check is red only because its member jobs were: ``Run Tests`` is
-red when a ``Run Tests (shard N/6)`` shard is. coord's repair classifier never
+red when a ``Run Tests (shard N/10)`` shard is. coord's repair classifier never
 lets a declared check outvote an UNDECLARED own failure (qontinui-coord#3964
 D3), so a shard that titled its setup death
 ``<shard> SETUP FAILED (not a verdict on this PR)`` still leaves the PR
