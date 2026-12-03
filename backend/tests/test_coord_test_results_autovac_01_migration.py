@@ -26,7 +26,7 @@ from tests._alembic_harness import (
     run_alembic,
 )
 
-_PARENT_REVISION_ID = "devenv_11_ci_node_dispatch_verdict"
+_PARENT_REVISION_ID = "kernel_census_01"
 _AUTOVAC_REVISION_ID = "coord_test_results_autovac_01"
 
 
