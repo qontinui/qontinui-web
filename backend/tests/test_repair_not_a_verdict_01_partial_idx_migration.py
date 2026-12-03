@@ -5,13 +5,13 @@ The revision adds the partial index ``idx_pr_events_repair_not_a_verdict`` on
 query ``repair_not_a_verdict_heads_without_rerun`` read the few ``not_a_verdict``
 decisions instead of every ``repair_decision`` row in its 7-day window. Plan
 ``2026-11-13-not-a-verdict-rerun-behaviour-probe``, Phase 2. The plan's Phase 3
-lands that query in qontinui-coord ``count_query/merge_train.rs``; it is not on
-coord's main as of 2026-11-13. Until Phase 3 (qontinui-coord branch
-``agent/eb2155ed4152-d2980fe1/not-a-verdict-count-query-phase-3``) lands, this
-file pins the INDEX against a copy of the plan's candidate statement, and Phase 3
-adds coord's own literal-pinning test for the STATEMENT's side. Once both are on
-main, a change to either side's literals reddens a test. Neither test sees the
-other side's file.
+landed that query in qontinui-coord ``count_query/merge_train.rs`` (``94e73ecaf``,
+2026-11-13), with coord's own literal-pinning test for the STATEMENT's side in
+``count_query/tests.rs``. This file pins the INDEX against a copy of the plan's
+candidate statement, still anchored to the Phase 3 branch until the plan's
+Phase 4 re-anchors it to that landed commit. Once this test is on main too, a
+change to either side's literals reddens a test. Neither test sees the other
+side's file.
 
 What is asserted
 ================
@@ -133,14 +133,14 @@ _EXPECTED_DEFINITION = (
 # SELECT list is the plan candidate's, and the tenant authority clause is
 # spelled as a literal `IN` list of this test's repos, the form Phase 1
 # measured. The statement binds `$1` (the tenant, which only the authority
-# clause reads) and `$2` (the optional repo). Phase 3 will land the statement
-# in coord as `REPAIR_NOT_A_VERDICT_HEADS_WITHOUT_RERUN_SQL`; it is not on
-# coord's main as of 2026-11-13. A literal copy on purpose: the index will
+# clause reads) and `$2` (the optional repo). Phase 3 landed the statement in
+# coord as `REPAIR_NOT_A_VERDICT_HEADS_WITHOUT_RERUN_SQL` (`94e73ecaf`,
+# 2026-11-13). A literal copy on purpose: the index will
 # serve coord only while the two WHEREs match, and this is what reddens if the
 # revision's side moves.
 #
-# RE-ANCHOR when Phase 3 lands: replace this WHERE with the one coord's commit
-# spells and cite that commit here, the way
+# RE-ANCHOR to coord's landed Phase 3 commit `94e73ecaf`: replace this WHERE
+# with the one that commit spells and cite it here, the way
 # test_repair_rerun_01_partial_idx_migration.py anchors its `_RERUNS_SPENT_SQL`
 # copy to coord `57ef9eadd76a`. Plan 2026-11-13-not-a-verdict-rerun-behaviour-probe
 # Phase 4 owns that step. Until then this WHERE is anchored to the plan and to
