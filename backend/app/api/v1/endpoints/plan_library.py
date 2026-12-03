@@ -168,6 +168,7 @@ from app.core.bounded_read import (
 )
 from app.crud import plan_scan_root as scan_root_crud
 from app.crud import work_artifact as crud
+from app.crud import work_artifact_followup_identity as identity_crud
 from app.crud import work_artifact_followups as followups_crud
 from app.models.user import User
 from app.models.work_artifact import (
@@ -4934,10 +4935,10 @@ def _edge_not_found(edge_id: UUID) -> HTTPException:
 
 def _followup_conflict(
     exc: (
-        crud.FollowupAlreadyClaimed
-        | crud.FollowupDuplicateOwned
-        | crud.FollowupExistsUnowned
-        | crud.FollowupResolved
+        identity_crud.FollowupAlreadyClaimed
+        | identity_crud.FollowupDuplicateOwned
+        | identity_crud.FollowupExistsUnowned
+        | identity_crud.FollowupResolved
     ),
 ) -> HTTPException:
     """The 409 for each way a follow-up write meets the row that already
@@ -4948,7 +4949,7 @@ def _followup_conflict(
     (``app.schemas.plan_library_followups``), so what OpenAPI says and what is
     served are one definition.
     """
-    if isinstance(exc, crud.FollowupAlreadyClaimed):
+    if isinstance(exc, identity_crud.FollowupAlreadyClaimed):
         body: (
             FollowupAlreadyClaimedBody
             | FollowupDuplicateOwnedBody
@@ -4962,7 +4963,7 @@ def _followup_conflict(
                 "to_id": exc.to_id,
             }
         )
-    elif isinstance(exc, crud.FollowupDuplicateOwned):
+    elif isinstance(exc, identity_crud.FollowupDuplicateOwned):
         body = FollowupDuplicateOwnedBody.model_validate(
             {
                 "error": "followup_duplicate_owned",
@@ -4972,7 +4973,7 @@ def _followup_conflict(
                 "to_id": exc.to_id,
             }
         )
-    elif isinstance(exc, crud.FollowupExistsUnowned):
+    elif isinstance(exc, identity_crud.FollowupExistsUnowned):
         body = FollowupExistsUnownedBody.model_validate(
             {
                 "error": "followup_exists_unowned",
@@ -5100,15 +5101,17 @@ async def claim_followup_edge(
         )
 
     try:
-        claimed, changed = await crud.claim_followup(db, edge_id, payload.to_id)
-    except crud.FollowupVanished as exc:
+        claimed, changed = await identity_crud.claim_followup(
+            db, edge_id, payload.to_id
+        )
+    except identity_crud.FollowupVanished as exc:
         # Deleted between the read above and the row lock: the same answer an
         # unknown edge id gets, and never a claim conflict.
         raise _edge_not_found(edge_id) from exc
     except (
-        crud.FollowupAlreadyClaimed,
-        crud.FollowupDuplicateOwned,
-        crud.FollowupResolved,
+        identity_crud.FollowupAlreadyClaimed,
+        identity_crud.FollowupDuplicateOwned,
+        identity_crud.FollowupResolved,
     ) as exc:
         raise _followup_conflict(exc) from exc
 
@@ -5444,9 +5447,9 @@ async def create_work_artifact_edge(
             on_write=write_facts,
         )
     except (
-        crud.FollowupAlreadyClaimed,
-        crud.FollowupExistsUnowned,
-        crud.FollowupResolved,
+        identity_crud.FollowupAlreadyClaimed,
+        identity_crud.FollowupExistsUnowned,
+        identity_crud.FollowupResolved,
     ) as exc:
         raise _followup_conflict(exc) from exc
 
