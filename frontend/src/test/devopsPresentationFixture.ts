@@ -506,6 +506,9 @@ export function mockDevOpsRoutes(
         total: 3,
         degradable_dropped: 0,
         row_cap: { soft: 1000, hard: 10_000 },
+        // Coord's runner-database tally, carrying a verdict newer than this
+        // build: its snake_case key must reach the strip only as "other".
+        by_runner_database: { ok: 1, breaker_flapping: 1 },
         ...fixture.healthExtras,
         devices: [
           {
@@ -622,6 +625,25 @@ export function mockDevOpsRoutes(
             drained_at: NOW_ISO(),
           },
         },
+      });
+    }
+    if (u.includes("/fleet/machines")) {
+      // Coord's machines read (plan
+      // `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place`):
+      // HOST_A's device has no open window, so its raw drain above reads as
+      // "Drained (outside a window)" on the card. The CI host carries the
+      // identifying hostname so a presented card that named it would fail.
+      return ok({
+        machines: [
+          {
+            device_id: DEV_A,
+            hostname: HOST_A,
+            state: "online",
+            ci_hosts: [`${HOST_A}-wsl`],
+            open_window: null,
+          },
+        ],
+        unlinked_ci_hosts: [],
       });
     }
     if (u.includes("/devenv/machines")) {

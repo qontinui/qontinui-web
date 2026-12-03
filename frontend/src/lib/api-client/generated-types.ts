@@ -1169,6 +1169,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-registry/admin/registry/{agent_name}/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Agent Admin Switch
+         * @description ADMIN: switch spawns of one agent type off (or back on) tenant-wide.
+         *
+         *     Gated in the WEB tier as well as in coord (``rbac::require_role("admin")``),
+         *     so a non-admin gets the renderable ``not_coord_tenant_admin`` and no coord
+         *     call is made. The forwarded body carries only what the admin set: an
+         *     omitted ``disposition`` / ``reason`` is absent, not ``null``.
+         */
+        put: operations["api_v1_agent_registry_admin_registry_agent_name_switch_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-registry/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Catalog
+         * @description Every agent type the tenant's spawns may be authorized under.
+         *
+         *     Readable by ANY member: the page shows members what is switched off and
+         *     why, read-only. Coord resolves the tenant from the forwarded bearer.
+         */
+        get: operations["api_v1_agent_registry_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent-registry/prefs/{agent_name}": {
         parameters: {
             query?: never;
@@ -3353,6 +3401,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/code-packages/packages/by-slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Package Details By Slug
+         * @description Get detailed package information by the package's URL slug.
+         */
+        get: operations["api_v1_code_packages_packages_by_slug_slug_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/code-packages/packages/popular": {
         parameters: {
             query?: never;
@@ -3731,6 +3799,58 @@ export interface paths {
          *     Proxies coord's ``PATCH /coord/conditions/{condition_id}``.
          */
         patch: operations["api_v1_conditions_items_condition_id_patch"];
+        trace?: never;
+    };
+    "/api/v1/conditions/items/{condition_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Condition History
+         * @description One check's finished runs, newest first.
+         *
+         *     Proxies coord's ``GET /coord/conditions/{condition_id}/history`` (plan
+         *     ``2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci``
+         *     Phase 12). Each run carries its build and basis, branch, kind, oracle,
+         *     ``calibrated``, verdict and text digest. Coord bounds ``limit`` (default
+         *     50, at most 200) and says ``truncated`` when it cut the list.
+         */
+        get: operations["api_v1_conditions_items_condition_id_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conditions/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Condition Results
+         * @description Per check under a requirement or an id prefix: its latest result on
+         *     ``main``, its latest result anywhere and a verdict count over its recent
+         *     runs.
+         *
+         *     Proxies coord's ``GET /coord/condition-results``. Coord requires exactly
+         *     one of ``parent_ref`` and ``external_ref_prefix`` and validates ``kind``;
+         *     its 400 passes through, so this proxy adds no second copy of either rule.
+         */
+        get: operations["api_v1_conditions_results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/conditions/runs/{run_id}": {
@@ -6583,8 +6703,18 @@ export interface paths {
          *       device (the newest authorization supersedes);
          *     * clears ``coord.devices.credential_revoked_at`` — re-arming is this
          *       explicit act, never a side effect;
-         *     * deletes a REVOKED machine-key row so the runner's ``/self-mint`` can
-         *       enrol a fresh key (a usable key is left alone).
+         *     * removes machine-key rows that must not outlive the authorization
+         *       (:func:`~app.crud.device_machine_credential_crud.delete_for_device`):
+         *       when the device WAS under a deny, its key row whatever its state (any
+         *       key predating the re-arm is suspect); otherwise only a REVOKED row. A
+         *       usable key on a never-revoked device is kept — it is how a runner
+         *       offline past its JWT grace recovers on its own (``/exchange``).
+         *
+         *     What re-keys a device whose row was removed is its next pairing, which
+         *     mints a fresh key because no row exists: an operator pair code or
+         *     ``pair-cli``, or the bound code minted here IF the runner collects it
+         *     through ``/pending-redeem`` (a runner build without that poller never
+         *     does). ``/self-mint`` also enrols one, given a live paired device JWT.
          *
          *     202 ``{device_id, expires_at}`` — the code itself is NEVER returned; only
          *     the device collects it, through ``/pending-redeem``.
@@ -9647,11 +9777,11 @@ export interface paths {
          *     collapse). 404 when the root does not exist in the caller's tenant
          *     (cross-tenant ids are never disclosed).
          *
-         *     A scope :func:`withheld_scopes` withholds from this principal
-         *     (``session``, for a device JWT) is invisible to the walk: such a root
-         *     answers the same 404 as an unknown one, and the walk never steps onto
-         *     such a node — so neither the node nor any edge into it, nor anything
-         *     reached only through it, is returned.
+         *     A row :func:`scope_visibility` hides from this principal (``session``
+         *     rows and other devices' ``agent`` rows, for a device JWT) is invisible
+         *     to the walk: such a root answers the same 404 as an unknown one, and the
+         *     walk never steps onto such a node — so neither the node nor any edge
+         *     into it, nor anything reached only through it, is returned.
          */
         post: operations["api_v1_memory_graph_post"];
         delete?: never;
@@ -9724,10 +9854,9 @@ export interface paths {
          *     unaccepted model tag), which leaves the job ``claimed`` so the runner
          *     can still post a correct result before its lease expires.
          *
-         *     A job with a target in a scope :func:`withheld_scopes` withholds from
-         *     this principal is the same 404 as an unknown job, on the failure path
-         *     too: such a principal may not write onto that row, nor learn the job
-         *     exists.
+         *     A job with a target :func:`scope_visibility` hides from this principal
+         *     is the same 404 as an unknown job, on the failure path too: such a
+         *     principal may not write onto that row, nor learn the job exists.
          */
         post: operations["api_v1_memory_jobs_job_id_result_post"];
         delete?: never;
@@ -9815,9 +9944,14 @@ export interface paths {
          *     The request body is ``extra="forbid"``: an unrecognized key is a 422
          *     naming the field rather than a silently wider query.
          *
-         *     ``scopes`` naming a scope :func:`withheld_scopes` withholds from this
+         *     ``scopes`` naming a scope :func:`scope_visibility` withholds from this
          *     principal (``session``, for a device JWT) is a 403: the caller asked for
-         *     a partition this door cannot prove is theirs.
+         *     a partition this door cannot prove is theirs. ``scopes`` naming
+         *     ``agent`` resolves ``scope_ref`` first (:func:`_resolve_agent_scope_ref`):
+         *     a device's omitted ref becomes its own device id — the retrieval arms
+         *     match agent rows on ``scope_ref = :scope_ref``, so an unresolved
+         *     omission would return no agent row at all — and another device's ref is
+         *     a 403. ``query_echo.scope_ref`` echoes the RESOLVED ref.
          */
         post: operations["api_v1_memory_query_post"];
         delete?: never;
@@ -9849,10 +9983,11 @@ export interface paths {
          *     batch in random order) and stable under concurrent writes (new rows
          *     only ever prepend).
          *
-         *     Rows in a scope :func:`withheld_scopes` withholds from this principal
-         *     (``session``, for a device JWT) are LEFT OUT — filtered in SQL, so a
-         *     page is still ``limit`` rows of what the caller may see and the cursor
-         *     stays exact — and so is a visible row's link whose target is one.
+         *     Rows :func:`scope_visibility` hides from this principal (``session``
+         *     rows and other devices' ``agent`` rows, for a device JWT) are LEFT OUT —
+         *     filtered in SQL, so a page is still ``limit`` rows of what the caller
+         *     may see and the cursor stays exact — and so is a visible row's link
+         *     whose target is one.
          */
         get: operations["api_v1_memory_records_get"];
         put?: never;
@@ -9866,11 +10001,13 @@ export interface paths {
          *     carries its own caller-computed ``embedding`` (+ ``embedding_model``)
          *     or neither, in which case that row is stored unvectorized.
          *
-         *     A record naming a scope :func:`withheld_scopes` withholds from this
-         *     principal (``session``, for a device JWT) refuses the WHOLE batch with
-         *     403 before anything is written. A record whose CONTENT is already held
-         *     by a live row in such a scope refuses the batch with 409 and no id — see
-         *     :func:`_withheld_duplicate_conflict`.
+         *     A record naming a scope :func:`scope_visibility` withholds from this
+         *     principal (``session``, for a device JWT), or another device's ``agent``
+         *     partition, refuses the WHOLE batch with 403 before anything is written;
+         *     an ``agent`` record that omits ``scope_ref`` is written into the
+         *     caller's own (:func:`_resolve_agent_scope_ref`). A record whose CONTENT
+         *     is already held by a live row the caller cannot see refuses the batch
+         *     with 409 and no id — see :func:`_withheld_duplicate_conflict`.
          */
         post: operations["api_v1_memory_records_post"];
         delete?: never;
@@ -9898,9 +10035,9 @@ export interface paths {
          *     :class:`MemoryRecordByIdResponse` for the precedence. A tombstoned
          *     row's ``title`` and ``content`` are withheld (``null``).
          *
-         *     404 when the id does not exist OR belongs to another tenant OR sits in
-         *     a scope :func:`withheld_scopes` withholds from this principal — the
-         *     three are deliberately indistinguishable. Read-only: does not bump
+         *     404 when the id does not exist OR belongs to another tenant OR is hidden
+         *     from this principal by :func:`scope_visibility` — the three are
+         *     deliberately indistinguishable. Read-only: does not bump
          *     ``access_count``.
          */
         get: operations["api_v1_memory_records_memory_id_get"];
@@ -9910,9 +10047,9 @@ export interface paths {
          * Delete Record
          * @description Tombstone a record (``is_tombstone = true, valid_until = now()``).
          *
-         *     404 for records that don't exist in the caller's tenant, or that sit in
-         *     a scope :func:`withheld_scopes` withholds from this principal — the
-         *     same detail either way, and the withheld row is left untouched.
+         *     404 for records that don't exist in the caller's tenant, or that
+         *     :func:`scope_visibility` hides from this principal — the same detail
+         *     either way, and the hidden row is left untouched.
          */
         delete: operations["api_v1_memory_records_memory_id_delete"];
         options?: never;
@@ -9948,8 +10085,8 @@ export interface paths {
          *     passes.
          *
          *     404 for records that don't exist in the caller's tenant (cross-tenant
-         *     ids are never disclosed), or that sit in a scope :func:`withheld_scopes`
-         *     withholds from this principal — the same detail, and nothing written.
+         *     ids are never disclosed), or that :func:`scope_visibility` hides from
+         *     this principal — the same detail, and nothing written.
          */
         put: operations["api_v1_memory_records_memory_id_hold_put"];
         post?: never;
@@ -9966,8 +10103,8 @@ export interface paths {
          *
          *     Idempotent: releasing an unheld record is a no-op that reports
          *     ``held=False``. 404 only when the record does not exist in the
-         *     caller's tenant, or sits in a scope :func:`withheld_scopes` withholds
-         *     from this principal (the same detail; nothing written).
+         *     caller's tenant, or is hidden from this principal by
+         *     :func:`scope_visibility` (the same detail; nothing written).
          */
         delete: operations["api_v1_memory_records_memory_id_hold_delete"];
         options?: never;
@@ -9997,12 +10134,19 @@ export interface paths {
          *     the comment on the insert below for why the two go opposite ways.
          *     This is the "superseded, or corrected" arm of the plan's Phase 6.
          *
-         *     A predecessor in a scope :func:`withheld_scopes` withholds from this
-         *     principal is the same 404 as an unknown id — checked BEFORE the payload,
-         *     because an omitted ``scope``/``scope_ref`` INHERITS the predecessor's, so
-         *     checking only the payload would let a device supersede a peer's session
-         *     row by id and write the successor into that partition. A payload that
-         *     names a withheld scope itself is a 403.
+         *     A predecessor :func:`scope_visibility` hides from this principal is the
+         *     same 404 as an unknown id — checked BEFORE the payload, because an
+         *     omitted ``scope``/``scope_ref`` INHERITS the predecessor's, so checking
+         *     only the payload would let a device supersede a peer's session (or
+         *     agent) row by id and write the successor into that partition. A payload
+         *     that names a withheld scope itself is a 403.
+         *
+         *     The successor's ``(scope, scope_ref)`` is resolved AFTER inheritance:
+         *     when it lands in ``agent``, a missing ref takes the caller's own and a
+         *     foreign one is a 403 (:func:`_resolve_agent_scope_ref`). That closes
+         *     both inheritance holes — keeping an inherited ``agent`` scope while
+         *     naming another device's ref, and moving a tenant predecessor into
+         *     ``agent`` with no ref.
          */
         post: operations["api_v1_memory_records_memory_id_supersede_post"];
         delete?: never;
@@ -10027,9 +10171,10 @@ export interface paths {
          *     vocabulary. ``corpus_complete`` distinguishes a genuinely small
          *     corpus from a facet read that degraded.
          *
-         *     ``facets`` describes the corpus THIS principal can retrieve: rows in a
-         *     scope :func:`withheld_scopes` withholds (``session``, for a device JWT)
-         *     are excluded from its counts and its title sample. The quota fields
+         *     ``facets`` describes the corpus THIS principal can retrieve: rows
+         *     :func:`scope_visibility` hides (``session`` rows and other devices'
+         *     ``agent`` rows, for a device JWT) are excluded from its counts and its
+         *     title sample. The quota fields
          *     (``row_count``, ``bytes``, ``lifecycle_held``) and ``embedding_coverage``
          *     are tenant posture, not content, and still count every row — an
          *     accepted residual (coord finding ``fd4ffbaa``): a device can see
@@ -14112,6 +14257,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/fleet/machines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Fleet Machines
+         * @description Return coord's machines and the CI hosts no machine has claimed.
+         *
+         *     Coord answers ``{"machines": [...], "unlinked_ci_hosts": [...]}``: each
+         *     machine is a workstation runner device (``device_id``, coord's own
+         *     ``hostname`` — never the display alias — ``state``, its declared
+         *     ``ci_hosts`` and its ``open_window``), and each un-linked host is a GitHub
+         *     runner name with ``ci_runner`` rows in this tenant and no declared join,
+         *     listed as a machine of its own so it can still be paused (§D2).
+         *
+         *     Passed through untouched. An empty ``ci_hosts`` means "no CI host linked",
+         *     which the page renders as exactly that and never as "CI not paused".
+         */
+        get: operations["api_v1_operations_fleet_machines_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fleet/machines/{device_id}/ci-hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Machine Ci Hosts
+         * @description Return the GitHub runner names declared to be this machine.
+         */
+        get: operations["api_v1_operations_fleet_machines_device_id_ci_hosts_get"];
+        put?: never;
+        /**
+         * Post Machine Ci Host
+         * @description Declare that a GitHub runner name is this machine.
+         *
+         *     Coord's status is echoed: ``201`` for a new link, ``200`` when it was
+         *     already linked (the write is idempotent), and a structured ``409
+         *     ci_host_linked_elsewhere`` when another machine holds the host — which the
+         *     page must show by name, because the fix is to unlink it THERE.
+         */
+        post: operations["api_v1_operations_fleet_machines_device_id_ci_hosts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fleet/machines/{device_id}/ci-hosts/{ci_host}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Machine Ci Host
+         * @description Remove one declared machine ↔ host join.
+         *
+         *     ``ci_host`` is validated like the link body and percent-encoded onto
+         *     coord's path, so a runner name can never be read as a second path segment.
+         */
+        delete: operations["api_v1_operations_fleet_machines_device_id_ci_hosts_ci_host_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/fleet/machines/{hostname}": {
         parameters: {
             query?: never;
@@ -14141,6 +14368,115 @@ export interface paths {
          *     is ``null`` after a clear).
          */
         patch: operations["api_v1_operations_fleet_machines_hostname_patch"];
+        trace?: never;
+    };
+    "/api/v1/operations/fleet/maintenance-window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Maintenance Windows
+         * @description List maintenance windows, open ones only unless ``include_closed``.
+         *
+         *     Coord answers ``{"windows": [MaintenanceWindow]}``, passed through. Only
+         *     the filters the caller set go on the wire, so coord's defaults stay
+         *     coord's.
+         */
+        get: operations["api_v1_operations_fleet_maintenance_window_get"];
+        put?: never;
+        /**
+         * Post Maintenance Window
+         * @description Open a maintenance window: hold the named levers until ``until``.
+         *
+         *     Coord's ``201`` is echoed with the created ``MaintenanceWindow``, whose
+         *     per-lever and per-``(label, repo)`` outcomes are the truth about what was
+         *     held — a window can open with the CI lever ``partial`` or ``failed``, and
+         *     the page renders each outcome rather than one "opened".
+         *
+         *     Two refusals the page branches on, passed through structured:
+         *     ``window_already_open`` (409 — the machine already has one; act on that
+         *     window), and ``last_matching_host`` (409 — resend with
+         *     ``accept_ci_queueing: true`` only after the operator confirms CI will queue
+         *     at GitHub until ``until``).
+         */
+        post: operations["api_v1_operations_fleet_maintenance_window_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fleet/maintenance-window/{window_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Maintenance Window
+         * @description Hold or release ONE lever of an open window; returns the window.
+         */
+        patch: operations["api_v1_operations_fleet_maintenance_window_window_id_patch"];
+        trace?: never;
+    };
+    "/api/v1/operations/fleet/maintenance-window/{window_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Maintenance Window Close
+         * @description Return the machine to service: release every held lever of the window.
+         *
+         *     The returned window carries the per-lever release outcome. A release that
+         *     could not restore a label reads ``restore_failed`` on that ``(label,
+         *     repo)`` and coord's reconciler keeps retrying — the page shows it rather
+         *     than reporting the machine back in service.
+         */
+        post: operations["api_v1_operations_fleet_maintenance_window_window_id_close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fleet/maintenance-window/{window_id}/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Maintenance Window Readiness
+         * @description Return the window's restart verdict: ``safe | not_yet | unknown``.
+         *
+         *     Built by coord from three planes (agent, GitHub CI, coord CI-node), each
+         *     with its own age (§D6). Passed through untouched — the verdict is coord's,
+         *     and a 404 or transport failure here is UNKNOWN for the caller, never a
+         *     verdict of its own.
+         */
+        get: operations["api_v1_operations_fleet_maintenance_window_window_id_readiness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/operations/fleet/resource-samples": {
@@ -14303,8 +14639,8 @@ export interface paths {
          *       ``readiness_state`` (``fresh | stale | absent``). This is the device's
          *       restart-readiness verdict, pushed by the runner on the same 30 s sample
          *       rather than read through a relay into the runner. There is deliberately
-         *       no separate readiness route: ``/admin/coord/runners`` reads it here with
-         *       ``device_id`` and ``history=false``. Passed through untouched, with the
+         *       no separate readiness route: ``/admin/coord/machine-maintenance`` reads
+         *       it here with ``device_id`` and ``history=false``. Passed through untouched, with the
          *       NULL rule once more doing real work — ``readiness_safe: null`` is "the
          *       runner could not decide", and ``readiness_state`` is coord's freshness
          *       verdict so no browser subtracts its own clock from ``sampled_at``. A
@@ -14642,13 +14978,13 @@ export interface paths {
          * @description Proxy coord's ``GET /coord/fleet/worktree-slots`` (tenant-scoped).
          *
          *     Fleet-wide worktree-allocation-slot occupancy: how many of each device's
-         *     ``COORD_MAX_WORKTREES`` slots are occupied, and by what. Response shape
+         *     ``max_worktrees`` slots are occupied, and by what. Response shape
          *     is coord-authored and passed through untouched::
          *
          *         {"tenant_id": "<uuid>", "device_count": <int>, "truncated": false,
          *          "device_cap": 100, "census_window_secs": 900,
          *          "devices": [{"device_id": "<uuid>", "hostname": "<string>|null",
-         *              "active_worktrees": <int>, "max_worktrees": 8,
+         *              "active_worktrees": <int>, "max_worktrees": <int>,
          *              "census_recent_rows": <int>,
          *              "occupants": {"shown": 0, "total": 0, "truncated": false,
          *                             "rows": []}}]}
@@ -14657,7 +14993,7 @@ export interface paths {
          *     that device within the narrow (``census_window_secs``, default 900s)
          *     window, so ``active_worktrees`` for that device could not be
          *     corroborated as live and the caller MUST render that row UNKNOWN — never
-         *     an idle/empty machine and never a healthy ``0/8`` — see the frontend
+         *     an idle/empty machine and never a healthy ``0/<max>`` — see the frontend
          *     hook and `FleetResourceStrip`'s existing honesty rules.
          *
          *     Error answers pass through verbatim, status and JSON body, for the same
@@ -14667,6 +15003,36 @@ export interface paths {
         get: operations["api_v1_operations_fleet_worktree_slots_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/gates/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Register Decision Gate
+         * @description Register a decision gate: ``operator_approval`` anchored on a work unit.
+         *
+         *     1. ``GET /coord/work-units/{slug}`` (operator bearer, active tenant) for the
+         *        unit id. A slug coord does not know in this tenant is coord's own error,
+         *        passed through.
+         *     2. ``POST /coord/gates/register`` with the predicate
+         *        ``{"kind": "operator_approval", "prompt": ...}``, anchor
+         *        ``(work_unit_id, phase_name)``, ``clearance_audience`` from the form and
+         *        the fixed ``gate_class`` above.
+         *
+         *     Returns coord's registration outcome (``gate_id``, ``warnings``, ...).
+         */
+        post: operations["api_v1_operations_gates_decision_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15808,6 +16174,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/plans/{slug}/attribution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Coord Plan Attribution
+         * @description Return who shipped a work unit, as session DISPLAY NAMES (operator only).
+         *
+         *     Proxies coord's admin-console-only ``GET /coord/work-units/{slug}/attribution``
+         *     (plan ``2026-09-19-plan-library-cannot-answer-what-to-work-on-next`` Phase
+         *     0d / Phase 7, ``work_unit_attribution.rs``): ``{"slug",
+         *     "attribution_available", "shipped_by": [{"session_name", "pr_refs":
+         *     [{"repo", "pr_number", "merged", "attribution_is_single_session"}]}],
+         *     "unnamed_session_count", "unverified_session_count",
+         *     "unattributed_pr_count"}`` — or, when coord cannot tenant-confine the
+         *     attribution, ``attribution_available: false`` with ``unavailable_reason``,
+         *     ``unavailable_detail`` and every count ``null``. A coord that predates
+         *     ``unverified_session_count`` omits it; the console reads that as "not
+         *     reported", never as zero. Passed through UNMODELLED;
+         *     coord never puts a raw session id on this body, and nothing here adds one.
+         *
+         *     Operator tier ONLY, mechanically: :func:`get_tenant_id` resolves the
+         *     caller through coord's operator ``/admin/coord/me`` door, which a device
+         *     or agent JWT can never pass, and the forwarded Cognito bearer is what coord
+         *     authorizes on. There is deliberately no device/agent twin of this route.
+         *
+         *     A foreign slug and a nonexistent one are the same coord 404, forwarded.
+         */
+        get: operations["api_v1_operations_plans_slug_attribution_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/plans/{slug}/history": {
         parameters: {
             query?: never;
@@ -15828,6 +16234,37 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/plans/{slug}/schedule-metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Coord Plan Schedule Metadata
+         * @description Write a work-unit's SCHEDULE metadata (tenant-scoped, admin-gated).
+         *
+         *     Plan ``2026-11-25-overview-timeline-and-milestones-derive-from-coord``
+         *     Phase 5: the Project Overview derives its phases, phase-to-unit links and
+         *     milestone links from a unit's ``metadata`` and shows nothing a person
+         *     cannot correct in coord, so this is the person's door for exactly those
+         *     keys. The dashboard sends ``{"metadata_patch": {...}, "from_updated_at"?}``;
+         *     coord's ``POST /coord/work-units/{slug}/operator-schedule-metadata`` owns
+         *     the closed key set (``phases``, ``phase_units``, ``parent``,
+         *     ``parent_phase``, ``intent_initiative``) and every validation, and its typed
+         *     422 (``{"error": "metadata_key_not_allowed", "key": ...}``) is forwarded
+         *     verbatim. ``by_actor`` is the authenticated operator, never the browser's.
+         */
+        patch: operations["api_v1_operations_plans_slug_schedule_metadata_patch"];
         trace?: never;
     };
     "/api/v1/operations/plans/{slug}/transition": {
@@ -18922,7 +19359,11 @@ export interface paths {
         };
         /**
          * Read Change Log
-         * @description Newest first. Readable by any member, like the records it describes.
+         * @description Newest first. Readable by any member holding a team role. A caller
+         *     without one is refused (403 ``not_shared_with_you``, by
+         *     :func:`get_overview_access`) for every resource, ``marked`` ones too:
+         *     each row carries a write's before and after values, which would show an
+         *     unshared document's text.
          */
         get: operations["api_v1_overview_change_log_get"];
         put?: never;
@@ -19250,6 +19691,37 @@ export interface paths {
         patch: operations["api_v1_overview_milestones_record_id_patch"];
         trace?: never;
     };
+    "/api/v1/overview/objectives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Objectives
+         * @description What the project is aiming for, and how each measure is doing.
+         *
+         *     Readable by any member of the active project holding a team role, under
+         *     the ``intent_documents`` resource's own rule (``coord_admin``). A member
+         *     without a team role is refused with 403 ``not_shared_with_you``, because
+         *     this route declares no outside read: it joins every metric with coord's
+         *     findings, and those are not filtered per shared document. The Summary
+         *     falls back to its plain list for such a reader. A device principal gets the typed 403
+         *     ``device_not_supported_for_coord_backed_resource`` before anything is
+         *     read. Coord authorizes the forwarded bearer on every upstream read, so
+         *     this route widens nothing. A gap upstream is a ``sources`` entry and an
+         *     UNKNOWN on what it touches, never an error page and never a blank.
+         */
+        get: operations["api_v1_overview_objectives_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/overview/pages": {
         parameters: {
             query?: never;
@@ -19453,6 +19925,31 @@ export interface paths {
          * @description Every overview resource, with what the caller may do in this project.
          */
         get: operations["api_v1_overview_resources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Schedule
+         * @description The project's phases, milestones, decision gates and forecast, derived
+         *     from coord and nothing else: no typed row is read (plan D5).
+         *
+         *     A figure coord could not give is ``state: unknown`` with a reason, never an
+         *     empty list or a default. Cached per tenant and door for 60 s; after a coord
+         *     failure the last good read is served ``stale`` for up to 10 minutes.
+         */
+        get: operations["api_v1_overview_schedule_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -19852,6 +20349,10 @@ export interface paths {
          *
          *     ``size_class`` + ``size_class_source`` (``declared`` | ``sweep``), when
          *     supplied together, set the class; omitted, the stored class is kept.
+         *     ``clear_size_class: true`` (default false) nulls both columns together —
+         *     only for a ``sweep``-set class (a ``declared`` one is a 422 with error
+         *     ``size_class_not_sweep_set``, row unchanged; an unclassified row reports
+         *     ``changed: false``) — and is a 422 beside ``size_class``.
          *
          *     This is the correction door for anchors: a wrong set is corrected by
          *     PUTting the right one. ``changed: false`` means the body restated what was
@@ -27789,6 +28290,13 @@ export interface components {
              */
             status: "done" | "dismissed";
         };
+        /** ActionRead */
+        ActionRead: {
+            /** Kind */
+            kind: string;
+            /** Ref */
+            ref: string;
+        };
         /**
          * ActionReliabilityStats
          * @description Reliability statistics for an action type.
@@ -27887,6 +28395,14 @@ export interface components {
          * @description One raw ``coord.agent_registry`` row, plus its pref-override counts.
          */
         AdminAgentRegistryRow: {
+            /** Admin Disabled At */
+            admin_disabled_at?: string | null;
+            /** Admin Disabled By */
+            admin_disabled_by?: string | null;
+            /** Admin Disposition */
+            admin_disposition?: string | null;
+            /** Admin Reason */
+            admin_reason?: string | null;
             /** Agent Name */
             agent_name: string;
             /**
@@ -28078,6 +28594,31 @@ export interface components {
             username: string;
         };
         /**
+         * AgentAdminSwitchRequest
+         * @description Client body for the tenant-admin spawn switch.
+         *
+         *     ``disposition`` is the admin's pick from the row's
+         *     ``allowed_dispositions`` and only means something with ``disabled: true``
+         *     (coord answers 422 ``disposition_requires_disabled`` otherwise). Neither
+         *     rule is copied here — coord's refusal is forwarded verbatim, and a web-side
+         *     copy of the disposition set would drift from the row it is checked
+         *     against.
+         */
+        AgentAdminSwitchRequest: {
+            /** Disabled */
+            disabled: boolean;
+            /**
+             * Disposition
+             * @description block | degrade | warn_proceed (from the row's set)
+             */
+            disposition?: string | null;
+            /**
+             * Reason
+             * @description Why; recorded on the row and shown to every member in the catalog
+             */
+            reason?: string | null;
+        };
+        /**
          * AgentCommandCreate
          * @description Request to create (or replace) an account's override of a command.
          */
@@ -28248,7 +28789,7 @@ export interface components {
             purpose: string;
             /**
              * Source
-             * @description default | user_pref
+             * @description default | user_pref | admin
              */
             source: string;
             /**
@@ -29971,7 +30512,10 @@ export interface components {
          *     ``sha`` is the GIT BLOB sha — exactly what
          *     ``GET /repos/{repo}/contents/{path}`` returns, so resolving this
          *     anchor costs the watcher one call it already makes and no separate
-         *     sha lookup.
+         *     sha lookup. It is OPTIONAL, as in coord's parser: without it the
+         *     anchor asserts only that the path exists. Omitted, it is omitted from
+         *     the stored object; present, it must be non-empty (coord would read an
+         *     empty ``sha`` as absent, silently dropping what the writer typed).
          */
         BlobAnchor: {
             /** Path */
@@ -29979,7 +30523,7 @@ export interface components {
             /** Repo */
             repo: string;
             /** Sha */
-            sha: string;
+            sha?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -31843,6 +32387,45 @@ export interface components {
              */
             url: string;
         };
+        /** CheckpointDeclRead */
+        CheckpointDeclRead: {
+            /** Due */
+            due: string | null;
+            /** Due Error */
+            due_error?: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string | null;
+        };
+        /** CheckpointResultRead */
+        CheckpointResultRead: {
+            /** Criteria */
+            criteria?: components["schemas"]["CriterionResultRead"][];
+            /** Declared */
+            declared: boolean;
+            /** Due */
+            due: string | null;
+            /** History */
+            history?: components["schemas"]["ReportRead"][];
+            /** Id */
+            id: string;
+            /** Label */
+            label: string | null;
+            report?: components["schemas"]["ReportRead"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "reported" | "reported_prose_only" | "reported_unreadable" | "reported_rows_not_recorded" | "awaiting" | "no_report_found" | "possible_report_unrecorded" | "unreadable" | "checkpoint_results_unreadable" | "not_fully_read";
+            /** Status Reason */
+            status_reason?: string | null;
+            tally?: components["schemas"]["TallyRead"];
+            /** Unresolved Results */
+            unresolved_results?: components["schemas"]["UnresolvedResultRead"][];
+            /** Window Closes At */
+            window_closes_at: string | null;
+        };
         /**
          * CiHostingReading
          * @description One resolved ``github_hosted_ci`` reading. ``level is None`` ⇒ UNKNOWN.
@@ -31887,9 +32470,10 @@ export interface components {
          * CiNodeConfig
          * @description The ``CiNodeSettings`` fields, with the runner's own defaults.
          *
-         *     ``model_access`` is the exception: its default is ``None`` ("not set
-         *     here"), not the runner's ``True``, because an absent value must leave the
-         *     runner's stored consent alone rather than overwrite it.
+         *     ``model_access`` and ``canonical_converge`` are the exceptions: their
+         *     default is ``None`` ("not set here"), not the runner's own value, because
+         *     an absent value must leave the runner's stored consent or grant alone
+         *     rather than overwrite it.
          *
          *     The defaults are copied from the Rust ``Default for CiNodeSettings`` impl
          *     on purpose: a machine that has never been configured here must round-trip
@@ -31898,6 +32482,8 @@ export interface components {
          *     from the host — not a fixed number.
          */
         CiNodeConfig: {
+            /** Canonical Converge */
+            canonical_converge?: boolean | null;
             /**
              * Enabled
              * @default false
@@ -31923,7 +32509,10 @@ export interface components {
          *     now" is named for what it actually is. Web has no read-back channel for the
          *     runner's settings file, so it reports what was requested, when it was
          *     handed to coord, and whether coord could even reach the device — and never
-         *     asserts that the device applied it.
+         *     asserts that the device applied it. So ``requested.model_access`` and
+         *     ``requested.canonical_converge`` reading ``None`` mean the latest save here
+         *     did not set them (nothing was ever saved, or the owner chose to leave them
+         *     as set on the machine), not that the device holds no consent or grant.
          */
         CiNodeConfigResponse: {
             /**
@@ -31931,6 +32520,8 @@ export interface components {
              * @default false
              */
             configured: boolean;
+            /** Consent Relay Errors */
+            consent_relay_errors?: string[] | null;
             /** Coord Device Id */
             coord_device_id?: string | null;
             /** Dispatch Detail */
@@ -32499,10 +33090,15 @@ export interface components {
         };
         /** CompareHit */
         CompareHit: {
+            /**
+             * Confirmation
+             * @enum {string}
+             */
+            confirmation: "confirmed" | "proposed";
             /** Differences */
             differences: components["schemas"]["TokenDifference"][];
             /** Domain */
-            domain: string;
+            domain: string | null;
             /** Labels */
             labels: string[];
             /**
@@ -32548,6 +33144,11 @@ export interface components {
             fidelity_arm: "design_compare" | "tokens_only";
             /** Results */
             results: components["schemas"]["CompareHit"][];
+            /**
+             * Unmeasured Candidates
+             * @description How much of the corpus could not be compared: every candidate left out of `results` because it has no measured token set (no capture, empty or leafless tokens, or the stated-unknown sentinel). A count, not a verdict.
+             */
+            unmeasured_candidates: number;
         };
         /** CompareSnapshot */
         CompareSnapshot: {
@@ -33358,6 +33959,34 @@ export interface components {
             unresolved_conflicts: number;
         };
         /**
+         * ContentAnchor
+         * @description A regex over a file's contents — coord's ``content_matches`` shape.
+         *
+         *     Symbol-anchored by construction: a pattern does not rot when the file
+         *     grows above it, which is the failure a line-number citation has.
+         *     ``pattern`` is compiled by coord (Rust ``regex``, multi-line), so it is
+         *     NOT checked here beyond its byte cap — Python's ``re`` is a different
+         *     dialect and would refuse or admit the wrong patterns. ``on_ref``
+         *     follows ``region``'s defaulting, but coord holds it to no ref grammar
+         *     here (it is percent-encoded into the contents API query), so neither
+         *     does this door.
+         */
+        ContentAnchor: {
+            /** On Ref */
+            on_ref?: string | null;
+            /** Path */
+            path: string;
+            /** Pattern */
+            pattern: string;
+            /** Repo */
+            repo: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "content";
+        };
+        /**
          * ContextConfirm
          * @description The operator confirms the site context, optionally editing fields
          *     first; every edited field is written to the correction log.
@@ -33758,6 +34387,11 @@ export interface components {
             items: components["schemas"]["CostCategoryRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /** CostCategoryCreate */
         CostCategoryCreate: {
@@ -33837,6 +34471,11 @@ export interface components {
             items: components["schemas"]["CostEntryRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /** CostEntryCreate */
         CostEntryCreate: {
@@ -34355,6 +34994,48 @@ export interface components {
              */
             task_name: string;
         };
+        /** CriterionDeclRead */
+        CriterionDeclRead: {
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Id */
+            id: string;
+            /** Method */
+            method: string | null;
+            /** Target */
+            target: string | null;
+        };
+        /**
+         * CriterionResultRead
+         * @description One declared criterion and the verdict shown for it.
+         */
+        CriterionResultRead: {
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Earlier */
+            earlier?: components["schemas"]["EarlierVerdictRead"][];
+            /** Finding Id */
+            finding_id?: string | null;
+            /** Id */
+            id: string;
+            /** Measured At */
+            measured_at?: string | null;
+            /** Method */
+            method: string | null;
+            out_of_date_notice?: components["schemas"]["LaterReportNotice"] | null;
+            /** Reported Checkpoint */
+            reported_checkpoint?: string | null;
+            row?: components["schemas"]["ResultRowRead"] | null;
+            /** Target */
+            target: string | null;
+            /** Unknown Reason */
+            unknown_reason?: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "met" | "missed" | "unknown";
+        };
         /**
          * CurrencyTotals
          * @description Every figure in one currency. Currencies are never added together:
@@ -34371,6 +35052,25 @@ export interface components {
             spent_to_date_micros: number;
             /** This Month Micros */
             this_month_micros: number;
+        };
+        /**
+         * CurrentValueRead
+         * @description D8. Until coord runs metrics, always ``not_measured`` with a reason.
+         */
+        CurrentValueRead: {
+            /** Reason */
+            reason: string;
+            /**
+             * Source Query Type
+             * @enum {string}
+             */
+            source_query_type: "named" | "http" | "manual" | "untyped" | "absent";
+            /**
+             * Status
+             * @default not_measured
+             * @constant
+             */
+            status: "not_measured";
         };
         /**
          * CustomFunctionListResponse
@@ -34967,6 +35667,27 @@ export interface components {
             description?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * DecisionGateRequest
+         * @description Body for ``POST /operations/gates/decision``.
+         *
+         *     ``extra="forbid"``: ``gate_class`` is deliberately not accepted (see above),
+         *     so a caller that sends it gets a typed 422 instead of a silent drop.
+         */
+        DecisionGateRequest: {
+            /**
+             * Clearance Audience
+             * @default operator
+             * @enum {string}
+             */
+            clearance_audience: "operator" | "agent";
+            /** Phase Name */
+            phase_name: string;
+            /** Prompt */
+            prompt: string;
+            /** Work Unit Slug */
+            work_unit_slug: string;
         };
         /**
          * DeferredQuestionBatch
@@ -37263,6 +37984,8 @@ export interface components {
              * Format: uuid
              */
             device_id: string;
+            /** Lanes */
+            lanes?: ("agent" | "ci")[] | null;
             /** Reason */
             reason: string;
             /**
@@ -37278,6 +38001,20 @@ export interface components {
              * @enum {string}
              */
             outcome: "drain_unreadable";
+        };
+        /** EarlierVerdictRead */
+        EarlierVerdictRead: {
+            /** Checkpoint */
+            checkpoint: string;
+            /** Finding Id */
+            finding_id: string;
+            /** Measured At */
+            measured_at: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "met" | "missed" | "unknown";
         };
         /**
          * EditCommandHistoryResponse
@@ -38302,6 +39039,11 @@ export interface components {
             items: components["schemas"]["EstimateRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * EvaluationDatasetCreate
@@ -38536,7 +39278,11 @@ export interface components {
             /** Note */
             note?: string | null;
         };
-        /** ExampleOut */
+        /**
+         * ExampleOut
+         * @description A full example record: served for a confirmed reference site (or to an
+         *     operator's ``include_holdout`` read).
+         */
         ExampleOut: {
             /** Captures */
             captures: components["schemas"]["CaptureOut"][];
@@ -38544,6 +39290,16 @@ export interface components {
             comparisons: components["schemas"]["ComparisonOut"][];
             /** Components */
             components: components["schemas"]["ComponentOut"][];
+            /**
+             * Confirmation
+             * @enum {string}
+             */
+            confirmation: "confirmed" | "proposed";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            content: "full";
             /** Descriptions */
             descriptions: components["schemas"]["DescriptionOut"][];
             /** Labels */
@@ -39817,6 +40573,13 @@ export interface components {
                 };
             };
         };
+        /** ExtraFieldRead */
+        ExtraFieldRead: {
+            /** Key */
+            key: string;
+            /** Text */
+            text: string;
+        };
         /**
          * ExtraFile
          * @description Additional file to export alongside the main data.
@@ -40429,6 +41192,11 @@ export interface components {
             items: components["schemas"]["FileRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * FilterNarrowing
@@ -40629,6 +41397,36 @@ export interface components {
              * @enum {string}
              */
             type: "flag";
+        };
+        /**
+         * FlagStateAnchor
+         * @description A catalogued flag's STATE — the half ``flag`` (existence) cannot see.
+         *
+         *     ``expect.armed`` is part of the anchor's identity: two claims asserting
+         *     opposite states of one flag are two anchors.
+         */
+        FlagStateAnchor: {
+            expect: components["schemas"]["FlagStateExpectation"];
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "flag_state";
+        };
+        /**
+         * FlagStateExpectation
+         * @description The asserted state of a ``flag_state`` anchor's flag.
+         *
+         *     ``armed`` is the state of the BEHAVIOUR the flag governs, not the
+         *     truthiness of its env var: an unset ``*_DISABLED`` kill switch is
+         *     ``armed: true``. Required and a real boolean — a block that names a
+         *     flag but asserts nothing about it has no falsifier.
+         */
+        FlagStateExpectation: {
+            /** Armed */
+            armed: boolean;
         };
         /**
          * FleetDeferredQuestionListResponse
@@ -41048,11 +41846,19 @@ export interface components {
          *     carries no reason (it is cleared). ``size_class`` / ``size_class_source``
          *     are optional and travel together: supplied, they set the class; omitted,
          *     the stored class is kept — a caller correcting an anchor must not erase a
-         *     classification it never read.
+         *     classification it never read. ``clear_size_class: true`` is the one way to
+         *     erase a class: it nulls ``size_class`` and ``size_class_source`` together,
+         *     only where the stored source is ``sweep`` (a ``declared`` class is a 422
+         *     ``size_class_not_sweep_set``), and contradicts supplying either field.
          */
         FollowupAnchorsReplace: {
             /** Anchors */
             anchors: components["schemas"]["FollowupAnchorIn"][];
+            /**
+             * Clear Size Class
+             * @default false
+             */
+            clear_size_class: boolean;
             /** Size Class */
             size_class?: ("trivial" | "small" | "plan_sized") | null;
             /** Size Class Source */
@@ -41342,6 +42148,19 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** ForecastValue */
+        ForecastValue: {
+            current_phase?: components["schemas"]["SchedulePhaseRef"] | null;
+            /** Forecast Finish */
+            forecast_finish?: string | null;
+            next_phase?: components["schemas"]["SchedulePhaseRef"] | null;
+            /** Planned Finish */
+            planned_finish?: string | null;
+            /** Position */
+            position: string;
+            /** Slip Days */
+            slip_days?: number | null;
+        };
         /** ForkSkillRequest */
         ForkSkillRequest: {
             /** New Name */
@@ -41532,6 +42351,33 @@ export interface components {
         GateRejectRequest: {
             /** Reason */
             reason?: string | null;
+        };
+        /** GateView */
+        GateView: {
+            /** Decided At */
+            decided_at?: string | null;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Unit Slug */
+            unit_slug?: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "pending" | "passed" | "failed";
+        };
+        /** GatesSection */
+        GatesSection: {
+            items: components["schemas"]["Resolved_list_GateView__"];
+            other_checks_not_shown: components["schemas"]["OtherChecks"];
+            read: components["schemas"]["ReadExtent"];
+            /**
+             * Withdrawn Not Shown
+             * @default 0
+             */
+            withdrawn_not_shown: number;
         };
         /**
          * GenerateDescriptionRequest
@@ -42232,6 +43078,60 @@ export interface components {
              */
             useFallback: boolean;
         };
+        /** InitiativeRead */
+        InitiativeRead: {
+            /** Ends */
+            ends?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Field Errors */
+            field_errors?: {
+                [key: string]: string;
+            };
+            /** Frontmatter Error */
+            frontmatter_error?: string | null;
+            /** Frontmatter Warnings */
+            frontmatter_warnings?: string[];
+            /**
+             * Live
+             * @default false
+             */
+            live: boolean;
+            /** Missing Metric Names */
+            missing_metric_names?: string[];
+            /** Name */
+            name: string;
+            /** Objectives */
+            objectives?: components["schemas"]["ObjectiveRead"][];
+            /** Starts */
+            starts?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "authored" | "skeleton" | "unknown" | "unreadable";
+            /** Status */
+            status?: string | null;
+            /** Success Metrics */
+            success_metrics?: string[];
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string | null;
+            /** Updated By */
+            updated_by: string | null;
+            /** Version */
+            version: number;
+        };
+        /** InitiativeView */
+        InitiativeView: {
+            ends: components["schemas"]["Resolved_date_"];
+            /** Name */
+            name: string;
+            starts: components["schemas"]["Resolved_date_"];
+            /** Version */
+            version?: number | null;
+        };
         /**
          * InstallEventAck
          * @description Lightweight ack returned to the runner after a successful install ping.
@@ -42370,6 +43270,12 @@ export interface components {
             /** Version */
             version: number;
             /**
+             * Visibility
+             * @default internal
+             * @enum {string}
+             */
+            visibility: "internal" | "shared";
+            /**
              * Withdrawn
              * @default false
              */
@@ -42379,12 +43285,16 @@ export interface components {
          * IntentDocumentUpdate
          * @description Absent fields are left alone. ``overview_order: null`` returns the
          *     document to the page's default order; ``body`` cannot be cleared.
+         *     ``visibility`` sets the frontmatter's ``visibility:`` key and nothing else
+         *     in the block; ``visibility: null`` leaves it alone, like an absent field.
          */
         IntentDocumentUpdate: {
             /** Body */
             body?: string | null;
             /** Overview Order */
             overview_order?: number | null;
+            /** Visibility */
+            visibility?: ("internal" | "shared") | null;
         };
         /** IntentDocumentsItem */
         IntentDocumentsItem: {
@@ -42402,6 +43312,11 @@ export interface components {
             items: components["schemas"]["IntentDocumentRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * InvitationAccept
@@ -43290,6 +44205,24 @@ export interface components {
          */
         LabelKind: "class" | "false_finish";
         /**
+         * LaterReportNotice
+         * @description D7: a later report exists without readable rows, so this verdict may be
+         *     out of date.
+         */
+        LaterReportNotice: {
+            /** Checkpoint */
+            checkpoint: string;
+            /** Created At */
+            created_at: string | null;
+            /** Finding Id */
+            finding_id: string;
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "structured" | "prose_only" | "unreadable_block" | "rows_not_recorded" | "rows_unread";
+        };
+        /**
          * LearnedWorkflowResponse
          * @description Schema for learned workflow response.
          */
@@ -43613,6 +44546,18 @@ export interface components {
             username?: string | null;
         };
         /**
+         * MachineCiHostLinkBody
+         * @description Closed body for ``POST /operations/fleet/machines/{device_id}/ci-hosts``.
+         *
+         *     The link is a DECLARATION that a GitHub runner name is this machine
+         *     (§D2) — never inferred from names, because a wrong guess pauses the wrong
+         *     box.
+         */
+        MachineCiHostLinkBody: {
+            /** Ci Host */
+            ci_host: string;
+        };
+        /**
          * MachineCreate
          * @description Register a machine. Creation also mints a one-time enrollment code.
          */
@@ -43878,6 +44823,71 @@ export interface components {
             tags?: string[] | null;
         };
         /**
+         * MaintenanceWindowCloseBody
+         * @description Closed body for ``POST /operations/fleet/maintenance-window/{id}/close``.
+         *
+         *     Returning a machine to service early is as much an operator decision as
+         *     taking it out, and coord records both.
+         */
+        MaintenanceWindowCloseBody: {
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * MaintenanceWindowLeverBody
+         * @description Closed body for ``PATCH /operations/fleet/maintenance-window/{id}``.
+         *
+         *     One lever, held or released. ``accept_ci_queueing`` is sent only when the
+         *     caller set it: it answers a ``last_matching_host`` refusal on re-holding
+         *     the ``ci`` lever, and an absent answer must stay absent rather than become
+         *     an explicit "no".
+         */
+        MaintenanceWindowLeverBody: {
+            /** Accept Ci Queueing */
+            accept_ci_queueing?: boolean | null;
+            /** Held */
+            held: boolean;
+            /**
+             * Lever
+             * @enum {string}
+             */
+            lever: "agent_work" | "ci";
+        };
+        /**
+         * MaintenanceWindowOpenBody
+         * @description Closed body for ``POST /operations/fleet/maintenance-window``.
+         *
+         *     ``until`` and ``reason`` are REQUIRED for the same reason a drain's are: a
+         *     window is a fleet hold, and a hold with no deadline is how a machine — or,
+         *     here, a GitHub label — silently leaves the fleet forever (§D5).
+         *
+         *     ``accept_ci_queueing`` is always sent. It is the operator's explicit
+         *     answer to coord's ``last_matching_host`` refusal (§D4): pausing CI on the
+         *     last host that matches ``[self-hosted, qontinui]`` makes CI jobs queue at
+         *     GitHub until the window ends. It defaults to ``False`` so that question is
+         *     only ever answered by a deliberate second request.
+         */
+        MaintenanceWindowOpenBody: {
+            /**
+             * Accept Ci Queueing
+             * @default false
+             */
+            accept_ci_queueing: boolean;
+            /** Ci Host */
+            ci_host?: string | null;
+            /** Levers */
+            levers: ("agent_work" | "ci")[];
+            /** Machine Device Id */
+            machine_device_id?: string | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+        };
+        /**
          * MarkAllReadResponse
          * @description Schema for mark all as read response.
          */
@@ -43912,6 +44922,88 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /**
+         * MeasuredCaptureOut
+         * @description One capture reduced to machine-measured numbers. Every field is an
+         *     identity or a number; no blob key, no text. Built only by
+         *     ``services.design_refs.measured_capture``.
+         */
+        MeasuredCaptureOut: {
+            /**
+             * Captured At
+             * Format: date-time
+             */
+            captured_at: string;
+            /** Dropped Non Numeric */
+            dropped_non_numeric: number;
+            /** Facets */
+            facets: {
+                [key: string]: number;
+            };
+            /** Facets Method */
+            facets_method: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Layout Bands */
+            layout_bands: unknown[];
+            /** Motion Summary */
+            motion_summary: {
+                [key: string]: unknown;
+            };
+            /**
+             * Page Id
+             * Format: uuid
+             */
+            page_id: string;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Tokens */
+            tokens: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Tokens State
+             * @enum {string}
+             */
+            tokens_state: "measured" | "unknown";
+            /** Viewport */
+            viewport: string | null;
+        };
+        /**
+         * MeasuredExampleOut
+         * @description A page of an unconfirmed reference site: measured facts only. It has
+         *     no ``descriptions``, ``ratings``, ``comparisons``, ``personality`` or
+         *     ``components`` field, so absence cannot be read as "none exist".
+         */
+        MeasuredExampleOut: {
+            /** Captures */
+            captures: components["schemas"]["MeasuredCaptureOut"][];
+            /**
+             * Confirmation
+             * @constant
+             */
+            confirmation: "proposed";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            content: "measured_facts";
+            /** Labels */
+            labels: string[];
+            /**
+             * Level
+             * @constant
+             */
+            level: "page";
+            page: components["schemas"]["PageIdentityOut"];
+            site: components["schemas"]["SiteIdentityOut"];
         };
         /**
          * MemoryAgeFacet
@@ -44625,7 +45717,7 @@ export interface components {
          */
         MemoryRecordIn: {
             /** Anchors */
-            anchors?: (components["schemas"]["BlobAnchor"] | components["schemas"]["PRAnchor"] | components["schemas"]["MigrationAnchor"] | components["schemas"]["SchemaAnchor"] | components["schemas"]["FlagAnchor"])[];
+            anchors?: (components["schemas"]["BlobAnchor"] | components["schemas"]["RegionAnchor"] | components["schemas"]["PRAnchor"] | components["schemas"]["MigrationAnchor"] | components["schemas"]["SchemaAnchor"] | components["schemas"]["FlagAnchor"] | components["schemas"]["FlagStateAnchor"] | components["schemas"]["ContentAnchor"] | components["schemas"]["RunOutcomeAnchor"] | components["schemas"]["PublicationAnchor"])[];
             /** Content */
             content: string;
             /** Embedding */
@@ -44838,6 +45930,114 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** MetricRead */
+        MetricRead: {
+            /** Baseline */
+            baseline?: number | null;
+            /** Baseline As Of */
+            baseline_as_of?: string | null;
+            /** Baseline Text */
+            baseline_text?: string | null;
+            /** Body */
+            body: string;
+            /** Ceiling */
+            ceiling?: number | null;
+            /** Ceiling Text */
+            ceiling_text?: string | null;
+            /** Checkpoint List Complete */
+            checkpoint_list_complete: boolean;
+            /** Checkpoint Results */
+            checkpoint_results?: components["schemas"]["CheckpointResultRead"][];
+            /**
+             * Checkpoint Results Read
+             * @default not_read
+             * @enum {string}
+             */
+            checkpoint_results_read: "ok" | "truncated" | "unavailable" | "not_read";
+            /** Checkpoints */
+            checkpoints?: components["schemas"]["CheckpointDeclRead"][];
+            /** Checkpoints Text */
+            checkpoints_text?: string | null;
+            /** Criteria */
+            criteria?: components["schemas"]["CriterionDeclRead"][];
+            /** Criteria Latest */
+            criteria_latest?: components["schemas"]["CriterionResultRead"][];
+            current_value: components["schemas"]["CurrentValueRead"];
+            /** Direction */
+            direction?: ("increase" | "decrease") | null;
+            /** Direction Text */
+            direction_text?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Extra Fields */
+            extra_fields?: components["schemas"]["ExtraFieldRead"][];
+            /** Field Errors */
+            field_errors?: {
+                [key: string]: string;
+            };
+            /**
+             * Findings Read
+             * @default not_read
+             * @enum {string}
+             */
+            findings_read: "ok" | "truncated" | "unavailable" | "not_read";
+            /** Floor */
+            floor?: number | null;
+            /** Floor Text */
+            floor_text?: string | null;
+            /** Frontmatter Error */
+            frontmatter_error?: string | null;
+            /** Frontmatter Warnings */
+            frontmatter_warnings?: string[];
+            /** Metric */
+            metric?: string | null;
+            /** Name */
+            name: string;
+            /** Overview Order */
+            overview_order: number | null;
+            /** Related Notes */
+            related_notes?: components["schemas"]["RelatedNoteRead"][];
+            /** Report Topic */
+            report_topic?: string | null;
+            /** Results */
+            results?: components["schemas"]["ResultEntryRead"][];
+            /** Serves */
+            serves?: string[];
+            /** Serves Unchecked */
+            serves_unchecked?: string[];
+            /** Serves Unknown */
+            serves_unknown?: string[];
+            /**
+             * Source Query Type
+             * @default absent
+             * @enum {string}
+             */
+            source_query_type: "named" | "http" | "manual" | "untyped" | "absent";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "authored" | "skeleton" | "unknown" | "unreadable";
+            /** Structured Reporting Since */
+            structured_reporting_since?: string | null;
+            tally_latest?: components["schemas"]["TallyRead"];
+            /** Target */
+            target?: number | null;
+            /** Target Text */
+            target_text?: string | null;
+            /** Title */
+            title: string;
+            /** Unit */
+            unit?: string | null;
+            /** Unresolved Results */
+            unresolved_results?: components["schemas"]["UnresolvedResultRead"][];
+            /** Updated At */
+            updated_at: string | null;
+            /** Updated By */
+            updated_by: string | null;
+            /** Version */
+            version: number;
+        };
         /**
          * MigrationAnchor
          * @description An alembic revision, resolved against ``coord.migration_revisions``.
@@ -44953,6 +46153,25 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** MilestoneView */
+        MilestoneView: {
+            /** Decision Record */
+            decision_record?: string | null;
+            /** Decision Record Version */
+            decision_record_version?: number | null;
+            /** Id */
+            id?: string | null;
+            met_at: components["schemas"]["Resolved_date_"];
+            /** Name */
+            name: string;
+            /**
+             * Shown By
+             * @default
+             */
+            shown_by: string;
+            status: components["schemas"]["Resolved_Literal__met____not_met____not_confirmed___"];
+            target_date: components["schemas"]["Resolved_date_"];
+        };
         /** MilestonesItem */
         MilestonesItem: {
             /** Can Edit */
@@ -44969,6 +46188,17 @@ export interface components {
             items: components["schemas"]["MilestoneRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
+        };
+        /** MilestonesSection */
+        MilestonesSection: {
+            items: components["schemas"]["Resolved_list_MilestoneView__"];
+            /** Unreadable Rows */
+            unreadable_rows?: string[];
         };
         /**
          * MockExecutionRequest
@@ -45563,6 +46793,59 @@ export interface components {
             warnings?: string[];
         };
         /**
+         * ObjectiveRead
+         * @description One ``in_scope`` item of an initiative.
+         */
+        ObjectiveRead: {
+            /** Id */
+            id: string;
+            /** Metric Names */
+            metric_names: string[];
+            /** Text */
+            text: string;
+        };
+        /** ObjectivesRead */
+        ObjectivesRead: {
+            /** Document List Complete */
+            document_list_complete: boolean;
+            /** Earlier Initiatives Count */
+            earlier_initiatives_count: number;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Initiative Named Metrics */
+            initiative_named_metrics: string[];
+            /** Initiatives */
+            initiatives: components["schemas"]["InitiativeRead"][];
+            /** Metrics */
+            metrics: components["schemas"]["MetricRead"][];
+            /** Objectives Readable */
+            objectives_readable: boolean;
+            /** Other Metrics */
+            other_metrics: string[];
+            /** Skeletons Hidden */
+            skeletons_hidden: number;
+            sources: components["schemas"]["ObjectivesSources"];
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Void Initiative Names */
+            void_initiative_names: string[];
+            /** Void Metric Names */
+            void_metric_names: string[];
+        };
+        /** ObjectivesSources */
+        ObjectivesSources: {
+            checkpoint_results: components["schemas"]["SourceRead"];
+            findings: components["schemas"]["SourceRead"];
+            findings_by_id: components["schemas"]["SourceRead"];
+            intent_documents: components["schemas"]["SourceRead"];
+        };
+        /**
          * OnboardingClaimRequest
          * @description Body for ``POST /pr-merge/onboarding/claim``.
          *
@@ -46007,6 +47290,19 @@ export interface components {
             } | null;
         };
         /**
+         * OtherChecks
+         * @description Gates that are execution plumbing, counted so the omission is visible.
+         */
+        OtherChecks: {
+            /** Total */
+            total: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
+        /**
          * Outcome
          * @description Execution outcome of an action.
          */
@@ -46421,6 +47717,28 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * PageIdentityOut
+         * @description What it takes to cite a page: no title, type, job or tags.
+         */
+        PageIdentityOut: {
+            /** Captured At */
+            captured_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /** Url */
+            url: string | null;
+            /** Viewports */
+            viewports: string[];
+        };
         /** PageItem */
         PageItem: {
             /** Can Edit */
@@ -46650,6 +47968,11 @@ export interface components {
             items: components["schemas"]["PageRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * PaginatedAnnotationsResponse
@@ -46849,7 +48172,8 @@ export interface components {
          *
          *     Mirrors the canonical ``PairCompleteResponse`` shape that the
          *     runner's ``pair.rs::PairCompleteResponse`` decoder consumes:
-         *     ``{ user_id, tenant_id, device_id, expires_at, device_token_jwt }``.
+         *     ``{ user_id, tenant_id, device_id, expires_at, device_token_jwt }``,
+         *     plus ``device_machine_key`` (the same additive field pair-cli returns).
          *     The runner uses the same decoder for both the paste-pair and the
          *     headless ``pair-cli`` paths.
          */
@@ -46860,6 +48184,11 @@ export interface components {
              * @description The runner's device UUID.
              */
             device_id: string;
+            /**
+             * Device Machine Key
+             * @description Device machine key (``dmk_``) minted for this device at redeem, returned exactly once — the cold-start credential the runner exchanges for a device JWT with no user session. ``null`` when the device already holds a key usable beyond the renewal window, its key or credentials are revoked, or the best-effort mint failed.
+             */
+            device_machine_key?: string | null;
             /**
              * Device Token Jwt
              * @description Coord-issued device-token JWT.
@@ -47200,6 +48529,11 @@ export interface components {
             items: components["schemas"]["PhaseProgressRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * PhaseProgressRead
@@ -47453,6 +48787,23 @@ export interface components {
             status: "planned" | "in_progress" | "done";
             /** Title */
             title: string;
+        };
+        /** PhaseView */
+        PhaseView: {
+            actual_end: components["schemas"]["Resolved_date_"];
+            actual_start: components["schemas"]["Resolved_date_"];
+            /** Code */
+            code: string;
+            /** Index */
+            index: number;
+            /** Linked */
+            linked: boolean;
+            /** Milestone Id */
+            milestone_id?: string | null;
+            /** Name */
+            name: string;
+            planned_end: components["schemas"]["Resolved_date_"];
+            state: components["schemas"]["Resolved_Literal__planned____in_progress____done____not_confirmed___"];
         };
         /**
          * PhaseWrite
@@ -49169,6 +50520,32 @@ export interface components {
             version: number;
         };
         /**
+         * PublicationAnchor
+         * @description A prompt document published at ``min_version`` or later, intact.
+         *
+         *     Resolved against coord's ``coord.prompt_document_publications``
+         *     channel: confirmed iff the LATEST publication of ``(kind, name)`` has
+         *     ``publication_version >= min_version`` and its stored digest matches
+         *     its stored body. Fleet-scoped — publications are readable by every
+         *     tenant by design.
+         */
+        PublicationAnchor: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "policy" | "response_prompt" | "continuation_rules" | "agent_playbook" | "prompt_template" | "session_briefing" | "claude_settings";
+            /** Min Version */
+            min_version: number;
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "publication";
+        };
+        /**
          * PushDeviceRegister
          * @description Schema for registering a push device token.
          */
@@ -49382,6 +50759,21 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /**
+         * ReadExtent
+         * @description How much of a bounded read was made (D8): never a silent cap.
+         */
+        ReadExtent: {
+            /** Read */
+            read: number;
+            /** Total */
+            total?: number | null;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
         };
         /**
          * ReconciliationAxisA
@@ -50053,6 +51445,11 @@ export interface components {
             items: components["schemas"]["RecurringCostRead"][];
             /** Total */
             total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * RecurringPeriod
@@ -50166,6 +51563,40 @@ export interface components {
             uptime_seconds?: number | null;
         };
         /**
+         * RegionAnchor
+         * @description A line span of a file, pinned by a digest of its normalized content.
+         *
+         *     ``digest`` is sha256 over the region with trailing whitespace stripped
+         *     per line, line endings normalized to ``\n`` and the line numbers
+         *     excluded — 64 lowercase hex characters, optionally ``sha256:``-prefixed.
+         *     Line numbers are absolute and 1-based, and they drift; coord's bounded
+         *     re-anchor search finds a region that moved without changing. A
+         *     malformed digest can never equal a live one, so it would read ``moved``
+         *     forever, and is refused here instead.
+         *
+         *     ``on_ref`` is optional: omitted, the region resolves against the repo's
+         *     default-branch head; present, against exactly that ref.
+         */
+        RegionAnchor: {
+            /** Digest */
+            digest: string;
+            /** End Line */
+            end_line: number;
+            /** On Ref */
+            on_ref?: string | null;
+            /** Path */
+            path: string;
+            /** Repo */
+            repo: string;
+            /** Start Line */
+            start_line: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "region";
+        };
+        /**
          * RegisteredRunner
          * @description A runner in the fleet.
          */
@@ -50206,6 +51637,24 @@ export interface components {
             /** Running Task Ids */
             running_task_ids?: string[];
             ui_thread?: components["schemas"]["RunnerUiThread"] | null;
+        };
+        /**
+         * RelatedNoteRead
+         * @description A finding at the metric's key that is not a report.
+         */
+        RelatedNoteRead: {
+            /** Created At */
+            created_at: string | null;
+            /** Finding Id */
+            finding_id: string;
+            /** Note */
+            note?: string | null;
+            /** Possible Report For */
+            possible_report_for?: string | null;
+            /** Title */
+            title: string | null;
+            /** Topic */
+            topic: string | null;
         };
         /**
          * ReliabilityResponse
@@ -50825,6 +52274,54 @@ export interface components {
             repo: string;
         };
         /**
+         * ReportRead
+         * @description A finding placed as a checkpoint report (D6 point 2).
+         */
+        ReportRead: {
+            /** Block Error */
+            block_error?: string | null;
+            /** Block Warnings */
+            block_warnings?: string[];
+            /** Body */
+            body: string | null;
+            /** Body Unavailable */
+            body_unavailable?: string | null;
+            /** Checkpoint */
+            checkpoint: string;
+            /** Checkpoint Mismatch */
+            checkpoint_mismatch?: string | null;
+            /** Created At */
+            created_at: string | null;
+            /** Document Version */
+            document_version?: number | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Finding Id */
+            finding_id: string;
+            /** Gate Id */
+            gate_id?: string | null;
+            /** Measured At */
+            measured_at?: string | null;
+            /** Placed By */
+            placed_by: ("table" | "block" | "results" | "checkpoint_key")[];
+            /**
+             * Recorded
+             * @default false
+             */
+            recorded: boolean;
+            /** Rows */
+            rows?: components["schemas"]["ResultRowRead"][];
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "structured" | "prose_only" | "unreadable_block" | "rows_not_recorded" | "rows_unread";
+            /** Title */
+            title: string | null;
+            /** Topic */
+            topic: string | null;
+        };
+        /**
          * ReposApplyDispatchRequest
          * @description Ask a machine's runner to reconcile its cloned repositories.
          *
@@ -50901,6 +52398,216 @@ export interface components {
              */
             via: "pin" | "pool";
         };
+        /** ResolvedSource */
+        ResolvedSource: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "coord_work_unit" | "coord_delivery" | "coord_document" | "coord_gates" | "derived";
+            /** Label */
+            label: string;
+            /** Version */
+            version?: number | null;
+        };
+        /** Resolved[ForecastValue] */
+        Resolved_ForecastValue_: {
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            source: components["schemas"]["ResolvedSource"];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "known" | "unknown";
+            /** Unknown Reason */
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            /** Unknown Since */
+            unknown_since?: string | null;
+            value?: components["schemas"]["ForecastValue"] | null;
+        };
+        /** Resolved[Literal['met', 'not_met', 'not_confirmed']] */
+        Resolved_Literal__met____not_met____not_confirmed___: {
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            source: components["schemas"]["ResolvedSource"];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "known" | "unknown";
+            /** Unknown Reason */
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            /** Unknown Since */
+            unknown_since?: string | null;
+            /** Value */
+            value?: ("met" | "not_met" | "not_confirmed") | null;
+        };
+        /** Resolved[Literal['planned', 'in_progress', 'done', 'not_confirmed']] */
+        Resolved_Literal__planned____in_progress____done____not_confirmed___: {
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            source: components["schemas"]["ResolvedSource"];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "known" | "unknown";
+            /** Unknown Reason */
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            /** Unknown Since */
+            unknown_since?: string | null;
+            /** Value */
+            value?: ("planned" | "in_progress" | "done" | "not_confirmed") | null;
+        };
+        /** Resolved[UnitRef] */
+        Resolved_UnitRef_: {
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            source: components["schemas"]["ResolvedSource"];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "known" | "unknown";
+            /** Unknown Reason */
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            /** Unknown Since */
+            unknown_since?: string | null;
+            value?: components["schemas"]["UnitRef"] | null;
+        };
+        /** Resolved[date] */
+        Resolved_date_: {
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            source: components["schemas"]["ResolvedSource"];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "known" | "unknown";
+            /** Unknown Reason */
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            /** Unknown Since */
+            unknown_since?: string | null;
+            /** Value */
+            value?: string | null;
+        };
+        /** Resolved[list[GateView]] */
+        Resolved_list_GateView__: {
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            source: components["schemas"]["ResolvedSource"];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "known" | "unknown";
+            /** Unknown Reason */
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            /** Unknown Since */
+            unknown_since?: string | null;
+            /** Value */
+            value?: components["schemas"]["GateView"][] | null;
+        };
+        /** Resolved[list[MilestoneView]] */
+        Resolved_list_MilestoneView__: {
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            source: components["schemas"]["ResolvedSource"];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "known" | "unknown";
+            /** Unknown Reason */
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            /** Unknown Since */
+            unknown_since?: string | null;
+            /** Value */
+            value?: components["schemas"]["MilestoneView"][] | null;
+        };
+        /** Resolved[list[PhaseView]] */
+        Resolved_list_PhaseView__: {
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            source: components["schemas"]["ResolvedSource"];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "known" | "unknown";
+            /** Unknown Reason */
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            /** Unknown Since */
+            unknown_since?: string | null;
+            /** Value */
+            value?: components["schemas"]["PhaseView"][] | null;
+        };
         /** ResourceCatalog */
         ResourceCatalog: {
             /** Resources */
@@ -50915,6 +52622,8 @@ export interface components {
         ResourceDescriptor: {
             /** Can Edit */
             can_edit: boolean;
+            /** Can Read */
+            can_read: boolean;
             /** Description */
             description: string;
             /** Name */
@@ -50955,6 +52664,53 @@ export interface components {
         ResponsibleUsersResponse: {
             /** Responsible Users */
             responsible_users?: components["schemas"]["ResponsibleUserOut"][];
+        };
+        /**
+         * ResultEntryRead
+         * @description One entry of the document's ``results:`` list.
+         */
+        ResultEntryRead: {
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Finding Id */
+            finding_id: string | null;
+            /** Posted At */
+            posted_at: string | null;
+        };
+        /**
+         * ResultRowRead
+         * @description One verdict row from coord's checkpoint results table, as the
+         *     measurer stated it.
+         */
+        ResultRowRead: {
+            action?: components["schemas"]["ActionRead"] | null;
+            /** Cause */
+            cause?: string | null;
+            /**
+             * Declared
+             * @default true
+             */
+            declared: boolean;
+            /** Door */
+            door?: string | null;
+            /** Id */
+            id: string;
+            /** Method */
+            method?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Unknown Reason */
+            unknown_reason?: string | null;
+            /** Value */
+            value?: number | null;
+            /** Value Text */
+            value_text?: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "met" | "missed" | "unknown";
+            window?: components["schemas"]["WindowRead"] | null;
         };
         /**
          * RevertRequest
@@ -51042,6 +52798,79 @@ export interface components {
              */
             responsibility: string;
         };
+        /**
+         * RunConclusionAnchor
+         * @description ``run_outcome``, CONCLUSION arm: this workflow ran on this ref and concluded X.
+         *
+         *     Resolved from coord's CI twin. ``ref`` is a full 40-hex sha or a branch
+         *     (``refs/heads/`` optional); an abbreviated sha is refused. The NEWEST
+         *     run of the workflow on the ref decides.
+         */
+        RunConclusionAnchor: {
+            /**
+             * Expect
+             * @enum {string}
+             */
+            expect: "success" | "failure" | "cancelled" | "skipped" | "neutral" | "timed_out" | "action_required" | "stale";
+            /** Ref */
+            ref: string;
+            /** Repo */
+            repo: string;
+            /**
+             * Type
+             * @constant
+             */
+            type: "run_outcome";
+            /** Workflow */
+            workflow: string;
+        };
+        /**
+         * RunMetricAnchor
+         * @description ``run_outcome``, METRIC arm: the latest run of a task scored at least X.
+         *
+         *     Resolved against the latest ``coord.run_outcomes`` row for
+         *     ``(tenant, source, subject, task)`` — the tenant is the citing record's
+         *     own, bound by coord's memory pass and never read from the JSON, so a
+         *     claim cannot name another tenant's runs. Confirmed iff ``metric`` is
+         *     ``>= at_least`` AND the run executed ``>= min_cases`` cases;
+         *     ``min_cases`` is at least 1, because a floor of 0 is confirmed by a
+         *     run that executed nothing. ``ref``, when present, must be a full sha:
+         *     an outcome row records the commit its dispatch ran, never a branch.
+         */
+        RunMetricAnchor: {
+            /** At Least */
+            at_least: number;
+            /** Metric */
+            metric: string;
+            /** Min Cases */
+            min_cases: number;
+            /** Ref */
+            ref?: string;
+            /** Source */
+            source: string;
+            /** Subject */
+            subject: string;
+            /** Task */
+            task: string;
+            /**
+             * Type
+             * @constant
+             */
+            type: "run_outcome";
+        };
+        /**
+         * RunOutcomeAnchor
+         * @description ``run_outcome`` — ONE ``type`` tag over two mutually exclusive arms.
+         *
+         *     A root model rather than two members of :data:`Anchor`'s union: the
+         *     outer union discriminates on ``type`` and ``run_outcome`` is a single
+         *     tag, so the arm is a second, key-driven choice made INSIDE it. A root
+         *     model also gives the OpenAPI discriminator mapping a named schema to
+         *     point at (``oneOf`` the two arms); a bare nested union there is an
+         *     object where the mapping requires a string, and FastAPI refuses to
+         *     build the document at all.
+         */
+        RunOutcomeAnchor: components["schemas"]["RunConclusionAnchor"] | components["schemas"]["RunMetricAnchor"];
         /**
          * RunStatus
          * @description Status of an execution run.
@@ -51956,6 +53785,47 @@ export interface components {
             /** Unmeasured Device Ids */
             unmeasured_device_ids: string[];
         };
+        /** ScheduleEnvelope */
+        ScheduleEnvelope: {
+            /**
+             * Door
+             * @enum {string}
+             */
+            door: "operator" | "device";
+            forecast: components["schemas"]["Resolved_ForecastValue_"];
+            gates: components["schemas"]["GatesSection"];
+            initiative: components["schemas"]["InitiativeView"];
+            milestones: components["schemas"]["MilestonesSection"];
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            phases: components["schemas"]["Resolved_list_PhaseView__"];
+            programme: components["schemas"]["Resolved_UnitRef_"];
+            /** Sources */
+            sources?: components["schemas"]["SourceStamp"][];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Unreadable Phases */
+            unreadable_phases?: string[];
+            work_units: components["schemas"]["ReadExtent"];
+        };
+        /** SchedulePhaseRef */
+        SchedulePhaseRef: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+        };
         /**
          * ScheduledWorkflowRunCreate
          * @description POST body: create a new scheduled run for ``workflow_id``.
@@ -52211,8 +54081,13 @@ export interface components {
         };
         /** SearchHit */
         SearchHit: {
+            /**
+             * Confirmation
+             * @enum {string}
+             */
+            confirmation: "confirmed" | "proposed";
             /** Domain */
-            domain: string;
+            domain: string | null;
             /** Facet Exact */
             facet_exact: boolean;
             /** Labels */
@@ -53253,6 +55128,11 @@ export interface components {
              * @enum {string}
              */
             style_arm: "fingerprint" | "tokens_only";
+            /**
+             * Unmeasured Candidates
+             * @description How much of the corpus could not be compared: every candidate left out of `results` because it has no measured token set (no capture, empty or leafless tokens, or the stated-unknown sentinel). A count, not a verdict.
+             */
+            unmeasured_candidates: number;
         };
         /** SiteCreate */
         SiteCreate: {
@@ -53280,6 +55160,24 @@ export interface components {
             style_family?: string | null;
             /** Tags */
             tags?: string[];
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "private" | "public";
+        };
+        /**
+         * SiteIdentityOut
+         * @description What it takes to cite a site: no context, no tags.
+         */
+        SiteIdentityOut: {
+            /** Domain */
+            domain: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /**
              * Tier
              * @enum {string}
@@ -53845,6 +55743,42 @@ export interface components {
             status?: number | null;
             /** Url */
             url?: string | null;
+        };
+        /**
+         * SourceRead
+         * @description One upstream read and whether it was complete.
+         */
+        SourceRead: {
+            /** Affected */
+            affected?: string[];
+            /** Details */
+            details?: {
+                [key: string]: string;
+            };
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "unavailable" | "truncated";
+        };
+        /** SourceStamp */
+        SourceStamp: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "coord_work_unit" | "coord_delivery" | "coord_document" | "coord_gates" | "derived";
+            /** Label */
+            label: string;
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /** Version */
+            version?: number | null;
         };
         /**
          * SpawnLaunchSettingPut
@@ -54795,8 +56729,13 @@ export interface components {
         };
         /** StyleHit */
         StyleHit: {
+            /**
+             * Confirmation
+             * @enum {string}
+             */
+            confirmation: "confirmed" | "proposed";
             /** Domain */
-            domain: string;
+            domain: string | null;
             /** Labels */
             labels: string[];
             /**
@@ -54889,7 +56828,7 @@ export interface components {
          */
         SupersedeRequest: {
             /** Anchors */
-            anchors?: (components["schemas"]["BlobAnchor"] | components["schemas"]["PRAnchor"] | components["schemas"]["MigrationAnchor"] | components["schemas"]["SchemaAnchor"] | components["schemas"]["FlagAnchor"])[] | null;
+            anchors?: (components["schemas"]["BlobAnchor"] | components["schemas"]["RegionAnchor"] | components["schemas"]["PRAnchor"] | components["schemas"]["MigrationAnchor"] | components["schemas"]["SchemaAnchor"] | components["schemas"]["FlagAnchor"] | components["schemas"]["FlagStateAnchor"] | components["schemas"]["ContentAnchor"] | components["schemas"]["RunOutcomeAnchor"] | components["schemas"]["PublicationAnchor"])[] | null;
             /** Content */
             content: string;
             /** Embedding */
@@ -55114,6 +57053,24 @@ export interface components {
             ratings: number;
             /** Sites */
             sites: number;
+        };
+        /** TallyRead */
+        TallyRead: {
+            /**
+             * Met
+             * @default 0
+             */
+            met: number;
+            /**
+             * Missed
+             * @default 0
+             */
+            missed: number;
+            /**
+             * Unknown
+             * @default 0
+             */
+            unknown: number;
         };
         /** TaskEffortRead */
         TaskEffortRead: {
@@ -58440,6 +60397,8 @@ export interface components {
              * Format: uuid
              */
             device_id: string;
+            /** Lanes */
+            lanes?: ("agent" | "ci")[] | null;
             /** Reason */
             reason: string;
         };
@@ -58506,6 +60465,13 @@ export interface components {
              */
             package_id: number;
         };
+        /** UnitRef */
+        UnitRef: {
+            /** Slug */
+            slug: string;
+            /** Title */
+            title?: string | null;
+        };
         /**
          * UnknownOutcome
          * @description Coord answered a 200 with an ``outcome`` tag this build does not know.
@@ -58543,6 +60509,23 @@ export interface components {
              * @description Number of unread notifications
              */
             count: number;
+        };
+        /**
+         * UnresolvedResultRead
+         * @description A ``results:`` entry whose finding could not be shown.
+         */
+        UnresolvedResultRead: {
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Detail */
+            detail: string;
+            /** Finding Id */
+            finding_id: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "superseded_or_missing" | "read_failed" | "not_read_over_limit" | "invalid_id" | "another_project";
         };
         /**
          * UpdateStrategyEnum
@@ -59639,6 +61622,13 @@ export interface components {
             status: string;
             /** Wake Url */
             wake_url: string;
+        };
+        /** WindowRead */
+        WindowRead: {
+            /** From */
+            from: string;
+            /** To */
+            to: string;
         };
         /**
          * WorkArtifactDetail
@@ -62519,6 +64509,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_agent_registry_admin_registry_agent_name_switch_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentAdminSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_agent_registry_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
@@ -66080,6 +68129,37 @@ export interface operations {
             };
         };
     };
+    api_v1_code_packages_packages_by_slug_slug_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_code_packages_packages_popular_get: {
         parameters: {
             query?: {
@@ -66840,6 +68920,72 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_conditions_items_condition_id_history_get: {
+        parameters: {
+            query?: {
+                limit?: number | null;
+            };
+            header?: never;
+            path: {
+                condition_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_conditions_results_get: {
+        parameters: {
+            query?: {
+                parent_ref?: string | null;
+                external_ref_prefix?: string | null;
+                kind?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -68851,7 +70997,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExampleOut"];
+                    "application/json": components["schemas"]["ExampleOut"] | components["schemas"]["MeasuredExampleOut"];
                 };
             };
             /** @description Validation Error */
@@ -82475,6 +84621,124 @@ export interface operations {
             };
         };
     };
+    api_v1_operations_fleet_machines_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    api_v1_operations_fleet_machines_device_id_ci_hosts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_fleet_machines_device_id_ci_hosts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MachineCiHostLinkBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_fleet_machines_device_id_ci_hosts_ci_host_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+                ci_host: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_operations_fleet_machines_hostname_patch: {
         parameters: {
             query?: never;
@@ -82499,6 +84763,177 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_fleet_maintenance_window_get: {
+        parameters: {
+            query?: {
+                /** @description Only windows on this workstation device. */
+                machine?: string | null;
+                /** @description Only windows on this bare GitHub runner name. */
+                ci_host?: string | null;
+                /** @description Include closed and expired windows (newest first). */
+                include_closed?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_fleet_maintenance_window_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceWindowOpenBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_fleet_maintenance_window_window_id_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                window_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceWindowLeverBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_fleet_maintenance_window_window_id_close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                window_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceWindowCloseBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_fleet_maintenance_window_window_id_readiness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                window_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -82875,6 +85310,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    api_v1_operations_gates_decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionGateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyWhenGreenResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -84223,6 +86691,37 @@ export interface operations {
             };
         };
     };
+    api_v1_operations_plans_slug_attribution_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_operations_plans_slug_history_get: {
         parameters: {
             query?: never;
@@ -84233,6 +86732,43 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_plans_slug_schedule_metadata_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -88723,6 +91259,26 @@ export interface operations {
             };
         };
     };
+    api_v1_overview_objectives_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectivesRead"];
+                };
+            };
+        };
+    };
     api_v1_overview_pages_get: {
         parameters: {
             query?: never;
@@ -89263,6 +91819,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResourceCatalog"];
+                };
+            };
+        };
+    };
+    api_v1_overview_schedule_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleEnvelope"];
                 };
             };
         };
