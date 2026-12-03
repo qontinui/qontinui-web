@@ -36,6 +36,7 @@ Mounted under ``/api/v1/devenv``. Endpoints:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 import httpx
@@ -1450,8 +1451,19 @@ def _ci_node_response(
     dispatch_detail: str | None = None,
     consent_relay_errors: list[str] | None = None,
 ) -> CiNodeConfigResponse:
-    """Build the response from a machine row + a reachability verdict."""
+    """Build the response from a machine row + a reachability verdict.
+
+    ``dispatched is None`` is the READ path (a PUT always passes True or
+    False): there the three dispatch fields come from the machine row, which
+    holds the verdict of the last save's dispatch, and ``dispatched`` stays
+    ``None`` because this request attempted nothing. A PUT response is never
+    filled from the row; it carries its own in-hand verdict.
+    """
     stored = machine.ci_node_config
+    if dispatched is None:
+        dispatch_status = machine.ci_node_dispatch_status
+        dispatch_error = machine.ci_node_dispatch_error
+        dispatch_detail = machine.ci_node_dispatch_detail
     return CiNodeConfigResponse(
         machine_id=machine.id,
         coord_device_id=machine.coord_device_id,
@@ -1480,7 +1492,13 @@ async def get_ci_node_config(
     """Read the machine's desired CI-node config + its delivery state.
 
     ``dispatched`` is always ``None`` here: a read attempts no delivery, and a
-    client must not be able to mistake a GET for a successful push.
+    client must not be able to mistake a GET for a successful push. The
+    ``dispatch_status`` / ``dispatch_error`` / ``dispatch_detail`` fields are
+    the stored verdict of the LAST save's dispatch (e.g. ``superseded_by_newer``
+    or coord's refusal), so a reload shows what the PUT showed. All three NULL
+    means no verdict was recorded for that save (delivered, never attempted,
+    coord unreachable, or not paired), never "delivered" on its own;
+    ``dispatched_at`` against ``requested_at`` says what was handed off.
     """
     machine = await machine_repo.get(
         db, owner_id=current_user.id, machine_id=machine_id
@@ -1523,10 +1541,45 @@ async def set_ci_node_config(
         fields={
             "ci_node_config": payload.model_dump(mode="json"),
             "ci_node_requested_at": now,
+            # The previous save's verdict is about a different config: clear
+            # it in the SAME write, so a crash before the dispatch leaves
+            # "saved, verdict unknown", never a stale verdict on new settings.
+            "ci_node_dispatch_status": None,
+            "ci_node_dispatch_error": None,
+            "ci_node_dispatch_detail": None,
         },
     )
     await db.commit()
     await db.refresh(machine)
+    # The key of this save's verdict slot, read back from the row (never
+    # ``now``) so the compare-and-set matches the stored value exactly.
+    saved_at = machine.ci_node_requested_at
+    assert saved_at is not None
+
+    async def _record_verdict(
+        status: int | None,
+        error: str | None,
+        detail: str | None,
+        dispatched_at: datetime | None = None,
+    ) -> None:
+        """Persist this save's verdict unless a newer save owns the slot."""
+        matched = await machine_repo.record_ci_node_dispatch_verdict(
+            db,
+            machine_id=machine.id,
+            saved_at=saved_at,
+            status=status,
+            error=error,
+            detail=detail,
+            dispatched_at=dispatched_at,
+        )
+        await db.commit()
+        await db.refresh(machine)
+        if not matched:
+            logger.info(
+                "devenv_ci_node_verdict_superseded_by_newer_save",
+                machine_id=str(machine.id),
+                dispatch_error=error,
+            )
 
     reachability = await _ci_node_reachability(
         request, current_user, machine.coord_device_id
@@ -1590,6 +1643,11 @@ async def set_ci_node_config(
             # fetches it on its next connect, so this is not a refusal. Still
             # ``dispatched=False`` (nothing reached the machine now), and
             # ``dispatched_at`` does not move — it would render as "sent".
+            await _record_verdict(
+                resp.status_code,
+                CI_NODE_STORED_FOR_NEXT_CONNECT,
+                CI_NODE_STORED_FOR_NEXT_CONNECT_DETAIL,
+            )
             return _ci_node_response(
                 machine,
                 reachability,
@@ -1602,6 +1660,7 @@ async def set_ci_node_config(
         # parsed body so the panel can say which class of refusal this was — a
         # value the user can fix here, or a device that is not theirs.
         code, message = _coord_dispatch_refusal(resp)
+        await _record_verdict(resp.status_code, code, message)
         return _ci_node_response(
             machine,
             reachability,
@@ -1625,25 +1684,34 @@ async def set_ci_node_config(
         # before the consent relay check, whose "unconfirmed" reading
         # would otherwise mislabel it. ``dispatched_at`` does not move: this
         # request's settings never reached the machine.
+        declined_detail = (
+            CI_NODE_SUPERSEDED_BY_NEWER_DETAIL
+            if declined == CI_NODE_SUPERSEDED_BY_NEWER
+            else CI_NODE_NOT_DISPATCHED_DETAIL
+        )
+        await _record_verdict(resp.status_code, declined, declined_detail)
         return _ci_node_response(
             machine,
             reachability,
             dispatched=False,
             dispatch_status=resp.status_code,
             dispatch_error=declined,
-            dispatch_detail=(
-                CI_NODE_SUPERSEDED_BY_NEWER_DETAIL
-                if declined == CI_NODE_SUPERSEDED_BY_NEWER
-                else CI_NODE_NOT_DISPATCHED_DETAIL
-            ),
+            dispatch_detail=declined_detail,
         )
 
-    await machine_repo.update(
-        db, machine=machine, fields={"ci_node_dispatched_at": utc_now()}
-    )
-    await db.commit()
-    await db.refresh(machine)
     relay_problem = _consent_relay_problem(payload, resp)
+    # Published either way, so ``dispatched_at`` moves — in the same
+    # compare-and-set as the verdict, so a stale request cannot move it past a
+    # newer save. A clean delivery stores all-NULL: no refusal to remember.
+    if relay_problem is None:
+        await _record_verdict(None, None, None, dispatched_at=utc_now())
+    else:
+        await _record_verdict(
+            resp.status_code,
+            relay_problem.code,
+            relay_problem.detail,
+            dispatched_at=utc_now(),
+        )
     if relay_problem is not None:
         # Coord accepted and published the directive — so the other settings
         # were handed off and ``dispatched_at`` moves — but the owner's
