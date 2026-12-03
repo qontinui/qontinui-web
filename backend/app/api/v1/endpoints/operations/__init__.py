@@ -4468,6 +4468,8 @@ async def get_dev_action_detail(
 # - GET    /operations/agent-questions/{id}              — Wave-3a single lookup
 # - GET    /operations/agent-questions/by-session/{sid}  — Wave-3a by-session
 # - POST   /operations/agent-questions/{id}/respond      — Wave-3 prep
+# - POST   /operations/agent-questions/{id}/policy-void/respond
+#                                                        — answer the policy void (admin)
 # - GET    /operations/agent-logs/by-agent/{agent_id}    — Wave-3 prep
 # - GET    /operations/agent-logs/by-session/{session_id} — Wave 3b
 # - GET    /operations/agent-logs/recent                 — Wave 3b
@@ -8432,6 +8434,80 @@ async def post_agent_question_response(
 
     return await _proxy_coord_post(
         f"/coord/agent-questions/{path_id}/respond",
+        forwarded,
+        tenant_id=tenant_id,
+    )
+
+
+class PolicyVoidResponseRequest(BaseModel):
+    """Body of ``POST /agent-questions/{id}/policy-void/respond``.
+
+    ``choice`` is ``"none"`` (do nothing with policy) or a suggestion's index
+    as a string; coord decides whether the index exists (422 otherwise).
+    ``extra="forbid"``: ``responded_by_operator`` is stamped from the
+    authenticated user, so a body carrying it — or any other key — is a 422
+    here rather than a value silently dropped.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    choice: str = Field(min_length=1, description='"none" or a suggestion index')
+    note: str | None = None
+
+    @field_validator("choice")
+    @classmethod
+    def _choice_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("choice must not be blank")
+        return value
+
+
+@router.post("/agent-questions/{question_id}/policy-void/respond")
+async def post_agent_question_policy_void_response(
+    question_id: UUID,
+    body: PolicyVoidResponseRequest,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+    current_user: UserModel = Depends(get_current_active_user_async),
+) -> Any:
+    """The operator answers a question's POLICY VOID. Tenant-admin only.
+
+    Plan ``2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it``
+    (D4). A question that reaches the operator carries the asker's statement of
+    why served fleet policy could not answer it, plus 0..N suggested clauses
+    that would fill the void. Answering the void is independent of answering
+    the question:
+
+    * ``choice: "none"`` (the default) records that nothing changes in policy;
+    * ``choice: "<index>"`` makes coord open a PENDING
+      ``coord.prompt_document_proposals`` row for that suggestion. Policy is
+      NOT edited until the operator approves the proposal on its own page.
+
+    Gated on tenant admin unconditionally — unlike the question ``/respond``
+    door, every non-``none`` answer here authors a policy proposal, and the
+    proposal doors already require :func:`require_coord_tenant_admin`. Gating
+    by choice would make the gate depend on a client-supplied field.
+
+    The body is :class:`PolicyVoidResponseRequest` (``choice`` + optional
+    ``note``, nothing else — an unknown key is a 422 before coord is reached);
+    ``responded_by_operator`` is ALWAYS the authenticated web user
+    (:func:`_editor_identity`) — the record is an audit trail.
+    ``question_id`` is a ``UUID`` path parameter, so a malformed id is
+    FastAPI's 422 and never reaches coord.
+
+    The coord side is the qontinui-coord change's DESIGN (in flight, not
+    landed): ``choice: "none"`` is accepted on any row; a NON-``"none"`` choice
+    on a row without a ``policy_void`` is a 422, as is an index with no such
+    suggestion; an unknown id is a 404 and a second answer a 409. Each of
+    those passes through verbatim.
+    """
+    forwarded: dict[str, Any] = {
+        "choice": body.choice,
+        "responded_by_operator": _editor_identity(current_user),
+    }
+    if body.note is not None:
+        forwarded["note"] = body.note
+    return await _proxy_coord_post(
+        f"/coord/agent-questions/{question_id}/policy-void/respond",
         forwarded,
         tenant_id=tenant_id,
     )
