@@ -26,7 +26,7 @@ from tests._alembic_harness import (
     run_alembic,
 )
 
-_PARENT_REVISION_ID = "plan_library_12_followup_identity_is_the_note"
+_PARENT_REVISION_ID = "coord_pr_holds_03_idle_parked"
 _AUTOVAC_REVISION_ID = "coord_test_results_autovac_01"
 
 
