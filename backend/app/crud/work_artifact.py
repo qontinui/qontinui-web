@@ -74,6 +74,7 @@ from sqlalchemy import (
     Select,
     Text,
     Uuid,
+    case,
     cast,
     exists,
     false,
@@ -1664,10 +1665,18 @@ def _violated_constraint(exc: IntegrityError) -> str | None:
 #: :data:`app.models.work_artifact.NOTE_TRIM_CHARS`). So on 16 two notes that
 #: differ only by a leading or trailing ``v`` take different locks although the
 #: guard indexes read them as one finding.
-_FOLLOWUP_IDENTITY_LOCK = text(
-    "SELECT pg_advisory_xact_lock(hashtextextended("
+#:
+#: ``_FOLLOWUP_IDENTITY_KEY_SQL`` is the bigint key alone, bound with the same
+#: ``from_id`` / ``note`` / ``chars`` parameters, so a caller that must recognise
+#: this lock in ``pg_locks`` (the concurrency tests) computes the key the lock
+#: takes rather than a copy of it.
+_FOLLOWUP_IDENTITY_KEY_SQL = (
+    "hashtextextended("
     "'plan_library.spawned_followup:' || CAST(:from_id AS text) || ':' "
-    "|| btrim(CAST(:note AS text), CAST(:chars AS text)), 0))"
+    "|| btrim(CAST(:note AS text), CAST(:chars AS text)), 0)"
+)
+_FOLLOWUP_IDENTITY_LOCK = text(
+    "SELECT pg_advisory_xact_lock(" + _FOLLOWUP_IDENTITY_KEY_SQL + ")"
 )
 
 
@@ -1748,16 +1757,27 @@ async def _find_existing_edge(
     2026-11-08-a-plan-can-own-many-followups-from-one-source-plan; no plan or work
     unit owns the fix yet; not changed here.
 
-    Ordered ``(to_id IS NULL), created_at, id``: an OWNED row first. A corpus
-    can hold an open copy beside the owned row it duplicates (re-posting a
-    claimed note used to insert one), and the answer for that pair must be the
-    owned row, not whichever the planner happens to return first.
+    Ordered: the REQUESTED owner's row first (a two-ended post only), then an
+    OWNED row, then ``created_at, id``. A corpus can hold an open copy beside
+    the owned row it duplicates (re-posting a claimed note used to insert one),
+    and the answer for that pair must be the owned row, not whichever the
+    planner happens to return first. It can also hold one note owned by TWO
+    artifacts - an open copy beside an owned row, claimed by a second owner,
+    which the claim route allows because identity is ``(source, owner, note)``
+    - and a two-ended re-post by either owner must find its OWN row and be
+    idempotent, not be refused as claimed by the other one, whichever row is
+    older. A one-ended post names no owner, so it reads the oldest owned row.
 
     Every other relation is identified by its ``(from_id, to_id, relation)``
     triple, which ``uq_work_artifact_edges_from_to_relation_non_followup``
     keeps unique.
     """
     if relation == SPAWNED_FOLLOWUP_RELATION:
+        requested_owner_first = (
+            [case((WorkArtifactEdge.to_id == to_id, 0), else_=1)]
+            if to_id is not None
+            else []
+        )
         stmt = (
             select(WorkArtifactEdge)
             .where(
@@ -1767,6 +1787,7 @@ async def _find_existing_edge(
                 == func.btrim(note or "", NOTE_TRIM_CHARS),
             )
             .order_by(
+                *requested_owner_first,
                 WorkArtifactEdge.to_id.is_(None),
                 WorkArtifactEdge.created_at,
                 WorkArtifactEdge.id,
