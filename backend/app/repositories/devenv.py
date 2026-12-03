@@ -33,7 +33,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -279,6 +279,51 @@ class MachineRepository:
         await db.flush()
         await db.refresh(machine)
         return machine
+
+    async def record_ci_node_dispatch_verdict(
+        self,
+        db: AsyncSession,
+        *,
+        machine_id: UUID,
+        saved_at: datetime,
+        status: int | None,
+        error: str | None,
+        detail: str | None,
+        dispatched_at: datetime | None = None,
+    ) -> bool:
+        """Store the dispatch verdict of the CI-node config saved at ``saved_at``.
+
+        Compare-and-set on ``ci_node_requested_at``: the row is written only
+        while it still holds the save this verdict is about, so a request that
+        finishes dispatching after a NEWER save has landed cannot overwrite
+        that save's verdict slot. ``dispatched_at``, when given, rides the same
+        statement, so a stale request cannot move it past a newer save either.
+
+        A Core UPDATE that bypasses the identity map: the caller passes the
+        ``saved_at`` it read back from the refreshed row after its own save
+        (never a fresh clock read), and commits and refreshes afterwards.
+
+        Returns True when a row matched; False means a newer save owns the
+        slot and this verdict was dropped.
+        """
+        values: dict[str, Any] = {
+            "ci_node_dispatch_status": status,
+            "ci_node_dispatch_error": error,
+            "ci_node_dispatch_detail": detail,
+        }
+        if dispatched_at is not None:
+            values["ci_node_dispatched_at"] = dispatched_at
+        stmt = (
+            update(Machine)
+            .where(
+                Machine.id == machine_id,
+                Machine.ci_node_requested_at == saved_at,
+            )
+            .values(**values)
+            .returning(Machine.id)
+            .execution_options(synchronize_session=False)
+        )
+        return (await db.execute(stmt)).scalar_one_or_none() is not None
 
     async def delete(self, db: AsyncSession, *, machine: Machine) -> None:
         """Delete a machine."""
