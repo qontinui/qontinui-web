@@ -52,6 +52,7 @@ from app.overview import http as contract_http
 from app.overview.costs import router as costs_routes
 from app.overview.estimates import router as estimates_routes
 from app.overview.files import router as files_routes
+from app.overview.objectives import router as objectives_routes
 from app.overview.pages import router as pages_routes
 from app.overview.permissions import (
     OverviewAccess,
@@ -604,5 +605,6 @@ router.include_router(estimates_routes)
 router.include_router(costs_routes)
 router.include_router(timeline_routes)
 router.include_router(schedule_routes)
+router.include_router(objectives_routes)
 router.include_router(pages_routes)
 router.include_router(files_routes)

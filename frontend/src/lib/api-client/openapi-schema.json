@@ -805,6 +805,24 @@
         "title": "ActionItemResolveBody",
         "type": "object"
       },
+      "ActionRead": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "ref"
+        ],
+        "title": "ActionRead",
+        "type": "object"
+      },
       "ActionReliabilityStats": {
         "description": "Reliability statistics for an action type.",
         "properties": {
@@ -5315,7 +5333,7 @@
       },
       "BlobAnchor": {
         "additionalProperties": false,
-        "description": "A file at a known content revision.\n\n``sha`` is the GIT BLOB sha \u2014 exactly what\n``GET /repos/{repo}/contents/{path}`` returns, so resolving this\nanchor costs the watcher one call it already makes and no separate\nsha lookup.",
+        "description": "A file at a known content revision.\n\n``sha`` is the GIT BLOB sha \u2014 exactly what\n``GET /repos/{repo}/contents/{path}`` returns, so resolving this\nanchor costs the watcher one call it already makes and no separate\nsha lookup. It is OPTIONAL, as in coord's parser: without it the\nanchor asserts only that the path exists. Omitted, it is omitted from\nthe stored object; present, it must be non-empty (coord would read an\nempty ``sha`` as absent, silently dropping what the writer typed).",
         "properties": {
           "path": {
             "maxLength": 1024,
@@ -5330,10 +5348,17 @@
             "type": "string"
           },
           "sha": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Sha",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha"
           },
           "type": {
             "const": "blob",
@@ -5344,8 +5369,7 @@
         "required": [
           "type",
           "repo",
-          "path",
-          "sha"
+          "path"
         ],
         "title": "BlobAnchor",
         "type": "object"
@@ -9672,6 +9696,171 @@
         "title": "CheckoutSessionResponse",
         "type": "object"
       },
+      "CheckpointDeclRead": {
+        "properties": {
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "due_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "required": [
+          "id",
+          "due",
+          "label"
+        ],
+        "title": "CheckpointDeclRead",
+        "type": "object"
+      },
+      "CheckpointResultRead": {
+        "properties": {
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriterionResultRead"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "declared": {
+            "title": "Declared",
+            "type": "boolean"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ReportRead"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "reported",
+              "reported_prose_only",
+              "reported_unreadable",
+              "reported_rows_not_recorded",
+              "awaiting",
+              "no_report_found",
+              "possible_report_unrecorded",
+              "unreadable",
+              "checkpoint_results_unreadable",
+              "not_fully_read"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "tally": {
+            "$ref": "#/components/schemas/TallyRead"
+          },
+          "unresolved_results": {
+            "items": {
+              "$ref": "#/components/schemas/UnresolvedResultRead"
+            },
+            "title": "Unresolved Results",
+            "type": "array"
+          },
+          "window_closes_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Closes At"
+          }
+        },
+        "required": [
+          "id",
+          "due",
+          "label",
+          "declared",
+          "window_closes_at",
+          "status"
+        ],
+        "title": "CheckpointResultRead",
+        "type": "object"
+      },
       "CiHostingReading": {
         "description": "One resolved ``github_hosted_ci`` reading. ``level is None`` \u21d2 UNKNOWN.",
         "properties": {
@@ -11177,6 +11366,14 @@
       },
       "CompareHit": {
         "properties": {
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
+            "type": "string"
+          },
           "differences": {
             "items": {
               "$ref": "#/components/schemas/TokenDifference"
@@ -11185,8 +11382,15 @@
             "type": "array"
           },
           "domain": {
-            "title": "Domain",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "labels": {
             "items": {
@@ -11237,7 +11441,8 @@
           "role",
           "token_distance",
           "differences",
-          "labels"
+          "labels",
+          "confirmation"
         ],
         "title": "CompareHit",
         "type": "object"
@@ -13067,6 +13272,55 @@
           "resolved_conflicts"
         ],
         "title": "ConflictSummary",
+        "type": "object"
+      },
+      "ContentAnchor": {
+        "additionalProperties": false,
+        "description": "A regex over a file's contents \u2014 coord's ``content_matches`` shape.\n\nSymbol-anchored by construction: a pattern does not rot when the file\ngrows above it, which is the failure a line-number citation has.\n``pattern`` is compiled by coord (Rust ``regex``, multi-line), so it is\nNOT checked here beyond its byte cap \u2014 Python's ``re`` is a different\ndialect and would refuse or admit the wrong patterns. ``on_ref``\nfollows ``region``'s defaulting, but coord holds it to no ref grammar\nhere (it is percent-encoded into the contents API query), so neither\ndoes this door.",
+        "properties": {
+          "on_ref": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Ref"
+          },
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "pattern": {
+            "minLength": 1,
+            "title": "Pattern",
+            "type": "string"
+          },
+          "repo": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Repo",
+            "type": "string"
+          },
+          "type": {
+            "const": "content",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "repo",
+          "path",
+          "pattern"
+        ],
+        "title": "ContentAnchor",
         "type": "object"
       },
       "ContextConfirm": {
@@ -15399,6 +15653,186 @@
         "title": "CreateChatBody",
         "type": "object"
       },
+      "CriterionDeclRead": {
+        "properties": {
+          "checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "id",
+          "checkpoint",
+          "target",
+          "method"
+        ],
+        "title": "CriterionDeclRead",
+        "type": "object"
+      },
+      "CriterionResultRead": {
+        "description": "One declared criterion and the verdict shown for it.",
+        "properties": {
+          "checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint"
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/EarlierVerdictRead"
+            },
+            "title": "Earlier",
+            "type": "array"
+          },
+          "finding_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "out_of_date_notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LaterReportNotice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reported_checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Checkpoint"
+          },
+          "row": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultRowRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "unknown_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Reason"
+          },
+          "verdict": {
+            "enum": [
+              "met",
+              "missed",
+              "unknown"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "checkpoint",
+          "target",
+          "method",
+          "verdict"
+        ],
+        "title": "CriterionResultRead",
+        "type": "object"
+      },
       "CurrencyTotals": {
         "description": "Every figure in one currency. Currencies are never added together:\nthere is no exchange rate the page could honestly apply.",
         "properties": {
@@ -15431,6 +15865,38 @@
           "awaiting_delivery_micros"
         ],
         "title": "CurrencyTotals",
+        "type": "object"
+      },
+      "CurrentValueRead": {
+        "description": "D8. Until coord runs metrics, always ``not_measured`` with a reason.",
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "source_query_type": {
+            "enum": [
+              "named",
+              "http",
+              "manual",
+              "untyped",
+              "absent"
+            ],
+            "title": "Source Query Type",
+            "type": "string"
+          },
+          "status": {
+            "const": "not_measured",
+            "default": "not_measured",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_query_type",
+          "reason"
+        ],
+        "title": "CurrentValueRead",
         "type": "object"
       },
       "CustomFunctionListResponse": {
@@ -22090,6 +22556,24 @@
             "title": "Device Id",
             "type": "string"
           },
+          "lanes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "agent",
+                    "ci"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lanes"
+          },
           "reason": {
             "maxLength": 2000,
             "minLength": 1,
@@ -22120,6 +22604,46 @@
           }
         },
         "title": "DrainUnreadableOutcome",
+        "type": "object"
+      },
+      "EarlierVerdictRead": {
+        "properties": {
+          "checkpoint": {
+            "title": "Checkpoint",
+            "type": "string"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          },
+          "verdict": {
+            "enum": [
+              "met",
+              "missed",
+              "unknown"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkpoint",
+          "verdict",
+          "measured_at",
+          "finding_id"
+        ],
+        "title": "EarlierVerdictRead",
         "type": "object"
       },
       "EditCommandHistoryResponse": {
@@ -24912,6 +25436,7 @@
         "type": "object"
       },
       "ExampleOut": {
+        "description": "A full example record: served for a confirmed reference site (or to an\noperator's ``include_holdout`` read).",
         "properties": {
           "captures": {
             "items": {
@@ -24933,6 +25458,19 @@
             },
             "title": "Components",
             "type": "array"
+          },
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "content": {
+            "const": "full",
+            "title": "Content",
+            "type": "string"
           },
           "descriptions": {
             "items": {
@@ -24982,6 +25520,8 @@
           }
         },
         "required": [
+          "content",
+          "confirmation",
           "level",
           "record",
           "site",
@@ -27257,6 +27797,24 @@
         "title": "ExportResponse",
         "type": "object"
       },
+      "ExtraFieldRead": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "text"
+        ],
+        "title": "ExtraFieldRead",
+        "type": "object"
+      },
       "ExtraFile": {
         "description": "Additional file to export alongside the main data.",
         "properties": {
@@ -28870,6 +29428,48 @@
           "name"
         ],
         "title": "FlagAnchor",
+        "type": "object"
+      },
+      "FlagStateAnchor": {
+        "additionalProperties": false,
+        "description": "A catalogued flag's STATE \u2014 the half ``flag`` (existence) cannot see.\n\n``expect.armed`` is part of the anchor's identity: two claims asserting\nopposite states of one flag are two anchors.",
+        "properties": {
+          "expect": {
+            "$ref": "#/components/schemas/FlagStateExpectation"
+          },
+          "name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "const": "flag_state",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "expect"
+        ],
+        "title": "FlagStateAnchor",
+        "type": "object"
+      },
+      "FlagStateExpectation": {
+        "additionalProperties": false,
+        "description": "The asserted state of a ``flag_state`` anchor's flag.\n\n``armed`` is the state of the BEHAVIOUR the flag governs, not the\ntruthiness of its env var: an unset ``*_DISABLED`` kill switch is\n``armed: true``. Required and a real boolean \u2014 a block that names a\nflag but asserts nothing about it has no falsifier.",
+        "properties": {
+          "armed": {
+            "title": "Armed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "armed"
+        ],
+        "title": "FlagStateExpectation",
         "type": "object"
       },
       "FleetDeferredQuestionListResponse": {
@@ -32374,6 +32974,160 @@
         "title": "InferenceConfigSchema",
         "type": "object"
       },
+      "InitiativeRead": {
+        "properties": {
+          "ends": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "field_errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Field Errors",
+            "type": "object"
+          },
+          "frontmatter_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frontmatter Error"
+          },
+          "frontmatter_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Frontmatter Warnings",
+            "type": "array"
+          },
+          "live": {
+            "default": false,
+            "title": "Live",
+            "type": "boolean"
+          },
+          "missing_metric_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Metric Names",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "objectives": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectiveRead"
+            },
+            "title": "Objectives",
+            "type": "array"
+          },
+          "starts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts"
+          },
+          "state": {
+            "enum": [
+              "authored",
+              "skeleton",
+              "unknown",
+              "unreadable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "success_metrics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Success Metrics",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "state",
+          "version",
+          "updated_at",
+          "updated_by"
+        ],
+        "title": "InitiativeRead",
+        "type": "object"
+      },
       "InitiativeView": {
         "properties": {
           "ends": {
@@ -34879,6 +35633,49 @@
         "title": "LabelKind",
         "type": "string"
       },
+      "LaterReportNotice": {
+        "description": "D7: a later report exists without readable rows, so this verdict may be\nout of date.",
+        "properties": {
+          "checkpoint": {
+            "title": "Checkpoint",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "shape": {
+            "enum": [
+              "structured",
+              "prose_only",
+              "unreadable_block",
+              "rows_not_recorded",
+              "rows_unread"
+            ],
+            "title": "Shape",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "checkpoint",
+          "created_at",
+          "shape"
+        ],
+        "title": "LaterReportNotice",
+        "type": "object"
+      },
       "LearnedWorkflowResponse": {
         "description": "Schema for learned workflow response.",
         "properties": {
@@ -35453,6 +36250,23 @@
           "is_expired"
         ],
         "title": "LockResponse",
+        "type": "object"
+      },
+      "MachineCiHostLinkBody": {
+        "additionalProperties": false,
+        "description": "Closed body for ``POST /operations/fleet/machines/{device_id}/ci-hosts``.\n\nThe link is a DECLARATION that a GitHub runner name is this machine\n(\u00a7D2) \u2014 never inferred from names, because a wrong guess pauses the wrong\nbox.",
+        "properties": {
+          "ci_host": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Ci Host",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ci_host"
+        ],
+        "title": "MachineCiHostLinkBody",
         "type": "object"
       },
       "MachineCreate": {
@@ -36243,6 +37057,123 @@
         "title": "MacroUpdate",
         "type": "object"
       },
+      "MaintenanceWindowCloseBody": {
+        "additionalProperties": false,
+        "description": "Closed body for ``POST /operations/fleet/maintenance-window/{id}/close``.\n\nReturning a machine to service early is as much an operator decision as\ntaking it out, and coord records both.",
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "MaintenanceWindowCloseBody",
+        "type": "object"
+      },
+      "MaintenanceWindowLeverBody": {
+        "additionalProperties": false,
+        "description": "Closed body for ``PATCH /operations/fleet/maintenance-window/{id}``.\n\nOne lever, held or released. ``accept_ci_queueing`` is sent only when the\ncaller set it: it answers a ``last_matching_host`` refusal on re-holding\nthe ``ci`` lever, and an absent answer must stay absent rather than become\nan explicit \"no\".",
+        "properties": {
+          "accept_ci_queueing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accept Ci Queueing"
+          },
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "lever": {
+            "enum": [
+              "agent_work",
+              "ci"
+            ],
+            "title": "Lever",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lever",
+          "held"
+        ],
+        "title": "MaintenanceWindowLeverBody",
+        "type": "object"
+      },
+      "MaintenanceWindowOpenBody": {
+        "additionalProperties": false,
+        "description": "Closed body for ``POST /operations/fleet/maintenance-window``.\n\n``until`` and ``reason`` are REQUIRED for the same reason a drain's are: a\nwindow is a fleet hold, and a hold with no deadline is how a machine \u2014 or,\nhere, a GitHub label \u2014 silently leaves the fleet forever (\u00a7D5).\n\n``accept_ci_queueing`` is always sent. It is the operator's explicit\nanswer to coord's ``last_matching_host`` refusal (\u00a7D4): pausing CI on the\nlast host that matches ``[self-hosted, qontinui]`` makes CI jobs queue at\nGitHub until the window ends. It defaults to ``False`` so that question is\nonly ever answered by a deliberate second request.",
+        "properties": {
+          "accept_ci_queueing": {
+            "default": false,
+            "title": "Accept Ci Queueing",
+            "type": "boolean"
+          },
+          "ci_host": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Host"
+          },
+          "levers": {
+            "items": {
+              "enum": [
+                "agent_work",
+                "ci"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Levers",
+            "type": "array"
+          },
+          "machine_device_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Machine Device Id"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "levers",
+          "until",
+          "reason"
+        ],
+        "title": "MaintenanceWindowOpenBody",
+        "type": "object"
+      },
       "MarkAllReadResponse": {
         "description": "Schema for mark all as read response.",
         "properties": {
@@ -36304,6 +37235,161 @@
           "y"
         ],
         "title": "MatchLocation",
+        "type": "object"
+      },
+      "MeasuredCaptureOut": {
+        "description": "One capture reduced to machine-measured numbers. Every field is an\nidentity or a number; no blob key, no text. Built only by\n``services.design_refs.measured_capture``.",
+        "properties": {
+          "captured_at": {
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "dropped_non_numeric": {
+            "title": "Dropped Non Numeric",
+            "type": "integer"
+          },
+          "facets": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Facets",
+            "type": "object"
+          },
+          "facets_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facets Method"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "layout_bands": {
+            "items": {},
+            "title": "Layout Bands",
+            "type": "array"
+          },
+          "motion_summary": {
+            "additionalProperties": true,
+            "title": "Motion Summary",
+            "type": "object"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          },
+          "tokens_state": {
+            "enum": [
+              "measured",
+              "unknown"
+            ],
+            "title": "Tokens State",
+            "type": "string"
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewport"
+          }
+        },
+        "required": [
+          "id",
+          "page_id",
+          "run_id",
+          "viewport",
+          "captured_at",
+          "facets",
+          "facets_method",
+          "tokens",
+          "tokens_state",
+          "layout_bands",
+          "motion_summary",
+          "dropped_non_numeric"
+        ],
+        "title": "MeasuredCaptureOut",
+        "type": "object"
+      },
+      "MeasuredExampleOut": {
+        "description": "A page of an unconfirmed reference site: measured facts only. It has\nno ``descriptions``, ``ratings``, ``comparisons``, ``personality`` or\n``components`` field, so absence cannot be read as \"none exist\".",
+        "properties": {
+          "captures": {
+            "items": {
+              "$ref": "#/components/schemas/MeasuredCaptureOut"
+            },
+            "title": "Captures",
+            "type": "array"
+          },
+          "confirmation": {
+            "const": "proposed",
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "content": {
+            "const": "measured_facts",
+            "title": "Content",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "level": {
+            "const": "page",
+            "title": "Level",
+            "type": "string"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageIdentityOut"
+          },
+          "site": {
+            "$ref": "#/components/schemas/SiteIdentityOut"
+          }
+        },
+        "required": [
+          "content",
+          "confirmation",
+          "level",
+          "site",
+          "page",
+          "captures",
+          "labels"
+        ],
+        "title": "MeasuredExampleOut",
         "type": "object"
       },
       "MemoryAgeFacet": {
@@ -37399,9 +38485,14 @@
               "discriminator": {
                 "mapping": {
                   "blob": "#/components/schemas/BlobAnchor",
+                  "content": "#/components/schemas/ContentAnchor",
                   "flag": "#/components/schemas/FlagAnchor",
+                  "flag_state": "#/components/schemas/FlagStateAnchor",
                   "migration": "#/components/schemas/MigrationAnchor",
                   "pr": "#/components/schemas/PRAnchor",
+                  "publication": "#/components/schemas/PublicationAnchor",
+                  "region": "#/components/schemas/RegionAnchor",
+                  "run_outcome": "#/components/schemas/RunOutcomeAnchor",
                   "schema": "#/components/schemas/SchemaAnchor"
                 },
                 "propertyName": "type"
@@ -37409,6 +38500,9 @@
               "oneOf": [
                 {
                   "$ref": "#/components/schemas/BlobAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/RegionAnchor"
                 },
                 {
                   "$ref": "#/components/schemas/PRAnchor"
@@ -37421,6 +38515,18 @@
                 },
                 {
                   "$ref": "#/components/schemas/FlagAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/FlagStateAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/ContentAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/RunOutcomeAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/PublicationAnchor"
                 }
               ]
             },
@@ -37844,6 +38950,421 @@
           "config_id"
         ],
         "title": "MergeRecordingRequest",
+        "type": "object"
+      },
+      "MetricRead": {
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "baseline_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline As Of"
+          },
+          "baseline_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Text"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "ceiling": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
+          },
+          "ceiling_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling Text"
+          },
+          "checkpoint_list_complete": {
+            "title": "Checkpoint List Complete",
+            "type": "boolean"
+          },
+          "checkpoint_results": {
+            "items": {
+              "$ref": "#/components/schemas/CheckpointResultRead"
+            },
+            "title": "Checkpoint Results",
+            "type": "array"
+          },
+          "checkpoint_results_read": {
+            "default": "not_read",
+            "enum": [
+              "ok",
+              "truncated",
+              "unavailable",
+              "not_read"
+            ],
+            "title": "Checkpoint Results Read",
+            "type": "string"
+          },
+          "checkpoints": {
+            "items": {
+              "$ref": "#/components/schemas/CheckpointDeclRead"
+            },
+            "title": "Checkpoints",
+            "type": "array"
+          },
+          "checkpoints_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoints Text"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriterionDeclRead"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "criteria_latest": {
+            "items": {
+              "$ref": "#/components/schemas/CriterionResultRead"
+            },
+            "title": "Criteria Latest",
+            "type": "array"
+          },
+          "current_value": {
+            "$ref": "#/components/schemas/CurrentValueRead"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "increase",
+                  "decrease"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "direction_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction Text"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "extra_fields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraFieldRead"
+            },
+            "title": "Extra Fields",
+            "type": "array"
+          },
+          "field_errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Field Errors",
+            "type": "object"
+          },
+          "findings_read": {
+            "default": "not_read",
+            "enum": [
+              "ok",
+              "truncated",
+              "unavailable",
+              "not_read"
+            ],
+            "title": "Findings Read",
+            "type": "string"
+          },
+          "floor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Floor"
+          },
+          "floor_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Floor Text"
+          },
+          "frontmatter_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frontmatter Error"
+          },
+          "frontmatter_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Frontmatter Warnings",
+            "type": "array"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "overview_order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview Order"
+          },
+          "related_notes": {
+            "items": {
+              "$ref": "#/components/schemas/RelatedNoteRead"
+            },
+            "title": "Related Notes",
+            "type": "array"
+          },
+          "report_topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Topic"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ResultEntryRead"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "serves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Serves",
+            "type": "array"
+          },
+          "serves_unchecked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Serves Unchecked",
+            "type": "array"
+          },
+          "serves_unknown": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Serves Unknown",
+            "type": "array"
+          },
+          "source_query_type": {
+            "default": "absent",
+            "enum": [
+              "named",
+              "http",
+              "manual",
+              "untyped",
+              "absent"
+            ],
+            "title": "Source Query Type",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "authored",
+              "skeleton",
+              "unknown",
+              "unreadable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "structured_reporting_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structured Reporting Since"
+          },
+          "tally_latest": {
+            "$ref": "#/components/schemas/TallyRead"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "target_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Text"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unresolved_results": {
+            "items": {
+              "$ref": "#/components/schemas/UnresolvedResultRead"
+            },
+            "title": "Unresolved Results",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "state",
+          "version",
+          "updated_at",
+          "updated_by",
+          "overview_order",
+          "body",
+          "checkpoint_list_complete",
+          "current_value"
+        ],
+        "title": "MetricRead",
         "type": "object"
       },
       "MigrationAnchor": {
@@ -39521,6 +41042,149 @@
         "title": "NotifyWhenGreenResponse",
         "type": "object"
       },
+      "ObjectiveRead": {
+        "description": "One ``in_scope`` item of an initiative.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "metric_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Metric Names",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "metric_names"
+        ],
+        "title": "ObjectiveRead",
+        "type": "object"
+      },
+      "ObjectivesRead": {
+        "properties": {
+          "document_list_complete": {
+            "title": "Document List Complete",
+            "type": "boolean"
+          },
+          "earlier_initiatives_count": {
+            "title": "Earlier Initiatives Count",
+            "type": "integer"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "initiative_named_metrics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Initiative Named Metrics",
+            "type": "array"
+          },
+          "initiatives": {
+            "items": {
+              "$ref": "#/components/schemas/InitiativeRead"
+            },
+            "title": "Initiatives",
+            "type": "array"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricRead"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "objectives_readable": {
+            "title": "Objectives Readable",
+            "type": "boolean"
+          },
+          "other_metrics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Other Metrics",
+            "type": "array"
+          },
+          "skeletons_hidden": {
+            "title": "Skeletons Hidden",
+            "type": "integer"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/ObjectivesSources"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "void_initiative_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Void Initiative Names",
+            "type": "array"
+          },
+          "void_metric_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Void Metric Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "generated_at",
+          "initiatives",
+          "earlier_initiatives_count",
+          "objectives_readable",
+          "document_list_complete",
+          "metrics",
+          "initiative_named_metrics",
+          "other_metrics",
+          "skeletons_hidden",
+          "void_metric_names",
+          "void_initiative_names",
+          "sources"
+        ],
+        "title": "ObjectivesRead",
+        "type": "object"
+      },
+      "ObjectivesSources": {
+        "properties": {
+          "checkpoint_results": {
+            "$ref": "#/components/schemas/SourceRead"
+          },
+          "findings": {
+            "$ref": "#/components/schemas/SourceRead"
+          },
+          "findings_by_id": {
+            "$ref": "#/components/schemas/SourceRead"
+          },
+          "intent_documents": {
+            "$ref": "#/components/schemas/SourceRead"
+          }
+        },
+        "required": [
+          "intent_documents",
+          "findings",
+          "findings_by_id",
+          "checkpoint_results"
+        ],
+        "title": "ObjectivesSources",
+        "type": "object"
+      },
       "OnboardingClaimRequest": {
         "description": "Body for ``POST /pr-merge/onboarding/claim``.\n\n``code`` \u2014 the short-lived GitHub OAuth code. Comes from EITHER the\nSetup-URL post-install redirect (fresh install) OR the\n``login/oauth/authorize`` user-authorization callback (the only way to get\na code for an org whose App is ALREADY installed \u2014 GitHub issues no\nSetup-URL code on a re-visit).\n\n``installation_id`` / ``account_login`` \u2014 which installation to claim. The\nSetup-URL redirect carries ``installation_id``; the authorize callback\ncarries neither, so that path names the org via ``account_login`` and coord\nresolves the id from the caller's own ``/user/installations``. Exactly one\nis required (coord 400s ``target_required`` otherwise); ``installation_id``\nwins if both are sent. NEITHER selects a tenant \u2014 the tenant always comes\nfrom the caller's auth \u2014 and coord 403s ``installation_not_administered``\nfor an installation the caller cannot REACH, whichever key is used. That\ngate proves MEMBERSHIP, not AUTHORITY: ``/user/installations`` lists every\ninstall the caller can reach and carries no role field, so an ordinary org\nmember passes it (plan ``2026-08-01-onboarding-bind-requires-org-admin``,\nF8). The wire code keeps its historical spelling.\n\n``bind_only`` \u2014 when true, coord binds the account WITHOUT enrolling its\nrepos (no bootstrap PRs); for the clone-only path. Defaults false =\nbind + enroll (today's behavior).\n\n``connect_state`` \u2014 the single-use token minted by\n``POST /pr-merge/onboarding/connect-state`` before the browser was sent to\nGitHub, round-tripped through GitHub's ``state`` param. Coord binds to\nthe TOKEN's tenant (and requires the caller's own tenant to match), which\nis what stops a caller from binding an org into a tenant that never\ninitiated the flow. Optional on this wire during the transition: coord\nenforces it behind ``COORD_REQUIRE_CONNECT_STATE`` (default off), so a web\nbuild that forwards it to a coord that predates the feature is simply\nignored rather than rejected.\n\nWhy ``account_login`` and ``connect_state`` are bounded here\n-----------------------------------------------------------\n\nSame fail-early reason as :class:`OnboardingConnectStateRequest`: the\nbrowser validates both before it ever POSTs, but this route is directly\nreachable, and an out-of-range value should fail as a typed 422 rather than\nas an opaque coord 400 (or, worse, ride through to coord unexamined).\n\n``account_login`` gets the SAME bound + charset as its counterpart\n``target_login`` \u2014 the two name the same kind of thing (a GitHub org/user\nlogin) and coord compares them, so a reader must not have to wonder which\nof the pair is checked. Like ``target_login`` the pattern is deliberately\nlooser than GitHub's real login rule (it permits consecutive and trailing\nhyphens); coord and GitHub stay the authoritative check, and this only\nexcludes values that cannot be a login at all \u2014 in particular the ``~``\nthat delimits the GitHub ``state`` wire format.\n\n``connect_state`` is the bearer-equivalent token on this body, and it was\nthe more glaring of the two omissions: the *frontend* already asserts a\ncharset on it (``WIRE_SAFE_TOKEN_RE = /^[A-Za-z0-9._-]+$/`` in\n``lib/onboarding-connect-state.ts``), so the browser was stricter than the\nserver-side proxy it posts to, which is backwards. The charset here mirrors\nthat regex exactly \u2014 the two must agree, or a token the browser is willing\nto send would 422 here. The length cap is deliberately far above what coord\ncan legitimately produce: coord stores a lowercase sha256 hex (64 chars, see\n``hash_connect_state``), so 256 leaves room for a future token format\nwithout ever admitting an unbounded blob into a proxied request body.\n\nNeither pattern uses a lookahead, so both compile under pydantic's default\nrust-regex engine, whose ``$`` is end-of-haystack \u2014 a trailing newline is\nrejected rather than tolerated.",
         "properties": {
@@ -40662,6 +42326,7 @@
         "description": "A pull request, resolved against coord's PR twin.",
         "properties": {
           "number": {
+            "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "Number",
             "type": "integer"
@@ -41367,6 +43032,60 @@
           "title"
         ],
         "title": "PageCreate",
+        "type": "object"
+      },
+      "PageIdentityOut": {
+        "description": "What it takes to cite a page: no title, type, job or tags.",
+        "properties": {
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "viewports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Viewports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "site_id",
+          "url",
+          "captured_at",
+          "viewports"
+        ],
+        "title": "PageIdentityOut",
         "type": "object"
       },
       "PageItem": {
@@ -45175,6 +46894,34 @@
         "title": "PlanSlugCensus",
         "type": "object"
       },
+      "PolicyVoidResponseRequest": {
+        "additionalProperties": false,
+        "description": "Body of ``POST /agent-questions/{id}/policy-void/respond``.\n\n``choice`` is ``\"none\"`` (do nothing with policy) or a suggestion's index\nas a string; coord decides whether the index exists (422 otherwise).\n``extra=\"forbid\"``: ``responded_by_operator`` is stamped from the\nauthenticated user, so a body carrying it \u2014 or any other key \u2014 is a 422\nhere rather than a value silently dropped.",
+        "properties": {
+          "choice": {
+            "description": "\"none\" or a suggestion index",
+            "minLength": 1,
+            "title": "Choice",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "title": "PolicyVoidResponseRequest",
+        "type": "object"
+      },
       "PopularPackageResponse": {
         "description": "Response for popular packages.",
         "properties": {
@@ -47997,6 +49744,50 @@
         "title": "PublicBuildRecord",
         "type": "object"
       },
+      "PublicationAnchor": {
+        "additionalProperties": false,
+        "description": "A prompt document published at ``min_version`` or later, intact.\n\nResolved against coord's ``coord.prompt_document_publications``\nchannel: confirmed iff the LATEST publication of ``(kind, name)`` has\n``publication_version >= min_version`` and its stored digest matches\nits stored body. Fleet-scoped \u2014 publications are readable by every\ntenant by design.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "policy",
+              "response_prompt",
+              "continuation_rules",
+              "agent_playbook",
+              "prompt_template",
+              "session_briefing",
+              "claude_settings"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "min_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Min Version",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "const": "publication",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "kind",
+          "name",
+          "min_version"
+        ],
+        "title": "PublicationAnchor",
+        "type": "object"
+      },
       "PushDeviceRegister": {
         "description": "Schema for registering a push device token.",
         "properties": {
@@ -50425,6 +52216,67 @@
         "title": "RedisHealth",
         "type": "object"
       },
+      "RegionAnchor": {
+        "additionalProperties": false,
+        "description": "A line span of a file, pinned by a digest of its normalized content.\n\n``digest`` is sha256 over the region with trailing whitespace stripped\nper line, line endings normalized to ``\\n`` and the line numbers\nexcluded \u2014 64 lowercase hex characters, optionally ``sha256:``-prefixed.\nLine numbers are absolute and 1-based, and they drift; coord's bounded\nre-anchor search finds a region that moved without changing. A\nmalformed digest can never equal a live one, so it would read ``moved``\nforever, and is refused here instead.\n\n``on_ref`` is optional: omitted, the region resolves against the repo's\ndefault-branch head; present, against exactly that ref.",
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "end_line": {
+            "maximum": 4294967295.0,
+            "minimum": 1.0,
+            "title": "End Line",
+            "type": "integer"
+          },
+          "on_ref": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Ref"
+          },
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "repo": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Repo",
+            "type": "string"
+          },
+          "start_line": {
+            "maximum": 4294967295.0,
+            "minimum": 1.0,
+            "title": "Start Line",
+            "type": "integer"
+          },
+          "type": {
+            "const": "region",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "repo",
+          "path",
+          "start_line",
+          "end_line",
+          "digest"
+        ],
+        "title": "RegionAnchor",
+        "type": "object"
+      },
       "RegisteredRunner": {
         "description": "A runner in the fleet.",
         "properties": {
@@ -50543,6 +52395,78 @@
           "last_heartbeat"
         ],
         "title": "RegisteredRunner",
+        "type": "object"
+      },
+      "RelatedNoteRead": {
+        "description": "A finding at the metric's key that is not a report.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "possible_report_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Possible Report For"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
+          }
+        },
+        "required": [
+          "finding_id",
+          "title",
+          "topic",
+          "created_at"
+        ],
+        "title": "RelatedNoteRead",
         "type": "object"
       },
       "ReliabilityResponse": {
@@ -51914,6 +53838,196 @@
         "title": "RepoUnbindRequest",
         "type": "object"
       },
+      "ReportRead": {
+        "description": "A finding placed as a checkpoint report (D6 point 2).",
+        "properties": {
+          "block_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Error"
+          },
+          "block_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Block Warnings",
+            "type": "array"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "body_unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Unavailable"
+          },
+          "checkpoint": {
+            "title": "Checkpoint",
+            "type": "string"
+          },
+          "checkpoint_mismatch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint Mismatch"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "document_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Version"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "gate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Id"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          },
+          "placed_by": {
+            "items": {
+              "enum": [
+                "table",
+                "block",
+                "results",
+                "checkpoint_key"
+              ],
+              "type": "string"
+            },
+            "title": "Placed By",
+            "type": "array"
+          },
+          "recorded": {
+            "default": false,
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ResultRowRead"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "shape": {
+            "enum": [
+              "structured",
+              "prose_only",
+              "unreadable_block",
+              "rows_not_recorded",
+              "rows_unread"
+            ],
+            "title": "Shape",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
+          }
+        },
+        "required": [
+          "finding_id",
+          "title",
+          "topic",
+          "body",
+          "created_at",
+          "expires_at",
+          "checkpoint",
+          "placed_by",
+          "shape"
+        ],
+        "title": "ReportRead",
+        "type": "object"
+      },
       "ReposApplyDispatchRequest": {
         "description": "Ask a machine's runner to reconcile its cloned repositories.\n\nThe server **requests**; the box decides and acts. Nothing here runs a clone\non a developer's machine \u2014 the target's own runner receives the directive,\napplies its LOCAL policy (workspace-root resolution, the incomparable-scope\nrefusal, the disk floor, per-repo auth), and reports. That separation is the\nsame one that retired the agent-dispatch model on 2026-07-13: a clone is\narbitrary code arriving on disk, so the authority to perform one stays with\nthe box that owns the box.",
         "properties": {
@@ -52871,6 +54985,177 @@
         "title": "ResponsibleUsersResponse",
         "type": "object"
       },
+      "ResultEntryRead": {
+        "description": "One entry of the document's ``results:`` list.",
+        "properties": {
+          "checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint"
+          },
+          "finding_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Id"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          }
+        },
+        "required": [
+          "checkpoint",
+          "finding_id",
+          "posted_at"
+        ],
+        "title": "ResultEntryRead",
+        "type": "object"
+      },
+      "ResultRowRead": {
+        "description": "One verdict row from coord's checkpoint results table, as the\nmeasurer stated it.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "declared": {
+            "default": true,
+            "title": "Declared",
+            "type": "boolean"
+          },
+          "door": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Door"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unknown_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Reason"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "value_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Text"
+          },
+          "verdict": {
+            "enum": [
+              "met",
+              "missed",
+              "unknown"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "verdict"
+        ],
+        "title": "ResultRowRead",
+        "type": "object"
+      },
       "RevertRequest": {
         "description": "Revert a unit to the content of an earlier version.\n\nDefined once and shared by both the text-unit API and the legacy\n``/agent-commands`` alias \u2014 two identical models under one name would fork\nthe published OpenAPI component into two qualified names for no gain.",
         "properties": {
@@ -53076,6 +55361,125 @@
         ],
         "title": "RoleWrite",
         "type": "object"
+      },
+      "RunConclusionAnchor": {
+        "additionalProperties": false,
+        "description": "``run_outcome``, CONCLUSION arm: this workflow ran on this ref and concluded X.\n\nResolved from coord's CI twin. ``ref`` is a full 40-hex sha or a branch\n(``refs/heads/`` optional); an abbreviated sha is refused. The NEWEST\nrun of the workflow on the ref decides.",
+        "properties": {
+          "expect": {
+            "enum": [
+              "success",
+              "failure",
+              "cancelled",
+              "skipped",
+              "neutral",
+              "timed_out",
+              "action_required",
+              "stale"
+            ],
+            "title": "Expect",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          },
+          "repo": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Repo",
+            "type": "string"
+          },
+          "type": {
+            "const": "run_outcome",
+            "title": "Type",
+            "type": "string"
+          },
+          "workflow": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "repo",
+          "workflow",
+          "ref",
+          "expect"
+        ],
+        "title": "RunConclusionAnchor",
+        "type": "object"
+      },
+      "RunMetricAnchor": {
+        "additionalProperties": false,
+        "description": "``run_outcome``, METRIC arm: the latest run of a task scored at least X.\n\nResolved against the latest ``coord.run_outcomes`` row for\n``(tenant, source, subject, task)`` \u2014 the tenant is the citing record's\nown, bound by coord's memory pass and never read from the JSON, so a\nclaim cannot name another tenant's runs. Confirmed iff ``metric`` is\n``>= at_least`` AND the run executed ``>= min_cases`` cases;\n``min_cases`` is at least 1, because a floor of 0 is confirmed by a\nrun that executed nothing. ``ref``, when present, must be a full sha:\nan outcome row records the commit its dispatch ran, never a branch.",
+        "properties": {
+          "at_least": {
+            "title": "At Least",
+            "type": "number"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "min_cases": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Min Cases",
+            "type": "integer"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "subject": {
+            "minLength": 1,
+            "title": "Subject",
+            "type": "string"
+          },
+          "task": {
+            "minLength": 1,
+            "title": "Task",
+            "type": "string"
+          },
+          "type": {
+            "const": "run_outcome",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "source",
+          "subject",
+          "task",
+          "metric",
+          "at_least",
+          "min_cases"
+        ],
+        "title": "RunMetricAnchor",
+        "type": "object"
+      },
+      "RunOutcomeAnchor": {
+        "description": "``run_outcome`` \u2014 ONE ``type`` tag over two mutually exclusive arms.\n\nA root model rather than two members of :data:`Anchor`'s union: the\nouter union discriminates on ``type`` and ``run_outcome`` is a single\ntag, so the arm is a second, key-driven choice made INSIDE it. A root\nmodel also gives the OpenAPI discriminator mapping a named schema to\npoint at (``oneOf`` the two arms); a bare nested union there is an\nobject where the mapping requires a string, and FastAPI refuses to\nbuild the document at all.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RunConclusionAnchor"
+          },
+          {
+            "$ref": "#/components/schemas/RunMetricAnchor"
+          }
+        ],
+        "title": "RunOutcomeAnchor"
       },
       "RunStatus": {
         "description": "Status of an execution run.",
@@ -56028,9 +58432,24 @@
       },
       "SearchHit": {
         "properties": {
-          "domain": {
-            "title": "Domain",
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
             "type": "string"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "facet_exact": {
             "title": "Facet Exact",
@@ -56170,7 +58589,8 @@
           "personality_distance",
           "personality_basis",
           "labels",
-          "snippet"
+          "snippet",
+          "confirmation"
         ],
         "title": "SearchHit",
         "type": "object"
@@ -59246,6 +61666,42 @@
         "title": "SiteCreate",
         "type": "object"
       },
+      "SiteIdentityOut": {
+        "description": "What it takes to cite a site: no context, no tags.",
+        "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "private",
+              "public"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "domain",
+          "tier"
+        ],
+        "title": "SiteIdentityOut",
+        "type": "object"
+      },
       "SiteOut": {
         "properties": {
           "audience": {
@@ -60816,6 +63272,51 @@
           "key"
         ],
         "title": "SourcePart",
+        "type": "object"
+      },
+      "SourceRead": {
+        "description": "One upstream read and whether it was complete.",
+        "properties": {
+          "affected": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected",
+            "type": "array"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Details",
+            "type": "object"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded",
+              "unavailable",
+              "truncated"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "SourceRead",
         "type": "object"
       },
       "SourceStamp": {
@@ -63049,9 +65550,24 @@
       },
       "StyleHit": {
         "properties": {
-          "domain": {
-            "title": "Domain",
+          "confirmation": {
+            "enum": [
+              "confirmed",
+              "proposed"
+            ],
+            "title": "Confirmation",
             "type": "string"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "labels": {
             "items": {
@@ -63101,7 +65617,8 @@
           "domain",
           "role",
           "token_distance",
-          "labels"
+          "labels",
+          "confirmation"
         ],
         "title": "StyleHit",
         "type": "object"
@@ -63168,9 +65685,14 @@
                   "discriminator": {
                     "mapping": {
                       "blob": "#/components/schemas/BlobAnchor",
+                      "content": "#/components/schemas/ContentAnchor",
                       "flag": "#/components/schemas/FlagAnchor",
+                      "flag_state": "#/components/schemas/FlagStateAnchor",
                       "migration": "#/components/schemas/MigrationAnchor",
                       "pr": "#/components/schemas/PRAnchor",
+                      "publication": "#/components/schemas/PublicationAnchor",
+                      "region": "#/components/schemas/RegionAnchor",
+                      "run_outcome": "#/components/schemas/RunOutcomeAnchor",
                       "schema": "#/components/schemas/SchemaAnchor"
                     },
                     "propertyName": "type"
@@ -63178,6 +65700,9 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/BlobAnchor"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RegionAnchor"
                     },
                     {
                       "$ref": "#/components/schemas/PRAnchor"
@@ -63190,6 +65715,18 @@
                     },
                     {
                       "$ref": "#/components/schemas/FlagAnchor"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FlagStateAnchor"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContentAnchor"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RunOutcomeAnchor"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicationAnchor"
                     }
                   ]
                 },
@@ -63692,6 +66229,27 @@
           "do_not_capture"
         ],
         "title": "TakedownResult",
+        "type": "object"
+      },
+      "TallyRead": {
+        "properties": {
+          "met": {
+            "default": 0,
+            "title": "Met",
+            "type": "integer"
+          },
+          "missed": {
+            "default": 0,
+            "title": "Missed",
+            "type": "integer"
+          },
+          "unknown": {
+            "default": 0,
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "title": "TallyRead",
         "type": "object"
       },
       "TaskEffortRead": {
@@ -71239,6 +73797,24 @@
             "title": "Device Id",
             "type": "string"
           },
+          "lanes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "agent",
+                    "ci"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lanes"
+          },
           "reason": {
             "maxLength": 2000,
             "minLength": 1,
@@ -71451,6 +74027,56 @@
           "count"
         ],
         "title": "UnreadCountResponse",
+        "type": "object"
+      },
+      "UnresolvedResultRead": {
+        "description": "A ``results:`` entry whose finding could not be shown.",
+        "properties": {
+          "checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "finding_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Id"
+          },
+          "reason": {
+            "enum": [
+              "superseded_or_missing",
+              "read_failed",
+              "not_read_over_limit",
+              "invalid_id",
+              "another_project"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkpoint",
+          "finding_id",
+          "reason",
+          "detail"
+        ],
+        "title": "UnresolvedResultRead",
         "type": "object"
       },
       "UpdateStrategyEnum": {
@@ -73758,6 +76384,24 @@
           "expires_at"
         ],
         "title": "WakeRequiredResponse",
+        "type": "object"
+      },
+      "WindowRead": {
+        "properties": {
+          "from": {
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "WindowRead",
         "type": "object"
       },
       "WorkArtifactDetail": {
@@ -87118,6 +89762,148 @@
         ]
       }
     },
+    "/api/v1/conditions/items/{condition_id}/history": {
+      "get": {
+        "description": "One check's finished runs, newest first.\n\nProxies coord's ``GET /coord/conditions/{condition_id}/history`` (plan\n``2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci``\nPhase 12). Each run carries its build and basis, branch, kind, oracle,\n``calibrated``, verdict and text digest. Coord bounds ``limit`` (default\n50, at most 200) and says ``truncated`` when it cut the list.",
+        "operationId": "api_v1_conditions_items_condition_id_history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "condition_id",
+            "required": true,
+            "schema": {
+              "title": "Condition Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Condition History Api V1 Conditions Items  Condition Id  History Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Condition History",
+        "tags": [
+          "conditions"
+        ]
+      }
+    },
+    "/api/v1/conditions/results": {
+      "get": {
+        "description": "Per check under a requirement or an id prefix: its latest result on\n``main``, its latest result anywhere and a verdict count over its recent\nruns.\n\nProxies coord's ``GET /coord/condition-results``. Coord requires exactly\none of ``parent_ref`` and ``external_ref_prefix`` and validates ``kind``;\nits 400 passes through, so this proxy adds no second copy of either rule.",
+        "operationId": "api_v1_conditions_results_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "parent_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Ref"
+            }
+          },
+          {
+            "in": "query",
+            "name": "external_ref_prefix",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "External Ref Prefix"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Condition Results Api V1 Conditions Results Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Condition Results",
+        "tags": [
+          "conditions"
+        ]
+      }
+    },
     "/api/v1/conditions/runs/{run_id}": {
       "get": {
         "description": "Return a single condition run's detail/results.\n\nProxies coord's ``GET /coord/condition-runs/{run_id}``.",
@@ -90773,7 +93559,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ExampleOut"
+                  "discriminator": {
+                    "mapping": {
+                      "full": "#/components/schemas/ExampleOut",
+                      "measured_facts": "#/components/schemas/MeasuredExampleOut"
+                    },
+                    "propertyName": "content"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ExampleOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MeasuredExampleOut"
+                    }
+                  ],
+                  "title": "Response Get Example Api V1 Design Refs Examples  Level   Target Id  Get"
                 }
               }
             },
@@ -106090,7 +108891,7 @@
     },
     "/api/v1/memory/graph": {
       "post": {
-        "description": "Bounded outbound traversal of the memory graph from a root record.\n\nOne tenant-bound ``WITH RECURSIVE`` walk over ``coord.memory_links``\n(see :func:`store.graph_edges`): outbound edges from the root, then\nfrom each reached target, up to ``depth`` (\u22645) levels \u2014\n``relation_filter`` narrows which relations are followed. Cycles are\nsafe (the depth cap terminates the recursion; duplicate edges\ncollapse). 404 when the root does not exist in the caller's tenant\n(cross-tenant ids are never disclosed).\n\nA scope :func:`withheld_scopes` withholds from this principal\n(``session``, for a device JWT) is invisible to the walk: such a root\nanswers the same 404 as an unknown one, and the walk never steps onto\nsuch a node \u2014 so neither the node nor any edge into it, nor anything\nreached only through it, is returned.",
+        "description": "Bounded outbound traversal of the memory graph from a root record.\n\nOne tenant-bound ``WITH RECURSIVE`` walk over ``coord.memory_links``\n(see :func:`store.graph_edges`): outbound edges from the root, then\nfrom each reached target, up to ``depth`` (\u22645) levels \u2014\n``relation_filter`` narrows which relations are followed. Cycles are\nsafe (the depth cap terminates the recursion; duplicate edges\ncollapse). 404 when the root does not exist in the caller's tenant\n(cross-tenant ids are never disclosed).\n\nA row :func:`scope_visibility` hides from this principal (``session``\nrows and other devices' ``agent`` rows, for a device JWT) is invisible\nto the walk: such a root answers the same 404 as an unknown one, and the\nwalk never steps onto such a node \u2014 so neither the node nor any edge\ninto it, nor anything reached only through it, is returned.",
         "operationId": "api_v1_memory_graph_post",
         "requestBody": {
           "content": {
@@ -106190,7 +108991,7 @@
     },
     "/api/v1/memory/jobs/{job_id}/result": {
       "post": {
-        "description": "The runner posts a job's result (success) or a failure reason.\n\nThe ``result`` payload is validated against the JOB's own ``kind``\n(read under the row lock), never against a caller-declared one:\n\n* ``embedding`` -> ``{\"embeddings\": [[...384], ...],\n  \"embedding_model\": \"<tag>\"}``: one vector per ``input_texts`` entry\n  in the SAME ORDER (that order is the only thing mapping a vector\n  onto its row). The vectors are written onto ``target_ids``.\n* ``synthesis`` -> ``{\"result_text\": \"...\", \"embedding\": [...384],\n  \"embedding_model\": \"<tag>\"}``: the text is redacted, inserted as a\n  ``mental_model`` row (``consolidated_from`` = the cluster members,\n  importance = best member + 0.1), and the member rows superseded \u2014\n  all in one transaction.\n\nFailure (``failure``): the job is marked failed -> ``recorded``.\n\n404 when the job is not in the caller's tenant (never disclosed); 409\nwhen the job exists but is not ``'claimed'`` (already applied,\nrequeued by the reaper, or abandoned) \u2014 a runner may only post back\nfor a job it holds a live claim on; 422 on a result whose shape does\nnot match the job (wrong kind, wrong vector count, wrong dimension,\nunaccepted model tag), which leaves the job ``claimed`` so the runner\ncan still post a correct result before its lease expires.\n\nA job with a target in a scope :func:`withheld_scopes` withholds from\nthis principal is the same 404 as an unknown job, on the failure path\ntoo: such a principal may not write onto that row, nor learn the job\nexists.",
+        "description": "The runner posts a job's result (success) or a failure reason.\n\nThe ``result`` payload is validated against the JOB's own ``kind``\n(read under the row lock), never against a caller-declared one:\n\n* ``embedding`` -> ``{\"embeddings\": [[...384], ...],\n  \"embedding_model\": \"<tag>\"}``: one vector per ``input_texts`` entry\n  in the SAME ORDER (that order is the only thing mapping a vector\n  onto its row). The vectors are written onto ``target_ids``.\n* ``synthesis`` -> ``{\"result_text\": \"...\", \"embedding\": [...384],\n  \"embedding_model\": \"<tag>\"}``: the text is redacted, inserted as a\n  ``mental_model`` row (``consolidated_from`` = the cluster members,\n  importance = best member + 0.1), and the member rows superseded \u2014\n  all in one transaction.\n\nFailure (``failure``): the job is marked failed -> ``recorded``.\n\n404 when the job is not in the caller's tenant (never disclosed); 409\nwhen the job exists but is not ``'claimed'`` (already applied,\nrequeued by the reaper, or abandoned) \u2014 a runner may only post back\nfor a job it holds a live claim on; 422 on a result whose shape does\nnot match the job (wrong kind, wrong vector count, wrong dimension,\nunaccepted model tag), which leaves the job ``claimed`` so the runner\ncan still post a correct result before its lease expires.\n\nA job with a target :func:`scope_visibility` hides from this principal\nis the same 404 as an unknown job, on the failure path too: such a\nprincipal may not write onto that row, nor learn the job exists.",
         "operationId": "api_v1_memory_jobs_job_id_result_post",
         "parameters": [
           {
@@ -106252,7 +109053,7 @@
     },
     "/api/v1/memory/query": {
       "post": {
-        "description": "Hybrid retrieval: pgvector cosine + websearch FTS, RRF-fused.\n\nOptionally a THIRD arm: with ``link_expansion=true`` the endpoint\nfuses twice \u2014 once over vector+FTS to pick the top\n:data:`LINK_SEED_COUNT` seeds, then again after one-hop expansion of\nthose seeds over ``coord.memory_links``. ``link_arm`` says which of\n``expanded`` / ``skipped_disabled`` / ``skipped_no_seeds`` happened,\nand a hit reached only that way carries ``link_rank`` with both other\nranks null. The arm is default-OFF until the recall-efficacy harness\ncan say whether it helps.\n\nAll arms are tenant-bound and validity-filtered (tombstones out,\n``valid_from``/``valid_until`` against now() or ``as_of``).\n``agent``/``session``-scoped rows are only visible when the request\nnames those scopes AND supplies the matching ``scope_ref``.\n\n``title_prefix`` is an exact, case-sensitive prefix filter on\n``title``, ANDed with every arm above. It is the HEAD-RESOLUTION\ndoor: a dossier head is titled ``DOSSIER <slug> \u2014 <issue>`` while its\ncontributions and deltas must not share that prefix, so\n``title_prefix=\"DOSSIER <slug> \u2014\"`` returns the head alone where the\nbare key ranks it behind its own contributions. ``%`` and ``_`` in\nthe value are literal.\n\nThe semantic arm needs a vector, and this endpoint never computes\none. It runs only when the caller supplies ``query_embedding`` (with\nits ``query_embedding_model``) AND this tenant's corpus is entirely\nin the deployed space. Otherwise it is SKIPPED and the result is\nFTS-only. Which of the three happened is reported in ``vector_arm``\n\u2014 never inferred, so an FTS-only result can't pass for a hybrid one.\n\nThe mid-migration skip is what makes the model transition atomic per\ntenant: the old and new spaces are not interchangeable, so a\nnew-space query is served FTS-only rather than cosine-scored against\ndocuments the runner-paid reindex has not rewritten yet.\n\nEvery hit carries ``anchor_state``. ``moved`` means the ground truth\nthe record is anchored to changed under it: the record is still\nretrievable and normally ranked (\u00a73.2 makes ``moved`` advisory on\npurpose \u2014 silently hiding a true memory is the failure mode that\nmatters), and the flag is how a reader learns to check.\n\n``anchored_to`` is the separate PROACTIVE arm (Phase 5): records\nanchored to the files the caller is touching, ranked by importance x\nfreshness, returned in ``anchored_hits`` rather than fused into\n``hits``. It is gated on ``MEMORY_ANCHORED_RECALL_ENABLED``, which is\nOFF by default; ``anchored_arm`` always says which of ran /\nnot_requested / skipped_disabled happened.\n\n**A zero here is self-describing.** ``hits: []`` used to be the same\nanswer for an empty corpus, a mistyped filter, a wrong tenant and a\nretrieval that landed in the anchored arm, so three more REQUIRED\nfields ride on every response:\n\n* ``live_row_count`` \u2014 the tenant's retrieval-live row total,\n  counted in this same request on the predicate ``/memory/stats``\n  uses. Zero hits against a non-zero count is \"your query matched\n  none of N\"; against zero it is \"there is nothing to match\".\n* ``query_echo`` \u2014 the RESOLVED parameters the arms actually ran\n  with, so a defaulted ``scopes``, an ignored-because-absent\n  ``scope_ref`` or a ``limit`` the caller never set is visible in the\n  answer itself.\n* ``anchored_hit_count`` \u2014 so a caller reading only ``hits`` cannot\n  read zero off a response that did retrieve records.\n\nThe request body is ``extra=\"forbid\"``: an unrecognized key is a 422\nnaming the field rather than a silently wider query.\n\n``scopes`` naming a scope :func:`withheld_scopes` withholds from this\nprincipal (``session``, for a device JWT) is a 403: the caller asked for\na partition this door cannot prove is theirs.",
+        "description": "Hybrid retrieval: pgvector cosine + websearch FTS, RRF-fused.\n\nOptionally a THIRD arm: with ``link_expansion=true`` the endpoint\nfuses twice \u2014 once over vector+FTS to pick the top\n:data:`LINK_SEED_COUNT` seeds, then again after one-hop expansion of\nthose seeds over ``coord.memory_links``. ``link_arm`` says which of\n``expanded`` / ``skipped_disabled`` / ``skipped_no_seeds`` happened,\nand a hit reached only that way carries ``link_rank`` with both other\nranks null. The arm is default-OFF until the recall-efficacy harness\ncan say whether it helps.\n\nAll arms are tenant-bound and validity-filtered (tombstones out,\n``valid_from``/``valid_until`` against now() or ``as_of``).\n``agent``/``session``-scoped rows are only visible when the request\nnames those scopes AND supplies the matching ``scope_ref``.\n\n``title_prefix`` is an exact, case-sensitive prefix filter on\n``title``, ANDed with every arm above. It is the HEAD-RESOLUTION\ndoor: a dossier head is titled ``DOSSIER <slug> \u2014 <issue>`` while its\ncontributions and deltas must not share that prefix, so\n``title_prefix=\"DOSSIER <slug> \u2014\"`` returns the head alone where the\nbare key ranks it behind its own contributions. ``%`` and ``_`` in\nthe value are literal.\n\nThe semantic arm needs a vector, and this endpoint never computes\none. It runs only when the caller supplies ``query_embedding`` (with\nits ``query_embedding_model``) AND this tenant's corpus is entirely\nin the deployed space. Otherwise it is SKIPPED and the result is\nFTS-only. Which of the three happened is reported in ``vector_arm``\n\u2014 never inferred, so an FTS-only result can't pass for a hybrid one.\n\nThe mid-migration skip is what makes the model transition atomic per\ntenant: the old and new spaces are not interchangeable, so a\nnew-space query is served FTS-only rather than cosine-scored against\ndocuments the runner-paid reindex has not rewritten yet.\n\nEvery hit carries ``anchor_state``. ``moved`` means the ground truth\nthe record is anchored to changed under it: the record is still\nretrievable and normally ranked (\u00a73.2 makes ``moved`` advisory on\npurpose \u2014 silently hiding a true memory is the failure mode that\nmatters), and the flag is how a reader learns to check.\n\n``anchored_to`` is the separate PROACTIVE arm (Phase 5): records\nanchored to the files the caller is touching, ranked by importance x\nfreshness, returned in ``anchored_hits`` rather than fused into\n``hits``. It is gated on ``MEMORY_ANCHORED_RECALL_ENABLED``, which is\nOFF by default; ``anchored_arm`` always says which of ran /\nnot_requested / skipped_disabled happened.\n\n**A zero here is self-describing.** ``hits: []`` used to be the same\nanswer for an empty corpus, a mistyped filter, a wrong tenant and a\nretrieval that landed in the anchored arm, so three more REQUIRED\nfields ride on every response:\n\n* ``live_row_count`` \u2014 the tenant's retrieval-live row total,\n  counted in this same request on the predicate ``/memory/stats``\n  uses. Zero hits against a non-zero count is \"your query matched\n  none of N\"; against zero it is \"there is nothing to match\".\n* ``query_echo`` \u2014 the RESOLVED parameters the arms actually ran\n  with, so a defaulted ``scopes``, an ignored-because-absent\n  ``scope_ref`` or a ``limit`` the caller never set is visible in the\n  answer itself.\n* ``anchored_hit_count`` \u2014 so a caller reading only ``hits`` cannot\n  read zero off a response that did retrieve records.\n\nThe request body is ``extra=\"forbid\"``: an unrecognized key is a 422\nnaming the field rather than a silently wider query.\n\n``scopes`` naming a scope :func:`scope_visibility` withholds from this\nprincipal (``session``, for a device JWT) is a 403: the caller asked for\na partition this door cannot prove is theirs. ``scopes`` naming\n``agent`` resolves ``scope_ref`` first (:func:`_resolve_agent_scope_ref`):\na device's omitted ref becomes its own device id \u2014 the retrieval arms\nmatch agent rows on ``scope_ref = :scope_ref``, so an unresolved\nomission would return no agent row at all \u2014 and another device's ref is\na 403. ``query_echo.scope_ref`` echoes the RESOLVED ref.",
         "operationId": "api_v1_memory_query_post",
         "requestBody": {
           "content": {
@@ -106302,7 +109103,7 @@
     },
     "/api/v1/memory/records": {
       "get": {
-        "description": "Keyset-paginated list of the tenant's LIVE records, newest first.\n\nThe runner's sync-pull surface (``POST /query`` requires query_text,\ncaps at 50, and relevance-ranks \u2014 unusable for a full mirror).\n``kinds`` is repeatable and/or CSV; ``since`` filters on the\nfreshest of updated/created; ``cursor`` is the opaque\n``(created_at, seq)`` keyset token from the previous page.\nEach record carries its outbound ``links``. Ordering is\n``created_at DESC, seq DESC`` \u2014 newest first in WRITE order (``seq``\nis the monotone write-order key; a batch write shares one\n``created_at``, so the old ``memory_id`` UUID tiebreak paginated a\nbatch in random order) and stable under concurrent writes (new rows\nonly ever prepend).\n\nRows in a scope :func:`withheld_scopes` withholds from this principal\n(``session``, for a device JWT) are LEFT OUT \u2014 filtered in SQL, so a\npage is still ``limit`` rows of what the caller may see and the cursor\nstays exact \u2014 and so is a visible row's link whose target is one.",
+        "description": "Keyset-paginated list of the tenant's LIVE records, newest first.\n\nThe runner's sync-pull surface (``POST /query`` requires query_text,\ncaps at 50, and relevance-ranks \u2014 unusable for a full mirror).\n``kinds`` is repeatable and/or CSV; ``since`` filters on the\nfreshest of updated/created; ``cursor`` is the opaque\n``(created_at, seq)`` keyset token from the previous page.\nEach record carries its outbound ``links``. Ordering is\n``created_at DESC, seq DESC`` \u2014 newest first in WRITE order (``seq``\nis the monotone write-order key; a batch write shares one\n``created_at``, so the old ``memory_id`` UUID tiebreak paginated a\nbatch in random order) and stable under concurrent writes (new rows\nonly ever prepend).\n\nRows :func:`scope_visibility` hides from this principal (``session``\nrows and other devices' ``agent`` rows, for a device JWT) are LEFT OUT \u2014\nfiltered in SQL, so a page is still ``limit`` rows of what the caller\nmay see and the cursor stays exact \u2014 and so is a visible row's link\nwhose target is one.",
         "operationId": "api_v1_memory_records_get",
         "parameters": [
           {
@@ -106406,7 +109207,7 @@
         ]
       },
       "post": {
-        "description": "Batch-write memory records (\u2264100 per request).\n\nServer-side pipeline per batch: redact \u2192 hash \u2192 quota check (BEFORE\ninsert; 429 on exceed) \u2192 ONE set-based insert deduping on\n``(tenant_id, content_hash)`` against live rows only. Each record\ncarries its own caller-computed ``embedding`` (+ ``embedding_model``)\nor neither, in which case that row is stored unvectorized.\n\nA record naming a scope :func:`withheld_scopes` withholds from this\nprincipal (``session``, for a device JWT) refuses the WHOLE batch with\n403 before anything is written. A record whose CONTENT is already held\nby a live row in such a scope refuses the batch with 409 and no id \u2014 see\n:func:`_withheld_duplicate_conflict`.",
+        "description": "Batch-write memory records (\u2264100 per request).\n\nServer-side pipeline per batch: redact \u2192 hash \u2192 quota check (BEFORE\ninsert; 429 on exceed) \u2192 ONE set-based insert deduping on\n``(tenant_id, content_hash)`` against live rows only. Each record\ncarries its own caller-computed ``embedding`` (+ ``embedding_model``)\nor neither, in which case that row is stored unvectorized.\n\nA record naming a scope :func:`scope_visibility` withholds from this\nprincipal (``session``, for a device JWT), or another device's ``agent``\npartition, refuses the WHOLE batch with 403 before anything is written;\nan ``agent`` record that omits ``scope_ref`` is written into the\ncaller's own (:func:`_resolve_agent_scope_ref`). A record whose CONTENT\nis already held by a live row the caller cannot see refuses the batch\nwith 409 and no id \u2014 see :func:`_withheld_duplicate_conflict`.",
         "operationId": "api_v1_memory_records_post",
         "requestBody": {
           "content": {
@@ -106456,7 +109257,7 @@
     },
     "/api/v1/memory/records/{memory_id}": {
       "delete": {
-        "description": "Tombstone a record (``is_tombstone = true, valid_until = now()``).\n\n404 for records that don't exist in the caller's tenant, or that sit in\na scope :func:`withheld_scopes` withholds from this principal \u2014 the\nsame detail either way, and the withheld row is left untouched.",
+        "description": "Tombstone a record (``is_tombstone = true, valid_until = now()``).\n\n404 for records that don't exist in the caller's tenant, or that\n:func:`scope_visibility` hides from this principal \u2014 the same detail\neither way, and the hidden row is left untouched.",
         "operationId": "api_v1_memory_records_memory_id_delete",
         "parameters": [
           {
@@ -106499,7 +109300,7 @@
         ]
       },
       "get": {
-        "description": "One record by id, tenant-scoped, in WHATEVER state it is in.\n\nThe read-back half of a write receipt: a caller holding a ``memory_id``\nfrom ``POST /records`` (or coord's ``coord_memory_record``) resolves it\nhere deterministically, without FTS and without the list surface's\nlive-only, time-windowed filter. Superseded and tombstoned rows are\nreturned, with ``state`` derived from the row's own columns \u2014 see\n:class:`MemoryRecordByIdResponse` for the precedence. A tombstoned\nrow's ``title`` and ``content`` are withheld (``null``).\n\n404 when the id does not exist OR belongs to another tenant OR sits in\na scope :func:`withheld_scopes` withholds from this principal \u2014 the\nthree are deliberately indistinguishable. Read-only: does not bump\n``access_count``.",
+        "description": "One record by id, tenant-scoped, in WHATEVER state it is in.\n\nThe read-back half of a write receipt: a caller holding a ``memory_id``\nfrom ``POST /records`` (or coord's ``coord_memory_record``) resolves it\nhere deterministically, without FTS and without the list surface's\nlive-only, time-windowed filter. Superseded and tombstoned rows are\nreturned, with ``state`` derived from the row's own columns \u2014 see\n:class:`MemoryRecordByIdResponse` for the precedence. A tombstoned\nrow's ``title`` and ``content`` are withheld (``null``).\n\n404 when the id does not exist OR belongs to another tenant OR is hidden\nfrom this principal by :func:`scope_visibility` \u2014 the three are\ndeliberately indistinguishable. Read-only: does not bump\n``access_count``.",
         "operationId": "api_v1_memory_records_memory_id_get",
         "parameters": [
           {
@@ -106551,7 +109352,7 @@
     },
     "/api/v1/memory/records/{memory_id}/hold": {
       "delete": {
-        "description": "Release the hold \u2014 the record returns to normal lifecycle management.\n\nWrites an explicit ``source.lifecycle_hold = false`` rather than\ndropping the key, because ``false`` records \"this record was\nadjudicated and released\" \u2014 a state the lifecycle predicate\ndeliberately distinguishes from never having been held, and what\nmakes the ``lifecycle_held`` count in ``GET /stats`` a true measure\nof the adjudication backlog rather than of churn.\n\nIdempotent: releasing an unheld record is a no-op that reports\n``held=False``. 404 only when the record does not exist in the\ncaller's tenant, or sits in a scope :func:`withheld_scopes` withholds\nfrom this principal (the same detail; nothing written).",
+        "description": "Release the hold \u2014 the record returns to normal lifecycle management.\n\nWrites an explicit ``source.lifecycle_hold = false`` rather than\ndropping the key, because ``false`` records \"this record was\nadjudicated and released\" \u2014 a state the lifecycle predicate\ndeliberately distinguishes from never having been held, and what\nmakes the ``lifecycle_held`` count in ``GET /stats`` a true measure\nof the adjudication backlog rather than of churn.\n\nIdempotent: releasing an unheld record is a no-op that reports\n``held=False``. 404 only when the record does not exist in the\ncaller's tenant, or is hidden from this principal by\n:func:`scope_visibility` (the same detail; nothing written).",
         "operationId": "api_v1_memory_records_memory_id_hold_delete",
         "parameters": [
           {
@@ -106601,7 +109402,7 @@
         ]
       },
       "put": {
-        "description": "Hold a record out of every AUTOMATIC lifecycle sweep.\n\nSets ``source.lifecycle_hold = true``, which the seven automatic\ngates in ``memory_store`` honour: both consolidation supersede paths\n(near-dup and cluster), the in-flight synthesis apply, decay\ninvalidate, the physical decay prune, closed-session expiry and the\nMEMORY.md bridge. It does NOT freeze the record against explicit\naction \u2014 ``POST /records/{id}/supersede`` and ``DELETE /records/{id}``\nstill apply, because overriding a hold is exactly how an adjudication\nlands.\n\nIdempotent, and appliable to SUPERSEDED and tombstoned records \u2014 that\nis the point rather than an oversight. A record wrongly folded away\nby consolidation is the usual reason to hold one, and until a hold\nexists the prune physically deletes such a row once its 90-day grace\npasses.\n\n404 for records that don't exist in the caller's tenant (cross-tenant\nids are never disclosed), or that sit in a scope :func:`withheld_scopes`\nwithholds from this principal \u2014 the same detail, and nothing written.",
+        "description": "Hold a record out of every AUTOMATIC lifecycle sweep.\n\nSets ``source.lifecycle_hold = true``, which the seven automatic\ngates in ``memory_store`` honour: both consolidation supersede paths\n(near-dup and cluster), the in-flight synthesis apply, decay\ninvalidate, the physical decay prune, closed-session expiry and the\nMEMORY.md bridge. It does NOT freeze the record against explicit\naction \u2014 ``POST /records/{id}/supersede`` and ``DELETE /records/{id}``\nstill apply, because overriding a hold is exactly how an adjudication\nlands.\n\nIdempotent, and appliable to SUPERSEDED and tombstoned records \u2014 that\nis the point rather than an oversight. A record wrongly folded away\nby consolidation is the usual reason to hold one, and until a hold\nexists the prune physically deletes such a row once its 90-day grace\npasses.\n\n404 for records that don't exist in the caller's tenant (cross-tenant\nids are never disclosed), or that :func:`scope_visibility` hides from\nthis principal \u2014 the same detail, and nothing written.",
         "operationId": "api_v1_memory_records_memory_id_hold_put",
         "parameters": [
           {
@@ -106653,7 +109454,7 @@
     },
     "/api/v1/memory/records/{memory_id}/supersede": {
       "post": {
-        "description": "Replace a record: insert the successor, end the old row's validity.\n\n404 for records that don't exist in the caller's tenant (including\ncross-tenant ids \u2014 never disclosed). The successor's ``embedding`` is\nthe caller's (of the replacement content) or NULL \u2014 the old row's\nvector is never inherited, and nothing is embedded server-side.\n\n``anchors`` ARE inherited when omitted (unlike ``embedding``) \u2014 see\nthe comment on the insert below for why the two go opposite ways.\nThis is the \"superseded, or corrected\" arm of the plan's Phase 6.\n\nA predecessor in a scope :func:`withheld_scopes` withholds from this\nprincipal is the same 404 as an unknown id \u2014 checked BEFORE the payload,\nbecause an omitted ``scope``/``scope_ref`` INHERITS the predecessor's, so\nchecking only the payload would let a device supersede a peer's session\nrow by id and write the successor into that partition. A payload that\nnames a withheld scope itself is a 403.",
+        "description": "Replace a record: insert the successor, end the old row's validity.\n\n404 for records that don't exist in the caller's tenant (including\ncross-tenant ids \u2014 never disclosed). The successor's ``embedding`` is\nthe caller's (of the replacement content) or NULL \u2014 the old row's\nvector is never inherited, and nothing is embedded server-side.\n\n``anchors`` ARE inherited when omitted (unlike ``embedding``) \u2014 see\nthe comment on the insert below for why the two go opposite ways.\nThis is the \"superseded, or corrected\" arm of the plan's Phase 6.\n\nA predecessor :func:`scope_visibility` hides from this principal is the\nsame 404 as an unknown id \u2014 checked BEFORE the payload, because an\nomitted ``scope``/``scope_ref`` INHERITS the predecessor's, so checking\nonly the payload would let a device supersede a peer's session (or\nagent) row by id and write the successor into that partition. A payload\nthat names a withheld scope itself is a 403.\n\nThe successor's ``(scope, scope_ref)`` is resolved AFTER inheritance:\nwhen it lands in ``agent``, a missing ref takes the caller's own and a\nforeign one is a 403 (:func:`_resolve_agent_scope_ref`). That closes\nboth inheritance holes \u2014 keeping an inherited ``agent`` scope while\nnaming another device's ref, and moving a tenant predecessor into\n``agent`` with no ref.",
         "operationId": "api_v1_memory_records_memory_id_supersede_post",
         "parameters": [
           {
@@ -106715,7 +109516,7 @@
     },
     "/api/v1/memory/stats": {
       "get": {
-        "description": "Usage + quota posture + content facets for the caller's tenant.\n\nThe quota fields answer \"is the plumbing healthy\"; ``facets`` answers\n\"what is in here\" \u2014 the read an agent needs BEFORE guessing at query\nvocabulary. ``corpus_complete`` distinguishes a genuinely small\ncorpus from a facet read that degraded.\n\n``facets`` describes the corpus THIS principal can retrieve: rows in a\nscope :func:`withheld_scopes` withholds (``session``, for a device JWT)\nare excluded from its counts and its title sample. The quota fields\n(``row_count``, ``bytes``, ``lifecycle_held``) and ``embedding_coverage``\nare tenant posture, not content, and still count every row \u2014 an\naccepted residual (coord finding ``fd4ffbaa``): a device can see\n``row_count`` move while its facets do not, which discloses the session\npartition's size and write cadence, though none of its content.",
+        "description": "Usage + quota posture + content facets for the caller's tenant.\n\nThe quota fields answer \"is the plumbing healthy\"; ``facets`` answers\n\"what is in here\" \u2014 the read an agent needs BEFORE guessing at query\nvocabulary. ``corpus_complete`` distinguishes a genuinely small\ncorpus from a facet read that degraded.\n\n``facets`` describes the corpus THIS principal can retrieve: rows\n:func:`scope_visibility` hides (``session`` rows and other devices'\n``agent`` rows, for a device JWT) are excluded from its counts and its\ntitle sample. The quota fields\n(``row_count``, ``bytes``, ``lifecycle_held``) and ``embedding_coverage``\nare tenant posture, not content, and still count every row \u2014 an\naccepted residual (coord finding ``fd4ffbaa``): a device can see\n``row_count`` move while its facets do not, which discloses the session\npartition's size and write cadence, though none of its content.",
         "operationId": "api_v1_memory_stats_get",
         "responses": {
           "200": {
@@ -107778,6 +110579,65 @@
           }
         },
         "summary": "Get Agent Question",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/agent-questions/{question_id}/policy-void/respond": {
+      "post": {
+        "description": "The operator answers a question's POLICY VOID. Tenant-admin only.\n\nPlan ``2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it``\n(D4). A question that reaches the operator carries the asker's statement of\nwhy served fleet policy could not answer it, plus 0..N suggested clauses\nthat would fill the void. Answering the void is independent of answering\nthe question:\n\n* ``choice: \"none\"`` (the default) records that nothing changes in policy;\n* ``choice: \"<index>\"`` makes coord open a PENDING\n  ``coord.prompt_document_proposals`` row for that suggestion. Policy is\n  NOT edited until the operator approves the proposal on its own page.\n\nGated on tenant admin unconditionally \u2014 unlike the question ``/respond``\ndoor, every non-``none`` answer here authors a policy proposal, and the\nproposal doors already require :func:`require_coord_tenant_admin`. Gating\nby choice would make the gate depend on a client-supplied field.\n\nThe body is :class:`PolicyVoidResponseRequest` (``choice`` + optional\n``note``, nothing else \u2014 an unknown key is a 422 before coord is reached);\n``responded_by_operator`` is ALWAYS the authenticated web user\n(:func:`_editor_identity`) \u2014 the record is an audit trail.\n``question_id`` is a ``UUID`` path parameter, so a malformed id is\nFastAPI's 422 and never reaches coord.\n\nThe coord side is the qontinui-coord change's DESIGN (in flight, not\nlanded): ``choice: \"none\"`` is accepted on any row; a NON-``\"none\"`` choice\non a row without a ``policy_void`` is a 422, as is an index with no such\nsuggestion; an unknown id is a 404 and a second answer a 409. Each of\nthose passes through verbatim.",
+        "operationId": "api_v1_operations_agent_questions_question_id_policy_void_respond_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyVoidResponseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Agent Question Policy Void Response Api V1 Operations Agent Questions  Question Id  Policy Void Respond Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Post Agent Question Policy Void Response",
         "tags": [
           "operations"
         ]
@@ -114909,6 +117769,199 @@
         ]
       }
     },
+    "/api/v1/operations/fleet/machines": {
+      "get": {
+        "description": "Return coord's machines and the CI hosts no machine has claimed.\n\nCoord answers ``{\"machines\": [...], \"unlinked_ci_hosts\": [...]}``: each\nmachine is a workstation runner device (``device_id``, coord's own\n``hostname`` \u2014 never the display alias \u2014 ``state``, its declared\n``ci_hosts`` and its ``open_window``), and each un-linked host is a GitHub\nrunner name with ``ci_runner`` rows in this tenant and no declared join,\nlisted as a machine of its own so it can still be paused (\u00a7D2).\n\nPassed through untouched. An empty ``ci_hosts`` means \"no CI host linked\",\nwhich the page renders as exactly that and never as \"CI not paused\".",
+        "operationId": "api_v1_operations_fleet_machines_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Fleet Machines Api V1 Operations Fleet Machines Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Fleet Machines",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/fleet/machines/{device_id}/ci-hosts": {
+      "get": {
+        "description": "Return the GitHub runner names declared to be this machine.",
+        "operationId": "api_v1_operations_fleet_machines_device_id_ci_hosts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Machine Ci Hosts Api V1 Operations Fleet Machines  Device Id  Ci Hosts Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Machine Ci Hosts",
+        "tags": [
+          "operations"
+        ]
+      },
+      "post": {
+        "description": "Declare that a GitHub runner name is this machine.\n\nCoord's status is echoed: ``201`` for a new link, ``200`` when it was\nalready linked (the write is idempotent), and a structured ``409\nci_host_linked_elsewhere`` when another machine holds the host \u2014 which the\npage must show by name, because the fix is to unlink it THERE.",
+        "operationId": "api_v1_operations_fleet_machines_device_id_ci_hosts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineCiHostLinkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Machine Ci Host Api V1 Operations Fleet Machines  Device Id  Ci Hosts Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Post Machine Ci Host",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/fleet/machines/{device_id}/ci-hosts/{ci_host}": {
+      "delete": {
+        "description": "Remove one declared machine \u2194 host join.\n\n``ci_host`` is validated like the link body and percent-encoded onto\ncoord's path, so a runner name can never be read as a second path segment.",
+        "operationId": "api_v1_operations_fleet_machines_device_id_ci_hosts_ci_host_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Device Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "ci_host",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Ci Host",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Delete Machine Ci Host Api V1 Operations Fleet Machines  Device Id  Ci Hosts  Ci Host  Delete"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Delete Machine Ci Host",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/v1/operations/fleet/machines/{hostname}": {
       "patch": {
         "description": "Set or clear the current user's friendly display name for a machine.\n\n* Non-empty ``name`` (after trim, max ``100`` chars): UPSERT the row\n  for ``(current_user.id, hostname)``.\n* Empty/whitespace-only ``name`` or ``null``: DELETE the row (clearing\n  reverts the machine to showing its raw hostname).\n\nThe ``hostname`` need NOT exist in the fleet (a user may rename a\nmachine that's briefly offline) \u2014 the name is stored regardless.\n\nResponse: ``{ \"hostname\": <hostname>, \"name\": <name> | null }`` (``name``\nis ``null`` after a clear).",
@@ -114969,9 +118022,322 @@
         ]
       }
     },
+    "/api/v1/operations/fleet/maintenance-window": {
+      "get": {
+        "description": "List maintenance windows, open ones only unless ``include_closed``.\n\nCoord answers ``{\"windows\": [MaintenanceWindow]}``, passed through. Only\nthe filters the caller set go on the wire, so coord's defaults stay\ncoord's.",
+        "operationId": "api_v1_operations_fleet_maintenance_window_get",
+        "parameters": [
+          {
+            "description": "Only windows on this workstation device.",
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only windows on this workstation device.",
+              "title": "Machine"
+            }
+          },
+          {
+            "description": "Only windows on this bare GitHub runner name.",
+            "in": "query",
+            "name": "ci_host",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only windows on this bare GitHub runner name.",
+              "title": "Ci Host"
+            }
+          },
+          {
+            "description": "Include closed and expired windows (newest first).",
+            "in": "query",
+            "name": "include_closed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include closed and expired windows (newest first).",
+              "title": "Include Closed",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Maintenance Windows Api V1 Operations Fleet Maintenance Window Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Maintenance Windows",
+        "tags": [
+          "operations"
+        ]
+      },
+      "post": {
+        "description": "Open a maintenance window: hold the named levers until ``until``.\n\nCoord's ``201`` is echoed with the created ``MaintenanceWindow``, whose\nper-lever and per-``(label, repo)`` outcomes are the truth about what was\nheld \u2014 a window can open with the CI lever ``partial`` or ``failed``, and\nthe page renders each outcome rather than one \"opened\".\n\nTwo refusals the page branches on, passed through structured:\n``window_already_open`` (409 \u2014 the machine already has one; act on that\nwindow), and ``last_matching_host`` (409 \u2014 resend with\n``accept_ci_queueing: true`` only after the operator confirms CI will queue\nat GitHub until ``until``).",
+        "operationId": "api_v1_operations_fleet_maintenance_window_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceWindowOpenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Maintenance Window Api V1 Operations Fleet Maintenance Window Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Post Maintenance Window",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/fleet/maintenance-window/{window_id}": {
+      "patch": {
+        "description": "Hold or release ONE lever of an open window; returns the window.",
+        "operationId": "api_v1_operations_fleet_maintenance_window_window_id_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "window_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Window Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceWindowLeverBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Patch Maintenance Window Api V1 Operations Fleet Maintenance Window  Window Id  Patch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Patch Maintenance Window",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/fleet/maintenance-window/{window_id}/close": {
+      "post": {
+        "description": "Return the machine to service: release every held lever of the window.\n\nThe returned window carries the per-lever release outcome. A release that\ncould not restore a label reads ``restore_failed`` on that ``(label,\nrepo)`` and coord's reconciler keeps retrying \u2014 the page shows it rather\nthan reporting the machine back in service.",
+        "operationId": "api_v1_operations_fleet_maintenance_window_window_id_close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "window_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Window Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceWindowCloseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Maintenance Window Close Api V1 Operations Fleet Maintenance Window  Window Id  Close Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Post Maintenance Window Close",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/fleet/maintenance-window/{window_id}/readiness": {
+      "get": {
+        "description": "Return the window's restart verdict: ``safe | not_yet | unknown``.\n\nBuilt by coord from three planes (agent, GitHub CI, coord CI-node), each\nwith its own age (\u00a7D6). Passed through untouched \u2014 the verdict is coord's,\nand a 404 or transport failure here is UNKNOWN for the caller, never a\nverdict of its own.",
+        "operationId": "api_v1_operations_fleet_maintenance_window_window_id_readiness_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "window_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Window Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Maintenance Window Readiness Api V1 Operations Fleet Maintenance Window  Window Id  Readiness Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Maintenance Window Readiness",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/v1/operations/fleet/resource-samples": {
       "get": {
-        "description": "Proxy coord's ``GET /coord/devices/resource-samples`` (tenant-scoped).\n\nResponse shape (coord-authored \u2014 this proxy adds and removes\nnothing)::\n\n    {\n      \"latest\": [ResourceSampleRow, ...],   # newest per anchor\n      \"count\": <int>,\n      \"history\": [HistorySeries, ...],      # bounded sparkline window\n      \"window_secs\": <float>,               # EFFECTIVE, post-clamp\n      \"latest_lookback_secs\": <float>,\n      \"history_points_per_anchor\": <int>,\n      \"history_truncated\": <bool>,\n      \"schema_pending\": <bool>\n    }\n\nEach ``ResourceSampleRow`` carries a **server-computed** ``pressure``\n(``{ratio, basis}``, or ``null`` for \"no opinion\"), ``age_secs``, and\nthe admission fields ``floor`` / ``disk_floor``\n(``{basis, bytes, source, verdict, reject_bytes, reject_source}``),\n``pressure_floor``\n(``{basis, ratio, source, verdict, reject_ratio, reject_source}``),\n``saturation`` (``{ratio, basis}``), ``saturation_floor``\n(the same shape as ``pressure_floor``) and ``headroom``\n(``ok | warn | breach | unknown``). All are passed through untouched\non purpose:\n\n* ``pressure`` is the ONE lane-pressure definition that coord's CI\n  ranker also reads. Recomputing it here (or in the browser) is\n  exactly the dashboard/dispatcher drift \u00a7C0 exists to prevent.\n* ``age_secs`` is computed by Postgres in the same statement as the\n  row, so a browser never subtracts its own clock from a server\n  timestamp.\n* ``headroom`` is the VERDICT coord's admission acts on, and the\n  strip colours rows from it rather than from a client-side band\n  over ``pressure`` \u2014 the two could otherwise disagree exactly at\n  the boundary. It is not defaultable here: a row arriving without\n  these fields (a coord that predates them) must reach the browser\n  without them, which renders as *unknown*, never as healthy. Note\n  ``floor.basis`` \u2014 the floor is on a different column from the\n  ratio's divisors, so it cannot be collapsed into a pressure\n  threshold anywhere along this path.\n* ``reject_bytes`` is the SECOND enforcer on the same column: a\n  column can be guarded twice with deliberately different numbers\n  (host commit \u2014 supervisor defers at 5 GiB, ``ci_node`` rejects at\n  4 GiB), and the rejecting one sits lower so the recoverable wait\n  trips first. ``null`` means no rejecting enforcer governs the\n  column and must not be defaulted to ``bytes`` or to zero; absent\n  means an older coord. The envelope's ``headroom_warn_margin``\n  travels the same way \u2014 the client reads the amber margin off the\n  response rather than naming one.\n* ``pressure_floor`` is a threshold on the RATIO axis, not the byte\n  axis, and the two run in opposite directions: a byte floor is\n  crossed going down, a pressure ceiling going up. The Linux lanes\n  have no byte memory floor at all (nothing in the fleet floors\n  ``mem_available_bytes``) \u2014 their only guard is ``ci_node``'s\n  swap-ratio defer \u2014 so dropping this field would render a WSL row\n  under an active guard as unguarded. ``null`` on the Windows host\n  lane, whose guards are byte-based, is a fact about that lane and\n  is not the same as the field being absent.\n* A ``verdict`` of ``null`` means a threshold coord reports and\n  NOTHING enforces (``min_free_mem_bytes_wsl`` is exactly that: a\n  \u00a7D1 control that validates and versions with no consumer). It must\n  reach the browser as null so it can render \"set, not enforced\"\n  instead of inheriting a verb it does not have.\n* The **saturation** fields \u2014 ``threads_max``, ``threads_used``,\n  ``pids_max``, ``pids_used`` and ``saturation_source`` (alembic\n  ``fleet_res_tel_04``, qontinui-web#1104) \u2014 are a THIRD axis, and\n  the only one that is instrumentally independent of memory. On\n  2026-08-27 a container sat at 190,840 of a 192,146 kernel thread\n  ceiling (99.3%), no ``fork()`` on the box could succeed, and every\n  memory and disk figure this route returned was green *and\n  accurate*: they were all measuring a resource that had not run\n  out. Passed through untouched like everything else here, and with\n  the same rule doing more work than usual \u2014 **NULL must stay NULL**.\n  A fabricated ``0`` does not merely misreport on this axis, it\n  inverts the reading: ``threads_used = 0`` renders as *perfectly\n  idle* on the one column built to catch a saturated box, and a\n  ``NULLS LAST`` ranking would then promote the blind machine to the\n  front of the dispatch queue.\n* ``saturation_source`` (``cgroup`` | ``proc`` | ``job_object`` |\n  null) is not bookkeeping and must not be dropped as a label: a\n  cgroup counts **tasks (threads)** and ``/proc`` counts\n  **thread-group leaders**, which coord's own ``process_health.rs``\n  records as \"different quantities\" \u2014 they can differ by an order of\n  magnitude. A publisher that probes the cgroup, fails, and falls\n  back to ``/proc`` emits a number whose meaning changed with\n  nothing else in the row saying so. It carries no CHECK in the\n  schema (an unrecognised provenance label would otherwise fail the\n  whole INSERT and discard the memory and disk metrics on the same\n  row), so an unexpected value reaches the browser and renders as an\n  explicit unknown rather than being coerced here.\n* ``saturation`` and ``saturation_floor`` are the SERVER-COMPUTED\n  half of that axis, and the half the browser actually renders \u2014 the\n  five raw columns above only caption it. ``saturation`` is\n  ``{ratio, basis}`` with ``basis: \"threads\"``, computed as\n  ``threads_used / threads_max`` and falling back to the ``pids_*``\n  pair where a cgroup or job-object ceiling is the binding one;\n  ``saturation_floor`` is ``pressure_floor``'s shape on\n  ``basis: \"thread_ratio\"``. **The threshold travels on the wire for\n  the same reason the ratio does.** coord's dispatch ranking reads\n  this floor, so a client that named its own number could render\n  amber while the ranker had already stopped electing the machine \u2014\n  \u00a7C1's defect, one axis over. Both are optional and independently\n  nullable, and the caller reads the difference: keys **absent** is a\n  coord that predates the axis, ``null`` on every count is a\n  publisher whose runner predates the probe, and a count without its\n  ceiling is a probe that FAILED. All three render *unknown* \u2014 never\n  healthy, and never ``0``.\n* ``headroom`` composes all three axes, not two: coord grades the\n  worst of memory, disk and task saturation into the one verdict the\n  strip colours from. That is why the saturation ratio must not be\n  banded client-side \u2014 the composition is coord's, and a second one\n  in the browser would disagree with it exactly at the boundary. A\n  coord predating the axis sends no saturation fields, and the row's\n  ``headroom`` is then the worst of the two axes it does send; the\n  caller renders the third as *unreported* rather than inferring that\n  it is clear.\n* The **spawn-capacity** fields \u2014 ``thread_count`` and\n  ``active_terminal_sessions`` (alembic ``lasac_01``) \u2014 are a FOURTH\n  axis and, unlike ``threads_used``, are scoped to the *publishing\n  process* rather than to the lane. That distinction is the whole\n  point: on 2026-08-29 the primary runner wedged carrying 540 OS\n  threads against tokio's 512-slot blocking pool, 119 of them parked\n  mid-``CreateProcess``, so new spawns silently stopped while the box\n  sat at a few percent of its kernel thread ceiling and every memory,\n  commit and disk figure on this row read healthy *and accurate*. A\n  lane-wide saturation number cannot see that; a per-process thread\n  count is the direct proxy for it. Passed through untouched, with\n  the same NULL rule doing the same extra work: a fabricated ``0``\n  inverts rather than under-reports, since a live process cannot have\n  zero threads and zero renders as *maximally idle* on the one column\n  built to catch a saturated one.\n* ``active_terminal_sessions`` is the EXPLANATORY half and is never a\n  trip condition on its own \u2014 a machine can carry N sessions\n  comfortably or N sessions each leaking a stuck ``spawn_blocking``\n  call, and only the thread count separates those. It travels beside\n  ``thread_count`` for the same reason ``EffectiveFloor`` carries both\n  the threshold and the raw value: a verdict that prints only the\n  number it tripped on leaves the next incident's forensics unable to\n  ask whether it was work or a leak.\n* The **readiness** fields (plan\n  ``2026-09-13-drained-runner-never-reaches-idle`` D8) \u2014\n  ``readiness_safe``, ``readiness_reason``, ``readiness_blocking``,\n  ``readiness_finished``, ``wind_down_candidates``,\n  ``wind_down_exit_stuck``, the bounded ``wind_down_sessions`` array\n  (with ``wind_down_sessions_truncated`` when coord cut it), and, on the\n  NEWEST sample per device, the server-computed ``readiness_age_secs`` and\n  ``readiness_state`` (``fresh | stale | absent``). This is the device's\n  restart-readiness verdict, pushed by the runner on the same 30 s sample\n  rather than read through a relay into the runner. There is deliberately\n  no separate readiness route: ``/admin/coord/runners`` reads it here with\n  ``device_id`` and ``history=false``. Passed through untouched, with the\n  NULL rule once more doing real work \u2014 ``readiness_safe: null`` is \"the\n  runner could not decide\", and ``readiness_state`` is coord's freshness\n  verdict so no browser subtracts its own clock from ``sampled_at``. A\n  ``stale`` or ``absent`` row renders UNKNOWN, never the last verdict.\n* The **commit-attribution** fields (plan\n  ``2026-11-05-devops-a-host-commit-climb-to-99-7-percent-names-no-consumer-and-reads-ok-two-minutes-out``\n  D1-D4), all OPTIONAL and on host-lane ``latest`` rows.\n  ``top_consumers`` (alembic ``topcons_01``) is\n  ``{entries: [{pid, name, private_bytes, started_at}], scanned,\n  unreadable, attributed_private_bytes}``: at most 5 entries by\n  per-process private bytes (the commit charge) descending, plus the\n  completeness counts without which a top-5 that misses the real\n  consumer reads the same as one that names it. ``name`` is the image\n  name only \u2014 command lines carry secrets and are never published.\n  ``commit_floor_eta_secs`` is coord's least-squares time until free\n  commit reaches the row's served ``floor.bytes``, fitted over the RAW\n  trailing 300 s of samples and confirmed over the trailing 600 s\n  window (never over ``history``): both must be covered and falling,\n  and the LATER of the two projections is served. It is null for a\n  stale lane, and observed and alerted on but never ranks or filters\n  dispatch. ``commit_floor_eta_state`` says what that number (or its\n  null) means: ``falling`` (the ETA is set), ``not_falling``,\n  ``at_or_below_floor``, or the UNKNOWN readings ``sparse`` (too few\n  points, coverage or span), ``stale`` (the newest sample is older\n  than the stale window) and ``degraded`` (coord could not read the\n  raw window); ``null`` is a lane with no commit floor. Passed through\n  untouched, and once more **NULL must stay NULL**: ``top_consumers:\n  null`` is a publisher that predates the field or a read that failed,\n  and a key **absent** is a coord that predates it. Every UNKNOWN\n  reading renders UNKNOWN \u2014 never \"no consumers\", and never \"safe\";\n  only ``not_falling`` may render as nothing.\n\n``schema_pending: true`` means the sibling alembic migration\n(qontinui-web#949) has not reached coord's database yet \u2014 coord\ndegrades to an empty set rather than 500ing, and the caller must\nrender that as **unknown**, never as healthy.\n\nQuery params are forwarded verbatim WITHOUT local range validation:\ncoord clamps out-of-range values and echoes the effective bounds, and\na 422 here would turn a slightly-greedy render into a blank panel.",
+        "description": "Proxy coord's ``GET /coord/devices/resource-samples`` (tenant-scoped).\n\nResponse shape (coord-authored \u2014 this proxy adds and removes\nnothing)::\n\n    {\n      \"latest\": [ResourceSampleRow, ...],   # newest per anchor\n      \"count\": <int>,\n      \"history\": [HistorySeries, ...],      # bounded sparkline window\n      \"window_secs\": <float>,               # EFFECTIVE, post-clamp\n      \"latest_lookback_secs\": <float>,\n      \"history_points_per_anchor\": <int>,\n      \"history_truncated\": <bool>,\n      \"schema_pending\": <bool>\n    }\n\nEach ``ResourceSampleRow`` carries a **server-computed** ``pressure``\n(``{ratio, basis}``, or ``null`` for \"no opinion\"), ``age_secs``, and\nthe admission fields ``floor`` / ``disk_floor``\n(``{basis, bytes, source, verdict, reject_bytes, reject_source}``),\n``pressure_floor``\n(``{basis, ratio, source, verdict, reject_ratio, reject_source}``),\n``saturation`` (``{ratio, basis}``), ``saturation_floor``\n(the same shape as ``pressure_floor``) and ``headroom``\n(``ok | warn | breach | unknown``). All are passed through untouched\non purpose:\n\n* ``pressure`` is the ONE lane-pressure definition that coord's CI\n  ranker also reads. Recomputing it here (or in the browser) is\n  exactly the dashboard/dispatcher drift \u00a7C0 exists to prevent.\n* ``age_secs`` is computed by Postgres in the same statement as the\n  row, so a browser never subtracts its own clock from a server\n  timestamp.\n* ``headroom`` is the VERDICT coord's admission acts on, and the\n  strip colours rows from it rather than from a client-side band\n  over ``pressure`` \u2014 the two could otherwise disagree exactly at\n  the boundary. It is not defaultable here: a row arriving without\n  these fields (a coord that predates them) must reach the browser\n  without them, which renders as *unknown*, never as healthy. Note\n  ``floor.basis`` \u2014 the floor is on a different column from the\n  ratio's divisors, so it cannot be collapsed into a pressure\n  threshold anywhere along this path.\n* ``reject_bytes`` is the SECOND enforcer on the same column: a\n  column can be guarded twice with deliberately different numbers\n  (host commit \u2014 supervisor defers at 5 GiB, ``ci_node`` rejects at\n  4 GiB), and the rejecting one sits lower so the recoverable wait\n  trips first. ``null`` means no rejecting enforcer governs the\n  column and must not be defaulted to ``bytes`` or to zero; absent\n  means an older coord. The envelope's ``headroom_warn_margin``\n  travels the same way \u2014 the client reads the amber margin off the\n  response rather than naming one.\n* ``pressure_floor`` is a threshold on the RATIO axis, not the byte\n  axis, and the two run in opposite directions: a byte floor is\n  crossed going down, a pressure ceiling going up. The Linux lanes\n  have no byte memory floor at all (nothing in the fleet floors\n  ``mem_available_bytes``) \u2014 their only guard is ``ci_node``'s\n  swap-ratio defer \u2014 so dropping this field would render a WSL row\n  under an active guard as unguarded. ``null`` on the Windows host\n  lane, whose guards are byte-based, is a fact about that lane and\n  is not the same as the field being absent.\n* A ``verdict`` of ``null`` means a threshold coord reports and\n  NOTHING enforces (``min_free_mem_bytes_wsl`` is exactly that: a\n  \u00a7D1 control that validates and versions with no consumer). It must\n  reach the browser as null so it can render \"set, not enforced\"\n  instead of inheriting a verb it does not have.\n* The **saturation** fields \u2014 ``threads_max``, ``threads_used``,\n  ``pids_max``, ``pids_used`` and ``saturation_source`` (alembic\n  ``fleet_res_tel_04``, qontinui-web#1104) \u2014 are a THIRD axis, and\n  the only one that is instrumentally independent of memory. On\n  2026-08-27 a container sat at 190,840 of a 192,146 kernel thread\n  ceiling (99.3%), no ``fork()`` on the box could succeed, and every\n  memory and disk figure this route returned was green *and\n  accurate*: they were all measuring a resource that had not run\n  out. Passed through untouched like everything else here, and with\n  the same rule doing more work than usual \u2014 **NULL must stay NULL**.\n  A fabricated ``0`` does not merely misreport on this axis, it\n  inverts the reading: ``threads_used = 0`` renders as *perfectly\n  idle* on the one column built to catch a saturated box, and a\n  ``NULLS LAST`` ranking would then promote the blind machine to the\n  front of the dispatch queue.\n* ``saturation_source`` (``cgroup`` | ``proc`` | ``job_object`` |\n  null) is not bookkeeping and must not be dropped as a label: a\n  cgroup counts **tasks (threads)** and ``/proc`` counts\n  **thread-group leaders**, which coord's own ``process_health.rs``\n  records as \"different quantities\" \u2014 they can differ by an order of\n  magnitude. A publisher that probes the cgroup, fails, and falls\n  back to ``/proc`` emits a number whose meaning changed with\n  nothing else in the row saying so. It carries no CHECK in the\n  schema (an unrecognised provenance label would otherwise fail the\n  whole INSERT and discard the memory and disk metrics on the same\n  row), so an unexpected value reaches the browser and renders as an\n  explicit unknown rather than being coerced here.\n* ``saturation`` and ``saturation_floor`` are the SERVER-COMPUTED\n  half of that axis, and the half the browser actually renders \u2014 the\n  five raw columns above only caption it. ``saturation`` is\n  ``{ratio, basis}`` with ``basis: \"threads\"``, computed as\n  ``threads_used / threads_max`` and falling back to the ``pids_*``\n  pair where a cgroup or job-object ceiling is the binding one;\n  ``saturation_floor`` is ``pressure_floor``'s shape on\n  ``basis: \"thread_ratio\"``. **The threshold travels on the wire for\n  the same reason the ratio does.** coord's dispatch ranking reads\n  this floor, so a client that named its own number could render\n  amber while the ranker had already stopped electing the machine \u2014\n  \u00a7C1's defect, one axis over. Both are optional and independently\n  nullable, and the caller reads the difference: keys **absent** is a\n  coord that predates the axis, ``null`` on every count is a\n  publisher whose runner predates the probe, and a count without its\n  ceiling is a probe that FAILED. All three render *unknown* \u2014 never\n  healthy, and never ``0``.\n* ``headroom`` composes all three axes, not two: coord grades the\n  worst of memory, disk and task saturation into the one verdict the\n  strip colours from. That is why the saturation ratio must not be\n  banded client-side \u2014 the composition is coord's, and a second one\n  in the browser would disagree with it exactly at the boundary. A\n  coord predating the axis sends no saturation fields, and the row's\n  ``headroom`` is then the worst of the two axes it does send; the\n  caller renders the third as *unreported* rather than inferring that\n  it is clear.\n* The **spawn-capacity** fields \u2014 ``thread_count`` and\n  ``active_terminal_sessions`` (alembic ``lasac_01``) \u2014 are a FOURTH\n  axis and, unlike ``threads_used``, are scoped to the *publishing\n  process* rather than to the lane. That distinction is the whole\n  point: on 2026-08-29 the primary runner wedged carrying 540 OS\n  threads against tokio's 512-slot blocking pool, 119 of them parked\n  mid-``CreateProcess``, so new spawns silently stopped while the box\n  sat at a few percent of its kernel thread ceiling and every memory,\n  commit and disk figure on this row read healthy *and accurate*. A\n  lane-wide saturation number cannot see that; a per-process thread\n  count is the direct proxy for it. Passed through untouched, with\n  the same NULL rule doing the same extra work: a fabricated ``0``\n  inverts rather than under-reports, since a live process cannot have\n  zero threads and zero renders as *maximally idle* on the one column\n  built to catch a saturated one.\n* ``active_terminal_sessions`` is the EXPLANATORY half and is never a\n  trip condition on its own \u2014 a machine can carry N sessions\n  comfortably or N sessions each leaking a stuck ``spawn_blocking``\n  call, and only the thread count separates those. It travels beside\n  ``thread_count`` for the same reason ``EffectiveFloor`` carries both\n  the threshold and the raw value: a verdict that prints only the\n  number it tripped on leaves the next incident's forensics unable to\n  ask whether it was work or a leak.\n* The **readiness** fields (plan\n  ``2026-09-13-drained-runner-never-reaches-idle`` D8) \u2014\n  ``readiness_safe``, ``readiness_reason``, ``readiness_blocking``,\n  ``readiness_finished``, ``wind_down_candidates``,\n  ``wind_down_exit_stuck``, the bounded ``wind_down_sessions`` array\n  (with ``wind_down_sessions_truncated`` when coord cut it), and, on the\n  NEWEST sample per device, the server-computed ``readiness_age_secs`` and\n  ``readiness_state`` (``fresh | stale | absent``). This is the device's\n  restart-readiness verdict, pushed by the runner on the same 30 s sample\n  rather than read through a relay into the runner. There is deliberately\n  no separate readiness route: ``/admin/coord/machine-maintenance`` reads\n  it here with ``device_id`` and ``history=false``. Passed through untouched, with the\n  NULL rule once more doing real work \u2014 ``readiness_safe: null`` is \"the\n  runner could not decide\", and ``readiness_state`` is coord's freshness\n  verdict so no browser subtracts its own clock from ``sampled_at``. A\n  ``stale`` or ``absent`` row renders UNKNOWN, never the last verdict.\n* The **commit-attribution** fields (plan\n  ``2026-11-05-devops-a-host-commit-climb-to-99-7-percent-names-no-consumer-and-reads-ok-two-minutes-out``\n  D1-D4), all OPTIONAL and on host-lane ``latest`` rows.\n  ``top_consumers`` (alembic ``topcons_01``) is\n  ``{entries: [{pid, name, private_bytes, started_at}], scanned,\n  unreadable, attributed_private_bytes}``: at most 5 entries by\n  per-process private bytes (the commit charge) descending, plus the\n  completeness counts without which a top-5 that misses the real\n  consumer reads the same as one that names it. ``name`` is the image\n  name only \u2014 command lines carry secrets and are never published.\n  ``commit_floor_eta_secs`` is coord's least-squares time until free\n  commit reaches the row's served ``floor.bytes``, fitted over the RAW\n  trailing 300 s of samples and confirmed over the trailing 600 s\n  window (never over ``history``): both must be covered and falling,\n  and the LATER of the two projections is served. It is null for a\n  stale lane, and observed and alerted on but never ranks or filters\n  dispatch. ``commit_floor_eta_state`` says what that number (or its\n  null) means: ``falling`` (the ETA is set), ``not_falling``,\n  ``at_or_below_floor``, or the UNKNOWN readings ``sparse`` (too few\n  points, coverage or span), ``stale`` (the newest sample is older\n  than the stale window) and ``degraded`` (coord could not read the\n  raw window); ``null`` is a lane with no commit floor. Passed through\n  untouched, and once more **NULL must stay NULL**: ``top_consumers:\n  null`` is a publisher that predates the field or a read that failed,\n  and a key **absent** is a coord that predates it. Every UNKNOWN\n  reading renders UNKNOWN \u2014 never \"no consumers\", and never \"safe\";\n  only ``not_falling`` may render as nothing.\n\n``schema_pending: true`` means the sibling alembic migration\n(qontinui-web#949) has not reached coord's database yet \u2014 coord\ndegrades to an empty set rather than 500ing, and the caller must\nrender that as **unknown**, never as healthy.\n\nQuery params are forwarded verbatim WITHOUT local range validation:\ncoord clamps out-of-range values and echoes the effective bounds, and\na 422 here would turn a slightly-greedy render into a blank panel.",
         "operationId": "api_v1_operations_fleet_resource_samples_get",
         "parameters": [
           {
@@ -117976,6 +121342,52 @@
           }
         ],
         "summary": "Get Coord Plan",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/plans/{slug}/attribution": {
+      "get": {
+        "description": "Return who shipped a work unit, as session DISPLAY NAMES (operator only).\n\nProxies coord's admin-console-only ``GET /coord/work-units/{slug}/attribution``\n(plan ``2026-09-19-plan-library-cannot-answer-what-to-work-on-next`` Phase\n0d / Phase 7, ``work_unit_attribution.rs``): ``{\"slug\",\n\"attribution_available\", \"shipped_by\": [{\"session_name\", \"pr_refs\":\n[{\"repo\", \"pr_number\", \"merged\", \"attribution_is_single_session\"}]}],\n\"unnamed_session_count\", \"unverified_session_count\",\n\"unattributed_pr_count\"}`` \u2014 or, when coord cannot tenant-confine the\nattribution, ``attribution_available: false`` with ``unavailable_reason``,\n``unavailable_detail`` and every count ``null``. A coord that predates\n``unverified_session_count`` omits it; the console reads that as \"not\nreported\", never as zero. Passed through UNMODELLED;\ncoord never puts a raw session id on this body, and nothing here adds one.\n\nOperator tier ONLY, mechanically: :func:`get_tenant_id` resolves the\ncaller through coord's operator ``/admin/coord/me`` door, which a device\nor agent JWT can never pass, and the forwarded Cognito bearer is what coord\nauthorizes on. There is deliberately no device/agent twin of this route.\n\nA foreign slug and a nonexistent one are the same coord 404, forwarded.",
+        "operationId": "api_v1_operations_plans_slug_attribution_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Coord Plan Attribution Api V1 Operations Plans  Slug  Attribution Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Coord Plan Attribution",
         "tags": [
           "operations"
         ]
@@ -125916,6 +129328,36 @@
         "tags": [
           "overview",
           "overview:milestones"
+        ]
+      }
+    },
+    "/api/v1/overview/objectives": {
+      "get": {
+        "description": "What the project is aiming for, and how each measure is doing.\n\nReadable by any member of the active project holding a team role, under\nthe ``intent_documents`` resource's own rule (``coord_admin``). A member\nwithout a team role is refused with 403 ``not_shared_with_you``, because\nthis route declares no outside read: it joins every metric with coord's\nfindings, and those are not filtered per shared document. The Summary\nfalls back to its plain list for such a reader. A device principal gets the typed 403\n``device_not_supported_for_coord_backed_resource`` before anything is\nread. Coord authorizes the forwarded bearer on every upstream read, so\nthis route widens nothing. A gap upstream is a ``sources`` entry and an\nUNKNOWN on what it touches, never an error page and never a blank.",
+        "operationId": "api_v1_overview_objectives_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectivesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Objectives",
+        "tags": [
+          "overview"
         ]
       }
     },

@@ -1,7 +1,6 @@
 import asyncio
 import os
 import time
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -56,10 +55,6 @@ from app.middleware.error_handler import (
 )
 from app.middleware.logging_middleware import LoggingMiddleware
 from app.middleware.metrics_middleware import MetricsMiddleware
-from app.middleware.private_uploads import (
-    UPLOADS_DENIED_PREFIXES,
-    PrefixDenyingStaticFiles,
-)
 from app.middleware.rate_limit import (
     limiter,
     log_trusted_proxy_ranges,
@@ -370,20 +365,12 @@ from app.api.v1.endpoints.wrappers import router as wrappers_router  # noqa: E40
 
 app.include_router(wrappers_router, prefix="/api/wrappers", tags=["wrappers"])
 
-# Mount static files for avatars. With the local storage backend, uploads/ is
-# ALSO where tenant-scoped content-addressed objects live (design-refs/ and
-# image-assets/); those are served only through their authenticated routes, so
-# the anonymous static mount refuses their prefixes with a 404.
-uploads_dir = Path("uploads")
-uploads_dir.mkdir(exist_ok=True)
-app.mount(
-    "/uploads",
-    PrefixDenyingStaticFiles(
-        directory=str(uploads_dir),
-        denied_prefixes=UPLOADS_DENIED_PREFIXES,
-    ),
-    name="uploads",
-)
+# Local-storage read doors: signed, expiring object URLs plus the public avatar
+# path. Replaces a StaticFiles mount that served all of uploads/ to anyone; see
+# app/api/local_storage.py for what is reachable and why.
+from app.api.local_storage import router as local_storage_router  # noqa: E402
+
+app.include_router(local_storage_router, tags=["local-storage"])
 
 # Background task handle for the wrapper-registry sync loop. The stale-
 # connection / clipboard / file cleanups and the cron dispatch now run inside
