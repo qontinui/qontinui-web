@@ -10614,6 +10614,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/agent-questions/{question_id}/policy-void/respond": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Agent Question Policy Void Response
+         * @description The operator answers a question's POLICY VOID. Tenant-admin only.
+         *
+         *     Plan ``2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it``
+         *     (D4). A question that reaches the operator carries the asker's statement of
+         *     why served fleet policy could not answer it, plus 0..N suggested clauses
+         *     that would fill the void. Answering the void is independent of answering
+         *     the question:
+         *
+         *     * ``choice: "none"`` (the default) records that nothing changes in policy;
+         *     * ``choice: "<index>"`` makes coord open a PENDING
+         *       ``coord.prompt_document_proposals`` row for that suggestion. Policy is
+         *       NOT edited until the operator approves the proposal on its own page.
+         *
+         *     Gated on tenant admin unconditionally — unlike the question ``/respond``
+         *     door, every non-``none`` answer here authors a policy proposal, and the
+         *     proposal doors already require :func:`require_coord_tenant_admin`. Gating
+         *     by choice would make the gate depend on a client-supplied field.
+         *
+         *     The body is :class:`PolicyVoidResponseRequest` (``choice`` + optional
+         *     ``note``, nothing else — an unknown key is a 422 before coord is reached);
+         *     ``responded_by_operator`` is ALWAYS the authenticated web user
+         *     (:func:`_editor_identity`) — the record is an audit trail.
+         *     ``question_id`` is a ``UUID`` path parameter, so a malformed id is
+         *     FastAPI's 422 and never reaches coord.
+         *
+         *     The coord side is the qontinui-coord change's DESIGN (in flight, not
+         *     landed): ``choice: "none"`` is accepted on any row; a NON-``"none"`` choice
+         *     on a row without a ``policy_void`` is a 422, as is an index with no such
+         *     suggestion; an unknown id is a 404 and a second answer a 409. Each of
+         *     those passes through verbatim.
+         */
+        post: operations["api_v1_operations_agent_questions_question_id_policy_void_respond_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/agent-questions/{question_id}/respond": {
         parameters: {
             query?: never;
@@ -49305,6 +49354,25 @@ export interface components {
             truncated: boolean;
         };
         /**
+         * PolicyVoidResponseRequest
+         * @description Body of ``POST /agent-questions/{id}/policy-void/respond``.
+         *
+         *     ``choice`` is ``"none"`` (do nothing with policy) or a suggestion's index
+         *     as a string; coord decides whether the index exists (422 otherwise).
+         *     ``extra="forbid"``: ``responded_by_operator`` is stamped from the
+         *     authenticated user, so a body carrying it — or any other key — is a 422
+         *     here rather than a value silently dropped.
+         */
+        PolicyVoidResponseRequest: {
+            /**
+             * Choice
+             * @description "none" or a suggestion index
+             */
+            choice: string;
+            /** Note */
+            note?: string | null;
+        };
+        /**
          * PopularPackageResponse
          * @description Response for popular packages.
          */
@@ -80634,6 +80702,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_agent_questions_question_id_policy_void_respond_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyVoidResponseRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

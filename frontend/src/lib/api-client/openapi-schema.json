@@ -46894,6 +46894,34 @@
         "title": "PlanSlugCensus",
         "type": "object"
       },
+      "PolicyVoidResponseRequest": {
+        "additionalProperties": false,
+        "description": "Body of ``POST /agent-questions/{id}/policy-void/respond``.\n\n``choice`` is ``\"none\"`` (do nothing with policy) or a suggestion's index\nas a string; coord decides whether the index exists (422 otherwise).\n``extra=\"forbid\"``: ``responded_by_operator`` is stamped from the\nauthenticated user, so a body carrying it \u2014 or any other key \u2014 is a 422\nhere rather than a value silently dropped.",
+        "properties": {
+          "choice": {
+            "description": "\"none\" or a suggestion index",
+            "minLength": 1,
+            "title": "Choice",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "title": "PolicyVoidResponseRequest",
+        "type": "object"
+      },
       "PopularPackageResponse": {
         "description": "Response for popular packages.",
         "properties": {
@@ -110551,6 +110579,65 @@
           }
         },
         "summary": "Get Agent Question",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/agent-questions/{question_id}/policy-void/respond": {
+      "post": {
+        "description": "The operator answers a question's POLICY VOID. Tenant-admin only.\n\nPlan ``2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it``\n(D4). A question that reaches the operator carries the asker's statement of\nwhy served fleet policy could not answer it, plus 0..N suggested clauses\nthat would fill the void. Answering the void is independent of answering\nthe question:\n\n* ``choice: \"none\"`` (the default) records that nothing changes in policy;\n* ``choice: \"<index>\"`` makes coord open a PENDING\n  ``coord.prompt_document_proposals`` row for that suggestion. Policy is\n  NOT edited until the operator approves the proposal on its own page.\n\nGated on tenant admin unconditionally \u2014 unlike the question ``/respond``\ndoor, every non-``none`` answer here authors a policy proposal, and the\nproposal doors already require :func:`require_coord_tenant_admin`. Gating\nby choice would make the gate depend on a client-supplied field.\n\nThe body is :class:`PolicyVoidResponseRequest` (``choice`` + optional\n``note``, nothing else \u2014 an unknown key is a 422 before coord is reached);\n``responded_by_operator`` is ALWAYS the authenticated web user\n(:func:`_editor_identity`) \u2014 the record is an audit trail.\n``question_id`` is a ``UUID`` path parameter, so a malformed id is\nFastAPI's 422 and never reaches coord.\n\nThe coord side is the qontinui-coord change's DESIGN (in flight, not\nlanded): ``choice: \"none\"`` is accepted on any row; a NON-``\"none\"`` choice\non a row without a ``policy_void`` is a 422, as is an index with no such\nsuggestion; an unknown id is a 404 and a second answer a 409. Each of\nthose passes through verbatim.",
+        "operationId": "api_v1_operations_agent_questions_question_id_policy_void_respond_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyVoidResponseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Agent Question Policy Void Response Api V1 Operations Agent Questions  Question Id  Policy Void Respond Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Post Agent Question Policy Void Response",
         "tags": [
           "operations"
         ]
