@@ -29,7 +29,7 @@ pytestmark = pytest.mark.asyncio
 
 # ===========================================================================
 # REAL concurrency: separate sessions, separate connections, transactions that
-# COMMIT. The tests above simulate a lost race by patching a lookup inside ONE
+# COMMIT. The tests in ``test_plan_library_followups`` simulate a lost race by patching a lookup inside ONE
 # session bound to an outer transaction; they cannot show that the database
 # actually serializes anything, which is what the advisory lock is for.
 # ===========================================================================

@@ -1788,10 +1788,10 @@ async def create_edge(
     **A two-ended follow-up post must agree with the stored row's owner.** The
     same finding already owned by ``to_artifact`` is idempotent. Otherwise the
     refusal names the real condition, never a guess:
-    :class:`FollowupAlreadyClaimed` (owned by ANOTHER artifact - names it),
-    :class:`FollowupExistsUnowned` (still open: claim it with ``PATCH
+    :class:`~app.crud.work_artifact_followup_identity.FollowupAlreadyClaimed` (owned by ANOTHER artifact - names it),
+    :class:`~app.crud.work_artifact_followup_identity.FollowupExistsUnowned` (still open: claim it with ``PATCH
     /plan-library/edges/{id}`` instead of posting it again) or
-    :class:`FollowupResolved` (closed by a resolution). Claiming from a POST
+    :class:`~app.crud.work_artifact_followup_identity.FollowupResolved` (closed by a resolution). Claiming from a POST
     is deliberately not offered: it would add a second door that moves
     ownership beside the one-way claim route.
 
