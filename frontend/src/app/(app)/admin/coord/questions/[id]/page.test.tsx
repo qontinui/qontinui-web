@@ -1340,6 +1340,47 @@ describe("the policy void is a second question, answered on the same page", () =
     expect(voidOptions()[1].getAttribute("data-option-value")).toBe("1");
   });
 
+  it("uses the singular for one unreadable suggestion", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, suggestions: [VOID.suggestions[0], null] },
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId(
+        "coord-question-policy-void-skipped-suggestions"
+      )
+    ).toHaveTextContent("1 suggestion in this record could not be read.");
+  });
+
+  it("says a recorded choice of an unreadable suggestion could not be read", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, suggestions: [{ label: "broken" }] },
+      policy_void_response: "suggestion:0",
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId("coord-question-policy-void-record")
+    ).toHaveTextContent(
+      "Propose suggestion 1 (this console could not read it)"
+    );
+  });
+
+  it("says how many consulted clauses it could not read", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: {
+        ...VOID,
+        clauses_consulted: [...VOID.clauses_consulted, { doc: "x" }],
+      },
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId("coord-question-policy-void-skipped-clauses")
+    ).toHaveTextContent("1 consulted clause in this record could not be read.");
+  });
+
   it("names a non-array suggestions field unreadable, not empty", async () => {
     get.mockResolvedValue({
       ...QUESTION,
@@ -1361,6 +1402,9 @@ describe("the policy void is a second question, answered on the same page", () =
     await screen.findByTestId("coord-question-policy-void");
     expect(
       screen.queryByTestId("coord-question-policy-void-skipped-suggestions")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("coord-question-policy-void-skipped-clauses")
     ).not.toBeInTheDocument();
   });
 

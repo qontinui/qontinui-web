@@ -107,13 +107,15 @@ const subHeading =
 
 function answerWords(
   answer: PolicyVoidAnswer,
-  suggestions: PolicyVoidSuggestion[]
+  suggestions: PolicyVoidSuggestion[],
+  someUnreadable: boolean
 ): string {
   if (answer.kind === "none") return "Do nothing with policy";
   if (answer.kind === "suggestion") {
     const s = suggestions.find((x) => x.index === answer.index);
-    return s
-      ? `Propose “${s.label}” (policy/${s.doc})`
+    if (s) return `Propose “${s.label}” (policy/${s.doc})`;
+    return someUnreadable
+      ? `Propose suggestion ${answer.index + 1} (this console could not read it)`
       : `Propose suggestion ${answer.index + 1}`;
   }
   return answer.raw;
@@ -249,6 +251,23 @@ export function QuestionPolicyVoid({
               unknown.
             </p>
           )}
+          {policyVoid.clausesUnreadable ? (
+            <p
+              className="text-xs text-muted-foreground italic"
+              data-testid="coord-question-policy-void-skipped-clauses"
+            >
+              This record&apos;s consulted-clause list could not be read.
+            </p>
+          ) : policyVoid.skippedClauses > 0 && policyVoid.clauses.length > 0 ? (
+            <p
+              className="text-xs text-muted-foreground italic"
+              data-testid="coord-question-policy-void-skipped-clauses"
+            >
+              {policyVoid.skippedClauses} consulted clause
+              {policyVoid.skippedClauses === 1 ? "" : "s"} in this record could
+              not be read.
+            </p>
+          ) : null}
         </CollapsiblePanel>
       )}
 
@@ -273,7 +292,15 @@ export function QuestionPolicyVoid({
           data-testid="coord-question-policy-void-record"
         >
           <h3 className={subHeading}>Recorded answer</h3>
-          <p className="text-sm">{answerWords(answer, suggestions)}</p>
+          <p className="text-sm">
+            {answerWords(
+              answer,
+              suggestions,
+              policyVoid.kind === "present" &&
+                (policyVoid.suggestionsUnreadable ||
+                  policyVoid.skippedSuggestions > 0)
+            )}
+          </p>
           <p className="text-xs text-muted-foreground">
             answered{" "}
             {record.policy_void_responded_at

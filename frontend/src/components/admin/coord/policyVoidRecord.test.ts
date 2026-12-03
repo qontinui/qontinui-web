@@ -51,6 +51,9 @@ describe("derivePolicyVoid", () => {
       skippedSuggestions: 0,
       suggestionsUnreadable: true,
     });
+    expect(
+      derivePolicyVoid({ policy_void: { ...base, suggestions: null } })
+    ).toMatchObject({ skippedSuggestions: 0, suggestionsUnreadable: false });
     const junk = derivePolicyVoid({
       policy_void: { ...base, suggestions: [null, "s", [1], { label: "l" }] },
     });
@@ -60,6 +63,32 @@ describe("derivePolicyVoid", () => {
       skippedSuggestions: 4,
       suggestionsUnreadable: false,
     });
+  });
+
+  it("counts unreadable consulted clauses the same way", () => {
+    const base = { why_policy_cannot_answer: "why" };
+    expect(
+      derivePolicyVoid({
+        policy_void: {
+          ...base,
+          clauses_consulted: [{ doc: "d", clause: "c" }, { doc: "d" }, 3],
+        },
+      })
+    ).toMatchObject({
+      clauses: [{ doc: "d", clause: "c", version: null }],
+      skippedClauses: 2,
+      clausesUnreadable: false,
+    });
+    expect(
+      derivePolicyVoid({ policy_void: { ...base, clauses_consulted: "x" } })
+    ).toMatchObject({
+      clauses: [],
+      skippedClauses: 0,
+      clausesUnreadable: true,
+    });
+    expect(
+      derivePolicyVoid({ policy_void: { ...base, clauses_consulted: null } })
+    ).toMatchObject({ skippedClauses: 0, clausesUnreadable: false });
   });
 });
 
