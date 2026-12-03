@@ -76,7 +76,7 @@ TRIPWIRE_STEP_NAME = "Warn if the job is approaching its budget"
 
 # The tripwire is carried by both jobs that run this backend suite: the
 # non-gating producer it was written for and `backend-ci`'s `test` job, the
-# GATING lane. Both are now six-way shard matrices running the same split -- the
+# GATING lane. Both are now ten-way shard matrices running the same split -- the
 # gate since 2026-09-12 on a 45-minute per-shard budget, the producer since
 # 2026-10-31 on a 60-minute one (its whole-suite 90 no longer fit). The budgets
 # deliberately differ, which is why every assertion below reads each carrier's
