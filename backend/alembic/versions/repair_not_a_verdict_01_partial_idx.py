@@ -144,17 +144,17 @@ this index under you.
 
        SELECT pg_try_advisory_lock(8173873295031625586);
 
-   The SETs come first because steps 4 and 5 wait for every older
-   transaction to end, and those waits are lock waits, and step 5 then reads
-   the whole heap twice (the 3 to 30+ minutes above). A session that
-   inherits either timeout, from the role, the database, ``PGOPTIONS`` or a
-   client default, can cancel step 4 or 5 part-way, and a cancelled step
-   leaves an INVALID index behind. Use plain ``SET``. In autocommit mode
-   every statement is its own transaction, so a ``SET LOCAL`` lapses with the
-   statement that set it, and a ``RESET`` restores an inherited value instead
-   of clearing it. A new session, including the one psql opens after a lost
-   connection (step 6), starts without these settings as well as without the
-   lock. That is why every restart below goes back to this step.
+   The SETs come first because steps 4 and 5 wait for every older transaction
+   to end, and those waits are lock waits, and step 5 then reads the whole heap
+   twice (the 3 to 30+ minutes above). A session that inherits either timeout,
+   from the role, the database, ``PGOPTIONS`` or a client default, can cancel
+   step 4 or 5 part-way, and a cancelled step leaves an INVALID index, or none,
+   behind. Use plain ``SET``. In autocommit mode every statement is its own
+   transaction, so a ``SET LOCAL`` lapses with the statement that set it, and a
+   ``RESET`` restores an inherited value instead of clearing it. A new session,
+   including the one psql opens after a lost connection (step 6), starts
+   without these settings as well as without the lock. That is why every
+   restart below goes back to this step.
 
    The key is ``MIGRATION_LOCK_KEY`` in ``app/db/migration_lock.py``, the lock
    every migrator takes. Stop at the first ``t``: each further ``t`` stacks
@@ -234,10 +234,10 @@ rejects a session-level ``SET``. Some landed revisions clear both timeouts in
 ``upgrade()`` with a session-level ``SET``, which the classifier rejects; this
 one keeps the shape the classifier admits. So the deploy-time build runs under
 whatever ``statement_timeout`` and ``lock_timeout`` the migrator's session
-inherits, and a build one of them cancels is left INVALID, which the
-identity-and-validity read above sees. The plan's Phase 2 gate runs that
-identity-and-validity read on production after the deploy. It then re-runs the
-Phase 1 ``EXPLAIN``, expecting the decided-set scan on this index and under
+inherits. A build one of them cancels leaves an INVALID index, or none, and the
+identity-and-validity read above reports either. The plan's Phase 2 gate runs
+that identity-and-validity read on production after the deploy. It then re-runs
+the Phase 1 ``EXPLAIN``, expecting the decided-set scan on this index and under
 8,000 buffers. That rule reads the whole statement, and this index serves only
 its decided-set scan. The re-run and episode-reset lookups above run once per
 decided head (the reset once per decided row in the ``LATERAL`` form coord's
