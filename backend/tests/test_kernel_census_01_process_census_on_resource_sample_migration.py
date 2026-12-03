@@ -65,7 +65,7 @@ from tests._alembic_harness import (
 # equal the revision's own `down_revision` — the first test below enforces
 # it. If the alembic head moves before landing, re-point BOTH together.
 _REVISION_ID = "kernel_census_01"
-_PARENT_REVISION_ID = "overview_07_schedule_last_known"
+_PARENT_REVISION_ID = "repair_not_a_verdict_01_partial_idx"
 _LOCK_BOUND = "SET LOCAL lock_timeout = '3s'"
 _REVISION_FILENAME = "kernel_census_01_process_census_on_resource_sample.py"
 _PLAN_STEM = "2026-11-26-devops-windows-process-object-leak-has-no-holder-attribution"
