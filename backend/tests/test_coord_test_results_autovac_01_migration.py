@@ -26,7 +26,7 @@ from tests._alembic_harness import (
     run_alembic,
 )
 
-_PARENT_REVISION_ID = "git_ref_events_default_branch_push_01"
+_PARENT_REVISION_ID = "devenv_11_ci_node_dispatch_verdict"
 _AUTOVAC_REVISION_ID = "coord_test_results_autovac_01"
 
 
