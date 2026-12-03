@@ -1320,6 +1320,50 @@ describe("the policy void is a second question, answered on the same page", () =
     ).not.toBeInTheDocument();
   });
 
+  it("says how many suggestions it could not read, rather than showing none", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: {
+        ...VOID,
+        suggestions: [{ label: "broken" }, VOID.suggestions[0], 7],
+      },
+    });
+    render(<CoordQuestionDetailPage />);
+    const note = await screen.findByTestId(
+      "coord-question-policy-void-skipped-suggestions"
+    );
+    expect(note).toHaveTextContent(
+      "2 suggestions in this record could not be read."
+    );
+    // The readable one is still offered, beside "Do nothing with policy".
+    expect(voidOptions()).toHaveLength(2);
+    expect(voidOptions()[1].getAttribute("data-option-value")).toBe("1");
+  });
+
+  it("names a non-array suggestions field unreadable, not empty", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, suggestions: "pin it" },
+    });
+    render(<CoordQuestionDetailPage />);
+    const note = await screen.findByTestId(
+      "coord-question-policy-void-skipped-suggestions"
+    );
+    expect(note).toHaveTextContent(
+      "This record's suggestions could not be read"
+    );
+    expect(voidOptions()).toHaveLength(1);
+  });
+
+  it("shows no skipped-suggestions note when every suggestion reads", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    render(<CoordQuestionDetailPage />);
+    await screen.findByTestId("coord-question-policy-void");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-skipped-suggestions")
+    ).not.toBeInTheDocument();
+  });
+
   it("names a malformed record unreadable and offers only 'Do nothing with policy'", async () => {
     get.mockResolvedValue({
       ...QUESTION,

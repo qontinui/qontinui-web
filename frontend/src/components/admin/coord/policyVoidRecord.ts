@@ -46,6 +46,14 @@ export type PolicyVoid =
       why: string;
       clauses: PolicyVoidClause[];
       suggestions: PolicyVoidSuggestion[];
+      /** Suggestions present in the record that this console could not read
+       *  (an entry missing a required field, or not an object). Counted, never
+       *  dropped silently: "asked nothing" and "asked something unreadable"
+       *  are different answers. */
+      skippedSuggestions: number;
+      /** `suggestions` is present but not an array, so how many it holds is
+       *  unknown — never read as "none suggested". */
+      suggestionsUnreadable: boolean;
     };
 
 function str(v: unknown): string | null {
@@ -85,18 +93,31 @@ export function derivePolicyVoid(
   }
 
   const suggestions: PolicyVoidSuggestion[] = [];
+  let skippedSuggestions = 0;
+  // Absent (or null) is "the asker suggested nothing"; any other non-array
+  // value is a record this console cannot read.
+  const suggestionsUnreadable =
+    rec.suggestions !== undefined &&
+    rec.suggestions !== null &&
+    !Array.isArray(rec.suggestions);
   if (Array.isArray(rec.suggestions)) {
     rec.suggestions.forEach((entry, index) => {
-      if (!entry || typeof entry !== "object") return;
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        skippedSuggestions += 1;
+        return;
+      }
       const e = entry as Record<string, unknown>;
       const label = str(e.label);
       const doc = str(e.doc);
       const clauseName = str(e.clause_name);
       const clauseText = str(e.clause_text);
       // A suggestion missing any of these cannot become a proposal; it is
-      // skipped, and the survivors keep their ORIGINAL index, because that
-      // index is what coord resolves the choice against.
-      if (!label || !doc || !clauseName || !clauseText) return;
+      // skipped (and counted), and the survivors keep their ORIGINAL index,
+      // because that index is what coord resolves the choice against.
+      if (!label || !doc || !clauseName || !clauseText) {
+        skippedSuggestions += 1;
+        return;
+      }
       suggestions.push({
         index,
         label,
@@ -108,7 +129,14 @@ export function derivePolicyVoid(
     });
   }
 
-  return { kind: "present", why, clauses, suggestions };
+  return {
+    kind: "present",
+    why,
+    clauses,
+    suggestions,
+    skippedSuggestions,
+    suggestionsUnreadable,
+  };
 }
 
 export type PolicyVoidAnswer =

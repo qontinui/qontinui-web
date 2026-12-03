@@ -252,6 +252,21 @@ export function QuestionPolicyVoid({
         </CollapsiblePanel>
       )}
 
+      {policyVoid.kind === "present" &&
+        (policyVoid.suggestionsUnreadable ||
+          policyVoid.skippedSuggestions > 0) && (
+          <p
+            className="text-xs text-muted-foreground italic"
+            data-testid="coord-question-policy-void-skipped-suggestions"
+          >
+            {policyVoid.suggestionsUnreadable
+              ? "This record's suggestions could not be read, so whether the asker suggested any clause is unknown."
+              : `${policyVoid.skippedSuggestions} suggestion${
+                  policyVoid.skippedSuggestions === 1 ? "" : "s"
+                } in this record could not be read.`}
+          </p>
+        )}
+
       {answer ? (
         <div
           className="space-y-1"
