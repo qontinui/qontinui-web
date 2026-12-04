@@ -19,14 +19,18 @@ from types import ModuleType
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
     admin_database_url,
+    alter_statement,
     backend_root,
     can_connect,
     column_comment,
     column_info,
     ephemeral_database,
+    forbidden_add_clauses,
     load_revision_module,
     recorded_sql,
     run_alembic,
@@ -37,7 +41,7 @@ _REVISION_ID = "spawngate_01"
 # alembic head moves before landing, re-point BOTH together.
 _PARENT_REVISION_ID = "coord_pr_holds_03_idle_parked"
 _REVISION_FILENAME = "spawngate_01_spawn_gate_state_on_resource_sample.py"
-_CONSTRAINT = "device_resource_samples_spawn_gate_state_check"
+_CONSTRAINT = "ck_device_resource_samples_spawn_gate_state"
 
 _TABLE = "device_resource_samples"
 
@@ -61,8 +65,12 @@ def _module() -> ModuleType:
     return load_revision_module(_path(), f"_rev_{_REVISION_ID}")
 
 
+def _statements(monkeypatch: pytest.MonkeyPatch, step: str) -> list[str]:
+    return recorded_sql(_module(), step, monkeypatch)
+
+
 def _recorded(monkeypatch: pytest.MonkeyPatch, step: str) -> str:
-    return "\n".join(recorded_sql(_module(), step, monkeypatch))
+    return "\n".join(_statements(monkeypatch, step))
 
 
 def test_pinned_parent_matches_down_revision() -> None:
@@ -82,11 +90,13 @@ def test_column_list_is_the_interface() -> None:
 def test_upgrade_adds_nullable_columns_and_a_not_valid_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    up = _recorded(monkeypatch, "upgrade")
+    statements = _statements(monkeypatch, "upgrade")
+    up = "\n".join(statements)
     for name, ddl, _ in _EXPECTED:
         assert f"ADD COLUMN IF NOT EXISTS {name} {ddl} NULL" in up
         assert f"COMMENT ON COLUMN coord.device_resource_samples.{name} IS" in up
-    assert "DEFAULT" not in up.upper().replace("LOCK_TIMEOUT", "")
+    add = alter_statement(statements, "coord", _TABLE, "ADD")
+    assert not forbidden_add_clauses(add, ("DEFAULT", "NOT NULL"))
     assert f"ADD CONSTRAINT {_CONSTRAINT}" in up
     assert ") NOT VALID" in up
     for state in _STATES:
@@ -128,6 +138,19 @@ def _admin_url_or_skip() -> str:
     return url
 
 
+def _constraint_rows(engine: Engine) -> list[tuple[str, bool]]:
+    """``(contype, convalidated)`` for the spawn-gate CHECK, from the catalogue."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT contype::text, convalidated FROM pg_constraint "
+                "WHERE conname = :name"
+            ),
+            {"name": _CONSTRAINT},
+        ).all()
+    return [(r[0], r[1]) for r in rows]
+
+
 _INSERT = (
     "INSERT INTO coord.device_resource_samples "
     "(device_id, lane, sampled_at, source, spawn_gate_state) "
@@ -149,13 +172,16 @@ def test_live_walk_checks_types_check_and_up_down_up() -> None:
         for state in (*_STATES, None):
             with engine.begin() as conn:
                 conn.execute(text(_INSERT), {"state": state})
-        with pytest.raises(Exception, match="(?i)check"):
+        with pytest.raises(IntegrityError, match=_CONSTRAINT):
             with engine.begin() as conn:
                 conn.execute(text(_INSERT), {"state": "paused"})
+
+        assert _constraint_rows(engine) == [("c", False)]
 
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
         for name, _, _ in _EXPECTED:
             assert column_info(engine, _TABLE, name) is None
+        assert _constraint_rows(engine) == []
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         for name, _, _ in _EXPECTED:
             assert column_info(engine, _TABLE, name) is not None

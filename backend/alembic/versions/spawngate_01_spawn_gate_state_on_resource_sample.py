@@ -191,7 +191,7 @@ def upgrade() -> None:
     op.execute(
         """
         ALTER TABLE coord.device_resource_samples
-            ADD CONSTRAINT device_resource_samples_spawn_gate_state_check
+            ADD CONSTRAINT ck_device_resource_samples_spawn_gate_state
             CHECK (
                 spawn_gate_state IS NULL
                 OR spawn_gate_state IN (
@@ -274,7 +274,7 @@ def downgrade() -> None:
     op.execute(
         """
         ALTER TABLE coord.device_resource_samples
-            DROP CONSTRAINT IF EXISTS device_resource_samples_spawn_gate_state_check
+            DROP CONSTRAINT IF EXISTS ck_device_resource_samples_spawn_gate_state
         """
     )
     op.execute(
