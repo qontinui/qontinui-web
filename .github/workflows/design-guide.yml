@@ -110,7 +110,7 @@ jobs:
           node-version: "22"
 
       # The kit is installed OUTSIDE frontend/ from
-      # frontend/design/kit/package-lock.json (the git tag v0.2.0 resolved to
+      # frontend/design/kit/package-lock.json (the git tag v0.4.0 resolved to
       # its commit, plus the EXACT ui-bridge peers validate-guide drives).
       # frontend/ resolves its own ui-bridge-wrapper / -headless versions for
       # its prod probes, independent of the kit's exact pins, so the kit is
