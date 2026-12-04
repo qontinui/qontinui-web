@@ -18,9 +18,9 @@ With a database (skipped when none is reachable; a skip proves nothing). Point
 the tests at a live instance with ``QONTINUI_TEST_PG=host:port`` or
 ``QONTINUI_TEST_PG_DSN``:
 
-3. After upgrade the column exists, is ``text`` and nullable, and an existing
-   before it, the column is absent. The upgrade is idempotent and the downgrade
-   removes the column.
+3. After upgrade the column exists and is ``text`` and nullable; before it, the
+   column is absent. The upgrade is idempotent and the downgrade removes the
+   column.
 """
 
 from __future__ import annotations
