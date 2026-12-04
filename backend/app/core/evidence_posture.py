@@ -581,6 +581,8 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     #   provenance, where a bare re-POST would mint an unlinked row.
     ("POST", f"{_V1}/memory/records"): Evidence(
         closed_fields=(
+            "records[].anchors[].expect",
+            "records[].anchors[].kind",
             "records[].anchors[].type",
             "records[].kind",
             "records[].links[].relation",
@@ -600,7 +602,13 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         ),
     ),
     ("POST", f"{_V1}/memory/records/{{memory_id}}/supersede"): Evidence(
-        closed_fields=("anchors[].type", "kind", "scope"),
+        closed_fields=(
+            "anchors[].expect",
+            "anchors[].kind",
+            "anchors[].type",
+            "kind",
+            "scope",
+        ),
         store="memory_records",
         # A wrong successor is itself superseded, forward, by the same verb.
         correction=Verb(
