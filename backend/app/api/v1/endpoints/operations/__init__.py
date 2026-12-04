@@ -1811,11 +1811,22 @@ async def post_github_clone_credential(
 # credentials and performs the actual GitHub API calls; these routes only
 # authenticate the operator (``get_tenant_id`` → bearer forwarded via
 # ``_tenant_headers``) and pass coord's status code + JSON body through
-# VERBATIM — like the clone-credential proxy above — because the runner
-# branches on coord's ``error`` strings (``name_taken``, ``owner_unbound``,
-# ``user_authorization_required`` with its ``authorize_url``,
-# ``app_unconfigured``). Collapsing a coord 4xx into an ``HTTPException``
-# ``detail`` string would break that dispatch.
+# VERBATIM — like the clone-credential proxy above. What the runner reads
+# (qontinui-runner ``src-tauri/src/commands/new_project.rs``):
+#
+# - ``create_remote_repo`` substring-matches the forwarded error body for
+#   exactly two codes: ``user_authorization_required`` (reading its
+#   ``authorize_url``) and ``name_taken``.
+# - ``check_name_remote`` relays the check-name ``status`` as a plain string,
+#   so ``owner_unbound`` and ``repo_bound_to_another_tenant`` reach it as the
+#   200 body's ``status``, not as an ``error``.
+# - Every other coord ``error`` code reaches the runner only as text inside
+#   ``backend_error``'s detail. The full set is ``provision_error_response``
+#   in qontinui-coord ``repo_provision.rs``; read it there rather than from a
+#   copied list here.
+#
+# Collapsing a coord 4xx into an ``HTTPException`` ``detail`` string would
+# still break the two matched codes and drop ``authorize_url``.
 
 
 async def _proxy_coord_verbatim(
