@@ -1943,7 +1943,10 @@ async function main(): Promise<number> {
     let navigatedOk = true;
     let navError: string | null = null;
     try {
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15_000 });
+      // 60 s, matching the spec lane's goto (line ~1130): on a loaded runner
+      // the dev server can stall past 15 s on first compile of a route, which
+      // reds six consecutive routes (Spec CI run 47429806772 attempt 2).
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
       // Brief settle for async rendering (shorter than spec eval — crawl is a
       // smoke check, not a structural match).
       await page.waitForTimeout(2_000);
