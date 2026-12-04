@@ -31,16 +31,19 @@ metadata-only, so no row is rewritten.
 
 ## Downgrade
 
-Drops the column. The reason is diagnostic only and nothing else reads it, so
-no guard is needed; the economics read degrades to ``null`` + basis on the
-undefined-column error (``42703``).
+Drops the column. Revert the coord write sites FIRST: once coord sets
+``invalidated_reason`` on its discard writes, dropping the column makes each of
+those writes fail with an undefined-column error (``42703``) on the merge
+scheduler's path. The economics read degrades to ``null`` + basis on the same
+error. No row data is lost beyond the diagnostic reason itself.
 
 ## Merge-train classifier disposition
 
 Additive nullable column. The downgrade ``DROP COLUMN`` is the only destructive
 statement and is a documented, intended rollback of a purely diagnostic column.
 Each ALTER is bounded by ``SET LOCAL lock_timeout`` because the merge
-scheduler writes this table.
+scheduler writes this table. The 3 s ``lock_timeout`` has no retry: if the
+scheduler holds a lock on the table the upgrade aborts, and the operator re-runs it.
 """
 
 from collections.abc import Sequence

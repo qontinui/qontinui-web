@@ -19,8 +19,8 @@ the tests at a live instance with ``QONTINUI_TEST_PG=host:port`` or
 ``QONTINUI_TEST_PG_DSN``:
 
 3. After upgrade the column exists, is ``text`` and nullable, and an existing
-   row keeps NULL; before it, the column is absent. The upgrade is idempotent
-   and the downgrade removes the column.
+   before it, the column is absent. The upgrade is idempotent and the downgrade
+   removes the column.
 """
 
 from __future__ import annotations
@@ -134,8 +134,13 @@ def test_upgrade_is_one_additive_nullable_text_column() -> None:
     up = _sql(_function("upgrade"))
     adds = re.findall(r"ADD COLUMN[^\n]*", up, re.I)
     assert adds == ["ADD COLUMN IF NOT EXISTS invalidated_reason text"], adds
-    for forbidden in ("NOT NULL", "DEFAULT '", "CHECK", "DROP"):
-        assert forbidden not in up.replace("DEFAULT;", ""), forbidden
+    # `SET LOCAL lock_timeout = DEFAULT` is the only DEFAULT allowed: a column
+    # DEFAULT would rewrite every row's value contract.
+    column_sql = "\n".join(
+        line for line in up.splitlines() if "lock_timeout" not in line
+    )
+    for forbidden in ("NOT NULL", "DEFAULT", "CHECK", "DROP"):
+        assert forbidden not in column_sql.upper(), forbidden
 
 
 def test_every_ddl_object_is_coord_speculative_chains() -> None:
