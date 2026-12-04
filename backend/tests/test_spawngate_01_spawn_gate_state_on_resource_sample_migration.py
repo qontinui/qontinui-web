@@ -7,13 +7,15 @@ spawn-gate state (with a NOT VALID CHECK on its vocabulary), its since/cause,
 the deferred-autonomous count and the live dispatch census.
 
 Source-level guards never skip. The live walk uses ``_alembic_harness`` and
-skips without a reachable Postgres (``QONTINUI_TEST_PG=host:port``); a skip
-proves nothing.
+skips without a reachable Postgres (``QONTINUI_TEST_PG=host:port``, or a full
+``QONTINUI_TEST_PG_DSN`` — the form ``ephemeral-db.sh`` prints); a skip proves
+nothing.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 from types import ModuleType
 
@@ -29,6 +31,7 @@ from tests._alembic_harness import (
     can_connect,
     column_comment,
     column_info,
+    drop_statements,
     ephemeral_database,
     forbidden_add_clauses,
     load_revision_module,
@@ -53,6 +56,8 @@ _EXPECTED: tuple[tuple[str, str, str], ...] = (
     ("deferred_autonomous_count", "INTEGER", "integer"),
     ("live_dispatched_sessions", "JSONB", "jsonb"),
 )
+
+_COLUMN_NAMES = {name for name, _, _ in _EXPECTED}
 
 _STATES = ("clear", "drained", "unknown", "role_closed", "not_enrolled")
 
@@ -97,20 +102,30 @@ def test_upgrade_adds_nullable_columns_and_a_not_valid_check(
         assert f"COMMENT ON COLUMN coord.device_resource_samples.{name} IS" in up
     add = alter_statement(statements, "coord", _TABLE, "ADD")
     assert not forbidden_add_clauses(add, ("DEFAULT", "NOT NULL"))
-    assert f"ADD CONSTRAINT {_CONSTRAINT}" in up
-    assert ") NOT VALID" in up
+    # Exactly the interface columns: an extra ADD that downgrade() never drops
+    # would pass the live up/down/up walk (IF NOT EXISTS hides it).
+    assert set(re.findall(r"ADD COLUMN IF NOT EXISTS (\w+)", add)) == _COLUMN_NAMES
+
+    checks = [sql for sql in statements if f"ADD CONSTRAINT {_CONSTRAINT}" in sql]
+    assert len(checks) == 1
+    check = checks[0]
+    # Guarded by a pg_constraint lookup so a stamp-back re-run cannot fail on
+    # a duplicate constraint name (the lacap_01 form on this same table).
+    assert "IF NOT EXISTS (" in check and "FROM pg_constraint" in check
+    assert f"conname = '{_CONSTRAINT}'" in check
+    assert ") NOT VALID;" in check
     for state in _STATES:
-        assert f"'{state}'" in up
-    assert "DROP " not in up.upper()
+        assert f"'{state}'" in check
+    assert not drop_statements(statements), drop_statements(statements)
 
 
 def test_downgrade_drops_the_check_and_every_column(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    down = _recorded(monkeypatch, "downgrade")
+    statements = _statements(monkeypatch, "downgrade")
+    down = "\n".join(statements)
     assert f"DROP CONSTRAINT IF EXISTS {_CONSTRAINT}" in down
-    for name, _, _ in _EXPECTED:
-        assert f"DROP COLUMN IF EXISTS {name}" in down
+    assert set(re.findall(r"DROP COLUMN IF EXISTS (\w+)", down)) == _COLUMN_NAMES
 
 
 def test_every_op_execute_takes_a_static_string_literal() -> None:
@@ -134,7 +149,9 @@ def test_every_op_execute_takes_a_static_string_literal() -> None:
 def _admin_url_or_skip() -> str:
     url = admin_database_url()
     if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG")
+        pytest.skip(
+            f"no reachable Postgres at {url}; set QONTINUI_TEST_PG or QONTINUI_TEST_PG_DSN"
+        )
     return url
 
 
@@ -176,6 +193,12 @@ def test_live_walk_checks_types_check_and_up_down_up() -> None:
             with engine.begin() as conn:
                 conn.execute(text(_INSERT), {"state": "paused"})
 
+        assert _constraint_rows(engine) == [("c", False)]
+
+        # A stamp back to the parent then a re-run must not fail on the
+        # existing constraint (the pg_constraint-guarded add).
+        run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert _constraint_rows(engine) == [("c", False)]
 
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)

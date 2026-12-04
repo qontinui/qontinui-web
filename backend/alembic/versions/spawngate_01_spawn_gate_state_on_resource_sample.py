@@ -67,8 +67,8 @@ The CHECK, and the obligation it puts on the ingest
 
 ``spawn_gate_state`` is a FIXED vocabulary — the runner's ``CoordDrainState``
 mapped 1:1 plus ``role_closed`` (plan Phase 2.1) — so it gets a CHECK, the
-stance ``wthr_01`` took for ``cpu_busy_permille`` on this same table and
-``fleet_policy_01`` for ``level``. ``lasac_01`` declined a CHECK on its counters
+stance ``wthr_01`` took for ``cpu_busy_permille`` and ``lacap_01`` for
+``launch_verdict`` on this same table. ``lasac_01`` declined a CHECK on its counters
 because a CHECK violation fails the WHOLE best-effort INSERT and discards the
 memory and disk metrics sharing the row. That cost is real here too, so the
 coord ingest (plan Phase 3b) must validate the value at the door and store NULL
@@ -104,9 +104,12 @@ whole table under the ACCESS EXCLUSIVE lock, while ``NOT VALID`` is
 catalogue-only. It costs nothing in meaning — the column is brand new, so every
 existing row holds NULL and satisfies it trivially — and it is enforced for
 every row written from now on. The ``coord_alerts_onset_01`` posture, and the
-one coord's classifier requires of a bare ``ADD CONSTRAINT``. Re-runs: the
-constraint cannot be guarded with ``IF NOT EXISTS``, but it commits in the same
-transaction as the version stamp, so a run that died partway leaves neither.
+one coord's classifier requires of a bare ``ADD CONSTRAINT``. Re-runs:
+Postgres has no ``ADD CONSTRAINT IF NOT EXISTS``, so the add is wrapped in a
+``DO`` block that looks the name up in ``pg_constraint`` first (the
+``lacap_01`` form on this same table), which keeps a re-run after an
+``alembic stamp`` back to the parent, or a retried deploy, from failing on a
+duplicate constraint name.
 
 The lock wait is bounded first (house style; ``alembic/env.py`` resets
 ``lock_timeout`` after each revision). ``IF NOT EXISTS`` is type-blind: a
@@ -190,18 +193,29 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        ALTER TABLE coord.device_resource_samples
-            ADD CONSTRAINT ck_device_resource_samples_spawn_gate_state
-            CHECK (
-                spawn_gate_state IS NULL
-                OR spawn_gate_state IN (
-                    'clear',
-                    'drained',
-                    'unknown',
-                    'role_closed',
-                    'not_enrolled'
-                )
-            ) NOT VALID
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1
+                  FROM pg_constraint
+                 WHERE conname = 'ck_device_resource_samples_spawn_gate_state'
+                   AND conrelid = 'coord.device_resource_samples'::regclass
+            ) THEN
+                ALTER TABLE coord.device_resource_samples
+                    ADD CONSTRAINT ck_device_resource_samples_spawn_gate_state
+                    CHECK (
+                        spawn_gate_state IS NULL
+                        OR spawn_gate_state IN (
+                            'clear',
+                            'drained',
+                            'unknown',
+                            'role_closed',
+                            'not_enrolled'
+                        )
+                    ) NOT VALID;
+            END IF;
+        END
+        $$
         """
     )
 
