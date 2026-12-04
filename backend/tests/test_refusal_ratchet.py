@@ -55,7 +55,10 @@ from pathlib import Path
 #: ``endpoints/historical.py`` left with the file when every
 #: ``/api/v1/testing/historical`` route was deleted. A deletion, not a
 #: conversion.
-BASELINE = 789
+#: 776 (from 789), the post-merge follow-up of qontinui-web#2001: ``runs_drift``
+#: moved to ``refusal_error`` and the unmounted ``rag_export`` route module was
+#: deleted.
+BASELINE = 776
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

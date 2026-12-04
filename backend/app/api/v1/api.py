@@ -419,7 +419,7 @@ api_router.include_router(
 )
 api_router.include_router(issues.router, prefix="/issues", tags=["issues"])
 api_router.include_router(execution.router, prefix="/execution", tags=["execution"])
-# Drift report endpoints — placeholder routes until the runner proxy lands.
+# Drift report endpoints: a platform-admin proxy to the co-located runner.
 # See: app/api/v1/endpoints/runs_drift.py
 api_router.include_router(runs_drift.router, prefix="/runs", tags=["runs-drift"])
 api_router.include_router(
