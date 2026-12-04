@@ -50,6 +50,7 @@ vi.mock("@/lib/ui-bridge/relay", () => {
       DELETE: fakeHandler,
     },
     getRelayBusStatus: () => "in-memory",
+    getRelayBusDetail: () => null,
   };
 });
 
