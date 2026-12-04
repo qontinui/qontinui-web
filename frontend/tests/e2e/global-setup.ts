@@ -9,7 +9,9 @@ import * as path from "path";
 
 let backendProcess: ChildProcess | null = null;
 
-async function waitForBackend(url: string, maxAttempts = 30): Promise<boolean> {
+// 120s: on a loaded runner the backend import chain alone takes ~30s (seen in CI
+// shard 1/4 and 4/4 failures on main), so 30s was a coin flip.
+async function waitForBackend(url: string, maxAttempts = 120): Promise<boolean> {
   for (let i = 0; i < maxAttempts; i++) {
     try {
       const response = await fetch(`${url}/docs`);
