@@ -1821,8 +1821,9 @@ async def post_github_clone_credential(
 #   so ``owner_unbound`` and ``repo_bound_to_another_tenant`` reach it as the
 #   200 body's ``status``, not as an ``error``.
 # - Any other coord refusal reaches the runner through ``backend_error``,
-#   which shows coord's ``message`` (preferred over ``detail`` and ``error``),
-#   so the runner never reads those codes. The repo-provisioning codes are
+#   which shows the first of ``message``, ``detail``, ``error`` it finds (for
+#   a body with no ``message`` that is ``error``, sometimes the code itself),
+#   so the runner never branches on those codes. The repo-provisioning codes are
 #   ``provision_error_response`` in qontinui-coord ``repo_provision.rs``;
 #   tenant and principal refusals and the oauth-status route answer from
 #   elsewhere in coord.
