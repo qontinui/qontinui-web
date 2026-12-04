@@ -117,9 +117,7 @@ def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
 
 
 def test_docstring_header_matches_the_identifiers() -> None:
-    doc = ast.get_docstring(
-        ast.parse(_revision_source()), clean=False
-    )
+    doc = ast.get_docstring(ast.parse(_revision_source()), clean=False)
     assert doc is not None
     assert f"Revision ID: {_REVISION_ID}" in doc
     assert f"Revises: {_PARENT_REVISION_ID}" in doc
@@ -146,7 +144,9 @@ def test_upgrade_is_one_additive_nullable_text_column() -> None:
 def test_every_ddl_object_is_coord_speculative_chains() -> None:
     for name in ("upgrade", "downgrade"):
         tables = set(
-            re.findall(r"(?:ALTER TABLE|ON COLUMN)\s+(coord\.\w+)", _sql(_function(name)))
+            re.findall(
+                r"(?:ALTER TABLE|ON COLUMN)\s+(coord\.\w+)", _sql(_function(name))
+            )
         )
         assert tables <= {"coord.speculative_chains"}, (name, tables)
         assert tables, name
@@ -191,7 +191,10 @@ def test_upgrade_adds_a_nullable_text_column_and_downgrade_removes_it() -> None:
 
 @_needs_pg
 def test_upgrade_is_idempotent() -> None:
-    with ephemeral_database(admin_database_url(), "specchain01_idem") as (engine, db_url):
+    with ephemeral_database(admin_database_url(), "specchain01_idem") as (
+        engine,
+        db_url,
+    ):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
