@@ -534,6 +534,7 @@
   "tests/test_slice_tel_01_slice_memory_and_psi_on_resource_sample_migration.py": 16.7,
   "tests/test_spawn_launch_settings_proxy.py": 0.3,
   "tests/test_spawnadm_01_spawn_admission_ledger_migration.py": 5.2,
+  "tests/test_spawngate_01_spawn_gate_state_on_resource_sample_migration.py": 40.0,
   "tests/test_spawnledger_01_spawn_requests_migration.py": 8.2,
   "tests/test_state_discovery.py": 0.4,
   "tests/test_strict_query.py": 13.6,
