@@ -31,7 +31,7 @@
  *   QONTINUI_API_BASE_URL             fallback for --api-base
  */
 
-import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { chromium, errors, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import {
@@ -49,6 +49,12 @@ import { reportServerErrorsToCoord } from "./report-server-errors-to-coord";
 import { evaluateApiCheck, type ApiCheckResult } from "./api-contract";
 import { applyHermeticStubs } from "./hermetic-stubs";
 import { discoverAppRoutes } from "./route-manifest";
+import {
+  hookWaitBoundMs,
+  initialHookWaitState,
+  recordHookWait,
+  type HookWaitOutcome,
+} from "./hook-wait";
 import { applyCrawlWaivers, isGloballyWaivedServerUrl } from "./crawl-baseline";
 import {
   DiagnosticsCollector,
@@ -652,6 +658,46 @@ async function settleUntilPresent(page: Page, doc: Record<string, unknown>): Pro
 }
 
 // ---------------------------------------------------------------------------
+// Wait for the spec-ci hook
+//
+// `window.__qontinuiSpecCi__` arrives some time after hydration, not at
+// `domcontentloaded`, so a single read after the fixed settle can report "not
+// exposed" for a page that is fine. hook-wait.ts carries the why and the bound
+// rules, hook-wait.test.ts pins them, and this is the Playwright half.
+//
+// Integrity: on timeout we PROCEED, and the executor's own "not exposed" error
+// reds the spec exactly as before. The wait never hides a bundle that does not
+// export the hook.
+// ---------------------------------------------------------------------------
+
+let hookWaitState = initialHookWaitState();
+
+/**
+ * Wait until the page has installed `window.__qontinuiSpecCi__`, or the bound
+ * elapses. The caller proceeds whatever the outcome, so an absent hook still
+ * surfaces as the executor's "not exposed" error.
+ */
+async function waitForSpecCiHook(
+  page: Page,
+): Promise<{ outcome: HookWaitOutcome; boundMs: number; error?: string }> {
+  const boundMs = hookWaitBoundMs(hookWaitState);
+  let outcome: HookWaitOutcome = "present";
+  let error: string | undefined;
+  try {
+    await page.waitForFunction(
+      () => Boolean((window as unknown as { __qontinuiSpecCi__?: unknown }).__qontinuiSpecCi__),
+      undefined,
+      { timeout: boundMs, polling: SETTLE_POLL_INTERVAL_MS },
+    );
+  } catch (e) {
+    outcome = e instanceof errors.TimeoutError ? "timeout" : "error";
+    if (outcome === "error") error = e instanceof Error ? e.message : String(e);
+  }
+  hookWaitState = recordHookWait(hookWaitState, outcome, boundMs);
+  return { outcome, boundMs, error };
+}
+
+// ---------------------------------------------------------------------------
 // Secret substitution (Unlock 3)
 //
 // The login transition needs ci-bot's password, which must NEVER live in a
@@ -1083,6 +1129,18 @@ async function evaluateSpec(
     // render before the matcher snapshots the registry, dodging the load race.
     await page.goto(route, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await page.waitForTimeout(2500 + extraSettleMs(spec.doc));
+    // Both settleUntilPresent and the executor below read the spec-ci hook, which
+    // arrives after hydration (see waitForSpecCiHook). Wait for it before either.
+    const hook = await waitForSpecCiHook(page);
+    if (hook.outcome === "timeout") {
+      process.stderr.write(
+        `[spec-ci] ${spec.id} spec-ci hook not installed within a further ${hook.boundMs}ms after the settle — evaluating anyway; the executor reports it as "not exposed"\n`,
+      );
+    } else if (hook.outcome === "error") {
+      process.stderr.write(
+        `[spec-ci] ${spec.id} waiting for the spec-ci hook failed (${hook.error}) — evaluating anyway\n`,
+      );
+    }
     // Deterministic gate for specs whose matchable content arrives via an async
     // fetch (e.g. dashboard's seeded project grid): wait until the declared
     // anchors are actually in the registry before snapshotting, dodging the
