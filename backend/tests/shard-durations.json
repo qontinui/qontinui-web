@@ -496,6 +496,7 @@
   "tests/test_remote_terminal_relay.py": 3.3,
   "tests/test_remote_terminal_relay_await_shape.py": 0.1,
   "tests/test_render_logs_auth.py": 3.1,
+  "tests/test_repair_flake_reasons_01_partial_idx_migration.py": 11.0,
   "tests/test_repair_rerun_01_partial_idx_migration.py": 10.7,
   "tests/test_replica_identity_published_schemas.py": 18.0,
   "tests/test_replident_01_migration.py": 11.5,

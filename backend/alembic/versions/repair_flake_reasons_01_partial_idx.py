@@ -220,7 +220,7 @@ under 3,500 ms (half the bound), and two ``coord_check_gate_predicate`` reads
 at least an hour apart that each return a verdict.
 
 Revision ID: repair_flake_reasons_01_partial_idx
-Revises: coord_pr_holds_03_idle_parked
+Revises: spawngate_01
 Create Date: 2026-12-04
 
 """
@@ -231,7 +231,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "repair_flake_reasons_01_partial_idx"
-down_revision: str | None = "coord_pr_holds_03_idle_parked"
+down_revision: str | None = "spawngate_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
