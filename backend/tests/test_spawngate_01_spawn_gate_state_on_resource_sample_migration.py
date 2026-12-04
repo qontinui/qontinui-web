@@ -74,10 +74,6 @@ def _statements(monkeypatch: pytest.MonkeyPatch, step: str) -> list[str]:
     return recorded_sql(_module(), step, monkeypatch)
 
 
-def _recorded(monkeypatch: pytest.MonkeyPatch, step: str) -> str:
-    return "\n".join(_statements(monkeypatch, step))
-
-
 def test_pinned_parent_matches_down_revision() -> None:
     module = _module()
     assert module.revision == _REVISION_ID
@@ -109,11 +105,11 @@ def test_upgrade_adds_nullable_columns_and_a_not_valid_check(
     checks = [sql for sql in statements if f"ADD CONSTRAINT {_CONSTRAINT}" in sql]
     assert len(checks) == 1
     check = checks[0]
-    # Guarded by a pg_constraint lookup so a stamp-back re-run cannot fail on
-    # a duplicate constraint name (the lacap_01 form on this same table).
-    assert "IF NOT EXISTS (" in check and "FROM pg_constraint" in check
-    assert f"conname = '{_CONSTRAINT}'" in check
-    assert ") NOT VALID;" in check
+    # A BARE add, so coord's migration classifier (which rejects any DO $$
+    # block fail-closed) admits it; NOT VALID as its final tokens.
+    assert check.lstrip().startswith("ALTER TABLE coord.device_resource_samples")
+    assert "$$" not in check
+    assert check.rstrip().endswith(") NOT VALID")
     for state in _STATES:
         assert f"'{state}'" in check
     assert not drop_statements(statements), drop_statements(statements)
@@ -195,11 +191,16 @@ def test_live_walk_checks_types_check_and_up_down_up() -> None:
 
         assert _constraint_rows(engine) == [("c", False)]
 
-        # A stamp back to the parent then a re-run must not fail on the
-        # existing constraint (the pg_constraint-guarded add).
+        # The documented caveat: after a stamp back to the parent, re-running
+        # the revision fails on the existing constraint (the bare add is
+        # deliberately unguarded so the classifier admits it), and the failed
+        # run rolls back whole, leaving the CHECK as it was.
         run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
-        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+        run_alembic(
+            backend_root(), db_url, "upgrade", _REVISION_ID, expect_success=False
+        )
         assert _constraint_rows(engine) == [("c", False)]
+        run_alembic(backend_root(), db_url, "stamp", _REVISION_ID)
 
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
         for name, _, _ in _EXPECTED:

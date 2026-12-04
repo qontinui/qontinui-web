@@ -105,11 +105,17 @@ catalogue-only. It costs nothing in meaning — the column is brand new, so ever
 existing row holds NULL and satisfies it trivially — and it is enforced for
 every row written from now on. The ``coord_alerts_onset_01`` posture, and the
 one coord's classifier requires of a bare ``ADD CONSTRAINT``. Re-runs:
-Postgres has no ``ADD CONSTRAINT IF NOT EXISTS``, so the add is wrapped in a
-``DO`` block that looks the name up in ``pg_constraint`` first (the
-``lacap_01`` form on this same table), which keeps a re-run after an
-``alembic stamp`` back to the parent, or a retried deploy, from failing on a
-duplicate constraint name.
+Postgres has no ``ADD CONSTRAINT IF NOT EXISTS``, and the ``lacap_01`` guard
+(a ``DO $$`` block that looks the name up in ``pg_constraint``) is deliberately
+NOT used: coord's migration classifier rejects any dollar-quoted string
+fail-closed, so the guard would turn this revision from auto-admitted into a
+``migrations`` escalation, a cost ``lacap_01`` accepted for its hot tables and
+this low-traffic column does not justify. The add commits in the same
+transaction as the version stamp, so a run that dies partway leaves neither.
+The one case it does not cover: after an ``alembic stamp`` back to the parent,
+re-running this revision fails on the duplicate constraint name. Drop
+``ck_device_resource_samples_spawn_gate_state`` first in that case (the
+migration test pins this behaviour).
 
 The lock wait is bounded first (house style; ``alembic/env.py`` resets
 ``lock_timeout`` after each revision). ``IF NOT EXISTS`` is type-blind: a
@@ -193,29 +199,18 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        DO $$
-        BEGIN
-            IF NOT EXISTS (
-                SELECT 1
-                  FROM pg_constraint
-                 WHERE conname = 'ck_device_resource_samples_spawn_gate_state'
-                   AND conrelid = 'coord.device_resource_samples'::regclass
-            ) THEN
-                ALTER TABLE coord.device_resource_samples
-                    ADD CONSTRAINT ck_device_resource_samples_spawn_gate_state
-                    CHECK (
-                        spawn_gate_state IS NULL
-                        OR spawn_gate_state IN (
-                            'clear',
-                            'drained',
-                            'unknown',
-                            'role_closed',
-                            'not_enrolled'
-                        )
-                    ) NOT VALID;
-            END IF;
-        END
-        $$
+        ALTER TABLE coord.device_resource_samples
+            ADD CONSTRAINT ck_device_resource_samples_spawn_gate_state
+            CHECK (
+                spawn_gate_state IS NULL
+                OR spawn_gate_state IN (
+                    'clear',
+                    'drained',
+                    'unknown',
+                    'role_closed',
+                    'not_enrolled'
+                )
+            ) NOT VALID
         """
     )
 
