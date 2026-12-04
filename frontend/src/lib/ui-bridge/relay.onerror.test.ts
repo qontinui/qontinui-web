@@ -36,7 +36,14 @@ describe("relay onError handler", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-18T00:00:00Z"));
     createRedisRelayBusMock.mockReset();
-    createRedisRelayBusMock.mockResolvedValue({});
+    createRedisRelayBusMock.mockResolvedValue({
+      readiness: () => ({
+        state: "ready",
+        pub: "ready",
+        sub: "ready",
+        lastError: null,
+      }),
+    });
     vi.stubEnv("UI_BRIDGE_RELAY_REDIS_URL", URL);
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.resetModules();
