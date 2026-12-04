@@ -10,10 +10,9 @@
  */
 
 import {
-  countPhases,
-  currentPhases,
   dayOrNotAvailable,
   nextMilestone,
+  whereNow,
   type LaneMilestone,
 } from "../../_lib/schedule";
 import type { ScheduleEnvelope } from "../../_lib/schedule-api";
@@ -62,26 +61,10 @@ function WhereNow({ env }: { env: ScheduleEnvelope }) {
       </Fact>
     );
   }
-  const counts = countPhases(phases);
-  const under = currentPhases(phases);
-  const unconfirmed = counts.notConfirmed + counts.unavailable;
-  const headline =
-    under.length > 0
-      ? under.map((p) => `${p.code} ${p.name}`).join(", ")
-      : counts.total > 0 && unconfirmed === counts.total
-        ? "Not confirmed"
-        : `${counts.done} of ${counts.total} phases done`;
+  const now = whereNow(phases);
   return (
-    <Fact
-      label="Where it is now"
-      uiBridgeId={id}
-      detail={
-        counts.notConfirmed + counts.unavailable > 0
-          ? `${counts.notConfirmed + counts.unavailable} of ${counts.total} phases have no confirmed state yet.`
-          : null
-      }
-    >
-      {headline}
+    <Fact label="Where it is now" uiBridgeId={id} detail={now.detail || null}>
+      {now.headline}
     </Fact>
   );
 }
