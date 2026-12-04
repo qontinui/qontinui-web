@@ -1820,13 +1820,16 @@ async def post_github_clone_credential(
 # - ``check_name_remote`` relays the check-name ``status`` as a plain string,
 #   so ``owner_unbound`` and ``repo_bound_to_another_tenant`` reach it as the
 #   200 body's ``status``, not as an ``error``.
-# - Every other coord ``error`` code reaches the runner only as text inside
-#   ``backend_error``'s detail. The full set is ``provision_error_response``
-#   in qontinui-coord ``repo_provision.rs``; read it there rather than from a
-#   copied list here.
+# - Any other coord refusal reaches the runner through ``backend_error``,
+#   which shows coord's ``message`` (preferred over ``detail`` and ``error``),
+#   so the runner never reads those codes. The repo-provisioning codes are
+#   ``provision_error_response`` in qontinui-coord ``repo_provision.rs``;
+#   tenant and principal refusals and the oauth-status route answer from
+#   elsewhere in coord.
 #
 # Collapsing a coord 4xx into an ``HTTPException`` ``detail`` string would
-# still break the two matched codes and drop ``authorize_url``.
+# drop ``authorize_url``, and would keep the two matched codes matching only
+# if the detail text happened to contain them.
 
 
 async def _proxy_coord_verbatim(

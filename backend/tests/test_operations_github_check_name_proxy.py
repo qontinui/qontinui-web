@@ -15,8 +15,9 @@ rather than any constant shared with the code under test. Plan
 finding ``7a6f1a75-f999-4dba-a9bd-72c2be31be91``.
 """
 
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -52,7 +53,7 @@ def _build_test_app() -> FastAPI:
     user.id = uuid4()
     user.is_active = True
 
-    async def _operator_tenant() -> object:
+    async def _operator_tenant() -> UUID:
         # What the real `get_tenant_id` does for an authenticated operator:
         # capture the caller's Cognito bearer for forwarding, resolve a tenant.
         operations._caller_bearer.set(OPERATOR_BEARER)
@@ -64,7 +65,7 @@ def _build_test_app() -> FastAPI:
     return app
 
 
-def _model():
+def _model() -> type[Any]:
     from app.api.v1.endpoints.operations import RepoNameCheckResponse
 
     return RepoNameCheckResponse
@@ -75,7 +76,7 @@ def _model():
     [INVALID_OWNER_BODY, INVALID_NAME_BODY],
     ids=["invalid_owner", "invalid_name"],
 )
-def test_model_accepts_coords_null_name(body: dict) -> None:
+def test_model_accepts_coords_null_name(body: dict[str, Any]) -> None:
     parsed = _model().model_validate(body)
     assert parsed.status == "invalid"
     assert parsed.normalized_name is None
@@ -120,7 +121,7 @@ def test_model_accepts_coords_null_name(body: dict) -> None:
         "repo_bound_to_another_tenant",
     ],
 )
-def test_model_accepts_every_coord_status(body: dict) -> None:
+def test_model_accepts_every_coord_status(body: dict[str, Any]) -> None:
     parsed = _model().model_validate(body)
     assert parsed.status == body["status"]
     assert parsed.normalized_name == body["normalized_name"]
@@ -157,7 +158,9 @@ def test_route_forwards_coords_null_name_body_verbatim() -> None:
     forwarding, while the tests above guard the published model."""
     resp = MagicMock(spec=httpx.Response)
     resp.status_code = 200
-    resp.json.return_value = dict(INVALID_OWNER_BODY)
+    # A key the model lacks: a response_model-filtered route would drop it.
+    coord_body = {**INVALID_OWNER_BODY, "coord_only_field": "kept"}
+    resp.json.return_value = dict(coord_body)
     resp.text = ""
     resp.headers = httpx.Headers()
 
@@ -178,11 +181,13 @@ def test_route_forwards_coords_null_name_body_verbatim() -> None:
         patcher.stop()
 
     assert res.status_code == 200
-    assert res.json() == INVALID_OWNER_BODY
+    assert res.json() == coord_body
 
+    assert request.await_count == 1
     args, kwargs = request.call_args
     method = kwargs.get("method", args[0] if args else None)
     url = kwargs.get("url", args[1] if len(args) > 1 else None)
     assert method == "GET"
     assert str(url).endswith("/coord/repos/availability")
     assert kwargs.get("params") == {"owner": "bad/owner", "name": "x"}
+    assert kwargs["headers"]["Authorization"] == f"Bearer {OPERATOR_BEARER}"
