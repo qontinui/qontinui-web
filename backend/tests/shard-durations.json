@@ -151,6 +151,7 @@
   "tests/test_coord_smckpt_01_success_metric_checkpoint_results_migration.py": 5.0,
   "tests/test_coord_smhist_01_success_metric_history_migration.py": 10.4,
   "tests/test_coord_spawn_launch_01_migration.py": 22.2,
+  "tests/test_coord_specchain_01_invalidated_reason_migration.py": 1.0,
   "tests/test_coord_subprojects_01_migration.py": 15.4,
   "tests/test_coord_subprojects_03_lineage_vocabulary_migration.py": 18.0,
   "tests/test_coord_subprojects_04_same_anchor_indexes_migration.py": 7.1,
