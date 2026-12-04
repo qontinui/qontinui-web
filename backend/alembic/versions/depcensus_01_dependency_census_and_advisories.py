@@ -60,7 +60,7 @@ comment says so), so a stale ``updated_at`` means coord did not write the row.
 
 ``down_revision`` is the repo's single alembic head on ``origin/main`` at
 authoring time (``scripts/ci/count_alembic_heads.py``: ``HEAD_COUNT=1``,
-``HEAD=ci_job_res_02``, ``5b2803fb5``). coord re-points it at land time if a
+``HEAD=ci_job_res_02``, ``5b2803fb5``); re-pointed to coord_pr_holds_03_idle_parked at the 2026-12-04 rebase. coord re-points it at land time if a
 sibling lands first; the companion test reads it at runtime.
 
 ## Two-repo ordering — this schema half lands FIRST
@@ -85,7 +85,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "depcensus_01"
-down_revision: str | Sequence[str] | None = "ci_job_res_02"
+down_revision: str | Sequence[str] | None = "coord_pr_holds_03_idle_parked"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
