@@ -105,7 +105,7 @@ sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
 import check_coord_column_drops as guard  # noqa: E402
 
 _REVISION_ID = "repair_flake_reasons_01_partial_idx"
-_PARENT_REVISION_ID = "coord_pr_holds_03_idle_parked"
+_PARENT_REVISION_ID = "spawngate_01"
 _REVISION_FILENAME = f"{_REVISION_ID}.py"
 _INDEX_NAME = "idx_pr_events_repair_flake_reasons"
 
