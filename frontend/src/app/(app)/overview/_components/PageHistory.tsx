@@ -19,38 +19,63 @@ import {
   revertPage,
 } from "@/components/overview/editing/api";
 import { formatRelativeTime } from "@/lib/time-utils";
-import type {
-  PageRecord,
-  PageVersionList,
-  PageVersionRecord,
-} from "../_lib/pages";
+import type { PageRecord, PageVersionList } from "../_lib/pages";
 
 type Loadable<T> =
   | { state: "loading" }
   | { state: "error"; message: string }
   | { state: "ready"; value: T };
 
+/** What a past version shows: its title and its text. */
+export interface VersionView {
+  version: number;
+  title: string;
+  body_md: string;
+}
+
+/**
+ * Where a record's versions are read and restored. Pages are the default;
+ * reports pass their own (the same pattern over `/reports/{id}/versions`).
+ */
+export interface HistorySource<R> {
+  list: (id: string) => Promise<PageVersionList>;
+  one: (id: string, version: number) => Promise<VersionView>;
+  revert: (id: string, version: number, current: number) => Promise<R>;
+}
+
+export const pageHistorySource: HistorySource<PageRecord> = {
+  list: (id) => fetchPageVersions<PageVersionList>(id),
+  one: (id, version) => fetchPageVersion<VersionView>(id, version),
+  revert: (id, version, current) =>
+    revertPage<PageRecord>(id, version, current),
+};
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function PageHistory({
+export function PageHistory<R extends { id: string; version: number }>({
   page,
   canEdit,
   onRestored,
   uiBridgeId,
+  source,
+  noun,
 }: {
-  page: PageRecord;
+  page: R;
   canEdit: boolean;
-  /** The page as the restore (or a newer save somebody else made) left it. */
-  onRestored: (page: PageRecord) => void;
+  /** The record as the restore (or a newer save somebody else made) left it. */
+  onRestored: (page: R) => void;
   uiBridgeId: string;
+  source: HistorySource<R>;
+  /** What the record is called in the sentences about it ("page"). */
+  noun: string;
 }) {
   const [open, setOpen] = useState(false);
   const [versions, setVersions] = useState<Loadable<PageVersionList>>({
     state: "loading",
   });
-  const [shown, setShown] = useState<Loadable<PageVersionRecord> | null>(null);
+  const [shown, setShown] = useState<Loadable<VersionView> | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeRef = useRef<HTMLParagraphElement>(null);
@@ -77,7 +102,7 @@ export function PageHistory({
     if (!open) return;
     let live = true;
     setVersions({ state: "loading" });
-    fetchPageVersions<PageVersionList>(page.id).then(
+    source.list(page.id).then(
       (value) => live && setVersions({ state: "ready", value }),
       (err: unknown) =>
         live && setVersions({ state: "error", message: errorText(err) })
@@ -85,13 +110,13 @@ export function PageHistory({
     return () => {
       live = false;
     };
-  }, [open, page.id, page.version]);
+  }, [open, page.id, page.version, source]);
 
   const view = (version: number) => {
     const request = (viewing.current += 1);
     setNotice(null);
     setShown({ state: "loading" });
-    fetchPageVersion<PageVersionRecord>(page.id, version).then(
+    source.one(page.id, version).then(
       (value) =>
         request === viewing.current && setShown({ state: "ready", value }),
       (err: unknown) =>
@@ -104,23 +129,19 @@ export function PageHistory({
     setRestoring(true);
     setNotice(null);
     try {
-      const saved = await revertPage<PageRecord>(
-        page.id,
-        version,
-        page.version
-      );
+      const saved = await source.revert(page.id, version, page.version);
       onRestored(saved);
       closeVersion();
       announce(
         saved.version === page.version
-          ? `Version ${version} already matches the page, so nothing changed.`
+          ? `Version ${version} already matches the ${noun}, so nothing changed.`
           : `Version ${version} is restored, as version ${saved.version}.`
       );
     } catch (err) {
       if (err instanceof VersionConflictError) {
-        onRestored(err.current as PageRecord);
+        onRestored(err.current as R);
         announce(
-          "Somebody saved this page since you opened it, so nothing was restored. Their version is shown now; restore again if you still want to."
+          `Somebody saved this ${noun} since you opened it, so nothing was restored. Their version is shown now; restore again if you still want to.`
         );
       } else {
         announce(describeWriteFailure(err));
@@ -244,7 +265,9 @@ export function PageHistory({
                 </Button>
               </div>
               {shown.value.body_md.trim() ? (
-                <MarkdownView headingOffset={2}>
+                // A past version as it was written: a block fence shows its
+                // source, never today's data under an old version's name.
+                <MarkdownView headingOffset={2} liveBlocks={false}>
                   {shown.value.body_md}
                 </MarkdownView>
               ) : (

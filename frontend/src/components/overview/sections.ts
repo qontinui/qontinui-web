@@ -12,6 +12,7 @@
 import {
   BookOpen,
   CalendarRange,
+  ChartLine,
   FileText,
   LayoutDashboard,
   Presentation,
@@ -57,6 +58,15 @@ export const OVERVIEW_SECTIONS: readonly OverviewSection[] = [
     icon: Target,
     description:
       "What the project is aiming for, and how each measure is doing",
+    available: true,
+  },
+  {
+    id: "overview-reports",
+    label: "Reports",
+    route: "/overview/reports",
+    icon: ChartLine,
+    description:
+      "Progress reports for stakeholders, with a timeline of how things changed",
     available: true,
   },
   {
