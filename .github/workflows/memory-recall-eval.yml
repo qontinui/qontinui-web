@@ -604,11 +604,19 @@ jobs:
               '_Compare against the recorded baseline in `2026-07-29-memory-recall-efficacy-benchmark.md` §3 Phase 2._',
             );
 
+            const body = lines.join('\n');
+            // A workflow_dispatch run has no pull request, so context.issue.number
+            // is undefined and createComment answers 404, turning a green eval red.
+            // Without a PR, the scores go to the job summary instead.
+            if (context.eventName !== 'pull_request') {
+              await core.summary.addRaw(body).write();
+              return;
+            }
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: lines.join('\n'),
+              body,
             });
 
       # Setup-death declarer (plan 2026-11-11-web-setup-step-deaths-declare-not-a-verdict):
