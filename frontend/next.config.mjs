@@ -83,36 +83,22 @@ const hideDevOverlays = process.env.NEXT_PUBLIC_HIDE_DEV_OVERLAYS === '1';
 const nextConfig = {
   output: 'standalone',
   ...(hideDevOverlays ? { devIndicators: false } : {}),
-  // `ioredis` powers the UI Bridge cross-instance relay bus
-  // (`@qontinui/ui-bridge` RedisRelayBus, used by lib/ui-bridge/relay.ts).
-  // It's loaded via a variable-specifier dynamic import so the SDK stays
-  // optional-dep-clean, but that defeats @vercel/nft tracing — so without
-  // this the package is absent from the serverless bundle and the bus dies
-  // with `Cannot find module 'ioredis'`, silently degrading to per-lambda
-  // in-memory state (the relay instance-skew). Externalizing it forces
-  // ioredis (+ its transitive deps) into the standalone output.
+  // `ioredis` powers the UI Bridge cross-instance relay bus (relay.ts passes
+  // its static `import IORedis from "ioredis"` to the SDK's
+  // `createRedisRelayBus` as `Redis`) and the relay rate limiter
+  // (app/api/ui-bridge/[...path]/_rate-limit.ts). It stays EXTERNAL: required
+  // from node_modules at runtime rather than bundled, and @vercel/nft traces
+  // it — with its transitive deps — from those two static imports. This entry
+  // was never what fixed the bus: the bus died because webpack bundled the
+  // SDK's OWN variable-specifier `import('ioredis')` into an unresolvable
+  // expression context, which the SDK (>= 0.74) no longer makes. Keeping it
+  // external is unchanged because nothing says bundling ioredis is better.
+  //
+  // No `outputFileTracingIncludes` for ioredis: measured 2026-12-04, a build
+  // without it already traces `node_modules/ioredis/built/index.js`,
+  // `@ioredis/commands/built/*` and the rest of ioredis's deps into
+  // `.next/server/app/api/ui-bridge/[...path]/route.js.nft.json`.
   serverExternalPackages: ['ioredis'],
-  // Belt-and-suspenders to the static `import "ioredis"` trace-anchor in
-  // lib/ui-bridge/relay.ts: force ioredis + its transitive deps into the
-  // serverless function trace for the relay route, in case nft still can't
-  // follow the reference. `serverExternalPackages` alone was insufficient —
-  // it keeps the package external but still relies on nft tracing to COPY it,
-  // and the SDK's variable-specifier dynamic require leaves no literal for nft
-  // to follow. Without ioredis present at runtime the cross-instance relay bus
-  // dies (`Cannot find module 'ioredis'`) and the co-pilot navigate is accepted
-  // but never delivered to the tab (verified on prod via Vercel logs 2026-06-07).
-  outputFileTracingIncludes: {
-    '/api/ui-bridge/[...path]': [
-      './node_modules/ioredis/**/*',
-      './node_modules/@ioredis/**/*',
-      './node_modules/cluster-key-slot/**/*',
-      './node_modules/denque/**/*',
-      './node_modules/redis-errors/**/*',
-      './node_modules/redis-parser/**/*',
-      './node_modules/standard-as-callback/**/*',
-      './node_modules/debug/**/*',
-    ],
-  },
   // Note: @qontinui/ui-bridge uses file: reference (junction on Windows).
   // Do NOT add to transpilePackages — SWC cannot follow Windows junctions.
   // The package dist is pre-compiled so transpilation is unnecessary.
@@ -264,6 +250,25 @@ const nextConfig = {
       {
         source: '/admin/coord/alerts',
         destination: '/admin/coord/devops',
+        permanent: true,
+      },
+      // Plan 2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place
+      // Phase 7: "Runner Drain" became "Maintenance" — one page that pauses a
+      // machine's agent work AND its CI (the old drain never stopped GitHub
+      // routing jobs by label). The page is keyed on `?machine=` (a device id,
+      // or `ci:<host>`), so the old `?device=<id>` deep link is carried over
+      // as `?machine=<id>` by the first entry; Next appends the original query
+      // too, and the page ignores the leftover `device`. Order matters: the
+      // query-matching entry must come before the bare one.
+      {
+        source: '/admin/coord/runners',
+        has: [{ type: 'query', key: 'device', value: '(?<device>.+)' }],
+        destination: '/admin/coord/machine-maintenance?machine=:device',
+        permanent: true,
+      },
+      {
+        source: '/admin/coord/runners',
+        destination: '/admin/coord/machine-maintenance',
         permanent: true,
       },
       // Plan 2026-08-26-sessions-console-consolidation Phase 3: the six
