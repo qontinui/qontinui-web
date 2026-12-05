@@ -443,6 +443,21 @@ export async function fetchPageBacklinks<T>(pageId: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+/**
+ * A report's timeline (plan
+ * `2026-11-07-interactive-stakeholder-reports-in-the-project-overview` D10):
+ * the report, its stops in time order, what changed at each, and what the
+ * server withheld. Report blocks read it only through `ReportContext`.
+ */
+export async function fetchReportView<T>(reportId: string): Promise<T> {
+  const response = await send(
+    "GET",
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/view`
+  );
+  if (!response.ok) throw await readError(response);
+  return (await response.json()) as T;
+}
+
 /** Restore `version` of a page, written on `current` (the version on
  *  screen). Answers the page as the restore left it. */
 export async function revertPage<T>(

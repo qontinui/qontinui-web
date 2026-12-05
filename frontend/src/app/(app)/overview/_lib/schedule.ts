@@ -370,3 +370,36 @@ export function scheduleDays(
 export function dayOrNotAvailable(day: string | null): string {
   return formatDay(day) ?? "Not available";
 }
+
+/** Where the project is now, in words: the phases under way, else how many are
+ *  done, else "Not confirmed". One wording for the Timeline's header and the
+ *  report blocks. */
+export function whereNow(phases: readonly PhaseView[]): {
+  headline: string;
+  /** How many phases have no confirmed state; "" when all are confirmed. */
+  detail: string;
+} {
+  const counts = countPhases(phases);
+  const under = currentPhases(phases);
+  const unconfirmed = counts.notConfirmed + counts.unavailable;
+  const headline =
+    under.length > 0
+      ? under.map((p) => `${p.code} ${p.name}`).join(", ")
+      : counts.total > 0 && unconfirmed === counts.total
+        ? "Not confirmed"
+        : `${counts.done} of ${counts.total} phases done`;
+  return {
+    headline,
+    detail:
+      unconfirmed > 0
+        ? `${unconfirmed} of ${counts.total} phases have no confirmed state yet.`
+        : "",
+  };
+}
+
+/** Why a figure has no value, in words for "not measured — <reason>". */
+export function unknownWhy(r: {
+  unknown_reason?: UnknownReason | null;
+}): string {
+  return unknownReasonWord(r.unknown_reason) || "no reason was given";
+}
