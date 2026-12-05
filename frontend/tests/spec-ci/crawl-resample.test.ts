@@ -7,6 +7,7 @@ import {
   classifyNavError,
   foldResample,
   healthGateMessage,
+  isGatewayClass,
   isResampleEligible,
   routeFindings,
   runResamplePass,
@@ -180,6 +181,48 @@ describe("fold (D3)", () => {
       health: 0,
       total: 2,
     });
+  });
+
+  it("keeps both attempts' console findings, raw and unwaived, each exactly once", () => {
+    const c1 = { level: "error", text: "TypeError: a" };
+    const c2 = { level: "error", text: "TypeError: b" };
+    const waivedOnly = { level: "error", text: "waived noise" };
+    const r = foldResample(
+      {
+        ...timeout("/plans"),
+        consoleErrors: [c1, waivedOnly],
+        unwaivedConsoleErrors: [c1],
+      },
+      visit("/plans", { consoleErrors: [c2], unwaivedConsoleErrors: [c2] })
+    );
+    expect(r.consoleErrors).toEqual([c1, waivedOnly, c2]);
+    expect(r.unwaivedConsoleErrors).toEqual([c1, c2]);
+  });
+
+  it("a first-attempt confirmed gateway 504 does not gate a cleared route, but its non-gateway 500 does", async () => {
+    const gateway504 = { method: "GET", status: 504, url: "/api/slow" };
+    const app500 = { method: "GET", status: 500, url: "/api/broken" };
+    const first = {
+      ...timeout("/plans"),
+      serverErrors: [gateway504, app500],
+      unwaivedServerErrors: [gateway504, app500],
+    };
+    const h = harness(loads);
+    const { results } = await runResamplePass([first], h.deps);
+    const r = results[0]!;
+    expect(r.healthFail).toBe(false);
+    expect(r.unwaivedServerErrors).toEqual([app500]);
+    expect(gatingFindings(r)).toBe(1);
+    expect(r.attempts![0]!.unwaivedServerErrors).toContainEqual(gateway504);
+    expect(r.serverErrors).toContainEqual(gateway504);
+  });
+
+  it("isGatewayClass is exactly a GET 502/503/504", () => {
+    expect(isGatewayClass({ method: "GET", status: 502 })).toBe(true);
+    expect(isGatewayClass({ method: "GET", status: 503 })).toBe(true);
+    expect(isGatewayClass({ method: "GET", status: 504 })).toBe(true);
+    expect(isGatewayClass({ method: "GET", status: 500 })).toBe(false);
+    expect(isGatewayClass({ method: "POST", status: 504 })).toBe(false);
   });
 
   it("a re-visit that bounces to /login is session-lost, not a per-route finding", () => {

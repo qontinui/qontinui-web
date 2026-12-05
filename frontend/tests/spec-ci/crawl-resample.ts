@@ -29,7 +29,11 @@
  *   waiver-folded in its own visit. A timed-out first visit can still have run
  *   page scripts and requests for up to the goto timeout, and a same-origin
  *   5xx or a TypeError it caught still gates even when the second visit is
- *   clean. A re-visit that loads the page and logs a console error gates on
+ *   clean. The exception is a first-attempt GATEWAY-class finding (a GET
+ *   502/503/504, see isGatewayClass): its persistence re-probe ran inside the
+ *   same stall, so it is not independent evidence, and only the second
+ *   visit's gateway findings gate. It stays visible in `attempts[0]` and in the
+ *   raw `serverErrors`. A re-visit that loads the page and logs a console error gates on
  *   that error too. Both attempts are kept.
  * - At most MAX_RESAMPLED_ROUTES are re-visited (D4). Further timeouts gate on
  *   their first visit with reason "cap". The pass (sleep included) is bounded by
@@ -59,6 +63,23 @@ export type NavErrorKind = "timeout" | "session_lost" | "other" | null;
 
 export type ResampleSkipReason = "cap" | "budget";
 
+/** The slice of a same-origin 5xx finding this module reads. */
+export interface ServerFindingLike {
+  status: number;
+  method: string;
+}
+
+/** The statuses confirmGatewayPersistence (run-spec-ci.ts) re-probes. */
+export const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
+
+/**
+ * A gateway-class finding: a GET 502/503/504, exactly the set
+ * confirmGatewayPersistence re-probes for persistence before it gates.
+ */
+export function isGatewayClass(e: ServerFindingLike): boolean {
+  return GATEWAY_STATUSES.has(e.status) && e.method === "GET";
+}
+
 /** The slice of one crawl visit this module reads. */
 export interface ResampleVisit {
   route: string;
@@ -72,7 +93,7 @@ export interface ResampleVisit {
   /** ALL same-origin 5xx this visit captured (pre-waiver). */
   serverErrors: readonly unknown[];
   unwaivedConsoleErrors: readonly unknown[];
-  unwaivedServerErrors: readonly unknown[];
+  unwaivedServerErrors: readonly ServerFindingLike[];
   error: string | null;
   durationMs: number;
   /** ISO timestamps of the visit. */
@@ -188,8 +209,9 @@ export function budgetRemainingMs(passStartedAt: number, now: number): number {
 
 /**
  * D3: the navigation verdict (health, session, timing) is the second visit's;
- * the console and server findings are the union of both visits'. Both
- * attempts are kept.
+ * the console and server findings are the union of both visits', except that
+ * a first-attempt gateway-class finding does not gate (its re-probe ran in the
+ * stall). Both attempts are kept unchanged.
  */
 export function foldResample<T extends ResampleVisit>(
   first: T,
@@ -210,7 +232,7 @@ export function foldResample<T extends ResampleVisit>(
       ...second.unwaivedConsoleErrors,
     ] as T["unwaivedConsoleErrors"],
     unwaivedServerErrors: [
-      ...first.unwaivedServerErrors,
+      ...first.unwaivedServerErrors.filter((e) => !isGatewayClass(e)),
       ...second.unwaivedServerErrors,
     ] as T["unwaivedServerErrors"],
     resampled: true,

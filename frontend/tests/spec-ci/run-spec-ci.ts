@@ -59,6 +59,7 @@ import { applyCrawlWaivers, isGloballyWaivedServerUrl } from "./crawl-baseline";
 import {
   classifyNavError,
   healthGateMessage,
+  isGatewayClass,
   routeFindings,
   runResamplePass,
   stallRun,
@@ -228,8 +229,6 @@ function readExpectedServerErrors(doc: Record<string, unknown>): RegExp[] {
 // inherits the page's cookies / auth, matching the original failing request.
 // ---------------------------------------------------------------------------
 
-const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
-
 async function confirmGatewayPersistence(
   page: Page,
   entries: ServerErrorEntry[],
@@ -237,7 +236,7 @@ async function confirmGatewayPersistence(
   const kept: ServerErrorEntry[] = [];
   const dropped: ServerErrorEntry[] = [];
   for (const e of entries) {
-    if (!GATEWAY_STATUSES.has(e.status) || e.method !== "GET") {
+    if (!isGatewayClass(e)) {
       kept.push(e);
       continue;
     }
