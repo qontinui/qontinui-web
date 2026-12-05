@@ -1,5 +1,7 @@
 /** Pure helpers for the Unfinished page (no fetching, no React). */
 
+import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
+import { operationsErrorMessage } from "@/lib/api/operations/base";
 import type {
   UnfinishedSession,
   UnfinishedSessionsView,
@@ -84,4 +86,62 @@ export function transcriptText(row: UnfinishedSession): string {
   parts.push(warm > 0 ? `${warm.toLocaleString()} B warm` : "no warm copy");
   parts.push(cold ? "cold tier on" : "no cold tier");
   return parts.join(", ");
+}
+
+/**
+ * The refusal coord's respawn door answers when the id it resolves is not a
+ * closed session (qontinui-coord#4334): `409 {error: "respawn_source_not_closed",
+ * source_state, ...}`. The web proxy relays coord's body as a dict `detail`, and
+ * the error envelope spreads it to the top level, so `error` is read there and,
+ * for a body that kept it nested, under `detail`.
+ */
+const NOT_CLOSED = "respawn_source_not_closed";
+
+function notClosedState(body: string | null): string | null | undefined {
+  if (body === null) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return undefined;
+  }
+  const obj = parsed as Record<string, unknown>;
+  const detail =
+    obj.detail !== null &&
+    typeof obj.detail === "object" &&
+    !Array.isArray(obj.detail)
+      ? (obj.detail as Record<string, unknown>)
+      : null;
+  for (const candidate of [obj, detail]) {
+    if (candidate?.error === NOT_CLOSED) {
+      const state = candidate.source_state;
+      return typeof state === "string" && state ? state : null;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The operator sentence for a failed Resume. A `respawn_source_not_closed`
+ * refusal names what to do: the session is still open in coord (a pane respawn
+ * can leave a live row beside the closed one), and only a closed session can be
+ * respawned. Every other failure reads through the console's shared parser, so
+ * a toast never carries a raw `POST … failed: 409 - {json}` string.
+ */
+export function resumeFailureMessage(err: unknown): string {
+  if (httpStatusOf(err) === 409) {
+    const state = notClosedState(httpBodyOf(err));
+    if (state !== undefined) {
+      const is = state === null ? "is not closed" : `is still ${state}`;
+      return (
+        `Coord refused the resume: the session this row resolves to ${is}, ` +
+        "and only a closed session can be resumed. Close it first, or wait " +
+        "for it to close (marking it finished does not close it)."
+      );
+    }
+  }
+  return operationsErrorMessage(err);
 }
