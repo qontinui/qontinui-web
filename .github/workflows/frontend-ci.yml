@@ -151,6 +151,12 @@ jobs:
         working-directory: ./frontend
         run: npm run type-check
 
+      # tsconfig.json excludes tests/, so the step above never sees the spec-ci
+      # harness (frontend/tests/spec-ci). Its own config closes that gap.
+      - name: TypeScript check (spec-ci harness)
+        working-directory: ./frontend
+        run: npm run type-check:spec-ci
+
       - name: Unit tests
         working-directory: ./frontend
         run: npm test

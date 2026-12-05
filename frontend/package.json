@@ -17,6 +17,7 @@
     "lint:config": "eslint next.config.mjs config scripts",
     "lint:fix": "next lint --fix && eslint --fix next.config.mjs config scripts",
     "type-check": "tsc --noEmit -p tsconfig.typecheck.json",
+    "type-check:spec-ci": "tsc --noEmit -p tsconfig.spec-ci.json",
     "check:browser-safe-imports": "node scripts/check-browser-safe-imports.mjs",
     "check:doc-refs": "node scripts/check-doc-code-refs.mjs",
     "cloud:install": "node scripts/cloud-control-overlay.mjs install",
