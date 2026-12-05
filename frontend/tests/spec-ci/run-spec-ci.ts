@@ -1274,7 +1274,7 @@ async function evaluateSpec(
     const hook = await waitForSpecCiHook(page);
     if (hook.outcome === "timeout") {
       process.stderr.write(
-        `[spec-ci] ${spec.id} spec-ci hook not installed within a further ${hook.boundMs}ms after the settle — evaluating anyway; the executor reports it as "not exposed"\n`
+        `[spec-ci] ${spec.id} spec-ci hook not seen within a further ${hook.boundMs}ms after the settle (absent, or the renderer crashed during the wait) — evaluating anyway; the executor reports it as "not exposed"\n`
       );
     } else if (hook.outcome === "error") {
       process.stderr.write(
@@ -1992,7 +1992,9 @@ async function main(): Promise<number> {
     // Per-spec route stubs: apply on the appropriate context before eval,
     // tear down after. The unauth lane handles its own stubs inside
     // runUnauthSpec; the auth lane applies them on the shared `context`.
-    let r: SpecResult;
+    // Assigned by the first loop iteration below (attempt 0 always runs, since
+    // SPEC_MATCH_RETRIES >= 0); tsc cannot see that, hence the `!`.
+    let r!: SpecResult;
     // Console/server attribution baselines. On a structural retry these advance
     // to the retry attempt so attempt-1's transient noise is discarded and only
     // the final (winning or confirmed-persistent) attempt's events are gated on.
