@@ -57,7 +57,9 @@ import {
 } from "./hook-wait";
 import { applyCrawlWaivers, isGloballyWaivedServerUrl } from "./crawl-baseline";
 import {
+  classifyNavError,
   healthGateMessage,
+  routeFindings,
   runResamplePass,
   stallRun,
   summarizeResample,
@@ -2016,13 +2018,11 @@ async function main(): Promise<number> {
     // NOT a /login bounce) still sets `healthFail` and gates per-route.
     const sessionLost =
       !navigatedOk && navError !== null && /\/login(\?|"|$)/.test(navError);
-    const navErrorKind: NavErrorKind = navigatedOk
-      ? null
-      : sessionLost
-        ? "session_lost"
-        : navTimedOut
-          ? "timeout"
-          : "other";
+    const navErrorKind: NavErrorKind = classifyNavError({
+      threw: !navigatedOk,
+      isTimeoutError: navTimedOut,
+      landedOnLogin: sessionLost,
+    });
     const crawlConsole = criticalConsole.slice(consoleBefore);
     // Re-probe gateway-class (502/503/504) entries before they reach the
     // waiver registry — same rationale as the spec lane: transient upstream
@@ -2075,10 +2075,7 @@ async function main(): Promise<number> {
 
     const last = await visitCrawlRoute(route.path);
     firstPass.push(last);
-    const findingCount =
-      last.unwaivedConsoleErrors.length +
-      last.unwaivedServerErrors.length +
-      (last.healthFail ? 1 : 0);
+    const findingCount = routeFindings(last).total;
     process.stderr.write(
       `[spec-ci] crawl ${route.path} ${navLabel(last)}` +
         `${findingCount > 0 ? ` GATING(${findingCount})` : ""} (${last.durationMs}ms)\n`,
@@ -2100,11 +2097,29 @@ async function main(): Promise<number> {
   }
   const resamplePass = await runResamplePass(firstPass, {
     revisit: (first) => visitCrawlRoute(first.route),
-    sleep: (ms) => {
+    sleep: async (ms) => {
+      // Park the page on about:blank so the last crawled route runs nothing
+      // during the separation sleep. Anything still captured in this window
+      // lands in no route's slice, so it is counted and logged, not dropped.
+      const consoleAtSleep = criticalConsole.length;
+      const serverAtSleep = serverErrors.length;
+      captureCtx.specId = "crawl:resample-sleep";
+      await page.goto("about:blank").catch((e: unknown) => {
+        process.stderr.write(
+          `[spec-ci] crawl RESAMPLE: about:blank before the sleep failed: ${e instanceof Error ? e.message : String(e)}\n`,
+        );
+      });
       process.stderr.write(
         `[spec-ci] crawl RESAMPLE: waiting ${ms}ms so each re-visit is >= the minimum separation after its first attempt\n`,
       );
-      return new Promise<void>((resolve) => setTimeout(resolve, ms));
+      await new Promise<void>((resolve) => setTimeout(resolve, ms));
+      const sleepConsole = criticalConsole.length - consoleAtSleep;
+      const sleepServer = serverErrors.length - serverAtSleep;
+      if (sleepConsole > 0 || sleepServer > 0) {
+        process.stderr.write(
+          `[spec-ci] crawl RESAMPLE sleep-window events: ${sleepConsole} console ${sleepServer} server\n`,
+        );
+      }
     },
     now: () => Date.now(),
   });
@@ -2178,25 +2193,19 @@ async function main(): Promise<number> {
 
   // Per-route gating attribution EXCLUDES session-lost routes (their console
   // errors are TOKEN_MISSING auth artifacts, not route defects).
-  const crawlUnwaivedConsole = crawlResults.reduce(
-    (s, r) => s + (r.sessionLost ? 0 : r.unwaivedConsoleErrors.length),
-    0,
-  );
-  const crawlUnwaivedServer = crawlResults.reduce(
-    (s, r) => s + (r.sessionLost ? 0 : r.unwaivedServerErrors.length),
-    0,
-  );
-  const crawlHealthFails = crawlResults.reduce((s, r) => s + (r.healthFail ? 1 : 0), 0);
+  // A re-sampled route carries the union of both attempts' findings
+  // (crawl-resample.ts foldResample), so first-attempt evidence still gates,
+  // and the raw totals above count both attempts exactly once.
+  const crawlFindings = crawlResults.map(routeFindings);
+  const crawlUnwaivedConsole = crawlFindings.reduce((s, f) => s + f.console, 0);
+  const crawlUnwaivedServer = crawlFindings.reduce((s, f) => s + f.server, 0);
+  const crawlHealthFails = crawlFindings.reduce((s, f) => s + f.health, 0);
   // The crawl gates iff there is a real per-route finding OR the session was
   // lost during the crawl (re-run signal).
   const crawlGatingFindings =
     crawlUnwaivedConsole + crawlUnwaivedServer + crawlHealthFails + (crawlSessionLost ? 1 : 0);
   const crawlCleanRoutes = crawlResults.filter(
-    (r) =>
-      !r.sessionLost &&
-      r.unwaivedConsoleErrors.length === 0 &&
-      r.unwaivedServerErrors.length === 0 &&
-      !r.healthFail,
+    (r, i) => !r.sessionLost && crawlFindings[i]!.total === 0,
   ).length;
   const crawlPassRate =
     crawlResults.length === 0 ? 1 : crawlCleanRoutes / crawlResults.length;

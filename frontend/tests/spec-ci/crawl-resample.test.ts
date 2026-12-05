@@ -4,9 +4,11 @@ import {
   RESAMPLE_MAX_TOTAL_MS,
   RESAMPLE_MIN_SEPARATION_MS,
   budgetRemainingMs,
+  classifyNavError,
   foldResample,
   healthGateMessage,
   isResampleEligible,
+  routeFindings,
   runResamplePass,
   selectForResample,
   separationWaitMs,
@@ -35,6 +37,8 @@ function visit(
     sessionLost: false,
     navFailWaived: false,
     healthFail: false,
+    consoleErrors: [],
+    serverErrors: [],
     unwaivedConsoleErrors: [],
     unwaivedServerErrors: [],
     error: null,
@@ -89,18 +93,7 @@ function harness(
   };
 }
 
-/**
- * Findings a final crawl entry contributes to the crawl rollup in
- * run-spec-ci.ts (session-lost routes are the run-level auth signal).
- */
-function gatingFindings(r: ResampleVisit): number {
-  if (r.sessionLost) return 0;
-  return (
-    r.unwaivedConsoleErrors.length +
-    r.unwaivedServerErrors.length +
-    (r.healthFail ? 1 : 0)
-  );
-}
+const gatingFindings = (r: ResampleVisit) => routeFindings(r).total;
 
 const loads = (first: ResampleVisit) => visit(first.route);
 const timesOutAgain = (first: ResampleVisit) => timeout(first.route);
@@ -151,6 +144,44 @@ describe("fold (D3)", () => {
     expect(gatingFindings(r)).toBe(1);
   });
 
+  it("a first visit that caught an unwaived console error and timed out still gates when the re-visit is clean", async () => {
+    const consoleError = { level: "error", text: "TypeError: x is undefined" };
+    const first = {
+      ...timeout("/plans"),
+      consoleErrors: [consoleError],
+      unwaivedConsoleErrors: [consoleError],
+    };
+    const h = harness(loads);
+    const { results } = await runResamplePass([first], h.deps);
+    const r = results[0]!;
+    expect(r.resampled).toBe(true);
+    expect(r.healthFail).toBe(false);
+    expect(r.unwaivedConsoleErrors).toEqual([consoleError]);
+    expect(gatingFindings(r)).toBe(1);
+  });
+
+  it("keeps both attempts' server findings, raw and unwaived, each exactly once", () => {
+    const s1 = { method: "GET", status: 500, url: "/api/a" };
+    const s2 = { method: "GET", status: 503, url: "/api/b" };
+    const waivedOnly = { method: "GET", status: 500, url: "/coord-api/x" };
+    const r = foldResample(
+      {
+        ...timeout("/plans"),
+        serverErrors: [s1, waivedOnly],
+        unwaivedServerErrors: [s1],
+      },
+      visit("/plans", { serverErrors: [s2], unwaivedServerErrors: [s2] })
+    );
+    expect(r.serverErrors).toEqual([s1, waivedOnly, s2]);
+    expect(r.unwaivedServerErrors).toEqual([s1, s2]);
+    expect(routeFindings(r)).toEqual({
+      console: 0,
+      server: 2,
+      health: 0,
+      total: 2,
+    });
+  });
+
   it("a re-visit that bounces to /login is session-lost, not a per-route finding", () => {
     const r = foldResample(
       timeout("/plans"),
@@ -158,6 +189,72 @@ describe("fold (D3)", () => {
     );
     expect(r.sessionLost).toBe(true);
     expect(r.healthFail).toBe(false);
+  });
+});
+
+describe("classifyNavError", () => {
+  it("a navigation that did not throw has no error kind", () => {
+    expect(
+      classifyNavError({
+        threw: false,
+        isTimeoutError: false,
+        landedOnLogin: false,
+      })
+    ).toBeNull();
+  });
+
+  it("a TimeoutError is a timeout", () => {
+    expect(
+      classifyNavError({
+        threw: true,
+        isTimeoutError: true,
+        landedOnLogin: false,
+      })
+    ).toBe("timeout");
+  });
+
+  it("any other thrown error is other", () => {
+    expect(
+      classifyNavError({
+        threw: true,
+        isTimeoutError: false,
+        landedOnLogin: false,
+      })
+    ).toBe("other");
+  });
+
+  it("a /login bounce that also timed out is session_lost, not timeout", () => {
+    expect(
+      classifyNavError({
+        threw: true,
+        isTimeoutError: true,
+        landedOnLogin: true,
+      })
+    ).toBe("session_lost");
+  });
+});
+
+describe("routeFindings (the crawl rollup per route)", () => {
+  it("counts unwaived console, server and health findings", () => {
+    expect(
+      routeFindings({
+        sessionLost: false,
+        healthFail: true,
+        unwaivedConsoleErrors: [1, 2],
+        unwaivedServerErrors: [3],
+      })
+    ).toEqual({ console: 2, server: 1, health: 1, total: 4 });
+  });
+
+  it("a session-lost route contributes nothing (run-level auth signal)", () => {
+    expect(
+      routeFindings({
+        sessionLost: true,
+        healthFail: false,
+        unwaivedConsoleErrors: [1],
+        unwaivedServerErrors: [2],
+      })
+    ).toEqual({ console: 0, server: 0, health: 0, total: 0 });
   });
 });
 

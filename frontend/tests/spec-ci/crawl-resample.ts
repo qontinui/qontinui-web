@@ -22,10 +22,15 @@
  *   first attempt ended (D1). The pass sleeps once, measured from the LAST
  *   selected route's first-attempt end; every earlier route is then past its
  *   own separation too. A retry inside the same stall is not a re-sample.
- * - The re-visit's full verdict replaces the first (D3): health plus its own
- *   unwaived console and server findings. The first visit never loaded the
- *   page, so it carries no page evidence; a re-visit that loads the page and
- *   logs a console error gates on that error. Both attempts are kept.
+ * - Only the NAVIGATION is re-sampled (D3): `healthFail` (and the navigation
+ *   fields) come from the second visit. Console and server findings are
+ *   evidence, not samples of the host, so the final entry carries the UNION
+ *   of both attempts' findings, each already sliced, gateway-reprobed and
+ *   waiver-folded in its own visit. A timed-out first visit can still have run
+ *   page scripts and requests for up to the goto timeout, and a same-origin
+ *   5xx or a TypeError it caught still gates even when the second visit is
+ *   clean. A re-visit that loads the page and logs a console error gates on
+ *   that error too. Both attempts are kept.
  * - At most MAX_RESAMPLED_ROUTES are re-visited (D4). Further timeouts gate on
  *   their first visit with reason "cap". The pass (sleep included) is bounded by
  *   RESAMPLE_MAX_TOTAL_MS: a selected route the pass cannot START before that
@@ -62,6 +67,10 @@ export interface ResampleVisit {
   /** The route is `allowNavFail`-waived (crawl-baseline.ts). */
   navFailWaived: boolean;
   healthFail: boolean;
+  /** ALL critical console errors this visit captured (pre-waiver). */
+  consoleErrors: readonly unknown[];
+  /** ALL same-origin 5xx this visit captured (pre-waiver). */
+  serverErrors: readonly unknown[];
   unwaivedConsoleErrors: readonly unknown[];
   unwaivedServerErrors: readonly unknown[];
   error: string | null;
@@ -80,6 +89,55 @@ export type Resampled<T extends ResampleVisit> = T & {
   /** Set on an eligible first-pass timeout that was NOT re-visited. */
   resampleSkippedReason?: ResampleSkipReason;
 };
+
+/** What visitCrawlRoute observed about one `goto`. */
+export interface NavOutcome {
+  /** `goto` (or the settle after it) threw. */
+  threw: boolean;
+  /** The thrown error is `errors.TimeoutError`. */
+  isTimeoutError: boolean;
+  /** The navigation was interrupted by a client-side redirect to /login. */
+  landedOnLogin: boolean;
+}
+
+/**
+ * Classify one crawl navigation. A /login bounce is session-lost even when it
+ * surfaced as a timeout: it is the run-level auth signal, never a stall.
+ */
+export function classifyNavError(o: NavOutcome): NavErrorKind {
+  if (!o.threw) return null;
+  if (o.landedOnLogin) return "session_lost";
+  if (o.isTimeoutError) return "timeout";
+  return "other";
+}
+
+/** The slice of a crawl entry the crawl rollup reads. */
+export interface RouteFindingsInput {
+  sessionLost: boolean;
+  healthFail: boolean;
+  unwaivedConsoleErrors: readonly unknown[];
+  unwaivedServerErrors: readonly unknown[];
+}
+
+export interface RouteFindings {
+  console: number;
+  server: number;
+  health: number;
+  total: number;
+}
+
+/**
+ * The gating findings one final crawl entry contributes to the run's crawl
+ * rollup. A session-lost route contributes none: its findings are auth
+ * artifacts, folded into the run-level session-lost guard instead.
+ */
+export function routeFindings(r: RouteFindingsInput): RouteFindings {
+  if (r.sessionLost) return { console: 0, server: 0, health: 0, total: 0 };
+  const console = r.unwaivedConsoleErrors.length;
+  const server = r.unwaivedServerErrors.length;
+  const health = r.healthFail ? 1 : 0;
+  return { console, server, health, total: console + server + health };
+}
 
 /** D2: only a timeout that is neither session-lost nor waived is re-sampled. */
 export function isResampleEligible(first: ResampleVisit): boolean {
@@ -128,12 +186,36 @@ export function budgetRemainingMs(passStartedAt: number, now: number): number {
   return RESAMPLE_MAX_TOTAL_MS - (now - passStartedAt);
 }
 
-/** D3: the final verdict is the second visit's; both attempts are kept. */
+/**
+ * D3: the navigation verdict (health, session, timing) is the second visit's;
+ * the console and server findings are the union of both visits'. Both
+ * attempts are kept.
+ */
 export function foldResample<T extends ResampleVisit>(
   first: T,
   second: T
 ): Resampled<T> {
-  return { ...second, resampled: true, attempts: [first, second] };
+  return {
+    ...second,
+    consoleErrors: [
+      ...first.consoleErrors,
+      ...second.consoleErrors,
+    ] as T["consoleErrors"],
+    serverErrors: [
+      ...first.serverErrors,
+      ...second.serverErrors,
+    ] as T["serverErrors"],
+    unwaivedConsoleErrors: [
+      ...first.unwaivedConsoleErrors,
+      ...second.unwaivedConsoleErrors,
+    ] as T["unwaivedConsoleErrors"],
+    unwaivedServerErrors: [
+      ...first.unwaivedServerErrors,
+      ...second.unwaivedServerErrors,
+    ] as T["unwaivedServerErrors"],
+    resampled: true,
+    attempts: [first, second],
+  };
 }
 
 export interface StallRun {
