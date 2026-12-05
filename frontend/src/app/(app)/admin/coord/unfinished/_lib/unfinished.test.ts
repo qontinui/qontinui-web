@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   resumeAccount,
   resumeBlockedReason,
-  resumeFailureMessage,
+  resumeNotClosedMessage,
   transcriptText,
   unknownDetailText,
   unknownReasonText,
@@ -93,66 +93,80 @@ describe("unfinished helpers", () => {
   });
 });
 
-describe("resumeFailureMessage", () => {
+describe("resumeNotClosedMessage", () => {
   const url = "POST /api/v1/operations/unfinished-sessions/s/resume";
   const rejection = (status: number, body: unknown) =>
-    new Error(
-      `${url} failed: ${status} - ${typeof body === "string" ? body : JSON.stringify(body)}`
-    );
+    new Error(`${url} failed: ${status} - ${JSON.stringify(body)}`);
+  // The body the browser receives: coord's dict spread into the web envelope,
+  // whose `message` falls back to the `error` code.
+  const wire = (over: Record<string, unknown>) => ({
+    reason: "the session this id resolves to is not closed",
+    error: "respawn_source_not_closed",
+    message: "respawn_source_not_closed",
+    timestamp: 1,
+    path: "http://x/api/v1/operations/unfinished-sessions/s/resume",
+    ...over,
+  });
 
-  it("names the open state for coord's not-closed refusal (spread envelope)", () => {
-    const msg = resumeFailureMessage(
-      rejection(409, {
-        error: "respawn_source_not_closed",
-        message: "respawn_source_not_closed",
-        reason: "the session this id resolves to is not closed",
-        source_session_id: "x",
-        source_state: "active",
-      })
+  it("names the resolved session and its state", () => {
+    expect(
+      resumeNotClosedMessage(
+        rejection(
+          409,
+          wire({
+            source_session_id: "0123abcd-0000-0000-0000-000000000000",
+            source_state: "active",
+          })
+        )
+      )
+    ).toBe(
+      "Coord refused the resume: coord session 0123abcd is still active, and " +
+        "only a closed session can be resumed. Close that session first, or " +
+        "wait for it to close (marking it finished does not close it)."
     );
-    expect(msg).toContain("is still active");
-    expect(msg).toContain("only a closed session can be resumed");
-    expect(msg).not.toContain("{");
-    expect(msg).not.toContain("failed: 409");
+  });
+
+  it("words the states coord can refuse", () => {
+    const msg = (state: string) =>
+      resumeNotClosedMessage(rejection(409, wire({ source_state: state })));
+    expect(msg("pending_resolution")).toContain("is still pending resolution");
+    expect(msg("expected")).toContain("was expected but never started");
+    expect(msg("stale")).toContain("is stale but not closed");
+    expect(msg("<b>odd</b>")).toContain("is not closed");
   });
 
   it("reads the refusal when the proxy kept it nested under detail", () => {
-    const msg = resumeFailureMessage(
-      rejection(409, {
-        detail: { error: "respawn_source_not_closed", source_state: "idle" },
-      })
-    );
-    expect(msg).toContain("is still idle");
+    expect(
+      resumeNotClosedMessage(
+        rejection(409, {
+          detail: { error: "respawn_source_not_closed", source_state: "idle" },
+        })
+      )
+    ).toContain("the session this row resolves to is still idle");
   });
 
-  it("says 'is not closed' when coord sends no state", () => {
-    const msg = resumeFailureMessage(
-      rejection(409, { error: "respawn_source_not_closed" })
-    );
-    expect(msg).toContain("is not closed");
+  it("is null for coord's drained-device 409 as it arrives", () => {
+    expect(
+      resumeNotClosedMessage(
+        rejection(409, {
+          reason: "device is drained",
+          hint: "pass override_drain",
+          error: "device_drained",
+          message: "device_drained",
+        })
+      )
+    ).toBeNull();
   });
 
-  it("does not claim not-closed for another 409 (drained device)", () => {
-    const msg = resumeFailureMessage(
-      rejection(409, {
-        error: "device_drained",
-        message: "the device is drained",
-      })
-    );
-    expect(msg).not.toContain("only a closed session");
-    expect(msg).not.toContain("failed: 409");
+  it("is null for the same code under another status", () => {
+    expect(
+      resumeNotClosedMessage(
+        rejection(400, { error: "respawn_source_not_closed" })
+      )
+    ).toBeNull();
   });
 
-  it("does not claim not-closed for the same code under another status", () => {
-    const msg = resumeFailureMessage(
-      rejection(400, { error: "respawn_source_not_closed" })
-    );
-    expect(msg).not.toContain("only a closed session");
-  });
-
-  it("passes a non-HTTP error through as its own message", () => {
-    expect(resumeFailureMessage(new TypeError("Failed to fetch"))).toBe(
-      "Failed to fetch"
-    );
+  it("is null for a non-HTTP error", () => {
+    expect(resumeNotClosedMessage(new TypeError("Failed to fetch"))).toBeNull();
   });
 });

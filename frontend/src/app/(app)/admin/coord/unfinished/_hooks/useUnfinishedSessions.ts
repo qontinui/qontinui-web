@@ -13,7 +13,7 @@ import { operationsErrorMessage } from "@/lib/api/operations/base";
 import {
   resumeAccount,
   resumeBlockedReason,
-  resumeFailureMessage,
+  resumeNotClosedMessage,
 } from "../_lib/unfinished";
 
 function message(err: unknown, fallback: string): string {
@@ -95,7 +95,10 @@ export function useUnfinishedSessions() {
         await load();
         return true;
       } catch (err) {
-        toast.error(resumeFailureMessage(err));
+        toast.error(
+          resumeNotClosedMessage(err) ??
+            `Failed to request the resume: ${operationsErrorMessage(err)}`
+        );
         await load();
         return false;
       } finally {
