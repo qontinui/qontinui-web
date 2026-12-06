@@ -79,12 +79,13 @@ What
    average plan. At the size of 2026-12-06 (the organisation's 4,323 plans
    and 5,508 rows) the same two cases give about 42 s and 54 s. Each figure
    scales the page's one timing, and the same 3,244-plan parse took 20.7 to
-   32.4 s across the Phase 0 diagnostic's four statements, so each could be
-   about 31 percent lower or 8.5 percent higher: the 2026-12-06 cases lie
-   between about 29 s and 58 s. It is more if the other rows are larger
-   than the plans or the table holds other organisations' rows, and it
-   grows with the corpus. These are projections: the rewrite has not run on
-   production. The 20–32 s figures above are query latency, not this
+   32.4 s in the four of the Phase 0 diagnostic's six statements that
+   parsed every plan (its three counts and the zero-hit page), so each
+   could be about 31 percent lower or 8.5 percent higher: the 2026-12-06
+   cases lie between about 29 s and 58 s. It is more if the other rows are
+   larger than the plans or the table holds other organisations' rows, and
+   it grows with the corpus. These are projections: the rewrite has not run
+   on production. The 20–32 s figures above are query latency, not this
    ``ALTER``.
 
    ``SET LOCAL lock_timeout`` bounds only the WAIT for the lock (a queued
