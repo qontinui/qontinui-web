@@ -83,7 +83,7 @@ _REVISION_FILENAME = "coord_test_importance_01_importance_and_quarantine_store.p
 
 # Pinned as literals, not read back from the module. A re-chain moves the
 # revision's down_revision, its `Revises:` line and these constants together.
-_PARENT_REVISION_ID = "repair_flake_reasons_01_partial_idx"
+_PARENT_REVISION_ID = "coord_pr_events_phantom_close_head_idx"
 _PARENT_INDEX = "idx_pr_events_repair_flake_reasons"
 
 _SCHEMA = "coord"

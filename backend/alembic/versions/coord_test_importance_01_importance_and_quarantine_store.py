@@ -1,7 +1,7 @@
 """coord test importance store: daily counts, estimates, run ledger, quarantine registry, applications
 
 Revision ID: coord_test_importance_01
-Revises: repair_flake_reasons_01_partial_idx
+Revises: coord_pr_events_phantom_close_head_idx
 Create Date: 2026-11-07
 
 Phase 2 of plan
@@ -204,7 +204,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_test_importance_01"
-down_revision: str | Sequence[str] | None = "repair_flake_reasons_01_partial_idx"
+down_revision: str | Sequence[str] | None = "coord_pr_events_phantom_close_head_idx"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
