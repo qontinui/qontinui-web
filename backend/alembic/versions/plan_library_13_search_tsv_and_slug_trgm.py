@@ -45,8 +45,10 @@ What
    migration transaction, immediately BEFORE the ``ALTER TABLE``, because the
    rewrite below rebuilds every index still on the table: a reviewer measured
    the rewrite at 2.99 s without the old GIN expression index and 7.76 s with
-   it (PG 16.15, a synthetic corpus), and that whole span is held under
-   ACCESS EXCLUSIVE. A plain ``DROP INDEX`` takes ACCESS EXCLUSIVE too, which
+   it (PG 16.15, a synthetic corpus), and a second reviewer at 13.8 s without
+   it and 29.65 s with it (PG 16.16, a copy of the real corpus: 4,244 plans,
+   121 MB of bodies, 2026-12-06). That whole span is held under ACCESS
+   EXCLUSIVE. A plain ``DROP INDEX`` takes ACCESS EXCLUSIVE too, which
    the ``ALTER`` needs anyway, so dropping it here costs no extra lock window;
    ``CONCURRENTLY`` is impossible inside a transaction and would only drop it
    after the rewrite had already paid for rebuilding it.
@@ -62,14 +64,28 @@ What
 
    ⚠️ **This REWRITES the table under ACCESS EXCLUSIVE** for one
    ``to_tsvector`` parse pass over every title and body — about 97 MB of
-   bodies on prod — plus a rebuild of every remaining index. The rewrite's
-   duration was NOT measured on production; the 20–30 s figures above are
-   query latency, not this ``ALTER``. Reads and writes of
-   ``agent.work_artifacts`` block for that window. ``SET LOCAL lock_timeout``
-   bounds only the WAIT for the lock (a queued ACCESS EXCLUSIVE request blocks
-   every reader that arrives behind it, and the slow ``?q=`` reads this
-   revision exists to fix run 20–30 s), so a busy table fails the deploy fast
-   and it is retried, rather than stalling the API behind one long reader.
+   bodies on prod on 2026-11-09 — plus a rebuild of every remaining index.
+   Reads and writes of ``agent.work_artifacts`` block for that window. It
+   lasts about one full parse of the corpus: on the real-corpus copy above,
+   one full parse took 13.0 s and this ``ALTER`` 13.8 s, 1.06 times as long.
+   On production one full parse took 29.9 s on 2026-11-09 (the zero-hit page
+   above), so expect a stall of about 30 s, and longer as the corpus grows.
+   That is a projection: the rewrite has not run on production. The 20–32 s
+   figures above are query latency, not this ``ALTER``.
+
+   ``SET LOCAL lock_timeout`` bounds only the WAIT for the lock (a queued
+   ACCESS EXCLUSIVE request blocks every reader that arrives behind it, and
+   the slow ``?q=`` reads this revision exists to fix run 20–32 s), so a busy
+   table fails the migration fast rather than stalling the API behind one
+   long reader. Nothing retries it. The migrator runs ``alembic upgrade
+   head`` once, and the failure rolls back cleanly (measured locally: the
+   version, the extension, the column and the old index are all unchanged
+   afterwards). The ``schema-order`` job of ``deploy-web.yml`` then holds
+   every web deploy that carries this revision until a ``migrate.yml`` run
+   succeeds, and ``migrate.yml`` runs again only at 03:00 UTC, on a manual
+   dispatch, or on the next push under ``backend/alembic/``. So whoever
+   lands this revision watches its ``migrate.yml`` run and dispatches it
+   again if the lock wait timed out.
 
 4. ``ix_work_artifacts_search_tsv`` — GIN on ``search_tsv``, the full-text
    arm's index.
@@ -109,7 +125,12 @@ this: it compares the installed extensions before the upgrade with those
 after the downgrade. The drop carries NO ``CASCADE``: if something this
 revision did not create has come to depend on ``pg_trgm`` (an operator's
 ad-hoc trigram index), the downgrade fails loudly, naming the dependant,
-instead of destroying it. ``IF NOT EXISTS`` means the upgrade may have found
+instead of destroying it. When it fails that way, the autocommit block has
+already committed: the expression index is back and the two new indexes are
+gone, but the revision is still stamped, so an ``upgrade head`` does
+nothing. Remove the dependant and re-run the downgrade; every statement is
+guarded by ``IF [NOT] EXISTS``, so it converges, and an upgrade after it
+rebuilds the new indexes. ``IF NOT EXISTS`` means the upgrade may have found
 the extension already installed; the downgrade drops it all the same, which
 costs nothing while nothing depends on it.
 """
