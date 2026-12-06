@@ -562,7 +562,7 @@ def _search_predicate(q: str) -> ColumnElement[bool]:
     arm matches the STORED ``search_tsv`` (``ix_work_artifacts_search_tsv``)
     — never ``to_tsvector(...)`` of the body, which re-parsed every ~26 KB
     body on any plan that left the old expression index (20-32 s per request
-    on prod, for rare and common terms alike, with or without the
+    on prod, for rare, zero-hit and common terms alike, with or without the
     slug arm). Because the value is stored, even a plan that does NOT use the
     index — a seq-scan count for a term most rows carry, a keyset walk that
     filters — reads a vector instead of parsing. The slug arm's
