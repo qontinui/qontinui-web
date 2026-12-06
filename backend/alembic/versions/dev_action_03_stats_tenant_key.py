@@ -1,7 +1,9 @@
 """dev_action_03_stats_tenant_key — tenant-key coord.dev_action_stats (expand)
 
 Revision ID: dev_action_03_stats_tenant_key
-Revises: coord_test_importance_01
+Revises: coord_test_importance_01 (the number 03 follows web#2102's
+dev_action_02_restart_lkg_kind, still open when this was authored; the two are
+independent and land-time re-point orders the chain)
 Create Date: 2026-12-06
 
 Phase 7b of plan ``2026-10-27-bayesian-consequence-model-for-the-dev-twin``
@@ -51,8 +53,6 @@ down_revision: str = "coord_test_importance_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_NIL = "00000000-0000-0000-0000-000000000000"
-
 
 def _index_is_invalid(index_name: str) -> bool:
     """True when ``coord.<index_name>`` exists and is INVALID (a failed build)."""
@@ -74,47 +74,76 @@ def _index_is_invalid(index_name: str) -> bool:
     )
 
 
+def _index_exists(index_name: str) -> bool:
+    """True when ``coord.<index_name>`` exists (valid or not)."""
+    return bool(
+        op.get_bind()
+        .execute(
+            text("SELECT to_regclass(:qualified) IS NOT NULL"),
+            {"qualified": f"coord.{index_name}"},
+        )
+        .scalar()
+    )
+
+
 def upgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute(
-        f"""
+        """
         ALTER TABLE coord.dev_action_stats
             ADD COLUMN IF NOT EXISTS tenant_id uuid NOT NULL
-            DEFAULT '{_NIL}'
+            DEFAULT '00000000-0000-0000-0000-000000000000'
         """
     )
     op.execute("RESET lock_timeout")
 
-    # Attribute history to the sole owner tenant, only when it is unambiguous.
-    op.execute(
-        f"""
-        WITH owners AS (
-            SELECT s.tenant_id AS tenant_id
-              FROM coord.dev_action_snapshots s
-             WHERE s.tenant_id IS NOT NULL AND s.device_id IS NOT NULL
-            UNION
-            SELECT d.tenant_id
-              FROM coord.dev_action_snapshots s
-              JOIN coord.devices d ON d.device_id = s.device_id
-             WHERE d.tenant_id IS NOT NULL
-        ), sole AS (
-            SELECT MIN(tenant_id::text)::uuid AS tenant_id
-              FROM owners
-            HAVING COUNT(*) = 1
-        )
-        UPDATE coord.dev_action_stats st
-           SET tenant_id = sole.tenant_id
-          FROM sole
-         WHERE st.tenant_id = '{_NIL}'
-        """
-    )
-
+    # Everything below runs in autocommit, so the ALTER's ACCESS EXCLUSIVE lock
+    # is released by the commit that opens this block and the backfill takes
+    # row locks only, never a table lock.
     with op.get_context().autocommit_block():
+        # The backfill runs only on the first pass: once the unique index
+        # exists the new coord may already be filing rows in the nil partition
+        # on purpose, and a re-run must not move them or collide with them.
+        if not _index_exists("dev_action_stats_tenant_key_uq"):
+            # Attribute history to the sole owner tenant, only when it is
+            # unambiguous.
+            op.execute(
+                """
+                WITH owners AS (
+                    SELECT s.tenant_id AS tenant_id
+                      FROM coord.dev_action_snapshots s
+                     WHERE s.tenant_id IS NOT NULL
+                    UNION
+                    SELECT d.tenant_id
+                      FROM coord.dev_action_snapshots s
+                      JOIN coord.devices d ON d.device_id = s.device_id
+                     WHERE d.tenant_id IS NOT NULL
+                ), sole AS (
+                    SELECT MIN(tenant_id::text)::uuid AS tenant_id
+                      FROM owners
+                    HAVING COUNT(*) = 1
+                )
+                UPDATE coord.dev_action_stats st
+                   SET tenant_id = sole.tenant_id
+                  FROM sole
+                 WHERE st.tenant_id = '00000000-0000-0000-0000-000000000000'
+                """
+            )
         # A failed earlier CONCURRENTLY build leaves an INVALID index that
         # IF NOT EXISTS would keep. Drop it so the CREATE below rebuilds it.
         if _index_is_invalid("dev_action_stats_tenant_key_uq"):
             op.execute(
                 "DROP INDEX CONCURRENTLY IF EXISTS coord.dev_action_stats_tenant_key_uq"
+            )
+        if _index_is_invalid("dev_action_stats_tenant_lookup_idx"):
+            op.execute(
+                "DROP INDEX CONCURRENTLY IF EXISTS "
+                "coord.dev_action_stats_tenant_lookup_idx"
+            )
+        if _index_is_invalid("dev_action_snapshots_tenant_started_idx"):
+            op.execute(
+                "DROP INDEX CONCURRENTLY IF EXISTS "
+                "coord.dev_action_snapshots_tenant_started_idx"
             )
         op.execute(
             """
@@ -155,3 +184,4 @@ def downgrade() -> None:
         )
     op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute("ALTER TABLE coord.dev_action_stats DROP COLUMN IF EXISTS tenant_id")
+    op.execute("RESET lock_timeout")
