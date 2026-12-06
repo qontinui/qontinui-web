@@ -2,22 +2,26 @@
 
 Phase 6.0 (web migration) of plan
 ``2026-11-07-coord-shadow-test-selector-and-its-assessment`` (qontinui-dev-notes,
-"plan D"). Creates two new, empty tables and three indexes, one of them on plan
-C's existing ``coord.test_selection_decisions``::
+"plan D"). Creates two new, empty tables, one secondary index on the new inputs
+table, and one partial UNIQUE index on plan C's existing
+``coord.test_selection_decisions`` (the tables' primary keys are their own
+indexes besides)::
 
     coord.test_selection_inputs (decision_id -> test_selection_decisions.id, ...)
         idx_test_selection_inputs_tenant_created (tenant_id, created_at DESC)
     coord.test_selection_core_sets (tenant_id, pinned_digest) PRIMARY KEY
     coord.test_selection_decisions
         uq_test_selection_decisions_shadow  UNIQUE (repo, job, ref_class, head_sha,
-            COALESCE(proposal_id, nil uuid), selector_version)
+            proposal_id, selector_version) NULLS NOT DISTINCT
             WHERE source = 'coord_selector'
 
 Why this storage exists
 =======================
 
-Plan D's shadow selector door decides, for each typed job on a candidate or a
-PR head, which tests it WOULD have run, and records that decision as a
+Plan D's shadow selector door (not yet written; this revision lands its storage
+first, per ``alembic-sole-authorship``) will decide, for each typed job on a
+candidate or a PR head, which tests it WOULD have run, and record that decision
+as a
 ``source = 'coord_selector'`` row in plan C's ``coord.test_selection_decisions``
 (``coord_test_selection_01``). A shadow decision is never a verdict; its whole
 value is the later assessment -- comparing what the selector would have skipped
@@ -38,15 +42,18 @@ INPUTS, not only its digests, and plan C's row carries digests only:
 * ``uq_test_selection_decisions_shadow`` -- plan C's only unique index,
   ``uq_test_selection_decisions_repo_check_run``, keys on ``check_run_id``,
   which is normally NULL on a selector row (it decides before any check run
-  exists). With nothing unique on a shadow row, coord's 60 s ticker re-deciding
-  the same head, or a new leader after a failover, would write duplicate
-  decisions and double-count them in the assessment. coord's worker INSERTs
-  shadow rows with ``ON CONFLICT DO NOTHING`` against THIS index. ``proposal_id``
-  is folded through ``COALESCE`` to the nil uuid because a NULL never conflicts
-  with a NULL, and an off-train decision (no proposal) is exactly the case that
-  must still dedupe. It is partial on ``source = 'coord_selector'`` so plan C's
-  ``ci_annotation`` rows (one per check run, shards and attempts included) are
-  untouched.
+  exists). With nothing unique on a shadow row, a 60 s ticker re-deciding the
+  same head, or a new leader after a failover, would write duplicate decisions
+  and double-count them in the assessment. The contract for the coming writer:
+  it INSERTs shadow rows with ``ON CONFLICT (repo, job, ref_class, head_sha,
+  proposal_id, selector_version) WHERE source = 'coord_selector' DO NOTHING``
+  against THIS index. The index is ``NULLS NOT DISTINCT`` (PostgreSQL 15+)
+  because ``proposal_id`` is NULL on every off-train decision, and
+  ``ref_class`` / ``selector_version`` are nullable in plan C's table: under
+  the default NULLS DISTINCT, any NULL key column would make every row unique
+  and the dedupe would silently not happen. It is partial on
+  ``source = 'coord_selector'`` so plan C's ``ci_annotation`` rows (one per
+  check run, shards and attempts included) are untouched.
 
 Schema notes
 ============
@@ -61,21 +68,30 @@ Schema notes
 * Digests are lowercase 64-hex (sha256); shas are 40-hex, the convention of the
   parent table.
 
-Indexes are built CONCURRENTLY in ``autocommit_block()``. For the new table that
-keeps coord's migration classifier at ``AutoSafe`` rather than
-``AutoSafeIfNewTables`` (cf. ``coord_test_result_heads_01``); for
-``test_selection_decisions``, which already holds rows in production, a plain
-CREATE INDEX would take a SHARE lock blocking coord's ingest for the build.
+Both indexes are built CONCURRENTLY in ``autocommit_block()``, the parent's
+convention. For ``test_selection_decisions``, which already holds rows, a plain
+CREATE INDEX would take a SHARE lock blocking coord's ingest for the build. A
+killed CONCURRENTLY build leaves an INVALID index that ``IF NOT EXISTS`` would
+then skip, so ``upgrade()`` reads ``pg_index.indisvalid`` after each build and
+REFUSES an invalid one with the recovery named (cf.
+``cirscope_02_devices_ci_runner_scope_index``). The downgrade drops the shadow
+index CONCURRENTLY too, since this revision does not own that table.
+
+``CREATE TABLE coord.test_selection_inputs`` takes a SHARE ROW EXCLUSIVE lock on
+``coord.test_selection_decisions`` to add the foreign key, so it runs under
+``SET LOCAL lock_timeout = '3s'``: a long-held lock there fails this revision
+fast instead of queueing coord's ingest behind it.
 
 Idempotency / authorship posture
 ================================
 * ``CREATE TABLE IF NOT EXISTS`` / ``CREATE ... INDEX CONCURRENTLY IF NOT EXISTS``,
   with a symmetric ``downgrade()``.
 * alembic is the SOLE author of the ``coord.*`` schema (served policy
-  ``production-and-cost`` ``alembic-sole-authorship``). coord only INSERTs,
-  SELECTs and prune-DELETEs these tables, and its reads degrade on ``42P01`` /
-  ``42703`` (the shadow door records nothing and the assessment reports
-  UNKNOWN), never a silent empty.
+  ``production-and-cost`` ``alembic-sole-authorship``). coord does not write
+  these tables yet. The contract for its coming writer and readers: INSERT,
+  SELECT and prune-DELETE only, and a read degrades on ``42P01`` / ``42703``
+  (the shadow door records nothing and the assessment reports UNKNOWN), never
+  to a silent empty.
 
 Chaining
 ========
@@ -92,6 +108,8 @@ Create Date: 2026-12-06
 
 from collections.abc import Sequence
 
+import sqlalchemy as sa
+
 from alembic import op
 
 # revision identifiers, used by Alembic.
@@ -100,9 +118,48 @@ down_revision: str | None = "coord_test_importance_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+INPUTS_INDEX = "idx_test_selection_inputs_tenant_created"
+SHADOW_INDEX = "uq_test_selection_decisions_shadow"
+
+
+def _require_valid(index_name: str, table: str) -> None:
+    """Refuse unless ``coord.<index_name>`` exists and is ``indisvalid``."""
+    valid = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT i.indisvalid FROM pg_index i "
+                "JOIN pg_class c ON c.oid = i.indexrelid "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'coord' AND c.relname = :n"
+            ),
+            {"n": index_name},
+        )
+        .scalar()
+    )
+    if valid is not True:
+        if valid is None:
+            raise RuntimeError(
+                f"coord.{index_name} is absent after CREATE INDEX CONCURRENTLY IF "
+                "NOT EXISTS reported success; nothing was left to drop. Re-run "
+                "this revision and inspect the database if it persists."
+            )
+        raise RuntimeError(
+            f"coord.{index_name} is INVALID after CREATE INDEX CONCURRENTLY IF NOT "
+            "EXISTS — a killed concurrent build left it (IF NOT EXISTS skipped it). "
+            "If pg_stat_progress_create_index shows no build still running on "
+            f"coord.{table}, run `DROP INDEX CONCURRENTLY coord.{index_name}` "
+            "(it drops an INVALID index without blocking the table) and re-run "
+            "this revision."
+        )
+
 
 def upgrade() -> None:
-    """Create the two shadow-selector tables and the three indexes. Idempotent."""
+    """Create the two shadow-selector tables and the two indexes. Idempotent."""
+    # The FK takes a SHARE ROW EXCLUSIVE lock on coord.test_selection_decisions;
+    # bound the wait so a held lock fails this revision instead of queueing
+    # coord's ingest behind it.
+    op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute(
         """
         CREATE TABLE IF NOT EXISTS coord.test_selection_inputs (
@@ -126,6 +183,7 @@ def upgrade() -> None:
         )
         """
     )
+    op.execute("SET LOCAL lock_timeout = DEFAULT")
     op.execute(
         """
         COMMENT ON COLUMN coord.test_selection_inputs.decision_id IS
@@ -135,7 +193,7 @@ def upgrade() -> None:
     op.execute(
         """
         COMMENT ON COLUMN coord.test_selection_inputs.tenant_id IS
-            'The repo''s proven owner tenant, equal to the decision row''s tenant_id.'
+            'The repo''s proven owner tenant; the writer sets it to the decision row''s tenant_id (not enforced by a constraint).'
         """
     )
     op.execute(
@@ -266,8 +324,9 @@ def upgrade() -> None:
             'Content-addressed pinned (always-run) core sets of the shadow selector (plan D), keyed on (tenant_id, pinned_digest).'
         """
     )
-    # CONCURRENTLY: keeps coord's migration classifier at AutoSafe for the new
-    # table, and does not block coord's ingest on the populated decisions table.
+    # CONCURRENTLY: does not block coord's ingest on the populated decisions
+    # table. Each build is then checked VALID, since IF NOT EXISTS would keep a
+    # killed build's INVALID leftover.
     with op.get_context().autocommit_block():
         op.execute(
             """
@@ -275,21 +334,29 @@ def upgrade() -> None:
                 ON coord.test_selection_inputs (tenant_id, created_at DESC)
             """
         )
+        _require_valid(INPUTS_INDEX, "test_selection_inputs")
         op.execute(
             """
             CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_test_selection_decisions_shadow
                 ON coord.test_selection_decisions
-                    (repo, job, ref_class, head_sha,
-                     COALESCE(proposal_id, '00000000-0000-0000-0000-000000000000'::uuid),
-                     selector_version)
+                    (repo, job, ref_class, head_sha, proposal_id, selector_version)
+                NULLS NOT DISTINCT
                 WHERE source = 'coord_selector'
             """
         )
+        _require_valid(SHADOW_INDEX, "test_selection_decisions")
 
 
 def downgrade() -> None:
-    """Drop the shadow-row unique index and the two shadow-selector tables."""
-    op.execute("DROP INDEX IF EXISTS coord.uq_test_selection_decisions_shadow")
+    """Drop the shadow-row unique index and the two shadow-selector tables.
+
+    The shadow index sits on plan C's table, which this revision does not own,
+    so it is dropped CONCURRENTLY rather than under an ACCESS EXCLUSIVE lock.
+    """
+    with op.get_context().autocommit_block():
+        op.execute(
+            "DROP INDEX CONCURRENTLY IF EXISTS coord.uq_test_selection_decisions_shadow"
+        )
     op.execute("DROP INDEX IF EXISTS coord.idx_test_selection_inputs_tenant_created")
     op.execute("DROP TABLE IF EXISTS coord.test_selection_core_sets")
     op.execute("DROP TABLE IF EXISTS coord.test_selection_inputs")
