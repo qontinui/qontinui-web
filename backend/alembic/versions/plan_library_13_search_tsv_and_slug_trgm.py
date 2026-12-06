@@ -68,17 +68,20 @@ What
    ``to_tsvector`` parse pass over every title and body — about 97 MB of
    bodies on prod on 2026-11-09 — plus a rebuild of every remaining index.
    Reads and writes of ``agent.work_artifacts`` block for that window. It
-   lasts about one full parse of the corpus: on the 4,244-plan copy above,
-   one full parse took 13.0 s and this ``ALTER`` 13.8 s, 1.06 times as long. On
-   production one full parse took 29.9 s on 2026-11-09 (the zero-hit page
-   above), so expect a stall of about 30 s at that day's size. Since then
-   the organisation's plan count has grown by a third (3,244 then, 4,323 on
-   2026-12-06) and its row count by two fifths (3,908 then, 5,508), so at
-   today's size expect about 40 to 45 s, and longer as the corpus grows:
-   about 40 s scaling the parse by plans, about 45 s scaling it by rows and
-   allowing the 1.06 above. Both are projections: the rewrite has not run on
-   production. The 20–32 s figures above are query latency, not this
-   ``ALTER``.
+   lasts about one parse of every row: on the 4,244-plan copy above, one
+   full parse took 13.0 s and this ``ALTER`` 13.8 s, 1.06 times as long. On
+   production the zero-hit page above took 29.9 s on 2026-11-09, but it
+   parsed only the organisation's 3,244 plans: PostgreSQL orders a scan's
+   filter conditions by estimated cost, so the cheap ``kind = 'plan'`` test
+   ran first and no other row was parsed. This ``ALTER`` parses every row.
+   At that day's size (3,908 rows) that projects to about 32 s if the other
+   rows cost nothing to parse, and about 38 s if each costs as much as an
+   average plan. At the size of 2026-12-06 (the organisation's 4,323 plans
+   and 5,508 rows) the same two cases give about 42 s and 54 s. It is more
+   if the other rows are larger than the plans or the table holds other
+   organisations' rows, and it grows with the corpus. These are
+   projections: the rewrite has not run on production. The 20–32 s figures
+   above are query latency, not this ``ALTER``.
 
    ``SET LOCAL lock_timeout`` bounds only the WAIT for the lock (a queued
    ACCESS EXCLUSIVE request blocks every reader that arrives behind it, and
@@ -87,18 +90,21 @@ What
    long reader. Nothing retries it. The migrator runs ``alembic upgrade
    head`` once, and the failure rolls back cleanly (measured locally: the
    version, the extension, the column and the old index are all unchanged
-   afterwards). The ``schema-order`` job of ``deploy-web.yml`` waits while a
-   ``migrate.yml`` run covering this revision is queued or running, and, for
-   up to about 90 minutes after the job starts, while no such run exists
-   yet. Once the newest covering run has failed and none is in flight, it fails
-   every web deploy that carries this revision (the prior image keeps
-   serving), and the failed deploy run is not resumed. ``migrate.yml`` runs
-   again at 03:00 UTC, on a dispatch (by hand, or by coord's deploy/migrate
-   gate executor), or on a push to main that touches ``backend/alembic/``,
-   ``backend/pyproject.toml`` or ``backend/poetry.lock``. So whoever lands
-   this revision watches its ``migrate.yml`` run. If the lock wait timed
-   out, they dispatch ``migrate.yml`` again and, once it succeeds, re-run
-   ``deploy-web.yml``.
+   afterwards). The ``schema-order`` job of ``deploy-web.yml`` waits for a
+   ``migrate.yml`` run covering this revision: while that run is queued, or
+   none exists yet (a cancelled run counts as none), up to about 90 minutes
+   after the job starts; once the run's job has started, up to 27 minutes
+   from that start, but never past 117 minutes after the job starts. When a
+   limit passes, the job fails that deploy. Once the newest covering run has
+   failed and none is in flight, it fails every web deploy that carries this
+   revision (the prior image keeps serving), and the failed deploy run is
+   not resumed.
+   ``migrate.yml`` runs again at 03:00 UTC, on a dispatch (by hand, or by
+   coord's deploy/migrate gate executor), or on a push to main that touches
+   ``backend/alembic/``, ``backend/pyproject.toml`` or
+   ``backend/poetry.lock``. So whoever lands this revision watches its
+   ``migrate.yml`` run. If the lock wait timed out, they dispatch
+   ``migrate.yml`` again and, once it succeeds, re-run ``deploy-web.yml``.
 
 4. ``ix_work_artifacts_search_tsv`` — GIN on ``search_tsv``, the full-text
    arm's index.
