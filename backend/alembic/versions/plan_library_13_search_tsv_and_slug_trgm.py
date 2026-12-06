@@ -99,11 +99,19 @@ planner can never use. The remedy the error names: wait until
 
 Downgrade restores the expression index (concurrently, before anything is
 dropped, so the old predicate never runs unindexed), drops the two new
-indexes and the column. It leaves ``pg_trgm`` installed: ``IF NOT EXISTS``
-means this revision cannot know whether it created the extension or found it,
-and dropping one that something else (an operator's ad-hoc index, a later
-revision) depends on would fail or, with CASCADE, destroy that dependant.
-An installed, unused extension costs nothing.
+indexes and the column, and then drops ``pg_trgm``. No other revision
+creates the extension, and once the trigram index is gone nothing in the
+schema depends on it, so the downgrade is a real drop rather than a no-op —
+the rule ``coord_pgss_ext_01_enable_pg_stat_statements`` states for its own
+extension (``vector`` is left in place on downgrade only because columns
+depend on its type). ``Migration Reversal Tested`` holds every revision to
+this: it compares the installed extensions before the upgrade with those
+after the downgrade. The drop carries NO ``CASCADE``: if something this
+revision did not create has come to depend on ``pg_trgm`` (an operator's
+ad-hoc trigram index), the downgrade fails loudly, naming the dependant,
+instead of destroying it. ``IF NOT EXISTS`` means the upgrade may have found
+the extension already installed; the downgrade drops it all the same, which
+costs nothing while nothing depends on it.
 """
 
 from collections.abc import Sequence
@@ -189,9 +197,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Restore the expression index first, then drop the new indexes and column.
-
-    ``pg_trgm`` stays installed — see the module docstring.
+    """Restore the expression index first, then drop the new indexes, the
+    column and ``pg_trgm`` (no CASCADE) — see the module docstring.
     """
     with op.get_context().autocommit_block():
         op.execute(
@@ -210,3 +217,6 @@ def downgrade() -> None:
 
     op.execute("SET LOCAL lock_timeout = '5s'")
     op.execute("ALTER TABLE agent.work_artifacts DROP COLUMN IF EXISTS search_tsv")
+    # Last, once the trigram index above is gone. No CASCADE: a dependant this
+    # revision did not create fails the downgrade instead of being destroyed.
+    op.execute("DROP EXTENSION IF EXISTS pg_trgm")
