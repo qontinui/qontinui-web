@@ -26,7 +26,7 @@ from tests._alembic_harness import (
     run_alembic,
 )
 
-_PARENT_REVISION_ID = "repair_flake_reasons_01_partial_idx"
+_PARENT_REVISION_ID = "coord_pr_events_phantom_close_head_idx"
 _AUTOVAC_REVISION_ID = "coord_test_results_autovac_01"
 
 
