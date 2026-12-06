@@ -81,6 +81,14 @@ index CONCURRENTLY too, since this revision does not own that table.
 ``coord.test_selection_decisions`` to add the foreign key, so it runs under
 ``SET LOCAL lock_timeout = '3s'``: a long-held lock there fails this revision
 fast instead of queueing coord's ingest behind it.
+The ``SET LOCAL`` ends with the migration transaction (and ``env.py`` resets
+``lock_timeout`` after each revision), so nothing restores it by hand.
+
+Merge-train classifier disposition
+==================================
+The ``indisvalid`` probe runs SQL through ``op.get_bind().execute``, which
+coord's migration classifier does not admit, so this PR takes the escalated
+land path -- the same trade ``cirscope_02`` makes, acceptable for additive DDL.
 
 Idempotency / authorship posture
 ================================
@@ -183,7 +191,6 @@ def upgrade() -> None:
         )
         """
     )
-    op.execute("SET LOCAL lock_timeout = DEFAULT")
     op.execute(
         """
         COMMENT ON COLUMN coord.test_selection_inputs.decision_id IS
