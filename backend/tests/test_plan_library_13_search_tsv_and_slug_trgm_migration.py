@@ -25,8 +25,8 @@ pinning:
   rewrite (so the rewrite does not rebuild it under ACCESS EXCLUSIVE), and a
   re-run over an INVALID index a failed concurrent build left behind fails
   loudly instead of stamping the revision;
-* the round trip removes and restores the column and both indexes, and the
-  downgrade puts the old expression index back.
+* the round trip removes and restores the column, both indexes and
+  ``pg_trgm``, and the downgrade puts the old expression index back.
 
 Substrate is ``tests/_alembic_harness``. ⚠️ A skip proves nothing — point it at
 a live instance with ``QONTINUI_TEST_PG`` / ``QONTINUI_TEST_PG_DSN``.
@@ -154,6 +154,8 @@ def test_the_ddl_is_idempotent_and_concurrent() -> None:
     # inside the transaction (next test).
     assert source.count("DROP INDEX CONCURRENTLY IF EXISTS") == 2
     assert "CREATE EXTENSION IF NOT EXISTS pg_trgm" in source
+    # The downgrade drops it again, and without CASCADE (module docstring).
+    assert 'op.execute("DROP EXTENSION IF EXISTS pg_trgm")' in source
     assert "ADD COLUMN IF NOT EXISTS search_tsv tsvector" in source
     assert "DROP COLUMN IF EXISTS search_tsv" in source
 
@@ -285,6 +287,14 @@ def _index(engine: Engine, name: str) -> tuple[str, bool] | None:
     return (str(row[0]), bool(row[1])) if row is not None else None
 
 
+def _extension_installed(engine: Engine, name: str) -> bool:
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT 1 FROM pg_extension WHERE extname = :name"), {"name": name}
+        ).first()
+    return row is not None
+
+
 def _search_tsv_generation(engine: Engine) -> str | None:
     """The column's generation expression as PostgreSQL stores it, or None."""
     with engine.connect() as conn:
@@ -329,12 +339,14 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         old = _index(engine, _OLD_INDEX)
         assert old is not None and old[1], old
         assert "to_tsvector" in old[0], old[0]
+        assert not _extension_installed(engine, "pg_trgm")
 
         run_alembic(root, db_url, "upgrade", "head")
         assert _search_tsv_generation(engine) is not None
         assert _index(engine, _TSV_INDEX) is not None
         assert _index(engine, _TRGM_INDEX) is not None
         assert _index(engine, _OLD_INDEX) is None
+        assert _extension_installed(engine, "pg_trgm")
 
 
 @pytest.fixture(scope="module")
