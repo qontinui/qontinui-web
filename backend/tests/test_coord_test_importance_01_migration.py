@@ -83,10 +83,8 @@ _REVISION_FILENAME = "coord_test_importance_01_importance_and_quarantine_store.p
 
 # Pinned as literals, not read back from the module. A re-chain moves the
 # revision's down_revision, its `Revises:` line and these constants together.
-_PARENT_REVISION_ID = "warm_swept_01_sessions_warm_swept_at"
-_PARENT_TABLE = "sessions"
-_PARENT_COLUMN = "warm_swept_at"
-_PARENT_INDEX = "idx_sessions_closed_warm_unswept"
+_PARENT_REVISION_ID = "repair_flake_reasons_01_partial_idx"
+_PARENT_INDEX = "idx_pr_events_repair_flake_reasons"
 
 _SCHEMA = "coord"
 _COUNTS = "test_importance_counts"
@@ -324,10 +322,10 @@ _CONSTRAINTS: dict[str, dict[str, str]] = {
         "test_quarantines_pkey": "PRIMARY KEY (id)",
         "ck_test_quarantines_expires_after_created": "CHECK ((expires_at > created_at))",
         "ck_test_quarantines_owner_ref_not_blank": (
-            "CHECK ((owner_ref ~ '[^[:space:]]'::text))"
+            "CHECK ((owner_ref ~ '\\S'::text))"
         ),
         "ck_test_quarantines_diagnosis_detail_not_blank": (
-            "CHECK ((diagnosis_detail ~ '[^[:space:]]'::text))"
+            "CHECK ((diagnosis_detail ~ '\\S'::text))"
         ),
         "ck_test_quarantines_lifted_at_iff_lift_reason": (
             "CHECK (((lifted_at IS NULL) = (lift_reason IS NULL)))"
@@ -934,17 +932,8 @@ def migrated() -> Iterator[Engine]:
 
 
 def _parent_objects_exist(engine: Engine) -> bool:
-    """The parent adds a COLUMN and an INDEX on it; both must be present."""
-    return index_exists(engine, _PARENT_INDEX) and bool(
-        scalar(
-            engine,
-            "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
-            "WHERE table_schema = :s AND table_name = :t AND column_name = :c)",
-            s=_SCHEMA,
-            t=_PARENT_TABLE,
-            c=_PARENT_COLUMN,
-        )
-    )
+    """The parent adds one partial INDEX on coord.pr_events; it must be present."""
+    return index_exists(engine, _PARENT_INDEX)
 
 
 @_needs_pg
