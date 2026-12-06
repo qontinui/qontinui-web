@@ -112,7 +112,7 @@ def test_the_search_constant_is_unqualified_and_covers_title_and_body() -> None:
     A table-qualified spelling also *works* in ``CREATE INDEX`` (PostgreSQL
     discards the qualification), which is precisely why an old drift between
     the model and this index was invisible. The constant is now the stored
-    column's generation expression (``plan_library_12``), which may reference
+    column's generation expression (``plan_library_13``), which may reference
     only the row's own columns, so unqualified is required there too.
     """
     assert SEARCH_TSVECTOR_SQL.startswith("to_tsvector('english', ")
@@ -135,7 +135,7 @@ def _normalized_sql(sql: str) -> str:
 def test_the_migration_ddl_spells_the_same_search_expression() -> None:
     """Model constant vs this revision's index DDL.
 
-    The index is gone at head, but ``plan_library_12``'s downgrade recreates
+    The index is gone at head, but ``plan_library_13``'s downgrade recreates
     it with this same expression and its generated column carries it too, so
     the three spellings still have to agree.
 
@@ -279,7 +279,7 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         assert "ix_work_artifacts_work_unit_slug" in indexes
         assert "gin" in indexes["ix_work_artifacts_repos"].lower()
         # This revision's expression index is replaced at head by the stored
-        # vector's (plan_library_12_search_tsv_and_slug_trgm, whose own test
+        # vector's (plan_library_13_search_tsv_and_slug_trgm, whose own test
         # walks that change).
         assert "ix_work_artifacts_search" not in indexes
         assert "gin" in indexes["ix_work_artifacts_search_tsv"].lower()

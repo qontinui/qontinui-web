@@ -557,7 +557,7 @@ def _search_predicate(q: str) -> ColumnElement[bool]:
     everything.
 
     Each arm has its own GIN index
-    (``plan_library_12_search_tsv_and_slug_trgm``), so the OR is a BitmapOr
+    (``plan_library_13_search_tsv_and_slug_trgm``), so the OR is a BitmapOr
     of two index scans rather than a filter evaluated per row. The full-text
     arm matches the STORED ``search_tsv`` (``ix_work_artifacts_search_tsv``)
     — never ``to_tsvector(...)`` of the body, which re-parsed every ~26 KB

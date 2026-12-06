@@ -1,4 +1,4 @@
-"""Round-trip, shape and plan test for ``plan_library_12_search_tsv_and_slug_trgm``.
+"""Round-trip, shape and plan test for ``plan_library_13_search_tsv_and_slug_trgm``.
 
 Phase 1 of ``2026-11-09-plan-library-full-text-search-seq-scans-past-its-read-timeout``.
 ``GET /plan-library?q=`` took 20-32 s on prod because no plan used the old
@@ -56,8 +56,8 @@ from tests._alembic_harness import (
     upgrade_execute_calls,
 )
 
-_REVISION_ID = "plan_library_12_search_tsv_and_slug_trgm"
-_REVISION_FILENAME = "plan_library_12_search_tsv_and_slug_trgm.py"
+_REVISION_ID = "plan_library_13_search_tsv_and_slug_trgm"
+_REVISION_FILENAME = "plan_library_13_search_tsv_and_slug_trgm.py"
 _TSV_INDEX = "ix_work_artifacts_search_tsv"
 _TRGM_INDEX = "ix_work_artifacts_slug_trgm"
 _OLD_INDEX = "ix_work_artifacts_search"
