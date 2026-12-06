@@ -21,7 +21,7 @@ rows, ~26 KB average body). ``EXPLAIN (ANALYZE, BUFFERS)`` of both statements
 off: the count took a bitmap scan on ``ix_work_artifacts_kind_status`` and
 re-ran ``to_tsvector('english', coalesce(title, '') || ' ' || coalesce(body,
 ''))`` per row, and the page walked ``ix_work_artifacts_org_created_id``
-backward parsing every body (29.9 s for a zero-hit term). The planner
+backward parsing every body (29.9 s for a term with one match). The planner
 under-estimates matches and prices the parse at its procost of 100, blind to
 the body size, so every plan that leaves the expression index pays one full
 parse of the corpus.
@@ -70,7 +70,7 @@ What
    Reads and writes of ``agent.work_artifacts`` block for that window. It
    lasts about one parse of every row: on the 4,244-plan copy above, one
    full parse took 13.0 s and this ``ALTER`` 13.8 s, 1.06 times as long. On
-   production the zero-hit page above took 29.9 s on 2026-11-09, but it
+   production the page above took 29.9 s on 2026-11-09, but it
    parsed only the organisation's 3,244 plans: PostgreSQL orders a scan's
    filter conditions by estimated cost, so the cheap ``kind = 'plan'`` test
    ran first and no other row was parsed. This ``ALTER`` parses every row.
@@ -80,7 +80,7 @@ What
    and 5,508 rows) the same two cases give about 42 s and 54 s. Each figure
    scales the page's one timing, and the same 3,244-plan parse took 20.7 to
    32.4 s in the four of the Phase 0 diagnostic's six statements that
-   parsed every plan (its three counts and the zero-hit page), so each
+   parsed every plan (its three counts and the 29.9 s page), so each
    could be about 31 percent lower or 8.5 percent higher: the 2026-12-06
    cases lie between about 29 s and 58 s. It is more if the other rows are
    larger than the plans or the table holds other organisations' rows, and
