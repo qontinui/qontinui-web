@@ -1,7 +1,7 @@
 """agent.work_artifacts — store the search vector; index both ``?q=`` arms
 
 Revision ID: plan_library_13_search_tsv_and_slug_trgm
-Revises: coord_reap_ledger_01_gate_evidence_branch_reap
+Revises: coord_test_importance_01
 Create Date: 2026-11-09
 
 Phase 1 of ``2026-11-09-plan-library-full-text-search-seq-scans-past-its-read-timeout``.
@@ -114,7 +114,7 @@ from alembic import op
 revision: str = "plan_library_13_search_tsv_and_slug_trgm"
 # One line, unannotated — see plan_library_06_scan_root_slug_census for why a
 # wrapped down_revision blocks coord deploys.
-down_revision = "coord_reap_ledger_01_gate_evidence_branch_reap"
+down_revision = "coord_test_importance_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
