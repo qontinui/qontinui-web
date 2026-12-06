@@ -1,6 +1,6 @@
 """agent.work_artifacts — store the search vector; index both ``?q=`` arms
 
-Revision ID: plan_library_12_search_tsv_and_slug_trgm
+Revision ID: plan_library_13_search_tsv_and_slug_trgm
 Revises: coord_reap_ledger_01_gate_evidence_branch_reap
 Create Date: 2026-11-09
 
@@ -55,7 +55,7 @@ What
    ``app.models.work_artifact.SEARCH_TSVECTOR_SQL`` copied VERBATIM (a
    migration must not follow the model as the model evolves; coord's
    migration classifier also refuses an f-string ``op.execute``).
-   ``tests/test_plan_library_12_search_tsv_and_slug_trgm_migration.py`` pins
+   ``tests/test_plan_library_13_search_tsv_and_slug_trgm_migration.py`` pins
    the two equal. A stored value means every plan shape — a seq-scan count, a
    keyset walk with a filter, a bitmap recheck — reads the vector instead of
    parsing the body.
@@ -111,7 +111,7 @@ from collections.abc import Sequence
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "plan_library_12_search_tsv_and_slug_trgm"
+revision: str = "plan_library_13_search_tsv_and_slug_trgm"
 # One line, unannotated — see plan_library_06_scan_root_slug_census for why a
 # wrapped down_revision blocks coord deploys.
 down_revision = "coord_reap_ledger_01_gate_evidence_branch_reap"

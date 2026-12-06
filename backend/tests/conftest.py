@@ -299,7 +299,7 @@ async def test_engine():
         vector_available = False
 
     # pg_trgm: agent.work_artifacts declares a ``gin_trgm_ops`` index on slug
-    # (``plan_library_12_search_tsv_and_slug_trgm``), which create_all cannot
+    # (``plan_library_13_search_tsv_and_slug_trgm``), which create_all cannot
     # build without the extension. Unguarded, unlike vector above: pg_trgm is
     # a contrib module, which the official postgres and pgvector images (CI's
     # substrate) and RDS all carry; a distro build packages contrib

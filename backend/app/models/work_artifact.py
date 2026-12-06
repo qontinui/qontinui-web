@@ -491,7 +491,7 @@ FOLLOWUP_ANCHOR_CHECKS: tuple[tuple[str, str], ...] = (
 #: STORED column ``agent.work_artifacts.search_tsv`` (a table column, excluded
 #: from the mapper: read it as ``WorkArtifact.__table__.c.search_tsv``).
 #:
-#: ``plan_library_12_search_tsv_and_slug_trgm`` copies it verbatim into the
+#: ``plan_library_13_search_tsv_and_slug_trgm`` copies it verbatim into the
 #: column's ``GENERATED ALWAYS AS (…) STORED`` clause (its test pins the two
 #: equal), and this model declares the column with it, so the vector the API
 #: matches against is the one PostgreSQL computes on every write.
@@ -591,7 +591,7 @@ class WorkArtifact(Base):
             "id",
         ),
         # The two ``?q=`` arms, one index each
-        # (``plan_library_12_search_tsv_and_slug_trgm``): the full-text arm
+        # (``plan_library_13_search_tsv_and_slug_trgm``): the full-text arm
         # matches the STORED ``search_tsv``; the slug arm's leading-wildcard
         # ``ILIKE`` is trigram-served, so their OR stays a BitmapOr.
         Index(
