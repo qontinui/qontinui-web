@@ -48,6 +48,8 @@ from tests._alembic_harness import (
     index_definition,
     index_exists,
     index_state,
+    invalidate_index,
+    is_superuser,
     run_alembic,
     scalar,
     table_exists,
@@ -145,6 +147,24 @@ def test_indexes_are_built_concurrently_in_an_autocommit_block() -> None:
         assert c.in_autocommit_block, c.sql
         assert "CONCURRENTLY" in (c.sql or "").upper(), c.sql
         assert "IF NOT EXISTS" in (c.sql or "").upper(), c.sql
+
+
+def test_the_downgrade_drops_the_shadow_index_concurrently() -> None:
+    """The decisions table is plan C's; its index is dropped without blocking it."""
+    source = _revision_source()
+    downgrade = source[source.index("def downgrade()") :]
+    assert "autocommit_block()" in downgrade
+    assert (
+        "DROP INDEX CONCURRENTLY IF EXISTS coord.uq_test_selection_decisions_shadow"
+        in downgrade
+    )
+
+
+def test_the_fk_table_is_created_under_a_lock_timeout() -> None:
+    sqls = [c.sql or "" for c in upgrade_execute_calls(_revision_path())]
+    first_create = next(i for i, q in enumerate(sqls) if "CREATE TABLE" in q)
+    assert "lock_timeout = '3s'" in sqls[first_create - 1], sqls[first_create - 1]
+    assert "coord.test_selection_inputs" in sqls[first_create]
 
 
 # ---------------------------------------------------------------------------
@@ -354,11 +374,10 @@ def test_the_column_contract_comments_and_indexes(shadow_db: Engine) -> None:
     assert pred == "(source = 'coord_selector'::text)", pred
     shadow_def = index_definition(engine, _SHADOW_INDEX)
     assert "ON coord.test_selection_decisions" in shadow_def, shadow_def
-    assert "repo, job, ref_class, head_sha" in shadow_def, shadow_def
     assert (
-        "COALESCE(proposal_id, '00000000-0000-0000-0000-000000000000'::uuid)"
-        in shadow_def
-    )
+        "(repo, job, ref_class, head_sha, proposal_id, selector_version) "
+        "NULLS NOT DISTINCT" in shadow_def
+    ), shadow_def
     assert shadow_def.rstrip().endswith("WHERE (source = 'coord_selector'::text)"), (
         shadow_def
     )
@@ -379,28 +398,54 @@ def test_a_second_identical_shadow_row_is_refused(shadow_db: Engine) -> None:
         lambda: _insert_decision(engine, _decision(job=job, proposal_id=proposal)),
         _SHADOW_INDEX,
     )
-    # The worker's write: ON CONFLICT DO NOTHING on this index inserts nothing.
+
+
+def test_a_duplicate_with_null_ref_class_and_selector_version_is_refused(
+    shadow_db: Engine,
+) -> None:
+    """NULLS NOT DISTINCT: a NULL key column must not make every row unique."""
+    engine = shadow_db
+    row = {"job": "null-keys (1)", "ref_class": None, "selector_version": None}
+    _insert_decision(engine, _decision(**row))
+    _refused_at(lambda: _insert_decision(engine, _decision(**row)), _SHADOW_INDEX)
+
+
+def _worker_insert(engine: Engine, job: str) -> list[object]:
+    """The coming writer's shape: ON CONFLICT on the shadow index, DO NOTHING."""
     with engine.begin() as conn:
-        inserted = conn.execute(
-            text(
-                f"""
-                INSERT INTO coord.{_DECISIONS}
-                    (tenant_id, repo, source, job, head_sha, ref_class,
-                     selector_version, mode, decided_at)
-                VALUES (:t, 'qontinui/qontinui-claude-config', 'coord_selector',
-                        :job, :sha, 'pr_merge_ref',
-                        'affected-guard-suites@0123456789ab', 'SELECTED', now())
-                ON CONFLICT (repo, job, ref_class, head_sha,
-                             COALESCE(proposal_id, '00000000-0000-0000-0000-000000000000'::uuid),
-                             selector_version)
-                    WHERE source = 'coord_selector'
-                DO NOTHING
-                RETURNING id
-                """
-            ),
-            {"t": _TENANT, "job": job, "sha": _SHA},
-        ).fetchall()
-    assert inserted == []
+        return list(
+            conn.execute(
+                text(
+                    f"""
+                    INSERT INTO coord.{_DECISIONS}
+                        (tenant_id, repo, source, job, head_sha, ref_class,
+                         selector_version, mode, decided_at)
+                    VALUES (:t, 'qontinui/qontinui-claude-config', 'coord_selector',
+                            :job, :sha, 'pr_merge_ref',
+                            'affected-guard-suites@0123456789ab', 'SELECTED', now())
+                    ON CONFLICT (repo, job, ref_class, head_sha, proposal_id,
+                                 selector_version)
+                        WHERE source = 'coord_selector'
+                    DO NOTHING
+                    RETURNING id
+                    """
+                ),
+                {"t": _TENANT, "job": job, "sha": _SHA},
+            ).fetchall()
+        )
+
+
+def test_the_worker_shaped_on_conflict_inserts_nothing_on_a_duplicate(
+    shadow_db: Engine,
+) -> None:
+    engine = shadow_db
+    job = "worker-shape (1)"
+    assert len(_worker_insert(engine, job)) == 1
+    assert _worker_insert(engine, job) == []
+    count = scalar(
+        engine, f"SELECT count(*) FROM coord.{_DECISIONS} WHERE job = :job", job=job
+    )
+    assert int(str(count)) == 1
 
 
 def test_a_ci_annotation_row_on_the_same_sha_is_unaffected(shadow_db: Engine) -> None:
@@ -525,3 +570,34 @@ def test_downgrade_then_reupgrade() -> None:
         decision_id = _insert_decision(engine, _decision(job="roundtrip (1)"))
         _insert_inputs(engine, _inputs(decision_id))
         _insert_core_set(engine, _core_set())
+
+
+@pytest.mark.parametrize(
+    ("index", "table"),
+    [(_SHADOW_INDEX, _DECISIONS), (_INPUTS_INDEX, _INPUTS)],
+)
+def test_an_invalid_leftover_index_is_refused_with_a_non_blocking_recovery(
+    index: str, table: str
+) -> None:
+    """A killed CONCURRENTLY build's INVALID index is refused, never skipped."""
+    url = _admin_url_or_skip()
+    root = backend_root()
+    with ephemeral_database(url, "coord_test_selection_02_inv") as (engine, db_url):
+        if not is_superuser(engine):
+            pytest.skip("marking an index INVALID writes pg_index: needs superuser")
+        run_alembic(root, db_url, "upgrade", _REVISION_ID)
+        invalidate_index(engine, index)
+        assert index_state(engine, index)[0] is False
+        run_alembic(root, db_url, "stamp", _PARENT_REVISION_ID)
+        proc = run_alembic(root, db_url, "upgrade", _REVISION_ID, expect_success=False)
+        assert proc.returncode != 0
+        assert f"coord.{index} is INVALID after CREATE INDEX CONCURRENTLY" in (
+            proc.stderr
+        ), proc.stderr
+        assert f"coord.{table}" in proc.stderr, proc.stderr
+        assert f"DROP INDEX CONCURRENTLY coord.{index}" in proc.stderr, proc.stderr
+        # The recovery the message names works.
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.execute(text(f"DROP INDEX CONCURRENTLY coord.{index}"))
+        run_alembic(root, db_url, "upgrade", _REVISION_ID)
+        assert index_state(engine, index)[0] is True
