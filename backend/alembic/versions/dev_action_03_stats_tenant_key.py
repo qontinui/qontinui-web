@@ -1,7 +1,7 @@
 """dev_action_03_stats_tenant_key — tenant-key coord.dev_action_stats (expand)
 
 Revision ID: dev_action_03_stats_tenant_key
-Revises: coord_test_importance_01 (the number 03 follows web#2102's
+Revises: plan_library_13_search_tsv_and_slug_trgm (the number 03 follows web#2102's
 dev_action_02_restart_lkg_kind, still open when this was authored; the two are
 independent and land-time re-point orders the chain)
 Create Date: 2026-12-06
@@ -49,7 +49,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "dev_action_03_stats_tenant_key"
-down_revision: str = "coord_test_importance_01"
+down_revision: str = "plan_library_13_search_tsv_and_slug_trgm"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
