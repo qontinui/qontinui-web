@@ -1,7 +1,7 @@
 """coord test importance store: daily counts, estimates, run ledger, quarantine registry, applications
 
 Revision ID: coord_test_importance_01
-Revises: warm_swept_01_sessions_warm_swept_at
+Revises: repair_flake_reasons_01_partial_idx
 Create Date: 2026-11-07
 
 Phase 2 of plan
@@ -154,15 +154,16 @@ on ``coord.test_importance.p_plus`` and the migration lifecycle.
 
 ## Chaining
 
-``down_revision`` is ``warm_swept_01_sessions_warm_swept_at``
-(``coord.sessions.warm_swept_at``), the single head of ``origin/main`` on
-2026-12-02 (re-chained from ``coord_test_selection_01`` after
-``agent_action_exceptions_01_create`` and then ``warm_swept_01`` landed;
-originally ``outbound_budget_windows_01`` at authoring time). If another revision
+``down_revision`` is ``repair_flake_reasons_01_partial_idx``
+(the partial index ``coord.idx_pr_events_repair_flake_reasons``), the single
+head of ``origin/main`` on 2026-12-06 (re-chained from
+``warm_swept_01_sessions_warm_swept_at`` after ``launch_budget_02`` and its
+successors landed on it; earlier ``coord_test_selection_01``, and originally
+``outbound_budget_windows_01`` at authoring time). If another revision
 lands first (plan B's ``coord_test_result_runs_01`` is authored in parallel),
 re-chain onto the new single head. A re-point is three coupled edits: ``down_revision``,
-the ``Revises:`` line above, and ``_PARENT_REVISION_ID`` (with
-``_PARENT_TABLE`` / ``_PARENT_COLUMN`` / ``_PARENT_INDEX``) in
+the ``Revises:`` line above, and ``_PARENT_REVISION_ID`` (with ``_PARENT_INDEX``, and the
+``_parent_objects_exist`` probe of what the parent creates) in
 ``tests/test_coord_test_importance_01_migration.py``. Do not add an
 ``alembic merge``: this repo keeps strict single-head discipline.
 
@@ -203,7 +204,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_test_importance_01"
-down_revision: str | Sequence[str] | None = "warm_swept_01_sessions_warm_swept_at"
+down_revision: str | Sequence[str] | None = "repair_flake_reasons_01_partial_idx"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -351,9 +352,9 @@ def upgrade() -> None:
             CONSTRAINT ck_test_quarantines_expires_after_created
                 CHECK (expires_at > created_at),
             CONSTRAINT ck_test_quarantines_owner_ref_not_blank
-                CHECK (owner_ref ~ '[^[:space:]]'),
+                CHECK (owner_ref ~ '\\S'),
             CONSTRAINT ck_test_quarantines_diagnosis_detail_not_blank
-                CHECK (diagnosis_detail ~ '[^[:space:]]'),
+                CHECK (diagnosis_detail ~ '\\S'),
             CONSTRAINT ck_test_quarantines_lifted_at_iff_lift_reason
                 CHECK ((lifted_at IS NULL) = (lift_reason IS NULL))
         )
