@@ -415,3 +415,110 @@ def test_cache_stores_are_bounded_by_rows_and_keep_the_newest_entries(monkeypatc
         client.get("/api/v1/admin-dev/overview?verdict=open&cursor=big")
     for store in (admin_dev._overview_cache, admin_dev._last_good_cache):
         assert [k[5] for k in store] == ["big"]
+
+
+def _key(tenant: str, *, cursor=None, gate_id=None, q=None, verdict="open"):
+    """A cache key in the handler's order (only the fields eviction reads)."""
+    return (tenant, 200, verdict, False, False, cursor, gate_id, q, None, None, None)
+
+
+def _rows(n: int) -> dict:
+    return {**_good_envelope(), "gates": [{"gate_id": f"g{i}"} for i in range(n)]}
+
+
+def test_a_burst_of_searches_does_not_evict_a_polled_views_last_good(monkeypatch):
+    """Break: evict oldest writes first whatever the entry (no tiers).
+
+    An operator's debounced searches inside one poll window fill the row cap.
+    They go before the default view's first page, so a coord blip after them
+    still serves that view's last-known-good as reconnecting.
+    """
+    from app.api.v1.endpoints import admin_dev
+
+    monkeypatch.setattr(admin_dev, "_CACHE_MAX_ROWS", 6)
+    clock = [1000.0]
+    monkeypatch.setattr(admin_dev.time, "monotonic", lambda: clock[0])
+    client = TestClient(_build_test_app())
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(return_value=_rows(3)),
+    ):
+        client.get("/api/v1/admin-dev/overview?verdict=open")
+        for i in range(4):
+            clock[0] += 1
+            client.get(f"/api/v1/admin-dev/overview?verdict=open&q=s{i}")
+    for store in (admin_dev._overview_cache, admin_dev._last_good_cache):
+        # The view's page (3 rows) and the newest search (3 rows) fit.
+        assert sorted(str(k[7]) for k in store) == ["None", "s3"]
+
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(side_effect=HTTPException(504, "timeout waiting for coord")),
+    ):
+        r = client.get("/api/v1/admin-dev/overview?verdict=open&refresh=true")
+    assert r.json().get("coord_reconnecting") is True
+    assert len(r.json()["gates"]) == 3
+
+
+def test_one_tenants_entries_never_evict_another_tenants(monkeypatch):
+    """Break: bound the store as one pool (no per-tenant caps)."""
+    from app.api.v1.endpoints import admin_dev
+
+    monkeypatch.setattr(admin_dev, "_CACHE_MAX_ROWS", 6)
+    store: dict = {}
+    store[_key("t-a")] = (100.0, _rows(3))
+    for i in range(5):
+        k = _key("t-b", cursor=f"c{i}")
+        store[k] = (101.0 + i, _rows(3))
+        admin_dev._bound_store(store, now=0.0, keep=k)
+    assert _key("t-a") in store
+    assert sorted(k[5] for k in store if k[0] == "t-b") == ["c3", "c4"]
+
+
+def test_the_whole_store_ceiling_takes_the_cheapest_entry_of_the_largest_tenant(
+    monkeypatch,
+):
+    """Break: drop the whole-store ceiling, or take its victim oldest-first."""
+    from app.api.v1.endpoints import admin_dev
+
+    monkeypatch.setattr(admin_dev, "_CACHE_MAX_ROWS_TOTAL", 9)
+    store: dict = {
+        # Oldest of all: tenant A's view page (tier 2).
+        _key("t-a"): (100.0, _rows(3)),
+        # Tenant B: a view page and an older search (tier 0).
+        _key("t-b", q="find"): (101.0, _rows(3)),
+        _key("t-b"): (102.0, _rows(3)),
+    }
+    newest = _key("t-b", cursor="c1")
+    store[newest] = (103.0, _rows(3))
+    admin_dev._bound_store(store, now=0.0, keep=newest)
+    # 12 rows > 9: B's search goes, not A's older view page.
+    assert set(store) == {_key("t-a"), _key("t-b"), newest}
+
+
+def test_the_coord_down_envelope_names_the_status_it_replaced():
+    """Break: drop ``coord_error_status`` (a coord timeout is then a 200 the
+    page cannot tell from an outage)."""
+    client = TestClient(_build_test_app())
+    for status in (502, 503, 504):
+        with patch(
+            "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+            new=AsyncMock(side_effect=HTTPException(status, "coord down")),
+        ):
+            r = client.get("/api/v1/admin-dev/overview?gate_id=abcdef12")
+        assert r.status_code == 200
+        assert r.json()["coord_error_status"] == status
+
+    # The reconnecting envelope says it too.
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(return_value=_good_envelope()),
+    ):
+        client.get("/api/v1/admin-dev/overview")
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(side_effect=HTTPException(504, "timeout waiting for coord")),
+    ):
+        r = client.get("/api/v1/admin-dev/overview?refresh=true")
+    assert r.json()["coord_reconnecting"] is True
+    assert r.json()["coord_error_status"] == 504

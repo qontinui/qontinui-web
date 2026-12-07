@@ -158,30 +158,41 @@ _overview_cache: dict[_CacheKey, tuple[float, dict[str, Any]]] = {}
 _last_good_cache: dict[_CacheKey, tuple[float, dict[str, Any]]] = {}
 _cache_lock = asyncio.Lock()
 
-# Upper bound on entries per store. The key carries free-text ``q`` and the
-# opaque paging ``cursor``, so every debounced search string and every "Load
-# more" page is a distinct key holding a full envelope (up to 500 gate rows).
-# A read only drops ITS OWN expired key, and the last-good store is read only
-# while coord is down, so without a bound both dicts grow for the worker's
-# life. Every write therefore sweeps expired entries and, past this cap,
-# evicts the entries nearest to expiry (the oldest writes).
+# Upper bound on entries per TENANT in each store. The key carries free-text
+# ``q`` and the opaque paging ``cursor``, so every debounced search string and
+# every "Load more" page is a distinct key holding a full envelope (up to 500
+# gate rows). A read only drops ITS OWN expired key, and the last-good store is
+# read only while coord is down, so without a bound both dicts grow for the
+# worker's life. Every write therefore sweeps expired entries and, past a cap,
+# evicts (see :func:`_bound_store` for the order).
 _CACHE_MAX_ENTRIES = 256
 
-# Upper bound on gate rows held per store, summed over its entries. The entry
-# cap alone does not bound memory: one entry can hold a 500-row envelope (the
-# Needs-operator walk caches one per cursor on every poll), so 256 of them is
-# ~128k rows per store per worker. Rows are what an envelope's size scales
-# with, so the stores are bounded by them too, evicting oldest writes first;
-# the entry just written is always kept (it is at most one 500-row page).
+# Upper bound on gate rows held per TENANT in each store, summed over its
+# entries. The entry cap alone does not bound memory: one entry can hold a
+# 500-row envelope (the Needs-operator walk caches one per cursor on every
+# poll), so 256 of them is ~128k rows. Rows are what an envelope's size scales
+# with, so the stores are bounded by them too.
 _CACHE_MAX_ROWS = 5_000
 
+# The whole store's bounds, over every tenant: two tenants' full budgets. The
+# caps are per tenant first so one tenant's searches or walk cannot evict
+# another tenant's views; this ceiling keeps the worker bounded however many
+# tenants read the page. (The two stores hold the same envelope objects, so
+# these bound the resident rows too, not twice them.)
+_CACHE_MAX_ENTRIES_TOTAL = 512
+_CACHE_MAX_ROWS_TOTAL = 10_000
 
-def _empty_overview(detail: str) -> dict[str, Any]:
+
+def _empty_overview(detail: str, status: int | None = None) -> dict[str, Any]:
     """A valid (empty) dev-overview envelope annotated with ``coord_error``.
 
     Shape matches coord's ``{generated_at, gates, counts, rollouts}`` contract
     so the frontend types stay valid; ``coord_error`` (an optional field the
-    page surfaces as a banner) explains why the data is empty.
+    page surfaces as a banner) explains why the data is empty, and
+    ``coord_error_status`` names the proxy status it replaced (502 coord not
+    reachable, 503 unavailable, 504 coord timed out; ``None`` when unknown).
+    The envelope is a 200, so without that field a coord timeout cannot be
+    told from an outage by the page.
     """
     return {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -212,10 +223,13 @@ def _empty_overview(detail: str) -> dict[str, Any]:
             "features": [],
         },
         "coord_error": detail,
+        "coord_error_status": status,
     }
 
 
-def _degraded_with_last_good(detail: str, last_good: dict[str, Any]) -> dict[str, Any]:
+def _degraded_with_last_good(
+    detail: str, last_good: dict[str, Any], status: int | None = None
+) -> dict[str, Any]:
     """Serve the last-known-good envelope annotated as stale/reconnecting.
 
     Used on the coord-down path when we still hold a recent successful
@@ -230,6 +244,8 @@ def _degraded_with_last_good(detail: str, last_good: dict[str, Any]) -> dict[str
     * ``coord_error`` — kept (the reason) so telemetry and the cold-start
       banner path stay consistent; the page branches on ``coord_reconnecting``
       first, so a present-data degrade never shows the hard banner.
+    * ``coord_error_status`` — the proxy status the degrade replaced, as in
+      :func:`_empty_overview`.
 
     ``gates`` / ``counts`` / ``rollouts`` are carried through from
     ``last_good`` unchanged — that is the whole point.
@@ -240,6 +256,7 @@ def _degraded_with_last_good(detail: str, last_good: dict[str, Any]) -> dict[str
         "stale_since": datetime.now(UTC).isoformat(),
         "last_good_generated_at": last_good.get("generated_at"),
         "coord_error": detail,
+        "coord_error_status": status,
     }
 
 
@@ -466,8 +483,10 @@ async def get_dev_overview(
             # Identity-unknown callers skip last-good too (shared store).
             last_good = await _last_good_get(cache_key) if use_cache else None
             if last_good is not None:
-                return _degraded_with_last_good(detail, last_good)
-            return _empty_overview(detail)
+                return _degraded_with_last_good(
+                    detail, last_good, status=exc.status_code
+                )
+            return _empty_overview(detail, status=exc.status_code)
         raise
 
     # Only cache a successful coord envelope (never a degraded one), and
@@ -672,34 +691,83 @@ async def _cache_set(key: _CacheKey, envelope: dict[str, Any]) -> None:
     async with _cache_lock:
         _overview_cache[key] = (now + _CACHE_TTL_SECONDS, envelope)
         _last_good_cache[key] = (now + _LAST_GOOD_TTL_SECONDS, envelope)
-        _bound_store(_overview_cache, now)
-        _bound_store(_last_good_cache, now)
+        _bound_store(_overview_cache, now, keep=key)
+        _bound_store(_last_good_cache, now, keep=key)
+
+
+def _eviction_tier(key: _CacheKey) -> int:
+    """How cheap an entry is to lose: lower tiers are evicted first.
+
+    0: a search (``q``) or a by-id lookup (``gate_id``), written once per
+    typed value and rarely re-read. 1: a later page of a view (``cursor``).
+    2: a view's first page, the page a poll re-reads and the entry whose
+    last-known-good keeps that view on screen through a coord blip.
+    """
+    _tenant, _limit, _verdict, _arch, _reap, cursor, gate_id, q = key[:8]
+    if q is not None or gate_id is not None:
+        return 0
+    if cursor is not None:
+        return 1
+    return 2
 
 
 def _bound_store(
-    store: dict[_CacheKey, tuple[float, dict[str, Any]]], now: float
+    store: dict[_CacheKey, tuple[float, dict[str, Any]]],
+    now: float,
+    keep: _CacheKey | None = None,
 ) -> None:
-    """Drop expired entries, then evict nearest-expiry entries past the caps.
+    """Drop expired entries, then evict past the caps, never ``keep``.
 
-    Called under :data:`_cache_lock` on every write. Within one store every
-    entry has the same TTL, so nearest-expiry is oldest-written: the entry
-    just written survives the eviction. Two caps apply, the entry count
-    (:data:`_CACHE_MAX_ENTRIES`) and the gate rows summed over the entries
-    (:data:`_CACHE_MAX_ROWS`); oldest entries go until both hold, never the
-    last one left.
+    Called under :data:`_cache_lock` on every write, with ``keep`` the key just
+    written. Eviction order is (:func:`_eviction_tier`, oldest write first):
+    within one store every entry has the same TTL, so nearest-expiry is
+    oldest-written. A burst of searches or Load-more pages therefore goes
+    before any view's first page, so a polled view keeps its last-known-good.
+
+    1. Per tenant: each tenant's entries are held to :data:`_CACHE_MAX_ENTRIES`
+       and :data:`_CACHE_MAX_ROWS`, evicting only that tenant's entries, so one
+       tenant cannot evict another's.
+    2. Whole store: past :data:`_CACHE_MAX_ENTRIES_TOTAL` or
+       :data:`_CACHE_MAX_ROWS_TOTAL`, the cheapest tier goes first, taken from
+       the tenant holding the most rows, oldest write first.
     """
     for expired in [k for k, (expiry, _) in store.items() if expiry <= now]:
         del store[expired]
-    rows = sum(_envelope_rows(env) for _, env in store.values())
-    if len(store) <= _CACHE_MAX_ENTRIES and rows <= _CACHE_MAX_ROWS:
-        return
-    for evicted, (_, env) in sorted(store.items(), key=lambda item: item[1][0]):
-        if len(store) <= 1:
+
+    def order(k: _CacheKey) -> tuple[int, float]:
+        return (_eviction_tier(k), store[k][0])
+
+    by_tenant: dict[str | None, list[_CacheKey]] = {}
+    for k in store:
+        by_tenant.setdefault(k[0], []).append(k)
+    for keys in by_tenant.values():
+        count = len(keys)
+        rows = sum(_envelope_rows(store[k][1]) for k in keys)
+        if count <= _CACHE_MAX_ENTRIES and rows <= _CACHE_MAX_ROWS:
+            continue
+        for k in sorted(keys, key=order):
+            if count <= _CACHE_MAX_ENTRIES and rows <= _CACHE_MAX_ROWS:
+                break
+            if k == keep:
+                continue
+            rows -= _envelope_rows(store[k][1])
+            count -= 1
+            del store[k]
+
+    total_rows = sum(_envelope_rows(env) for _, env in store.values())
+    while len(store) > _CACHE_MAX_ENTRIES_TOTAL or total_rows > _CACHE_MAX_ROWS_TOTAL:
+        tenant_rows: dict[str | None, int] = {}
+        for k, (_, env) in store.items():
+            tenant_rows[k[0]] = tenant_rows.get(k[0], 0) + _envelope_rows(env)
+        candidates = [k for k in store if k != keep]
+        if not candidates:
             break
-        if len(store) <= _CACHE_MAX_ENTRIES and rows <= _CACHE_MAX_ROWS:
-            break
-        rows -= _envelope_rows(env)
-        del store[evicted]
+        victim = min(
+            candidates,
+            key=lambda k: (_eviction_tier(k), -tenant_rows[k[0]], store[k][0]),
+        )
+        total_rows -= _envelope_rows(store[victim][1])
+        del store[victim]
 
 
 def _envelope_rows(envelope: dict[str, Any]) -> int:

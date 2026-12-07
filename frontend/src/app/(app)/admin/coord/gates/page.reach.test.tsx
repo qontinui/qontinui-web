@@ -503,7 +503,19 @@ describe("the Linked gate (?gate=)", () => {
         `Coord is unavailable; gate ${id} could not be looked up`,
       ],
       [
-        "504",
+        // What the backend actually answers when coord times out: the
+        // coord-down envelope (a 200), naming the 504 it replaced.
+        "coord timeout",
+        async () =>
+          legacy([], {
+            coord_error: "coord timed out",
+            coord_error_status: 504,
+          }),
+        "Gate lookup timed out",
+      ],
+      [
+        // A gateway in front of the web backend timing the backend out.
+        "thrown 504",
         async () => {
           throw new Error(
             "GET /api/v1/admin-dev/overview failed: 504 - timeout"
@@ -1789,6 +1801,53 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
       "Age (oldest loaded first)"
     );
   });
+
+  it("49: a search in a Needs-operator view that did not load every approval never claims 'no match'", async () => {
+    // Break: drop the incomplete-walk arm of the empty row (the table then
+    // says "No gates match the current filters" for a set it did not load).
+    const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      // An old backend: pages of 200 and the cursor dropped.
+      serve(many, {
+        ...o,
+        limit: Math.min(o.limit ?? 200, 200),
+        cursor: undefined,
+      })
+    );
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    await screen.findByTestId("gates-cursor-stopped");
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "no approval says this" },
+    });
+    const row = await screen.findByTestId("gates-empty-incomplete-walk");
+    expect(row.textContent).toMatch(/^None of the 200 loaded approvals match/);
+    expect(row.textContent).toMatch(/not every approval is loaded/);
+    expect(row.textContent).toMatch(/older approval may match on the server/);
+    expect(screen.getByTestId("gates-table-empty-row").textContent).not.toMatch(
+      /No gates match/
+    );
+  });
+
+  it("49b: a capped Needs-operator walk names how much it searched", async () => {
+    // Break: drop the walkCapped wording (or the arm).
+    const many = Array.from({ length: 2001 }, (_, i) => approval(i + 1));
+    useServer(many);
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    await screen.findByTestId("gates-walk-capped", {}, { timeout: 10_000 });
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "no approval says this" },
+    });
+    const row = await screen.findByTestId(
+      "gates-empty-incomplete-walk",
+      {},
+      { timeout: 10_000 }
+    );
+    expect(row.textContent).toMatch(
+      /Only the newest 2000 of 2001 approvals are loaded, so an older approval may match/
+    );
+  }, 30_000);
 
   it("47: under skew an id search the server could not look up says so, never 'no match'", async () => {
     // Break: render nothing for an unsupported by-id reading, or leave the

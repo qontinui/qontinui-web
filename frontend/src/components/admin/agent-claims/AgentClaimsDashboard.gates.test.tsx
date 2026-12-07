@@ -12,7 +12,13 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type {
   GateListEntry,
   GatesListQuery,
@@ -277,5 +283,78 @@ describe("the Active claims gate column", () => {
     for (const r of release.splice(0)) r();
     await new Promise((r) => setTimeout(r, 20));
     expect(anchorReads).toBe(ANCHOR_READS_IN_FLIGHT);
+  });
+
+  it("4d: a changed set reads only its new anchors, not every anchor again", async () => {
+    // Break: queue every held anchor on a set change (the full re-read the
+    // effect keyed on the set used to start).
+    let keys = ["plan:a:1", "plan:b:1", "plan:c:1"];
+    fetchActiveClaims.mockImplementation(async () => ({
+      kind: "phase",
+      prefix: "",
+      holders: keys.map(holder),
+      truncated: false,
+    }));
+    const reads: string[] = [];
+    fetchGatesList.mockImplementation(
+      async (_opts: unknown, query: GatesListQuery = {}) => {
+        if (query.resourceKey !== undefined) reads.push(query.resourceKey);
+        return { gates: [], shown: 0, total: 0, truncated: false };
+      }
+    );
+    render(<AgentClaimsDashboard />);
+    await waitFor(async () =>
+      expect((await cellFor("plan:c:1")).dataset.count).toBe("0")
+    );
+    expect([...reads].sort()).toEqual(keys);
+    keys = [...keys, "plan:d:1"];
+    fireEvent.click(screen.getByTestId("claims-active-refresh"));
+    await waitFor(async () =>
+      expect((await cellFor("plan:d:1")).dataset.count).toBe("0")
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect([...reads].sort()).toEqual([
+      "plan:a:1",
+      "plan:b:1",
+      "plan:c:1",
+      "plan:d:1",
+    ]);
+  });
+
+  it("4e: claim churn does not hold off the full pass over every anchor", async () => {
+    // Break: restart the full-pass clock on every set change (a 10 s churn
+    // under a 30 s clock then never re-reads an anchor already answered).
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      let polls = 0;
+      fetchActiveClaims.mockImplementation(async () => {
+        polls += 1;
+        return {
+          kind: "phase",
+          prefix: "",
+          holders: ["plan:base:1", `plan:new${polls}:1`].map(holder),
+          truncated: false,
+        };
+      });
+      const reads: string[] = [];
+      fetchGatesList.mockImplementation(
+        async (_opts: unknown, query: GatesListQuery = {}) => {
+          if (query.resourceKey !== undefined) reads.push(query.resourceKey);
+          return { gates: [], shown: 0, total: 0, truncated: false };
+        }
+      );
+      render(<AgentClaimsDashboard />);
+      await waitFor(async () =>
+        expect((await cellFor("plan:base:1")).dataset.count).toBe("0")
+      );
+      expect(reads.filter((k) => k === "plan:base:1")).toHaveLength(1);
+      // Three claim polls, each a new set, before the 30 s pass is due.
+      for (let i = 0; i < 3; i++) await vi.advanceTimersByTimeAsync(10_000);
+      expect(polls).toBeGreaterThanOrEqual(3);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(reads.filter((k) => k === "plan:base:1")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

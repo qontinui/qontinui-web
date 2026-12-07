@@ -367,7 +367,12 @@ export function isCursorMalformed(e: unknown): boolean {
   return /\b400\b/.test(msg) && msg.includes("cursor_malformed");
 }
 
-/** A 504 (the web proxy's coord timeout) as `httpClient` reports it. */
+/**
+ * A 504 thrown as `httpClient` reports it: a gateway in front of the web
+ * backend timing the backend out. The backend's own coord timeout never
+ * arrives this way: `/admin-dev/overview` turns it into the coord-down
+ * envelope, whose `coord_error_status` is then 504 (see {@link readLinked}).
+ */
 export function isGatewayTimeout(e: unknown): boolean {
   const msg = e instanceof Error ? e.message : String(e ?? "");
   return /failed: 504\b/.test(msg);
@@ -421,7 +426,10 @@ export function readLinked(value: string, o: DevOverview): LinkedReading {
   if (rows.length > 0 && (echoed || o.coord_reconnecting === true)) {
     return { kind: "found", rows, stale: o.coord_reconnecting === true };
   }
-  if (o.coord_error != null) return { kind: "coord-unavailable" };
+  if (o.coord_error != null)
+    return o.coord_error_status === 504
+      ? { kind: "timeout" }
+      : { kind: "coord-unavailable" };
   if (!echoed) {
     // An old coord answers the newest page of any verdict; a row from it is
     // pinned only when its id actually starts with the value.
