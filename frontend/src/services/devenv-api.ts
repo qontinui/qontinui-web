@@ -572,7 +572,7 @@ function nonEmptyString(value: unknown): string | null {
  * `app.middleware.error_handler`'s envelope: `{error, message, timestamp,
  * path}`, with a dict detail's other fields (`code`, …) spread beside them and
  * a typed refusal nested under `refusal` (whose `discriminator` is the
- * specific reason). There is no `detail` key in it, so a reader of `detail`
+ * specific reason). It has no `detail` key of its own, so a reader of `detail`
  * alone shows every served refusal as `Request failed (<status>)`. The bare
  * FastAPI shape, `{detail: …}`, is what an app without that handler answers,
  * and is still read. When both are present the envelope wins: a `detail`

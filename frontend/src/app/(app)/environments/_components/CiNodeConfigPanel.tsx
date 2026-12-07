@@ -1041,13 +1041,14 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
           .
         </div>
       )}
-      {state.role_closes_ci_lane === null && (
+      {/* Absent (a backend predating the field) is UNKNOWN too. */}
+      {(state.role_closes_ci_lane ?? null) === null && (
         <p
           className="text-xs text-muted-foreground"
           data-testid="ci-node-role-unknown"
         >
-          This machine&apos;s dispatch role could not be read, so whether it
-          may run CI is unknown. Turning CI on is refused until it can be read.
+          This machine&apos;s dispatch role could not be read, so whether it may
+          run CI is unknown. Saving with CI on is refused until it can be read.
         </p>
       )}
 

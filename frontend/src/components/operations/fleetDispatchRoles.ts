@@ -795,6 +795,71 @@ export function describeEffectNotApplied(e: EffectNotApplied): string {
 }
 
 /**
+ * This backend's `ci_node_republish`: the outcome of re-publishing the
+ * machine's stored CI-node config after a role write (plan D8). Coord itself
+ * does not change the runner's switch, so coord's own `effects_not_applied`
+ * keeps listing `ci_node_config_enabled`; this is what says whether THIS hop
+ * did.
+ */
+export interface CiNodeRepublish {
+  status: string;
+  reason: string | null;
+  detail: string | null;
+}
+
+/** Parse `ci_node_republish`. `null` when not served (an older backend). */
+export function parseCiNodeRepublish(v: unknown): CiNodeRepublish | null {
+  if (!isRecord(v)) return null;
+  const status = str(v.status);
+  if (status === null) return null;
+  return { status, reason: str(v.reason), detail: str(v.detail) };
+}
+
+/**
+ * Drop coord's `ci_node_config_enabled` entry once the re-publish carried the
+ * switch to coord (sent now, or stored for the runner's next connect). Any
+ * other outcome leaves coord's entry standing: the switch was not changed.
+ */
+export function reconcileNotApplied(
+  notApplied: EffectNotApplied[] | null,
+  republish: CiNodeRepublish | null
+): EffectNotApplied[] | null {
+  if (notApplied === null || republish === null) return notApplied;
+  if (
+    republish.status !== "published" &&
+    republish.status !== "stored_unpublished"
+  )
+    return notApplied;
+  return notApplied.filter((e) => e.effect !== "ci_node_config_enabled");
+}
+
+/**
+ * The re-publish outcome the operator must read, in words, or `null` when
+ * there is nothing to say (published, or nothing stored to publish).
+ */
+export function describeCiNodeRepublish(
+  r: CiNodeRepublish | null
+): string | null {
+  if (r === null) return null;
+  const why = [r.reason, r.detail].filter((x) => x !== null).join(": ");
+  switch (r.status) {
+    case "published":
+      return null;
+    case "stored_unpublished":
+      return "The runner's CI-node switch was stored by coord and reaches the runner when it next connects.";
+    case "declined":
+      return `Coord did not send the runner's CI-node switch${why ? ` (${why})` : ""}. Re-save it on the machine's environment page.`;
+    case "failed":
+      return `The runner's CI-node switch was not re-sent${why ? ` (${why})` : ""}. Re-save it on the machine's environment page.`;
+    case "skipped":
+      // Nothing stored, or a CI-host row: coord's own entry (if any) says it.
+      return null;
+    default:
+      return `The runner's CI-node switch re-send answered "${r.status}"${why ? ` (${why})` : ""}.`;
+  }
+}
+
+/**
  * Coord's `live_sessions_on_machine` in words. `null` from coord means NOT
  * MEASURED (a CI-host write, or an unreadable count) — never zero.
  * `undefined` = the field was not served at all.

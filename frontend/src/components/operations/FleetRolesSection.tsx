@@ -457,6 +457,11 @@ export function FleetRolesSection() {
       toast.success(message);
       if (notApplied)
         toast.warning(notApplied, { duration: Infinity, closeButton: true });
+      if (res.ciNodeRepublishNote)
+        toast.warning(res.ciNodeRepublishNote, {
+          duration: Infinity,
+          closeButton: true,
+        });
       // A definite answer settles the earlier ambiguity for this machine.
       const settled = machineWriteKey(pending);
       setAmbiguousKeys((prev) => {

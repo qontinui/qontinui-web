@@ -7741,7 +7741,9 @@ class TestCiNodeDerivedFromRole:
         # testbed -> workhorse -> testbed
         for force_disabled in (True, False, True):
             out = await republish_stored_ci_node_config(
-                machine, token="tok", force_disabled=force_disabled
+                machine,
+                coord_headers={"Authorization": "Bearer tok"},
+                force_disabled=force_disabled,
             )
             assert out["status"] == "published"
             await async_db_session.refresh(machine)
@@ -7769,6 +7771,6 @@ class TestCiNodeDerivedFromRole:
             machine_id = await self._machine(client, device_id, "fresh-box")
         machine = await async_db_session.get(Machine, UUID(machine_id))
         out = await republish_stored_ci_node_config(
-            machine, token="tok", force_disabled=True
+            machine, coord_headers={"Authorization": "Bearer tok"}, force_disabled=True
         )
         assert out == {"status": "skipped", "reason": "no_stored_config"}
