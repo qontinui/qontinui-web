@@ -173,7 +173,7 @@
   "tests/test_coord_smckpt_01_success_metric_checkpoint_results_migration.py": 10.2,
   "tests/test_coord_smhist_01_success_metric_history_migration.py": 18.3,
   "tests/test_coord_spawn_launch_01_migration.py": 36.0,
-  "tests/test_coord_specchain_01_invalidated_reason_migration.py": 1.0,
+  "tests/test_coord_specchain_01_invalidated_reason_migration.py": 28.0,
   "tests/test_coord_subprojects_01_migration.py": 18.2,
   "tests/test_coord_subprojects_03_lineage_vocabulary_migration.py": 27.2,
   "tests/test_coord_subprojects_04_same_anchor_indexes_migration.py": 10.8,

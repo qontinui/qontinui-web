@@ -143,10 +143,11 @@ def test_upgrade_is_one_additive_nullable_text_column() -> None:
 
 def test_every_ddl_object_is_coord_speculative_chains() -> None:
     for name in ("upgrade", "downgrade"):
-        tables = set(
-            re.findall(
-                r"(?:ALTER TABLE|ON COLUMN)\s+(coord\.\w+)", _sql(_function(name))
-            )
+        sql = _sql(_function(name))
+        # Capture the whole dotted name, so another schema or an unqualified
+        # table fails the comparison instead of going unmatched.
+        tables = set(re.findall(r"ALTER TABLE\s+([\w.]+)", sql)) | set(
+            re.findall(r"ON COLUMN\s+([\w.]+)\.\w+", sql)
         )
         assert tables <= {"coord.speculative_chains"}, (name, tables)
         assert tables, name
