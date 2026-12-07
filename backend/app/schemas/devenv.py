@@ -604,6 +604,14 @@ class CiNodeConfigResponse(BaseSchema):
     dispatched: bool | None = None
     # WHY the dispatch did not happen, in the words of whoever refused it.
     #
+    # On a PUT these are THIS request's verdict. On a read (``dispatched`` is
+    # ``None``) they are the stored verdict of the LAST save's dispatch: every
+    # save clears it, and only that save's own dispatch may fill it. All three
+    # ``None`` on a read means no verdict was recorded for that save
+    # (delivered, coord unreachable, not paired, or never saved), never
+    # "delivered" by itself; ``dispatched_at`` against ``requested_at`` says
+    # whether it was handed off.
+    #
     # These three carry coord's own answer through instead of flattening it to
     # "HTTP 4xx". The distinction is load-bearing for the reader: a wildcard in
     # the allowlist is something they typed and can fix in this form, while a
@@ -626,8 +634,8 @@ class CiNodeConfigResponse(BaseSchema):
     # * ``dispatch_detail`` — the human sentence, coord's ``message`` verbatim
     #   when it sent one. This is what the panel shows the user.
     #
-    # None of them upgrade a refusal into a success: ``dispatched`` stays
-    # ``False`` and the save is still reported as saved-but-not-delivered.
+    # None of them upgrade a refusal into a success: on a PUT ``dispatched``
+    # stays ``False`` and the save is still reported as saved-but-not-delivered.
     dispatch_status: int | None = None
     dispatch_error: str | None = None
     dispatch_detail: str | None = None

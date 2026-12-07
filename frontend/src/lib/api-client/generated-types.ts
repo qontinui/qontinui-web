@@ -5854,19 +5854,55 @@ export interface paths {
          * @description Read the machine's desired CI-node config + its delivery state.
          *
          *     ``dispatched`` is always ``None`` here: a read attempts no delivery, and a
-         *     client must not be able to mistake a GET for a successful push.
+         *     client must not be able to mistake a GET for a successful push. The
+         *     ``dispatch_status`` / ``dispatch_error`` / ``dispatch_detail`` fields are
+         *     the stored verdict of the LAST save's dispatch (e.g. ``superseded_by_newer``
+         *     or coord's refusal), so a reload shows what the PUT showed. All three NULL
+         *     means no verdict was recorded for that save (delivered, never attempted,
+         *     coord unreachable, or not paired), never "delivered" on its own;
+         *     ``dispatched_at`` against ``requested_at`` says what was handed off.
+         *
+         *     Admits an operator session or a coord device JWT carrying ``user_id``; a
+         *     device acts as its owning user, so it sees exactly that user's machines.
          */
         get: operations["api_v1_devenv_machines_machine_id_ci_node_get"];
         /**
          * Set Ci Node Config
          * @description Save the desired CI-node config and dispatch it to the paired runner.
          *
-         *     The save ALWAYS happens; the dispatch is best-effort, exactly like
-         *     ``dispatch_enroll``. That ordering is deliberate: an owner who curates an
-         *     allowlist while their machine is asleep must not lose the work, and a
-         *     silent "saved but never sent" is precisely the state the response's
-         *     ``dispatched`` / ``dispatched_at`` / ``reachability`` triple exists to make
-         *     visible.
+         *     Two credentials reach it (plan
+         *     ``2026-09-27-ci-node-shadow-dispatch-never-passes-checkout-race-lost-leases-unfiltered-selection``
+         *     Phase 0b): an operator's session, and a coord device JWT carrying
+         *     ``user_id`` — an agent that must enable, probe and DISABLE ci_node itself.
+         *     Either way the caller acts as one user (a device as its owning user), the
+         *     machine is looked up under that user, and the caller's bearer is forwarded
+         *     to the coord door matching its credential (:func:`_ci_node_dispatch_path`).
+         *     The tenant is never sent: coord derives it from the forwarded token. The
+         *     durable record is ``devenv.machines.ci_node_config`` on both arms, so the
+         *     panel never shows a config an agent changed behind it.
+         *
+         *     **The two arms order save and dispatch differently, on purpose.**
+         *
+         *     * OPERATOR — save first, dispatch best-effort, exactly like
+         *       ``dispatch_enroll``: an owner who curates an allowlist while their
+         *       machine is asleep must not lose the work, and a silent "saved but never
+         *       sent" is precisely the state the response's ``dispatched`` /
+         *       ``dispatched_at`` / ``reachability`` triple exists to make visible.
+         *     * DEVICE — dispatch first, save only once coord ACCEPTED (a 2xx, or the
+         *       stored-for-next-connect answer). This backend admits any coord-signed
+         *       JWT carrying ``user_id``, while coord's agent door is narrower (it
+         *       refuses service, acting-user and bootstrap-class presenters, and tokens
+         *       with no tenant) and is where the operator notification for an agent
+         *       write is recorded. Saving first would let a credential coord refuses
+         *       rewrite the operator's desired config with no notification at all. So a
+         *       refused, declined, unreachable or unpaired device-arm write changes
+         *       nothing here, and says so. A timeout (504) is the exception: coord may
+         *       have applied it, so it is recorded as requested, not as sent. And the
+         *       device-arm save is conditional: if another save landed on the row while
+         *       its dispatch was in flight, that save is kept and this one is not.
+         *
+         *     Once saved, both arms record the dispatch verdict the same way, keyed on
+         *     that save's ``ci_node_requested_at``.
          */
         put: operations["api_v1_devenv_machines_machine_id_ci_node_put"];
         post?: never;
@@ -13968,6 +14004,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/fleet/capacity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Fleet Capacity
+         * @description Coord's per-device capacity read, status and body verbatim.
+         */
+        get: operations["api_v1_operations_fleet_capacity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fleet/capacity-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Fleet Capacity Model
+         * @description The D9 dial as coord resolves it, plus whether the caller may edit it
+         *     (the same effective-tenant rule :func:`get_fleet_policy` uses).
+         */
+        get: operations["api_v1_operations_fleet_capacity_model_get"];
+        /**
+         * Put Fleet Capacity Model
+         * @description Write the D9 dial, then READ BACK what coord resolves.
+         *
+         *     Tenant-admin gated here; coord re-checks with ``rbac::is_tenant_admin``.
+         *     Coord's typed vocabulary refusal (``invalid_capacity_model_mode``,
+         *     ``unknown_capacity_model_consumer``, ``duplicate_capacity_model_consumer``)
+         *     reaches the browser as a structured ``detail``.
+         */
+        put: operations["api_v1_operations_fleet_capacity_model_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/fleet/ci-runners": {
         parameters: {
             query?: never;
@@ -14254,9 +14340,26 @@ export interface paths {
          *       the row actually said. Omitted entirely in the common case, so its
          *       presence is the anomaly marker — do not default it in.
          *     * ``devices[].newest_sample_age_secs`` is seconds since that
-         *       device's newest resource sample, and
-         *       ``devices[].sample_stale_after_secs`` is the threshold it was
-         *       graded against. **It is NOT the configured cadence**: coord
+         *       device's newest resource sample on ANY lane, and
+         *       ``devices[].sample_stale_after_secs`` is the freshness threshold.
+         *       **Freshness is graded on the STALEST expected lane, not the newest
+         *       one** (plan
+         *       ``2026-11-04-devops-a-silent-wsl-lane-reads-healthy-because-freshness-is-graded-on-the-newest-lane``):
+         *       a lane is expected iff it published inside coord's lookback, and
+         *       ``devices[].stalest_sample_age_secs`` is the age ``state`` was
+         *       graded on. So a heartbeat-healthy device with a fresh ``host``
+         *       lane and a silent ``wsl`` lane reads ``stale`` while
+         *       ``newest_sample_age_secs`` sits well inside the threshold, which is
+         *       exactly the box the old newest-lane grade called ``healthy`` on
+         *       2026-11-04. (The ``stale`` overlay applies only to a device whose
+         *       heartbeat state is ``healthy``. ``stale_lanes`` is filled whatever
+         *       the heartbeat state.)
+         *       ``devices[].stale_lanes`` names the lane(s) that crossed it, each
+         *       ``{lane, lane_instance, age_secs}``. ``[]`` means the freshness
+         *       read succeeded and nothing is stale. ``null`` means the read
+         *       FAILED, and coord never sends ``[]`` then. Absent means a coord
+         *       predating the field. Both of the last two are UNKNOWN, never "no
+         *       stale lanes". **The threshold is NOT the configured cadence**: coord
          *       computes ``sample_interval_secs × SAMPLE_STALE_INTERVALS`` with
          *       that multiplier pinned at 4, falling back to a 30s interval where
          *       the tenant set none — so the default threshold is 120s, not 30s.
@@ -14264,10 +14367,10 @@ export interface paths {
          *       strip's floors do** — so the client keeps no constant of its own
          *       and cannot disagree with coord about where stale begins, which is
          *       exactly the disagreement a client re-deriving "4 × the interval"
-         *       would eventually ship. ``null`` on either is UNKNOWN: not zero,
-         *       and not "fresh". They are also independently nullable: a device
-         *       with no sample in the lookback arrives with a null age and a
-         *       POPULATED threshold.
+         *       would eventually ship. ``null`` on any of the two ages or the
+         *       threshold is UNKNOWN: not zero, and not "fresh". They are also
+         *       independently nullable: a device with no sample in the lookback
+         *       arrives with null ages and a POPULATED threshold.
          *     * ``devices[].within_dispatch_window`` says whether coord would
          *       actually expect this machine to answer. The roster stopped
          *       dropping out-of-window devices and ships the answer instead, so
@@ -15403,7 +15506,10 @@ export interface paths {
          *
          *     Proxies coord ``GET /coord/repos/availability?owner=&name=`` and forwards
          *     the JSON verbatim: ``{status: "available"|"taken"|"invalid"|
-         *     "owner_unbound"|"repo_bound_to_another_tenant", reason?, normalized_name}``.
+         *     "owner_unbound"|"repo_bound_to_another_tenant", reason, normalized_name,
+         *     normalized_changed}``. ``reason`` is set only for ``invalid``;
+         *     ``normalized_name`` is null when the owner or the name is invalid, and
+         *     ``normalized_changed`` says whether normalizing changed the requested name.
          *     ``repo_bound_to_another_tenant`` answers the tenant that owns the org when a
          *     per-repo binding hands this name to another tenant. A failed governing read
          *     is ``500 governing_tenant_unknown``. POST (despite the read
@@ -20353,23 +20459,51 @@ export interface paths {
          *     edge list, so the trail from "this plan surfaced it" to "that plan owns it"
          *     survives.
          *
-         *     Failure modes, each distinguished on purpose:
+         *     **One owner may claim any number of a source's follow-ups.** A follow-up is
+         *     identified by the finding it records (its note), not by the pair of
+         *     artifacts it connects, so a plan that writes the work for several
+         *     follow-ups one earlier plan surfaced claims each in turn. What an owner may
+         *     not hold twice is the same finding: the database refuses a second copy under
+         *     one owner, and this door names it.
+         *
+         *     **This door's duplicate check is per owner; ``POST /{artifact_id}/edges`` is
+         *     per note.** Here the refusals are an edge that already has an owner and a
+         *     second copy of a finding under the SAME owner. An open copy of a note that
+         *     ANOTHER artifact owns, under a different edge, is not refused: a third
+         *     artifact may claim it. The POST door, which writes the owner itself, names
+         *     that other owner instead. Dismiss open copies nobody means to claim.
+         *
+         *     Failure modes, each distinguished on purpose — every error names the
+         *     condition that actually held:
          *
          *     * **404** — no such edge in the caller's organization scope. Edges carry no
          *       org of their own; the scope is inherited from the originating artifact,
-         *       so an edge id is not a global handle.
+         *       so an edge id is not a global handle. Also the answer when the edge was
+         *       deleted between that read and the row lock.
          *     * **422 (relation)** — the edge is not a ``spawned_followup``. The other
          *       relations are two-ended already and there is nothing to claim.
          *     * **422 (target)** — ``to_id`` names no artifact the caller can see.
          *       Checked here so the message is actionable; the FK would otherwise
          *       surface it as a 500.
-         *     * **409** — already claimed. Claiming is NOT idempotent across different
-         *       targets: silently re-pointing the edge would erase the first claim with
-         *       no trace and leave two callers each believing they own the work. The
-         *       response names the current owner.
-         *     * **409** — already resolved (``fixing``, ``fixed``, ``already_fixed``,
-         *       ``dismissed``): it left the open queue through its resolution, and a row
-         *       holds at most one way out. The response names the resolution; reopen it
+         *     * **409 ``followup_already_claimed``** — the edge row already has an owner
+         *       and it is a DIFFERENT artifact. Claiming is NOT idempotent across
+         *       different targets: silently re-pointing the edge would erase the first
+         *       claim with no trace and leave two callers each believing they own the
+         *       work. The response names the CURRENT owner (``to_id``). Claiming the edge
+         *       for the owner it ALREADY has is not an error: it is an idempotent replay
+         *       and answers **200** with the stored edge.
+         *     * **409 ``followup_duplicate_owned``** — the requested owner already owns
+         *       ANOTHER edge from the same source with the same note, so this row would
+         *       be a second copy of it. The response names both edges (``edge_id``,
+         *       ``existing_edge_id``), the owner (``to_id``: the requested owner, who also
+         *       owns ``existing_edge_id``) and the remedy: dismiss this edge as a duplicate
+         *       (``POST /plan-library/edges/{edge_id}/resolution`` with ``dismissed`` and
+         *       a ``resolution_note`` naming the edge it repeats) instead of claiming it.
+         *       The edge stays open.
+         *     * **409 ``followup_resolved``** — already resolved (``fixing``, ``fixed``,
+         *       ``already_fixed``, ``dismissed``): it left the open queue through its
+         *       resolution, and a row holds at most one way out. The response names the
+         *       resolution; reopen it
          *       (``POST /plan-library/edges/{edge_id}/resolution``) first if an
          *       artifact should own it instead.
          */
@@ -20981,7 +21115,9 @@ export interface paths {
          *
          *     Supply exactly one of ``to_id`` (this artifact → that one, an OUTGOING
          *     edge) or ``from_id`` (that artifact → this one, an INCOMING edge).
-         *     Re-posting an identical triple is idempotent and returns 200.
+         *     Re-posting an identical ``(from, to, relation)`` triple is idempotent and
+         *     returns 200 for every relation except ``spawned_followup``, which is
+         *     identified by its note (below).
          *
          *     **``spawned_followup`` is the exception, and the only one.** It records
          *     work this artifact SURFACED and deliberately did not do, which by
@@ -20995,8 +21131,31 @@ export interface paths {
          *     the open-follow-ups queue forever. Supplying ``to_id`` is still allowed and
          *     records a follow-up that already has an owner; ``from_id`` is not, because
          *     the relation is inherently outgoing (this artifact surfaced that work).
-         *     Re-posting the same note is idempotent on ``(from_id, relation, note)``,
-         *     while a DIFFERENT note is a second follow-up — a plan may surface several.
+         *
+         *     **A follow-up is identified by its note, not by the pair of artifacts it
+         *     connects.** The database keys OPEN follow-ups by ``(source, note)`` and OWNED
+         *     ones by ``(source, owner, note)``; it relates neither an open row to an owned
+         *     one nor two owners of one note. Across them ``(source, note)`` is the
+         *     identity because THIS door looks the note up whatever its state or owner and
+         *     serializes that lookup with the insert per ``(source, note)``: two concurrent
+         *     posts of one finding cannot both insert. Re-posting the same note is
+         *     idempotent on ``(from_id, relation, note)`` whether the stored follow-up is
+         *     open, owned by an artifact or resolved, and returns THAT row (its ``to_id``,
+         *     ``peer_*`` and ``followup.state`` as stored); a DIFFERENT note is a second
+         *     follow-up — a plan may surface several, and one owner may hold any number of
+         *     a source's. A one-ended post never inserts an open copy beside an owned row
+         *     (open copies an earlier build left are not touched).
+         *
+         *     A post that names an owner (``to_id``) must agree with the stored row's
+         *     owner. The same finding already owned by that artifact is idempotent (200).
+         *     Otherwise the answer is a **409** that names the condition that held:
+         *     ``followup_already_claimed`` (owned by ANOTHER artifact — ``to_id`` is the
+         *     STORED owner), ``followup_exists_unowned`` (still open — claim
+         *     ``existing_edge_id`` with ``PATCH /plan-library/edges/{existing_edge_id}``
+         *     instead; ``requested_to_id`` is the owner this post asked for; this door
+         *     never moves ownership of an existing row) or ``followup_resolved``. The claim
+         *     door is looser in one case: it does not refuse an open copy of a note that
+         *     another artifact owns (see ``PATCH /plan-library/edges/{edge_id}``).
          *
          *     A ``spawned_followup`` may also carry ``anchors`` (the files it is about:
          *     ``{repo: "owner/name", path, line_start?, line_end?, symbol?}``),
@@ -31463,6 +31622,84 @@ export interface components {
             };
         };
         /**
+         * CapacityModelDial
+         * @description The D9 dial as coord resolves it (``CapacityModelDial::view``).
+         *
+         *     ``mode_source`` is ``"default"`` when the row stores NULL, which D9 reads
+         *     as ``enforce``; ``"stored"`` otherwise. ``consumers`` is every consumer
+         *     this coord build knows — the vocabulary the off list may name.
+         */
+        CapacityModelDial: {
+            /** Consumers */
+            consumers: string[];
+            /** Ignored Off Consumers */
+            ignored_off_consumers: string[];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "off" | "enforce";
+            /**
+             * Mode Source
+             * @enum {string}
+             */
+            mode_source: "default" | "stored";
+            /** Off Consumers */
+            off_consumers: string[];
+            /** Permitted Consumers */
+            permitted_consumers: string[];
+        };
+        /**
+         * CapacityModelPut
+         * @description Closed body for the dial write. ``extra="forbid"``: coord's PUT is
+         *     ``deny_unknown_fields``, so a stray key is refused here, legibly.
+         */
+        CapacityModelPut: {
+            /** Change Note */
+            change_note?: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "off" | "enforce";
+            /** Off Consumers */
+            off_consumers: string[];
+        };
+        /**
+         * CapacityModelView
+         * @description The dial, or why it is UNKNOWN.
+         *
+         *     ``dial is None`` is UNKNOWN, never ``enforce``: D9 forbids resolving an
+         *     unread dial to NULL's default. ``unknown_reason`` names which read failed
+         *     to produce it.
+         */
+        CapacityModelView: {
+            /** Can Edit */
+            can_edit: boolean;
+            dial: components["schemas"]["CapacityModelDial"] | null;
+            /** Unknown Reason */
+            unknown_reason?: string | null;
+        };
+        /**
+         * CapacityModelWriteResult
+         * @description What the write did, and the dial as a SEPARATE read now resolves it.
+         *
+         *     ``effective is None`` with ``readback_error`` set is UNKNOWN — the write
+         *     may well have landed, and the written values are not what devices read
+         *     until a read says so.
+         */
+        CapacityModelWriteResult: {
+            effective?: components["schemas"]["CapacityModelView"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Readback Error */
+            readback_error?: string | null;
+            /** Version */
+            version?: number | null;
+            /** Versioned */
+            versioned?: boolean | null;
+        };
+        /**
          * CaptureActionCreate
          * @description Schema for creating a user action.
          */
@@ -41845,6 +42082,31 @@ export interface components {
             success: boolean;
         };
         /**
+         * FollowupAlreadyClaimedBody
+         * @description The edge row already has an owner, and it is not the one asked for.
+         */
+        FollowupAlreadyClaimedBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             * @description The edge that already has an owner.
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "followup_already_claimed";
+            /** Message */
+            message: string;
+            /**
+             * To Id
+             * Format: uuid
+             * @description The edge's CURRENT owner, as stored - never the artifact the caller asked for.
+             */
+            to_id: string;
+        };
+        /**
          * FollowupAnchor
          * @description One stored anchor.
          */
@@ -41914,6 +42176,78 @@ export interface components {
             size_class_source?: ("declared" | "sweep") | null;
             /** Unanchored Reason */
             unanchored_reason?: string | null;
+        };
+        /**
+         * FollowupClaimConflict
+         * @description The body of a 409 from ``PATCH /plan-library/edges/{edge_id}``.
+         */
+        FollowupClaimConflict: {
+            /** Detail */
+            detail: components["schemas"]["FollowupAlreadyClaimedBody"] | components["schemas"]["FollowupDuplicateOwnedBody"] | components["schemas"]["FollowupResolvedBody"];
+        };
+        /**
+         * FollowupDuplicateOwnedBody
+         * @description The requested owner already owns this finding under another edge.
+         */
+        FollowupDuplicateOwnedBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             * @description The edge the claim named; it stays open.
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "followup_duplicate_owned";
+            /**
+             * Existing Edge Id
+             * Format: uuid
+             * @description The edge the requested owner already holds for this finding.
+             */
+            existing_edge_id: string;
+            /** Message */
+            message: string;
+            /**
+             * To Id
+             * Format: uuid
+             * @description The owner the claim asked for, who is also the owner of ``existing_edge_id``.
+             */
+            to_id: string;
+        };
+        /**
+         * FollowupEdgeConflict
+         * @description The body of a 409 from ``POST /plan-library/{artifact_id}/edges``.
+         */
+        FollowupEdgeConflict: {
+            /** Detail */
+            detail: components["schemas"]["FollowupAlreadyClaimedBody"] | components["schemas"]["FollowupExistsUnownedBody"] | components["schemas"]["FollowupResolvedBody"];
+        };
+        /**
+         * FollowupExistsUnownedBody
+         * @description The follow-up posted with an owner already exists, and is still open.
+         */
+        FollowupExistsUnownedBody: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "followup_exists_unowned";
+            /**
+             * Existing Edge Id
+             * Format: uuid
+             * @description The open follow-up; claim it with ``PATCH /edges/{id}``.
+             */
+            existing_edge_id: string;
+            /** Message */
+            message: string;
+            /**
+             * Requested To Id
+             * Format: uuid
+             * @description The owner the post asked for. It owns nothing yet.
+             */
+            requested_to_id: string;
         };
         /**
          * FollowupFacts
@@ -42175,6 +42509,30 @@ export interface components {
             resolution_note?: string | null;
             /** Resolution Pr */
             resolution_pr?: string | null;
+        };
+        /**
+         * FollowupResolvedBody
+         * @description A resolution already closed the follow-up.
+         */
+        FollowupResolvedBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "followup_resolved";
+            /** Message */
+            message: string;
+            /**
+             * Resolution
+             * @description How it was closed.
+             * @enum {string}
+             */
+            resolution: "fixing" | "fixed" | "already_fixed" | "dismissed";
         };
         /**
          * FollowupWriteResponse
@@ -49308,6 +49666,14 @@ export interface components {
             rubric_version: number;
         };
         /**
+         * PlanLibraryNotFound
+         * @description The body of a 404: ``{"detail": "<what was not found>"}``.
+         */
+        PlanLibraryNotFound: {
+            /** Detail */
+            detail: string;
+        };
+        /**
          * PlanLibraryVocabularyResponse
          * @description Every closed field the plan-library write doors accept, and how a
          *     wrong write through each door is corrected.
@@ -52295,8 +52661,13 @@ export interface components {
          *     verbatim from coord's ``GET /coord/repos/availability``).
          */
         RepoNameCheckResponse: {
+            /**
+             * Normalized Changed
+             * @default false
+             */
+            normalized_changed: boolean;
             /** Normalized Name */
-            normalized_name: string;
+            normalized_name?: string | null;
             /** Reason */
             reason?: string | null;
             /**
@@ -84545,6 +84916,91 @@ export interface operations {
             };
         };
     };
+    api_v1_operations_fleet_capacity_get: {
+        parameters: {
+            query?: {
+                /** @description Only this device */
+                device_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_fleet_capacity_model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapacityModelView"];
+                };
+            };
+        };
+    };
+    api_v1_operations_fleet_capacity_model_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapacityModelPut"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapacityModelWriteResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_operations_fleet_ci_runners_get: {
         parameters: {
             query?: never;
@@ -92320,6 +92776,24 @@ export interface operations {
                     "application/json": components["schemas"]["WorkArtifactEdgeRead"];
                 };
             };
+            /** @description No such edge in the caller's organization scope (also the answer when the edge was deleted between the read and the row lock). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanLibraryNotFound"];
+                };
+            };
+            /** @description The claim was refused. ``detail.error`` names the condition that held: ``followup_already_claimed`` (the edge has ANOTHER owner, named in ``to_id``), ``followup_duplicate_owned`` (the requested owner already holds this finding under ``existing_edge_id``) or ``followup_resolved``. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowupClaimConflict"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -92806,6 +93280,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkArtifactEdgeRead"];
+                };
+            };
+            /** @description The artifact in the path, or the artifact at the other end of the edge, is not in the caller's organization scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanLibraryNotFound"];
+                };
+            };
+            /** @description A ``spawned_followup`` posted with an owner met the stored row for the same finding. ``detail.error`` names the condition that held: ``followup_already_claimed`` (owned by ANOTHER artifact, named in ``to_id``), ``followup_exists_unowned`` (still open: claim ``existing_edge_id``; ``requested_to_id`` is the owner this post asked for) or ``followup_resolved``. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowupEdgeConflict"];
                 };
             };
             /** @description Validation Error */

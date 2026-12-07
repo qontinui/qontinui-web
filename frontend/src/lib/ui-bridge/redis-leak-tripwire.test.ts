@@ -18,7 +18,15 @@
  */
 import net from "node:net";
 import util from "node:util";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { REDIS_URL_UNPARSEABLE_MESSAGE } from "./redis-url";
 
@@ -154,6 +162,9 @@ function assertNoLeak(text: string) {
   expect(text).not.toContain("SEC/RET");
 }
 
+/** How far the SDK-default-onError cases have moved `Date.now` (see there). */
+let sdkClockShiftMs = 0;
+
 describe.each(URL_CASES)("redis leak tripwire: $name", (urlCase) => {
   let server: Server;
   let capture: ReturnType<typeof installCapture>;
@@ -173,10 +184,23 @@ describe.each(URL_CASES)("redis leak tripwire: $name", (urlCase) => {
   });
 
   it("SDK createRedisRelayBus (default onError) never emits the password", async () => {
+    // The SDK's default onError warns at most once a minute per PROCESS, from
+    // module state that `vi.resetModules` does not reset (the SDK is an
+    // external dependency), so a previous case's warn would silence this one
+    // and leave the leak scan below with nothing to scan. Move this case's
+    // clock past that window.
+    sdkClockShiftMs += 120_000;
+    const realNow = Date.now.bind(Date);
+    const shift = sdkClockShiftMs;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + shift);
+    onTestFinished(() => nowSpy.mockRestore());
     const { createRedisRelayBus } = await import("@qontinui/ui-bridge/server");
-    const bus = await createRedisRelayBus(urlCase.make(server.port)).catch(
-      (e: unknown) => e
-    );
+    // The SDK imports no Redis client: the consumer injects its own (the
+    // tracked real ioredis here, as relay.ts injects its static import).
+    const { default: Redis } = await import("ioredis");
+    const bus = await createRedisRelayBus(urlCase.make(server.port), {
+      Redis,
+    }).catch((e: unknown) => e);
     // The caller owns what it does with a rejection; the SDK must not have
     // logged the raw error either way. Let the failing AUTH replies arrive
     // (the bus resolves first, the SDK warns afterwards) before closing.

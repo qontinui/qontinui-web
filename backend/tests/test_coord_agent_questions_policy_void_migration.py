@@ -125,7 +125,7 @@ def test_upgrade_path_is_a_shape_coords_migration_classifier_admits() -> None:
 
     coord lands a migration PR without an escalate-path hold only when that
     classifier (qontinui-coord ``crates/coord/src/pr_merge/migration_classifier.rs``)
-    proves the upgrade path additive. It fails every ``RESET`` closed,. The statement list below has the same shape as the one that classifier,
+    proves the upgrade path additive. It fails every ``RESET`` closed. The statement list below has the same shape as the one that classifier,
     run at qontinui-coord ``d2ac748e0``, answered ``AutoSafe`` for. This pins call
     shapes; it is not a port of the classifier, which also refuses things that
     are not calls (reflection names, decorators, its lexer's own limits).
