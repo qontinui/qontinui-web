@@ -1286,7 +1286,7 @@ describe("/admin/coord/home for the operator — the console is unchanged", () =
     ).toHaveAttribute("href", "/admin/coord/questions");
     expect(
       within(pendingAt).getByRole("link", { name: "Gates" })
-    ).toHaveAttribute("href", "/admin/coord/gates");
+    ).toHaveAttribute("href", "/admin/coord/gates?view=needs-operator");
   });
 
   it("shows every carrier verbatim, the raw lines, the titles and the answer link; no captions, no chips", async () => {
