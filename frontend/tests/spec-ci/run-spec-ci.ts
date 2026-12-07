@@ -55,6 +55,17 @@ import {
   recordHookWait,
   type HookWaitOutcome,
 } from "./hook-wait";
+import {
+  deriveSettleCriteria,
+  foldSettleAttempt,
+  initialSettleAttempts,
+  initialSettleWaitState,
+  MAX_TOTAL_SETTLE_TIMEOUT_MS,
+  runSettleWait,
+  type SettleCriterion,
+  type SettleRecord,
+} from "./settle-anchors";
+import { isRunnableSpecDoc } from "./spec-doc";
 import { applyCrawlWaivers, isGloballyWaivedServerUrl } from "./crawl-baseline";
 import {
   classifyNavError,
@@ -590,32 +601,39 @@ function extraSettleMs(doc: Record<string, unknown>): number {
 }
 
 // ---------------------------------------------------------------------------
-// Per-spec deterministic settle-until-present (data-dependent anchors)
+// Settle until the spec's anchors are present (every spec)
 //
-// `extraSettleMs` above widens a FIXED wait — still a race: a data fetch slower
-// than the (clamped) window snapshots an unrendered page. For a spec whose
-// matchable content arrives only AFTER an async fetch (e.g. the Visual-mode
-// dashboard's project grid, whose seeded `spec-ci-fixture` card renders once the
-// projects query resolves), a fixed settle is the wrong tool — it either flakes
-// (too short on a slow run) or wastes wall-clock (too long on a fast one).
+// The fixed settle in evaluateSpec (2500ms, widened by `extraSettleMs` above)
+// is a guess, and a guess races: a data fetch slower than the window snapshots
+// an unrendered page, and the matcher reports `no_candidates` for elements
+// still loading. A fixed settle is the wrong tool for that — it
+// either flakes (too short on a slow run) or wastes wall-clock (too long on a
+// fast one).
 //
-// A spec opts into a DETERMINISTIC pre-snapshot gate via
-// `metadata.settleUntilPresent`: a list of element-criteria (same `{id,role,
-// text}` shape as an assertion's `target.criteria`). Before the matcher
-// snapshots, we poll the SAME UI-Bridge registry the matcher reads
-// (`__qontinuiSpecCi__.getRegistry()` + `findFirst`) until EVERY listed anchor
-// is present, or a hard bound elapses. This dodges the load race at its root —
-// we snapshot exactly when the data-driven content has rendered, not on a guess.
+// So before the matcher snapshots, EVERY spec polls the SAME UI-Bridge
+// registry the matcher reads (`__qontinuiSpecCi__.getRegistry()` +
+// `findFirst`) until all of its anchors are present, or a bound elapses. The
+// anchors are derived from the spec itself: the target criteria of every
+// assertion the matcher will score. An explicit `metadata.settleUntilPresent`
+// list (same `{id,role,text}` shape as an assertion's `target.criteria`) ADDS
+// anchors to them; it no longer opts a spec in. This dodges the load race at
+// its root — we snapshot when the content has rendered, not on a guess.
+// settle-anchors.ts carries the derivation, the wait loop, the bound and
+// run-budget rules and their why, and settle-anchors.test.ts pins them; this
+// file only binds the wait to the page.
 //
 // Integrity: on timeout we PROCEED anyway. A genuinely-absent anchor (a real
 // regression, or a failed fixture seed) then surfaces as the matcher's normal
 // `no_candidates` and reds the gate — the wait never HIDES an absence, it only
-// declines to snapshot prematurely. Author criteria that the page is EXPECTED
-// to render; never list an anchor whose absence should pass.
+// declines to snapshot prematurely. Author explicit anchors the page is
+// EXPECTED to render; never list one whose absence should pass. A run proves
+// the settle ran: each wait is a `settle` record on its spec in the report, a
+// timeout logs the anchors still missing and the path the page landed on, and
+// the run logs one `[spec-ci] settle:` summary line.
 // ---------------------------------------------------------------------------
 
+/** Poll interval for the settle wait below and the spec-ci hook wait. */
 const SETTLE_POLL_INTERVAL_MS = 250;
-const MAX_SETTLE_POLL_MS = 15_000;
 
 // Retry-once on a non-full STRUCTURAL match. A fresh re-navigation distinguishes
 // a TRANSIENT data-load miss (the projects list / a data fetch didn't complete
@@ -627,44 +645,87 @@ const MAX_SETTLE_POLL_MS = 15_000;
 // transition's side effect (CI runs with --include-write).
 const SPEC_MATCH_RETRIES = 1;
 
-function settleUntilCriteria(doc: Record<string, unknown>): Array<Record<string, unknown>> {
-  const meta = (doc as { metadata?: { settleUntilPresent?: unknown } }).metadata;
-  const raw = meta?.settleUntilPresent;
-  if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (c): c is Record<string, unknown> => typeof c === "object" && c !== null && !Array.isArray(c),
-  );
+let settleWaitState = initialSettleWaitState();
+
+/** The pathname of the page's URL, or null when it cannot be read. */
+function landedPathOf(page: Page): string | null {
+  try {
+    return new URL(page.url()).pathname;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Poll the in-page UI-Bridge registry until every `metadata.settleUntilPresent`
- * anchor matches (via the same `findFirst` the matcher uses), or `MAX_SETTLE_
- * POLL_MS` elapses. No-op for specs without the field. Returns whether all
- * anchors were observed present (false on timeout) — purely advisory for
- * logging; the caller proceeds either way so a real absence still reds the gate.
+ * Indices of the `criteria` the page's registry does not match yet, via the
+ * same `findFirst` the matcher uses; null when the read fails (no hook, a
+ * throwing registry, a navigation in flight).
  */
-async function settleUntilPresent(page: Page, doc: Record<string, unknown>): Promise<boolean> {
-  const criteria = settleUntilCriteria(doc);
-  if (criteria.length === 0) return true;
-  const deadline = Date.now() + MAX_SETTLE_POLL_MS;
-  for (;;) {
-    const allPresent = await page
-      .evaluate((crits) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- injected dev-only surface
-        const ns = (window as any).__qontinuiSpecCi__;
-        if (!ns) return false;
-        try {
-          const elements = ns.getRegistry().getAllElements();
-          return crits.every((c: unknown) => !!ns.findFirst(elements, c)?.match);
-        } catch {
-          return false;
-        }
-      }, criteria)
-      .catch(() => false);
-    if (allPresent) return true;
-    if (Date.now() >= deadline) return false;
-    await page.waitForTimeout(SETTLE_POLL_INTERVAL_MS);
+async function readMissingAnchors(
+  page: Page,
+  criteria: SettleCriterion[],
+): Promise<number[] | null> {
+  return page
+    .evaluate((crits) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- injected dev-only surface
+      const ns = (window as any).__qontinuiSpecCi__;
+      if (!ns) return null;
+      try {
+        const elements = ns.getRegistry().getAllElements();
+        const out: number[] = [];
+        crits.forEach((c: unknown, i: number) => {
+          if (!ns.findFirst(elements, c)?.match) out.push(i);
+        });
+        return out;
+      } catch {
+        return null;
+      }
+    }, criteria)
+    .catch(() => null);
+}
+
+/**
+ * The settle wait (runSettleWait) for `doc` on `page`, charged to the run's
+ * settle state. Logs one line on timeout. Returns the wait's record without its
+ * attempt index, which main() stamps. The caller proceeds whatever the outcome,
+ * so a real absence still reds the gate.
+ *
+ * `doc` is the spec as committed, not the secret-substituted clone the matcher
+ * scores, so no secret can reach the timeout line. The anchors are the same:
+ * secrets live only in transition params, and settle-anchors.test.ts pins that
+ * no committed anchor carries a placeholder.
+ */
+async function settleUntilPresent(
+  page: Page,
+  specId: string,
+  doc: Record<string, unknown>,
+  hookOutcome: HookWaitOutcome,
+): Promise<Omit<SettleRecord, "attempt">> {
+  const anchors = deriveSettleCriteria(doc);
+  const { record, state, missingCount } = await runSettleWait(
+    anchors,
+    hookOutcome,
+    settleWaitState,
+    {
+      readMissing: (criteria) => readMissingAnchors(page, criteria),
+      sleep: (ms) => page.waitForTimeout(ms),
+      now: () => Date.now(),
+      landedPath: () => landedPathOf(page),
+    },
+    SETTLE_POLL_INTERVAL_MS,
+  );
+  settleWaitState = state;
+  if (record.outcome === "timeout") {
+    const budgetNote = record.explicitOnly
+      ? ", run settle budget spent: explicit anchors only"
+      : record.boundMs === 0
+        ? ", run settle budget spent: one read"
+        : "";
+    process.stderr.write(
+      `[spec-ci] ${specId} settle timed out (bound ${record.boundMs}ms${budgetNote}, waited ${record.waitedMs}ms): ${missingCount}/${record.anchors} anchors missing [${record.missing.join(", ")}] landedPath=${record.landedPath ?? "(unreadable)"} — snapshotting anyway; a genuinely-absent anchor will surface as no_candidates\n`,
+    );
   }
+  return record;
 }
 
 // ---------------------------------------------------------------------------
@@ -823,7 +884,7 @@ function discoverSpecs(specsDir: string): SpecEntry[] {
     if (!existsSync(irPath)) continue;
     try {
       const doc = JSON.parse(readFileSync(irPath, "utf-8"));
-      if (typeof doc.id === "string" && Array.isArray(doc.states)) {
+      if (isRunnableSpecDoc(doc)) {
         out.push({ id: doc.id, path: irPath, doc });
       }
     } catch {
@@ -880,6 +941,18 @@ interface SpecResult {
   apiAssertions: ApiCheckResult[];
   /** Fraction of API assertion checks that passed (1.0 = all pass / vacuous). */
   apiAssertionPassRate: number;
+  /**
+   * The pre-snapshot settle wait (see settleUntilPresent), one record per
+   * evaluateSpec attempt, stamped with its attempt index by main(). An attempt
+   * that failed before the settle (a `goto` throw) has no record.
+   */
+  settle: SettleRecord[];
+  /**
+   * Attempt 0's matchOutcome, set by main() (foldSettleAttempt). The
+   * structural retry replaces `matchOutcome` with the last attempt's, so this
+   * is the miss a retry masks. null only on a result main() never folded in.
+   */
+  firstAttemptOutcome: SpecResult["matchOutcome"] | null;
   error: string | null;
   durationMs: number;
 }
@@ -1133,6 +1206,9 @@ async function evaluateSpec(
     serverErrors: [],
     apiAssertions: [],
     apiAssertionPassRate: 1,
+    settle: [],
+    // Unknown here: main() folds in attempt 0's matchOutcome.
+    firstAttemptOutcome: null,
     error: null,
     durationMs: 0,
   };
@@ -1160,9 +1236,9 @@ async function evaluateSpec(
     // `domcontentloaded`, NOT `networkidle`: pages with a persistent
     // WebSocket / polling connection (runners, chat, …) NEVER reach networkidle,
     // so it would hang to the timeout and error the spec. domcontentloaded
-    // fires reliably; a fixed settle then lets the in-memory-token re-auth
-    // (is_authenticated flag + refresh cookie) and the data-driven content
-    // render before the matcher snapshots the registry, dodging the load race.
+    // fires reliably; a fixed settle then covers the in-memory-token re-auth
+    // (is_authenticated flag + refresh cookie). The data-driven content is
+    // waited for by settleUntilPresent below, not by this guess.
     await page.goto(route, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await page.waitForTimeout(2500 + extraSettleMs(spec.doc));
     // Both settleUntilPresent and the executor below read the spec-ci hook, which
@@ -1177,16 +1253,20 @@ async function evaluateSpec(
         `[spec-ci] ${spec.id} waiting for the spec-ci hook failed (${hook.error}) — evaluating anyway\n`,
       );
     }
-    // Deterministic gate for specs whose matchable content arrives via an async
-    // fetch (e.g. dashboard's seeded project grid): wait until the declared
-    // anchors are actually in the registry before snapshotting, dodging the
-    // load-state race a fixed settle can't close. No-op for specs without the
-    // field; on timeout we proceed so a real absence still reds the gate.
-    if (!(await settleUntilPresent(page, spec.doc))) {
-      process.stderr.write(
-        `[spec-ci] ${spec.id} settle-until-present timed out (${MAX_SETTLE_POLL_MS}ms) — snapshotting anyway; a genuinely-absent anchor will surface as no_candidates\n`,
-      );
-    }
+    // Deterministic gate for every spec: wait until the spec's anchors (every
+    // scored assertion's criteria, plus any metadata.settleUntilPresent) are in
+    // the registry before snapshotting, dodging the load-state race a fixed
+    // settle can't close. Skipped when the hook wait above did not return
+    // `present` (it timed out or its read failed; settle-anchors.ts says why);
+    // on timeout we proceed so a real absence still reds the gate. The record
+    // is attempt 0 of this evaluation; main() re-stamps it on a retry.
+    const settle = await settleUntilPresent(
+      page,
+      spec.id,
+      spec.doc,
+      hook.outcome,
+    );
+    result.settle.push({ attempt: 0, ...settle });
     result.navigatedOk = page.url().includes(route.split("?")[0].replace(baseUrl, "")) || true;
 
     // Substitute any `{{SECRET}}` placeholder (e.g. the login password) into a
@@ -1238,39 +1318,24 @@ async function evaluateSpec(
           }
           const ns = W.__qontinuiSpecCi__;
 
-          // Normalize legacy spec shape. The qontinui-web frontend ships 19
-          // pre-IR-v1.0 specs that put requiredElements directly on each
-          // state instead of state.assertions[].target.criteria. The
-          // adapter (qontinui-schemas/ts/src/ui-bridge-ir/adapter.ts) maps
-          // state.assertions and crashes if it's undefined. Synthesize
-          // assertions from requiredElements before adapting so legacy
-          // specs work alongside modern ones. Modern specs already have
-          // assertions populated; this is a no-op for them.
+          // The adapter (qontinui-schemas/ts/src/ui-bridge-ir/adapter.ts) maps
+          // every state's `assertions` and throws a bare TypeError on a state
+          // without the array (the pre-IR-v1.0 `requiredElements` shape, which
+          // is no longer synthesized), so name such a state instead. It also
+          // requires top-level transitions to be an array; some specs omit it.
           const doc = irDoc as {
-            states?: Array<{
-              id: string;
-              assertions?: Array<unknown>;
-              requiredElements?: Array<unknown>;
-            }>;
+            states?: Array<{ id?: unknown; assertions?: unknown }>;
             transitions?: Array<unknown>;
           };
-          for (const state of doc.states ?? []) {
-            if (!state.assertions || state.assertions.length === 0) {
-              const required = state.requiredElements ?? [];
-              state.assertions = required.map((crit, idx) => ({
-                id: `${state.id}-elem-${idx}`,
-                description: `Synthesized from legacy requiredElements[${idx}]`,
-                category: "element-presence",
-                severity: "critical",
-                assertionType: "exists",
-                target: { type: "search", criteria: crit, label: "" },
-                source: "migrated",
-                reviewed: false,
-                enabled: true,
-              }));
-            }
+          const withoutAssertions = (doc.states ?? [])
+            .filter((state) => !Array.isArray(state.assertions))
+            .map((state) => String(state.id));
+          if (withoutAssertions.length > 0) {
+            return {
+              ok: false,
+              error: `spec states without an assertions array: ${withoutAssertions.join(", ")} — put their criteria in assertions[].target.criteria (requiredElements is not read)`,
+            };
           }
-          // Adapter also requires top-level transitions to be an array.
           if (!doc.transitions) doc.transitions = [];
 
           const adapted = ns.adaptIRDocumentToWorkflowConfig(irDoc);
@@ -1867,6 +1932,9 @@ async function main(): Promise<number> {
     // the final (winning or confirmed-persistent) attempt's events are gated on.
     let consoleSliceBase = consoleBefore;
     let serverSliceBase = serverBefore;
+    // Settle records of every attempt, and attempt 0's outcome: each attempt
+    // replaces `r`, so they are folded here and carried on the latest `r`.
+    let settleAttempts = initialSettleAttempts<SpecResult["matchOutcome"]>();
     for (let attempt = 0; attempt <= SPEC_MATCH_RETRIES; attempt++) {
       if (unauth) {
         r = await runUnauthSpec(spec);
@@ -1879,6 +1947,14 @@ async function main(): Promise<number> {
           await teardownStubs();
         }
       }
+      settleAttempts = foldSettleAttempt(
+        settleAttempts,
+        attempt,
+        r.settle,
+        r.matchOutcome,
+      );
+      r.settle = settleAttempts.settle;
+      r.firstAttemptOutcome = settleAttempts.firstAttemptOutcome;
       // Retry only a non-full STRUCTURAL match, only if no transition executed
       // (so a re-navigation is side-effect-free — never re-applies a write), and
       // only up to SPEC_MATCH_RETRIES. A persistent regression fails both passes
@@ -2275,6 +2351,28 @@ async function main(): Promise<number> {
   process.stderr.write(
     `[spec-ci] wrote ${args.output}: ${fullMatch} full, ${partialMatch} partial, ${noMatch} no_match, ${errorCount} error · min ${report.summary.minMatchRate.toFixed(2)} · mean ${report.summary.meanMatchRate.toFixed(2)} · transitionPassRate ${report.summary.transitionPassRate.toFixed(2)} · consoleErrors ${report.summary.consoleErrors.total} · serverErrors ${report.summary.serverErrors.total} · apiAssertionPassRate ${report.summary.apiAssertionPassRate.toFixed(2)} · crawl ${crawlResults.length} routes, ${crawlConsoleTotal}/${crawlServerTotal} raw console/server, ${crawlGatingFindings} GATING (${crawlUnwaivedConsole} console + ${crawlUnwaivedServer} server + ${crawlHealthFails} health${crawlSessionLost ? ` + SESSION-LOST(${crawlSessionLostRoutes} routes)` : ""}), passRate ${crawlPassRate.toFixed(2)}\n`,
   );
+  // The settle's run-end summary (see settleUntilPresent): one line per run
+  // that evaluated specs, so the log shows the settle ran and what it cost.
+  // waits = seen + timed_out + skipped_no_hook, one per evaluateSpec that
+  // reached the settle.
+  const settled = settleWaitState;
+  process.stderr.write(
+    `[spec-ci] settle: waits=${settled.waits} seen=${settled.seen} timed_out=${settled.timedOut} skipped_no_hook=${settled.skippedNoHook} waited_ms=${settled.waitedMs} budget_spent_ms=${settled.budgetSpentMs}\n`,
+  );
+  // A settle timeout is a page scored without waiting for it, which a green
+  // run would otherwise carry silently; and once the budget is spent every
+  // later spec without explicit anchors gets one read, i.e. the race this
+  // settle exists to close. So a run that charged the budget raises a workflow
+  // warning (GitHub reads workflow commands on stdout) whatever its verdict.
+  if (settled.budgetSpentMs > 0) {
+    const spentNote =
+      settled.budgetSpentMs >= MAX_TOTAL_SETTLE_TIMEOUT_MS
+        ? "; the budget is spent, so every later spec without explicit anchors got one read"
+        : "";
+    process.stdout.write(
+      `::warning title=Spec CI settle timed out::${settled.timedOut} settle wait(s) timed out and charged ${settled.budgetSpentMs}ms (run budget ${MAX_TOTAL_SETTLE_TIMEOUT_MS}ms; explicit-anchor floor waits are charged past it)${spentNote}. Each timeout's spec and missing anchors are in the log ([spec-ci] <spec> settle timed out) and in spec-ci-report.json.\n`,
+    );
+  }
   process.stderr.write(
     `[spec-ci] diagnostics: ${diagnostics.totalResponses} responses, ${diagnostics.notableResponses.length} notable (5xx/4xx-not-401), auth{login=${diagnostics.auth.loginAttempts} refresh=${diagnostics.auth.refreshRotations} 429=${diagnostics.auth.authEndpoint429s}}, concurrency ${diagnostics.concurrencyAtStart.available ? `${diagnostics.concurrencyAtStart.inProgressRuns?.length ?? 0} overlapping run(s)` : `unavailable (${diagnostics.concurrencyAtStart.reason})`}, durationMs ${diagnostics.durationMs}\n`,
   );

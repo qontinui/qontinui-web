@@ -158,6 +158,55 @@ describe("messageFromErrorBody — rung fallthrough", () => {
     );
   });
 
+  it("composes `<code> — <reason>` when `message` only repeats the code", () => {
+    // The backend's http_exception_handler spreads a dict `detail` to the top
+    // level and sets `message` to the `error` code when the detail carries no
+    // human message — the shape coord's 409 respawn_source_not_closed arrives
+    // in through the operations proxy. The `message` rung must not answer the
+    // bare code and hide the `reason` beside it.
+    const body = JSON.stringify({
+      error: "respawn_source_not_closed",
+      message: "respawn_source_not_closed",
+      reason: "source session is still active",
+      timestamp: "2026-12-05T21:00:00Z",
+      path: "/api/v1/operations/unfinished-sessions/0123abcd/resume",
+    });
+    expect(messageFromErrorBody(body, 409)).toBe(
+      "respawn_source_not_closed — source session is still active"
+    );
+  });
+
+  it("reads a spread string `detail` as the reason when `message` only repeats the code", () => {
+    const body = JSON.stringify({
+      error: "reason_required",
+      message: "reason_required",
+      detail: "say why the session is being resumed",
+    });
+    expect(messageFromErrorBody(body, 400)).toBe(
+      "reason_required — say why the session is being resumed"
+    );
+  });
+
+  it("keeps the validation field when a hint is composed onto the code", () => {
+    const body = JSON.stringify({
+      error: "validation_error",
+      message: "validation_error",
+      hint: "fix it",
+      details: [{ field: "role", message: "bad tier" }],
+    });
+    expect(messageFromErrorBody(body, 422)).toBe(
+      "validation_error: role — bad tier — fix it"
+    );
+  });
+
+  it("still answers the bare code when `message` repeats it and nothing else is said", () => {
+    const body = JSON.stringify({
+      error: "not_admin_in_target_tenant",
+      message: "not_admin_in_target_tenant",
+    });
+    expect(messageFromErrorBody(body, 403)).toBe("not_admin_in_target_tenant");
+  });
+
   it("unwraps a nested JSON body one level in", () => {
     const inner = JSON.stringify({ error: "not_admin_in_target_tenant" });
     const outer = JSON.stringify({

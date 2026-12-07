@@ -147,6 +147,7 @@
   "tests/test_coord_policy_outcome_counts_01_migration.py": 45.4,
   "tests/test_coord_policy_outcome_counts_02_migration.py": 18.9,
   "tests/test_coord_pr_events_merged_repo_created_idx_migration.py": 23.7,
+  "tests/test_coord_pr_events_phantom_close_head_idx_migration.py": 30.0,
   "tests/test_coord_pr_files_head_sha_01_migration.py": 8.8,
   "tests/test_coord_pr_holds_01_migration.py": 33.5,
   "tests/test_coord_pr_holds_02_safety_loosening_migration.py": 46.1,
