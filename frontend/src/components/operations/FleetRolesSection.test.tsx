@@ -105,9 +105,9 @@ const MACHINES = {
       name: "nomad",
       registration: "registered",
       assignment: "assigned",
-      role: {
       // Served under the PRE-RENAME spelling `bench` (a coord predating plan
       // Amendment 2026-10-10 A2): the panel must read it as Testbed.
+      role: {
         dispatch_role: "bench",
         reason: "local box",
         version: 1,
@@ -115,7 +115,7 @@ const MACHINES = {
         updated_by: "[redacted]",
         updated_at: "2026-10-08T10:00:00Z",
       },
-      // Legacy spelling too, deliberately: the panel does not parse it.
+      // Legacy spelling too, deliberately: the fixture mirrors what such a coord serves.
       behaves_as: "bench",
       suggestion: null,
       lanes: {
