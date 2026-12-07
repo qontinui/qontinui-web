@@ -9,7 +9,12 @@ import {
   type UnfinishedSession,
   type UnfinishedSessionsView,
 } from "@/lib/api/operations/unfinished";
-import { resumeAccount, resumeBlockedReason } from "../_lib/unfinished";
+import { operationsErrorMessage } from "@/lib/api/operations/base";
+import {
+  resumeAccount,
+  resumeBlockedReason,
+  resumeNotClosedMessage,
+} from "../_lib/unfinished";
 
 function message(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
@@ -61,7 +66,9 @@ export function useUnfinishedSessions() {
         await load();
         return true;
       } catch (err) {
-        toast.error(message(err, "Failed to dismiss the session"));
+        toast.error(
+          `Failed to dismiss the session: ${operationsErrorMessage(err)}`
+        );
         // A lost/ambiguous answer may still have applied: re-read.
         await load();
         return false;
@@ -88,7 +95,10 @@ export function useUnfinishedSessions() {
         await load();
         return true;
       } catch (err) {
-        toast.error(message(err, "Failed to request the resume"));
+        toast.error(
+          resumeNotClosedMessage(err) ??
+            `Failed to request the resume: ${operationsErrorMessage(err)}`
+        );
         await load();
         return false;
       } finally {
