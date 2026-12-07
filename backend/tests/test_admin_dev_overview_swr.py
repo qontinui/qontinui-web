@@ -383,3 +383,35 @@ def test_cache_stores_are_capped_and_keep_the_newest_entries(monkeypatch):
         assert len(store) == 3
         cursors = sorted(k[5] for k in store)
         assert cursors == ["c2", "c3", "c4"]
+
+
+def test_cache_stores_are_bounded_by_rows_and_keep_the_newest_entries(monkeypatch):
+    """Break: bound the stores by entry count only.
+
+    One entry can hold a 500-row page, so a count cap alone lets each store
+    hold 256 full envelopes per worker. The row cap evicts oldest writes
+    until the summed rows fit, and always keeps the entry just written.
+    """
+    from app.api.v1.endpoints import admin_dev
+
+    monkeypatch.setattr(admin_dev, "_CACHE_MAX_ROWS", 7)
+    clock = [1000.0]
+    monkeypatch.setattr(admin_dev.time, "monotonic", lambda: clock[0])
+    client = TestClient(_build_test_app())
+    page = {**_good_envelope(), "gates": [{"gate_id": f"g{i}"} for i in range(3)]}
+    mock = AsyncMock(return_value=page)
+    with patch("app.api.v1.endpoints.admin_dev._proxy_coord_get", new=mock):
+        for i in range(4):
+            clock[0] += 1
+            client.get(f"/api/v1/admin-dev/overview?verdict=open&cursor=c{i}")
+    for store in (admin_dev._overview_cache, admin_dev._last_good_cache):
+        # 3 rows each: two entries (6 rows) fit under 7, three do not.
+        assert sorted(k[5] for k in store) == ["c2", "c3"]
+
+    # An envelope larger than the whole bound is still kept (alone).
+    monkeypatch.setattr(admin_dev, "_CACHE_MAX_ROWS", 2)
+    with patch("app.api.v1.endpoints.admin_dev._proxy_coord_get", new=mock):
+        clock[0] += 1
+        client.get("/api/v1/admin-dev/overview?verdict=open&cursor=big")
+    for store in (admin_dev._overview_cache, admin_dev._last_good_cache):
+        assert [k[5] for k in store] == ["big"]

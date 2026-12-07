@@ -33,6 +33,18 @@ export const WALK_PAGE_SIZE = 500;
 export const WALK_CAP = 2000;
 /** Debounce for the server-side search box. */
 export const SEARCH_DEBOUNCE_MS = 300;
+/** The longest search text the web backend accepts (`q` max_length=200 on
+ *  `GET /admin-dev/overview`); a longer one is refused with a 422. */
+export const SEARCH_MAX_LEN = 200;
+/**
+ * How long a row confirmed after an action is laid over older answers. The
+ * web backend serves a cached envelope for up to 30 s, and a last-known-good
+ * one (flagged reconnecting) for up to 600 s, both keyed per filter set and
+ * shared by every tab of the tenant. So an answer generated more than 600 s
+ * after the confirming read cannot be any cache holding the pre-action row;
+ * one minute of margin covers the clock skew between the two writers.
+ */
+export const CONFIRMED_HORIZON_MS = 11 * 60_000;
 
 /** The page's list views. `needs-operator` is the `needs_me` set. */
 export type GatesView = "all" | "needs-operator" | "muted-approvals";
@@ -89,14 +101,19 @@ export function isDecisionView(view: GatesView): boolean {
 }
 
 /**
- * The filters a view sends. The chip views fix the verdict and ignore the
- * verdict select; the toggles apply to every view.
+ * The filters a view sends. The chip views are coord's `needs_me` set (and
+ * its muted twin) EXACTLY — open, unarchived, the four filters — so they
+ * ignore the verdict select and the Archived and Would-reap toggles: a toggle
+ * left on from the All view would otherwise empty the view (Would-reap) or
+ * count archived approvals the chip does not (Archived), beside a chip that
+ * says it is the same set as Home's "Needs you".
  *
- * The search text is a SERVER filter only in the All view. The chip views load
- * their whole set (193 approvals on 2026-12-07), so the table searches those
- * loaded rows itself, with its full haystack: coord's `q` does not match the
- * gate's title or `measures`, which is where an operator-approval gate carries
- * its prompt — the very text an operator hunting an approval types.
+ * The search text is a SERVER filter only in the All view, cut to the
+ * backend's 200-character bound. The chip views load their whole set (193
+ * approvals on 2026-12-07), so the table searches those loaded rows itself,
+ * with its full haystack: coord's `q` does not match the gate's title or
+ * `measures`, which is where an operator-approval gate carries its prompt —
+ * the very text an operator hunting an approval types.
  */
 export function filtersForView(
   view: GatesView,
@@ -115,8 +132,9 @@ export function filtersForView(
         : opts.verdict === VERDICT_ALL
           ? {}
           : { verdict: opts.verdict };
-  const q = opts.q.trim();
-  if (q && !isDecisionView(view)) base.q = q;
+  if (isDecisionView(view)) return base;
+  const q = opts.q.trim().slice(0, SEARCH_MAX_LEN).trim();
+  if (q) base.q = q;
   if (opts.includeArchived) base.includeArchived = true;
   if (opts.wouldReap) base.wouldReap = true;
   return base;
@@ -277,25 +295,32 @@ export interface ConfirmedRow {
  * Lay rows confirmed after an action over a list (or by-id) answer read at
  * `at`: a row the answer read BEFORE the confirming read is the pre-action
  * state (the backend's cache, or a poll already in flight when the operator
- * clicked), so the confirmed row stands. `caughtUp` names the confirmed gates
- * this answer read at or after their confirmation: it speaks for them now,
- * and the page may forget them.
+ * clicked), so the confirmed row stands. An answer read at or after the
+ * confirmation speaks for the gate, but only for ITSELF: one caught-up answer
+ * (a by-id re-read, or one list) says nothing about another read path, which
+ * may still be served a cached pre-action envelope another tab wrote. So a
+ * confirmation is forgotten only by time: `expired` names the confirmed gates
+ * this answer was read more than {@link CONFIRMED_HORIZON_MS} after, when no
+ * backend cache can still hold their pre-action row.
  */
 export function overlayConfirmed(
   rows: readonly GateOverviewRow[],
   at: string | null,
   confirmed: ReadonlyMap<string, ConfirmedRow>
-): { rows: GateOverviewRow[]; caughtUp: string[] } {
-  if (confirmed.size === 0) return { rows: [...rows], caughtUp: [] };
-  const caughtUp: string[] = [];
+): { rows: GateOverviewRow[]; expired: string[] } {
+  if (confirmed.size === 0) return { rows: [...rows], expired: [] };
   const out = rows.map((g) => {
     const c = confirmed.get(g.gate_id);
-    if (!c) return g;
-    if (readBefore(at, c.at)) return c.row;
-    caughtUp.push(g.gate_id);
-    return g;
+    return c && readBefore(at, c.at) ? c.row : g;
   });
-  return { rows: out, caughtUp };
+  const ta = at == null ? null : parseTimestamp(at);
+  const expired: string[] = [];
+  if (ta)
+    for (const [id, c] of confirmed) {
+      const tc = parseTimestamp(c.at);
+      if (tc && ta[0] - tc[0] > CONFIRMED_HORIZON_MS) expired.push(id);
+    }
+  return { rows: out, expired };
 }
 
 /** Append a page to the loaded rows, de-duplicated by `gate_id`. */

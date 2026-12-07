@@ -177,17 +177,34 @@ describe("overlayConfirmed (a row confirmed after an action)", () => {
   it("keeps the confirmed row over an answer read before it", () => {
     const r = overlayConfirmed([g("open")], "2026-12-07T12:00:10Z", confirmed);
     expect(r.rows[0]?.verdict).toBe("cleared");
-    expect(r.caughtUp).toEqual([]);
+    expect(r.expired).toEqual([]);
   });
 
-  it("lets an answer read at or after it take over, and says so", () => {
+  it("lets an answer read at or after it take over, without ending the overlay", () => {
+    // One caught-up answer (a by-id re-read) says nothing about another read
+    // path, which may still be served a cached pre-action page.
     const r = overlayConfirmed(
       [g("failed")],
       "2026-12-07T12:00:10.000001Z",
       confirmed
     );
     expect(r.rows[0]?.verdict).toBe("failed");
-    expect(r.caughtUp).toEqual(["g1"]);
+    expect(r.expired).toEqual([]);
+    expect(
+      overlayConfirmed([g("open")], "2026-12-07T12:00:09Z", confirmed).rows[0]
+        ?.verdict
+    ).toBe("cleared");
+  });
+
+  it("forgets a confirmation only once no backend cache can hold the old row", () => {
+    // 600 s last-known-good ceiling + 60 s margin.
+    expect(
+      overlayConfirmed([], "2026-12-07T12:11:10Z", confirmed).expired
+    ).toEqual([]);
+    expect(
+      overlayConfirmed([], "2026-12-07T12:11:12Z", confirmed).expired
+    ).toEqual(["g1"]);
+    expect(overlayConfirmed([], null, confirmed).expired).toEqual([]);
   });
 
   it("treats an answer with no readable time as older", () => {
@@ -238,5 +255,28 @@ describe("filtersForView: the chip views search their loaded set", () => {
     expect(filtersForView("all", opts).q).toBe("gates page");
     expect(filtersForView("needs-operator", opts).q).toBeUndefined();
     expect(filtersForView("muted-approvals", opts).q).toBeUndefined();
+  });
+  it("cuts q to the backend's 200-character bound", () => {
+    const q = filtersForView("all", { ...opts, q: `  ${"x".repeat(250)} ` }).q;
+    expect(q).toBe("x".repeat(200));
+  });
+  it("keeps the chip views coord's needs_me set: no Archived, no Would-reap", () => {
+    const toggles = { ...opts, includeArchived: true, wouldReap: true };
+    expect(filtersForView("needs-operator", toggles)).toEqual({
+      verdict: "open",
+      audience: "operator",
+      predicateKind: "operator_approval",
+      muted: false,
+    });
+    expect(filtersForView("muted-approvals", toggles)).toEqual({
+      verdict: "open",
+      audience: "operator",
+      predicateKind: "operator_approval",
+      muted: true,
+    });
+    expect(filtersForView("all", toggles)).toMatchObject({
+      includeArchived: true,
+      wouldReap: true,
+    });
   });
 });
