@@ -1231,6 +1231,12 @@ function CoordGatesPageInner() {
   // Point at "Load more" only when that control is on screen. Without it the
   // read either does not page (verdict All: no cursor, `enumerate_via` names
   // the pageable read) or the server stopped continuing it.
+  // A chip view searches only the approvals it loaded. When its walk did not
+  // load the whole set (capped, stopped, interrupted), an empty search is not
+  // an answer about the server: say how much was searched, and that an id is
+  // looked up on the server whatever its age.
+  const decisionIncomplete =
+    decisionView && !skew && !oldestFirstComplete && list.rows.length > 0;
   const emptyRowMessage =
     skew && list.rows.length > 0 ? (
       <>
@@ -1238,6 +1244,17 @@ function CoordGatesPageInner() {
         filters. It did not confirm it applied them, so matching gates may exist
         beyond these rows.
       </>
+    ) : decisionIncomplete ? (
+      <span data-testid="gates-empty-incomplete-walk">
+        None of the {list.rows.length} loaded approvals match.{" "}
+        {list.walkCapped
+          ? `Only the newest ${list.rows.length} of ${matching ?? "an unknown number of"} approvals are loaded`
+          : list.walkInterrupted !== null
+            ? "Coord became unavailable before every approval was loaded"
+            : "The server did not continue the read, so not every approval is loaded"}
+        , so an older approval may match on the server. A gate id typed in the
+        search is looked up on the server whatever its age.
+      </span>
     ) : moreOnServer && list.rows.length > 0 ? (
       <>
         None of the {list.rows.length} loaded gates match the Kind or

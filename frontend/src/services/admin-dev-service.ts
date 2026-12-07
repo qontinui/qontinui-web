@@ -457,6 +457,13 @@ export interface DevOverview {
    */
   coord_error?: string;
   /**
+   * The proxy status the coord-down envelope replaced: 502 (coord not
+   * reachable), 503 (unavailable) or 504 (coord timed out). Set beside
+   * `coord_error`; `null` or absent when the backend did not say (an older
+   * backend), which is UNKNOWN, never "not a timeout".
+   */
+  coord_error_status?: number | null;
+  /**
    * Stale-while-revalidate marker (set by the web proxy on a coord-down read
    * when it still held a recent successful envelope for this view). The
    * `gates`/`counts`/`rollouts` carried here are the last-known-good data; the

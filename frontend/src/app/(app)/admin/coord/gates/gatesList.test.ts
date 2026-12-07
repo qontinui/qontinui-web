@@ -120,6 +120,20 @@ describe("readLinked: 'not found' is a claim", () => {
       }).kind
     ).toBe("not-found");
   });
+
+  it("the coord-down envelope is a timeout only when it says 504", () => {
+    // Break: read every coord-down envelope as coord-unavailable (the backend
+    // turns a coord timeout into that envelope, never a thrown 504).
+    const down = { ...base, coord_error: "coord timed out" };
+    expect(readLinked(id, { ...down, coord_error_status: 504 }).kind).toBe(
+      "timeout"
+    );
+    expect(readLinked(id, { ...down, coord_error_status: 502 }).kind).toBe(
+      "coord-unavailable"
+    );
+    // An older backend says no status: UNKNOWN which, so not a timeout.
+    expect(readLinked(id, down).kind).toBe("coord-unavailable");
+  });
 });
 
 describe("linkedNeedsReread", () => {

@@ -110,9 +110,10 @@ type GateEntry = GateListEntry;
 export const ANCHOR_READS_IN_FLIGHT = 4;
 /** The shortest interval between two passes of the per-anchor gate reads. */
 const ANCHOR_POLL_MS = 30_000;
-/** Each held anchor adds this much to the interval, so one open tab sends at
- *  most one per-anchor read per second on average however many anchors the
- *  fleet holds (300 anchors: a pass every 5 minutes, not 300 reads per 30 s). */
+/** Each held anchor adds this much to the interval, so one open tab's full
+ *  passes send at most one per-anchor read per second on average however many
+ *  anchors the fleet holds (300 anchors: a pass every 5 minutes, not 300 reads
+ *  per 30 s). Between passes only an anchor that newly appears is read, once. */
 export const ANCHOR_READ_SPACING_MS = 1_000;
 
 /** The interval between passes of the per-anchor reads for `anchors` anchors. */
@@ -160,12 +161,43 @@ const NO_ANCHORS: ReadonlyArray<{ kind: string; resource_key: string }> = [];
 const anchorKey = (kind: string, resourceKey: string) =>
   `${kind}:${resourceKey}`;
 
+/** How often the full-pass timer checks whether a pass is due. */
+const ANCHOR_TICK_MS = 1_000;
+
+/** One anchor's open-gate read. A read that does not answer is `failed`. */
+async function readAnchorGates(a: {
+  kind: string;
+  resourceKey: string;
+}): Promise<AnchorGateReading> {
+  try {
+    const body = await fetchGatesList(COORD_DASHBOARD_POLL_OPTIONS, {
+      verdict: "open",
+      claimKind: a.kind,
+      resourceKey: a.resourceKey,
+      limit: ANCHOR_READ_LIMIT,
+    });
+    return { state: "read", envelope: gatesListEnvelope(body) };
+  } catch {
+    return { state: "failed" };
+  }
+}
+
 /**
- * Read each held anchor's open gates (`verdict=open&claim_kind&resource_key`),
- * at most {@link ANCHOR_READS_IN_FLIGHT} at a time, on mount, whenever the set
- * of anchors changes, and every {@link anchorPollMs} (a tick that finds the
- * previous pass running is skipped, and so is one while the tab is hidden). An
- * anchor keeps its last reading until a new one lands.
+ * Read each held anchor's open gates (`verdict=open&claim_kind&resource_key`)
+ * through one queue drained by at most {@link ANCHOR_READS_IN_FLIGHT} readers.
+ *
+ * - A change in the set of anchors reads at once only the anchors that have no
+ *   answer yet (new ones, and any a retired read never answered). The rest
+ *   keep their reading and wait for the timer, so claim churn between two
+ *   10 s claim polls does not re-read every anchor.
+ * - A full pass over every held anchor runs every {@link anchorPollMs} on one
+ *   clock that a set change does not reset (a reset clock under steady churn
+ *   would never fire). A pass that comes due while reads are queued or in
+ *   flight waits, and none starts while the tab is hidden.
+ *
+ * So one open tab sends at most about one per-anchor read per second on
+ * average, plus one read per anchor that newly appears. An anchor keeps its
+ * last reading until a new one lands; a released anchor's reading is dropped.
  */
 function useAnchorGateReadings(
   anchors: ReadonlyArray<{ kind: string; resource_key: string }>
@@ -183,68 +215,87 @@ function useAnchorGateReadings(
     return seen;
   }, [anchors]);
   const setKey = [...unique.keys()].sort().join("\n");
-  const generation = useRef(0);
-  // The generation whose pass is running (0: none).
-  const running = useRef(0);
 
-  useEffect(() => {
-    generation.current += 1;
-    const gen = generation.current;
-    const todo = [...unique.entries()];
-    const pass = async () => {
-      if (running.current === gen) return;
-      running.current = gen;
-      let next = 0;
-      const worker = async () => {
-        while (next < todo.length && gen === generation.current) {
-          const [key, a] = todo[next++]!;
-          let reading: AnchorGateReading;
-          try {
-            const body = await fetchGatesList(COORD_DASHBOARD_POLL_OPTIONS, {
-              verdict: "open",
-              claimKind: a.kind,
-              resourceKey: a.resourceKey,
-              limit: ANCHOR_READ_LIMIT,
-            });
-            reading = { state: "read", envelope: gatesListEnvelope(body) };
-          } catch {
-            reading = { state: "failed" };
-          }
-          if (gen !== generation.current) return;
-          setReadings((prev) => new Map(prev).set(key, reading));
+  // The held set the readers and the timer act on (synced by the set effect).
+  const held = useRef(new Map<string, { kind: string; resourceKey: string }>());
+  // Anchors with a landed reading.
+  const answered = useRef(new Set<string>());
+  // Anchors waiting to be read, in order; a key is queued at most once.
+  const queue = useRef(new Set<string>());
+  // Anchors whose read is in flight (never queued again meanwhile).
+  const reading = useRef(new Set<string>());
+  // False once the page is left: readers stop at their next anchor.
+  const alive = useRef(false);
+  const lastFullPass = useRef(0);
+
+  const pump = useCallback(() => {
+    while (
+      alive.current &&
+      reading.current.size < ANCHOR_READS_IN_FLIGHT &&
+      queue.current.size > 0
+    ) {
+      const key = queue.current.values().next().value as string;
+      queue.current.delete(key);
+      const a = held.current.get(key);
+      if (!a) continue; // released while it waited
+      reading.current.add(key);
+      void readAnchorGates(a).then((answer) => {
+        reading.current.delete(key);
+        if (!alive.current) return;
+        if (held.current.has(key)) {
+          answered.current.add(key);
+          setReadings((prev) => {
+            const out = new Map<string, AnchorGateReading>();
+            for (const [k, v] of prev) if (held.current.has(k)) out.set(k, v);
+            return out.set(key, answer);
+          });
         }
-      };
-      try {
-        await Promise.all(
-          Array.from(
-            { length: Math.min(ANCHOR_READS_IN_FLIGHT, todo.length) },
-            worker
-          )
-        );
-      } finally {
-        if (running.current === gen) running.current = 0;
-      }
-    };
-    // A changed set starts at once even while an old pass drains: the old
-    // pass stops at its next anchor and its answers are discarded.
-    void pass();
+        pump();
+      });
+    }
+  }, []);
+
+  // The full-pass clock: mounted once, never reset by a set change.
+  useEffect(() => {
+    alive.current = true;
+    lastFullPass.current = Date.now();
+    const pendingQueue = queue.current;
     const timer = setInterval(() => {
       if (
         typeof document !== "undefined" &&
         document.visibilityState === "hidden"
       )
         return;
-      void pass();
-    }, anchorPollMs(todo.length));
+      if (queue.current.size > 0 || reading.current.size > 0) return;
+      const now = Date.now();
+      if (now - lastFullPass.current < anchorPollMs(held.current.size)) return;
+      lastFullPass.current = now;
+      for (const key of held.current.keys()) queue.current.add(key);
+      pump();
+    }, ANCHOR_TICK_MS);
     return () => {
       clearInterval(timer);
-      // Retire this pass: its readers stop at their next anchor rather than
-      // reading every remaining claim for a page nobody is viewing.
-      if (generation.current === gen) generation.current += 1;
+      // Leave the page: readers stop at their next anchor rather than reading
+      // every remaining claim for a page nobody is viewing.
+      alive.current = false;
+      pendingQueue.clear();
     };
+  }, [pump]);
+
+  // A changed set reads only the anchors with no answer yet.
+  useEffect(() => {
+    held.current = unique;
+    for (const key of [...answered.current])
+      if (!unique.has(key)) answered.current.delete(key);
+    for (const key of [...queue.current])
+      if (!unique.has(key)) queue.current.delete(key);
+    for (const key of unique.keys())
+      if (!answered.current.has(key) && !reading.current.has(key))
+        queue.current.add(key);
+    pump();
     // `setKey` names the set; `unique` is rebuilt with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setKey]);
+  }, [setKey, pump]);
 
   return readings;
 }
