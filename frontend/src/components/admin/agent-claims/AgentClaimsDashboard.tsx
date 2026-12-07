@@ -108,8 +108,17 @@ type GateEntry = GateListEntry;
 
 /** How many gates the per-anchor reads may have in flight at once. */
 export const ANCHOR_READS_IN_FLIGHT = 4;
-/** How often the per-anchor gate reads repeat. */
+/** The shortest interval between two passes of the per-anchor gate reads. */
 const ANCHOR_POLL_MS = 30_000;
+/** Each held anchor adds this much to the interval, so one open tab sends at
+ *  most one per-anchor read per second on average however many anchors the
+ *  fleet holds (300 anchors: a pass every 5 minutes, not 300 reads per 30 s). */
+export const ANCHOR_READ_SPACING_MS = 1_000;
+
+/** The interval between passes of the per-anchor reads for `anchors` anchors. */
+export function anchorPollMs(anchors: number): number {
+  return Math.max(ANCHOR_POLL_MS, anchors * ANCHOR_READ_SPACING_MS);
+}
 /** Coord's page bound for one anchor's open gates. */
 const ANCHOR_READ_LIMIT = 100;
 
@@ -154,9 +163,9 @@ const anchorKey = (kind: string, resourceKey: string) =>
 /**
  * Read each held anchor's open gates (`verdict=open&claim_kind&resource_key`),
  * at most {@link ANCHOR_READS_IN_FLIGHT} at a time, on mount, whenever the set
- * of anchors changes, and every {@link ANCHOR_POLL_MS} (a tick that finds the
- * previous pass running is skipped). An anchor keeps its last reading until a
- * new one lands.
+ * of anchors changes, and every {@link anchorPollMs} (a tick that finds the
+ * previous pass running is skipped, and so is one while the tab is hidden). An
+ * anchor keeps its last reading until a new one lands.
  */
 function useAnchorGateReadings(
   anchors: ReadonlyArray<{ kind: string; resource_key: string }>
@@ -219,7 +228,14 @@ function useAnchorGateReadings(
     // A changed set starts at once even while an old pass drains: the old
     // pass stops at its next anchor and its answers are discarded.
     void pass();
-    const timer = setInterval(() => void pass(), ANCHOR_POLL_MS);
+    const timer = setInterval(() => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      )
+        return;
+      void pass();
+    }, anchorPollMs(todo.length));
     return () => clearInterval(timer);
     // `setKey` names the set; `unique` is rebuilt with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps

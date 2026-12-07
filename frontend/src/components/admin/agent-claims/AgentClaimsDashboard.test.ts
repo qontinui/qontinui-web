@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { formatPredicate } from "./AgentClaimsDashboard";
+import {
+  ANCHOR_READ_SPACING_MS,
+  anchorPollMs,
+  formatPredicate,
+} from "./AgentClaimsDashboard";
 
 describe("formatPredicate time_elapsed", () => {
   // Finding 150f64a6: this table falls back to the raw JSON, which for a
@@ -21,5 +25,18 @@ describe("formatPredicate time_elapsed", () => {
       since: "2026-06-05T00:00:00Z",
     };
     expect(formatPredicate(pred)).toBe(JSON.stringify(pred));
+  });
+});
+
+describe("anchorPollMs", () => {
+  // Review A10: the per-anchor gate reads must not grow with the fleet. One
+  // tab sends at most one read per second on average however many anchors.
+  // Break: return a fixed 30 s.
+  it("keeps 30 s for a few anchors and stretches with many", () => {
+    expect(anchorPollMs(0)).toBe(30_000);
+    expect(anchorPollMs(10)).toBe(30_000);
+    expect(anchorPollMs(300)).toBe(300 * ANCHOR_READ_SPACING_MS);
+    for (const n of [1, 30, 31, 300, 5_000])
+      expect(n / (anchorPollMs(n) / 1000)).toBeLessThanOrEqual(1);
   });
 });
