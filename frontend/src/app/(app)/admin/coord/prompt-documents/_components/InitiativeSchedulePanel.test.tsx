@@ -21,7 +21,8 @@ vi.mock("@/lib/api/operations/coordPlans", () => ({
   planRowsOf: (body: { work_units?: { slug: string }[] } | null) =>
     body?.work_units ?? [],
 }));
-vi.mock("@/lib/api/operations/coordGates", () => ({
+vi.mock("@/lib/api/operations/coordGates", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/api/operations/coordGates")>()),
   fetchGatesList: vi.fn(),
 }));
 
@@ -189,6 +190,38 @@ describe("InitiativeSchedulePanel", () => {
     );
     await waitFor(() =>
       expect(screen.getByTestId("schedule-milestone-0-id")).toHaveValue("Z1")
+    );
+  });
+
+  // Plan 2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200
+  // Phase 3 test 5. Break: drop the label.
+  it("says the gate suggestions are the newest N of M, and that any id can be typed", async () => {
+    vi.mocked(fetchGatesList).mockResolvedValue({
+      gates: [],
+      shown: 100,
+      total: 18246,
+      truncated: true,
+    } as never);
+    renderDialog("initiative");
+    expect(
+      await screen.findByTestId("schedule-gate-suggestions-note")
+    ).toHaveTextContent(
+      "Gate suggestions: newest 100 of 18246 gates; any id can be typed."
+    );
+  });
+
+  it("says only 'newest N' when coord sent no total", async () => {
+    vi.mocked(fetchGatesList).mockResolvedValue({
+      gates: [],
+      shown: 100,
+      total: null,
+      truncated: true,
+    } as never);
+    renderDialog("initiative");
+    expect(
+      await screen.findByTestId("schedule-gate-suggestions-note")
+    ).toHaveTextContent(
+      "Gate suggestions: newest 100 gates; any id can be typed."
     );
   });
 

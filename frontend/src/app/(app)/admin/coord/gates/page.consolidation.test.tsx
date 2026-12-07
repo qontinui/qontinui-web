@@ -208,6 +208,23 @@ describe("exactly one gates LIST read remains", () => {
     expect(offenders).toEqual([]);
   });
 
+  // Plan 2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200
+  // Phase 3 (fix in passing, test 3): the agent-claims dashboard stopped
+  // deciding — the one decision surface with full reach is this page.
+  it("leaves the agent-claims dashboard no approve or reject verb", () => {
+    const dashboard = join(
+      SRC_DIR,
+      "components",
+      "admin",
+      "agent-claims",
+      "AgentClaimsDashboard.tsx"
+    );
+    expect(files).toContain(dashboard);
+    const src = code(dashboard);
+    expect(src).not.toMatch(/\bapproveGate\b/);
+    expect(src).not.toMatch(/\brejectGate\b/);
+  });
+
   it("deleted the panel, its test, and its stream hook outright", () => {
     for (const gone of [
       join(SRC_DIR, "components", "operations", "GatesPanel.tsx"),

@@ -9,7 +9,12 @@
  *  1. Active claims — filter by kind + resource_key prefix.
  *  2. Recent conflicts — in-memory ring buffer (coord-side).
  *  3. Recent steals — `event='admin_stolen'` audit rows.
- *  4. Gates anchored on claims.
+ *  4. Gates — coord's default gate page (the newest 100, any verdict),
+ *     with an honest count. It does not decide: an open approval links to
+ *     `/admin/coord/gates?gate=<id>`, which reads that gate from the server
+ *     (plan `2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200`
+ *     Phase 3). The Active claims gate column reads each held anchor's open
+ *     gates on its own, never from that page.
  *
  * A stale-claim ALERTS section (`coord.alerts` rows whose key starts
  * `claim-`) used to sit between steals and gates. Plan
@@ -27,12 +32,12 @@
  * Phase 7 batch 1).
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { humanizePredicate } from "@/components/operations/gatesPredicate";
 import type { GatePredicate } from "@/components/operations/types";
 import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
 import {
-  CheckCircle,
   Filter,
   Layers,
   RefreshCw,
@@ -45,7 +50,6 @@ import {
 import { relativeTime as consoleRelativeTime } from "@/components/console";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DestructiveButton } from "@/components/ui/destructive-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
@@ -64,7 +68,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { CoordAdminOnly } from "@/components/admin/coord/CoordAdminOnly";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
 import {
@@ -79,11 +82,10 @@ import {
   type StealRow,
 } from "@/lib/api/operations/claims";
 import {
-  approveGate,
   fetchGatesList,
-  rejectGate,
+  gatesListEnvelope,
   type GateListEntry,
-  type GatesListResponse,
+  type GatesListEnvelope,
 } from "@/lib/api/operations/coordGates";
 
 const POLL_INTERVAL_MS = 10_000;
@@ -104,13 +106,126 @@ const KIND_OPTIONS = [
 
 type GateEntry = GateListEntry;
 
-/** The gate rows of either `/gates/list` envelope (a bare array, or `{gates}`). */
-function gateRows(body: GatesListResponse): GateEntry[] {
-  return Array.isArray(body)
-    ? body
-    : Array.isArray(body.gates)
-      ? body.gates
-      : [];
+/** How many gates the per-anchor reads may have in flight at once. */
+export const ANCHOR_READS_IN_FLIGHT = 4;
+/** How often the per-anchor gate reads repeat. */
+const ANCHOR_POLL_MS = 30_000;
+/** Coord's page bound for one anchor's open gates. */
+const ANCHOR_READ_LIMIT = 100;
+
+/** One held anchor's open-gate read: not yet answered, failed, or read. */
+export type AnchorGateReading =
+  | { state: "pending" }
+  | { state: "failed" }
+  | { state: "read"; envelope: GatesListEnvelope };
+
+/**
+ * The Active claims gate cell for one anchor. A read that did not answer —
+ * pending, failed, or an answer that does not say whether it is complete —
+ * is `–`, never `0` (served `verification-and-evidence`
+ * `unknown-must-not-render-as-a-default`).
+ */
+export function anchorGateCountText(
+  reading: AnchorGateReading | undefined
+): string {
+  if (!reading || reading.state !== "read") return "–";
+  const { shown, total, truncated } = reading.envelope;
+  if (truncated === false) return String(shown);
+  if (total !== null) return String(total);
+  if (truncated === true) return `≥${shown}`;
+  return "–";
+}
+
+/**
+ * The Gates section's count line: "newest N of M gates" when coord counted
+ * the total, else "N shown, total unknown".
+ */
+export function gatesPageCountText(envelope: GatesListEnvelope): string {
+  return envelope.total !== null
+    ? `newest ${envelope.shown} of ${envelope.total} gates`
+    : `${envelope.shown} shown, total unknown`;
+}
+
+const NO_ANCHORS: ReadonlyArray<{ kind: string; resource_key: string }> = [];
+
+const anchorKey = (kind: string, resourceKey: string) =>
+  `${kind}:${resourceKey}`;
+
+/**
+ * Read each held anchor's open gates (`verdict=open&claim_kind&resource_key`),
+ * at most {@link ANCHOR_READS_IN_FLIGHT} at a time, on mount, whenever the set
+ * of anchors changes, and every {@link ANCHOR_POLL_MS} (a tick that finds the
+ * previous pass running is skipped). An anchor keeps its last reading until a
+ * new one lands.
+ */
+function useAnchorGateReadings(
+  anchors: ReadonlyArray<{ kind: string; resource_key: string }>
+): Map<string, AnchorGateReading> {
+  const [readings, setReadings] = useState<Map<string, AnchorGateReading>>(
+    () => new Map()
+  );
+  const unique = useMemo(() => {
+    const seen = new Map<string, { kind: string; resourceKey: string }>();
+    for (const a of anchors)
+      seen.set(anchorKey(a.kind, a.resource_key), {
+        kind: a.kind,
+        resourceKey: a.resource_key,
+      });
+    return seen;
+  }, [anchors]);
+  const setKey = [...unique.keys()].sort().join("\n");
+  const generation = useRef(0);
+  // The generation whose pass is running (0: none).
+  const running = useRef(0);
+
+  useEffect(() => {
+    generation.current += 1;
+    const gen = generation.current;
+    const todo = [...unique.entries()];
+    const pass = async () => {
+      if (running.current === gen) return;
+      running.current = gen;
+      let next = 0;
+      const worker = async () => {
+        while (next < todo.length && gen === generation.current) {
+          const [key, a] = todo[next++]!;
+          let reading: AnchorGateReading;
+          try {
+            const body = await fetchGatesList(COORD_DASHBOARD_POLL_OPTIONS, {
+              verdict: "open",
+              claimKind: a.kind,
+              resourceKey: a.resourceKey,
+              limit: ANCHOR_READ_LIMIT,
+            });
+            reading = { state: "read", envelope: gatesListEnvelope(body) };
+          } catch {
+            reading = { state: "failed" };
+          }
+          if (gen !== generation.current) return;
+          setReadings((prev) => new Map(prev).set(key, reading));
+        }
+      };
+      try {
+        await Promise.all(
+          Array.from(
+            { length: Math.min(ANCHOR_READS_IN_FLIGHT, todo.length) },
+            worker
+          )
+        );
+      } finally {
+        if (running.current === gen) running.current = 0;
+      }
+    };
+    // A changed set starts at once even while an old pass drains: the old
+    // pass stops at its next anchor and its answers are discarded.
+    void pass();
+    const timer = setInterval(() => void pass(), ANCHOR_POLL_MS);
+    return () => clearInterval(timer);
+    // `setKey` names the set; `unique` is rebuilt with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setKey]);
+
+  return readings;
 }
 
 // ---------------------------------------------------------------------------
@@ -212,11 +327,7 @@ export function formatPredicate(pred: Record<string, unknown>): string {
 // Section 1 — Active claims
 // ---------------------------------------------------------------------------
 
-function ActiveClaimsSection({
-  openGateCountsByAnchor,
-}: {
-  openGateCountsByAnchor: Map<string, number>;
-}) {
+function ActiveClaimsSection() {
   const [kind, setKind] = useState("phase");
   const [prefix, setPrefix] = useState("");
   // Legacy claim-metadata fallback (current source until cutover completes).
@@ -289,6 +400,9 @@ function ActiveClaimsSection({
   );
 
   const usingAgentStatus = agentStatus !== null && agentStatus.length > 0;
+  const gateReadings = useAnchorGateReadings(
+    usingAgentStatus ? NO_ANCHORS : (data?.holders ?? NO_ANCHORS)
+  );
   const count = usingAgentStatus
     ? agentStatus.length
     : (data?.holders.length ?? 0);
@@ -431,9 +545,9 @@ function ActiveClaimsSection({
             </TableHeader>
             <TableBody>
               {data.holders.map((h) => {
-                const gateCount =
-                  openGateCountsByAnchor.get(`${h.kind}:${h.resource_key}`) ??
-                  0;
+                const gateText = anchorGateCountText(
+                  gateReadings.get(anchorKey(h.kind, h.resource_key))
+                );
                 return (
                   <TableRow
                     key={`${h.kind}:${h.resource_key}`}
@@ -464,13 +578,24 @@ function ActiveClaimsSection({
                     <TableCell className="text-right text-xs tabular-nums">
                       {h.ttl_seconds}
                     </TableCell>
-                    <TableCell className="text-right">
-                      {gateCount > 0 ? (
-                        <Badge className="bg-yellow-100 text-yellow-800 border-yellow-300">
-                          {gateCount} open
-                        </Badge>
+                    <TableCell
+                      className="text-right"
+                      data-testid="claims-gate-count"
+                      data-count={gateText}
+                    >
+                      {gateText === "–" ? (
+                        <span
+                          className="text-xs text-muted-foreground"
+                          title="This anchor's open gates have not been read"
+                        >
+                          –
+                        </span>
+                      ) : gateText === "0" ? (
+                        <span className="text-xs text-muted-foreground">0</span>
                       ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
+                        <Badge className="bg-yellow-100 text-yellow-800 border-yellow-300">
+                          {gateText} open
+                        </Badge>
                       )}
                     </TableCell>
                   </TableRow>
@@ -500,10 +625,7 @@ function RecentConflictsSection() {
 
   const fetchData = useCallback(async (isCurrent: () => boolean) => {
     try {
-      const body = await fetchRecentConflicts(
-        50,
-        COORD_DASHBOARD_POLL_OPTIONS
-      );
+      const body = await fetchRecentConflicts(50, COORD_DASHBOARD_POLL_OPTIONS);
       if (!isCurrent()) return;
       setEntries(Array.isArray(body.entries) ? body.entries : []);
       setError(null);
@@ -674,24 +796,16 @@ function RecentStealsSection() {
 // Section 4 — Gates
 // ---------------------------------------------------------------------------
 
-function GatesSection({
-  gates,
-  onRefresh,
-}: {
-  gates: GateEntry[];
-  onRefresh: () => void;
-}) {
+function GatesSection() {
   const [loading, setLoading] = useState(true);
-  const [entries, setEntries] = useState<GateEntry[]>([]);
+  const [envelope, setEnvelope] = useState<GatesListEnvelope | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [actionInFlight, setActionInFlight] = useState<string | null>(null);
 
   const fetchData = useCallback(async (isCurrent: () => boolean) => {
     try {
       const body = await fetchGatesList(COORD_DASHBOARD_POLL_OPTIONS);
-      const list = gateRows(body);
       if (!isCurrent()) return;
-      setEntries(list);
+      setEnvelope(gatesListEnvelope(body));
       setError(null);
     } catch (e) {
       if (!isCurrent()) return;
@@ -701,50 +815,9 @@ function GatesSection({
     }
   }, []);
 
-  const { refresh: refreshData } = useSingleFlightPoll(
-    fetchData,
-    POLL_INTERVAL_MS
-  );
+  useSingleFlightPoll(fetchData, POLL_INTERVAL_MS);
 
-  // Merge externally-provided gates with self-fetched data.
-  // Use self-fetched entries as canonical (they include all gates,
-  // not just those matching active claims).
-  const allGates = entries.length > 0 ? entries : gates;
-
-  const handleApprove = useCallback(
-    async (gateId: string) => {
-      setActionInFlight(gateId);
-      try {
-        await approveGate(gateId);
-        // Re-fetch immediately after action
-        await refreshData();
-        onRefresh();
-      } catch (e) {
-        setError(dashboardErrorText(e, true));
-      } finally {
-        setActionInFlight(null);
-      }
-    },
-    [refreshData, onRefresh]
-  );
-
-  const handleReject = useCallback(
-    async (gateId: string) => {
-      setActionInFlight(gateId);
-      try {
-        await rejectGate(gateId);
-        await refreshData();
-        onRefresh();
-      } catch (e) {
-        setError(dashboardErrorText(e, true));
-      } finally {
-        setActionInFlight(null);
-      }
-    },
-    [refreshData, onRefresh]
-  );
-
-  const openCount = allGates.filter((g) => g.verdict === "open").length;
+  const allGates: GateEntry[] = envelope?.rows ?? [];
 
   return (
     <Card data-testid="gates-section">
@@ -752,14 +825,15 @@ function GatesSection({
         <CardTitle className="flex items-center gap-2 text-base">
           <ShieldAlert className="h-4 w-4 text-yellow-500" />
           Gates
-          <Badge variant="outline" className="ml-2">
-            {allGates.length}
-          </Badge>
-          {openCount > 0 && (
-            <Badge className="ml-1 bg-yellow-100 text-yellow-800 border-yellow-300">
-              {openCount} open
+          {envelope ? (
+            <Badge
+              variant="outline"
+              className="ml-2"
+              data-testid="gates-section-count"
+            >
+              {gatesPageCountText(envelope)}
             </Badge>
-          )}
+          ) : null}
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -777,7 +851,7 @@ function GatesSection({
                 <TableHead className="w-[100px]">Verdict</TableHead>
                 <TableHead className="w-[100px]">Evaluated</TableHead>
                 <TableHead className="w-[100px]">Cleared</TableHead>
-                <TableHead className="w-[140px]">Actions</TableHead>
+                <TableHead className="w-[140px]">Decide</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -815,37 +889,13 @@ function GatesSection({
                     </TableCell>
                     <TableCell>
                       {isOperatorApproval && g.verdict === "open" ? (
-                        <CoordAdminOnly
-                          fallback={
-                            <span className="text-xs text-muted-foreground">
-                              —
-                            </span>
-                          }
+                        <Link
+                          href={`/admin/coord/gates?gate=${encodeURIComponent(g.gate_id)}`}
+                          className="text-xs text-primary underline-offset-2 hover:underline"
+                          data-testid="gate-decide-link"
                         >
-                          <div className="flex items-center gap-1">
-                            <DestructiveButton
-                              size="sm"
-                              className="h-7 text-xs text-green-700 border-green-300 hover:bg-green-50"
-                              disabled={actionInFlight === g.gate_id}
-                              onClick={() => handleApprove(g.gate_id)}
-                              data-testid="gate-approve-btn"
-                            >
-                              <CheckCircle className="mr-1 h-3 w-3" />
-                              Approve
-                            </DestructiveButton>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-7 text-xs text-red-700 border-red-300 hover:bg-red-50"
-                              disabled={actionInFlight === g.gate_id}
-                              onClick={() => handleReject(g.gate_id)}
-                              data-testid="gate-reject-btn"
-                            >
-                              <XCircle className="mr-1 h-3 w-3" />
-                              Reject
-                            </Button>
-                          </div>
-                        </CoordAdminOnly>
+                          Decide on Gates
+                        </Link>
                       ) : (
                         <span className="text-xs text-muted-foreground">—</span>
                       )}
@@ -870,46 +920,6 @@ function GatesSection({
 // ---------------------------------------------------------------------------
 
 export default function AgentClaimsDashboard() {
-  // Top-level gates state so we can cross-reference open gates
-  // with active claims and pass to the GatesSection.
-  const [gates, setGates] = useState<GateEntry[]>([]);
-
-  const fetchGates = useCallback(async (isCurrent: () => boolean) => {
-    try {
-      const body = await fetchGatesList(COORD_DASHBOARD_POLL_OPTIONS);
-      const list = gateRows(body);
-      if (!isCurrent()) return;
-      setGates(list);
-    } catch {
-      // Swallow (a non-2xx included) — the GatesSection component has its
-      // own error display.
-    }
-  }, []);
-
-  // Single-flight (plan `2026-09-25-fleet-worktree-slots-hang-mechanism-and-
-  // safe-reland` D5): a tick that finds the previous read outstanding is
-  // skipped. Every poll read here passes `COORD_DASHBOARD_POLL_OPTIONS`
-  // (`maxRetries: 0`), so moving off raw `fetch` added no retry layer: one
-  // request per tick, as before, and the next tick is the retry.
-  const { refresh: refreshGates } = useSingleFlightPoll(
-    fetchGates,
-    POLL_INTERVAL_MS
-  );
-
-  // Build a map of open gate counts keyed by "claim_kind:resource_key"
-  // for the active-claims badge overlay (D5.3).
-  const openGateCountsByAnchor = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const g of gates) {
-      if (g.verdict !== "open") continue;
-      if (g.claim_kind && g.resource_key) {
-        const key = `${g.claim_kind}:${g.resource_key}`;
-        counts.set(key, (counts.get(key) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [gates]);
-
   return (
     <div className="space-y-6" data-testid="agent-claims-dashboard">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -917,10 +927,10 @@ export default function AgentClaimsDashboard() {
         Polls every {POLL_INTERVAL_MS / 1000}s · backed by{" "}
         <code className="rounded bg-muted px-1">{CLAIMS_ROUTES_LABEL}</code>
       </div>
-      <ActiveClaimsSection openGateCountsByAnchor={openGateCountsByAnchor} />
+      <ActiveClaimsSection />
       <RecentConflictsSection />
       <RecentStealsSection />
-      <GatesSection gates={gates} onRefresh={refreshGates} />
+      <GatesSection />
     </div>
   );
 }

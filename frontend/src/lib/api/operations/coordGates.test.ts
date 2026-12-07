@@ -27,6 +27,42 @@ describe("coordGates client", () => {
     fetchMock.mockReset();
   });
 
+  it("fetchGatesList forwards a per-anchor query", async () => {
+    fetchMock.mockResolvedValueOnce(json({ gates: [] }));
+    await gates.fetchGatesList(
+      {},
+      {
+        verdict: "open",
+        claimKind: "phase",
+        resourceKey: "plan:a b",
+        limit: 100,
+      }
+    );
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/operations/gates/list?verdict=open&claim_kind=phase&resource_key=plan%3Aa+b&limit=100"
+    );
+  });
+
+  it("gatesListEnvelope reads the bound fields, null where unsaid", () => {
+    expect(
+      gates.gatesListEnvelope({
+        gates: [],
+        shown: 100,
+        total: 18246,
+        truncated: true,
+      })
+    ).toEqual({ rows: [], shown: 100, total: 18246, truncated: true });
+    expect(
+      gates.gatesListEnvelope({ gates: [], count: 3, total: null })
+    ).toEqual({ rows: [], shown: 3, total: null, truncated: null });
+    expect(gates.gatesListEnvelope([])).toEqual({
+      rows: [],
+      shown: 0,
+      total: null,
+      truncated: null,
+    });
+  });
+
   it("fetchGatesList GETs /gates/list, keeping the caller's retry budget", async () => {
     fetchMock.mockResolvedValueOnce(json({ gates: [] }));
     await expect(gates.fetchGatesList({ maxRetries: 0 })).resolves.toEqual({
@@ -101,7 +137,9 @@ describe("coordGates client", () => {
   });
 
   it("a write's non-2xx rejects with coord's body readable", async () => {
-    fetchMock.mockResolvedValueOnce(new Response("not an approval gate", { status: 409 }));
+    fetchMock.mockResolvedValueOnce(
+      new Response("not an approval gate", { status: 409 })
+    );
     const err = await gates.approveGate("g1").catch((e: unknown) => e);
     expect((err as Error).message).toBe(
       "POST /api/v1/operations/gates/g1/approve failed: 409 - not an approval gate"
