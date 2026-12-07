@@ -194,3 +194,147 @@ def test_identity_unknown_never_caches():
     assert body["gates"] == []
     assert body["coord_error"] == "timeout waiting for coord"
     assert "coord_reconnecting" not in body
+
+
+# ---- Paging and filter params (plan 2026-12-02-coord-gates-page-cannot-reach-
+# gates-older-than-its-newest-200, Phase 2 item 1) ------------------------------
+#
+# The page used to load only the newest 200 gates, and its search and filters
+# ran over those rows alone. The proxy now forwards coord's paging cursor, the
+# by-id read and the server-side filters. Each test names the mutation that
+# turns it red.
+
+# One value per new param, spelled as the browser sends it, and the value the
+# proxy must put on coord's query string.
+_NEW_PARAMS: list[tuple[str, str, object]] = [
+    ("cursor", "c1.abc", "c1.abc"),
+    ("gate_id", "14b35d13", "14b35d13"),
+    ("q", "pr merged", "pr merged"),
+    ("audience", "operator", "operator"),
+    ("predicate_kind", "operator_approval", "operator_approval"),
+    ("muted", "false", "false"),
+]
+
+
+def _forwarded_params(query: str) -> dict:
+    """GET the overview with ``query`` and return the params sent to coord."""
+    client = TestClient(_build_test_app())
+    mock = AsyncMock(return_value=_good_envelope())
+    with patch("app.api.v1.endpoints.admin_dev._proxy_coord_get", new=mock):
+        r = client.get(f"/api/v1/admin-dev/overview?{query}")
+    assert r.status_code == 200, r.text
+    assert mock.await_count == 1
+    return mock.call_args.kwargs["params"]
+
+
+@pytest.mark.parametrize(("name", "sent", "forwarded"), _NEW_PARAMS)
+def test_each_new_param_is_forwarded_when_set(name, sent, forwarded):
+    """Break: drop ``predicate_kind`` (or any other) from the allow-list."""
+    params = _forwarded_params(f"verdict=open&{name}={sent}")
+    assert params[name] == forwarded
+    assert params["verdict"] == "open"
+    assert params["limit"] == 200
+
+
+def test_unset_new_params_are_not_forwarded():
+    """An old caller's request reaches coord exactly as before."""
+    params = _forwarded_params("verdict=open")
+    assert params == {"limit": 200, "verdict": "open"}
+
+
+def test_muted_true_is_forwarded_as_true():
+    assert _forwarded_params("muted=true")["muted"] == "true"
+
+
+@pytest.mark.parametrize(("name", "sent", "_forwarded"), _NEW_PARAMS)
+def test_views_differing_in_one_new_param_never_share_a_cache_entry(
+    name, sent, _forwarded
+):
+    """Break: leave ``cursor`` (or any other new param) out of ``_CacheKey``.
+
+    The first call caches the unfiltered page; the second differs only in one
+    new param and must reach coord again rather than be served that page.
+    """
+    client = TestClient(_build_test_app())
+    mock = AsyncMock(return_value=_good_envelope())
+    with patch("app.api.v1.endpoints.admin_dev._proxy_coord_get", new=mock):
+        client.get("/api/v1/admin-dev/overview?verdict=open")
+        client.get(f"/api/v1/admin-dev/overview?verdict=open&{name}={sent}")
+        # The same filtered view again IS served from its own cache entry.
+        client.get(f"/api/v1/admin-dev/overview?verdict=open&{name}={sent}")
+    assert mock.await_count == 2
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "audience=foo",
+        "q=" + "x" * 201,
+        "cursor=" + "c" * 1025,
+        "gate_id=xyz",
+        "gate_id=abc",
+        "predicate_kind=Not-A-Tag",
+        "verdict=bogus",
+    ],
+)
+def test_malformed_values_are_refused_with_422(query):
+    """Break: drop a pattern or length bound from a new param."""
+    client = TestClient(_build_test_app())
+    mock = AsyncMock(return_value=_good_envelope())
+    with patch("app.api.v1.endpoints.admin_dev._proxy_coord_get", new=mock):
+        r = client.get(f"/api/v1/admin-dev/overview?{query}")
+    assert r.status_code == 422
+    assert mock.await_count == 0
+
+
+@pytest.mark.parametrize("verdict", ["misconfigured", "withdrawn"])
+def test_every_gate_verdict_is_accepted(verdict):
+    """Break: restore the old ``^(open|cleared|failed)$`` pattern."""
+    assert _forwarded_params(f"verdict={verdict}")["verdict"] == verdict
+
+
+def test_last_good_is_served_only_for_the_same_filter_key():
+    """Coord down: the operator view's last-good page is never served for the
+    agent view, which gets the empty coord-down envelope instead.
+
+    Break: build the last-good key without ``audience``.
+    """
+    client = TestClient(_build_test_app())
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(return_value=_good_envelope()),
+    ):
+        ok = client.get("/api/v1/admin-dev/overview?verdict=open&audience=operator")
+    assert ok.status_code == 200
+
+    down = AsyncMock(side_effect=HTTPException(504, "timeout waiting for coord"))
+    with patch("app.api.v1.endpoints.admin_dev._proxy_coord_get", new=down):
+        same = client.get(
+            "/api/v1/admin-dev/overview?verdict=open&audience=operator&refresh=1"
+        )
+        other = client.get(
+            "/api/v1/admin-dev/overview?verdict=open&audience=agent&refresh=1"
+        )
+    assert same.json()["coord_reconnecting"] is True
+    assert same.json()["gates"] == _good_envelope()["gates"]
+    assert other.json()["gates"] == []
+    assert other.json()["coord_error"] == "timeout waiting for coord"
+    assert "coord_reconnecting" not in other.json()
+
+
+def test_coord_400_cursor_malformed_reaches_the_client_as_a_400():
+    """A refused cursor is the client's to recover from (reload page 1); it is
+    never dressed up as the coord-down envelope.
+
+    Break: add 400 to the coord-down statuses.
+    """
+    client = TestClient(_build_test_app())
+    body = '{"error":"cursor_malformed","code":"cursor_malformed"}'
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(side_effect=HTTPException(400, body)),
+    ):
+        r = client.get("/api/v1/admin-dev/overview?verdict=open&cursor=c1.stale")
+    assert r.status_code == 400
+    assert "cursor_malformed" in r.text
+    assert "gates" not in r.json()
