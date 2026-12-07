@@ -530,8 +530,15 @@ describe("search, requests and paging state", () => {
     render(<CoordGatesPage />);
     const box = await screen.findByTestId("gates-search");
     await waitFor(() => expect(listCalls()).toHaveLength(1));
+    // Three keystrokes 100 ms apart: inside one debounce window.
     fireEvent.change(box, { target: { value: "a" } });
+    await act(async () => {
+      vi.advanceTimersByTime(100);
+    });
     fireEvent.change(box, { target: { value: "ab" } });
+    await act(async () => {
+      vi.advanceTimersByTime(100);
+    });
     fireEvent.change(box, { target: { value: "abc" } });
     await act(async () => {
       vi.advanceTimersByTime(350);
