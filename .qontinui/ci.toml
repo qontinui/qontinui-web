@@ -61,7 +61,7 @@
 #         `MAX_STEP_TIMEOUT_SECS` (7,200 s), and the whole suite takes longer
 #         than that in one process: the six "Run tests with coverage" steps of
 #         Backend CI's 2026-11-05 nightly (run 4354) took 8,796 s between them.
-#         backend-ci.yml shards the suite six ways, each shard a job with its
+#         backend-ci.yml shards the suite ten ways, each shard a job with its
 #         own service containers. Per-shard jobs with per-job services need
 #         manifest version 2 `[[jobs]]`, which only qontinui-schemas `ci-exec`
 #         reads. The runner's executor accepts `version = 1` only until
