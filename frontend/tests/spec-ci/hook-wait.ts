@@ -24,8 +24,10 @@
  *   the hook are never charged, so a late hook that does arrive is never cut
  *   short. Timeouts before the first sighting are not charged either: the
  *   previous rule already holds those to the short bound.
- * - A wait that fails for another reason (a crashed page, a closed target)
- *   changes nothing: it is not evidence about the hook.
+ * - A wait that rejects (`error`, such as a closed page or target)
+ *   changes nothing: it is not evidence about the hook. A renderer crash
+ *   during the wait does not reject; it ends as `timeout` after the full
+ *   bound, so `timeout` means "not seen within the bound": absent, or crashed.
  *
  * The wait never decides a verdict. On timeout the executor proceeds, and its
  * own "not exposed" error reds a page that never installs the hook.
