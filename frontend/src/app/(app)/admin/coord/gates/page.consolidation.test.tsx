@@ -114,10 +114,21 @@ describe("the surviving gates surface", () => {
   });
 
   it("carries the content anchors the deleted panel owned", async () => {
+    // A coord with the paged read, answering an empty open set: the empty
+    // state says so (plan 2026-12-02-coord-gates-page-cannot-reach-gates-
+    // older-than-its-newest-200 Phase 2 item 7).
+    getOverview.mockResolvedValue({
+      ...emptyOverview(),
+      matching_total: 0,
+      filters_applied: { verdict: "open", archived_excluded: true },
+    });
     render(<CoordGatesPage />);
 
     await waitFor(() =>
       expect(screen.getByTestId("gates-empty")).toBeInTheDocument()
+    );
+    expect(screen.getByTestId("gates-empty").textContent).toBe(
+      "No open gates in this tenant"
     );
     expect(
       document.querySelector('[data-content-id="heading-gates"]')
@@ -125,6 +136,19 @@ describe("the surviving gates surface", () => {
     expect(
       document.querySelector('[data-content-id="gates-empty-state"]')
     ).not.toBeNull();
+  });
+
+  it("says an older coord's empty answer is unfiltered, beside the same anchor", async () => {
+    // The page-less envelope (a coord without the paged read).
+    render(<CoordGatesPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-empty")).toBeInTheDocument()
+    );
+    // (The skew notice itself renders beside the table, which this file
+    // stubs; page.reach.test.tsx test 29 asserts the two together.)
+    expect(screen.getByTestId("gates-empty").textContent).toBe(
+      "No gates returned"
+    );
   });
 });
 
