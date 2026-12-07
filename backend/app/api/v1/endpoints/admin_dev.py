@@ -130,13 +130,28 @@ _CACHE_TTL_SECONDS = 30.0
 # consulted on the coord-down path, never served as if fresh.
 _LAST_GOOD_TTL_SECONDS = 600.0
 
-# cache key (effective_tenant, limit, verdict, include_archived, would_reap) ->
+# cache key (effective_tenant, limit, verdict, include_archived, would_reap,
+# cursor, gate_id, q, audience, predicate_kind, muted) ->
 # (monotonic_expiry, cached_envelope). The effective tenant is the dashboard
 # tenant-switcher selection when present, else the resolved home tenant — so
 # two selections never serve each other's cached page.
-# limit/verdict/include_archived/would_reap are part of the key so different
-# views never serve each other's cached page either.
-_CacheKey = tuple[str | None, int, str | None, bool, bool]
+# EVERY forwarded page control is part of the key so different views (and
+# different pages of one view) never serve each other's cached or
+# last-known-good page: a filter or cursor left out of the key would hand one
+# view's rows to another.
+_CacheKey = tuple[
+    str | None,
+    int,
+    str | None,
+    bool,
+    bool,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    bool | None,
+]
 _overview_cache: dict[_CacheKey, tuple[float, dict[str, Any]]] = {}
 # Last-known-good store: same key, a longer (~10 min) monotonic expiry. Only
 # successful coord envelopes are ever stored here (written by `_cache_set`).
@@ -283,8 +298,10 @@ async def get_dev_overview(
     ),
     verdict: str | None = Query(
         default=None,
-        pattern="^(open|cleared|failed)$",
-        description="Optional verdict filter; omit for all (still open-first).",
+        pattern="^(open|cleared|failed|misconfigured|withdrawn)$",
+        description="Optional verdict filter; omit for all (still open-first, "
+        "and not pageable). With a verdict, coord pages newest first by keyset "
+        "cursor.",
     ),
     include_archived: bool = Query(
         default=False,
@@ -297,6 +314,42 @@ async def get_dev_overview(
         "(shadow_reap_signal IS NOT NULL) — the gates the reaper would reap if "
         "armed live, each carrying its cited abandonment signal. Omitted/false "
         "⇒ no shadow filter.",
+    ),
+    cursor: str | None = Query(
+        default=None,
+        min_length=1,
+        max_length=1024,
+        description="Keyset cursor: the `next_cursor` of a previous answer of "
+        "the SAME query (coord's CURSOR_MAX_TOKEN_LEN is 1024). Coord refuses a "
+        "cursor minted under other filters with 400 `cursor_malformed`.",
+    ),
+    gate_id: str | None = Query(
+        default=None,
+        pattern="^[0-9a-fA-F-]{8,36}$",
+        description="Read one gate by full id, or the gates whose id starts "
+        "with a hex prefix (8+ hex digits). Ignores every other filter, so a "
+        "cleared or archived gate is returned. Coord validates the shape.",
+    ),
+    q: str | None = Query(
+        default=None,
+        max_length=200,
+        description="Server-side search: id prefix, plan, phase, resource, "
+        "claim kind, work unit id and continuation text.",
+    ),
+    audience: str | None = Query(
+        default=None,
+        pattern="^(operator|agent)$",
+        description="Filter on the gate's clearance audience.",
+    ),
+    predicate_kind: str | None = Query(
+        default=None,
+        pattern="^[a-z_]{1,64}$",
+        description="Filter on the gate predicate's kind tag (coord validates "
+        "membership).",
+    ),
+    muted: bool | None = Query(
+        default=None,
+        description="true = only muted gates, false = only unmuted; omit for both.",
     ),
     tenant_key: str | None = Depends(_capture_bearer_best_effort),
     _user: User = Depends(
@@ -334,7 +387,19 @@ async def get_dev_overview(
     # without a validated tenant would let one operator's envelope be
     # served to another (cross-tenant cache poisoning).
     use_cache = tenant_key is not None
-    cache_key: _CacheKey = (tenant_key, limit, verdict, include_archived, would_reap)
+    cache_key: _CacheKey = (
+        tenant_key,
+        limit,
+        verdict,
+        include_archived,
+        would_reap,
+        cursor,
+        gate_id,
+        q,
+        audience,
+        predicate_kind,
+        muted,
+    )
     if not refresh and use_cache:
         cached = await _cache_get(cache_key)
         if cached is not None:
@@ -350,6 +415,22 @@ async def get_dev_overview(
         params["include_archived"] = 1
     if would_reap:
         params["would_reap"] = 1
+    # The paging and filter keys are forwarded only when set, verbatim. A coord
+    # that predates them ignores them (its extractor is lenient), and the page
+    # detects that from the `filters_applied` / `cursor_applied` echoes rather
+    # than presenting an unfiltered page as a filtered answer.
+    if cursor is not None:
+        params["cursor"] = cursor
+    if gate_id is not None:
+        params["gate_id"] = gate_id
+    if q is not None:
+        params["q"] = q
+    if audience is not None:
+        params["audience"] = audience
+    if predicate_kind is not None:
+        params["predicate_kind"] = predicate_kind
+    if muted is not None:
+        params["muted"] = "true" if muted else "false"
 
     try:
         envelope = await _proxy_coord_get(
