@@ -505,6 +505,58 @@ describe("the Linked gate (?gate=)", () => {
     ).toBeGreaterThanOrEqual(2);
   });
 
+  it("15b: a re-read after acting that comes from a reconnecting envelope stays stale", async () => {
+    // Break: patch the Linked gate with `stale: false` whatever the re-read.
+    let reconnecting = false;
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      const env = serve(all, o);
+      return reconnecting
+        ? {
+            ...env,
+            coord_reconnecting: true,
+            coord_error: "x",
+            last_good_generated_at: new Date(NOW).toISOString(),
+          }
+        : env;
+    });
+    searchParams = new URLSearchParams(`gate=${OLD.gate_id}`);
+    render(<CoordGatesPage />);
+    const linked = await screen.findByTestId("gates-linked");
+    await within(linked).findByText("The old approval");
+    expect(screen.queryByTestId("gates-linked-stale")).toBeNull();
+    reconnecting = true;
+    fireEvent.click(within(linked).getByTestId(`act-${OLD.gate_id}`));
+    await screen.findByTestId("gates-linked-stale");
+  });
+
+  it("15c: the poll re-reads a Linked gate first read while coord was reconnecting", async () => {
+    // Break: leave loadLinked out of the poll.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reconnecting = true;
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      const env = serve(all, o);
+      return reconnecting && o.gateId
+        ? {
+            ...env,
+            coord_reconnecting: true,
+            coord_error: "x",
+            last_good_generated_at: new Date(NOW).toISOString(),
+          }
+        : env;
+    });
+    searchParams = new URLSearchParams(`gate=${OLD.gate_id}`);
+    render(<CoordGatesPage />);
+    await screen.findByTestId("gates-linked-stale");
+    reconnecting = false;
+    await act(async () => {
+      vi.advanceTimersByTime(46_000);
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("gates-linked-stale")).toBeNull()
+    );
+    expect(screen.getByTestId("gates-linked-head")).toBeInTheDocument();
+  });
+
   it("16: ?gate= is reactive — a new id without remount re-reads", async () => {
     // Break: read window.location once on mount.
     useServer(all);
@@ -709,6 +761,24 @@ describe("the Needs-operator chip and view", () => {
     expect(screen.queryByTestId("gates-load-more")).toBeNull();
   });
 
+  it("22b: a Needs-operator walk the server does not continue says so", async () => {
+    // Break: break out of the walk without setting pagingStopped.
+    const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      // An old backend: pages of 200 and the cursor dropped.
+      serve(many, {
+        ...o,
+        limit: Math.min(o.limit ?? 200, 200),
+        cursor: undefined,
+      })
+    );
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    const n = await screen.findByTestId("gates-cursor-stopped");
+    expect(n.textContent).toMatch(/oldest loaded, not the oldest waiting/);
+    expect(rowIds()).toHaveLength(200);
+  });
+
   it("23: the Needs-operator columns lead with what it blocks and how long it waited", async () => {
     // Break: keep the default column set.
     useServer(all);
@@ -786,6 +856,115 @@ describe("paging state", () => {
     await screen.findByTestId("gates-cursor-restarted");
     expect(screen.queryByTestId("gates-error")).toBeNull();
     await waitFor(() => expect(rowIds()).toHaveLength(200));
+    // The restart pre-empted the "Load more" that failed: its button is usable
+    // again (review A1/A15). Break: reset loadingMore only from loadMore's own
+    // `finally` when its request is still the newest.
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-load-more").textContent).toBe(
+        "Load more"
+      )
+    );
+    expect(screen.getByTestId("gates-load-more")).not.toBeDisabled();
+  });
+
+  const oddEven = Array.from({ length: 450 }, (_, i) =>
+    gate(i + 1, { title: `${(i + 1) % 2 ? "odd" : "even"} gate ${i + 1}` })
+  );
+
+  it("25c: a Load more that a search pre-empts leaves Load more usable", async () => {
+    // Break: reset loadingMore only from loadMore's own `finally`.
+    getOverview.mockImplementation((o: DevOverviewQuery = {}) =>
+      o.cursor
+        ? new Promise<DevOverview>(() => {})
+        : Promise.resolve(serve(oddEven, o))
+    );
+    render(<CoordGatesPage />);
+    fireEvent.click(await screen.findByTestId("gates-load-more"));
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-load-more").textContent).toBe("Loading…")
+    );
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "odd" },
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
+        "200 shown of 225 matching"
+      )
+    );
+    const btn = screen.getByTestId("gates-load-more");
+    expect(btn.textContent).toBe("Load more");
+    expect(btn).not.toBeDisabled();
+  });
+
+  it("25d: Load more while a new search's first page is in flight never continues the old query", async () => {
+    // Break: let loadMore take the old rows' filters and cursor (drop the
+    // filters-key guard and the button's disabled state).
+    let release: () => void = () => {};
+    getOverview.mockImplementation((o: DevOverviewQuery = {}) => {
+      if (o.q && !o.gateId && o.limit !== 1)
+        return new Promise<DevOverview>((r) => {
+          release = () => r(serve(oddEven, o));
+        });
+      return Promise.resolve(serve(oddEven, o));
+    });
+    render(<CoordGatesPage />);
+    await screen.findByTestId("gates-load-more");
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "odd" },
+    });
+    await waitFor(() =>
+      expect(listCalls().some((c) => c.q === "odd")).toBe(true)
+    );
+    // The old query's rows are still on screen; their page 2 is not offered.
+    const btn = screen.getByTestId("gates-load-more");
+    expect(btn).toBeDisabled();
+    fireEvent.click(btn);
+    expect(listCalls().some((c) => c.cursor)).toBe(false);
+    await act(async () => {
+      release();
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
+        "200 shown of 225 matching"
+      )
+    );
+    expect(rowIds().every((t) => t.includes("odd gate"))).toBe(true);
+    expect(listCalls().some((c) => c.cursor && !c.q)).toBe(false);
+  });
+
+  it("25e: a failed first read for new filters does not keep the old rows", async () => {
+    // Break: keep `list` when the read for new filters fails.
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.verdict === "failed" && o.limit !== 1)
+        throw new Error("GET /api/v1/admin-dev/overview failed: 504 - timeout");
+      return serve(all, o);
+    });
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(200));
+    fireEvent.change(screen.getByTestId("gates-filter-verdict"), {
+      target: { value: "failed" },
+    });
+    await screen.findByTestId("gates-error");
+    await waitFor(() => expect(rowIds()).toHaveLength(0));
+    expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
+      "Nothing loaded for these filters: the read failed"
+    );
+    // The controls stay, so the operator can change the filter back.
+    expect(screen.getByTestId("gates-search")).toBeInTheDocument();
+    expect(screen.queryByTestId("gates-load-more")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/No gates match/);
+  });
+
+  it("25f: page 2 lands below page 1 (the default order is the loaded order)", async () => {
+    // Break: default the table's sort to "Age (oldest first)".
+    useServer(all);
+    render(<CoordGatesPage />);
+    fireEvent.click(await screen.findByTestId("gates-load-more"));
+    await waitFor(() => expect(rowIds()).toHaveLength(400));
+    // A row reads its title, then its short id: gate 1 is 00000001, gate 201
+    // is 000000c9.
+    expect(rowIds()[0]).toMatch(/^Gate number 100000001/);
+    expect(rowIds()[200]).toMatch(/^Gate number 201000000c9/);
   });
 
   it("26/27: page-derived counts name the loaded population", async () => {

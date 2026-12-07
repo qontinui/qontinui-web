@@ -494,7 +494,7 @@ function ContinuationTimeline({ gate }: { gate: GateOverviewRow }) {
 
 // ---- table ---------------------------------------------------------------
 
-type SortKey = "age" | "fraction" | "eta";
+type SortKey = "newest" | "age" | "fraction" | "eta";
 
 const ALL = "__all__";
 
@@ -647,7 +647,11 @@ export function GatesTable({
   };
   const [basisFilter, setBasisFilter] = useState<string>(ALL);
   const [continuationFilter, setContinuationFilter] = useState<string>(ALL);
-  const [sortKey, setSortKey] = useState<SortKey>("age");
+  // The default keeps the order the rows were loaded in: newest first, as coord
+  // pages them, so a "Load more" page lands BELOW the rows already shown. An
+  // oldest-first default over a partial set would jump each new page to the
+  // top and present the oldest LOADED row as the oldest gate.
+  const [sortKey, setSortKey] = useState<SortKey>("newest");
   // The decision view is always oldest first: it is the whole set, loaded, so
   // that order is complete.
   const effectiveSort: SortKey = decisionView ? "age" : sortKey;
@@ -807,6 +811,8 @@ export function GatesTable({
 
     const sorted = [...r];
     sorted.sort((a, b) => {
+      // Stable sort: "newest" keeps the loaded (server) order.
+      if (effectiveSort === "newest") return 0;
       if (effectiveSort === "age") return b.age_secs - a.age_secs;
       if (effectiveSort === "fraction") {
         const fa = a.progress.fraction ?? -1;
@@ -938,7 +944,12 @@ export function GatesTable({
               onChange={(e) => setSortKey(e.target.value as SortKey)}
               data-testid="gates-sort"
             >
-              <option value="age">Age (oldest first)</option>
+              <option value="newest">Newest first (as loaded)</option>
+              <option value="age">
+                {decisionView
+                  ? "Age (oldest first)"
+                  : "Age (oldest loaded first)"}
+              </option>
               <option value="fraction">Progress (most first)</option>
               <option value="eta">Expected finish (soonest first)</option>
             </select>

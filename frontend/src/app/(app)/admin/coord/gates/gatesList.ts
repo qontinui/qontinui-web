@@ -169,17 +169,43 @@ export function isCoordDown(o: DevOverview | null | undefined): boolean {
   return o != null && o.coord_error != null && o.coord_reconnecting !== true;
 }
 
+/**
+ * An RFC 3339 timestamp as `[epoch milliseconds of its whole second, the
+ * fraction in nanoseconds]`, or `null` when it does not parse. Coord orders by
+ * a MICROSECOND `created_at`, and `Date.parse` keeps milliseconds only, so two
+ * gates created inside one millisecond would compare equal there and be
+ * ordered by `gate_id` alone, against coord's order. chrono writes the fraction
+ * with as many digits as it needs (0, 3, 6 or 9), so padding it to nine digits
+ * gives its exact value.
+ */
+export function parseTimestamp(iso: string): [number, number] | null {
+  const m =
+    /^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|z|[+-]\d{2}:?\d{2})?$/.exec(
+      iso.trim()
+    );
+  if (!m) return null;
+  const tz = (m[3] ?? "Z")
+    .toUpperCase()
+    .replace(/^([+-]\d{2})(\d{2})$/, "$1:$2");
+  const secs = Date.parse(`${m[1]!.replace(" ", "T")}${tz}`);
+  if (Number.isNaN(secs)) return null;
+  const frac = Number((m[2] ?? "").padEnd(9, "0").slice(0, 9));
+  return [secs, frac];
+}
+
 /** `(created_at, gate_id)` descending — the order coord pages in. Returns
  *  true when `next` sorts strictly AFTER `last` (an older row). */
 export function sortsStrictlyAfter(
   last: GateOverviewRow,
   next: GateOverviewRow
 ): boolean {
-  const lt = Date.parse(last.created_at);
-  const nt = Date.parse(next.created_at);
-  if (!Number.isNaN(lt) && !Number.isNaN(nt) && lt !== nt) return nt < lt;
-  if (!Number.isNaN(lt) && !Number.isNaN(nt) && lt === nt)
+  const lt = parseTimestamp(last.created_at);
+  const nt = parseTimestamp(next.created_at);
+  if (lt && nt) {
+    if (lt[0] !== nt[0]) return nt[0] < lt[0];
+    if (lt[1] !== nt[1]) return nt[1] < lt[1];
     return next.gate_id < last.gate_id;
+  }
   // Unparseable timestamps: fall back to the row age (larger = older).
   if (next.age_secs !== last.age_secs) return next.age_secs > last.age_secs;
   return next.gate_id < last.gate_id;
@@ -291,10 +317,24 @@ export function readLinked(value: string, o: DevOverview): LinkedReading {
       ? { kind: "found", rows, stale: false }
       : { kind: "unsupported" };
   }
-  if (o.available === false) return { kind: "unsupported" };
-  return rows.length > 0
-    ? { kind: "found", rows, stale: false }
-    : { kind: "not-found" };
+  if (rows.length > 0) return { kind: "found", rows, stale: false };
+  // Zero rows: "not found" is a claim, made only by an answer that carries
+  // the paging keys and says it is available. Anything less (a partial build,
+  // a proxy that strips keys) is UNKNOWN.
+  if (hasPagingKeys(o) && o.available === true) return { kind: "not-found" };
+  return { kind: "unsupported" };
+}
+
+/** Whether the poll should re-read the Linked gate: its last reading could not
+ *  confirm it (a reconnecting answer, coord down, a timeout, a failure). */
+export function linkedNeedsReread(r: LinkedReading | null): boolean {
+  if (r === null) return false;
+  if (r.kind === "found") return r.stale;
+  return (
+    r.kind === "coord-unavailable" ||
+    r.kind === "timeout" ||
+    r.kind === "failed"
+  );
 }
 
 /** Read a by-id request's failure. */
