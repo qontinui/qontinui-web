@@ -773,7 +773,11 @@ describe("GatesTable — continuation column", () => {
     expect(kinds()).toEqual(["deferral_stuck", "deferred"]);
   });
 
-  it("finds a gate by pasting the outcome coord recorded", async () => {
+  // The page searches on the server (`q`) and passes `serverFiltered`; this
+  // client narrowing is the SKEW FALLBACK, used only when coord did not echo
+  // the filter (plan 2026-12-02-coord-gates-page-cannot-reach-gates-older-
+  // than-its-newest-200 Phase 2 test 19 owns the server-side case).
+  it("skew fallback: finds a gate by pasting the outcome coord recorded", async () => {
     const user = userEvent.setup();
     render(
       <GatesTable gates={[SPAWN_FAILED, SPAWNED, SILENT]} onActed={() => {}} />
@@ -781,6 +785,19 @@ describe("GatesTable — continuation column", () => {
     await user.type(screen.getByTestId("gates-search"), "no Tauri AppHandle");
     expect(screen.getAllByTestId("gates-table-row")).toHaveLength(1);
     expect(kinds()).toEqual(["spawn_failed"]);
+  });
+
+  it("does not re-narrow rows the server already filtered", () => {
+    render(
+      <GatesTable
+        gates={[SPAWN_FAILED, SPAWNED, SILENT]}
+        onActed={() => {}}
+        serverFiltered
+        search="no Tauri AppHandle"
+        onSearchChange={() => {}}
+      />
+    );
+    expect(screen.getAllByTestId("gates-table-row")).toHaveLength(3);
   });
 
   it("spells out the failure and the deferral pressure in the expansion", async () => {
