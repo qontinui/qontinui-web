@@ -13,11 +13,33 @@
  * `GET /api/v1/admin-dev/overview` → coord `GET /coord/dev-overview`. The
  * frontend never talks to coord directly.
  *
+ * ## Reach: every gate, not the newest 200 (2026-12-07)
+ *
+ * Plan `2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200`
+ * Phase 2. This page used to load the newest 200 gates and run its search and
+ * filters over those rows only: of ~5,000 open gates the oldest 95% — where an
+ * operator decision left waiting sits — could not be seen, searched or acted
+ * on, and a `?gate=<id>` link to one landed on "No gates match". Now:
+ *
+ * - the search text, the verdict and the Needs-operator chip are SERVER
+ *   filters, and the list pages newest first by coord's keyset cursor ("Load
+ *   more");
+ * - `?gate=<id>` (full id or 8+ hex prefix) is a server read by id, rendered as
+ *   the Linked gate at the top whatever the filters;
+ * - `?view=needs-operator` is coord's `needs_me` set, loaded whole, oldest
+ *   first;
+ * - nothing is claimed that the server did not echo: a filter or a cursor an
+ *   older coord or backend dropped is named, and its rows are never presented
+ *   as a filtered answer. The rules live in `gatesList.ts`.
+ *
  * Auto-refresh: opt-in, default ON, ~45s interval, with a "updated Xs ago"
- * stamp that ticks every second and a pause/resume toggle. Polling cleans up
- * its interval on unmount and never overlaps an in-flight request (an
- * in-flight ref gates re-entry). Auto-poll reads through the backend's ~30s
- * cache; manual Refresh passes `refresh:true` (`?refresh=1`) to bypass it.
+ * stamp that ticks every second and a pause/resume toggle. A poll replaces
+ * page 1 while one page is loaded and is PAUSED while more are (re-walking the
+ * loaded depth every 45s would cost one request per page). A poll never
+ * overlaps an in-flight read; a filter change or "Load more" pre-empts one, and
+ * a response renders only if it answers the newest request. Auto-poll reads
+ * through the backend's ~30s cache; manual Refresh passes `refresh:true`
+ * (`?refresh=1`) to bypass it and restarts from the newest page.
  *
  * ## The one gates surface (Phase 4, 2026-08-25)
  *
@@ -62,7 +84,16 @@
  * never blanks the page or requires a manual Refresh.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -73,10 +104,13 @@ import {
   RefreshCw,
   Skull,
   Wrench,
+  X,
 } from "lucide-react";
 import {
   adminDevService,
   type DevOverview,
+  type DevOverviewQuery,
+  type GateOverviewRow,
 } from "@/services/admin-dev-service";
 import { SummaryCards } from "./_components/SummaryCards";
 import { GatesTable } from "./_components/GatesTable";
@@ -88,6 +122,37 @@ import { RolloutPanel } from "./_components/RolloutPanel";
 import { ShadowReapGroups } from "./_components/ShadowReap";
 import { RunSweepDialog } from "./_components/RunSweepDialog";
 import { RegisterDecisionGateDialog } from "./_components/RegisterDecisionGateDialog";
+import {
+  MUTED_APPROVALS_FILTERS,
+  NEEDS_OPERATOR_FILTERS,
+  PAGE_SIZE,
+  SEARCH_DEBOUNCE_MS,
+  VERDICT_ALL,
+  WALK_CAP,
+  WALK_PAGE_SIZE,
+  appendRows,
+  clientNarrow,
+  continuedFromCursor,
+  filtersForView,
+  filtersKey,
+  hasPagingKeys,
+  idStartsWith,
+  isCoordDown,
+  isCursorMalformed,
+  isIdShaped,
+  isUnprocessable,
+  parseView,
+  patchRow,
+  readChipCount,
+  readLinked,
+  readLinkedError,
+  unappliedFilters,
+  type ChipCount,
+  type GatesView,
+  type LinkedReading,
+  type ListFilters,
+  type VerdictChoice,
+} from "./gatesList";
 
 // Auto-refresh cadence. Slightly above the backend's ~30s cache TTL so a
 // poll usually lands a fresh server-side eval rather than a cache hit.
@@ -131,23 +196,142 @@ function isoAgoLabel(iso: string | null | undefined, now: number): string {
   return agoPhrase(Math.max(0, Math.round((now - t) / 1000)));
 }
 
+/** The request options for one list read of `filters`. */
+function queryFor(
+  f: ListFilters,
+  extra: Partial<DevOverviewQuery>
+): DevOverviewQuery {
+  const q: DevOverviewQuery = { ...extra };
+  if (f.verdict) q.verdict = f.verdict;
+  if (f.audience) q.audience = f.audience;
+  if (f.predicateKind) q.predicateKind = f.predicateKind;
+  if (f.muted !== undefined) q.muted = f.muted;
+  if (f.q) q.q = f.q;
+  if (f.includeArchived) q.includeArchived = true;
+  if (f.wouldReap) q.wouldReap = true;
+  return q;
+}
+
+/** Set (or clear) one query-string key without a navigation. Next's app
+ *  router syncs `useSearchParams` with `history.replaceState`. */
+function setUrlParam(name: string, value: string | null) {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (value === null) url.searchParams.delete(name);
+  else url.searchParams.set(name, value);
+  window.history.replaceState(window.history.state, "", url.toString());
+}
+
+function shortId(id: string): string {
+  return id.slice(0, 8);
+}
+
+function isAbort(e: unknown): boolean {
+  return e instanceof DOMException
+    ? e.name === "AbortError"
+    : e instanceof Error && e.name === "AbortError";
+}
+
+/** The page's list state for one filter set. */
+interface ListState {
+  overview: DevOverview | null;
+  rows: GateOverviewRow[];
+  pagesLoaded: number;
+  nextCursor: string | null;
+  /** The filters these rows were read under. */
+  filters: ListFilters;
+  /** A "Load more" answer did not continue from the last row. */
+  pagingStopped: boolean;
+  /** The Needs-operator walk hit its cap before the set ended. */
+  walkCapped: boolean;
+}
+
+const EMPTY_LIST: ListState = {
+  overview: null,
+  rows: [],
+  pagesLoaded: 0,
+  nextCursor: null,
+  filters: {},
+  pagingStopped: false,
+  walkCapped: false,
+};
+
 export default function CoordGatesPage() {
-  const [overview, setOverview] = useState<DevOverview | null>(null);
+  // `useSearchParams` needs a Suspense boundary in Next 15.
+  return (
+    <Suspense fallback={null}>
+      <CoordGatesPageInner />
+    </Suspense>
+  );
+}
+
+function CoordGatesPageInner() {
+  const searchParams = useSearchParams();
+  const urlView = parseView(searchParams?.get("view") ?? null);
+  const urlGate = searchParams?.get("gate") ?? null;
+
+  const [list, setList] = useState<ListState>(EMPTY_LIST);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<BackendErrorReading | null>(null);
+  const [verdictUnsupported, setVerdictUnsupported] = useState<string | null>(
+    null
+  );
+  const [restarted, setRestarted] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
-  // When on, the gate list page includes reaper-archived gates (live-only by
+  // When on, the gate list includes reaper-archived gates (live-only by
   // default). The `counts.archived` tile is always shown regardless.
   const [includeArchived, setIncludeArchived] = useState(false);
-  // When on, the gate list page is restricted to the Tier-4 SHADOW would-reap
-  // set (shadow_reap_signal IS NOT NULL) so the operator can audit per-class
+  // When on, the gate list is restricted to the Tier-4 SHADOW would-reap set
+  // (shadow_reap_signal IS NOT NULL) so the operator can audit per-class
   // false-positive rates. The `counts.would_reap` tile is always shown.
   const [wouldReap, setWouldReap] = useState(false);
+  const [maintenanceOpen, setMaintenanceOpen] = useState(false);
   // Controls the "Run land-backfill sweep" dialog (dry-run-first, operator-only).
   const [sweepOpen, setSweepOpen] = useState(false);
   // Controls the "Register decision gate" dialog (project Overview, Phase 8).
   const [registerOpen, setRegisterOpen] = useState(false);
+
+  // The view and the Linked gate follow the URL (a soft navigation to another
+  // `?gate=` or `?view=` updates the page), and a click here writes the URL.
+  const [view, setViewState] = useState<GatesView>(urlView);
+  const [linkedId, setLinkedIdState] = useState<string | null>(urlGate);
+  useEffect(() => setViewState(urlView), [urlView]);
+  useEffect(() => setLinkedIdState(urlGate), [urlGate]);
+  const setView = useCallback((v: GatesView) => {
+    setViewState(v);
+    setUrlParam("view", v === "all" ? null : v);
+  }, []);
+  const setLinkedId = useCallback((id: string | null) => {
+    setLinkedIdState(id);
+    setUrlParam("gate", id);
+  }, []);
+
+  // Search: the box is immediate, the server read is debounced.
+  const [searchText, setSearchText] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  useEffect(() => {
+    const id = setTimeout(
+      () => setDebouncedQ(searchText.trim()),
+      SEARCH_DEBOUNCE_MS
+    );
+    return () => clearTimeout(id);
+  }, [searchText]);
+  const [verdict, setVerdict] = useState<VerdictChoice>("open");
+
+  const filters = useMemo(
+    () =>
+      filtersForView(view, {
+        verdict,
+        q: debouncedQ,
+        includeArchived,
+        wouldReap,
+      }),
+    [view, verdict, debouncedQ, includeArchived, wouldReap]
+  );
+  const fKey = filtersKey(filters);
+  const decisionView = view !== "all";
 
   // Wall-clock of the last successful load, and a 1s ticker that drives the
   // "updated Xs ago" label without re-fetching.
@@ -160,52 +344,316 @@ export default function CoordGatesPage() {
   // then makes no band claim at all rather than guessing one.
   const clearanceRules = useClearanceRuleSet();
 
-  // Guards against overlapping fetches (a slow request + a fired interval).
-  const inFlight = useRef(false);
+  // ---- The list read ------------------------------------------------------
+  //
+  // Every list request takes a new sequence number and aborts the previous
+  // one; a response renders only when it answers the NEWEST request. So a
+  // filter change pre-empts a poll, "Load more" pre-empts a poll, and a slow
+  // unfiltered answer can never replace a filtered one.
+  const reqSeq = useRef(0);
+  const inFlight = useRef<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const listRef = useRef(list);
+  listRef.current = list;
 
-  const load = useCallback(
-    async (isRefresh: boolean) => {
-      if (inFlight.current) return;
-      inFlight.current = true;
-      if (isRefresh) setRefreshing(true);
+  const startRequest = () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++reqSeq.current;
+    inFlight.current = seq;
+    return { seq, signal: controller.signal };
+  };
+  const finishRequest = (seq: number) => {
+    if (inFlight.current === seq) inFlight.current = null;
+  };
+
+  const loadFirst = useCallback(
+    async (opts: { refresh: boolean; f: ListFilters; decision: boolean }) => {
+      const { seq, signal } = startRequest();
+      if (opts.refresh) setRefreshing(true);
       try {
-        const data = await adminDevService.getOverview({
-          refresh: isRefresh,
-          includeArchived,
-          wouldReap,
+        let data = await adminDevService.getOverview(
+          queryFor(opts.f, {
+            refresh: opts.refresh || undefined,
+            limit: opts.decision ? WALK_PAGE_SIZE : PAGE_SIZE,
+            signal,
+          })
+        );
+        if (seq !== reqSeq.current) return;
+        let rows = data.gates;
+        let pages = 1;
+        let capped = false;
+        // The decision view loads its whole (bounded) set, so its oldest-first
+        // order is complete. It follows the cursor only while coord honours it.
+        if (opts.decision) {
+          while (
+            data.next_cursor &&
+            unappliedFilters(opts.f, data).length === 0
+          ) {
+            if (rows.length >= WALK_CAP) {
+              capped = true;
+              break;
+            }
+            const next = await adminDevService.getOverview(
+              queryFor(opts.f, {
+                limit: WALK_PAGE_SIZE,
+                cursor: data.next_cursor,
+                signal,
+              })
+            );
+            if (seq !== reqSeq.current) return;
+            if (!continuedFromCursor(rows, next)) break;
+            rows = appendRows(rows, next.gates);
+            pages += 1;
+            data = {
+              ...next,
+              matching_total: next.matching_total ?? data.matching_total,
+            };
+          }
+        }
+        setList({
+          overview: data,
+          rows,
+          pagesLoaded: pages,
+          nextCursor: opts.decision ? null : (data.next_cursor ?? null),
+          filters: opts.f,
+          pagingStopped: false,
+          walkCapped: capped,
         });
-        setOverview(data);
         setError(null);
+        setVerdictUnsupported(null);
         setUpdatedAt(Date.now());
       } catch (e) {
-        setError(operationsErrorReading(e));
+        if (seq !== reqSeq.current || isAbort(e)) return;
+        if (
+          isUnprocessable(e) &&
+          (opts.f.verdict === "misconfigured" || opts.f.verdict === "withdrawn")
+        ) {
+          setVerdictUnsupported(opts.f.verdict);
+          setList({ ...EMPTY_LIST, filters: opts.f });
+        } else {
+          setError(operationsErrorReading(e));
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
-        inFlight.current = false;
+        finishRequest(seq);
+        if (seq === reqSeq.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [includeArchived, wouldReap]
+    // startRequest / finishRequest only touch refs.
+    []
   );
 
-  // Initial load.
-  useEffect(() => {
-    load(false);
-  }, [load]);
+  const loadMore = useCallback(async () => {
+    const current = listRef.current;
+    if (!current.nextCursor) return;
+    const { seq, signal } = startRequest();
+    setLoadingMore(true);
+    try {
+      const data = await adminDevService.getOverview(
+        queryFor(current.filters, {
+          limit: PAGE_SIZE,
+          cursor: current.nextCursor,
+          signal,
+        })
+      );
+      if (seq !== reqSeq.current) return;
+      if (!continuedFromCursor(current.rows, data)) {
+        // An older backend dropped the cursor and answered page 1 again: keep
+        // what is loaded, stop paging, and say so.
+        setList({ ...current, nextCursor: null, pagingStopped: true });
+        return;
+      }
+      setList({
+        ...current,
+        overview: { ...data, matching_total: data.matching_total },
+        rows: appendRows(current.rows, data.gates),
+        pagesLoaded: current.pagesLoaded + 1,
+        nextCursor: data.next_cursor ?? null,
+      });
+      setError(null);
+    } catch (e) {
+      if (seq !== reqSeq.current || isAbort(e)) return;
+      if (isCursorMalformed(e)) {
+        // A cursor from before a tenant switch or a coord sort-key change:
+        // restart from the newest page rather than showing an error.
+        setRestarted(true);
+        finishRequest(seq);
+        void loadFirst({
+          refresh: false,
+          f: current.filters,
+          decision: false,
+        });
+        return;
+      }
+      setError(operationsErrorReading(e));
+    } finally {
+      finishRequest(seq);
+      if (seq === reqSeq.current) setLoadingMore(false);
+    }
+  }, [loadFirst]);
 
-  // Auto-refresh interval (cleaned up on unmount / toggle off). While the
-  // backend is serving stale-while-revalidate data (`coord_reconnecting`),
-  // poll faster so the page recovers promptly once coord is back; a fresh
-  // success clears the flag and the effect re-runs at the normal cadence.
+  // ---- The Needs-operator chip counts (independent of the search) ---------
+  const [chip, setChip] = useState<ChipCount>({ count: null, stale: false });
+  const [mutedChip, setMutedChip] = useState<ChipCount>({
+    count: null,
+    stale: false,
+  });
+  const chipSeq = useRef(0);
+  const loadChips = useCallback(async (refresh: boolean) => {
+    const seq = ++chipSeq.current;
+    const read = async (f: ListFilters): Promise<ChipCount> => {
+      try {
+        const o = await adminDevService.getOverview(
+          queryFor(f, { limit: 1, refresh: refresh || undefined })
+        );
+        return readChipCount(f, o);
+      } catch {
+        return { count: null, stale: false };
+      }
+    };
+    const [a, b] = await Promise.all([
+      read(NEEDS_OPERATOR_FILTERS),
+      read(MUTED_APPROVALS_FILTERS),
+    ]);
+    if (seq !== chipSeq.current) return;
+    setChip(a);
+    setMutedChip(b);
+  }, []);
+
+  // ---- The Linked gate (`?gate=`) and the id-shaped search ---------------
+  const [linked, setLinked] = useState<LinkedReading | null>(null);
+  const linkedSeq = useRef(0);
+  const readById = useCallback(
+    async (id: string, refresh = false): Promise<LinkedReading> => {
+      try {
+        const o = await adminDevService.getOverview({
+          gateId: id,
+          includeArchived: true,
+          refresh: refresh || undefined,
+        });
+        return readLinked(id, o);
+      } catch (e) {
+        return readLinkedError(e);
+      }
+    },
+    []
+  );
+  const loadLinked = useCallback(
+    async (id: string | null, refresh = false) => {
+      const seq = ++linkedSeq.current;
+      if (!id) {
+        setLinked(null);
+        return;
+      }
+      setLinked({ kind: "loading" });
+      const reading = await readById(id, refresh);
+      if (seq === linkedSeq.current) setLinked(reading);
+    },
+    [readById]
+  );
+  useEffect(() => {
+    void loadLinked(linkedId);
+  }, [linkedId, loadLinked]);
+
+  const [idHits, setIdHits] = useState<LinkedReading | null>(null);
+  const idHitSeq = useRef(0);
+  useEffect(() => {
+    const seq = ++idHitSeq.current;
+    if (!isIdShaped(debouncedQ)) {
+      setIdHits(null);
+      return;
+    }
+    void readById(debouncedQ).then((r) => {
+      if (seq === idHitSeq.current) setIdHits(r);
+    });
+  }, [debouncedQ, readById]);
+
+  // ---- Loads ---------------------------------------------------------------
+  // A filter change (and the first render) starts over from page 1.
+  useEffect(() => {
+    void loadFirst({ refresh: false, f: filters, decision: decisionView });
+    // `fKey` captures `filters`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fKey, decisionView, loadFirst]);
+  useEffect(() => {
+    void loadChips(false);
+  }, [loadChips]);
+
+  const refreshAll = useCallback(() => {
+    setRestarted(false);
+    void loadFirst({ refresh: true, f: filters, decision: decisionView });
+    void loadChips(true);
+    if (linkedId) void loadLinked(linkedId, true);
+  }, [loadFirst, loadChips, loadLinked, filters, decisionView, linkedId]);
+
+  // After Approve / Reject / …: re-read the acted gate by id and patch it in
+  // place, keeping the loaded depth and the scroll position.
+  const onActed = useCallback(
+    async (gateId: string) => {
+      void loadChips(true);
+      let o: DevOverview;
+      try {
+        o = await adminDevService.getOverview({
+          gateId,
+          includeArchived: true,
+          refresh: true,
+        });
+      } catch {
+        refreshAll();
+        return;
+      }
+      const reading = readLinked(gateId, o);
+      const fresh =
+        reading.kind === "found"
+          ? reading.rows.find((g) => g.gate_id === gateId)
+          : undefined;
+      if (!fresh || o.filters_applied?.gate_id == null) {
+        // An older coord cannot read one gate: fall back to a full reload.
+        refreshAll();
+        return;
+      }
+      setList((cur) => ({
+        ...cur,
+        rows: patchRow(cur.rows, fresh),
+        overview:
+          cur.overview && !o.coord_error
+            ? { ...cur.overview, counts: o.counts }
+            : cur.overview,
+      }));
+      setLinked((cur) =>
+        cur && cur.kind === "found"
+          ? {
+              ...cur,
+              rows: patchRow(cur.rows, fresh),
+              stale: false,
+            }
+          : cur
+      );
+    },
+    [loadChips, refreshAll]
+  );
+
+  // ---- Auto-refresh --------------------------------------------------------
+  const overview = list.overview;
   const reconnecting = overview?.coord_reconnecting === true;
+  const pollPaused = !decisionView && list.pagesLoaded > 1;
+  const pollRef = useRef<() => void>(() => {});
+  pollRef.current = () => {
+    if (pollPaused) return;
+    if (inFlight.current !== null) return;
+    void loadFirst({ refresh: false, f: filters, decision: decisionView });
+    void loadChips(false);
+  };
   useEffect(() => {
     if (!autoRefresh) return;
     const intervalMs = reconnecting ? RECONNECT_REFRESH_MS : AUTO_REFRESH_MS;
-    const id = setInterval(() => {
-      load(false);
-    }, intervalMs);
+    const id = setInterval(() => pollRef.current(), intervalMs);
     return () => clearInterval(id);
-  }, [autoRefresh, reconnecting, load]);
+  }, [autoRefresh, reconnecting]);
 
   // 1s ticker for the relative "updated Xs ago" stamp.
   useEffect(() => {
@@ -213,22 +661,217 @@ export default function CoordGatesPage() {
     return () => clearInterval(id);
   }, []);
 
+  // ---- What the page may claim about the read ------------------------------
+  const coordDown = isCoordDown(overview);
+  const unapplied = overview ? unappliedFilters(list.filters, overview) : [];
+  const skew =
+    !!overview &&
+    !coordDown &&
+    (unapplied.length > 0 || !hasPagingKeys(overview));
+  // In the skew fallback the page narrows the rows it holds itself, and says so.
+  const tableRows = skew ? clientNarrow(list.rows, list.filters) : list.rows;
+  const matching = !skew && overview ? overview.matching_total : undefined;
+  const moreOnServer =
+    !skew &&
+    (list.nextCursor !== null ||
+      (overview?.truncated === true && list.pagesLoaded === 1));
+  const isDefaultFilters =
+    view === "all" &&
+    verdict === "open" &&
+    !debouncedQ &&
+    !includeArchived &&
+    !wouldReap;
+  const loadedNote = `in the ${list.rows.length} loaded`;
+
+  const countNote =
+    matching !== undefined ? (
+      <span data-testid="gates-shown-of-matching">
+        {list.rows.length} shown of {matching} matching
+      </span>
+    ) : (
+      <span data-testid="gates-shown-of-matching">
+        {tableRows.length} of {list.rows.length} gates loaded
+      </span>
+    );
+
+  let emptyState: ReactNode = null;
+  if (overview && !coordDown && list.rows.length === 0 && !verdictUnsupported) {
+    const text = skew
+      ? "No gates returned"
+      : matching === 0 && isDefaultFilters
+        ? "No open gates in this tenant"
+        : "No gates match these filters";
+    const hitCount = idHits?.kind === "found" ? idHits.rows.length : 0;
+    emptyState = (
+      <div
+        className="rounded-md border border-border px-3 py-8 text-center text-sm text-muted-foreground italic"
+        data-testid="gates-empty"
+        data-content-id="gates-empty-state"
+      >
+        {text === "No gates returned" ? (
+          <>
+            No <GlossaryTerm id="gate">gates</GlossaryTerm> returned
+          </>
+        ) : text === "No open gates in this tenant" ? (
+          <>
+            No open <GlossaryTerm id="gate">gates</GlossaryTerm> in this tenant
+          </>
+        ) : (
+          <>
+            No <GlossaryTerm id="gate">gates</GlossaryTerm> match these filters
+          </>
+        )}
+        {hitCount > 0 && (
+          <div
+            className="mt-2 not-italic"
+            data-testid="gates-id-outside-filters"
+          >
+            {hitCount} {hitCount === 1 ? "gate" : "gates"} with this id exist
+            outside these filters.{" "}
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto p-0"
+              onClick={() => {
+                setView("all");
+                setVerdict(VERDICT_ALL);
+                setWouldReap(false);
+                setIncludeArchived(true);
+              }}
+              data-testid="gates-clear-filters"
+            >
+              Clear filters
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const notices = (
+    <>
+      {skew && (
+        <div
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
+          data-testid="gates-skew-notice"
+          role="status"
+        >
+          {unapplied.length > 0
+            ? `The server did not apply: ${unapplied.join(", ")}. `
+            : "The server did not say which filters it applied. "}
+          These are the newest {list.rows.length} gates, unfiltered; search and
+          filters below apply to this page only.
+        </div>
+      )}
+      {verdictUnsupported && (
+        <div
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
+          data-testid="gates-verdict-unsupported"
+          role="status"
+        >
+          This server cannot filter by {verdictUnsupported} yet.
+        </div>
+      )}
+      {list.pagingStopped && (
+        <div
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
+          data-testid="gates-cursor-stopped"
+          role="status"
+        >
+          The server did not continue from the last row; showing what is loaded.
+        </div>
+      )}
+      {restarted && (
+        <div
+          className="rounded-md border border-border px-3 py-2 text-xs text-muted-foreground"
+          data-testid="gates-cursor-restarted"
+          role="status"
+        >
+          The list restarted from the newest gates: the server no longer accepts
+          the old position.
+        </div>
+      )}
+      {list.walkCapped && (
+        <div
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
+          data-testid="gates-walk-capped"
+          role="status"
+        >
+          Showing the newest {list.rows.length} of {matching ?? "?"}; the oldest
+          are not loaded.
+        </div>
+      )}
+      {autoRefresh && pollPaused && (
+        <div
+          className="flex items-center gap-2 text-xs text-muted-foreground"
+          data-testid="gates-poll-paused"
+        >
+          Auto-refresh paused while {list.pagesLoaded} pages are loaded ·
+          <Button
+            variant="link"
+            size="sm"
+            className="h-auto p-0 text-xs"
+            onClick={refreshAll}
+            data-testid="gates-refresh-from-newest"
+          >
+            Refresh from the newest
+          </Button>
+        </div>
+      )}
+      {idHits?.kind === "found" && list.rows.length > 0 && (
+        <div
+          className="flex flex-wrap gap-2 text-xs"
+          data-testid="gates-id-hits"
+        >
+          {idHits.rows.map((g) => (
+            <Button
+              key={g.gate_id}
+              variant="outline"
+              size="sm"
+              className="h-6 px-2 text-xs"
+              onClick={() => setLinkedId(g.gate_id)}
+              data-testid="gates-id-hit"
+            >
+              Gate {shortId(g.gate_id)}: {g.verdict}
+            </Button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
+  const footer =
+    !skew && list.nextCursor && !list.pagingStopped ? (
+      <div className="flex justify-center">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void loadMore()}
+          disabled={loadingMore}
+          data-testid="gates-load-more"
+        >
+          {loadingMore ? "Loading…" : "Load more"}
+        </Button>
+      </div>
+    ) : null;
+
+  const emptyRowMessage =
+    moreOnServer && list.rows.length > 0 ? (
+      <>
+        None of the {list.rows.length} loaded gates match the Kind or
+        Continuation filters; more gates match on the server — load more to look
+        further.
+      </>
+    ) : undefined;
+
   return (
     <div className="p-3 sm:p-6 space-y-4" data-testid="coord-gates-page">
       {/* ---- R9: page chrome is ONE line. The console shell
-           (`coord/layout.tsx`) already supplies the title bar and nav crumb,
-           so the `<h2>Gates & rollout</h2>` + blurb that used to sit here was
-           a duplicated title costing ~52px above the fold. The counts it was
-           introducing are on the stat cluster immediately below. ---- */}
+           (`coord/layout.tsx`) already supplies the title bar and nav crumb. ---- */}
       <div className="flex items-center gap-3 flex-wrap">
-        {/* R9 deletes the DUPLICATED VISIBLE title — the ~52px of chrome the
-            console shell (`coord/layout.tsx`) already renders — but NOT the
-            content-registry anchor the deleted `GatesPanel` owned. Spec-CI's
-            operations spec and `page.consolidation.test.tsx` both assert
-            `heading-gates`, and the shell's `<h1>` carries no anchor, so there
-            is nowhere else for it to live. `sr-only` keeps both the anchor and
-            the a11y heading at zero vertical cost, which is the entirety of
-            what R9 was buying. */}
+        {/* R9 deletes the DUPLICATED VISIBLE title but NOT the content-registry
+            anchor the deleted `GatesPanel` owned (`heading-gates`), kept at
+            zero vertical cost with `sr-only`. */}
         <h2
           className="sr-only"
           data-content-role="heading"
@@ -238,27 +881,19 @@ export default function CoordGatesPage() {
         </h2>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
           {/* Exactly where the deleted panel's "Show orphaned gates" checkbox
-              sat, in the filter-control row. A capability that goes away is
-              stated, not quietly dropped — see the docblock for why it cannot
-              be ported. `page.consolidation.test.tsx` pins it as a SIBLING of
-              the Archived toggle, so it stays inside this row.
-
-              Never `hidden` at any breakpoint: it wraps to its own line on a
-              narrow viewport instead. A statement of what this list now
-              contains is not chrome, and hiding it on small screens would be
-              the silent drop this note exists to avoid. */}
+              sat, in the filter-control row — a capability that goes away is
+              stated, not quietly dropped. Pinned as a SIBLING of the Archived
+              toggle by `page.consolidation.test.tsx`; never `hidden`. */}
           <span
             className="text-xs text-muted-foreground max-w-[22rem] basis-full sm:basis-auto"
             data-ui-bridge-id="coord.gates-orphans-note"
             data-testid="gates-orphans-note"
-            title="coord's /coord/dev-overview read accepts limit, verdict, include_archived and would_reap — there is no exclude_orphans param, and the filter needs repo state this page does not have."
+            title="coord's /coord/dev-overview read has no exclude_orphans param (it pages, searches and filters by verdict, audience, predicate kind, muted, archived and would-reap), and the filter needs repo state this page does not have."
           >
             Orphaned gates are shown. The <code>exclude_orphans</code> filter is
             gone with the old gates panel and cannot be rebuilt here — gates on
             a closed PR or a dead SHA stay in this list.
           </span>
-          {/* The page's only statement of how old the list is, so it wraps
-              with the buttons rather than hiding on a narrow column. */}
           {updatedAt !== null && !reconnecting && (
             <span
               className="text-xs text-muted-foreground tabular-nums"
@@ -286,21 +921,6 @@ export default function CoordGatesPage() {
           >
             <Archive className="h-3.5 w-3.5 mr-1" />
             {includeArchived ? "Archived: on" : "Archived"}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setWouldReap((v) => !v)}
-            data-testid="gates-would-reap-toggle"
-            aria-pressed={wouldReap}
-            title={
-              wouldReap
-                ? "Showing the SHADOW would-reap set — click to show all"
-                : "Show only the Tier-4 SHADOW would-be-reaped gates"
-            }
-          >
-            <Skull className="h-3.5 w-3.5 mr-1" />
-            {wouldReap ? "Would-reap: on" : "Would-reap"}
           </Button>
           <Button
             variant="ghost"
@@ -335,17 +955,53 @@ export default function CoordGatesPage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setSweepOpen(true)}
-            data-testid="gates-run-sweep"
-            title="Run the land-backfill gate-doctor sweep (dry-run first)"
+            onClick={() => setMaintenanceOpen((v) => !v)}
+            data-testid="gates-maintenance"
+            aria-expanded={maintenanceOpen}
+            title="Maintenance: the land-backfill sweep and the shadow would-reap audit"
           >
             <Wrench className="h-3.5 w-3.5 mr-1" />
-            Run land-backfill sweep
+            Maintenance
           </Button>
+          {(maintenanceOpen || wouldReap) && (
+            <span
+              className="flex items-center gap-2"
+              data-testid="gates-maintenance-menu"
+            >
+              {/* Kept visible while ON, so an active filter can always be
+                  turned off from where it shows. */}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setWouldReap((v) => !v)}
+                data-testid="gates-would-reap-toggle"
+                aria-pressed={wouldReap}
+                title={
+                  wouldReap
+                    ? "Showing the SHADOW would-reap set — click to show all"
+                    : "Show only the Tier-4 SHADOW would-be-reaped gates"
+                }
+              >
+                <Skull className="h-3.5 w-3.5 mr-1" />
+                {wouldReap ? "Would-reap: on" : "Would-reap"}
+              </Button>
+              {maintenanceOpen && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSweepOpen(true)}
+                  data-testid="gates-run-sweep"
+                  title="Run the land-backfill gate-doctor sweep (dry-run first)"
+                >
+                  Run land-backfill sweep
+                </Button>
+              )}
+            </span>
+          )}
           <Button
             variant="outline"
             size="sm"
-            onClick={() => load(true)}
+            onClick={refreshAll}
             disabled={loading || refreshing}
             data-testid="gates-refresh"
           >
@@ -356,6 +1012,18 @@ export default function CoordGatesPage() {
           </Button>
         </div>
       </div>
+
+      {/* ---- The Linked gate: a `?gate=<id>` link, read from the server by
+           id whatever the filters, directly under the title. ---- */}
+      {linkedId && linked && (
+        <LinkedGate
+          id={linkedId}
+          reading={linked}
+          onClose={() => setLinkedId(null)}
+          onActed={onActed}
+          clearanceRules={clearanceRules}
+        />
+      )}
 
       {/* ---- Error ---- */}
       {error && (
@@ -368,9 +1036,6 @@ export default function CoordGatesPage() {
       )}
 
       {/* ---- Reconnecting hint (stale-while-revalidate over live data) ---- */}
-      {/* A transient coord-down (e.g. a deploy's leader failover) while we hold
-          last-known-good data: show a subtle hint OVER the still-rendered gates
-          /rollout and auto-recover — never the hard banner below. */}
       {overview?.coord_reconnecting && (
         <div
           className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400"
@@ -389,11 +1054,9 @@ export default function CoordGatesPage() {
         </div>
       )}
 
-      {/* ---- coord-unavailable banner (cold-start outage: empty envelope) ----
-          Only when there is NO last-known-good to fall back to; the
-          stale-while-revalidate path above sets `coord_reconnecting` and
-          suppresses this hard banner. */}
-      {overview?.coord_error && !overview.coord_reconnecting && (
+      {/* ---- coord-unavailable banner (cold-start outage: empty envelope).
+           It owns the state: no skew notice, no "No gates match". ---- */}
+      {coordDown && overview && (
         <div
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
           data-testid="gates-coord-unavailable"
@@ -404,35 +1067,48 @@ export default function CoordGatesPage() {
         </div>
       )}
 
-      {/* ---- Loading skeleton (first load) ---- */}
+      {/* ---- The Needs-operator chip: coord's `needs_me` set ---- */}
+      <ChipRow
+        view={view}
+        chip={chip}
+        mutedChip={mutedChip}
+        now={now}
+        onView={setView}
+      />
+
       {loading && !overview ? (
         <div className="space-y-4" data-testid="gates-loading">
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-64 w-full" />
         </div>
-      ) : overview ? (
+      ) : overview || verdictUnsupported ? (
         <>
-          <SummaryCards overview={overview} />
-
-          <ShadowReapGroups gates={overview.gates} />
-
-          {overview.gates.length === 0 ? (
-            <div
-              className="rounded-md border border-border px-3 py-8 text-center text-sm text-muted-foreground italic"
-              data-testid="gates-empty"
-              data-content-id="gates-empty-state"
-            >
-              No <GlossaryTerm id="gate">gates</GlossaryTerm> registered.
-            </div>
-          ) : (
+          {!coordDown && (
             <GatesTable
-              gates={overview.gates}
-              onActed={() => load(true)}
+              gates={tableRows}
+              onActed={(id) => void onActed(id)}
               clearanceRules={clearanceRules}
+              search={searchText}
+              onSearchChange={setSearchText}
+              verdict={decisionView ? "open" : verdict}
+              onVerdictChange={(v) => setVerdict(v as VerdictChoice)}
+              serverFiltered={!skew}
+              view={view}
+              countNote={countNote}
+              notices={notices}
+              emptyMessage={emptyRowMessage}
+              hideTableWhenEmpty={list.rows.length === 0}
+              footer={footer}
+              loadedLabel={loadedNote}
             />
           )}
+          {emptyState}
 
-          <RolloutPanel rollouts={overview.rollouts} />
+          {overview && <SummaryCards overview={overview} />}
+
+          <ShadowReapGroups gates={list.rows} loadedNote={loadedNote} />
+
+          {overview && <RolloutPanel rollouts={overview.rollouts} />}
         </>
       ) : (
         !error && (
@@ -448,13 +1124,175 @@ export default function CoordGatesPage() {
       <RegisterDecisionGateDialog
         open={registerOpen}
         onOpenChange={setRegisterOpen}
-        onRegistered={() => load(true)}
+        onRegistered={refreshAll}
       />
       <RunSweepDialog
         open={sweepOpen}
         onOpenChange={setSweepOpen}
-        onCleared={() => load(true)}
+        onCleared={refreshAll}
       />
     </div>
+  );
+}
+
+/** The Needs-operator chip with its server count, and the muted approvals. */
+function ChipRow({
+  view,
+  chip,
+  mutedChip,
+  now,
+  onView,
+}: {
+  view: GatesView;
+  chip: ChipCount;
+  mutedChip: ChipCount;
+  now: number;
+  onView: (v: GatesView) => void;
+}) {
+  const active = view === "needs-operator";
+  return (
+    <div
+      className="flex flex-wrap items-center gap-3"
+      data-testid="gates-chip-row"
+    >
+      <Button
+        variant={active ? "default" : "outline"}
+        size="sm"
+        aria-pressed={active}
+        onClick={() => onView(active ? "all" : "needs-operator")}
+        data-testid="gates-chip-needs-operator"
+        title="Open operator-approval gates waiting on a person — the same set as Home's “Needs you”"
+      >
+        Needs operator
+        <span
+          className="ml-2 tabular-nums font-mono"
+          data-testid="gates-chip-count"
+        >
+          {chip.count === null ? "–" : chip.count}
+          {chip.count !== null && chip.stale && (
+            <span
+              data-testid="gates-chip-count-stale"
+              title={`kept from ${isoAgoLabel(chip.keptFrom, now)}, coord reconnecting`}
+            >
+              *
+            </span>
+          )}
+        </span>
+      </Button>
+      {mutedChip.count !== null && mutedChip.count > 0 && (
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto p-0 text-xs"
+          aria-pressed={view === "muted-approvals"}
+          onClick={() =>
+            onView(view === "muted-approvals" ? "all" : "muted-approvals")
+          }
+          data-testid="gates-muted-approvals-link"
+        >
+          {mutedChip.count} muted{" "}
+          {mutedChip.count === 1 ? "approval" : "approvals"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** The gate a `?gate=<id>` link names, pinned under the title. */
+function LinkedGate({
+  id,
+  reading,
+  onClose,
+  onActed,
+  clearanceRules,
+}: {
+  id: string;
+  reading: LinkedReading;
+  onClose: () => void;
+  onActed: (gateId: string) => void;
+  clearanceRules: ReturnType<typeof useClearanceRuleSet>;
+}) {
+  const head = (text: ReactNode, testid: string) => (
+    <div className="flex items-center gap-2 text-sm" data-testid={testid}>
+      <span>{text}</span>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="ml-auto h-6 px-2"
+        onClick={onClose}
+        data-testid="gates-linked-close"
+        title="Close the linked gate"
+      >
+        <X className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  );
+  let body: ReactNode;
+  switch (reading.kind) {
+    case "loading":
+      body = head(`Looking up gate ${id}…`, "gates-linked-loading");
+      break;
+    case "not-found":
+      body = head(`No gate ${id} in this tenant`, "gates-linked-not-found");
+      break;
+    case "coord-unavailable":
+      body = head(
+        `Coord is unavailable; gate ${id} could not be looked up`,
+        "gates-linked-unknown"
+      );
+      break;
+    case "unsupported":
+      body = head(
+        "This server cannot look up a gate by id yet",
+        "gates-linked-unknown"
+      );
+      break;
+    case "timeout":
+      body = head("Gate lookup timed out", "gates-linked-unknown");
+      break;
+    case "failed":
+      body = head("Gate lookup failed", "gates-linked-unknown");
+      break;
+    case "found": {
+      const rows = reading.rows.filter((g) => idStartsWith(g.gate_id, id));
+      body = (
+        <div className="space-y-2">
+          {head(
+            rows.length === 1
+              ? `Linked gate ${shortId(rows[0]?.gate_id ?? id)}`
+              : `${rows.length} gates start with ${id}`,
+            "gates-linked-head"
+          )}
+          {reading.stale && (
+            <div
+              className="text-xs text-amber-700 dark:text-amber-400"
+              data-testid="gates-linked-stale"
+            >
+              This may be out of date (coord reconnecting); decisions wait for a
+              fresh read.
+            </div>
+          )}
+          <GatesTable
+            gates={rows}
+            mode="pinned"
+            onActed={onActed}
+            clearanceRules={clearanceRules}
+            actionsDisabledReason={
+              reading.stale ? "Waiting for a fresh read" : undefined
+            }
+          />
+        </div>
+      );
+      break;
+    }
+  }
+  return (
+    <section
+      className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2"
+      data-testid="gates-linked"
+      aria-label="Linked gate"
+    >
+      {body}
+    </section>
   );
 }
