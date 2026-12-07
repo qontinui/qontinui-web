@@ -390,6 +390,12 @@ function CoordGatesPageInner() {
   const finishRequest = (seq: number) => {
     if (inFlight.current === seq) inFlight.current = null;
   };
+  // The seq of the newest manual Refresh. "Load more" must not abort it: the
+  // operator asked for that read, and an aborted refresh would also leave the
+  // Refresh button disabled with nothing left to clear it.
+  const refreshSeq = useRef<number | null>(null);
+  const refreshInFlight = () =>
+    refreshSeq.current !== null && inFlight.current === refreshSeq.current;
 
   const loadFirst = useCallback(
     async (opts: { refresh: boolean; f: ListFilters; decision: boolean }) => {
@@ -397,7 +403,8 @@ function CoordGatesPageInner() {
       // This read aborts any "Load more" in flight, whose own `finally` then
       // no longer speaks for the page: release its button here.
       setLoadingMore(false);
-      if (opts.refresh) setRefreshing(true);
+      refreshSeq.current = opts.refresh ? seq : null;
+      setRefreshing(opts.refresh);
       try {
         let data = await adminDevService.getOverview(
           queryFor(opts.f, {
@@ -491,6 +498,9 @@ function CoordGatesPageInner() {
     // The rows on screen belong to other filters (a filter read is in flight,
     // or failed): their page 2 is not this page's answer.
     if (filtersKey(current.filters) !== fKeyRef.current) return;
+    // A manual Refresh is reading page 1 again: let it finish (it replaces
+    // the cursor this page would follow) rather than abort it.
+    if (refreshInFlight()) return;
     const { seq, signal } = startRequest();
     setLoadingMore(true);
     try {
@@ -672,8 +682,13 @@ function CoordGatesPageInner() {
               ? { ...cur.overview, counts: o.counts }
               : cur.overview,
         }));
+      // The re-read speaks only for the gate acted on: a Linked gate that is
+      // a different gate keeps its own staleness (and its withheld or offered
+      // decisions) until its own re-read answers.
       setLinked((cur) =>
-        cur && cur.kind === "found"
+        cur &&
+        cur.kind === "found" &&
+        cur.rows.some((g) => g.gate_id === fresh.gate_id)
           ? {
               ...cur,
               rows: patchRow(cur.rows, fresh),
@@ -913,10 +928,12 @@ function CoordGatesPageInner() {
           variant="outline"
           size="sm"
           onClick={() => void loadMore()}
-          disabled={loadingMore || listIsForOtherFilters}
+          disabled={loadingMore || refreshing || listIsForOtherFilters}
           data-testid="gates-load-more"
         >
-          {loadingMore || listIsForOtherFilters ? "Loading…" : "Load more"}
+          {loadingMore || refreshing || listIsForOtherFilters
+            ? "Loading…"
+            : "Load more"}
         </Button>
       </div>
     ) : null;
