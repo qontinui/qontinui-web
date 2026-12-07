@@ -281,6 +281,12 @@ export interface CiNodeConfigState {
   dispatched_at: string | null;
   reachability: CiNodeReachability;
   /**
+   * True when the machine's dispatch role closes the `ci` lane, so the role —
+   * not this config — decides that CI is off. `null`/absent is UNKNOWN (never
+   * "open"). Populated on a read only.
+   */
+  role_closes_ci_lane?: boolean | null;
+  /**
    * Outcome of THIS request's dispatch. Always null on a read: a GET attempts
    * nothing, so it must never be mistakable for a push. A read still carries
    * the LAST save's recorded verdict in `dispatch_status` / `dispatch_error` /
