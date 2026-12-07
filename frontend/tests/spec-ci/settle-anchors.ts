@@ -43,12 +43,13 @@
  *   plus, per attempt of an explicit-anchor spec, the bound it already had.
  * - When the spec-ci hook wait (hook-wait.ts) did not return `present`, the
  *   settle is skipped and recorded `skipped_no_hook`, not charged. That covers
- *   both of its other outcomes. On `timeout` the hook was absent for the hook
- *   wait's whole bound and a read without it fails, so the executor reds the
- *   spec as "not exposed"; a hook later than that bound loses the up-to-15 s
+ *   both of its other outcomes. On `timeout` the hook was not seen within the
+ *   hook wait's whole bound: it was absent, or the renderer crashed during the
+ *   wait (a crash does not reject the wait, it ends as `timeout`). A read
+ *   without the hook fails, so the executor reds the spec as "not exposed"; a hook later than that bound loses the up-to-15 s
  *   grace an explicit-anchor spec had before this module (the floor rule
  *   above), which the plan's soak is to revisit. On `error` the
- *   wait's own read threw (a crashed or closed page):
+ *   wait itself rejected (a closed page, for example):
  *   the hook may be there, but a settle read on that page is no likelier to
  *   succeed, so the spec is scored after the fixed settle alone.
  * - A read that fails during a wait counts as "not seen yet" and polling goes

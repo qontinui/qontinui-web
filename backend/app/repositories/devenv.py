@@ -280,6 +280,48 @@ class MachineRepository:
         await db.refresh(machine)
         return machine
 
+    async def save_ci_node_config_if_unchanged(
+        self,
+        db: AsyncSession,
+        *,
+        machine_id: UUID,
+        expected_requested_at: datetime | None,
+        config: dict[str, Any],
+        requested_at: datetime,
+    ) -> bool:
+        """Save a CI-node config only if no other save landed since it was read.
+
+        The device arm of the CI-node PUT dispatches BEFORE it saves, so a
+        save that lands between its read and its write (an operator's panel
+        apply, whose directive reached coord after this one's) must not be
+        overwritten by the older config. Compare-and-set on
+        ``ci_node_requested_at`` as read before the dispatch (``None`` for a
+        never-configured machine, hence ``IS NOT DISTINCT FROM``). Clears the
+        verdict slot in the same statement, exactly as the plain save does.
+
+        A Core UPDATE that bypasses the identity map: the caller commits and
+        refreshes afterwards. Returns True when the row matched.
+        """
+        stmt = (
+            update(Machine)
+            .where(
+                Machine.id == machine_id,
+                Machine.ci_node_requested_at.is_not_distinct_from(
+                    expected_requested_at
+                ),
+            )
+            .values(
+                ci_node_config=config,
+                ci_node_requested_at=requested_at,
+                ci_node_dispatch_status=None,
+                ci_node_dispatch_error=None,
+                ci_node_dispatch_detail=None,
+            )
+            .returning(Machine.id)
+            .execution_options(synchronize_session=False)
+        )
+        return (await db.execute(stmt)).scalar_one_or_none() is not None
+
     async def record_ci_node_dispatch_verdict(
         self,
         db: AsyncSession,
