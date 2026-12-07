@@ -6951,6 +6951,198 @@
         "title": "CanonicalConfigResponse",
         "type": "object"
       },
+      "CapacityModelDial": {
+        "description": "The D9 dial as coord resolves it (``CapacityModelDial::view``).\n\n``mode_source`` is ``\"default\"`` when the row stores NULL, which D9 reads\nas ``enforce``; ``\"stored\"`` otherwise. ``consumers`` is every consumer\nthis coord build knows \u2014 the vocabulary the off list may name.",
+        "properties": {
+          "consumers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Consumers",
+            "type": "array"
+          },
+          "ignored_off_consumers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Off Consumers",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "enforce"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "mode_source": {
+            "enum": [
+              "default",
+              "stored"
+            ],
+            "title": "Mode Source",
+            "type": "string"
+          },
+          "off_consumers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Off Consumers",
+            "type": "array"
+          },
+          "permitted_consumers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permitted Consumers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "mode_source",
+          "off_consumers",
+          "ignored_off_consumers",
+          "permitted_consumers",
+          "consumers"
+        ],
+        "title": "CapacityModelDial",
+        "type": "object"
+      },
+      "CapacityModelPut": {
+        "additionalProperties": false,
+        "description": "Closed body for the dial write. ``extra=\"forbid\"``: coord's PUT is\n``deny_unknown_fields``, so a stray key is refused here, legibly.",
+        "properties": {
+          "change_note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Note"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "enforce"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "off_consumers": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Off Consumers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "off_consumers"
+        ],
+        "title": "CapacityModelPut",
+        "type": "object"
+      },
+      "CapacityModelView": {
+        "description": "The dial, or why it is UNKNOWN.\n\n``dial is None`` is UNKNOWN, never ``enforce``: D9 forbids resolving an\nunread dial to NULL's default. ``unknown_reason`` names which read failed\nto produce it.",
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "dial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapacityModelDial"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unknown_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Reason"
+          }
+        },
+        "required": [
+          "dial",
+          "can_edit"
+        ],
+        "title": "CapacityModelView",
+        "type": "object"
+      },
+      "CapacityModelWriteResult": {
+        "description": "What the write did, and the dial as a SEPARATE read now resolves it.\n\n``effective is None`` with ``readback_error`` set is UNKNOWN \u2014 the write\nmay well have landed, and the written values are not what devices read\nuntil a read says so.",
+        "properties": {
+          "effective": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapacityModelView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "readback_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readback Error"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "versioned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Versioned"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "CapacityModelWriteResult",
+        "type": "object"
+      },
       "CaptureActionCreate": {
         "description": "Schema for creating a user action.",
         "properties": {
@@ -29586,6 +29778,41 @@
         "title": "FolderCreateResponse",
         "type": "object"
       },
+      "FollowupAlreadyClaimedBody": {
+        "additionalProperties": false,
+        "description": "The edge row already has an owner, and it is not the one asked for.",
+        "properties": {
+          "edge_id": {
+            "description": "The edge that already has an owner.",
+            "format": "uuid",
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "error": {
+            "const": "followup_already_claimed",
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "to_id": {
+            "description": "The edge's CURRENT owner, as stored - never the artifact the caller asked for.",
+            "format": "uuid",
+            "title": "To Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "edge_id",
+          "to_id"
+        ],
+        "title": "FollowupAlreadyClaimedBody",
+        "type": "object"
+      },
       "FollowupAnchor": {
         "description": "One stored anchor.",
         "properties": {
@@ -29763,6 +29990,147 @@
           "anchors"
         ],
         "title": "FollowupAnchorsReplace",
+        "type": "object"
+      },
+      "FollowupClaimConflict": {
+        "description": "The body of a 409 from ``PATCH /plan-library/edges/{edge_id}``.",
+        "properties": {
+          "detail": {
+            "discriminator": {
+              "mapping": {
+                "followup_already_claimed": "#/components/schemas/FollowupAlreadyClaimedBody",
+                "followup_duplicate_owned": "#/components/schemas/FollowupDuplicateOwnedBody",
+                "followup_resolved": "#/components/schemas/FollowupResolvedBody"
+              },
+              "propertyName": "error"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FollowupAlreadyClaimedBody"
+              },
+              {
+                "$ref": "#/components/schemas/FollowupDuplicateOwnedBody"
+              },
+              {
+                "$ref": "#/components/schemas/FollowupResolvedBody"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "FollowupClaimConflict",
+        "type": "object"
+      },
+      "FollowupDuplicateOwnedBody": {
+        "additionalProperties": false,
+        "description": "The requested owner already owns this finding under another edge.",
+        "properties": {
+          "edge_id": {
+            "description": "The edge the claim named; it stays open.",
+            "format": "uuid",
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "error": {
+            "const": "followup_duplicate_owned",
+            "title": "Error",
+            "type": "string"
+          },
+          "existing_edge_id": {
+            "description": "The edge the requested owner already holds for this finding.",
+            "format": "uuid",
+            "title": "Existing Edge Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "to_id": {
+            "description": "The owner the claim asked for, who is also the owner of ``existing_edge_id``.",
+            "format": "uuid",
+            "title": "To Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "edge_id",
+          "existing_edge_id",
+          "to_id"
+        ],
+        "title": "FollowupDuplicateOwnedBody",
+        "type": "object"
+      },
+      "FollowupEdgeConflict": {
+        "description": "The body of a 409 from ``POST /plan-library/{artifact_id}/edges``.",
+        "properties": {
+          "detail": {
+            "discriminator": {
+              "mapping": {
+                "followup_already_claimed": "#/components/schemas/FollowupAlreadyClaimedBody",
+                "followup_exists_unowned": "#/components/schemas/FollowupExistsUnownedBody",
+                "followup_resolved": "#/components/schemas/FollowupResolvedBody"
+              },
+              "propertyName": "error"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FollowupAlreadyClaimedBody"
+              },
+              {
+                "$ref": "#/components/schemas/FollowupExistsUnownedBody"
+              },
+              {
+                "$ref": "#/components/schemas/FollowupResolvedBody"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "FollowupEdgeConflict",
+        "type": "object"
+      },
+      "FollowupExistsUnownedBody": {
+        "additionalProperties": false,
+        "description": "The follow-up posted with an owner already exists, and is still open.",
+        "properties": {
+          "error": {
+            "const": "followup_exists_unowned",
+            "title": "Error",
+            "type": "string"
+          },
+          "existing_edge_id": {
+            "description": "The open follow-up; claim it with ``PATCH /edges/{id}``.",
+            "format": "uuid",
+            "title": "Existing Edge Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "requested_to_id": {
+            "description": "The owner the post asked for. It owns nothing yet.",
+            "format": "uuid",
+            "title": "Requested To Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "existing_edge_id",
+          "requested_to_id"
+        ],
+        "title": "FollowupExistsUnownedBody",
         "type": "object"
       },
       "FollowupFacts": {
@@ -30459,6 +30827,45 @@
           "resolution"
         ],
         "title": "FollowupResolutionRequest",
+        "type": "object"
+      },
+      "FollowupResolvedBody": {
+        "additionalProperties": false,
+        "description": "A resolution already closed the follow-up.",
+        "properties": {
+          "edge_id": {
+            "format": "uuid",
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "error": {
+            "const": "followup_resolved",
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "resolution": {
+            "description": "How it was closed.",
+            "enum": [
+              "fixing",
+              "fixed",
+              "already_fixed",
+              "dismissed"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "edge_id",
+          "resolution"
+        ],
+        "title": "FollowupResolvedBody",
         "type": "object"
       },
       "FollowupWriteResponse": {
@@ -45908,6 +46315,20 @@
         "title": "PlanDifficultyResponse",
         "type": "object"
       },
+      "PlanLibraryNotFound": {
+        "description": "The body of a 404: ``{\"detail\": \"<what was not found>\"}``.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "PlanLibraryNotFound",
+        "type": "object"
+      },
       "PlanLibraryVocabularyResponse": {
         "description": "Every closed field the plan-library write doors accept, and how a\nwrong write through each door is corrected.",
         "properties": {
@@ -52674,9 +53095,21 @@
       "RepoNameCheckResponse": {
         "description": "Success body for ``POST /operations/github/check-name`` (forwarded\nverbatim from coord's ``GET /coord/repos/availability``).",
         "properties": {
+          "normalized_changed": {
+            "default": false,
+            "title": "Normalized Changed",
+            "type": "boolean"
+          },
           "normalized_name": {
-            "title": "Normalized Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normalized Name"
           },
           "reason": {
             "anyOf": [
@@ -52702,8 +53135,7 @@
           }
         },
         "required": [
-          "status",
-          "normalized_name"
+          "status"
         ],
         "title": "RepoNameCheckResponse",
         "type": "object"
@@ -94422,7 +94854,7 @@
     },
     "/api/v1/devenv/machines/{machine_id}/ci-node": {
       "get": {
-        "description": "Read the machine's desired CI-node config + its delivery state.\n\n``dispatched`` is always ``None`` here: a read attempts no delivery, and a\nclient must not be able to mistake a GET for a successful push.",
+        "description": "Read the machine's desired CI-node config + its delivery state.\n\n``dispatched`` is always ``None`` here: a read attempts no delivery, and a\nclient must not be able to mistake a GET for a successful push. The\n``dispatch_status`` / ``dispatch_error`` / ``dispatch_detail`` fields are\nthe stored verdict of the LAST save's dispatch (e.g. ``superseded_by_newer``\nor coord's refusal), so a reload shows what the PUT showed. All three NULL\nmeans no verdict was recorded for that save (delivered, never attempted,\ncoord unreachable, or not paired), never \"delivered\" on its own;\n``dispatched_at`` against ``requested_at`` says what was handed off.\n\nAdmits an operator session or a coord device JWT carrying ``user_id``; a\ndevice acts as its owning user, so it sees exactly that user's machines.",
         "operationId": "api_v1_devenv_machines_machine_id_ci_node_get",
         "parameters": [
           {
@@ -94461,6 +94893,9 @@
         "security": [
           {
             "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Get Ci Node Config",
@@ -94469,7 +94904,7 @@
         ]
       },
       "put": {
-        "description": "Save the desired CI-node config and dispatch it to the paired runner.\n\nThe save ALWAYS happens; the dispatch is best-effort, exactly like\n``dispatch_enroll``. That ordering is deliberate: an owner who curates an\nallowlist while their machine is asleep must not lose the work, and a\nsilent \"saved but never sent\" is precisely the state the response's\n``dispatched`` / ``dispatched_at`` / ``reachability`` triple exists to make\nvisible.",
+        "description": "Save the desired CI-node config and dispatch it to the paired runner.\n\nTwo credentials reach it (plan\n``2026-09-27-ci-node-shadow-dispatch-never-passes-checkout-race-lost-leases-unfiltered-selection``\nPhase 0b): an operator's session, and a coord device JWT carrying\n``user_id`` \u2014 an agent that must enable, probe and DISABLE ci_node itself.\nEither way the caller acts as one user (a device as its owning user), the\nmachine is looked up under that user, and the caller's bearer is forwarded\nto the coord door matching its credential (:func:`_ci_node_dispatch_path`).\nThe tenant is never sent: coord derives it from the forwarded token. The\ndurable record is ``devenv.machines.ci_node_config`` on both arms, so the\npanel never shows a config an agent changed behind it.\n\n**The two arms order save and dispatch differently, on purpose.**\n\n* OPERATOR \u2014 save first, dispatch best-effort, exactly like\n  ``dispatch_enroll``: an owner who curates an allowlist while their\n  machine is asleep must not lose the work, and a silent \"saved but never\n  sent\" is precisely the state the response's ``dispatched`` /\n  ``dispatched_at`` / ``reachability`` triple exists to make visible.\n* DEVICE \u2014 dispatch first, save only once coord ACCEPTED (a 2xx, or the\n  stored-for-next-connect answer). This backend admits any coord-signed\n  JWT carrying ``user_id``, while coord's agent door is narrower (it\n  refuses service, acting-user and bootstrap-class presenters, and tokens\n  with no tenant) and is where the operator notification for an agent\n  write is recorded. Saving first would let a credential coord refuses\n  rewrite the operator's desired config with no notification at all. So a\n  refused, declined, unreachable or unpaired device-arm write changes\n  nothing here, and says so. A timeout (504) is the exception: coord may\n  have applied it, so it is recorded as requested, not as sent. And the\n  device-arm save is conditional: if another save landed on the row while\n  its dispatch was in flight, that save is kept and this one is not.\n\nOnce saved, both arms record the dispatch verdict the same way, keyed on\nthat save's ``ci_node_requested_at``.",
         "operationId": "api_v1_devenv_machines_machine_id_ci_node_put",
         "parameters": [
           {
@@ -94518,6 +94953,9 @@
         "security": [
           {
             "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Set Ci Node Config",
@@ -114878,6 +115316,129 @@
         ]
       }
     },
+    "/api/v1/operations/fleet/capacity": {
+      "get": {
+        "description": "Coord's per-device capacity read, status and body verbatim.",
+        "operationId": "api_v1_operations_fleet_capacity_get",
+        "parameters": [
+          {
+            "description": "Only this device",
+            "in": "query",
+            "name": "device_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this device",
+              "title": "Device Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Fleet Capacity",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/fleet/capacity-model": {
+      "get": {
+        "description": "The D9 dial as coord resolves it, plus whether the caller may edit it\n(the same effective-tenant rule :func:`get_fleet_policy` uses).",
+        "operationId": "api_v1_operations_fleet_capacity_model_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityModelView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Fleet Capacity Model",
+        "tags": [
+          "operations"
+        ]
+      },
+      "put": {
+        "description": "Write the D9 dial, then READ BACK what coord resolves.\n\nTenant-admin gated here; coord re-checks with ``rbac::is_tenant_admin``.\nCoord's typed vocabulary refusal (``invalid_capacity_model_mode``,\n``unknown_capacity_model_consumer``, ``duplicate_capacity_model_consumer``)\nreaches the browser as a structured ``detail``.",
+        "operationId": "api_v1_operations_fleet_capacity_model_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapacityModelPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityModelWriteResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Put Fleet Capacity Model",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/v1/operations/fleet/ci-runners": {
       "get": {
         "description": "Return coord's mirror of the self-hosted CI runners and their labels.\n\nCoord answers::\n\n    {\n      \"runners\": [\n        {\n          \"device_id\": \"<uuid>\",\n          \"hostname\": \"<str>\",\n          \"ci_runner_status\": \"<str|null>\",\n          \"ci_runner_labels\": [\"self-hosted\", \"qontinui\", ...],\n          \"last_seen_at\": \"<rfc3339|null>\"\n        }\n      ],\n      \"as_of\": \"<rfc3339>\",\n      \"freshness_secs\": <int>\n    }\n\n``ci_runner_labels`` is the set coord's registrar last mirrored from\nGitHub's `actions/runners` listing \u2014 the same set GitHub matches a job's\n`runs-on` against. A host missing the custom `qontinui` label draws no\n`[self-hosted, qontinui]` job, which is what makes this read worth\nsurfacing: it is the only place the console can see routing eligibility.\n\n``as_of`` / ``freshness_secs`` describe the READ, not GitHub, and\n``freshness_secs`` is coord's SELECTION WINDOW \u2014 not an age. Coord's own\nwords: \"the freshness window the query was executed under, in seconds\",\nsourced from ``merge_scheduler::ci_runner_freshness_secs()``\n(``COORD_CI_RUNNER_FRESHNESS_SECS``, a configured constant, default 180).\nThe rows are those coord saw in ``(as_of - freshness_secs, as_of]``. A\nconsumer that renders it as \"N seconds old\" prints a constant as if it were\na measurement; the real per-row age is ``as_of - last_seen_at``, which is\nwhy ``last_seen_at`` is on the wire. All three pass through untouched.\n\nForwarded verbatim \u2014 this proxy adds no shape of its own, so a coord that\ngrows a field serves it to the console without a change here.",
@@ -115090,7 +115651,7 @@
     },
     "/api/v1/operations/fleet/health": {
       "get": {
-        "description": "Return the fleet-health rollup from coord (tenant-scoped).\n\nThe body is coord's ``get_fleet_health`` envelope, passed through\nuntouched: ``devices`` (the per-machine\n``DeviceHealthSnapshot`` roster), ``count``, ``by_state``,\n``liveness``, ``excluded`` / ``excluded_error``, ``alerts``,\n``kv_bucket`` and ``as_of``. This route declares no\n``response_model``, so nothing here filters a field coord adds.\n\nCoord also serves ``alerts_scrape_up`` (beside the ``alerts``\nseverity rollup, for API consumers), ``credential_dark_scrape_up``,\n``pageout`` (the page-out sink's posture) and \u2014 since plan\n``2026-09-18-notifications-are-agent-actions-and-alerts-are-agent-work``\nPhase 7 \u2014 the ``conditions`` block. The web app reads\n``credential_dark_scrape_up`` and ``conditions``; it no longer reads\n``alerts`` / ``alerts_scrape_up`` or ``pageout`` (the severity badges and\nthe pageout-sink note they fed were replaced by the Dev Ops Conditions\npanel in Phase 8).\n\n``conditions`` answers \"is anything degraded that no agent is\nhandling?\", computed under the same visibility predicate as\n``/coord/alerts``: ``open`` / ``claimed`` / ``unclaimed`` (agent work by\nlease state), ``unclaimed_oldest_age_secs``, ``unclaimed_by_domain``,\n``awaiting_operator`` + ``awaiting_operator_question_ids`` (open\noperator questions; the id list is capped, the count exact),\n``awaiting_operator_alerts`` (open operator-responder alerts \u2014 NOT\ncomparable with ``awaiting_operator`` by subtraction, because an\nanswered alert that has not yet cleared is never re-asked),\n``awaiting_operator_unasked`` (open operator alerts with no question at\nall) and ``awaiting_operator_answered_uncleared`` (answered, still open)\n\u2014 the two exact counts the panel reads, absent on an older coord,\n``settings_in_effect`` (capped list of ``{alert_id, kind, since,\nsummary}``) + ``settings_in_effect_count``, and ``scrape_up``. On a\nfailed read coord sends ``scrape_up: false`` with every count ``null``\nand an ``unavailable_reason`` \u2014 never zeros. The block is ABSENT on a\ncoord predating Phase 7, which callers render as UNKNOWN, not as\n\"nothing unhandled\". This route synthesises none of it.\n\nThe contract is written down because the sibling resource-samples\nroute learned the lesson first: this\ndocstring is what FastAPI renders into ``openapi-schema.json`` /\n``openapi-schema.base.json``, which are committed and drift-gated by\n``backend-ci.yml``, so it is this repo's contract of record for the\nroute. Until now it described none of a wire its own browser reads\non a 10s poll (``useFleetHealth.ts``, ``useFleetAlarmBadge.ts``,\n``SpawnModal.tsx``).\n\nThe fields that make the surface honest rather than merely working:\n\n* ``devices[].state`` is coord's ``DeviceState``, serde-lowercase:\n  ``healthy | degraded | stale | partitioned | abandoned``, plus\n  ``unknown`` when the stored string did not parse. It is\n  non-optional in coord's snapshot, so today's coord always sends\n  it; callers still treat an absent one as *unknown* rather than\n  healthy, which is the rule the whole surface rests on. Read the\n  vocabulary as OPEN: a state a newer coord adds must render\n  *unknown*, not fail to parse, so nothing on this path may narrow\n  it to a closed union.\n* ``stale`` is the newest value and the only DERIVED one \u2014 computed\n  at read time and never persisted (coord's ``devices_state_chk``\n  admits only the other four). It means **the heartbeat is fine and\n  the resource SAMPLER has gone quiet**, which is deliberately not\n  ``partitioned``: on 2026-08-27 this read said ``{healthy: 4}``\n  beside a WSL-lane sample 22 minutes old, and calling that a\n  network partition would have sent an operator to debug the wrong\n  layer.\n* ``devices[].heartbeat_state`` is the machine's PERSISTED ladder\n  state, before the freshness overlay \u2014 carried so that the overlay\n  **loses nothing**. It is the difference between \"this box is\n  unreachable\" and \"this box is fine and its publisher is quiet\",\n  and a caller that renders ``state`` alone cannot tell an operator\n  which. A spawn picker is the case that bites: ``stale`` is a\n  perfectly spawnable machine and ``partitioned`` is not.\n* ``devices[].state_raw`` is present **only** when the stored state\n  failed to parse (``state`` is then ``\"unknown\"``); it carries what\n  the row actually said. Omitted entirely in the common case, so its\n  presence is the anomaly marker \u2014 do not default it in.\n* ``devices[].newest_sample_age_secs`` is seconds since that\n  device's newest resource sample, and\n  ``devices[].sample_stale_after_secs`` is the threshold it was\n  graded against. **It is NOT the configured cadence**: coord\n  computes ``sample_interval_secs \u00d7 SAMPLE_STALE_INTERVALS`` with\n  that multiplier pinned at 4, falling back to a 30s interval where\n  the tenant set none \u2014 so the default threshold is 120s, not 30s.\n  **The threshold rides the wire for the same reason the resource\n  strip's floors do** \u2014 so the client keeps no constant of its own\n  and cannot disagree with coord about where stale begins, which is\n  exactly the disagreement a client re-deriving \"4 \u00d7 the interval\"\n  would eventually ship. ``null`` on either is UNKNOWN: not zero,\n  and not \"fresh\". They are also independently nullable: a device\n  with no sample in the lookback arrives with a null age and a\n  POPULATED threshold.\n* ``devices[].within_dispatch_window`` says whether coord would\n  actually expect this machine to answer. The roster stopped\n  dropping out-of-window devices and ships the answer instead, so\n  *listed* no longer implies *reachable*; the ``liveness`` block\n  (``within_dispatch_window`` / ``outside_dispatch_window`` /\n  ``heartbeat_ttl_secs``) is the same split rolled up.\n* ``excluded`` is ``null`` when coord did not MEASURE the exclusion\n  set \u2014 see ``excluded_error`` \u2014 and never means \"none excluded\".\n\n**The one caveat a caller must not read as an all-clear**, stated\nprecisely because the imprecise version is worse than none. A\nPostgres outage is NOT this case: the roster query acquires the pool\nfirst and its failure returns 500, which this proxy raises rather\nthan passing off as an empty fleet. The caveat is the narrower\n**mid-request** one \u2014 the roster succeeded and a LATER acquire did\nnot (pool exhaustion, an acquire timeout). coord then logs *\"no\nfreshness overlay, no alert rollup this tick\"* and still answers\n200, serving ``alerts`` as ``{critical: 0, warning: 0, info: 0}``,\nindistinguishable from a genuinely quiet fleet, with every device's\n``newest_sample_age_secs`` left ``null`` and **no device OVERLAID to\n``stale``** (a persisted ``'stale'`` string would still decode \u2014\ncoord parses the value so such a row is not silently dropped \u2014 but\nthe CHECK is what makes that improbable, not this path).\n\ncoord ships no flag distinguishing that tick from a healthy one, so\nzeros here are not evidence of quiet and an absent ``stale`` is not\nevidence of a live publisher\n(``[policy: silent-empty-is-unknown]``).",
+        "description": "Return the fleet-health rollup from coord (tenant-scoped).\n\nThe body is coord's ``get_fleet_health`` envelope, passed through\nuntouched: ``devices`` (the per-machine\n``DeviceHealthSnapshot`` roster), ``count``, ``by_state``,\n``liveness``, ``excluded`` / ``excluded_error``, ``alerts``,\n``kv_bucket`` and ``as_of``. This route declares no\n``response_model``, so nothing here filters a field coord adds.\n\nCoord also serves ``alerts_scrape_up`` (beside the ``alerts``\nseverity rollup, for API consumers), ``credential_dark_scrape_up``,\n``pageout`` (the page-out sink's posture) and \u2014 since plan\n``2026-09-18-notifications-are-agent-actions-and-alerts-are-agent-work``\nPhase 7 \u2014 the ``conditions`` block. The web app reads\n``credential_dark_scrape_up`` and ``conditions``; it no longer reads\n``alerts`` / ``alerts_scrape_up`` or ``pageout`` (the severity badges and\nthe pageout-sink note they fed were replaced by the Dev Ops Conditions\npanel in Phase 8).\n\n``conditions`` answers \"is anything degraded that no agent is\nhandling?\", computed under the same visibility predicate as\n``/coord/alerts``: ``open`` / ``claimed`` / ``unclaimed`` (agent work by\nlease state), ``unclaimed_oldest_age_secs``, ``unclaimed_by_domain``,\n``awaiting_operator`` + ``awaiting_operator_question_ids`` (open\noperator questions; the id list is capped, the count exact),\n``awaiting_operator_alerts`` (open operator-responder alerts \u2014 NOT\ncomparable with ``awaiting_operator`` by subtraction, because an\nanswered alert that has not yet cleared is never re-asked),\n``awaiting_operator_unasked`` (open operator alerts with no question at\nall) and ``awaiting_operator_answered_uncleared`` (answered, still open)\n\u2014 the two exact counts the panel reads, absent on an older coord,\n``settings_in_effect`` (capped list of ``{alert_id, kind, since,\nsummary}``) + ``settings_in_effect_count``, and ``scrape_up``. On a\nfailed read coord sends ``scrape_up: false`` with every count ``null``\nand an ``unavailable_reason`` \u2014 never zeros. The block is ABSENT on a\ncoord predating Phase 7, which callers render as UNKNOWN, not as\n\"nothing unhandled\". This route synthesises none of it.\n\nThe contract is written down because the sibling resource-samples\nroute learned the lesson first: this\ndocstring is what FastAPI renders into ``openapi-schema.json`` /\n``openapi-schema.base.json``, which are committed and drift-gated by\n``backend-ci.yml``, so it is this repo's contract of record for the\nroute. Until now it described none of a wire its own browser reads\non a 10s poll (``useFleetHealth.ts``, ``useFleetAlarmBadge.ts``,\n``SpawnModal.tsx``).\n\nThe fields that make the surface honest rather than merely working:\n\n* ``devices[].state`` is coord's ``DeviceState``, serde-lowercase:\n  ``healthy | degraded | stale | partitioned | abandoned``, plus\n  ``unknown`` when the stored string did not parse. It is\n  non-optional in coord's snapshot, so today's coord always sends\n  it; callers still treat an absent one as *unknown* rather than\n  healthy, which is the rule the whole surface rests on. Read the\n  vocabulary as OPEN: a state a newer coord adds must render\n  *unknown*, not fail to parse, so nothing on this path may narrow\n  it to a closed union.\n* ``stale`` is the newest value and the only DERIVED one \u2014 computed\n  at read time and never persisted (coord's ``devices_state_chk``\n  admits only the other four). It means **the heartbeat is fine and\n  the resource SAMPLER has gone quiet**, which is deliberately not\n  ``partitioned``: on 2026-08-27 this read said ``{healthy: 4}``\n  beside a WSL-lane sample 22 minutes old, and calling that a\n  network partition would have sent an operator to debug the wrong\n  layer.\n* ``devices[].heartbeat_state`` is the machine's PERSISTED ladder\n  state, before the freshness overlay \u2014 carried so that the overlay\n  **loses nothing**. It is the difference between \"this box is\n  unreachable\" and \"this box is fine and its publisher is quiet\",\n  and a caller that renders ``state`` alone cannot tell an operator\n  which. A spawn picker is the case that bites: ``stale`` is a\n  perfectly spawnable machine and ``partitioned`` is not.\n* ``devices[].state_raw`` is present **only** when the stored state\n  failed to parse (``state`` is then ``\"unknown\"``); it carries what\n  the row actually said. Omitted entirely in the common case, so its\n  presence is the anomaly marker \u2014 do not default it in.\n* ``devices[].newest_sample_age_secs`` is seconds since that\n  device's newest resource sample on ANY lane, and\n  ``devices[].sample_stale_after_secs`` is the freshness threshold.\n  **Freshness is graded on the STALEST expected lane, not the newest\n  one** (plan\n  ``2026-11-04-devops-a-silent-wsl-lane-reads-healthy-because-freshness-is-graded-on-the-newest-lane``):\n  a lane is expected iff it published inside coord's lookback, and\n  ``devices[].stalest_sample_age_secs`` is the age ``state`` was\n  graded on. So a heartbeat-healthy device with a fresh ``host``\n  lane and a silent ``wsl`` lane reads ``stale`` while\n  ``newest_sample_age_secs`` sits well inside the threshold, which is\n  exactly the box the old newest-lane grade called ``healthy`` on\n  2026-11-04. (The ``stale`` overlay applies only to a device whose\n  heartbeat state is ``healthy``. ``stale_lanes`` is filled whatever\n  the heartbeat state.)\n  ``devices[].stale_lanes`` names the lane(s) that crossed it, each\n  ``{lane, lane_instance, age_secs}``. ``[]`` means the freshness\n  read succeeded and nothing is stale. ``null`` means the read\n  FAILED, and coord never sends ``[]`` then. Absent means a coord\n  predating the field. Both of the last two are UNKNOWN, never \"no\n  stale lanes\". **The threshold is NOT the configured cadence**: coord\n  computes ``sample_interval_secs \u00d7 SAMPLE_STALE_INTERVALS`` with\n  that multiplier pinned at 4, falling back to a 30s interval where\n  the tenant set none \u2014 so the default threshold is 120s, not 30s.\n  **The threshold rides the wire for the same reason the resource\n  strip's floors do** \u2014 so the client keeps no constant of its own\n  and cannot disagree with coord about where stale begins, which is\n  exactly the disagreement a client re-deriving \"4 \u00d7 the interval\"\n  would eventually ship. ``null`` on any of the two ages or the\n  threshold is UNKNOWN: not zero, and not \"fresh\". They are also\n  independently nullable: a device with no sample in the lookback\n  arrives with null ages and a POPULATED threshold.\n* ``devices[].within_dispatch_window`` says whether coord would\n  actually expect this machine to answer. The roster stopped\n  dropping out-of-window devices and ships the answer instead, so\n  *listed* no longer implies *reachable*; the ``liveness`` block\n  (``within_dispatch_window`` / ``outside_dispatch_window`` /\n  ``heartbeat_ttl_secs``) is the same split rolled up.\n* ``excluded`` is ``null`` when coord did not MEASURE the exclusion\n  set \u2014 see ``excluded_error`` \u2014 and never means \"none excluded\".\n\n**The one caveat a caller must not read as an all-clear**, stated\nprecisely because the imprecise version is worse than none. A\nPostgres outage is NOT this case: the roster query acquires the pool\nfirst and its failure returns 500, which this proxy raises rather\nthan passing off as an empty fleet. The caveat is the narrower\n**mid-request** one \u2014 the roster succeeded and a LATER acquire did\nnot (pool exhaustion, an acquire timeout). coord then logs *\"no\nfreshness overlay, no alert rollup this tick\"* and still answers\n200, serving ``alerts`` as ``{critical: 0, warning: 0, info: 0}``,\nindistinguishable from a genuinely quiet fleet, with every device's\n``newest_sample_age_secs`` left ``null`` and **no device OVERLAID to\n``stale``** (a persisted ``'stale'`` string would still decode \u2014\ncoord parses the value so such a row is not silently dropped \u2014 but\nthe CHECK is what makes that improbable, not this path).\n\ncoord ships no flag distinguishing that tick from a healthy one, so\nzeros here are not evidence of quiet and an absent ``stale`` is not\nevidence of a live publisher\n(``[policy: silent-empty-is-unknown]``).",
         "operationId": "api_v1_operations_fleet_health_get",
         "responses": {
           "200": {
@@ -117175,7 +117736,7 @@
     },
     "/api/v1/operations/github/check-name": {
       "post": {
-        "description": "Check whether ``owner/name`` is available for a new repository.\n\nProxies coord ``GET /coord/repos/availability?owner=&name=`` and forwards\nthe JSON verbatim: ``{status: \"available\"|\"taken\"|\"invalid\"|\n\"owner_unbound\"|\"repo_bound_to_another_tenant\", reason?, normalized_name}``.\n``repo_bound_to_another_tenant`` answers the tenant that owns the org when a\nper-repo binding hands this name to another tenant. A failed governing read\nis ``500 governing_tenant_unknown``. POST (despite the read\nsemantics) so the runner's provisioning flow talks one verb to this\nsurface; the upstream coord call is the GET.",
+        "description": "Check whether ``owner/name`` is available for a new repository.\n\nProxies coord ``GET /coord/repos/availability?owner=&name=`` and forwards\nthe JSON verbatim: ``{status: \"available\"|\"taken\"|\"invalid\"|\n\"owner_unbound\"|\"repo_bound_to_another_tenant\", reason, normalized_name,\nnormalized_changed}``. ``reason`` is set only for ``invalid``;\n``normalized_name`` is null when the owner or the name is invalid, and\n``normalized_changed`` says whether normalizing changed the requested name.\n``repo_bound_to_another_tenant`` answers the tenant that owns the org when a\nper-repo binding hands this name to another tenant. A failed governing read\nis ``500 governing_tenant_unknown``. POST (despite the read\nsemantics) so the runner's provisioning flow talks one verb to this\nsurface; the upstream coord call is the GET.",
         "operationId": "api_v1_operations_github_check_name_post",
         "requestBody": {
           "content": {
@@ -128317,7 +128878,7 @@
     },
     "/api/v1/plan-library/edges/{edge_id}": {
       "patch": {
-        "description": "Turn an open ``spawned_followup`` into a two-ended provenance edge.\n\nPhase 7 of ``2026-08-16-plan-corpus-authority-and-run-provenance``. When\nsomebody finally writes the plan (or report, or prompt) that owns work an\nearlier plan surfaced, this is how the two get connected. The ORIGINAL edge\nrow is updated rather than replaced: the follow-up drops out of\n``GET /plan-library/followups`` but stays on the originating artifact's\nedge list, so the trail from \"this plan surfaced it\" to \"that plan owns it\"\nsurvives.\n\nFailure modes, each distinguished on purpose:\n\n* **404** \u2014 no such edge in the caller's organization scope. Edges carry no\n  org of their own; the scope is inherited from the originating artifact,\n  so an edge id is not a global handle.\n* **422 (relation)** \u2014 the edge is not a ``spawned_followup``. The other\n  relations are two-ended already and there is nothing to claim.\n* **422 (target)** \u2014 ``to_id`` names no artifact the caller can see.\n  Checked here so the message is actionable; the FK would otherwise\n  surface it as a 500.\n* **409** \u2014 already claimed. Claiming is NOT idempotent across different\n  targets: silently re-pointing the edge would erase the first claim with\n  no trace and leave two callers each believing they own the work. The\n  response names the current owner.\n* **409** \u2014 already resolved (``fixing``, ``fixed``, ``already_fixed``,\n  ``dismissed``): it left the open queue through its resolution, and a row\n  holds at most one way out. The response names the resolution; reopen it\n  (``POST /plan-library/edges/{edge_id}/resolution``) first if an\n  artifact should own it instead.",
+        "description": "Turn an open ``spawned_followup`` into a two-ended provenance edge.\n\nPhase 7 of ``2026-08-16-plan-corpus-authority-and-run-provenance``. When\nsomebody finally writes the plan (or report, or prompt) that owns work an\nearlier plan surfaced, this is how the two get connected. The ORIGINAL edge\nrow is updated rather than replaced: the follow-up drops out of\n``GET /plan-library/followups`` but stays on the originating artifact's\nedge list, so the trail from \"this plan surfaced it\" to \"that plan owns it\"\nsurvives.\n\n**One owner may claim any number of a source's follow-ups.** A follow-up is\nidentified by the finding it records (its note), not by the pair of\nartifacts it connects, so a plan that writes the work for several\nfollow-ups one earlier plan surfaced claims each in turn. What an owner may\nnot hold twice is the same finding: the database refuses a second copy under\none owner, and this door names it.\n\n**This door's duplicate check is per owner; ``POST /{artifact_id}/edges`` is\nper note.** Here the refusals are an edge that already has an owner and a\nsecond copy of a finding under the SAME owner. An open copy of a note that\nANOTHER artifact owns, under a different edge, is not refused: a third\nartifact may claim it. The POST door, which writes the owner itself, names\nthat other owner instead. Dismiss open copies nobody means to claim.\n\nFailure modes, each distinguished on purpose \u2014 every error names the\ncondition that actually held:\n\n* **404** \u2014 no such edge in the caller's organization scope. Edges carry no\n  org of their own; the scope is inherited from the originating artifact,\n  so an edge id is not a global handle. Also the answer when the edge was\n  deleted between that read and the row lock.\n* **422 (relation)** \u2014 the edge is not a ``spawned_followup``. The other\n  relations are two-ended already and there is nothing to claim.\n* **422 (target)** \u2014 ``to_id`` names no artifact the caller can see.\n  Checked here so the message is actionable; the FK would otherwise\n  surface it as a 500.\n* **409 ``followup_already_claimed``** \u2014 the edge row already has an owner\n  and it is a DIFFERENT artifact. Claiming is NOT idempotent across\n  different targets: silently re-pointing the edge would erase the first\n  claim with no trace and leave two callers each believing they own the\n  work. The response names the CURRENT owner (``to_id``). Claiming the edge\n  for the owner it ALREADY has is not an error: it is an idempotent replay\n  and answers **200** with the stored edge.\n* **409 ``followup_duplicate_owned``** \u2014 the requested owner already owns\n  ANOTHER edge from the same source with the same note, so this row would\n  be a second copy of it. The response names both edges (``edge_id``,\n  ``existing_edge_id``), the owner (``to_id``: the requested owner, who also\n  owns ``existing_edge_id``) and the remedy: dismiss this edge as a duplicate\n  (``POST /plan-library/edges/{edge_id}/resolution`` with ``dismissed`` and\n  a ``resolution_note`` naming the edge it repeats) instead of claiming it.\n  The edge stays open.\n* **409 ``followup_resolved``** \u2014 already resolved (``fixing``, ``fixed``,\n  ``already_fixed``, ``dismissed``): it left the open queue through its\n  resolution, and a row holds at most one way out. The response names the\n  resolution; reopen it\n  (``POST /plan-library/edges/{edge_id}/resolution``) first if an\n  artifact should own it instead.",
         "operationId": "api_v1_plan_library_edges_edge_id_patch",
         "parameters": [
           {
@@ -128351,6 +128912,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanLibraryNotFound"
+                }
+              }
+            },
+            "description": "No such edge in the caller's organization scope (also the answer when the edge was deleted between the read and the row lock)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowupClaimConflict"
+                }
+              }
+            },
+            "description": "The claim was refused. ``detail.error`` names the condition that held: ``followup_already_claimed`` (the edge has ANOTHER owner, named in ``to_id``), ``followup_duplicate_owned`` (the requested owner already holds this finding under ``existing_edge_id``) or ``followup_resolved``."
           },
           "422": {
             "content": {
@@ -129338,7 +129919,7 @@
     },
     "/api/v1/plan-library/{artifact_id}/edges": {
       "post": {
-        "description": "Create one provenance edge.\n\nSupply exactly one of ``to_id`` (this artifact \u2192 that one, an OUTGOING\nedge) or ``from_id`` (that artifact \u2192 this one, an INCOMING edge).\nRe-posting an identical triple is idempotent and returns 200.\n\n**``spawned_followup`` is the exception, and the only one.** It records\nwork this artifact SURFACED and deliberately did not do, which by\ndefinition has no artifact to point at yet, so it may be posted with BOTH\nendpoints omitted::\n\n    {\"relation\": \"spawned_followup\", \"note\": \"<text>\", \"to_id\": null}\n\n``note`` is then required and must not be blank \u2014 with no far end it is the\nentire content of the row, and an empty one puts an unactionable entry in\nthe open-follow-ups queue forever. Supplying ``to_id`` is still allowed and\nrecords a follow-up that already has an owner; ``from_id`` is not, because\nthe relation is inherently outgoing (this artifact surfaced that work).\nRe-posting the same note is idempotent on ``(from_id, relation, note)``,\nwhile a DIFFERENT note is a second follow-up \u2014 a plan may surface several.\n\nA ``spawned_followup`` may also carry ``anchors`` (the files it is about:\n``{repo: \"owner/name\", path, line_start?, line_end?, symbol?}``),\n``size_class`` (``trivial`` | ``small`` | ``plan_sized``) and \u2014 when it names\nno file \u2014 ``unanchored_reason``. All OPTIONAL for now (plan\n``2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down`` D3:\nthe refusal of the note-only shape lands after every writer sends the new\none). They are stored atomically with a new follow-up; a re-post that lands\non an existing one fills only what it lacks (anchors when it has none, a\nclass when it is unclassified) and never overwrites \u2014\n``PUT /plan-library/edges/{edge_id}/anchors`` replaces. The response's\n``followup`` block is the row as stored, including its ``state``: a\nre-post of a RESOLVED follow-up's note returns that resolved row.\n\nEvery other relation still REJECTS a null target here, with a 422 rather\nthan a database error. That is deliberate belt and braces:\n``ck_work_artifact_edges_open_target`` would refuse the row anyway, but\n``/candidates`` computes unmet dependencies by joining ``depends_on``\nthrough ``to_id``, so a null target slipping in would make a blocked plan\nread as ready \u2014 the failure is quiet enough to be worth two guards.\n\nA self-edge is refused. ``/candidates`` walks ``depends_on`` to compute\nunmet dependencies, so an artifact pointing at itself becomes its own\npermanently-unmet blocker and can never be reported as ready \u2014 and the\nprompt-chain walk would have to defend against the same cycle. There is\nno provenance relation an artifact can meaningfully hold with itself.",
+        "description": "Create one provenance edge.\n\nSupply exactly one of ``to_id`` (this artifact \u2192 that one, an OUTGOING\nedge) or ``from_id`` (that artifact \u2192 this one, an INCOMING edge).\nRe-posting an identical ``(from, to, relation)`` triple is idempotent and\nreturns 200 for every relation except ``spawned_followup``, which is\nidentified by its note (below).\n\n**``spawned_followup`` is the exception, and the only one.** It records\nwork this artifact SURFACED and deliberately did not do, which by\ndefinition has no artifact to point at yet, so it may be posted with BOTH\nendpoints omitted::\n\n    {\"relation\": \"spawned_followup\", \"note\": \"<text>\", \"to_id\": null}\n\n``note`` is then required and must not be blank \u2014 with no far end it is the\nentire content of the row, and an empty one puts an unactionable entry in\nthe open-follow-ups queue forever. Supplying ``to_id`` is still allowed and\nrecords a follow-up that already has an owner; ``from_id`` is not, because\nthe relation is inherently outgoing (this artifact surfaced that work).\n\n**A follow-up is identified by its note, not by the pair of artifacts it\nconnects.** The database keys OPEN follow-ups by ``(source, note)`` and OWNED\nones by ``(source, owner, note)``; it relates neither an open row to an owned\none nor two owners of one note. Across them ``(source, note)`` is the\nidentity because THIS door looks the note up whatever its state or owner and\nserializes that lookup with the insert per ``(source, note)``: two concurrent\nposts of one finding cannot both insert. Re-posting the same note is\nidempotent on ``(from_id, relation, note)`` whether the stored follow-up is\nopen, owned by an artifact or resolved, and returns THAT row (its ``to_id``,\n``peer_*`` and ``followup.state`` as stored); a DIFFERENT note is a second\nfollow-up \u2014 a plan may surface several, and one owner may hold any number of\na source's. A one-ended post never inserts an open copy beside an owned row\n(open copies an earlier build left are not touched).\n\nA post that names an owner (``to_id``) must agree with the stored row's\nowner. The same finding already owned by that artifact is idempotent (200).\nOtherwise the answer is a **409** that names the condition that held:\n``followup_already_claimed`` (owned by ANOTHER artifact \u2014 ``to_id`` is the\nSTORED owner), ``followup_exists_unowned`` (still open \u2014 claim\n``existing_edge_id`` with ``PATCH /plan-library/edges/{existing_edge_id}``\ninstead; ``requested_to_id`` is the owner this post asked for; this door\nnever moves ownership of an existing row) or ``followup_resolved``. The claim\ndoor is looser in one case: it does not refuse an open copy of a note that\nanother artifact owns (see ``PATCH /plan-library/edges/{edge_id}``).\n\nA ``spawned_followup`` may also carry ``anchors`` (the files it is about:\n``{repo: \"owner/name\", path, line_start?, line_end?, symbol?}``),\n``size_class`` (``trivial`` | ``small`` | ``plan_sized``) and \u2014 when it names\nno file \u2014 ``unanchored_reason``. All OPTIONAL for now (plan\n``2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down`` D3:\nthe refusal of the note-only shape lands after every writer sends the new\none). They are stored atomically with a new follow-up; a re-post that lands\non an existing one fills only what it lacks (anchors when it has none, a\nclass when it is unclassified) and never overwrites \u2014\n``PUT /plan-library/edges/{edge_id}/anchors`` replaces. The response's\n``followup`` block is the row as stored, including its ``state``: a\nre-post of a RESOLVED follow-up's note returns that resolved row.\n\nEvery other relation still REJECTS a null target here, with a 422 rather\nthan a database error. That is deliberate belt and braces:\n``ck_work_artifact_edges_open_target`` would refuse the row anyway, but\n``/candidates`` computes unmet dependencies by joining ``depends_on``\nthrough ``to_id``, so a null target slipping in would make a blocked plan\nread as ready \u2014 the failure is quiet enough to be worth two guards.\n\nA self-edge is refused. ``/candidates`` walks ``depends_on`` to compute\nunmet dependencies, so an artifact pointing at itself becomes its own\npermanently-unmet blocker and can never be reported as ready \u2014 and the\nprompt-chain walk would have to defend against the same cycle. There is\nno provenance relation an artifact can meaningfully hold with itself.",
         "operationId": "api_v1_plan_library_artifact_id_edges_post",
         "parameters": [
           {
@@ -129372,6 +129953,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanLibraryNotFound"
+                }
+              }
+            },
+            "description": "The artifact in the path, or the artifact at the other end of the edge, is not in the caller's organization scope."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowupEdgeConflict"
+                }
+              }
+            },
+            "description": "A ``spawned_followup`` posted with an owner met the stored row for the same finding. ``detail.error`` names the condition that held: ``followup_already_claimed`` (owned by ANOTHER artifact, named in ``to_id``), ``followup_exists_unowned`` (still open: claim ``existing_edge_id``; ``requested_to_id`` is the owner this post asked for) or ``followup_resolved``."
           },
           "422": {
             "content": {

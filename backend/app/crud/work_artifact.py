@@ -74,11 +74,13 @@ from sqlalchemy import (
     Select,
     Text,
     Uuid,
+    case,
     cast,
     exists,
     false,
     func,
     literal,
+    literal_column,
     or_,
     select,
     text,
@@ -93,11 +95,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, load_only
 
 from app.core.bounded_read import KeysetPosition, SortKey
+from app.crud.work_artifact_followup_identity import (
+    _lock_followup_identity,
+    _refuse_other_owner,
+    _violated_constraint,
+)
 from app.models.work_artifact import (
     NIL_ORGANIZATION_ID,
     NOTE_TRIM_CHARS,
     OPEN_FOLLOWUP_SQL,
-    SEARCH_TSVECTOR_SQL,
+    SPAWNED_FOLLOWUP_RELATION,
     SPEC_ARTIFACT_KINDS,
     TERMINAL_STATUSES,
     UNCLAIMED_FOLLOWUP_SQL,
@@ -549,12 +556,20 @@ def _search_predicate(q: str) -> ColumnElement[bool]:
     metacharacters escaped so ``%`` and ``_`` match themselves rather than
     everything.
 
-    The slug arm is unindexed, and it is gated on :func:`_slug_needle`
-    judging the input identifier-shaped — which is not only about matching
-    too much. A leading-wildcard ``ILIKE`` that no index can serve, OR-ed
-    with the full-text arm, leaves the planner nothing to combine and costs
-    the GIN arm its index too; the gate is what keeps an ordinary prose query
-    on the indexed path.
+    Each arm has its own GIN index
+    (``plan_library_13_search_tsv_and_slug_trgm``), so the OR is a BitmapOr
+    of two index scans rather than a filter evaluated per row. The full-text
+    arm matches the STORED ``search_tsv`` (``ix_work_artifacts_search_tsv``)
+    — never ``to_tsvector(...)`` of the body, which re-parsed every ~26 KB
+    body on any plan that left the old expression index (20-32 s per request
+    on prod, for rare, zero-hit and common terms alike, with or without the
+    slug arm). Because the value is stored, even a plan that does NOT use the
+    index — a seq-scan count for a term most rows carry, a keyset walk that
+    filters — reads a vector instead of parsing. The slug arm's
+    leading-wildcard ``ILIKE`` is served by the trigram index
+    ``ix_work_artifacts_slug_trgm``; :func:`_slug_needle`'s 3-character floor
+    is also the shortest needle a trigram index can serve. The gate is about
+    matching too much, not about cost.
 
     A ``q`` that leaves neither arm anything to ask for — whitespace, bare
     glue, or a needle too short to be an identifier — matches NOTHING, the
@@ -565,16 +580,17 @@ def _search_predicate(q: str) -> ColumnElement[bool]:
     arms: list[ColumnElement[bool]] = []
     words = _full_text_query(q)
     if words:
-        # Spelled to match ix_work_artifacts_search's indexed expression.
-        # A ``TextClause`` is a boolean SQL expression here, which the stubs
-        # cannot know; ``or_`` accepts it at runtime exactly as ``where`` does.
-        # (`typing.cast`, not the bare name — `cast` is SQLAlchemy's in this
-        # module.) The OR list is parenthesised by ``BooleanClauseList`` when
-        # it is AND-ed with the other filters, not by anything asked for here.
-        full_text = text(
-            f"{SEARCH_TSVECTOR_SQL} @@ plainto_tsquery('english', :plan_lib_q)"
-        ).bindparams(plan_lib_q=words)
-        arms.append(typing.cast("ColumnElement[bool]", full_text))
+        # The stored column, so ix_work_artifacts_search_tsv can serve it and
+        # no plan parses a body. Read off the Table: it is deliberately not a
+        # mapped attribute (see the model). The regconfig is explicit for the
+        # same reason the generation expression's is: the one-argument form
+        # reads ``default_text_search_config``. The OR list is parenthesised
+        # by ``BooleanClauseList`` when it is AND-ed with the other filters.
+        arms.append(
+            WorkArtifact.__table__.c.search_tsv.bool_op("@@")(
+                func.plainto_tsquery(literal_column("'english'::regconfig"), words)
+            )
+        )
     needle = _slug_needle(q)
     if needle:
         arms.append(
@@ -1614,6 +1630,116 @@ async def set_artifact_kind(
     return artifact
 
 
+#: The unique indexes that ARE an edge's identity
+#: (``plan_library_12_followup_identity_is_the_note``). A violation of one of
+#: them means a racing writer recorded the same edge between this writer's
+#: lookup and its write; a violation of anything else - a foreign key to a
+#: deleted artifact, a CHECK - is not that, and is never reported as a
+#: duplicate. ``tests/test_plan_library_followups.py`` pins every name to the
+#: model's, so a rename there cannot silently turn the classification off.
+_EDGE_IDENTITY_INDEXES: frozenset[str] = frozenset(
+    {
+        "uq_work_artifact_edges_from_to_relation_non_followup",
+        "uq_work_artifact_edges_owned_followup",
+        "uq_work_artifact_edges_open_followup",
+    }
+)
+
+
+async def _find_existing_edge(
+    db: AsyncSession,
+    *,
+    from_id: UUID,
+    to_id: UUID | None,
+    relation: str,
+    note: str | None,
+) -> WorkArtifactEdge | None:
+    """The stored edge a write of ``(from_id, to_id, relation, note)`` repeats.
+
+    **A follow-up is looked up by its NOTE, whatever its state or owner.** For
+    :data:`SPAWNED_FOLLOWUP_RELATION` the key is ``(from_id, relation,
+    btrim(note))`` with NO ``to_id`` predicate, so an open row, a claimed row
+    and a resolved one are all found by what they say, for the one-ended post
+    and the two-ended post alike. That is wider than anything the database
+    enforces: it keys OPEN rows by ``(source, note)``
+    (``uq_work_artifact_edges_open_followup``) and OWNED rows by ``(source,
+    owner, note)`` (``uq_work_artifact_edges_owned_followup``), and relates
+    neither an open row to an owned one nor two owned rows with different
+    owners. Across those populations the note is the identity only because every
+    writer comes through here, under :func:`_lock_followup_identity`.
+
+    BOTH sides are trimmed in SQL, with :data:`NOTE_TRIM_CHARS` bound as a
+    parameter, rather than trimming the incoming note in Python: Python's
+    ``str.strip()`` also eats unicode whitespace and one-argument ``btrim`` eats
+    only spaces, and a lookup that disagrees with the guard indexes about what
+    counts as the same note misses a row the index then refuses to insert,
+    turning an idempotent re-post into a 500.
+
+    **The set bound here is the intended one; the guard indexes may trim with a
+    different one.** Their SQL literal (``NOTE_TRIM_SQL``) writes the vertical tab
+    as an escape that PostgreSQL 16 does not define (it reads the letter ``v``)
+    and PostgreSQL 18.6 does, per coord finding
+    c82b4ab4-ff65-4f24-b05b-3aebcecf10cb; the guards of a database trim with the
+    set of the server that created them, and production's server version was not
+    checked. See :data:`app.models.work_artifact.NOTE_TRIM_CHARS` for the
+    evidence and for a third consequence, for the blank-note CHECK. On 16 the
+    guard indexes trim a letter ``v`` and not a vertical tab, and this lookup the
+    reverse: a note that differs from a stored one only by a leading or trailing
+    ``v`` misses this lookup and then trips the guard index; :func:`create_edge`
+    re-raises that ``IntegrityError`` (a 500), because the retried lookup finds
+    nothing either. A note that differs only by a vertical tab is folded onto the
+    stored row here, which the indexes alone would not do. Where the sets agree
+    (18.6) neither happens. Pre-existing, and recorded as coord finding
+    c82b4ab4-ff65-4f24-b05b-3aebcecf10cb and as a spawned_followup edge
+    00953325-ae1e-40a2-be4e-e441e08f452b on the plan
+    2026-11-08-a-plan-can-own-many-followups-from-one-source-plan; no plan or work
+    unit owns the fix yet; not changed here.
+
+    Ordered: the REQUESTED owner's row first (a two-ended post only), then an
+    OWNED row, then ``created_at, id``. A corpus can hold an open copy beside
+    the owned row it duplicates (re-posting a claimed note used to insert one),
+    and the answer for that pair must be the owned row, not whichever the
+    planner happens to return first. It can also hold one note owned by TWO
+    artifacts - an open copy beside an owned row, claimed by a second owner,
+    which the claim route allows because identity is ``(source, owner, note)``
+    - and a two-ended re-post by either owner must find its OWN row and be
+    idempotent, not be refused as claimed by the other one, whichever row is
+    older. A one-ended post names no owner, so it reads the oldest owned row.
+
+    Every other relation is identified by its ``(from_id, to_id, relation)``
+    triple, which ``uq_work_artifact_edges_from_to_relation_non_followup``
+    keeps unique.
+    """
+    if relation == SPAWNED_FOLLOWUP_RELATION:
+        requested_owner_first = (
+            [case((WorkArtifactEdge.to_id == to_id, 0), else_=1)]
+            if to_id is not None
+            else []
+        )
+        stmt = (
+            select(WorkArtifactEdge)
+            .where(
+                WorkArtifactEdge.from_id == from_id,
+                WorkArtifactEdge.relation == relation,
+                func.btrim(WorkArtifactEdge.note, NOTE_TRIM_CHARS)
+                == func.btrim(note or "", NOTE_TRIM_CHARS),
+            )
+            .order_by(
+                *requested_owner_first,
+                WorkArtifactEdge.to_id.is_(None),
+                WorkArtifactEdge.created_at,
+                WorkArtifactEdge.id,
+            )
+        )
+    else:
+        stmt = select(WorkArtifactEdge).where(
+            WorkArtifactEdge.from_id == from_id,
+            WorkArtifactEdge.to_id == to_id,
+            WorkArtifactEdge.relation == relation,
+        )
+    return (await db.execute(stmt)).scalars().first()
+
+
 async def create_edge(
     db: AsyncSession,
     *,
@@ -1626,13 +1752,31 @@ async def create_edge(
 ) -> tuple[WorkArtifactEdge, bool]:
     """Create one edge, or return the existing identical one.
 
-    Returns ``(edge, created)``. Re-posting the same
-    ``(from, to, relation)`` triple is idempotent rather than a 409 — the
-    library is fed by repeatable scans.
+    Returns ``(edge, created)``. Re-posting an edge is idempotent rather than a
+    409 - the library is fed by repeatable scans. What "the same edge" means
+    depends on the relation (:func:`_find_existing_edge`):
+
+    * every relation but the follow-up: the ``(from, to, relation)`` triple;
+    * ``spawned_followup``: ``(from, relation, note)`` - looked up whoever owns
+      it and whatever its state. A source may therefore have several follow-ups
+      with ONE owner (different notes), and re-posting the note of a CLAIMED
+      follow-up returns the claimed row instead of inserting an open copy
+      beside it.
+
+    **The lookup and the insert of a follow-up are serialized per ``(source,
+    note)``.** The first thing a follow-up post does is take
+    :func:`_lock_followup_identity`, and it holds it until its transaction ends.
+    The database keys open follow-ups by ``(source, note)`` and owned ones by
+    ``(source, owner, note)`` and relates nothing across them, so without the
+    lock two posts of one finding - for different owners, or one one-ended and
+    one owned - would both miss in the lookup and both insert. With it the
+    second waits for the first to commit and its lookup finds the row. Writers
+    that bypass this function (raw SQL) and open copies an earlier build left
+    beside owned rows are outside it.
 
     ``on_write(edge, created)``, when given, runs INSIDE the same transaction,
     after the new row is flushed (``created``) or the existing one found, and
-    before the commit — so what it adds commits or rolls back WITH the edge. It
+    before the commit - so what it adds commits or rolls back WITH the edge. It
     returns whether it wrote anything; on an existing row nothing is committed
     unless it did.
     The follow-up door uses it to write a new follow-up's anchors and size
@@ -1647,58 +1791,63 @@ async def create_edge(
     relation; the endpoint checks it first so the caller gets a 422 naming the
     relation rather than an IntegrityError 500.
 
-    **Idempotency for the one-ended form is keyed on the NOTE.** The shipped
-    ``UNIQUE (from_id, to_id, relation)`` cannot see these rows — SQL NULLs are
-    distinct, so every open follow-up is unique to it whatever it says. Keying
-    the dedup on ``(from_id, relation, btrim(note))`` — matching the partial
-    index ``uq_work_artifact_edges_open_followup`` exactly — keeps two DIFFERENT
-    follow-ups off one plan legal (a plan can surface several) while collapsing
-    a re-post of the same finding onto the existing row.
+    **A one-ended post is answered with the stored row, whatever its state** -
+    open, claimed by some artifact, or resolved.
+
+    **A two-ended follow-up post must agree with the stored row's owner.** The
+    same finding already owned by ``to_artifact`` is idempotent. Otherwise the
+    refusal names the real condition, never a guess:
+    :class:`~app.crud.work_artifact_followup_identity.FollowupAlreadyClaimed` (owned by ANOTHER artifact - names it),
+    :class:`~app.crud.work_artifact_followup_identity.FollowupExistsUnowned` (still open: claim it with ``PATCH
+    /plan-library/edges/{id}`` instead of posting it again) or
+    :class:`~app.crud.work_artifact_followup_identity.FollowupResolved` (closed by a resolution). Claiming from a POST
+    is deliberately not offered: it would add a second door that moves
+    ownership beside the one-way claim route.
+
+    The write runs under a SAVEPOINT. A racing writer that recorded the same
+    edge between the lookup and the INSERT - another relation's duplicate triple,
+    or a follow-up written outside this function - trips one of the identity
+    indexes (:data:`_EDGE_IDENTITY_INDEXES`); only the savepoint rolls back - a plain
+    ``rollback()`` would also discard everything the caller's transaction
+    already held - and the lookup runs again. Any other ``IntegrityError``, or
+    one whose edge cannot then be found, is re-raised as it is.
     """
-    if to_artifact is None:
-        # The note is the identity here, so it is also the dedup key. BOTH
-        # sides are trimmed in SQL with :data:`NOTE_TRIM_CHARS` — the exact
-        # expression ``uq_work_artifact_edges_open_followup`` indexes — rather
-        # than trimming the incoming note in Python. Two trims that disagree
-        # (Python's ``str.strip()`` also eats unicode whitespace; one-argument
-        # ``btrim`` eats only spaces) would let the lookup miss a row the index
-        # then refuses to insert, turning an idempotent re-post into a 500.
-        stmt = select(WorkArtifactEdge).where(
-            WorkArtifactEdge.from_id == from_artifact.id,
-            WorkArtifactEdge.to_id.is_(None),
-            WorkArtifactEdge.relation == relation,
-            func.btrim(WorkArtifactEdge.note, NOTE_TRIM_CHARS)
-            == func.btrim(note or "", NOTE_TRIM_CHARS),
-        )
-    else:
-        stmt = select(WorkArtifactEdge).where(
-            WorkArtifactEdge.from_id == from_artifact.id,
-            WorkArtifactEdge.to_id == to_artifact.id,
-            WorkArtifactEdge.relation == relation,
-        )
-    found = (await db.execute(stmt)).scalars().first()
+    from_id = from_artifact.id
+    to_id = to_artifact.id if to_artifact is not None else None
+
+    if relation == SPAWNED_FOLLOWUP_RELATION:
+        await _lock_followup_identity(db, from_id=from_id, note=note)
+
+    found = await _find_existing_edge(
+        db, from_id=from_id, to_id=to_id, relation=relation, note=note
+    )
     if found is not None:
-        return await _settle_found_edge(db, found, on_write)
+        return await _settle_found_edge(db, found, to_id, on_write)
 
     edge = WorkArtifactEdge(
-        from_id=from_artifact.id,
-        to_id=to_artifact.id if to_artifact is not None else None,
+        from_id=from_id,
+        to_id=to_id,
         relation=relation,
         note=note,
         created_by=created_by,
     )
-    db.add(edge)
     try:
-        if on_write is not None:
+        async with db.begin_nested():
+            db.add(edge)
             await db.flush()
-            await on_write(edge, True)
-        await db.commit()
-    except IntegrityError:
-        await db.rollback()
-        found = (await db.execute(stmt)).scalars().first()
-        if found is None:  # pragma: no cover — the row must exist now
+            if on_write is not None:
+                await on_write(edge, True)
+    except IntegrityError as exc:
+        constraint = _violated_constraint(exc)
+        if constraint is not None and constraint not in _EDGE_IDENTITY_INDEXES:
             raise
-        return await _settle_found_edge(db, found, on_write)
+        found = await _find_existing_edge(
+            db, from_id=from_id, to_id=to_id, relation=relation, note=note
+        )
+        if found is None:
+            raise
+        return await _settle_found_edge(db, found, to_id, on_write)
+    await db.commit()
     await db.refresh(edge)
     return edge, True
 
@@ -1706,10 +1855,18 @@ async def create_edge(
 async def _settle_found_edge(
     db: AsyncSession,
     found: WorkArtifactEdge,
+    to_id: UUID | None,
     on_write: Callable[[WorkArtifactEdge, bool], Awaitable[bool]] | None,
 ) -> tuple[WorkArtifactEdge, bool]:
     """An idempotent re-post landed on ``found``: let ``on_write`` see it,
-    and commit only when it reports a write."""
+    and commit only when it reports a write.
+
+    A two-ended follow-up post is first checked against the stored owner
+    (:func:`_refuse_other_owner`), so a refused post never fills anchors on a
+    row it does not own.
+    """
+    if found.relation == SPAWNED_FOLLOWUP_RELATION and to_id is not None:
+        _refuse_other_owner(found, to_id)
     if on_write is None:
         return found, False
     if await on_write(found, False):
@@ -1721,43 +1878,6 @@ async def _settle_found_edge(
 # ===========================================================================
 # Open follow-ups (Phase 7) — the ONE-ENDED edge, read back
 # ===========================================================================
-
-
-class FollowupAlreadyClaimed(Exception):
-    """Someone already named the artifact that owns this follow-up.
-
-    Claiming is a one-way transition (open → owned) and it is NOT idempotent
-    across different targets: silently re-pointing a claimed follow-up at a
-    second artifact would erase the first claim with no trace, and the two
-    callers would each believe they own the work. Surfaced as a 409 naming the
-    current owner so the loser can look at it and decide.
-    """
-
-    def __init__(self, *, edge_id: UUID, to_id: UUID) -> None:
-        self.edge_id = edge_id
-        self.to_id = to_id
-        super().__init__(
-            f"follow-up edge {edge_id} is already claimed by artifact {to_id}"
-        )
-
-
-class FollowupResolved(Exception):
-    """The follow-up was already closed by a resolution, so it cannot be claimed.
-
-    A resolved follow-up (``fixing`` — a PR holds it — or one of the resting
-    states) left the open queue through its resolution; pointing an artifact
-    at it as well would give it two ways out. Surfaced as a 409 naming the
-    resolution: reopen it first (``POST /plan-library/edges/{id}/resolution``
-    ``{"resolution": "open", ...}``) if an artifact should own it instead.
-    """
-
-    def __init__(self, *, edge_id: UUID, resolution: str) -> None:
-        self.edge_id = edge_id
-        self.resolution = resolution
-        super().__init__(
-            f"follow-up edge {edge_id} is resolved ({resolution}); "
-            "it cannot also be claimed"
-        )
 
 
 async def get_edge(
@@ -1922,65 +2042,6 @@ async def list_open_followups(
         )
     ).all()
     return [(row[0], row[1]) for row in rows], total
-
-
-async def claim_followup(
-    db: AsyncSession, edge_id: UUID, to_id: UUID
-) -> WorkArtifactEdge:
-    """Name the artifact that owns an open follow-up.
-
-    The edge stops being open and becomes an ordinary two-ended provenance
-    link. Nothing is created and nothing is deleted — the ORIGINAL row is
-    updated, which is what keeps the claim traceable back to the plan that
-    surfaced the work.
-
-    Raises :class:`FollowupAlreadyClaimed` when ``to_id`` is already set, and
-    :class:`FollowupResolved` when a resolution already closed it. The
-    check is made under a row lock rather than from the caller's earlier read:
-    two agents claiming the same follow-up concurrently would otherwise both
-    see ``to_id IS NULL``, both write, and the second would overwrite the first
-    with no record. Callers MUST have resolved ``edge_id`` through
-    :func:`get_edge` first — this function is not an authorization boundary,
-    and it does not validate that ``to_id`` exists (the FK does, and the
-    endpoint 422s on it beforehand so the message is actionable).
-    """
-    edge = (
-        (
-            await db.execute(
-                select(WorkArtifactEdge)
-                .where(WorkArtifactEdge.id == edge_id)
-                .with_for_update()
-            )
-        )
-        .scalars()
-        .first()
-    )
-    if edge is None:  # pragma: no cover — the caller resolved it a moment ago
-        raise FollowupAlreadyClaimed(edge_id=edge_id, to_id=to_id)
-
-    if edge.to_id is not None:
-        raise FollowupAlreadyClaimed(edge_id=edge_id, to_id=edge.to_id)
-
-    if edge.resolution is not None:
-        # Claimed and resolved are two different ways out of the queue, and a
-        # row holds at most one (``ck_work_artifact_edges_resolution_unclaimed``).
-        # Checked here, under the lock, so the 409 names the resolution rather
-        # than surfacing the CHECK as an IntegrityError.
-        raise FollowupResolved(edge_id=edge_id, resolution=edge.resolution)
-
-    edge.to_id = to_id
-    try:
-        await db.commit()
-    except IntegrityError as exc:
-        # ``uq_work_artifact_edges_from_to_relation`` already holds this
-        # (from, to, relation) triple — the same link was recorded directly as
-        # a two-ended edge. Reported as a claim conflict rather than a 500:
-        # the follow-up genuinely IS owned by that artifact, the row just is
-        # not this one.
-        await db.rollback()
-        raise FollowupAlreadyClaimed(edge_id=edge_id, to_id=to_id) from exc
-    await db.refresh(edge)
-    return edge
 
 
 @dataclass(frozen=True)
