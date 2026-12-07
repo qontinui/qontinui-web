@@ -39,7 +39,10 @@
  * overlaps an in-flight read; a filter change or "Load more" pre-empts one, and
  * a response renders only if it answers the newest request. Auto-poll reads
  * through the backend's ~30s cache; manual Refresh passes `refresh:true`
- * (`?refresh=1`) to bypass it and restarts from the newest page.
+ * (`?refresh=1`) to bypass it and restarts from the newest page. A gate acted
+ * on is re-read by id; until that re-read answers fresh its decisions are
+ * withheld and it is re-read every ~5s (the list poll may be paused), so a
+ * reconnecting answer never leaves a decided gate offering a second decision.
  *
  * ## The one gates surface (Phase 4, 2026-08-25)
  *
@@ -162,6 +165,22 @@ const AUTO_REFRESH_MS = 45_000;
 // (`coord_reconnecting`): poll every ~5s so the page recovers promptly the
 // moment coord is back, then drops back to AUTO_REFRESH_MS on a fresh success.
 const RECONNECT_REFRESH_MS = 5_000;
+// A gate acted on whose by-id re-read did not come back fresh is re-read at
+// this cadence, at most ACTED_REREAD_CAP times (about two minutes) before the
+// page stops and asks for a Refresh. Its decisions stay withheld meanwhile.
+const ACTED_REREAD_MS = RECONNECT_REFRESH_MS;
+const ACTED_REREAD_CAP = 24;
+const AWAITING_REASON = "Waiting for a fresh read";
+const AWAITING_GAVE_UP_REASON = "No fresh read yet; Refresh to retry";
+
+/** A gate acted on whose re-read has not yet answered fresh. */
+interface AwaitingRead {
+  /** `reqSeq` when the action was taken: a manual Refresh started after it
+   *  speaks for the gate's new state too. */
+  sinceSeq: number;
+  /** Re-reads that did not come back fresh. */
+  tries: number;
+}
 
 function generatedAtLabel(iso: string | null): string {
   if (!iso) return "";
@@ -397,6 +416,17 @@ function CoordGatesPageInner() {
   const refreshInFlight = () =>
     refreshSeq.current !== null && inFlight.current === refreshSeq.current;
 
+  // Gates acted on whose re-read has not answered fresh (a reconnecting
+  // last-known-good copy predates the action, coord was down, the read
+  // failed): their rows' decisions are withheld and they are re-read until
+  // fresh, whether or not the list poll is running.
+  const [awaiting, setAwaiting] = useState<ReadonlyMap<string, AwaitingRead>>(
+    () => new Map()
+  );
+  const awaitingRef = useRef(awaiting);
+  awaitingRef.current = awaiting;
+  const rereading = useRef(new Set<string>());
+
   const loadFirst = useCallback(
     async (opts: { refresh: boolean; f: ListFilters; decision: boolean }) => {
       const { seq, signal } = startRequest();
@@ -451,6 +481,17 @@ function CoordGatesPageInner() {
             };
           }
         }
+        // A manual Refresh (it bypasses the backend cache) that started after
+        // an action and answered fresh holds that gate's new state.
+        if (
+          opts.refresh &&
+          data.coord_error == null &&
+          !data.coord_reconnecting
+        )
+          setAwaiting((cur) => {
+            const keep = new Map([...cur].filter(([, a]) => a.sinceSeq >= seq));
+            return keep.size === cur.size ? cur : keep;
+          });
         setList({
           overview: data,
           rows,
@@ -638,42 +679,68 @@ function CoordGatesPageInner() {
 
   const refreshAll = useCallback(() => {
     setRestarted(false);
+    // A Refresh restarts the re-reads of acted gates the page had given up on.
+    setAwaiting((cur) =>
+      [...cur.values()].some((a) => a.tries > 0)
+        ? new Map([...cur].map(([id, a]) => [id, { ...a, tries: 0 }]))
+        : cur
+    );
     void loadFirst({ refresh: true, f: filters, decision: decisionView });
     void loadChips(true);
     if (linkedId) void loadLinked(linkedId, true);
   }, [loadFirst, loadChips, loadLinked, filters, decisionView, linkedId]);
 
   // After Approve / Reject / …: re-read the acted gate by id and patch it in
-  // place, keeping the loaded depth and the scroll position.
-  const onActed = useCallback(
+  // place, keeping the loaded depth and the scroll position. Until a re-read
+  // answers fresh the gate is AWAITING: its decisions are withheld (a second
+  // click would send a duplicate decision against a row that still reads
+  // open) and it is re-read every ACTED_REREAD_MS.
+  const rereadActed = useCallback(
     async (gateId: string) => {
-      void loadChips(true);
-      let o: DevOverview;
+      if (rereading.current.has(gateId)) return;
+      rereading.current.add(gateId);
+      let reading: LinkedReading;
+      let o: DevOverview | null = null;
       try {
         o = await adminDevService.getOverview({
           gateId,
           includeArchived: true,
           refresh: true,
         });
-      } catch {
-        refreshAll();
-        return;
+        reading = readLinked(gateId, o);
+      } catch (e) {
+        reading = readLinkedError(e);
+      } finally {
+        rereading.current.delete(gateId);
       }
-      const reading = readLinked(gateId, o);
+      const settle = () =>
+        setAwaiting((cur) => {
+          if (!cur.has(gateId)) return cur;
+          const next = new Map(cur);
+          next.delete(gateId);
+          return next;
+        });
       const fresh =
         reading.kind === "found"
           ? reading.rows.find((g) => g.gate_id === gateId)
           : undefined;
-      if (!fresh || o.filters_applied?.gate_id == null) {
-        // An older coord cannot read one gate: fall back to a full reload.
+      // A last-good (`coord_reconnecting`) answer predates the action, and a
+      // down coord, a timeout or a failure says nothing: keep waiting.
+      const stale = reading.kind === "found" && reading.stale;
+      if (linkedNeedsReread(reading) || (fresh && stale)) {
+        setAwaiting((cur) => {
+          const a = cur.get(gateId);
+          if (!a) return cur;
+          return new Map(cur).set(gateId, { ...a, tries: a.tries + 1 });
+        });
+      } else if (!fresh || !o || o.filters_applied?.gate_id == null) {
+        // An older coord cannot read one gate (or the gate is gone): fall
+        // back to a full reload, which speaks for it.
+        settle();
         refreshAll();
         return;
-      }
-      // A last-good (`coord_reconnecting`) answer predates the action: it
-      // must neither replace the list row nor read as fresh on the Linked
-      // gate, whose decisions then wait for the poll's fresh read.
-      const stale = reading.kind === "found" && reading.stale;
-      if (!stale)
+      } else {
+        settle();
         setList((cur) => ({
           ...cur,
           rows: patchRow(cur.rows, fresh),
@@ -682,6 +749,8 @@ function CoordGatesPageInner() {
               ? { ...cur.overview, counts: o.counts }
               : cur.overview,
         }));
+      }
+      if (!fresh) return;
       // The re-read speaks only for the gate acted on: a Linked gate that is
       // a different gate keeps its own staleness (and its withheld or offered
       // decisions) until its own re-read answers.
@@ -697,7 +766,36 @@ function CoordGatesPageInner() {
           : cur
       );
     },
-    [loadChips, refreshAll]
+    [refreshAll]
+  );
+  const onActed = useCallback(
+    async (gateId: string) => {
+      void loadChips(true);
+      setAwaiting((cur) =>
+        new Map(cur).set(gateId, { sinceSeq: reqSeq.current, tries: 0 })
+      );
+      await rereadActed(gateId);
+    },
+    [loadChips, rereadActed]
+  );
+  const anyAwaiting = awaiting.size > 0;
+  useEffect(() => {
+    if (!anyAwaiting) return;
+    const id = setInterval(() => {
+      for (const [gateId, a] of awaitingRef.current)
+        if (a.tries < ACTED_REREAD_CAP) void rereadActed(gateId);
+    }, ACTED_REREAD_MS);
+    return () => clearInterval(id);
+  }, [anyAwaiting, rereadActed]);
+  const rowActionsDisabledReason = useCallback(
+    (gateId: string): string | undefined => {
+      const a = awaiting.get(gateId);
+      if (!a) return undefined;
+      return a.tries >= ACTED_REREAD_CAP
+        ? AWAITING_GAVE_UP_REASON
+        : AWAITING_REASON;
+    },
+    [awaiting]
   );
 
   // ---- Auto-refresh --------------------------------------------------------
@@ -757,7 +855,11 @@ function CoordGatesPageInner() {
   // The skew arm is a function of the table's own row count: there the table
   // still narrows by the search text and the verdict itself, so only it knows
   // how many rows survive.
-  const countNote = list.readFailed ? (
+  const countNote = coordDown ? (
+    <span data-testid="gates-shown-of-matching">
+      Nothing loaded for these filters: coord is unavailable
+    </span>
+  ) : list.readFailed ? (
     <span data-testid="gates-shown-of-matching">
       Nothing loaded for these filters: the read failed
     </span>
@@ -899,7 +1001,9 @@ function CoordGatesPageInner() {
           </Button>
         </div>
       )}
-      {idHits?.kind === "found" && list.rows.length > 0 && (
+      {/* Also with an empty table: the "exist outside these filters" line
+          below then has a link to open each hit as the Linked gate. */}
+      {idHits?.kind === "found" && (
         <div
           className="flex flex-wrap gap-2 text-xs"
           data-testid="gates-id-hits"
@@ -1111,6 +1215,7 @@ function CoordGatesPageInner() {
           reading={linked}
           onClose={() => setLinkedId(null)}
           onActed={onActed}
+          rowActionsDisabledReason={rowActionsDisabledReason}
           clearanceRules={clearanceRules}
         />
       )}
@@ -1173,25 +1278,27 @@ function CoordGatesPageInner() {
         </div>
       ) : overview || verdictUnsupported || list.readFailed ? (
         <>
-          {!coordDown && (
-            <GatesTable
-              gates={tableRows}
-              onActed={(id) => void onActed(id)}
-              clearanceRules={clearanceRules}
-              search={searchText}
-              onSearchChange={setSearchText}
-              verdict={decisionView ? "open" : verdict}
-              onVerdictChange={(v) => setVerdict(v as VerdictChoice)}
-              serverFiltered={!skew}
-              view={view}
-              countNote={countNote}
-              notices={notices}
-              emptyMessage={emptyRowMessage}
-              hideTableWhenEmpty={list.rows.length === 0}
-              footer={footer}
-              loadedLabel={loadedNote}
-            />
-          )}
+          {/* Drawn while coord is down too: the search box and the verdict
+              select are how the operator gets back to filters the backend
+              holds a last-known-good copy of (it keeps one per filter set). */}
+          <GatesTable
+            gates={coordDown ? [] : tableRows}
+            onActed={(id) => void onActed(id)}
+            rowActionsDisabledReason={rowActionsDisabledReason}
+            clearanceRules={clearanceRules}
+            search={searchText}
+            onSearchChange={setSearchText}
+            verdict={decisionView ? "open" : verdict}
+            onVerdictChange={(v) => setVerdict(v as VerdictChoice)}
+            serverFiltered={!skew}
+            view={view}
+            countNote={countNote}
+            notices={notices}
+            emptyMessage={emptyRowMessage}
+            hideTableWhenEmpty={coordDown || list.rows.length === 0}
+            footer={coordDown ? null : footer}
+            loadedLabel={loadedNote}
+          />
           {emptyState}
 
           {overview && <SummaryCards overview={overview} />}
@@ -1294,12 +1401,14 @@ function LinkedGate({
   reading,
   onClose,
   onActed,
+  rowActionsDisabledReason,
   clearanceRules,
 }: {
   id: string;
   reading: LinkedReading;
   onClose: () => void;
   onActed: (gateId: string) => void;
+  rowActionsDisabledReason: (gateId: string) => string | undefined;
   clearanceRules: ReturnType<typeof useClearanceRuleSet>;
 }) {
   const head = (text: ReactNode, testid: string) => (
@@ -1367,9 +1476,8 @@ function LinkedGate({
             mode="pinned"
             onActed={onActed}
             clearanceRules={clearanceRules}
-            actionsDisabledReason={
-              reading.stale ? "Waiting for a fresh read" : undefined
-            }
+            actionsDisabledReason={reading.stale ? AWAITING_REASON : undefined}
+            rowActionsDisabledReason={rowActionsDisabledReason}
           />
         </div>
       );
