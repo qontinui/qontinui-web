@@ -43,6 +43,10 @@
  * on is re-read by id; until that re-read answers fresh its decisions are
  * withheld and it is re-read every ~5s (the list poll may be paused), so a
  * reconnecting answer never leaves a decided gate offering a second decision.
+ * Once it answers fresh, that row is CONFIRMED: a later list or by-id answer
+ * read before the confirmation (the backend's 30 s cache, or a poll already in
+ * flight at the click) does not put the pre-action row back. The Linked gate
+ * is re-read on every poll tick, paused list or not.
  *
  * ## The one gates surface (Phase 4, 2026-08-25)
  *
@@ -142,16 +146,22 @@ import {
   idStartsWith,
   isCoordDown,
   isCursorMalformed,
+  isDecisionView,
   isIdShaped,
   isUnprocessable,
   linkedNeedsReread,
+  matchingTotalOf,
+  mergeQuietLinked,
+  overlayConfirmed,
   parseView,
   patchRow,
+  readAt,
   readChipCount,
   readLinked,
   readLinkedError,
   unappliedFilters,
   type ChipCount,
+  type ConfirmedRow,
   type GatesView,
   type LinkedReading,
   type ListFilters,
@@ -244,6 +254,26 @@ function setUrlParam(name: string, value: string | null) {
 
 function shortId(id: string): string {
   return id.slice(0, 8);
+}
+
+/**
+ * The "shown of matching" line of a paged answer. `shown` is what the table
+ * renders after its own Kind / Continuation (and, in the chip views, search)
+ * narrowing, so the line never claims rows are on screen that are not. A
+ * `null` total is coord's failed count: UNKNOWN, said as such.
+ */
+function shownOfMatching(
+  shown: number,
+  loaded: number,
+  matching: number | null
+): string {
+  if (matching === null)
+    return shown === loaded
+      ? `${loaded} shown; the server could not count how many match`
+      : `${shown} shown of ${loaded} loaded; the server could not count how many match`;
+  return shown === loaded
+    ? `${loaded} shown of ${matching} matching`
+    : `${shown} shown of ${loaded} loaded (${matching} matching)`;
 }
 
 /**
@@ -371,7 +401,7 @@ function CoordGatesPageInner() {
   // under other filters (a "Load more" of the previous search's rows).
   const fKeyRef = useRef(fKey);
   fKeyRef.current = fKey;
-  const decisionView = view !== "all";
+  const decisionView = isDecisionView(view);
 
   // Wall-clock of the last successful load, and a 1s ticker that drives the
   // "updated Xs ago" label without re-fetching.
@@ -426,6 +456,23 @@ function CoordGatesPageInner() {
   const awaitingRef = useRef(awaiting);
   awaitingRef.current = awaiting;
   const rereading = useRef(new Set<string>());
+  // Rows a fresh by-id re-read confirmed after an action, with when it read
+  // them. A list or by-id answer read BEFORE that (the backend's ~30 s cache
+  // replays the pre-action page; a poll may have been in flight at the click)
+  // keeps the confirmed row; the first answer read after it takes over.
+  const confirmedRef = useRef(new Map<string, ConfirmedRow>());
+  const withConfirmed = (
+    rows: readonly GateOverviewRow[],
+    o: DevOverview
+  ): GateOverviewRow[] => {
+    const { rows: out, caughtUp } = overlayConfirmed(
+      rows,
+      readAt(o),
+      confirmedRef.current
+    );
+    for (const id of caughtUp) confirmedRef.current.delete(id);
+    return out;
+  };
 
   const loadFirst = useCallback(
     async (opts: { refresh: boolean; f: ListFilters; decision: boolean }) => {
@@ -444,7 +491,7 @@ function CoordGatesPageInner() {
           })
         );
         if (seq !== reqSeq.current) return;
-        let rows = data.gates;
+        let rows = withConfirmed(data.gates, data);
         let pages = 1;
         let capped = false;
         let stopped = false;
@@ -473,7 +520,7 @@ function CoordGatesPageInner() {
               stopped = true;
               break;
             }
-            rows = appendRows(rows, next.gates);
+            rows = appendRows(rows, withConfirmed(next.gates, next));
             pages += 1;
             data = {
               ...next,
@@ -529,7 +576,7 @@ function CoordGatesPageInner() {
         }
       }
     },
-    // startRequest / finishRequest only touch refs.
+    // startRequest / finishRequest / withConfirmed only touch refs.
     []
   );
 
@@ -563,7 +610,7 @@ function CoordGatesPageInner() {
       setList({
         ...current,
         overview: { ...data, matching_total: data.matching_total },
-        rows: appendRows(current.rows, data.gates),
+        rows: appendRows(current.rows, withConfirmed(data.gates, data)),
         pagesLoaded: current.pagesLoaded + 1,
         nextCursor: data.next_cursor ?? null,
       });
@@ -587,6 +634,7 @@ function CoordGatesPageInner() {
       finishRequest(seq);
       if (seq === reqSeq.current) setLoadingMore(false);
     }
+    // withConfirmed only touches a ref.
   }, [loadFirst]);
 
   // ---- The Needs-operator chip counts (independent of the search) ---------
@@ -628,11 +676,15 @@ function CoordGatesPageInner() {
           includeArchived: true,
           refresh: refresh || undefined,
         });
-        return readLinked(id, o);
+        const reading = readLinked(id, o);
+        return reading.kind === "found"
+          ? { ...reading, rows: withConfirmed(reading.rows, o) }
+          : reading;
       } catch (e) {
         return readLinkedError(e);
       }
     },
+    // withConfirmed only touches a ref.
     []
   );
   const loadLinked = useCallback(
@@ -645,7 +697,10 @@ function CoordGatesPageInner() {
       // A quiet re-read (the poll's) keeps what is shown until it answers.
       if (!quiet) setLinked({ kind: "loading" });
       const reading = await readById(id, refresh);
-      if (seq === linkedSeq.current) setLinked(reading);
+      if (seq !== linkedSeq.current) return;
+      // A quiet re-read that confirms nothing keeps the gate on screen, stale.
+      if (quiet) setLinked((cur) => mergeQuietLinked(cur, reading));
+      else setLinked(reading);
     },
     [readById]
   );
@@ -741,6 +796,8 @@ function CoordGatesPageInner() {
         return;
       } else {
         settle();
+        const at = readAt(o);
+        if (at) confirmedRef.current.set(gateId, { row: fresh, at });
         setList((cur) => ({
           ...cur,
           rows: patchRow(cur.rows, fresh),
@@ -804,10 +861,11 @@ function CoordGatesPageInner() {
   const pollPaused = !decisionView && list.pagesLoaded > 1;
   const pollRef = useRef<() => void>(() => {});
   pollRef.current = () => {
-    // A Linked gate the last read could not confirm (a reconnecting answer,
-    // coord down, a timeout, a failure) is re-read by the poll too, so its
-    // withheld decisions come back without a manual Refresh.
-    if (linkedId && linkedNeedsReread(linked))
+    // The Linked gate is re-read on every tick, whether or not the list poll
+    // is paused: it is one by-id read, and the operator acts on what it shows
+    // (a gate decided elsewhere must not keep offering Approve). A re-read
+    // that confirms nothing keeps it on screen with its decisions withheld.
+    if (linkedId && linked?.kind !== "loading")
       void loadLinked(linkedId, false, true);
     if (pollPaused) return;
     if (inFlight.current !== null) return;
@@ -839,7 +897,13 @@ function CoordGatesPageInner() {
     (unapplied.length > 0 || !hasPagingKeys(overview));
   // In the skew fallback the page narrows the rows it holds itself, and says so.
   const tableRows = skew ? clientNarrow(list.rows, list.filters) : list.rows;
-  const matching = !skew && overview ? overview.matching_total : undefined;
+  // `null`: coord served the page but could not count it (UNKNOWN).
+  const matching = !skew && overview ? matchingTotalOf(overview) : undefined;
+  // The decision view's oldest-first order is the oldest WAITING only when the
+  // whole set is loaded: not in the skew fallback (the newest page only), and
+  // not when the walk stopped or hit its cap.
+  const oldestFirstComplete =
+    decisionView && !skew && !list.pagingStopped && !list.walkCapped;
   const moreOnServer =
     !skew &&
     (list.nextCursor !== null ||
@@ -864,9 +928,11 @@ function CoordGatesPageInner() {
       Nothing loaded for these filters: the read failed
     </span>
   ) : matching !== undefined ? (
-    <span data-testid="gates-shown-of-matching">
-      {list.rows.length} shown of {matching} matching
-    </span>
+    (shown: number) => (
+      <span data-testid="gates-shown-of-matching">
+        {shownOfMatching(shown, list.rows.length, matching)}
+      </span>
+    )
   ) : (
     (shown: number) => (
       <span data-testid="gates-shown-of-matching">
@@ -937,11 +1003,17 @@ function CoordGatesPageInner() {
           data-testid="gates-skew-notice"
           role="status"
         >
+          {/* "Not confirmed", never "not applied": an older coord applies
+              `verdict` without echoing it, so the page cannot tell the two
+              apart and claims only what it observed. */}
           {unapplied.length > 0
-            ? `The server did not apply: ${unapplied.join(", ")}. `
+            ? `The server did not confirm it applied: ${unapplied.join(", ")}. `
             : "The server did not say which filters it applied. "}
-          These are the newest {list.rows.length} gates, unfiltered; search and
-          filters below apply to this page only.
+          These are the newest {list.rows.length} gates it returned and may
+          include gates outside these filters; the filters below narrow this
+          page only.
+          {decisionView &&
+            " The oldest gates may not be loaded, so the first row is the oldest loaded, not the oldest waiting."}
         </div>
       )}
       {verdictUnsupported && (
@@ -1291,6 +1363,8 @@ function CoordGatesPageInner() {
             verdict={decisionView ? "open" : verdict}
             onVerdictChange={(v) => setVerdict(v as VerdictChoice)}
             serverFiltered={!skew}
+            clientSearch={decisionView}
+            oldestFirstComplete={oldestFirstComplete}
             view={view}
             countNote={countNote}
             notices={notices}
@@ -1467,8 +1541,8 @@ function LinkedGate({
               className="text-xs text-amber-700 dark:text-amber-400"
               data-testid="gates-linked-stale"
             >
-              This may be out of date (coord reconnecting); decisions wait for a
-              fresh read.
+              This may be out of date: the last read of this gate was not fresh.
+              Decisions wait for a fresh read.
             </div>
           )}
           <GatesTable

@@ -120,6 +120,7 @@ describe("the surviving gates surface", () => {
     getOverview.mockResolvedValue({
       ...emptyOverview(),
       matching_total: 0,
+      cursor_applied: false,
       filters_applied: { verdict: "open", archived_excluded: true },
     });
     render(<CoordGatesPage />);

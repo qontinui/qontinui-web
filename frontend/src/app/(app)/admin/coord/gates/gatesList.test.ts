@@ -10,8 +10,13 @@ import type {
   GateOverviewRow,
 } from "@/services/admin-dev-service";
 import {
+  filtersForView,
+  hasPagingKeys,
   linkedNeedsReread,
+  mergeQuietLinked,
+  overlayConfirmed,
   parseTimestamp,
+  readAt,
   readLinked,
   sortsStrictlyAfter,
 } from "./gatesList";
@@ -98,6 +103,20 @@ describe("readLinked: 'not found' is a claim", () => {
         filters_applied: echoed,
         available: true,
         matching_total: 0,
+        cursor_applied: false,
+      }).kind
+    ).toBe("not-found");
+  });
+
+  it("a failed count (matching_total null) does not turn 'not found' into UNKNOWN", () => {
+    // Break: require a numeric matching_total for the paging keys.
+    expect(
+      readLinked(id, {
+        ...base,
+        filters_applied: echoed,
+        available: true,
+        matching_total: null,
+        cursor_applied: false,
       }).kind
     ).toBe("not-found");
   });
@@ -117,5 +136,107 @@ describe("linkedNeedsReread", () => {
     expect(linkedNeedsReread({ kind: "failed" })).toBe(true);
     expect(linkedNeedsReread({ kind: "not-found" })).toBe(false);
     expect(linkedNeedsReread({ kind: "loading" })).toBe(false);
+  });
+});
+
+describe("hasPagingKeys", () => {
+  const base = {
+    generated_at: "2026-12-07T12:00:00Z",
+    gates: [],
+    counts: {},
+    rollouts: {},
+  } as unknown as DevOverview;
+  const fa = { verdict: "open" } as DevOverview["filters_applied"];
+
+  it("is decided by the echoes coord writes together, not by matching_total", () => {
+    expect(hasPagingKeys(base)).toBe(false);
+    expect(hasPagingKeys({ ...base, filters_applied: fa })).toBe(false);
+    expect(
+      hasPagingKeys({
+        ...base,
+        filters_applied: fa,
+        cursor_applied: false,
+        matching_total: null,
+      })
+    ).toBe(true);
+  });
+});
+
+describe("overlayConfirmed (a row confirmed after an action)", () => {
+  const g = (verdict: string) =>
+    ({
+      gate_id: "g1",
+      verdict,
+      created_at: "x",
+      age_secs: 1,
+    }) as unknown as GateOverviewRow;
+  const confirmed = new Map([
+    ["g1", { row: g("cleared"), at: "2026-12-07T12:00:10.000001Z" }],
+  ]);
+
+  it("keeps the confirmed row over an answer read before it", () => {
+    const r = overlayConfirmed([g("open")], "2026-12-07T12:00:10Z", confirmed);
+    expect(r.rows[0]?.verdict).toBe("cleared");
+    expect(r.caughtUp).toEqual([]);
+  });
+
+  it("lets an answer read at or after it take over, and says so", () => {
+    const r = overlayConfirmed(
+      [g("failed")],
+      "2026-12-07T12:00:10.000001Z",
+      confirmed
+    );
+    expect(r.rows[0]?.verdict).toBe("failed");
+    expect(r.caughtUp).toEqual(["g1"]);
+  });
+
+  it("treats an answer with no readable time as older", () => {
+    expect(
+      overlayConfirmed([g("open")], null, confirmed).rows[0]?.verdict
+    ).toBe("cleared");
+  });
+
+  it("dates a reconnecting copy by the data it kept, not the poll", () => {
+    const o = {
+      generated_at: "2026-12-07T12:05:00Z",
+      coord_reconnecting: true,
+      last_good_generated_at: "2026-12-07T12:00:00Z",
+    } as unknown as DevOverview;
+    expect(readAt(o)).toBe("2026-12-07T12:00:00Z");
+  });
+});
+
+describe("mergeQuietLinked (the poll's re-read of a Linked gate)", () => {
+  const found = { kind: "found" as const, rows: [], stale: false };
+  it("keeps a shown gate, stale, when the re-read confirms nothing", () => {
+    for (const next of [
+      { kind: "timeout" as const },
+      { kind: "failed" as const },
+      { kind: "coord-unavailable" as const },
+      { kind: "unsupported" as const },
+    ])
+      expect(mergeQuietLinked(found, next)).toEqual({ ...found, stale: true });
+  });
+  it("takes any answer that says something", () => {
+    expect(mergeQuietLinked(found, { kind: "not-found" })).toEqual({
+      kind: "not-found",
+    });
+    expect(mergeQuietLinked(null, { kind: "failed" })).toEqual({
+      kind: "failed",
+    });
+  });
+});
+
+describe("filtersForView: the chip views search their loaded set", () => {
+  const opts = {
+    verdict: "open" as const,
+    q: "gates page",
+    includeArchived: false,
+    wouldReap: false,
+  };
+  it("sends q in the All view only", () => {
+    expect(filtersForView("all", opts).q).toBe("gates page");
+    expect(filtersForView("needs-operator", opts).q).toBeUndefined();
+    expect(filtersForView("muted-approvals", opts).q).toBeUndefined();
   });
 });
