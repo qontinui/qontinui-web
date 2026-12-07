@@ -653,6 +653,18 @@
             "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
           }
         }
+      },
+      "operate": {
+        "min_records_visible": {
+          "$type": "number",
+          "$value": 15,
+          "$extensions": {
+            "qontinui": {
+              "source": "authored(qontinui/qontinui-design-kit#10)",
+              "viewport": "1920x1080"
+            }
+          }
+        }
       }
     },
     "first_viewport": {

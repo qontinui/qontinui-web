@@ -45,6 +45,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationError,
     field_validator,
     model_validator,
 )
@@ -1810,11 +1811,26 @@ async def post_github_clone_credential(
 # credentials and performs the actual GitHub API calls; these routes only
 # authenticate the operator (``get_tenant_id`` → bearer forwarded via
 # ``_tenant_headers``) and pass coord's status code + JSON body through
-# VERBATIM — like the clone-credential proxy above — because the runner
-# branches on coord's ``error`` strings (``name_taken``, ``owner_unbound``,
-# ``user_authorization_required`` with its ``authorize_url``,
-# ``app_unconfigured``). Collapsing a coord 4xx into an ``HTTPException``
-# ``detail`` string would break that dispatch.
+# VERBATIM — like the clone-credential proxy above. What the runner reads
+# (qontinui-runner ``src-tauri/src/commands/new_project.rs``):
+#
+# - ``create_remote_repo`` substring-matches the forwarded error body for
+#   exactly two codes: ``user_authorization_required`` (reading its
+#   ``authorize_url``) and ``name_taken``.
+# - ``check_name_remote`` relays the check-name ``status`` as a plain string,
+#   so ``owner_unbound`` and ``repo_bound_to_another_tenant`` reach it as the
+#   200 body's ``status``, not as an ``error``.
+# - Any other coord refusal reaches the runner through ``backend_error``,
+#   which shows the first of ``message``, ``detail``, ``error`` it finds (for
+#   a body with no ``message`` that is ``error``, sometimes the code itself),
+#   so the runner never branches on those codes. The repo-provisioning codes are
+#   ``provision_error_response`` in qontinui-coord ``repo_provision.rs``;
+#   tenant and principal refusals and the oauth-status route answer from
+#   elsewhere in coord.
+#
+# Collapsing a coord 4xx into an ``HTTPException`` ``detail`` string would
+# drop ``authorize_url``, and would keep the two matched codes matching only
+# if the detail text happened to contain them.
 
 
 async def _proxy_coord_verbatim(
@@ -1911,7 +1927,10 @@ class RepoNameCheckResponse(BaseModel):
         "available", "taken", "invalid", "owner_unbound", "repo_bound_to_another_tenant"
     ]
     reason: str | None = None
-    normalized_name: str
+    # Null when coord rejects the owner or the name before normalizing it.
+    normalized_name: str | None = None
+    # True when normalizing changed the requested name (coord always sends it).
+    normalized_changed: bool = False
 
 
 class RepoCreateRequest(BaseModel):
@@ -1965,7 +1984,10 @@ async def post_github_check_name(
 
     Proxies coord ``GET /coord/repos/availability?owner=&name=`` and forwards
     the JSON verbatim: ``{status: "available"|"taken"|"invalid"|
-    "owner_unbound"|"repo_bound_to_another_tenant", reason?, normalized_name}``.
+    "owner_unbound"|"repo_bound_to_another_tenant", reason, normalized_name,
+    normalized_changed}``. ``reason`` is set only for ``invalid``;
+    ``normalized_name`` is null when the owner or the name is invalid, and
+    ``normalized_changed`` says whether normalizing changed the requested name.
     ``repo_bound_to_another_tenant`` answers the tenant that owns the org when a
     per-repo binding hands this name to another tenant. A failed governing read
     is ``500 governing_tenant_unknown``. POST (despite the read
@@ -4468,6 +4490,8 @@ async def get_dev_action_detail(
 # - GET    /operations/agent-questions/{id}              — Wave-3a single lookup
 # - GET    /operations/agent-questions/by-session/{sid}  — Wave-3a by-session
 # - POST   /operations/agent-questions/{id}/respond      — Wave-3 prep
+# - POST   /operations/agent-questions/{id}/policy-void/respond
+#                                                        — answer the policy void (admin)
 # - GET    /operations/agent-logs/by-agent/{agent_id}    — Wave-3 prep
 # - GET    /operations/agent-logs/by-session/{session_id} — Wave 3b
 # - GET    /operations/agent-logs/recent                 — Wave 3b
@@ -5832,9 +5856,26 @@ async def get_fleet_health(
       the row actually said. Omitted entirely in the common case, so its
       presence is the anomaly marker — do not default it in.
     * ``devices[].newest_sample_age_secs`` is seconds since that
-      device's newest resource sample, and
-      ``devices[].sample_stale_after_secs`` is the threshold it was
-      graded against. **It is NOT the configured cadence**: coord
+      device's newest resource sample on ANY lane, and
+      ``devices[].sample_stale_after_secs`` is the freshness threshold.
+      **Freshness is graded on the STALEST expected lane, not the newest
+      one** (plan
+      ``2026-11-04-devops-a-silent-wsl-lane-reads-healthy-because-freshness-is-graded-on-the-newest-lane``):
+      a lane is expected iff it published inside coord's lookback, and
+      ``devices[].stalest_sample_age_secs`` is the age ``state`` was
+      graded on. So a heartbeat-healthy device with a fresh ``host``
+      lane and a silent ``wsl`` lane reads ``stale`` while
+      ``newest_sample_age_secs`` sits well inside the threshold, which is
+      exactly the box the old newest-lane grade called ``healthy`` on
+      2026-11-04. (The ``stale`` overlay applies only to a device whose
+      heartbeat state is ``healthy``. ``stale_lanes`` is filled whatever
+      the heartbeat state.)
+      ``devices[].stale_lanes`` names the lane(s) that crossed it, each
+      ``{lane, lane_instance, age_secs}``. ``[]`` means the freshness
+      read succeeded and nothing is stale. ``null`` means the read
+      FAILED, and coord never sends ``[]`` then. Absent means a coord
+      predating the field. Both of the last two are UNKNOWN, never "no
+      stale lanes". **The threshold is NOT the configured cadence**: coord
       computes ``sample_interval_secs × SAMPLE_STALE_INTERVALS`` with
       that multiplier pinned at 4, falling back to a 30s interval where
       the tenant set none — so the default threshold is 120s, not 30s.
@@ -5842,10 +5883,10 @@ async def get_fleet_health(
       strip's floors do** — so the client keeps no constant of its own
       and cannot disagree with coord about where stale begins, which is
       exactly the disagreement a client re-deriving "4 × the interval"
-      would eventually ship. ``null`` on either is UNKNOWN: not zero,
-      and not "fresh". They are also independently nullable: a device
-      with no sample in the lookback arrives with a null age and a
-      POPULATED threshold.
+      would eventually ship. ``null`` on any of the two ages or the
+      threshold is UNKNOWN: not zero, and not "fresh". They are also
+      independently nullable: a device with no sample in the lookback
+      arrives with null ages and a POPULATED threshold.
     * ``devices[].within_dispatch_window`` says whether coord would
       actually expect this machine to answer. The roster stopped
       dropping out-of-window devices and ships the answer instead, so
@@ -8432,6 +8473,80 @@ async def post_agent_question_response(
 
     return await _proxy_coord_post(
         f"/coord/agent-questions/{path_id}/respond",
+        forwarded,
+        tenant_id=tenant_id,
+    )
+
+
+class PolicyVoidResponseRequest(BaseModel):
+    """Body of ``POST /agent-questions/{id}/policy-void/respond``.
+
+    ``choice`` is ``"none"`` (do nothing with policy) or a suggestion's index
+    as a string; coord decides whether the index exists (422 otherwise).
+    ``extra="forbid"``: ``responded_by_operator`` is stamped from the
+    authenticated user, so a body carrying it — or any other key — is a 422
+    here rather than a value silently dropped.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    choice: str = Field(min_length=1, description='"none" or a suggestion index')
+    note: str | None = None
+
+    @field_validator("choice")
+    @classmethod
+    def _choice_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("choice must not be blank")
+        return value
+
+
+@router.post("/agent-questions/{question_id}/policy-void/respond")
+async def post_agent_question_policy_void_response(
+    question_id: UUID,
+    body: PolicyVoidResponseRequest,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+    current_user: UserModel = Depends(get_current_active_user_async),
+) -> Any:
+    """The operator answers a question's POLICY VOID. Tenant-admin only.
+
+    Plan ``2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it``
+    (D4). A question that reaches the operator carries the asker's statement of
+    why served fleet policy could not answer it, plus 0..N suggested clauses
+    that would fill the void. Answering the void is independent of answering
+    the question:
+
+    * ``choice: "none"`` (the default) records that nothing changes in policy;
+    * ``choice: "<index>"`` makes coord open a PENDING
+      ``coord.prompt_document_proposals`` row for that suggestion. Policy is
+      NOT edited until the operator approves the proposal on its own page.
+
+    Gated on tenant admin unconditionally — unlike the question ``/respond``
+    door, every non-``none`` answer here authors a policy proposal, and the
+    proposal doors already require :func:`require_coord_tenant_admin`. Gating
+    by choice would make the gate depend on a client-supplied field.
+
+    The body is :class:`PolicyVoidResponseRequest` (``choice`` + optional
+    ``note``, nothing else — an unknown key is a 422 before coord is reached);
+    ``responded_by_operator`` is ALWAYS the authenticated web user
+    (:func:`_editor_identity`) — the record is an audit trail.
+    ``question_id`` is a ``UUID`` path parameter, so a malformed id is
+    FastAPI's 422 and never reaches coord.
+
+    The coord side is the qontinui-coord change's DESIGN (in flight, not
+    landed): ``choice: "none"`` is accepted on any row; a NON-``"none"`` choice
+    on a row without a ``policy_void`` is a 422, as is an index with no such
+    suggestion; an unknown id is a 404 and a second answer a 409. Each of
+    those passes through verbatim.
+    """
+    forwarded: dict[str, Any] = {
+        "choice": body.choice,
+        "responded_by_operator": _editor_identity(current_user),
+    }
+    if body.note is not None:
+        forwarded["note"] = body.note
+    return await _proxy_coord_post(
+        f"/coord/agent-questions/{question_id}/policy-void/respond",
         forwarded,
         tenant_id=tenant_id,
     )
@@ -12908,6 +13023,215 @@ async def put_fleet_policy(
         versioned=versioned if isinstance(versioned, bool) else None,
         version=version if isinstance(version, int) else None,
         updated_by=updated_by if isinstance(updated_by, str) else None,
+        effective=effective,
+        readback_error=readback_error,
+    )
+
+
+# ---- Fleet capacity model (read + D9 dial) ---------------------------------
+#
+# Plan ``2026-11-05-one-free-resource-model-places-sessions-builds-and-ci``
+# Phase 11: the Dev Ops page's Capacity panel.
+#
+# * ``GET /fleet/capacity`` passes coord's per-device capacity read through
+#   verbatim. Coord serves it to operators on ``/coord/fleet/capacity/operator``
+#   (its ``/coord/fleet/capacity`` twin is a device/agent ``require_jwt`` door
+#   that refuses this proxy's Cognito bearer). Every UNKNOWN in it is a typed
+#   ``{"state": "unknown", "reason": …}`` and stays one: nothing here reads,
+#   floors or defaults a value.
+# * ``GET`` / ``PUT /fleet/capacity-model`` read and write the D9 dial,
+#   ``capacity_model_mode`` and ``capacity_model_off_consumers``. Both columns
+#   live on the tenant's ``fleet_resources`` controls row, which the generic
+#   ``PUT /fleet-policy`` above refuses because its body cannot express the
+#   row's other controls. This door can be narrower than that: coord merges a
+#   controls PUT field by field (``apply_policy_edit_tx``: an absent field
+#   keeps its stored value), so a body naming ONLY the two dial fields leaves
+#   the memory floors, CI caps, session bounds and drain map exactly as stored.
+
+#: ``level`` / ``master_enabled`` of the controls row. The level/master axis is
+#: meaningless for that domain; coord writes the same pair (``CONTROLS_LEVEL``)
+#: when it creates the row.
+_CONTROLS_ROW_LEVEL = "controls"
+
+#: The dial's two modes (coord ``CapacityModelMode``; web ``capmodel_01``'s CHECK).
+CapacityModelMode = Literal["off", "enforce"]
+
+
+class CapacityModelDial(BaseModel):
+    """The D9 dial as coord resolves it (``CapacityModelDial::view``).
+
+    ``mode_source`` is ``"default"`` when the row stores NULL, which D9 reads
+    as ``enforce``; ``"stored"`` otherwise. ``consumers`` is every consumer
+    this coord build knows — the vocabulary the off list may name.
+    """
+
+    mode: CapacityModelMode
+    mode_source: Literal["default", "stored"]
+    off_consumers: list[str]
+    ignored_off_consumers: list[str]
+    permitted_consumers: list[str]
+    consumers: list[str]
+
+
+class CapacityModelView(BaseModel):
+    """The dial, or why it is UNKNOWN.
+
+    ``dial is None`` is UNKNOWN, never ``enforce``: D9 forbids resolving an
+    unread dial to NULL's default. ``unknown_reason`` names which read failed
+    to produce it.
+    """
+
+    dial: CapacityModelDial | None
+    unknown_reason: str | None = None
+    #: The tenant-admin rule ``require_coord_tenant_admin`` applies to the PUT.
+    can_edit: bool
+
+
+class CapacityModelPut(BaseModel):
+    """Closed body for the dial write. ``extra="forbid"``: coord's PUT is
+    ``deny_unknown_fields``, so a stray key is refused here, legibly."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: CapacityModelMode
+    #: Coord refuses a name outside its consumer vocabulary, or a duplicate,
+    #: with a typed 400 that passes through as structured ``detail``.
+    off_consumers: list[str] = Field(..., max_length=64)
+    change_note: str | None = Field(None, max_length=2000)
+
+
+class CapacityModelWriteResult(BaseModel):
+    """What the write did, and the dial as a SEPARATE read now resolves it.
+
+    ``effective is None`` with ``readback_error`` set is UNKNOWN — the write
+    may well have landed, and the written values are not what devices read
+    until a read says so.
+    """
+
+    ok: bool
+    version: int | None = None
+    versioned: bool | None = None
+    effective: CapacityModelView | None = None
+    readback_error: str | None = None
+
+
+def _capacity_model_view(payload: Any, *, can_edit: bool) -> CapacityModelView:
+    """Project coord's ``GET /coord/fleet-policy?domain=fleet_resources`` onto
+    the dial. A block coord did not send, or sent in a shape this proxy cannot
+    read whole, is UNKNOWN with its reason — never a default."""
+    body = payload if isinstance(payload, dict) else {}
+    if body.get("controls_available") is False:
+        reason = "coord cannot read the fleet-resource controls row"
+    elif body.get("capacity_controls_available") is False:
+        reason = "coord's controls read did not project the capacity-model columns"
+    elif "capacity_model" not in body:
+        reason = "this coord build serves no capacity-model dial"
+    elif body.get("capacity_model") is None:
+        reason = "coord read the row but could not resolve the dial (a stored mode outside the vocabulary)"
+    else:
+        try:
+            dial = CapacityModelDial.model_validate(body["capacity_model"])
+        except ValidationError as exc:
+            return CapacityModelView(
+                dial=None,
+                unknown_reason=f"coord's capacity_model block did not parse: {exc.error_count()} error(s)",
+                can_edit=can_edit,
+            )
+        return CapacityModelView(dial=dial, can_edit=can_edit)
+    return CapacityModelView(dial=None, unknown_reason=reason, can_edit=can_edit)
+
+
+@router.get("/fleet/capacity")
+async def get_fleet_capacity(
+    device_id: UUID | None = Query(None, description="Only this device"),
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> JSONResponse:
+    """Coord's per-device capacity read, status and body verbatim."""
+    params = {"device_id": str(device_id)} if device_id is not None else None
+    return await _proxy_coord_passthrough(
+        "GET",
+        "/coord/fleet/capacity/operator",
+        tenant_id=tenant_id,
+        params=params,
+    )
+
+
+@router.get("/fleet/capacity-model", response_model=CapacityModelView)
+async def get_fleet_capacity_model(
+    request: Request,
+    tenant_id: UUID = Depends(get_tenant_id),
+    current_user: UserModel = Depends(get_current_active_user_async),
+) -> CapacityModelView:
+    """The D9 dial as coord resolves it, plus whether the caller may edit it
+    (the same effective-tenant rule :func:`get_fleet_policy` uses)."""
+    payload = await _proxy_coord_get(
+        "/coord/fleet-policy",
+        params={"domain": _FLEET_POLICY_CONTROLS_DOMAIN},
+        tenant_id=tenant_id,
+    )
+    identity = await get_coord_identity(request)
+    active = request.headers.get(ACTIVE_TENANT_HEADER)
+    can_edit = (
+        "admin" in _effective_tenant_roles(identity, active)
+        or current_user.is_superuser
+    )
+    return _capacity_model_view(payload, can_edit=can_edit)
+
+
+@router.put("/fleet/capacity-model", response_model=CapacityModelWriteResult)
+async def put_fleet_capacity_model(
+    body: CapacityModelPut,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> CapacityModelWriteResult:
+    """Write the D9 dial, then READ BACK what coord resolves.
+
+    Tenant-admin gated here; coord re-checks with ``rbac::is_tenant_admin``.
+    Coord's typed vocabulary refusal (``invalid_capacity_model_mode``,
+    ``unknown_capacity_model_consumer``, ``duplicate_capacity_model_consumer``)
+    reaches the browser as a structured ``detail``.
+    """
+    written = await _proxy_coord_put(
+        "/coord/fleet-policy",
+        {
+            "domain": _FLEET_POLICY_CONTROLS_DOMAIN,
+            "scope_band": "tenant",
+            "scope_key": None,
+            "level": _CONTROLS_ROW_LEVEL,
+            "master_enabled": True,
+            "controls": {
+                "capacity_model_mode": body.mode,
+                "capacity_model_off_consumers": body.off_consumers,
+            },
+            "change_note": body.change_note
+            or "Dev Ops capacity panel: capacity-model dial",
+        },
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+    echo = written if isinstance(written, dict) else {}
+
+    effective: CapacityModelView | None = None
+    readback_error: str | None = None
+    try:
+        payload = await _proxy_coord_get(
+            "/coord/fleet-policy",
+            params={"domain": _FLEET_POLICY_CONTROLS_DOMAIN},
+            tenant_id=tenant_id,
+        )
+        effective = _capacity_model_view(payload, can_edit=True)
+    except HTTPException as exc:
+        readback_error = f"read-back failed: coord returned {exc.status_code}"
+    except Exception as exc:  # noqa: BLE001 — the WRITE succeeded; don't lose it
+        readback_error = f"read-back failed: {exc}"
+    if readback_error is not None:
+        logger.warning("capacity_model.readback_failed", detail=readback_error)
+
+    version = echo.get("version")
+    versioned = echo.get("versioned")
+    return CapacityModelWriteResult(
+        ok=bool(echo.get("ok", True)),
+        version=version if isinstance(version, int) else None,
+        versioned=versioned if isinstance(versioned, bool) else None,
         effective=effective,
         readback_error=readback_error,
     )
