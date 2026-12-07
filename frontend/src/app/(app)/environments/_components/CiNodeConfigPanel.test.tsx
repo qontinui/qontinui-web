@@ -1046,7 +1046,11 @@ describe("CiNodeConfigPanel — role-controlled switch", () => {
     };
     fetchMock.mockResolvedValueOnce(
       jsonResponse(
-        state({ role_closes_ci_lane: true, configured: true, requested: stored })
+        state({
+          role_closes_ci_lane: true,
+          configured: true,
+          requested: stored,
+        })
       )
     );
     render(<CiNodeConfigPanel machine={MACHINE} />);
@@ -1059,7 +1063,10 @@ describe("CiNodeConfigPanel — role-controlled switch", () => {
       jsonResponse(
         state({
           configured: true,
-          requested: { ...stored, repo_allowlist: ["qontinui/a", "qontinui/b"] },
+          requested: {
+            ...stored,
+            repo_allowlist: ["qontinui/a", "qontinui/b"],
+          },
           dispatched: true,
         })
       )

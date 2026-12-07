@@ -6607,7 +6607,9 @@ async def _republish_ci_node_config_for_role(
             return {"status": "skipped", "reason": "no_machine_for_device"}
         return await devenv_endpoint.republish_stored_ci_node_config(
             machine,
-            token=_caller_bearer.get(),
+            # The same headers the role write was forwarded with: the bearer
+            # and the tenant-switcher selection it was written in.
+            coord_headers=_tenant_headers(None),
             force_disabled=dispatch_role_closes_ci(body.dispatch_role),
         )
     except Exception as exc:  # noqa: BLE001 - must not mask the role write

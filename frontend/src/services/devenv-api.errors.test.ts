@@ -2,8 +2,9 @@
  * Error-body tests for the devenv client's `parseError`.
  *
  * The deployed backend answers every error through
- * `app.middleware.error_handler`, whose body has a top-level `message` and NO
- * `detail` key; a typed refusal rides nested under `refusal`. A reader of
+ * `app.middleware.error_handler`, whose body has a top-level `message` and no
+ * `detail` key of its own (a dict detail's fields are spread beside it); a
+ * typed refusal rides nested under `refusal`. A reader of
  * `detail` alone therefore showed every served refusal — the CI-node switch's
  * role refusals among them — as `Request failed (<status>)`. These pin both
  * the served shape and the bare FastAPI `{detail: …}` shape.
@@ -33,7 +34,10 @@ function failing(status: number, body?: unknown) {
   };
 }
 
-async function errorFor(status: number, body?: unknown): Promise<DevenvApiError> {
+async function errorFor(
+  status: number,
+  body?: unknown
+): Promise<DevenvApiError> {
   fetchMock.mockResolvedValueOnce(failing(status, body));
   const err = await getCiNodeConfig("m-1").catch((e: unknown) => e);
   expect(err).toBeInstanceOf(DevenvApiError);

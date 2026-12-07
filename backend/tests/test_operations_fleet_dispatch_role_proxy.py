@@ -443,19 +443,19 @@ class TestRepublishCiNodeConfig:
     def test_force_disabled_follows_the_role(self, role, force_disabled):
         calls = []
 
-        async def _republish(machine, *, token, force_disabled):
-            calls.append((machine, token, force_disabled))
+        async def _republish(machine, *, coord_headers, force_disabled):
+            calls.append((machine, coord_headers, force_disabled))
             return {"status": "published", "enabled_published": not force_disabled}
 
         resp, _ = self._write(role, _republish)
         assert resp.status_code == 200, resp.text
         assert len(calls) == 1
-        assert calls[0][1] == TEST_BEARER
+        assert calls[0][1] == {"Authorization": f"Bearer {TEST_BEARER}"}
         assert calls[0][2] is force_disabled
         assert resp.json()["ci_node_republish"]["status"] == "published"
 
     def test_a_failed_republish_is_a_typed_warning_not_a_failed_write(self):
-        async def _republish(machine, *, token, force_disabled):
+        async def _republish(machine, *, coord_headers, force_disabled):
             raise RuntimeError("boom")
 
         resp, _ = self._write("bench", _republish)
@@ -475,6 +475,89 @@ class TestRepublishCiNodeConfig:
         assert resp.json()["ci_node_republish"] == {
             "status": "skipped",
             "reason": "ci_host_role_not_device_keyed",
+        }
+
+    @pytest.mark.parametrize("status", [403, 409, 422])
+    def test_a_refused_role_write_republishes_nothing(self, status):
+        calls = []
+
+        async def _republish(machine, **kwargs):
+            calls.append(kwargs)
+            return {"status": "published"}
+
+        app = _build_app_with_machine()
+        with patch(
+            "app.api.v1.endpoints.devenv.republish_stored_ci_node_config",
+            _republish,
+        ):
+            resp, _ = _put(
+                TestClient(app),
+                {"device_id": DEVICE_ID, "dispatch_role": "bench", "reason": "r"},
+                coord_resp=_mock_response(status, {"error": "refused"}),
+            )
+        assert resp.status_code == status
+        assert calls == []
+
+    def test_a_timed_out_role_write_republishes_nothing(self):
+        calls = []
+
+        async def _republish(machine, **kwargs):
+            calls.append(kwargs)
+            return {"status": "published"}
+
+        app = _build_app_with_machine()
+        with (
+            patch(
+                "app.api.v1.endpoints.devenv.republish_stored_ci_node_config",
+                _republish,
+            ),
+            _patch_httpx() as MockClient,
+        ):
+            mock_instance = MagicMock()
+            mock_instance.put = AsyncMock(side_effect=httpx.ReadTimeout("slow"))
+            _configure_mock_client(MockClient, mock_instance)
+            resp = TestClient(app).put(
+                WRITE_ROUTE,
+                json={"device_id": DEVICE_ID, "dispatch_role": "bench", "reason": "r"},
+            )
+        assert resp.status_code >= 500
+        assert calls == []
+
+    def test_the_republish_is_sent_in_the_tenant_the_role_was_written_in(self):
+        from app.api.v1.endpoints import operations as operations_module
+        from app.api.v1.endpoints.operations import require_coord_tenant_admin
+
+        selected = str(uuid4())
+        app = _build_app_with_machine()
+
+        async def _admin_in_selected_tenant() -> UUID:
+            operations_module._caller_bearer.set(TEST_BEARER)
+            operations_module._caller_active_tenant.set(selected)
+            return TEST_TENANT_ID
+
+        app.dependency_overrides[require_coord_tenant_admin] = _admin_in_selected_tenant
+        calls = []
+
+        async def _republish(machine, **kwargs):
+            calls.append(kwargs)
+            return {"status": "published"}
+
+        with patch(
+            "app.api.v1.endpoints.devenv.republish_stored_ci_node_config",
+            _republish,
+        ):
+            resp, coord = _put(
+                TestClient(app),
+                {"device_id": DEVICE_ID, "dispatch_role": "bench", "reason": "r"},
+            )
+        assert resp.status_code == 200, resp.text
+        # The role PUT and the re-publish both carry the selection.
+        assert coord.put.await_args.kwargs["headers"]["X-Qontinui-Active-Tenant"] == (
+            selected
+        )
+        assert calls[0]["coord_headers"] == {
+            "Authorization": f"Bearer {TEST_BEARER}",
+            "X-Qontinui-Active-Tenant": selected,
         }
 
     def test_testbed_closes_ci_like_bench(self):
@@ -639,3 +722,120 @@ class TestReadCiLaneClosedByRole:
 
         with pytest.raises(DispatchRoleUnreadable):
             await self._read(body, status)
+
+
+# ---------------------------------------------------------------------------
+# republish_stored_ci_node_config — each coord answer is a distinct outcome
+# ---------------------------------------------------------------------------
+
+
+class TestRepublishOutcomes:
+    """The re-publish never reports a delivery coord did not make."""
+
+    @staticmethod
+    def _machine(enabled: bool = True) -> MagicMock:
+        m = MagicMock(name="machine")
+        m.id = uuid4()
+        m.coord_device_id = UUID(DEVICE_ID)
+        m.ci_node_config = {"enabled": enabled, "repo_allowlist": ["o/r"]}
+        return m
+
+    async def _run(self, post, *, headers=None, force_disabled=True):
+        from app.api.v1.endpoints import devenv
+
+        with patch.object(devenv, "post_to_coord", post):
+            return await devenv.republish_stored_ci_node_config(
+                self._machine(),
+                coord_headers=headers or {"Authorization": "Bearer tok"},
+                force_disabled=force_disabled,
+            )
+
+    @pytest.mark.asyncio
+    async def test_published_forces_enabled_off_and_carries_the_headers(self):
+        post = AsyncMock(return_value=_mock_response(200, {"dispatched": True}))
+        out = await self._run(
+            post,
+            headers={
+                "Authorization": "Bearer tok",
+                "X-Qontinui-Active-Tenant": "t-sel",
+            },
+        )
+        assert out == {"enabled_published": False, "status": "published"}
+        kwargs = post.await_args.kwargs
+        assert kwargs["headers"] == {
+            "Authorization": "Bearer tok",
+            "X-Qontinui-Active-Tenant": "t-sel",
+        }
+        assert kwargs["json_body"]["ci_node"]["enabled"] is False
+        # Allowlist rides through unchanged.
+        assert kwargs["json_body"]["ci_node"]["repo_allowlist"] == ["o/r"]
+
+    @pytest.mark.asyncio
+    async def test_an_opening_role_publishes_the_stored_switch(self):
+        post = AsyncMock(return_value=_mock_response(200, {}))
+        out = await self._run(post, force_disabled=False)
+        assert out["status"] == "published"
+        assert out["enabled_published"] is True
+
+    @pytest.mark.parametrize(
+        ("body", "code"),
+        [
+            (
+                {"dispatched": False, "superseded_by_newer": True},
+                "CI_NODE_SUPERSEDED_BY_NEWER",
+            ),
+            ({"dispatched": False}, "CI_NODE_NOT_DISPATCHED"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_2xx_that_dispatched_nothing_is_declined(self, body, code):
+        from app.api.v1.endpoints import devenv
+
+        post = AsyncMock(return_value=_mock_response(200, body))
+        out = await self._run(post)
+        assert out["status"] == "declined"
+        assert out["reason"] == getattr(devenv, code)
+
+    @pytest.mark.asyncio
+    async def test_a_stored_502_is_stored_unpublished(self):
+        post = AsyncMock(
+            return_value=_mock_response(
+                502, {"error": "directive_publish_failed", "stored": True}
+            )
+        )
+        out = await self._run(post)
+        assert out["status"] == "stored_unpublished"
+
+    @pytest.mark.asyncio
+    async def test_a_refusal_is_failed_with_coords_status(self):
+        post = AsyncMock(
+            return_value=_mock_response(
+                404, {"error": "device_not_found", "message": "no such device"}
+            )
+        )
+        out = await self._run(post)
+        assert out["status"] == "failed"
+        assert out["coord_status"] == 404
+
+    @pytest.mark.asyncio
+    async def test_a_transport_failure_is_failed_unreachable(self):
+        from fastapi import HTTPException
+
+        post = AsyncMock(side_effect=HTTPException(status_code=504, detail="timeout"))
+        out = await self._run(post)
+        assert out["status"] == "failed"
+        assert out["reason"] == "coord_unreachable"
+
+    @pytest.mark.asyncio
+    async def test_nothing_stored_publishes_nothing(self):
+        from app.api.v1.endpoints import devenv
+
+        post = AsyncMock()
+        m = self._machine()
+        m.ci_node_config = None
+        with patch.object(devenv, "post_to_coord", post):
+            out = await devenv.republish_stored_ci_node_config(
+                m, coord_headers={}, force_disabled=True
+            )
+        assert out == {"status": "skipped", "reason": "no_stored_config"}
+        post.assert_not_awaited()

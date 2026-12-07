@@ -183,8 +183,9 @@ const ACTIVE_TENANT_URL_PREFIXES = [
   // `/coord/fleet/dispatch-roles`, which re-scopes an operator to it only on
   // membership. Without it a multi-tenant operator's role read is the HOME
   // project's roster, where the machine may be absent. The other machine
-  // routes are owner-scoped web-DB rows that ignore the header, and no
-  // `includes` entry narrower than this one can match a path holding an id.
+  // routes are owner-scoped web-DB rows that ignore the header. The entry
+  // cannot be narrower: the drift guard requires every entry to be a
+  // `/api/v1/` prefix, and the route's id sits before `/ci-node`.
   "/api/v1/devenv/machines/",
 ];
 

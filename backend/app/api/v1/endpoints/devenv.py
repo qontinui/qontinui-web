@@ -1631,7 +1631,10 @@ async def _ci_role_gate(
 
 
 async def republish_stored_ci_node_config(
-    machine: Machine, *, token: str | None, force_disabled: bool
+    machine: Machine,
+    *,
+    coord_headers: dict[str, str],
+    force_disabled: bool,
 ) -> dict[str, object]:
     """Re-publish the STORED CI-node config (plan fleet-machine-roles D8).
 
@@ -1641,7 +1644,17 @@ async def republish_stored_ci_node_config(
     ``force_disabled`` (the new role closes ``ci``) and as stored otherwise.
     NEVER writes the row (no ``ci_node_config`` / ``ci_node_dispatched_at``
     update), so the operator's allowlist survives any number of role changes.
-    Returns a typed outcome rather than raising.
+    Returns a typed outcome rather than raising: ``published``,
+    ``stored_unpublished`` (coord stored it for the device's next connect),
+    ``declined`` (coord answered 2xx with ``dispatched: false``), ``failed`` or
+    ``skipped``.
+
+    ``coord_headers`` are the headers the role write itself was forwarded
+    with (operations' ``_tenant_headers``: the caller's bearer and its
+    tenant-switcher selection). The role was written in that tenant (coord
+    re-scopes an operator to a tenant they are a member of), so the re-publish
+    is sent in it too; without the selection coord would prove the device
+    against the operator's HOME tenant instead.
     """
     stored = machine.ci_node_config
     if not stored:
@@ -1651,7 +1664,6 @@ async def republish_stored_ci_node_config(
     cfg = CiNodeConfig.model_validate(stored)
     if force_disabled:
         cfg = cfg.model_copy(update={"enabled": False})
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
     coord_body: dict[str, object] = {
         "target_device_id": str(machine.coord_device_id),
         "machine_id": str(machine.id),
@@ -1661,7 +1673,7 @@ async def republish_stored_ci_node_config(
     try:
         resp = await post_to_coord(
             _COORD_CI_NODE_DISPATCH_PATH,
-            headers=headers,
+            headers=dict(coord_headers),
             json_body=coord_body,
             log_event="devenv_ci_node_role_republish",
             accept_gateway_status=_coord_stored_directive,
@@ -1686,6 +1698,10 @@ async def republish_stored_ci_node_config(
             "coord_status": resp.status_code,
             "detail": message,
         }
+    declined = _coord_declined_dispatch(resp)
+    if declined is not None:
+        # A 2xx with ``dispatched: false`` published nothing for THIS request.
+        return {**outcome, "status": "declined", "reason": declined}
     return {**outcome, "status": "published"}
 
 
@@ -1765,7 +1781,13 @@ async def get_ci_node_config(
     closed: bool | None
     try:
         closed = await _ci_lane_closed_by_role(machine, request, principal)
-    except Exception:  # noqa: BLE001 - any failure to read is UNKNOWN
+    except Exception as exc:  # noqa: BLE001 - any failure to read is UNKNOWN
+        logger.warning(
+            "devenv_ci_node_role_read_failed",
+            machine_id=str(machine.id),
+            exc_type=type(exc).__name__,
+            error=str(exc),
+        )
         closed = None
     return response.model_copy(update={"role_closes_ci_lane": closed})
 
