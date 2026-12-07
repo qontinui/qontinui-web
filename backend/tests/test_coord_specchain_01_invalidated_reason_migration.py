@@ -53,7 +53,7 @@ _REVISION_FILENAME = "coord_specchain_01_invalidated_reason.py"
 
 # Pinned as a literal, not read back from the module, so a re-point of
 # down_revision is a deliberate two-file change.
-_PARENT_REVISION_ID = "coord_pr_holds_03_idle_parked"
+_PARENT_REVISION_ID = "coord_test_selection_02"
 
 _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),

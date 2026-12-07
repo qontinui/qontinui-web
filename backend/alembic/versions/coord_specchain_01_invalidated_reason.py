@@ -1,7 +1,7 @@
 """coord.speculative_chains — add a nullable ``invalidated_reason``
 
 Revision ID: coord_specchain_01_invalidated_reason
-Revises: coord_pr_holds_03_idle_parked
+Revises: coord_test_selection_02
 Create Date: 2026-12-04
 
 Phase A2b (DDL half) of plan
@@ -52,7 +52,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_specchain_01_invalidated_reason"
-down_revision: str | Sequence[str] | None = "coord_pr_holds_03_idle_parked"
+down_revision: str | Sequence[str] | None = "coord_test_selection_02"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
