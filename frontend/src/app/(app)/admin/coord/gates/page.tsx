@@ -141,6 +141,7 @@ import {
   isCursorMalformed,
   isIdShaped,
   isUnprocessable,
+  linkedNeedsReread,
   parseView,
   patchRow,
   readChipCount,
@@ -244,6 +245,9 @@ interface ListState {
   pagingStopped: boolean;
   /** The Needs-operator walk hit its cap before the set ended. */
   walkCapped: boolean;
+  /** The first-page read for `filters` failed, so nothing is loaded for them
+   *  (the previous filters' rows are NOT kept under the new controls). */
+  readFailed: boolean;
 }
 
 const EMPTY_LIST: ListState = {
@@ -254,6 +258,7 @@ const EMPTY_LIST: ListState = {
   filters: {},
   pagingStopped: false,
   walkCapped: false,
+  readFailed: false,
 };
 
 export default function CoordGatesPage() {
@@ -331,6 +336,10 @@ function CoordGatesPageInner() {
     [view, verdict, debouncedQ, includeArchived, wouldReap]
   );
   const fKey = filtersKey(filters);
+  // The CURRENT filters' key, for callbacks that must not act on a list read
+  // under other filters (a "Load more" of the previous search's rows).
+  const fKeyRef = useRef(fKey);
+  fKeyRef.current = fKey;
   const decisionView = view !== "all";
 
   // Wall-clock of the last successful load, and a 1s ticker that drives the
@@ -349,7 +358,9 @@ function CoordGatesPageInner() {
   // Every list request takes a new sequence number and aborts the previous
   // one; a response renders only when it answers the NEWEST request. So a
   // filter change pre-empts a poll, "Load more" pre-empts a poll, and a slow
-  // unfiltered answer can never replace a filtered one.
+  // unfiltered answer can never replace a filtered one. "Load more" never
+  // pre-empts a read for OTHER filters: it continues only the rows on screen,
+  // and only while those rows were read under the current filters.
   const reqSeq = useRef(0);
   const inFlight = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -371,6 +382,9 @@ function CoordGatesPageInner() {
   const loadFirst = useCallback(
     async (opts: { refresh: boolean; f: ListFilters; decision: boolean }) => {
       const { seq, signal } = startRequest();
+      // This read aborts any "Load more" in flight, whose own `finally` then
+      // no longer speaks for the page: release its button here.
+      setLoadingMore(false);
       if (opts.refresh) setRefreshing(true);
       try {
         let data = await adminDevService.getOverview(
@@ -384,6 +398,7 @@ function CoordGatesPageInner() {
         let rows = data.gates;
         let pages = 1;
         let capped = false;
+        let stopped = false;
         // The decision view loads its whole (bounded) set, so its oldest-first
         // order is complete. It follows the cursor only while coord honours it.
         if (opts.decision) {
@@ -403,7 +418,12 @@ function CoordGatesPageInner() {
               })
             );
             if (seq !== reqSeq.current) return;
-            if (!continuedFromCursor(rows, next)) break;
+            if (!continuedFromCursor(rows, next)) {
+              // The set is incomplete: say so (the notice), never present the
+              // partial set's oldest row as the oldest waiting.
+              stopped = true;
+              break;
+            }
             rows = appendRows(rows, next.gates);
             pages += 1;
             data = {
@@ -418,8 +438,9 @@ function CoordGatesPageInner() {
           pagesLoaded: pages,
           nextCursor: opts.decision ? null : (data.next_cursor ?? null),
           filters: opts.f,
-          pagingStopped: false,
+          pagingStopped: stopped,
           walkCapped: capped,
+          readFailed: false,
         });
         setError(null);
         setVerdictUnsupported(null);
@@ -434,6 +455,11 @@ function CoordGatesPageInner() {
           setList({ ...EMPTY_LIST, filters: opts.f });
         } else {
           setError(operationsErrorReading(e));
+          // A failed read for NEW filters must not leave the previous
+          // filters' rows (and their "shown of matching") under the new
+          // controls. A failed poll of the same filters keeps its rows.
+          if (filtersKey(opts.f) !== filtersKey(listRef.current.filters))
+            setList({ ...EMPTY_LIST, filters: opts.f, readFailed: true });
         }
       } finally {
         finishRequest(seq);
@@ -450,6 +476,9 @@ function CoordGatesPageInner() {
   const loadMore = useCallback(async () => {
     const current = listRef.current;
     if (!current.nextCursor) return;
+    // The rows on screen belong to other filters (a filter read is in flight,
+    // or failed): their page 2 is not this page's answer.
+    if (filtersKey(current.filters) !== fKeyRef.current) return;
     const { seq, signal } = startRequest();
     setLoadingMore(true);
     try {
@@ -461,6 +490,7 @@ function CoordGatesPageInner() {
         })
       );
       if (seq !== reqSeq.current) return;
+      if (filtersKey(current.filters) !== fKeyRef.current) return;
       if (!continuedFromCursor(current.rows, data)) {
         // An older backend dropped the cursor and answered page 1 again: keep
         // what is loaded, stop paging, and say so.
@@ -543,13 +573,14 @@ function CoordGatesPageInner() {
     []
   );
   const loadLinked = useCallback(
-    async (id: string | null, refresh = false) => {
+    async (id: string | null, refresh = false, quiet = false) => {
       const seq = ++linkedSeq.current;
       if (!id) {
         setLinked(null);
         return;
       }
-      setLinked({ kind: "loading" });
+      // A quiet re-read (the poll's) keeps what is shown until it answers.
+      if (!quiet) setLinked({ kind: "loading" });
       const reading = await readById(id, refresh);
       if (seq === linkedSeq.current) setLinked(reading);
     },
@@ -616,20 +647,25 @@ function CoordGatesPageInner() {
         refreshAll();
         return;
       }
-      setList((cur) => ({
-        ...cur,
-        rows: patchRow(cur.rows, fresh),
-        overview:
-          cur.overview && !o.coord_error
-            ? { ...cur.overview, counts: o.counts }
-            : cur.overview,
-      }));
+      // A last-good (`coord_reconnecting`) answer predates the action: it
+      // must neither replace the list row nor read as fresh on the Linked
+      // gate, whose decisions then wait for the poll's fresh read.
+      const stale = reading.kind === "found" && reading.stale;
+      if (!stale)
+        setList((cur) => ({
+          ...cur,
+          rows: patchRow(cur.rows, fresh),
+          overview:
+            cur.overview && !o.coord_error
+              ? { ...cur.overview, counts: o.counts }
+              : cur.overview,
+        }));
       setLinked((cur) =>
         cur && cur.kind === "found"
           ? {
               ...cur,
               rows: patchRow(cur.rows, fresh),
-              stale: false,
+              stale,
             }
           : cur
       );
@@ -643,6 +679,11 @@ function CoordGatesPageInner() {
   const pollPaused = !decisionView && list.pagesLoaded > 1;
   const pollRef = useRef<() => void>(() => {});
   pollRef.current = () => {
+    // A Linked gate the last read could not confirm (a reconnecting answer,
+    // coord down, a timeout, a failure) is re-read by the poll too, so its
+    // withheld decisions come back without a manual Refresh.
+    if (linkedId && linkedNeedsReread(linked))
+      void loadLinked(linkedId, false, true);
     if (pollPaused) return;
     if (inFlight.current !== null) return;
     void loadFirst({ refresh: false, f: filters, decision: decisionView });
@@ -663,6 +704,9 @@ function CoordGatesPageInner() {
 
   // ---- What the page may claim about the read ------------------------------
   const coordDown = isCoordDown(overview);
+  // The rows on screen were read under filters other than the controls show
+  // (a filter read is in flight): "Load more" would continue the old query.
+  const listIsForOtherFilters = filtersKey(list.filters) !== fKey;
   const unapplied = overview ? unappliedFilters(list.filters, overview) : [];
   const skew =
     !!overview &&
@@ -683,16 +727,19 @@ function CoordGatesPageInner() {
     !wouldReap;
   const loadedNote = `in the ${list.rows.length} loaded`;
 
-  const countNote =
-    matching !== undefined ? (
-      <span data-testid="gates-shown-of-matching">
-        {list.rows.length} shown of {matching} matching
-      </span>
-    ) : (
-      <span data-testid="gates-shown-of-matching">
-        {tableRows.length} of {list.rows.length} gates loaded
-      </span>
-    );
+  const countNote = list.readFailed ? (
+    <span data-testid="gates-shown-of-matching">
+      Nothing loaded for these filters: the read failed
+    </span>
+  ) : matching !== undefined ? (
+    <span data-testid="gates-shown-of-matching">
+      {list.rows.length} shown of {matching} matching
+    </span>
+  ) : (
+    <span data-testid="gates-shown-of-matching">
+      {tableRows.length} of {list.rows.length} gates loaded
+    </span>
+  );
 
   let emptyState: ReactNode = null;
   if (overview && !coordDown && list.rows.length === 0 && !verdictUnsupported) {
@@ -779,6 +826,8 @@ function CoordGatesPageInner() {
           role="status"
         >
           The server did not continue from the last row; showing what is loaded.
+          {decisionView &&
+            " The oldest gates may not be loaded, so the first row is the oldest loaded, not the oldest waiting."}
         </div>
       )}
       {restarted && (
@@ -847,10 +896,10 @@ function CoordGatesPageInner() {
           variant="outline"
           size="sm"
           onClick={() => void loadMore()}
-          disabled={loadingMore}
+          disabled={loadingMore || listIsForOtherFilters}
           data-testid="gates-load-more"
         >
-          {loadingMore ? "Loading…" : "Load more"}
+          {loadingMore || listIsForOtherFilters ? "Loading…" : "Load more"}
         </Button>
       </div>
     ) : null;
@@ -1081,7 +1130,7 @@ function CoordGatesPageInner() {
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-64 w-full" />
         </div>
-      ) : overview || verdictUnsupported ? (
+      ) : overview || verdictUnsupported || list.readFailed ? (
         <>
           {!coordDown && (
             <GatesTable
