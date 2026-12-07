@@ -138,7 +138,7 @@ describe("/admin/coord/spawns/requests — the ledger as coord serves it", () =>
     const devices = screen.getAllByTestId("coord-spawns-device");
     expect(devices[0]!.textContent).toContain("msi-wsl · Workhorse");
     expect(devices[0]!.textContent).toContain("30 placed");
-    expect(devices[1]!.textContent).toContain("spaceship · Bench");
+    expect(devices[1]!.textContent).toContain("spaceship · Testbed");
     expect(devices[1]!.textContent).toContain("p50 unknown");
     expect(
       screen.getByTestId("coord-spawns-reserve-note").textContent

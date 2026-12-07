@@ -160,7 +160,7 @@ function drainCell(
 }
 
 /**
- * A machine's role in an outsider's words. "Workhorse", "Bench" and "CI node"
+ * A machine's role in an outsider's words. "Workhorse", "Testbed" and "CI node"
  * are the operator's names and no glossary term reads them, so while
  * presenting a role is said as what it lets the machine take (`ROLE_OPENS`,
  * the role's whole definition).

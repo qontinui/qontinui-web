@@ -523,7 +523,7 @@ describe("describeRoleWriteError", () => {
     expect(host.kind).toBe("no_agent_host");
     expect(host.message).toBe(
       "Coord refused: this machine has no workstation runner, so it cannot " +
-        "host agent sessions and cannot be a Workhorse. Choose CI node or Bench."
+        "host agent sessions and cannot be a Workhorse. Choose CI node or Testbed."
     );
     // Coord's own prose in `message` is still quoted.
     const prose = describeRoleWriteError(

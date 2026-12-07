@@ -207,7 +207,7 @@ export function rolesMachine(
     name,
     registration: "registered",
     role: {
-      dispatch_role: "bench",
+      dispatch_role: "testbed",
       reason: "Acme Corp asked for it",
       version: 2,
       updated_by: OPERATOR_EMAIL,
