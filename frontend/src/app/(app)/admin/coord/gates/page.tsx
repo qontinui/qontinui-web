@@ -227,6 +227,18 @@ function shortId(id: string): string {
   return id.slice(0, 8);
 }
 
+/**
+ * What to do about matches a read that does not page left unloaded. Coord's
+ * `enumerate_via` names the pageable read (`verdict=<v>` for the All-verdicts
+ * read); an absent hint is said as such rather than guessed.
+ */
+function unpageableHint(enumerateVia: string | null | undefined): string {
+  if (!enumerateVia) return "this read does not page, so they are not loaded.";
+  if (enumerateVia.startsWith("verdict="))
+    return "this read does not page: pick a Verdict to page through them.";
+  return `this read does not page: the server pages them by ${enumerateVia}.`;
+}
+
 function isAbort(e: unknown): boolean {
   return e instanceof DOMException
     ? e.name === "AbortError"
@@ -727,6 +739,9 @@ function CoordGatesPageInner() {
     !wouldReap;
   const loadedNote = `in the ${list.rows.length} loaded`;
 
+  // The skew arm is a function of the table's own row count: there the table
+  // still narrows by the search text and the verdict itself, so only it knows
+  // how many rows survive.
   const countNote = list.readFailed ? (
     <span data-testid="gates-shown-of-matching">
       Nothing loaded for these filters: the read failed
@@ -736,9 +751,11 @@ function CoordGatesPageInner() {
       {list.rows.length} shown of {matching} matching
     </span>
   ) : (
-    <span data-testid="gates-shown-of-matching">
-      {tableRows.length} of {list.rows.length} gates loaded
-    </span>
+    (shown: number) => (
+      <span data-testid="gates-shown-of-matching">
+        {shown} of {list.rows.length} gates loaded
+      </span>
+    )
   );
 
   let emptyState: ReactNode = null;
@@ -904,12 +921,19 @@ function CoordGatesPageInner() {
       </div>
     ) : null;
 
+  // Point at "Load more" only when that control is on screen. Without it the
+  // read either does not page (verdict All: no cursor, `enumerate_via` names
+  // the pageable read) or the server stopped continuing it.
   const emptyRowMessage =
     moreOnServer && list.rows.length > 0 ? (
       <>
         None of the {list.rows.length} loaded gates match the Kind or
-        Continuation filters; more gates match on the server — load more to look
-        further.
+        Continuation filters; more gates match on the server —{" "}
+        {footer
+          ? "load more to look further."
+          : list.pagingStopped
+            ? "the server did not continue the read, so they are not loaded."
+            : unpageableHint(overview?.enumerate_via)}
       </>
     ) : undefined;
 

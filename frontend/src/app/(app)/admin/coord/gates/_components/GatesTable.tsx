@@ -607,8 +607,9 @@ export function GatesTable({
   /** `pinned`: the Linked gate above the page — no filter bar, every row's
    *  detail open. */
   mode?: "list" | "pinned";
-  /** Replaces the "N of M gates" line (the page's "shown of matching" note). */
-  countNote?: ReactNode;
+  /** Replaces the "N of M gates" line (the page's "shown of matching" note).
+   *  A function receives the rows left after this table's own narrowing. */
+  countNote?: ReactNode | ((shown: number) => ReactNode);
   /** Rendered between the filter bar and the table (skew notices). */
   notices?: ReactNode;
   /** Replaces the "No gates match the current filters." row. */
@@ -959,11 +960,13 @@ export function GatesTable({
             className="ml-auto text-xs text-muted-foreground self-center"
             data-testid="gates-count-note"
           >
-            {countNote ?? (
-              <>
-                {rows.length} of {gates.length} gates
-              </>
-            )}
+            {typeof countNote === "function"
+              ? countNote(rows.length)
+              : (countNote ?? (
+                  <>
+                    {rows.length} of {gates.length} gates
+                  </>
+                ))}
           </div>
         </div>
       )}
