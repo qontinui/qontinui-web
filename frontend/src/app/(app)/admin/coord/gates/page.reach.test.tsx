@@ -1081,3 +1081,58 @@ describe("select, empty states, order and frozen anchors", () => {
     expect(screen.getByTestId("gates-run-sweep")).toBeInTheDocument();
   });
 });
+
+describe("what the count and the empty row may claim (review findings)", () => {
+  it("33: in the skew fallback the count follows the table's own search narrowing", async () => {
+    // Break: pass the skew count note as a fixed node built from the page's
+    // rows (it then reads "200 of 200 gates loaded" while 11 rows show).
+    getOverview.mockImplementation(async () =>
+      legacy(Array.from({ length: 200 }, (_, i) => gate(i + 1)))
+    );
+    render(<CoordGatesPage />);
+    await screen.findByTestId("gates-skew-notice");
+    expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
+      "200 of 200 gates loaded"
+    );
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "number 17" },
+    });
+    // "Gate number 17" and "Gate number 170" … "179".
+    await waitFor(() => expect(rowIds()).toHaveLength(11));
+    expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
+      "11 of 200 gates loaded"
+    );
+  });
+
+  it("34: with no Load more (verdict All does not page) the empty row says to pick a verdict", async () => {
+    // Break: say "load more to look further" whenever more match on the server.
+    useServer(Array.from({ length: 250 }, (_, i) => gate(i + 1)));
+    render(<CoordGatesPage />);
+    await screen.findByTestId("gates-load-more");
+    fireEvent.change(screen.getByTestId("gates-filter-verdict"), {
+      target: { value: "__all__" },
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("gates-load-more")).toBeNull()
+    );
+    await waitFor(() => expect(rowIds()).toHaveLength(200));
+    fireEvent.change(screen.getByTestId("gates-filter-continuation"), {
+      target: { value: "deferred" },
+    });
+    const empty = await screen.findByTestId("gates-table-empty-row");
+    expect(empty.textContent).toMatch(/pick a Verdict to page through them/);
+    expect(empty.textContent).not.toMatch(/load more/i);
+  });
+
+  it("34b: with Load more on screen the empty row points at it", async () => {
+    // Break: drop the Load more arm of the empty-row message.
+    useServer(Array.from({ length: 250 }, (_, i) => gate(i + 1)));
+    render(<CoordGatesPage />);
+    await screen.findByTestId("gates-load-more");
+    fireEvent.change(screen.getByTestId("gates-filter-continuation"), {
+      target: { value: "deferred" },
+    });
+    const empty = await screen.findByTestId("gates-table-empty-row");
+    expect(empty.textContent).toMatch(/load more to look further\.$/);
+  });
+});
