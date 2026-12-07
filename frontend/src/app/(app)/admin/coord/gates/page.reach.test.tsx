@@ -1041,17 +1041,17 @@ describe("paging state", () => {
     expect(listCalls().length).toBe(before);
   });
 
-  it("24b: with two pages loaded, a 45 s tick makes no request and says it paused", async () => {
+  it("24b: with two pages loaded, a 45 s tick makes no list request and says it paused", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     useServer(all);
     render(<CoordGatesPage />);
     fireEvent.click(await screen.findByTestId("gates-load-more"));
     await waitFor(() => expect(rowIds()).toHaveLength(400));
-    const before = calls().length;
+    const before = listCalls().length;
     await act(async () => {
       vi.advanceTimersByTime(46_000);
     });
-    expect(calls().length).toBe(before);
+    expect(listCalls().length).toBe(before);
     expect(screen.getByTestId("gates-poll-paused").textContent).toMatch(
       /Auto-refresh paused while 2 pages are loaded/
     );
@@ -1589,5 +1589,258 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
     expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
       "1 shown of 2 loaded (2 matching)"
     );
+  });
+});
+
+describe("review round 8: confirmed rows, unknown counts, chip views, outages, skew", () => {
+  it("41: a by-id answer that caught up does not end the overlay for a cached list page", async () => {
+    // Break: forget a confirmed row on the first answer read after it
+    // (overlayConfirmed's old `caughtUp`), so the quiet Linked re-read ends
+    // the overlay before the list poll's cached page lands.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const target = approval(5, { title: "The approval" });
+    const before = [approval(1), target];
+    const after = [approval(1), { ...target, verdict: "cleared" as const }];
+    const T0 = new Date(NOW).toISOString();
+    const T1 = new Date(NOW + 10_000).toISOString();
+    let acted = false;
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      // Every by-id read after the action sees it; every list read is the
+      // page another tab cached before it, with its original time.
+      o.gateId && acted
+        ? { ...serve(after, o), generated_at: T1 }
+        : { ...serve(before, o), generated_at: T0 }
+    );
+    searchParams = new URLSearchParams(
+      `view=needs-operator&gate=${target.gate_id}`
+    );
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    const linked = await screen.findByTestId("gates-linked");
+    await within(linked).findByText("The approval");
+    acted = true;
+    fireEvent.click(within(linked).getByTestId(`act-${target.gate_id}`));
+    const listRow = () =>
+      screen
+        .getAllByTestId("gates-table-row")
+        .filter((r) => !r.closest('[data-testid="gates-linked"]'))
+        .find((r) => r.textContent?.includes("The approval"))!;
+    await waitFor(() => expect(listRow().textContent).toMatch(/Cleared/i));
+    const lists = listCalls().length;
+    const byId = calls().filter((c) => c.gateId).length;
+    await act(async () => {
+      vi.advanceTimersByTime(46_000);
+    });
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(lists));
+    expect(calls().filter((c) => c.gateId).length).toBeGreaterThan(byId);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(listRow().textContent).toMatch(/Cleared/i);
+  });
+
+  it("42: a muted count the page could not read keeps the link, said unknown", async () => {
+    // Break: render the link only for a positive count.
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.limit === 1 && o.muted === true) throw new Error("failed: 504");
+      return serve([approval(1), approval(2, { muted: true })], o);
+    });
+    render(<CoordGatesPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-chip-count").textContent).toBe("1")
+    );
+    const link = await screen.findByTestId("gates-muted-approvals-link");
+    expect(link.textContent).toBe("Muted approvals (count unknown)");
+    fireEvent.click(link);
+    expect(window.location.search).toContain("view=muted-approvals");
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+  });
+
+  it("42b: a counted zero hides the muted link", async () => {
+    useServer([approval(1)]);
+    render(<CoordGatesPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-chip-count").textContent).toBe("1")
+    );
+    expect(screen.queryByTestId("gates-muted-approvals-link")).toBeNull();
+  });
+
+  it("43: Archived and Would-reap left on in the All view do not narrow the Needs-operator set", async () => {
+    // Break: apply the toggles in filtersForView for every view.
+    const rows = [gate(1), approval(2), approval(3), approval(4)];
+    useServer(rows);
+    render(<CoordGatesPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-chip-count").textContent).toBe("3")
+    );
+    fireEvent.click(screen.getByTestId("gates-archived-toggle"));
+    fireEvent.click(screen.getByTestId("gates-maintenance"));
+    fireEvent.click(screen.getByTestId("gates-would-reap-toggle"));
+    await waitFor(() => expect(listCalls().at(-1)?.wouldReap).toBe(true));
+    fireEvent.click(screen.getByTestId("gates-chip-needs-operator"));
+    await waitFor(() => expect(rowIds()).toHaveLength(3));
+    const walk = listCalls().at(-1)!;
+    expect(walk.audience).toBe("operator");
+    expect(walk.includeArchived).toBeUndefined();
+    expect(walk.wouldReap).toBeUndefined();
+    expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
+      "3 shown of 3 matching"
+    );
+    const archived = screen.getByTestId("gates-archived-toggle");
+    expect(archived).toBeDisabled();
+    expect(archived.textContent).toBe("Archived: on (not in this view)");
+    expect(screen.getByTestId("gates-would-reap-toggle")).toBeDisabled();
+  });
+
+  it("44: the chip counts keep polling while the list poll is paused", async () => {
+    // Break: read the chips only when the list poll runs.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const rows = [...Array.from({ length: 450 }, (_, i) => gate(i + 1))];
+    rows.push(approval(1000));
+    useServer(rows);
+    render(<CoordGatesPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-chip-count").textContent).toBe("1")
+    );
+    fireEvent.click(await screen.findByTestId("gates-load-more"));
+    await waitFor(() => expect(rowIds()).toHaveLength(400));
+    await screen.findByTestId("gates-poll-paused");
+    rows.push(approval(1001), approval(1002));
+    const lists = listCalls().length;
+    await act(async () => {
+      vi.advanceTimersByTime(46_000);
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-chip-count").textContent).toBe("3")
+    );
+    expect(listCalls().length).toBe(lists);
+    expect(rowIds()).toHaveLength(400);
+  });
+
+  it("45: an All-view search says what it does not search, and opens the approvals with the same text", async () => {
+    // Break: drop the scope hint (the All view's q cannot find a prompt).
+    const rows = [
+      gate(1),
+      approval(2, { measures: "operator approval: `ship the gates page`" }),
+    ];
+    useServer(rows);
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "ship the gates" },
+    });
+    await screen.findByTestId("gates-empty");
+    const hint = screen.getByTestId("gates-search-scope");
+    expect(hint.textContent).toMatch(
+      /not a gate's title or an approval's prompt/
+    );
+    fireEvent.click(screen.getByTestId("gates-search-in-needs-operator"));
+    expect(window.location.search).toContain("view=needs-operator");
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    expect(rowIds()[0]).toMatch(/^plan-2phase 2/);
+    expect(screen.queryByTestId("gates-search-scope")).toBeNull();
+  });
+
+  it("46: a Load more answered by coord-down keeps the cursor and says coord is unavailable", async () => {
+    // Break: treat the coord-down envelope as a dropped cursor.
+    const rows = Array.from({ length: 450 }, (_, i) => gate(i + 1));
+    let down = true;
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.cursor && down)
+        return {
+          ...legacy([]),
+          counts: COUNTS,
+          coord_error: "coord read timed out",
+        };
+      return serve(rows, o);
+    });
+    render(<CoordGatesPage />);
+    fireEvent.click(await screen.findByTestId("gates-load-more"));
+    const n = await screen.findByTestId("gates-load-more-unavailable");
+    expect(n.textContent).toMatch(/coord read timed out/);
+    expect(screen.queryByTestId("gates-cursor-stopped")).toBeNull();
+    expect(rowIds()).toHaveLength(200);
+    down = false;
+    fireEvent.click(screen.getByTestId("gates-load-more"));
+    await waitFor(() => expect(rowIds()).toHaveLength(400));
+    expect(screen.queryByTestId("gates-load-more-unavailable")).toBeNull();
+  });
+
+  it("46b: a Needs-operator walk interrupted by coord-down blames coord, not paging", async () => {
+    // Break: treat the coord-down envelope as a dropped cursor in the walk.
+    const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.cursor)
+        return {
+          ...legacy([]),
+          counts: COUNTS,
+          coord_error: "coord read timed out",
+        };
+      return serve(many, { ...o, limit: Math.min(o.limit ?? 200, 200) });
+    });
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    const n = await screen.findByTestId("gates-walk-interrupted");
+    expect(n.textContent).toMatch(/coord read timed out/);
+    expect(n.textContent).toMatch(/oldest loaded, not the oldest waiting/);
+    expect(screen.queryByTestId("gates-cursor-stopped")).toBeNull();
+    const sort = screen.getByTestId("gates-sort") as HTMLSelectElement;
+    expect(sort.selectedOptions[0]?.textContent).toBe(
+      "Age (oldest loaded first)"
+    );
+  });
+
+  it("47: under skew an id search the server could not look up says so, never 'no match'", async () => {
+    // Break: render nothing for an unsupported by-id reading, or leave the
+    // table's default empty row under skew.
+    getOverview.mockImplementation(async () =>
+      legacy(Array.from({ length: 5 }, (_, i) => gate(i + 1)))
+    );
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(5));
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "14b35d13" },
+    });
+    const note = await screen.findByTestId("gates-id-lookup");
+    expect(note.textContent).toBe(
+      "This server cannot look up a gate by id yet, so 14b35d13 was searched as text only."
+    );
+    const empty = await screen.findByTestId("gates-table-empty-row");
+    expect(empty.textContent).toMatch(/did not confirm it applied them/);
+    expect(empty.textContent).not.toMatch(/No gates match the current filters/);
+  });
+
+  it("47b: a timed-out id lookup says so; Refresh re-runs it", async () => {
+    let fail = true;
+    const rows = [gate(1)];
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.gateId && fail) throw new Error("GET overview failed: 504 - x");
+      return serve(rows, o);
+    });
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "deadbeef" },
+    });
+    const note = await screen.findByTestId("gates-id-lookup");
+    expect(note.textContent).toMatch(/timed out/);
+    fail = false;
+    fireEvent.click(screen.getByTestId("gates-refresh"));
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-id-lookup").textContent).toBe(
+        "No gate id starts with deadbeef in this tenant."
+      )
+    );
+  });
+
+  it("48: a search longer than the backend's bound is cut, never a 422", async () => {
+    // Break: send the search text uncut.
+    useServer([gate(1)]);
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    const input = screen.getByTestId("gates-search") as HTMLInputElement;
+    expect(input.maxLength).toBe(200);
+    fireEvent.change(input, { target: { value: "y".repeat(250) } });
+    await waitFor(() => expect(listCalls().at(-1)?.q).toBe("y".repeat(200)));
   });
 });

@@ -167,6 +167,14 @@ _cache_lock = asyncio.Lock()
 # evicts the entries nearest to expiry (the oldest writes).
 _CACHE_MAX_ENTRIES = 256
 
+# Upper bound on gate rows held per store, summed over its entries. The entry
+# cap alone does not bound memory: one entry can hold a 500-row envelope (the
+# Needs-operator walk caches one per cursor on every poll), so 256 of them is
+# ~128k rows per store per worker. Rows are what an envelope's size scales
+# with, so the stores are bounded by them too, evicting oldest writes first;
+# the entry just written is always kept (it is at most one 500-row page).
+_CACHE_MAX_ROWS = 5_000
+
 
 def _empty_overview(detail: str) -> dict[str, Any]:
     """A valid (empty) dev-overview envelope annotated with ``coord_error``.
@@ -671,19 +679,33 @@ async def _cache_set(key: _CacheKey, envelope: dict[str, Any]) -> None:
 def _bound_store(
     store: dict[_CacheKey, tuple[float, dict[str, Any]]], now: float
 ) -> None:
-    """Drop expired entries, then evict nearest-expiry entries past the cap.
+    """Drop expired entries, then evict nearest-expiry entries past the caps.
 
     Called under :data:`_cache_lock` on every write. Within one store every
     entry has the same TTL, so nearest-expiry is oldest-written: the entry
-    just written survives the eviction.
+    just written survives the eviction. Two caps apply, the entry count
+    (:data:`_CACHE_MAX_ENTRIES`) and the gate rows summed over the entries
+    (:data:`_CACHE_MAX_ROWS`); oldest entries go until both hold, never the
+    last one left.
     """
     for expired in [k for k, (expiry, _) in store.items() if expiry <= now]:
         del store[expired]
-    overflow = len(store) - _CACHE_MAX_ENTRIES
-    if overflow > 0:
-        oldest = sorted(store.items(), key=lambda item: item[1][0])[:overflow]
-        for evicted, _ in oldest:
-            del store[evicted]
+    rows = sum(_envelope_rows(env) for _, env in store.values())
+    if len(store) <= _CACHE_MAX_ENTRIES and rows <= _CACHE_MAX_ROWS:
+        return
+    for evicted, (_, env) in sorted(store.items(), key=lambda item: item[1][0]):
+        if len(store) <= 1:
+            break
+        if len(store) <= _CACHE_MAX_ENTRIES and rows <= _CACHE_MAX_ROWS:
+            break
+        rows -= _envelope_rows(env)
+        del store[evicted]
+
+
+def _envelope_rows(envelope: dict[str, Any]) -> int:
+    """The gate rows an envelope holds (what its size scales with)."""
+    gates = envelope.get("gates")
+    return len(gates) if isinstance(gates, list) else 0
 
 
 async def _last_good_get(key: _CacheKey) -> dict[str, Any] | None:

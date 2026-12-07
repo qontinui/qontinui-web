@@ -35,7 +35,8 @@
  * Auto-refresh: opt-in, default ON, ~45s interval, with a "updated Xs ago"
  * stamp that ticks every second and a pause/resume toggle. A poll replaces
  * page 1 while one page is loaded and is PAUSED while more are (re-walking the
- * loaded depth every 45s would cost one request per page). A poll never
+ * loaded depth every 45s would cost one request per page); the chip counts and
+ * the Linked gate are re-read on every tick either way. A poll never
  * overlaps an in-flight read; a filter change or "Load more" pre-empts one, and
  * a response renders only if it answers the newest request. Auto-poll reads
  * through the backend's ~30s cache; manual Refresh passes `refresh:true`
@@ -182,6 +183,10 @@ const ACTED_REREAD_MS = RECONNECT_REFRESH_MS;
 const ACTED_REREAD_CAP = 24;
 const AWAITING_REASON = "Waiting for a fresh read";
 const AWAITING_GAVE_UP_REASON = "No fresh read yet; Refresh to retry";
+// The Archived and Would-reap toggles do not apply in the chip views, which
+// are coord's `needs_me` set exactly (`gatesList.ts` `filtersForView`).
+const NOT_IN_DECISION_VIEW =
+  "Not applied in this view: it is coord's needs_me set (open, unarchived operator approvals), the same set as Home's “Needs you”";
 
 /** A gate acted on whose re-read has not yet answered fresh. */
 interface AwaitingRead {
@@ -306,6 +311,9 @@ interface ListState {
   pagingStopped: boolean;
   /** The Needs-operator walk hit its cap before the set ended. */
   walkCapped: boolean;
+  /** Coord was unavailable for a later page of the Needs-operator walk (its
+   *  `coord_error`): the set is incomplete for that reason, not for paging. */
+  walkInterrupted: string | null;
   /** The first-page read for `filters` failed, so nothing is loaded for them
    *  (the previous filters' rows are NOT kept under the new controls). */
   readFailed: boolean;
@@ -319,6 +327,7 @@ const EMPTY_LIST: ListState = {
   filters: {},
   pagingStopped: false,
   walkCapped: false,
+  walkInterrupted: null,
   readFailed: false,
 };
 
@@ -345,6 +354,9 @@ function CoordGatesPageInner() {
     null
   );
   const [restarted, setRestarted] = useState(false);
+  // A "Load more" answered by the coord-down envelope: the next page was not
+  // read, and the cursor is kept so the button retries it.
+  const [moreUnavailable, setMoreUnavailable] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   // When on, the gate list includes reaper-archived gates (live-only by
   // default). The `counts.archived` tile is always shown regardless.
@@ -459,18 +471,21 @@ function CoordGatesPageInner() {
   // Rows a fresh by-id re-read confirmed after an action, with when it read
   // them. A list or by-id answer read BEFORE that (the backend's ~30 s cache
   // replays the pre-action page; a poll may have been in flight at the click)
-  // keeps the confirmed row; the first answer read after it takes over.
+  // keeps the confirmed row; an answer read after it speaks for itself. One
+  // caught-up answer never ends the overlay for the other read paths (another
+  // tab may have written the cached list page): it ends by time only, once no
+  // backend cache can still hold the pre-action row.
   const confirmedRef = useRef(new Map<string, ConfirmedRow>());
   const withConfirmed = (
     rows: readonly GateOverviewRow[],
     o: DevOverview
   ): GateOverviewRow[] => {
-    const { rows: out, caughtUp } = overlayConfirmed(
+    const { rows: out, expired } = overlayConfirmed(
       rows,
       readAt(o),
       confirmedRef.current
     );
-    for (const id of caughtUp) confirmedRef.current.delete(id);
+    for (const id of expired) confirmedRef.current.delete(id);
     return out;
   };
 
@@ -495,6 +510,7 @@ function CoordGatesPageInner() {
         let pages = 1;
         let capped = false;
         let stopped = false;
+        let interrupted: string | null = null;
         // The decision view loads its whole (bounded) set, so its oldest-first
         // order is complete. It follows the cursor only while coord honours it.
         if (opts.decision) {
@@ -514,6 +530,12 @@ function CoordGatesPageInner() {
               })
             );
             if (seq !== reqSeq.current) return;
+            // The coord-down envelope (no paging keys, `coord_error`) is an
+            // outage, not a dropped cursor: say which.
+            if (isCoordDown(next)) {
+              interrupted = next.coord_error ?? "coord unavailable";
+              break;
+            }
             if (!continuedFromCursor(rows, next)) {
               // The set is incomplete: say so (the notice), never present the
               // partial set's oldest row as the oldest waiting.
@@ -547,9 +569,11 @@ function CoordGatesPageInner() {
           filters: opts.f,
           pagingStopped: stopped,
           walkCapped: capped,
+          walkInterrupted: interrupted,
           readFailed: false,
         });
         setError(null);
+        setMoreUnavailable(null);
         setVerdictUnsupported(null);
         setUpdatedAt(Date.now());
       } catch (e) {
@@ -601,6 +625,13 @@ function CoordGatesPageInner() {
       );
       if (seq !== reqSeq.current) return;
       if (filtersKey(current.filters) !== fKeyRef.current) return;
+      // Coord down (a cold blip, the proxy's timeout): the page was not read.
+      // Keep the rows AND the cursor, so "Load more" retries it; this is not
+      // the server dropping the cursor.
+      if (isCoordDown(data)) {
+        setMoreUnavailable(data.coord_error ?? "coord unavailable");
+        return;
+      }
       if (!continuedFromCursor(current.rows, data)) {
         // An older backend dropped the cursor and answered page 1 again: keep
         // what is loaded, stop paging, and say so.
@@ -615,6 +646,7 @@ function CoordGatesPageInner() {
         nextCursor: data.next_cursor ?? null,
       });
       setError(null);
+      setMoreUnavailable(null);
     } catch (e) {
       if (seq !== reqSeq.current || isAbort(e)) return;
       if (isCursorMalformed(e)) {
@@ -710,16 +742,18 @@ function CoordGatesPageInner() {
 
   const [idHits, setIdHits] = useState<LinkedReading | null>(null);
   const idHitSeq = useRef(0);
+  // Bumped by Refresh, which re-runs an id lookup that timed out or failed.
+  const [idLookupRun, setIdLookupRun] = useState(0);
   useEffect(() => {
     const seq = ++idHitSeq.current;
     if (!isIdShaped(debouncedQ)) {
       setIdHits(null);
       return;
     }
-    void readById(debouncedQ).then((r) => {
+    void readById(debouncedQ, idLookupRun > 0).then((r) => {
       if (seq === idHitSeq.current) setIdHits(r);
     });
-  }, [debouncedQ, readById]);
+  }, [debouncedQ, readById, idLookupRun]);
 
   // ---- Loads ---------------------------------------------------------------
   // A filter change (and the first render) starts over from page 1.
@@ -743,6 +777,7 @@ function CoordGatesPageInner() {
     void loadFirst({ refresh: true, f: filters, decision: decisionView });
     void loadChips(true);
     if (linkedId) void loadLinked(linkedId, true);
+    setIdLookupRun((n) => n + 1);
   }, [loadFirst, loadChips, loadLinked, filters, decisionView, linkedId]);
 
   // After Approve / Reject / …: re-read the acted gate by id and patch it in
@@ -867,10 +902,13 @@ function CoordGatesPageInner() {
     // that confirms nothing keeps it on screen with its decisions withheld.
     if (linkedId && linked?.kind !== "loading")
       void loadLinked(linkedId, false, true);
+    // The chip counts too: two one-row reads that answer "is anything waiting
+    // on me", which must not freeze while the list poll is paused (more than
+    // one page loaded) or a list read is in flight.
+    void loadChips(false);
     if (pollPaused) return;
     if (inFlight.current !== null) return;
     void loadFirst({ refresh: false, f: filters, decision: decisionView });
-    void loadChips(false);
   };
   useEffect(() => {
     if (!autoRefresh) return;
@@ -903,7 +941,11 @@ function CoordGatesPageInner() {
   // whole set is loaded: not in the skew fallback (the newest page only), and
   // not when the walk stopped or hit its cap.
   const oldestFirstComplete =
-    decisionView && !skew && !list.pagingStopped && !list.walkCapped;
+    decisionView &&
+    !skew &&
+    !list.pagingStopped &&
+    !list.walkCapped &&
+    list.walkInterrupted === null;
   const moreOnServer =
     !skew &&
     (list.nextCursor !== null ||
@@ -995,6 +1037,22 @@ function CoordGatesPageInner() {
     );
   }
 
+  const idText = debouncedQ;
+  const idHitsNote: string | null =
+    idHits === null
+      ? null
+      : idHits.kind === "not-found"
+        ? `No gate id starts with ${idText} in this tenant.`
+        : idHits.kind === "unsupported"
+          ? `This server cannot look up a gate by id yet, so ${idText} was searched as text only.`
+          : idHits.kind === "coord-unavailable"
+            ? `Coord is unavailable, so gate id ${idText} could not be looked up.`
+            : idHits.kind === "timeout"
+              ? `The lookup of gate id ${idText} timed out; Refresh to retry.`
+              : idHits.kind === "failed"
+                ? `The lookup of gate id ${idText} failed; Refresh to retry.`
+                : null;
+
   const notices = (
     <>
       {skew && (
@@ -1046,6 +1104,28 @@ function CoordGatesPageInner() {
           the old position.
         </div>
       )}
+      {list.walkInterrupted !== null && (
+        <div
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
+          data-testid="gates-walk-interrupted"
+          role="status"
+        >
+          Coord became unavailable while this set was loading (
+          {list.walkInterrupted}); showing the {list.rows.length} loaded. The
+          oldest gates may not be loaded, so the first row is the oldest loaded,
+          not the oldest waiting. Refresh to retry.
+        </div>
+      )}
+      {moreUnavailable !== null && (
+        <div
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
+          data-testid="gates-load-more-unavailable"
+          role="status"
+        >
+          Coord is unavailable ({moreUnavailable}); the next page was not
+          loaded. Load more again to retry.
+        </div>
+      )}
       {list.walkCapped && (
         <div
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
@@ -1094,6 +1174,40 @@ function CoordGatesPageInner() {
           ))}
         </div>
       )}
+      {/* The id lookup that could not be made is said, so a table with no
+          row for the id never reads as "no such gate". */}
+      {idHitsNote && (
+        <div
+          className="text-xs text-muted-foreground"
+          data-testid="gates-id-lookup"
+          data-kind={idHits?.kind}
+          role="status"
+        >
+          {idHitsNote}
+        </div>
+      )}
+      {/* The All view's search is coord's `q`, which does not match a gate's
+          title or `measures` (an approval's prompt). The chip views search
+          their loaded set with both, so point there. */}
+      {view === "all" && debouncedQ && !coordDown && (
+        <div
+          className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
+          data-testid="gates-search-scope"
+        >
+          This view searches gate id, phase, resource key, claim kind, work unit
+          and continuation text on the server, not a gate&apos;s title or an
+          approval&apos;s prompt.
+          <Button
+            variant="link"
+            size="sm"
+            className="h-auto p-0 text-xs"
+            onClick={() => setView("needs-operator")}
+            data-testid="gates-search-in-needs-operator"
+          >
+            Search the approvals in Needs operator
+          </Button>
+        </div>
+      )}
     </>
   );
 
@@ -1118,7 +1232,13 @@ function CoordGatesPageInner() {
   // read either does not page (verdict All: no cursor, `enumerate_via` names
   // the pageable read) or the server stopped continuing it.
   const emptyRowMessage =
-    moreOnServer && list.rows.length > 0 ? (
+    skew && list.rows.length > 0 ? (
+      <>
+        None of the {list.rows.length} gates the server returned match these
+        filters. It did not confirm it applied them, so matching gates may exist
+        beyond these rows.
+      </>
+    ) : moreOnServer && list.rows.length > 0 ? (
       <>
         None of the {list.rows.length} loaded gates match the Kind or
         Continuation filters; more gates match on the server —{" "}
@@ -1179,14 +1299,21 @@ function CoordGatesPageInner() {
             onClick={() => setIncludeArchived((v) => !v)}
             data-testid="gates-archived-toggle"
             aria-pressed={includeArchived}
+            disabled={decisionView}
             title={
-              includeArchived
-                ? "Showing archived gates — click to hide"
-                : "Show reaper-archived gates"
+              decisionView
+                ? NOT_IN_DECISION_VIEW
+                : includeArchived
+                  ? "Showing archived gates — click to hide"
+                  : "Show reaper-archived gates"
             }
           >
             <Archive className="h-3.5 w-3.5 mr-1" />
-            {includeArchived ? "Archived: on" : "Archived"}
+            {includeArchived
+              ? decisionView
+                ? "Archived: on (not in this view)"
+                : "Archived: on"
+              : "Archived"}
           </Button>
           <Button
             variant="ghost"
@@ -1242,14 +1369,21 @@ function CoordGatesPageInner() {
                 onClick={() => setWouldReap((v) => !v)}
                 data-testid="gates-would-reap-toggle"
                 aria-pressed={wouldReap}
+                disabled={decisionView}
                 title={
-                  wouldReap
-                    ? "Showing the SHADOW would-reap set — click to show all"
-                    : "Show only the Tier-4 SHADOW would-be-reaped gates"
+                  decisionView
+                    ? NOT_IN_DECISION_VIEW
+                    : wouldReap
+                      ? "Showing the SHADOW would-reap set — click to show all"
+                      : "Show only the Tier-4 SHADOW would-be-reaped gates"
                 }
               >
                 <Skull className="h-3.5 w-3.5 mr-1" />
-                {wouldReap ? "Would-reap: on" : "Would-reap"}
+                {wouldReap
+                  ? decisionView
+                    ? "Would-reap: on (not in this view)"
+                    : "Would-reap: on"
+                  : "Would-reap"}
               </Button>
               {maintenanceOpen && (
                 <Button
@@ -1450,7 +1584,9 @@ function ChipRow({
           )}
         </span>
       </Button>
-      {mutedChip.count !== null && mutedChip.count > 0 && (
+      {/* Hidden only for a COUNTED zero: a count the read could not make is
+          UNKNOWN, and the view stays one click away with the count said so. */}
+      {mutedChip.count !== 0 && (
         <Button
           variant="link"
           size="sm"
@@ -1460,9 +1596,19 @@ function ChipRow({
             onView(view === "muted-approvals" ? "all" : "muted-approvals")
           }
           data-testid="gates-muted-approvals-link"
+          title={
+            mutedChip.count === null
+              ? "The muted count could not be read"
+              : mutedChip.stale
+                ? `kept from ${isoAgoLabel(mutedChip.keptFrom, now)}, coord reconnecting`
+                : undefined
+          }
         >
-          {mutedChip.count} muted{" "}
-          {mutedChip.count === 1 ? "approval" : "approvals"}
+          {mutedChip.count === null
+            ? "Muted approvals (count unknown)"
+            : `${mutedChip.count}${mutedChip.stale ? "*" : ""} muted ${
+                mutedChip.count === 1 ? "approval" : "approvals"
+              }`}
         </Button>
       )}
     </div>
