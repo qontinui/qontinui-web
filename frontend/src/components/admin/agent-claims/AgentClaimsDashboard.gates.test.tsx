@@ -247,4 +247,35 @@ describe("the Active claims gate column", () => {
     expect(peak).toBe(ANCHOR_READS_IN_FLIGHT);
     expect(ANCHOR_READS_IN_FLIGHT).toBe(4);
   });
+
+  it("4c: leaving the page stops the anchor readers at their next anchor", async () => {
+    // Break: clear only the interval on unmount (leave the generation as is).
+    const keys = Array.from({ length: 9 }, (_, i) => `plan:k${i}:1`);
+    fetchActiveClaims.mockResolvedValue({
+      kind: "phase",
+      prefix: "",
+      holders: keys.map(holder),
+      truncated: false,
+    });
+    const release: Array<() => void> = [];
+    let anchorReads = 0;
+    const held = () => () => {
+      anchorReads += 1;
+      return new Promise<GatesListResponse>((resolve) =>
+        release.push(() =>
+          resolve({ gates: [], shown: 0, total: 0, truncated: false })
+        )
+      );
+    };
+    serve(
+      { gates: [], shown: 0, total: 0, truncated: false },
+      Object.fromEntries(keys.map((k) => [k, held()]))
+    );
+    const view = render(<AgentClaimsDashboard />);
+    await waitFor(() => expect(anchorReads).toBe(ANCHOR_READS_IN_FLIGHT));
+    view.unmount();
+    for (const r of release.splice(0)) r();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(anchorReads).toBe(ANCHOR_READS_IN_FLIGHT);
+  });
 });

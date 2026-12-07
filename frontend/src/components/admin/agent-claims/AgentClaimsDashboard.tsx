@@ -236,7 +236,12 @@ function useAnchorGateReadings(
         return;
       void pass();
     }, anchorPollMs(todo.length));
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      // Retire this pass: its readers stop at their next anchor rather than
+      // reading every remaining claim for a page nobody is viewing.
+      if (generation.current === gen) generation.current += 1;
+    };
     // `setKey` names the set; `unique` is rebuilt with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setKey]);

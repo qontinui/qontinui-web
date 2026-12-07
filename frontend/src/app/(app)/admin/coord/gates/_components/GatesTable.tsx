@@ -574,6 +574,7 @@ export function GatesTable({
   footer,
   loadedLabel,
   actionsDisabledReason,
+  rowActionsDisabledReason,
   hideTableWhenEmpty = false,
 }: {
   gates: GateOverviewRow[];
@@ -620,10 +621,15 @@ export function GatesTable({
   loadedLabel?: string;
   /** When set, decisions are withheld and this says why. */
   actionsDisabledReason?: string;
+  /** Per row: when it returns a reason, that row's decisions are withheld
+   *  and the reason says why (a gate acted on whose re-read is not fresh). */
+  rowActionsDisabledReason?: (gateId: string) => string | undefined;
   /** The server answered no rows: the page renders its own empty state, so
    *  the table (and its "No gates match" row) is not drawn at all. */
   hideTableWhenEmpty?: boolean;
 }) {
+  const withheldReason = (gateId: string): string | undefined =>
+    actionsDisabledReason ?? rowActionsDisabledReason?.(gateId);
   const [searchState, setSearchState] = useState("");
   const search = searchProp ?? searchState;
   const setSearch = onSearchChange ?? setSearchState;
@@ -1151,12 +1157,12 @@ export function GatesTable({
                               // not toggle the row underneath them.
                               onClick={(e) => e.stopPropagation()}
                             >
-                              {actionsDisabledReason ? (
+                              {withheldReason(g.gate_id) ? (
                                 <span
                                   className="text-xs text-muted-foreground"
                                   data-testid="gates-actions-withheld"
                                 >
-                                  {actionsDisabledReason}
+                                  {withheldReason(g.gate_id)}
                                 </span>
                               ) : (
                                 <GateActions
@@ -1269,12 +1275,12 @@ export function GatesTable({
                               // not toggle the row underneath them.
                               onClick={(e) => e.stopPropagation()}
                             >
-                              {actionsDisabledReason ? (
+                              {withheldReason(g.gate_id) ? (
                                 <span
                                   className="text-xs text-muted-foreground"
                                   data-testid="gates-actions-withheld"
                                 >
-                                  {actionsDisabledReason}
+                                  {withheldReason(g.gate_id)}
                                 </span>
                               ) : (
                                 <GateActions

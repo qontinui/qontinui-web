@@ -343,6 +343,28 @@ describe("the list read is the server's answer", () => {
     expect(screen.getByTestId("gates-chip-count").textContent).toBe("–");
   });
 
+  it("9b: coord down keeps the search box and the verdict select, so a filter change reaches a good copy", async () => {
+    // Break: unmount the GatesTable while coord is down (review finding 2).
+    const cleared = gate(2, { verdict: "cleared", title: "A cleared gate" });
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      o.verdict === "cleared"
+        ? serve([gate(1), cleared], o)
+        : legacy([], { coord_error: "timeout waiting for coord" })
+    );
+    render(<CoordGatesPage />);
+    await screen.findByTestId("gates-coord-unavailable");
+    expect(screen.getByTestId("gates-search")).toBeInTheDocument();
+    expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
+      "Nothing loaded for these filters: coord is unavailable"
+    );
+    expect(screen.queryByTestId("gates-table-row")).toBeNull();
+    fireEvent.change(screen.getByTestId("gates-filter-verdict"), {
+      target: { value: "cleared" },
+    });
+    await screen.findByText("A cleared gate");
+    expect(screen.queryByTestId("gates-coord-unavailable")).toBeNull();
+  });
+
   it("10: a 'Load more' the server did not continue stops paging, with no duplicate row", async () => {
     // Break: append without the ordering check.
     const all = Array.from({ length: 250 }, (_, i) => gate(i + 1));
@@ -619,6 +641,92 @@ describe("the Linked gate (?gate=)", () => {
     expect(screen.queryByTestId("gates-linked-stale")).toBeNull();
   });
 
+  it("15f: a list row whose re-read is a reconnecting copy withholds its decisions and is re-read until fresh", async () => {
+    // Break: drop the AWAITING retry (review finding 3): the row keeps its
+    // live decisions and nothing re-reads it while the poll is paused.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const rows = Array.from({ length: 450 }, (_, i) => gate(i + 1));
+    let reconnecting = false;
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      const env = serve(rows, { ...o, verdict: o.gateId ? undefined : "open" });
+      return reconnecting && o.gateId
+        ? {
+            ...env,
+            coord_reconnecting: true,
+            coord_error: "x",
+            last_good_generated_at: new Date(NOW).toISOString(),
+          }
+        : env;
+    });
+    render(<CoordGatesPage />);
+    fireEvent.click(await screen.findByTestId("gates-load-more"));
+    await waitFor(() => expect(rowIds()).toHaveLength(400));
+    const target = rows[300]!;
+    reconnecting = true;
+    rows[300] = { ...target, verdict: "cleared" };
+    fireEvent.click(screen.getByTestId(`act-${target.gate_id}`));
+    await waitFor(() =>
+      expect(screen.queryByTestId(`act-${target.gate_id}`)).toBeNull()
+    );
+    const rowOf = () =>
+      screen
+        .getAllByTestId("gates-table-row")
+        .find((r) => r.textContent?.includes(target.title ?? ""))!;
+    expect(
+      within(rowOf()).getByTestId("gates-actions-withheld").textContent
+    ).toBe("Waiting for a fresh read");
+    const byId = () => calls().filter((c) => c.gateId === target.gate_id);
+    expect(byId()).toHaveLength(1);
+    // Still reconnecting: the next re-read keeps it withheld.
+    await act(async () => {
+      vi.advanceTimersByTime(5_100);
+    });
+    await waitFor(() => expect(byId()).toHaveLength(2));
+    expect(screen.queryByTestId(`act-${target.gate_id}`)).toBeNull();
+    // Fresh: the row is patched to its new verdict and the re-reads stop.
+    reconnecting = false;
+    await act(async () => {
+      vi.advanceTimersByTime(5_100);
+    });
+    await waitFor(() => expect(rowOf().textContent).toMatch(/Cleared/i));
+    expect(screen.getByTestId(`act-${target.gate_id}`)).toBeInTheDocument();
+    const settled = byId().length;
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(byId()).toHaveLength(settled);
+    expect(rowIds()).toHaveLength(400);
+  });
+
+  it("15g: a re-read that fails keeps the row withheld rather than reloading the list", async () => {
+    // Break: re-enable the row's decisions when the re-read throws.
+    const rows = Array.from({ length: 450 }, (_, i) => gate(i + 1));
+    let failing = false;
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (failing && o.gateId) throw new Error("GET overview failed: 502 - x");
+      return serve(rows, { ...o, verdict: o.gateId ? undefined : "open" });
+    });
+    render(<CoordGatesPage />);
+    fireEvent.click(await screen.findByTestId("gates-load-more"));
+    await waitFor(() => expect(rowIds()).toHaveLength(400));
+    const target = rows[300]!;
+    failing = true;
+    const before = listCalls().length;
+    fireEvent.click(screen.getByTestId(`act-${target.gate_id}`));
+    // Let the failed re-read land before looking: the row is withheld from
+    // the click on, so only after the answer does this test anything.
+    await waitFor(() =>
+      expect(calls().filter((c) => c.gateId === target.gate_id)).toHaveLength(1)
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.queryByTestId(`act-${target.gate_id}`)).toBeNull();
+    expect(screen.getAllByTestId("gates-actions-withheld")).toHaveLength(1);
+    expect(rowIds()).toHaveLength(400);
+    expect(listCalls().length).toBe(before);
+  });
+
   it("16: ?gate= is reactive — a new id without remount re-reads", async () => {
     // Break: read window.location once on mount.
     useServer(all);
@@ -739,6 +847,22 @@ describe("search, requests and paging state", () => {
     fireEvent.change(box, { target: { value: "00000009" } });
     const hit = await screen.findByTestId("gates-id-hit");
     expect(hit.textContent).toBe("Gate 00000009: cleared");
+  });
+
+  it("20c: an id hit with an empty table still links to the gate, which opens as the Linked gate", async () => {
+    // Break: render the id-hit links only beside loaded rows (review finding 4).
+    const cleared = gate(9, { verdict: "cleared", title: "The cleared one" });
+    useServer([cleared]);
+    render(<CoordGatesPage />);
+    const box = await screen.findByTestId("gates-search");
+    fireEvent.change(box, { target: { value: cleared.gate_id.slice(0, 8) } });
+    await screen.findByTestId("gates-id-outside-filters");
+    expect(rowIds()).toHaveLength(0);
+    const hit = await screen.findByTestId("gates-id-hit");
+    expect(hit.textContent).toBe("Gate 00000009: cleared");
+    fireEvent.click(hit);
+    const linked = await screen.findByTestId("gates-linked");
+    await within(linked).findByText("The cleared one");
   });
 });
 
