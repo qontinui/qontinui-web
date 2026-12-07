@@ -26,7 +26,7 @@ from tests._alembic_harness import (
     run_alembic,
 )
 
-_PARENT_REVISION_ID = "coord_test_importance_01"
+_PARENT_REVISION_ID = "dev_action_03_stats_tenant_key"
 _AUTOVAC_REVISION_ID = "coord_test_results_autovac_01"
 
 
