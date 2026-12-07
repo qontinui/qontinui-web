@@ -501,8 +501,10 @@ export interface DevOverview {
   available?: boolean;
   /** How to enumerate a read that is not pageable (e.g. `verdict=<v>`). */
   enumerate_via?: string | null;
-  /** Exact count under the same filters, without the cursor. */
-  matching_total?: number;
+  /** Exact count under the same filters, without the cursor. `null` when
+   *  coord's count statement failed (the page and the echoes are still good):
+   *  an UNKNOWN count, never 0 and never version skew. */
+  matching_total?: number | null;
   /** The filters coord APPLIED (null = absent). */
   filters_applied?: DevOverviewFiltersApplied;
   /** True when a `cursor` was received and this page starts after it. */

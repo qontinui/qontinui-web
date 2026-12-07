@@ -82,8 +82,22 @@ export function parseView(raw: string | null | undefined): GatesView {
   return "all";
 }
 
-/** The filters a view sends. The chip views fix the verdict and ignore the
- *  verdict select; the search text and the toggles apply to every view. */
+/** Whether a view loads its whole (bounded) set, so its search runs over the
+ *  loaded rows rather than on the server. */
+export function isDecisionView(view: GatesView): boolean {
+  return view === "needs-operator" || view === "muted-approvals";
+}
+
+/**
+ * The filters a view sends. The chip views fix the verdict and ignore the
+ * verdict select; the toggles apply to every view.
+ *
+ * The search text is a SERVER filter only in the All view. The chip views load
+ * their whole set (193 approvals on 2026-12-07), so the table searches those
+ * loaded rows itself, with its full haystack: coord's `q` does not match the
+ * gate's title or `measures`, which is where an operator-approval gate carries
+ * its prompt — the very text an operator hunting an approval types.
+ */
 export function filtersForView(
   view: GatesView,
   opts: {
@@ -102,7 +116,7 @@ export function filtersForView(
           ? {}
           : { verdict: opts.verdict };
   const q = opts.q.trim();
-  if (q) base.q = q;
+  if (q && !isDecisionView(view)) base.q = q;
   if (opts.includeArchived) base.includeArchived = true;
   if (opts.wouldReap) base.wouldReap = true;
   return base;
@@ -121,14 +135,33 @@ export function filtersKey(f: ListFilters): string {
   ]);
 }
 
-/** Whether a response carries the paging keys at all (a coord with the paged
- *  read). Never sufficient on its own to say a filter was applied. */
+/**
+ * Whether a response carries the paging keys at all (a coord with the paged
+ * read). Never sufficient on its own to say a filter was applied.
+ *
+ * Coord writes `filters_applied` and `cursor_applied` together on every answer
+ * of the paged read (`list_page.rs` `insert_paging_keys`), so those two decide
+ * it. `matching_total` does NOT: coord counts it in a separate statement and
+ * serves `null` when that count fails or times out, while the page, the
+ * cursor and the echoes are all still good. A null total is an UNKNOWN count,
+ * never version skew (which would hide "Load more" and call a filtered page
+ * unfiltered).
+ */
 export function hasPagingKeys(o: DevOverview | null | undefined): boolean {
   return (
     o != null &&
     o.filters_applied != null &&
-    typeof o.matching_total === "number"
+    typeof o.filters_applied === "object" &&
+    typeof o.cursor_applied === "boolean"
   );
+}
+
+/** The matching count of a paged answer: a number, or `null` when coord could
+ *  not count (its count statement failed) — UNKNOWN, never 0. */
+export function matchingTotalOf(
+  o: DevOverview | null | undefined
+): number | null {
+  return typeof o?.matching_total === "number" ? o.matching_total : null;
 }
 
 /**
@@ -209,6 +242,60 @@ export function sortsStrictlyAfter(
   // Unparseable timestamps: fall back to the row age (larger = older).
   if (next.age_secs !== last.age_secs) return next.age_secs > last.age_secs;
   return next.gate_id < last.gate_id;
+}
+
+/**
+ * When the data in an answer was read from coord: `last_good_generated_at` for
+ * a reconnecting (kept) copy, else `generated_at`. The web backend caches an
+ * envelope for ~30 s and serves it unchanged, so a cached answer carries its
+ * ORIGINAL time — which is what lets the page tell a cached list read that
+ * predates an action from one that saw it.
+ */
+export function readAt(o: DevOverview): string | null {
+  return o.coord_reconnecting === true
+    ? (o.last_good_generated_at ?? null)
+    : (o.generated_at ?? null);
+}
+
+/** `a` is strictly earlier than `b` (both RFC 3339). An unparseable time is
+ *  treated as earlier: it cannot prove it saw anything. */
+export function readBefore(a: string | null, b: string): boolean {
+  const ta = a == null ? null : parseTimestamp(a);
+  const tb = parseTimestamp(b);
+  if (!ta || !tb) return true;
+  return ta[0] !== tb[0] ? ta[0] < tb[0] : ta[1] < tb[1];
+}
+
+/** A gate's row as a fresh by-id read after an action returned it, and when
+ *  that read was made. */
+export interface ConfirmedRow {
+  row: GateOverviewRow;
+  at: string;
+}
+
+/**
+ * Lay rows confirmed after an action over a list (or by-id) answer read at
+ * `at`: a row the answer read BEFORE the confirming read is the pre-action
+ * state (the backend's cache, or a poll already in flight when the operator
+ * clicked), so the confirmed row stands. `caughtUp` names the confirmed gates
+ * this answer read at or after their confirmation: it speaks for them now,
+ * and the page may forget them.
+ */
+export function overlayConfirmed(
+  rows: readonly GateOverviewRow[],
+  at: string | null,
+  confirmed: ReadonlyMap<string, ConfirmedRow>
+): { rows: GateOverviewRow[]; caughtUp: string[] } {
+  if (confirmed.size === 0) return { rows: [...rows], caughtUp: [] };
+  const caughtUp: string[] = [];
+  const out = rows.map((g) => {
+    const c = confirmed.get(g.gate_id);
+    if (!c) return g;
+    if (readBefore(at, c.at)) return c.row;
+    caughtUp.push(g.gate_id);
+    return g;
+  });
+  return { rows: out, caughtUp };
 }
 
 /** Append a page to the loaded rows, de-duplicated by `gate_id`. */
@@ -325,8 +412,9 @@ export function readLinked(value: string, o: DevOverview): LinkedReading {
   return { kind: "unsupported" };
 }
 
-/** Whether the poll should re-read the Linked gate: its last reading could not
- *  confirm it (a reconnecting answer, coord down, a timeout, a failure). */
+/** Whether the Linked gate's last reading could not confirm it (a reconnecting
+ *  answer, coord down, a timeout, a failure). The poll re-reads the Linked gate
+ *  on every tick either way; this decides whether its decisions are offered. */
 export function linkedNeedsReread(r: LinkedReading | null): boolean {
   if (r === null) return false;
   if (r.kind === "found") return r.stale;
@@ -335,6 +423,28 @@ export function linkedNeedsReread(r: LinkedReading | null): boolean {
     r.kind === "timeout" ||
     r.kind === "failed"
   );
+}
+
+/**
+ * A quiet (poll) re-read of a Linked gate that is on screen. A re-read that
+ * could not confirm anything (coord down, a timeout, a failure, an answer
+ * that cannot look up by id) keeps the rows on screen, marked stale so their
+ * decisions are withheld and the next tick retries, rather than replacing a
+ * gate the operator is looking at with an error line.
+ */
+export function mergeQuietLinked(
+  prev: LinkedReading | null,
+  next: LinkedReading
+): LinkedReading {
+  if (
+    prev?.kind === "found" &&
+    (next.kind === "coord-unavailable" ||
+      next.kind === "timeout" ||
+      next.kind === "failed" ||
+      next.kind === "unsupported")
+  )
+    return { ...prev, stale: true };
+  return next;
 }
 
 /** Read a by-id request's failure. */

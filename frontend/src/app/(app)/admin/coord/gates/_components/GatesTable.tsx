@@ -566,6 +566,8 @@ export function GatesTable({
   verdict: verdictProp,
   onVerdictChange,
   serverFiltered = false,
+  clientSearch = false,
+  oldestFirstComplete = true,
   view = "all",
   mode = "list",
   countNote,
@@ -602,6 +604,21 @@ export function GatesTable({
    * the skew fallback against an older coord — narrows the loaded rows here.
    */
   serverFiltered?: boolean;
+  /**
+   * True when the search text was NOT sent to the server and this table
+   * searches the loaded rows itself, with its full haystack (title and
+   * `measures` included), even though the server applied the other filters.
+   * The chip views load their whole set, so the operator-approval prompt —
+   * which coord's `q` does not match — stays searchable there.
+   */
+  clientSearch?: boolean;
+  /**
+   * In the decision view, whether the loaded rows are the WHOLE set, so its
+   * oldest-first order puts the oldest waiting gate on top. False in the skew
+   * fallback (the newest page only) or when the walk stopped or was capped:
+   * the sort then says "oldest loaded".
+   */
+  oldestFirstComplete?: boolean;
   /** `needs-operator`: the decision view — what it blocks and how long it has
    *  waited lead, the automation columns are dropped, oldest first. */
   view?: "all" | "needs-operator" | "muted-approvals";
@@ -778,7 +795,8 @@ export function GatesTable({
     // full value and its 8-char short form (what the table renders), so pasting
     // a short id lands on its row. Each field is guarded for null/undefined.
     // Skipped when the server applied the search: its answer IS the result.
-    const q = serverFiltered ? "" : search.trim().toLowerCase();
+    const q =
+      serverFiltered && !clientSearch ? "" : search.trim().toLowerCase();
     if (q) {
       r = r.filter((g) => {
         const haystacks = [
@@ -842,6 +860,7 @@ export function GatesTable({
     effectiveSort,
     pinned,
     serverFiltered,
+    clientSearch,
   ]);
 
   const colCount = decisionView ? 6 : 10;
@@ -859,9 +878,9 @@ export function GatesTable({
               type="text"
               className="h-8 w-72 rounded-md border border-input bg-background px-2 text-sm text-foreground"
               placeholder={
-                serverFiltered
+                serverFiltered && !clientSearch
                   ? "Search id, plan, phase, resource, claim, continuation text"
-                  : "title, gate id, anchor…"
+                  : "title, prompt, gate id, anchor…"
               }
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -953,7 +972,7 @@ export function GatesTable({
             >
               <option value="newest">Newest first (as loaded)</option>
               <option value="age">
-                {decisionView
+                {decisionView && oldestFirstComplete
                   ? "Age (oldest first)"
                   : "Age (oldest loaded first)"}
               </option>
