@@ -557,6 +557,68 @@ describe("the Linked gate (?gate=)", () => {
     expect(screen.getByTestId("gates-linked-head")).toBeInTheDocument();
   });
 
+  // Settles the after-action re-read (getOverview resolves, then onActed's
+  // state updates run).
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+  it("15d: acting on another gate with a fresh re-read leaves a stale Linked gate stale", async () => {
+    // Break: set the Linked gate's `stale` from any acted gate's re-read
+    // (review A1), whether or not the Linked reading holds that gate.
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      const env = serve(all, o);
+      return o.gateId === OLD.gate_id
+        ? {
+            ...env,
+            coord_reconnecting: true,
+            coord_error: "x",
+            last_good_generated_at: new Date(NOW).toISOString(),
+          }
+        : env;
+    });
+    searchParams = new URLSearchParams(`gate=${OLD.gate_id}`);
+    render(<CoordGatesPage />);
+    await screen.findByTestId("gates-linked-stale");
+    const other = all[0]!;
+    fireEvent.click(await screen.findByTestId(`act-${other.gate_id}`));
+    await waitFor(() =>
+      expect(calls().filter((c) => c.gateId === other.gate_id)).toHaveLength(1)
+    );
+    await settle();
+    expect(screen.getByTestId("gates-linked-stale")).toBeInTheDocument();
+  });
+
+  it("15e: acting on another gate during a reconnect leaves a fresh Linked gate fresh", async () => {
+    // Break: as 15d, the reverse direction.
+    let reconnecting = false;
+    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      const env = serve(all, o);
+      return reconnecting && o.gateId
+        ? {
+            ...env,
+            coord_reconnecting: true,
+            coord_error: "x",
+            last_good_generated_at: new Date(NOW).toISOString(),
+          }
+        : env;
+    });
+    searchParams = new URLSearchParams(`gate=${OLD.gate_id}`);
+    render(<CoordGatesPage />);
+    const linked = await screen.findByTestId("gates-linked");
+    await within(linked).findByText("The old approval");
+    expect(screen.queryByTestId("gates-linked-stale")).toBeNull();
+    reconnecting = true;
+    const other = all[0]!;
+    fireEvent.click(screen.getByTestId(`act-${other.gate_id}`));
+    await waitFor(() =>
+      expect(calls().filter((c) => c.gateId === other.gate_id)).toHaveLength(1)
+    );
+    await settle();
+    expect(screen.queryByTestId("gates-linked-stale")).toBeNull();
+  });
+
   it("16: ?gate= is reactive — a new id without remount re-reads", async () => {
     // Break: read window.location once on mount.
     useServer(all);
@@ -953,6 +1015,40 @@ describe("paging state", () => {
     expect(screen.getByTestId("gates-search")).toBeInTheDocument();
     expect(screen.queryByTestId("gates-load-more")).toBeNull();
     expect(document.body.textContent).not.toMatch(/No gates match/);
+  });
+
+  it("25g: Load more does not abort a manual Refresh still loading", async () => {
+    // Break: drop the Refresh arm of Load more's disabled state and of its
+    // guard (review A2) — the refresh is aborted and Refresh stays disabled.
+    let release: () => void = () => {};
+    getOverview.mockImplementation((o: DevOverviewQuery = {}) => {
+      if (o.refresh && !o.gateId && o.limit !== 1)
+        return new Promise<DevOverview>((r) => {
+          release = () => r(serve(all, o));
+        });
+      return Promise.resolve(serve(all, o));
+    });
+    render(<CoordGatesPage />);
+    await screen.findByTestId("gates-load-more");
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-refresh")).not.toBeDisabled()
+    );
+    fireEvent.click(screen.getByTestId("gates-refresh"));
+    await waitFor(() => expect(listCalls().some((c) => c.refresh)).toBe(true));
+    const btn = screen.getByTestId("gates-load-more");
+    expect(btn).toBeDisabled();
+    fireEvent.click(btn);
+    expect(listCalls().some((c) => c.cursor)).toBe(false);
+    await act(async () => {
+      release();
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-refresh")).not.toBeDisabled()
+    );
+    expect(rowIds()).toHaveLength(200);
+    const after = screen.getByTestId("gates-load-more");
+    expect(after.textContent).toBe("Load more");
+    expect(after).not.toBeDisabled();
   });
 
   it("25f: page 2 lands below page 1 (the default order is the loaded order)", async () => {
