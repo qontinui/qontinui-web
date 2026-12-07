@@ -815,21 +815,33 @@ export function parseCiNodeRepublish(v: unknown): CiNodeRepublish | null {
   return { status, reason: str(v.reason), detail: str(v.detail) };
 }
 
+/** Coord's reason for a `declined` re-publish a NEWER directive replaced. */
+const SUPERSEDED_BY_NEWER = "superseded_by_newer";
+
 /**
- * Drop coord's `ci_node_config_enabled` entry once the re-publish carried the
- * switch to coord (sent now, or stored for the runner's next connect). Any
- * other outcome leaves coord's entry standing: the switch was not changed.
+ * True when the re-publish settled the runner's switch: sent now, stored for
+ * the runner's next connect, or replaced by a newer directive for the same
+ * device (which is the one in force).
+ */
+function republishSettled(r: CiNodeRepublish): boolean {
+  return (
+    r.status === "published" ||
+    r.status === "stored_unpublished" ||
+    (r.status === "declined" && r.reason === SUPERSEDED_BY_NEWER)
+  );
+}
+
+/**
+ * Drop coord's `ci_node_config_enabled` entry once the re-publish settled the
+ * runner's switch. Any other outcome leaves coord's entry standing: the
+ * switch was not changed.
  */
 export function reconcileNotApplied(
   notApplied: EffectNotApplied[] | null,
   republish: CiNodeRepublish | null
 ): EffectNotApplied[] | null {
   if (notApplied === null || republish === null) return notApplied;
-  if (
-    republish.status !== "published" &&
-    republish.status !== "stored_unpublished"
-  )
-    return notApplied;
+  if (!republishSettled(republish)) return notApplied;
   return notApplied.filter((e) => e.effect !== "ci_node_config_enabled");
 }
 
@@ -842,15 +854,21 @@ export function describeCiNodeRepublish(
 ): string | null {
   if (r === null) return null;
   const why = [r.reason, r.detail].filter((x) => x !== null).join(": ");
+  // Whoever reads this may not own the machine, and the environment page
+  // lists only the caller's own machines: re-applying the role re-sends it.
+  const remedy =
+    "Set the role again to re-send it, or ask the machine's owner to re-save its CI-node settings.";
+  if (r.status === "declined" && r.reason === SUPERSEDED_BY_NEWER)
+    return "A newer CI-node setting for this machine reached coord first, so that one is in force.";
   switch (r.status) {
     case "published":
       return null;
     case "stored_unpublished":
       return "The runner's CI-node switch was stored by coord and reaches the runner when it next connects.";
     case "declined":
-      return `Coord did not send the runner's CI-node switch${why ? ` (${why})` : ""}. Re-save it on the machine's environment page.`;
+      return `Coord did not send the runner's CI-node switch${why ? ` (${why})` : ""}. ${remedy}`;
     case "failed":
-      return `The runner's CI-node switch was not re-sent${why ? ` (${why})` : ""}. Re-save it on the machine's environment page.`;
+      return `The runner's CI-node switch was not re-sent${why ? ` (${why})` : ""}. ${remedy}`;
     case "skipped":
       // Nothing stored, or a CI-host row: coord's own entry (if any) says it.
       return null;

@@ -718,6 +718,16 @@ describe("ci_node_republish", () => {
         "github_routing_labels",
       ]);
     }
+    // A newer directive for the device is the one in force.
+    expect(
+      reconcileNotApplied(
+        effects,
+        parseCiNodeRepublish({
+          status: "declined",
+          reason: "superseded_by_newer",
+        })
+      )?.map((e) => e.effect)
+    ).toEqual(["github_routing_labels"]);
     for (const status of ["failed", "declined", "skipped"]) {
       const r = parseCiNodeRepublish({ status, reason: "z" });
       expect(reconcileNotApplied(effects, r)).toHaveLength(2);
@@ -760,6 +770,16 @@ describe("ci_node_republish", () => {
         })
       )
     ).toContain("did not send");
+    // The remedy works for an admin who does not own the machine.
+    expect(failed).toContain("Set the role again");
+    expect(
+      describeCiNodeRepublish(
+        parseCiNodeRepublish({
+          status: "declined",
+          reason: "superseded_by_newer",
+        })
+      )
+    ).toContain("newer CI-node setting");
     expect(parseCiNodeRepublish({ reason: "no status" })).toBeNull();
     expect(describeCiNodeRepublish(null)).toBeNull();
   });
