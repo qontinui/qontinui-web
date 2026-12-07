@@ -5938,18 +5938,48 @@ export interface paths {
          *     means no verdict was recorded for that save (delivered, never attempted,
          *     coord unreachable, or not paired), never "delivered" on its own;
          *     ``dispatched_at`` against ``requested_at`` says what was handed off.
+         *
+         *     Admits an operator session or a coord device JWT carrying ``user_id``; a
+         *     device acts as its owning user, so it sees exactly that user's machines.
          */
         get: operations["api_v1_devenv_machines_machine_id_ci_node_get"];
         /**
          * Set Ci Node Config
          * @description Save the desired CI-node config and dispatch it to the paired runner.
          *
-         *     The save ALWAYS happens; the dispatch is best-effort, exactly like
-         *     ``dispatch_enroll``. That ordering is deliberate: an owner who curates an
-         *     allowlist while their machine is asleep must not lose the work, and a
-         *     silent "saved but never sent" is precisely the state the response's
-         *     ``dispatched`` / ``dispatched_at`` / ``reachability`` triple exists to make
-         *     visible.
+         *     Two credentials reach it (plan
+         *     ``2026-09-27-ci-node-shadow-dispatch-never-passes-checkout-race-lost-leases-unfiltered-selection``
+         *     Phase 0b): an operator's session, and a coord device JWT carrying
+         *     ``user_id`` — an agent that must enable, probe and DISABLE ci_node itself.
+         *     Either way the caller acts as one user (a device as its owning user), the
+         *     machine is looked up under that user, and the caller's bearer is forwarded
+         *     to the coord door matching its credential (:func:`_ci_node_dispatch_path`).
+         *     The tenant is never sent: coord derives it from the forwarded token. The
+         *     durable record is ``devenv.machines.ci_node_config`` on both arms, so the
+         *     panel never shows a config an agent changed behind it.
+         *
+         *     **The two arms order save and dispatch differently, on purpose.**
+         *
+         *     * OPERATOR — save first, dispatch best-effort, exactly like
+         *       ``dispatch_enroll``: an owner who curates an allowlist while their
+         *       machine is asleep must not lose the work, and a silent "saved but never
+         *       sent" is precisely the state the response's ``dispatched`` /
+         *       ``dispatched_at`` / ``reachability`` triple exists to make visible.
+         *     * DEVICE — dispatch first, save only once coord ACCEPTED (a 2xx, or the
+         *       stored-for-next-connect answer). This backend admits any coord-signed
+         *       JWT carrying ``user_id``, while coord's agent door is narrower (it
+         *       refuses service, acting-user and bootstrap-class presenters, and tokens
+         *       with no tenant) and is where the operator notification for an agent
+         *       write is recorded. Saving first would let a credential coord refuses
+         *       rewrite the operator's desired config with no notification at all. So a
+         *       refused, declined, unreachable or unpaired device-arm write changes
+         *       nothing here, and says so. A timeout (504) is the exception: coord may
+         *       have applied it, so it is recorded as requested, not as sent. And the
+         *       device-arm save is conditional: if another save landed on the row while
+         *       its dispatch was in flight, that save is kept and this one is not.
+         *
+         *     Once saved, both arms record the dispatch verdict the same way, keyed on
+         *     that save's ``ci_node_requested_at``.
          */
         put: operations["api_v1_devenv_machines_machine_id_ci_node_put"];
         post?: never;
