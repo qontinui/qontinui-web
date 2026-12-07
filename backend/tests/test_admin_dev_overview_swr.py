@@ -338,3 +338,48 @@ def test_coord_400_cursor_malformed_reaches_the_client_as_a_400():
     assert r.status_code == 400
     assert "cursor_malformed" in r.text
     assert "gates" not in r.json()
+
+
+# ---- Bounded caches (review finding on the same plan) ------------------------
+#
+# ``q`` and ``cursor`` are in the cache key, so every search string and every
+# "Load more" page is a distinct entry. Without a sweep and a cap both stores
+# grow for the worker's life.
+
+
+def test_cache_write_sweeps_expired_entries_from_both_stores(monkeypatch):
+    """Break: drop the expired-entry sweep from ``_bound_store``."""
+    from app.api.v1.endpoints import admin_dev
+
+    clock = [1000.0]
+    monkeypatch.setattr(admin_dev.time, "monotonic", lambda: clock[0])
+    client = TestClient(_build_test_app())
+    mock = AsyncMock(return_value=_good_envelope())
+    with patch("app.api.v1.endpoints.admin_dev._proxy_coord_get", new=mock):
+        client.get("/api/v1/admin-dev/overview?verdict=open&q=first")
+        # Past both TTLs: the first key is dead in both stores.
+        clock[0] += admin_dev._LAST_GOOD_TTL_SECONDS + 1
+        client.get("/api/v1/admin-dev/overview?verdict=open&q=second")
+    assert len(admin_dev._overview_cache) == 1
+    assert len(admin_dev._last_good_cache) == 1
+    (key,) = admin_dev._last_good_cache
+    assert "second" in key
+
+
+def test_cache_stores_are_capped_and_keep_the_newest_entries(monkeypatch):
+    """Break: drop the overflow eviction from ``_bound_store``."""
+    from app.api.v1.endpoints import admin_dev
+
+    monkeypatch.setattr(admin_dev, "_CACHE_MAX_ENTRIES", 3)
+    clock = [1000.0]
+    monkeypatch.setattr(admin_dev.time, "monotonic", lambda: clock[0])
+    client = TestClient(_build_test_app())
+    mock = AsyncMock(return_value=_good_envelope())
+    with patch("app.api.v1.endpoints.admin_dev._proxy_coord_get", new=mock):
+        for i in range(5):
+            clock[0] += 1
+            client.get(f"/api/v1/admin-dev/overview?verdict=open&cursor=c{i}")
+    for store in (admin_dev._overview_cache, admin_dev._last_good_cache):
+        assert len(store) == 3
+        cursors = sorted(k[5] for k in store)
+        assert cursors == ["c2", "c3", "c4"]

@@ -158,6 +158,15 @@ _overview_cache: dict[_CacheKey, tuple[float, dict[str, Any]]] = {}
 _last_good_cache: dict[_CacheKey, tuple[float, dict[str, Any]]] = {}
 _cache_lock = asyncio.Lock()
 
+# Upper bound on entries per store. The key carries free-text ``q`` and the
+# opaque paging ``cursor``, so every debounced search string and every "Load
+# more" page is a distinct key holding a full envelope (up to 500 gate rows).
+# A read only drops ITS OWN expired key, and the last-good store is read only
+# while coord is down, so without a bound both dicts grow for the worker's
+# life. Every write therefore sweeps expired entries and, past this cap,
+# evicts the entries nearest to expiry (the oldest writes).
+_CACHE_MAX_ENTRIES = 256
+
 
 def _empty_overview(detail: str) -> dict[str, Any]:
     """A valid (empty) dev-overview envelope annotated with ``coord_error``.
@@ -655,6 +664,26 @@ async def _cache_set(key: _CacheKey, envelope: dict[str, Any]) -> None:
     async with _cache_lock:
         _overview_cache[key] = (now + _CACHE_TTL_SECONDS, envelope)
         _last_good_cache[key] = (now + _LAST_GOOD_TTL_SECONDS, envelope)
+        _bound_store(_overview_cache, now)
+        _bound_store(_last_good_cache, now)
+
+
+def _bound_store(
+    store: dict[_CacheKey, tuple[float, dict[str, Any]]], now: float
+) -> None:
+    """Drop expired entries, then evict nearest-expiry entries past the cap.
+
+    Called under :data:`_cache_lock` on every write. Within one store every
+    entry has the same TTL, so nearest-expiry is oldest-written: the entry
+    just written survives the eviction.
+    """
+    for expired in [k for k, (expiry, _) in store.items() if expiry <= now]:
+        del store[expired]
+    overflow = len(store) - _CACHE_MAX_ENTRIES
+    if overflow > 0:
+        oldest = sorted(store.items(), key=lambda item: item[1][0])[:overflow]
+        for evicted, _ in oldest:
+            del store[evicted]
 
 
 async def _last_good_get(key: _CacheKey) -> dict[str, Any] | None:
