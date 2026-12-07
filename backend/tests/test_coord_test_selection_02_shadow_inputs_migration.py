@@ -57,7 +57,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "coord_test_selection_02"
-_PARENT_REVISION_ID = "coord_test_importance_01"
+_PARENT_REVISION_ID = "dev_action_03_stats_tenant_key"
 _REVISION_FILENAME = "coord_test_selection_02_shadow_inputs.py"
 _INPUTS = "test_selection_inputs"
 _CORE_SETS = "test_selection_core_sets"
