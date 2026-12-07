@@ -151,6 +151,12 @@ jobs:
         working-directory: ./frontend
         run: npm run type-check
 
+      # tsconfig.json excludes tests/, so the step above never sees the spec-ci
+      # harness (frontend/tests/spec-ci). Its own config closes that gap.
+      - name: TypeScript check (spec-ci harness)
+        working-directory: ./frontend
+        run: npm run type-check:spec-ci
+
       - name: Unit tests
         working-directory: ./frontend
         run: npm test
@@ -416,6 +422,23 @@ jobs:
         working-directory: ./frontend
         run: npm test
 
+      # The relay-bus build probe (lib/ui-bridge/relay.ts). A parseable Redis
+      # URL that is never dialled makes `next build` construct the relay bus
+      # (with lazyConnect, so no socket is opened) while it collects page data.
+      # A bus whose Redis client class cannot be resolved FAILS the build; a
+      # successful init prints the probe line, which this step REQUIRES: a
+      # build without it never ran the probe, so its green would prove nothing.
       - name: Build (composed)
         working-directory: ./frontend
-        run: npm run build
+        shell: bash
+        env:
+          UI_BRIDGE_RELAY_REDIS_URL: redis://127.0.0.1:6399
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee build.log
+          probe_lines=$(grep -c '\[ui-bridge\] relay bus build probe: ok' build.log || true)
+          if [ "${probe_lines:-0}" -lt 1 ]; then
+            echo "::error title=Relay bus build probe missing::'[ui-bridge] relay bus build probe: ok' is absent from the build log, so the relay bus was never constructed at build and its init is UNKNOWN (lib/ui-bridge/relay.ts, NEXT_PHASE=phase-production-build)."
+            exit 1
+          fi
+          echo "relay bus build probe lines: ${probe_lines}"
