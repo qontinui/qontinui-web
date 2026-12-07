@@ -603,7 +603,7 @@ describe("the dialog, per GitHub listing and heartbeat", () => {
     for (const name of [CI_HOST_LABEL, HOST_B]) {
       fireEvent.click(await screen.findByText(name));
       // The row's other operator actions are mounted; the removal is not.
-      expect(screen.getAllByTestId("fleet-roles-set-bench").length).toBe(1);
+      expect(screen.getAllByTestId("fleet-roles-set-testbed").length).toBe(1);
       expect(screen.queryByTestId("fleet-roles-remove-open")).toBeNull();
       fireEvent.click(screen.getByText(name));
     }

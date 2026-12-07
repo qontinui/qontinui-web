@@ -254,14 +254,14 @@ describe("resolve client", () => {
       {
         outcome: "all_capable_role_closed",
         pin_released_reason: "role_closes_agent_lane",
-        pin_released_detail: "bench",
+        pin_released_detail: "testbed",
       },
       {
         status: "all_role_closed",
         pinReleased: {
           reason: "role_closes_agent_lane",
           rawReason: "role_closes_agent_lane",
-          detail: "bench",
+          detail: "testbed",
         },
       },
     ],
@@ -270,7 +270,7 @@ describe("resolve client", () => {
         outcome: "pin_ineligible",
         device_id: A,
         reason: "role_closes_agent_lane",
-        detail: "bench",
+        detail: "testbed",
         missing_capabilities: [],
       },
       {
@@ -278,7 +278,7 @@ describe("resolve client", () => {
         deviceId: A,
         reason: "role_closes_agent_lane",
         rawReason: "role_closes_agent_lane",
-        detail: "bench",
+        detail: "testbed",
         missingCapabilities: [],
       },
     ],

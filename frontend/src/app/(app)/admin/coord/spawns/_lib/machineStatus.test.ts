@@ -69,7 +69,7 @@ describe("machineStatusLines", () => {
     expect(b.drain.text).toMatch(/^out of service — back in /);
     expect(b.drain.title).toContain("rebuilding the box");
     expect(b.drain.title).toContain("operator@example.com");
-    expect(b.role.text).toBe("Bench");
+    expect(b.role.text).toBe("Testbed");
   });
 
   it("says in flight against ceiling is UNKNOWN on every line, naming the door no console reads", () => {
