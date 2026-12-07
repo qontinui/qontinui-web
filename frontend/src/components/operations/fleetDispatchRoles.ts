@@ -855,9 +855,10 @@ export function describeCiNodeRepublish(
   if (r === null) return null;
   const why = [r.reason, r.detail].filter((x) => x !== null).join(": ");
   // Whoever reads this may not own the machine, and the environment page
-  // lists only the caller's own machines: re-applying the role re-sends it.
+  // lists only the caller's own machines; nor can this panel re-send it (the
+  // current role's button is disabled). So the remedy is the owner's.
   const remedy =
-    "Set the role again to re-send it, or ask the machine's owner to re-save its CI-node settings.";
+    "This panel cannot re-send it: ask the machine's owner to re-save its CI-node settings.";
   if (r.status === "declined" && r.reason === SUPERSEDED_BY_NEWER)
     return "A newer CI-node setting for this machine reached coord first, so that one is in force.";
   switch (r.status) {

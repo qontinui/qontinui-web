@@ -771,7 +771,7 @@ describe("ci_node_republish", () => {
       )
     ).toContain("did not send");
     // The remedy works for an admin who does not own the machine.
-    expect(failed).toContain("Set the role again");
+    expect(failed).toContain("ask the machine's owner to re-save");
     expect(
       describeCiNodeRepublish(
         parseCiNodeRepublish({
