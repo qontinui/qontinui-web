@@ -2300,3 +2300,60 @@ describe("review round 11: malformed links, partial skew", () => {
     expect(screen.getByTestId("gates-search-scope")).toBeInTheDocument();
   });
 });
+
+describe("review round 12: the search in flight, a padded link", () => {
+  it("58: under skew a search whose read is in flight claims no server search", async () => {
+    // Break: decide qOnServer from the rows' filters alone (no check that the
+    // rows were read with the search now typed): while the read is held the
+    // scope notice shows and the table stops searching its own rows.
+    const rows = Array.from({ length: 5 }, (_, i) => gate(i + 1));
+    let release: () => void = () => {};
+    let held = false;
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.q && !held) {
+        held = true;
+        await new Promise<void>((r) => {
+          release = r;
+        });
+      }
+      return legacy(rows);
+    });
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(5));
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "phase 2" },
+    });
+    await waitFor(() => expect(held).toBe(true));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.queryByTestId("gates-search-scope")).toBeNull();
+    expect(rowIds()).toHaveLength(1);
+    expect(rowIds()[0]).toMatch(/Gate number 2/);
+    await act(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-skew-notice").textContent).toMatch(
+        /q=phase 2/
+      )
+    );
+    expect(screen.queryByTestId("gates-search-scope")).toBeNull();
+    expect(rowIds()).toHaveLength(1);
+  });
+
+  it("59: a ?gate= value with surrounding whitespace is read trimmed", async () => {
+    // Break: send the raw link value (the guard trims, the read would not, and
+    // the backend's pattern refuses the padded id).
+    const OLD = approval(5000, { title: "The old approval" });
+    useServer([gate(1), OLD]);
+    searchParams = new URLSearchParams(`gate=+${OLD.gate_id}+`);
+    render(<CoordGatesPage />);
+    const linked = await screen.findByTestId("gates-linked");
+    await within(linked).findByText("The old approval");
+    const byId = calls().filter((c) => c.gateId);
+    expect(byId.length).toBeGreaterThan(0);
+    expect(byId.every((c) => c.gateId === OLD.gate_id)).toBe(true);
+  });
+});

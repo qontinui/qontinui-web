@@ -203,7 +203,7 @@ export function unappliedFilters(
   check("audience", requested.audience, echo?.audience);
   check("predicate_kind", requested.predicateKind, echo?.predicate_kind);
   check("muted", requested.muted, echo?.muted);
-  check("q", requested.q, echo?.q);
+  if (!qApplied(requested, o)) missing.push(`q=${String(requested.q)}`);
   if (requested.includeArchived) {
     if (echo === undefined || echo.archived_excluded !== false)
       missing.push("include_archived");
@@ -213,6 +213,21 @@ export function unappliedFilters(
       missing.push("would_reap");
   }
   return missing;
+}
+
+/**
+ * Whether coord confirmed it applied the search text `requested` was read
+ * with: no `q` was asked for, or `filters_applied.q` echoes it exactly. The
+ * one rule `unappliedFilters` reports `q=` by, so the page's search scope does
+ * not depend on that list's wording.
+ */
+export function qApplied(
+  requested: ListFilters,
+  o: DevOverview | null | undefined
+): boolean {
+  if (requested.q === undefined) return true;
+  const echo = o?.filters_applied;
+  return echo != null && echo.q === requested.q;
 }
 
 /** True when the response is the coord-down envelope (the hard banner owns
@@ -393,11 +408,13 @@ export function normalizeId(v: string): string {
 }
 
 /** A search text or a `?gate=` value that names a gate id (or a prefix of one
- *  long enough to look up: 8 hex digits or more). */
+ *  long enough to look up): coord's grammar, 8 to 32 hex digits once hyphens
+ *  are dropped (32 is a full id), inside the backend's 8 to 36 characters. */
 export function isIdShaped(text: string): boolean {
   const t = text.trim().toLowerCase();
   if (!/^[0-9a-f-]{8,36}$/.test(t)) return false;
-  return normalizeId(t).length >= 8;
+  const digits = normalizeId(t).length;
+  return digits >= 8 && digits <= 32;
 }
 
 /** Whether `gateId` starts with `value` (case and hyphens ignored). */

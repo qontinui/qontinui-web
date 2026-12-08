@@ -13,13 +13,16 @@ import {
   filtersForView,
   hasPagingKeys,
   isCursorMalformed,
+  isIdShaped,
   linkedNeedsReread,
   mergeQuietLinked,
   overlayConfirmed,
   parseTimestamp,
+  qApplied,
   readAt,
   readLinked,
   sortsStrictlyAfter,
+  unappliedFilters,
 } from "./gatesList";
 
 const row = (gate_id: string, created_at: string, age_secs = 60) =>
@@ -313,5 +316,39 @@ describe("isCursorMalformed", () => {
         )
       )
     ).toBe(true);
+  });
+});
+
+describe("isIdShaped: coord's gate-id grammar", () => {
+  it("takes 8 to 32 hex digits, hyphens dropped, and nothing longer", () => {
+    // Break: drop the 32-digit ceiling (coord refuses 33 to 36 hex digits as
+    // gate_id_malformed, so the page would read and re-read a value it cannot
+    // find).
+    const full = "14b35d13-0000-4000-8000-000000000000";
+    expect(isIdShaped(full)).toBe(true);
+    expect(isIdShaped(full.replace(/-/g, ""))).toBe(true);
+    expect(isIdShaped("14b35d13")).toBe(true);
+    expect(isIdShaped(" 14b35d13 ")).toBe(true);
+    expect(isIdShaped("14b35d1")).toBe(false);
+    expect(isIdShaped("1".repeat(33))).toBe(false);
+    expect(isIdShaped("1".repeat(36))).toBe(false);
+  });
+});
+
+describe("qApplied: whether coord confirmed the search", () => {
+  const withEcho = (fa: unknown) =>
+    ({ gates: [], filters_applied: fa }) as unknown as DevOverview;
+  it("is true with no search, and only for an exact echo of one", () => {
+    // Break: read the echo loosely (any echo, or a missing echo, as applied).
+    expect(qApplied({}, withEcho(undefined))).toBe(true);
+    expect(qApplied({ q: "phase 2" }, withEcho({ q: "phase 2" }))).toBe(true);
+    expect(qApplied({ q: "phase 2" }, withEcho({ q: "phase" }))).toBe(false);
+    expect(qApplied({ q: "phase 2" }, withEcho({}))).toBe(false);
+    expect(qApplied({ q: "phase 2" }, withEcho(undefined))).toBe(false);
+    expect(qApplied({ q: "phase 2" }, withEcho(null))).toBe(false);
+  });
+  it("is the rule unappliedFilters names q= by", () => {
+    expect(unappliedFilters({ q: "x" }, withEcho({}))).toEqual(["q=x"]);
+    expect(unappliedFilters({ q: "x" }, withEcho({ q: "x" }))).toEqual([]);
   });
 });
