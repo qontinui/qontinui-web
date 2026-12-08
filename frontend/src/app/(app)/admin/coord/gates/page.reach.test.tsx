@@ -1453,6 +1453,37 @@ describe("select, empty states, order and frozen anchors", () => {
     expect(screen.getByTestId("gates-skew-notice")).toBeInTheDocument();
   });
 
+  it("29c: an empty chip view says nothing waits, not that filters matched nothing", async () => {
+    // Break: fall through to "No gates match these filters" in a chip view.
+    useServer([]);
+    searchParams = new URLSearchParams("view=needs-operator");
+    const a = render(<CoordGatesPage />);
+    let el = await screen.findByTestId("gates-empty");
+    expect(el.textContent).toBe("No approvals are waiting on an operator");
+    a.unmount();
+
+    searchParams = new URLSearchParams("view=muted-approvals");
+    const b = render(<CoordGatesPage />);
+    el = await screen.findByTestId("gates-empty");
+    expect(el.textContent).toBe(
+      "No muted approvals are waiting on an operator"
+    );
+    b.unmount();
+
+    // A search the operator typed is a filter of theirs (searched on the
+    // client in a chip view): the table says nothing matched, not that
+    // nothing waits.
+    useServer([approval(1)]);
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "zzz" },
+    });
+    await waitFor(() => expect(rowIds()).toHaveLength(0));
+    expect(document.body.textContent).not.toMatch(/waiting on an operator/);
+  });
+
   it("29b: an empty default view whose count failed still reads as empty", async () => {
     // Break: require matching_total 0 for the unfiltered empty text (review A7).
     coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => ({
