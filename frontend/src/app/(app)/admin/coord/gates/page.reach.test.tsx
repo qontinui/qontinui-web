@@ -2314,7 +2314,9 @@ describe("review round 9: Load more counts, id-lookup refresh", () => {
   it("50b: a Load more answered fresh after a kept page 1 keeps the reconnecting notice", async () => {
     // Break: take the loaded set's staleness from the newest page alone
     // (review 23 A2), promise automatic recovery while the poll is paused, or
-    // poll at the reconnect cadence while paused (review 24 A1).
+    // poll at the reconnect cadence while paused (review 24 A1), or name a
+    // control that is not on screen, or spin while nothing re-reads
+    // (review 25).
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(NOW);
     const rows = Array.from({ length: 450 }, (_, i) => gate(i + 1));
@@ -2329,6 +2331,13 @@ describe("review round 9: Load more counts, id-lookup refresh", () => {
     );
     render(<CoordGatesPage />);
     await waitFor(() => expect(rowIds()).toHaveLength(200));
+    // One page, Auto on: the poll re-reads page 1, so the notice may promise
+    // recovery and spin.
+    const first = screen.getByTestId("gates-coord-reconnecting");
+    expect(first.textContent).toMatch(/^Reconnecting to coord/);
+    expect(first.textContent).toMatch(/This recovers automatically\./);
+    expect(first).toHaveAttribute("data-recovers", "auto");
+    expect(first.querySelector("svg")).toHaveClass("animate-spin");
     fireEvent.click(screen.getByTestId("gates-load-more"));
     await waitFor(() => expect(rowIds()).toHaveLength(400));
     const notice = screen.getByTestId("gates-coord-reconnecting");
@@ -2340,11 +2349,25 @@ describe("review round 9: Load more counts, id-lookup refresh", () => {
       /Refresh from the newest to re-read it\./
     );
     expect(notice.textContent).not.toMatch(/recovers automatically/);
+    // Nothing is reconnecting: no spinner, no "reconnecting" lead, and the
+    // control it names is on screen (review 25 A1, A2).
+    expect(notice.textContent).toMatch(/^Coord was unreachable/);
+    expect(notice).toHaveAttribute("data-recovers", "manual");
+    expect(notice.querySelector("svg")).not.toHaveClass("animate-spin");
+    expect(screen.getByTestId("gates-refresh-from-newest")).toBeInTheDocument();
     const before = coordOverview.mock.calls.length;
     await act(async () => {
       vi.advanceTimersByTime(11_000);
     });
     expect(coordOverview.mock.calls.length).toBe(before);
+    // Auto off: the Refresh-from-the-newest link is gone, so the notice names
+    // the plain Refresh button instead (review 25 A1, A3).
+    fireEvent.click(screen.getByTestId("gates-autorefresh-toggle"));
+    expect(screen.queryByTestId("gates-refresh-from-newest")).toBeNull();
+    expect(screen.getByTestId("gates-coord-reconnecting").textContent).toMatch(
+      /Refresh to re-read it\.$/
+    );
+    expect(screen.getByTestId("gates-refresh")).toBeInTheDocument();
   });
 
   it("51b: a new id search shows nothing of the previous id's lookup while its own runs", async () => {
