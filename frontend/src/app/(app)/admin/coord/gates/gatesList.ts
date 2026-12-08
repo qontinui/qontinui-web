@@ -361,10 +361,12 @@ export function continuedFromCursor(
   return sortsStrictlyAfter(last, first);
 }
 
-/** A 400 whose body names coord's `cursor_malformed` refusal. */
+/** A 400 (as `httpClient` reports its status: `failed: 400`) whose body
+ *  names coord's `cursor_malformed` refusal. A `400` elsewhere in the message,
+ *  such as inside the URL, is not the status. */
 export function isCursorMalformed(e: unknown): boolean {
   const msg = e instanceof Error ? e.message : String(e ?? "");
-  return /\b400\b/.test(msg) && msg.includes("cursor_malformed");
+  return /failed: 400\b/.test(msg) && msg.includes("cursor_malformed");
 }
 
 /**

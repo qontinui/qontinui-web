@@ -110,7 +110,7 @@ describe("GateActions", () => {
       <GateActions
         gate={gate({ verdict: "cleared", predicate: { kind: "pr_merged" } })}
         onActed={() => {}}
-      />
+      />,
     );
     await openMenu();
     expect(await screen.findByText("Reopen")).toBeInTheDocument();
@@ -130,10 +130,12 @@ describe("GateActions", () => {
       <GateActions
         gate={gate({ continuation_spawn: { initial_prompt: "go" } })}
         onActed={() => {}}
-      />
+      />,
     );
     await openMenu();
-    expect(await screen.findByText("Cancel continuation…")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Cancel continuation…"),
+    ).toBeInTheDocument();
   });
 
   it("does NOT offer cancel on a continuation coord has already expired", async () => {
@@ -148,13 +150,13 @@ describe("GateActions", () => {
         gate={gate({
           continuation_spawn: { initial_prompt: "go" },
           continuation_dispatched_at: new Date(
-            Date.now() - 700_000_000
+            Date.now() - 700_000_000,
           ).toISOString(),
           continuation_expired_at: new Date(Date.now() - 60_000).toISOString(),
           continuation_expired_reason: "ttl_7d_elapsed",
         })}
         onActed={() => {}}
-      />
+      />,
     );
     await openMenu();
     // The menu itself opened (another item is present), so this is an absent
@@ -177,7 +179,7 @@ describe("GateActions", () => {
           dispatch_held_by: ["a0b810b1-36f5-48cd-a53a-879e8b0f68ed"],
         })}
         onActed={() => {}}
-      />
+      />,
     );
     await openMenu();
     expect(await screen.findByText("Cancel continuation…")).toBeInTheDocument();

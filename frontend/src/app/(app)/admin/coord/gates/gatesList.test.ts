@@ -12,6 +12,7 @@ import type {
 import {
   filtersForView,
   hasPagingKeys,
+  isCursorMalformed,
   linkedNeedsReread,
   mergeQuietLinked,
   overlayConfirmed,
@@ -292,5 +293,25 @@ describe("filtersForView: the chip views search their loaded set", () => {
       includeArchived: true,
       wouldReap: true,
     });
+  });
+});
+
+describe("isCursorMalformed", () => {
+  it("reads the status from httpClient's `failed: <status>`, not from the URL", () => {
+    // Break: match a bare 400 anywhere in the message.
+    expect(
+      isCursorMalformed(
+        new Error(
+          'GET /api/v1/admin-dev/overview?cursor=cursor_malformed&limit=400 failed: 502 - {"detail":"bad gateway"}'
+        )
+      )
+    ).toBe(false);
+    expect(
+      isCursorMalformed(
+        new Error(
+          'GET /api/v1/admin-dev/overview failed: 400 - {"detail":"{\\"error\\":\\"cursor_malformed\\"}"}'
+        )
+      )
+    ).toBe(true);
   });
 });

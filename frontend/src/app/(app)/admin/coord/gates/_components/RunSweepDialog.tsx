@@ -80,7 +80,7 @@ export function RunSweepDialog({
       const r = await adminDevService.runGateDoctorSweep({ dryRun: false });
       setReport(r);
       toast.success(
-        `Sweep complete — ${r.backfilled} cleared, ${r.left_failed} left failed`
+        `Sweep complete — ${r.backfilled} cleared, ${r.left_failed} left failed`,
       );
       onCleared();
     } catch (e) {
