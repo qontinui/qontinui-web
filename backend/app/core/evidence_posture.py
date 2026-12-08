@@ -241,6 +241,14 @@ STORES: Final[dict[str, Store]] = {
         states=("live", "deleted"),
         terminal=("live", "deleted"),
     ),
+    # A spend import token (plan
+    # 2026-10-03-provider-reported-spend-collection-alerts-and-mobile). Nothing
+    # automatic moves either state: a live token stays live until revoked, and
+    # a revoked one is never un-revoked.
+    "spend_import_tokens": Store(
+        states=("live", "revoked"),
+        terminal=("live", "revoked"),
+    ),
     # A design-refs record's review state (plan
     # 2026-11-13-design-reference-library-stores-described-web-examples-for-any-project-to-query).
     # Nothing automatic moves any of them: a record waits for, or rests after,
@@ -1038,19 +1046,24 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     **_overview_record_rows(
         f"{_OVERVIEW}/spend/rules", create=(), update=(), deletion=None
     ),
-    # Import tokens are minted and revoked under ``project_admin``, which
-    # ``DEVICE_REFUSALS`` refuses to a device outright.
-    ("POST", f"{_OVERVIEW}/spend/import-tokens"): Read(
-        "refused to every device principal with 403 "
-        "device_not_supported_for_project_admin from its verified token alone, "
-        "before any token is minted, so a device mutates nothing through this "
-        "door"
+    # Import tokens are minted and revoked under ``spend_admin``, which a
+    # paired device acting for an admin of the project may exercise. A wrong
+    # mint is revoked; a wrong revoke cannot be undone, so it is corrected by
+    # minting a replacement (a new id and value). Both append change_log.
+    ("POST", f"{_OVERVIEW}/spend/import-tokens"): Evidence(
+        closed_fields=(),
+        store="spend_import_tokens",
+        correction=Verb(
+            verb=f"DELETE {_OVERVIEW}/spend/import-tokens/{{token_id}}",
+            admits=("live",),
+        ),
     ),
-    ("DELETE", f"{_OVERVIEW}/spend/import-tokens/{{token_id}}"): Read(
-        "refused to every device principal with 403 "
-        "device_not_supported_for_project_admin from its verified token alone, "
-        "before any token is revoked, so a device mutates nothing through this "
-        "door"
+    ("DELETE", f"{_OVERVIEW}/spend/import-tokens/{{token_id}}"): Evidence(
+        closed_fields=(),
+        store="spend_import_tokens",
+        correction=Verb(
+            verb=f"POST {_OVERVIEW}/spend/import-tokens", admits=("revoked",)
+        ),
     ),
     ("PUT", f"{_OVERVIEW}/spend/alert-preferences"): Evidence(
         closed_fields=(),

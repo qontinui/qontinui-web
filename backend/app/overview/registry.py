@@ -295,7 +295,7 @@ REGISTRY: dict[str, ResourceSpec] = {
                 "vendor text names it exactly (ignoring case). Credentials "
                 "never go here."
             ),
-            permission="project_admin",
+            permission="spend_admin",
             read_model=VendorRead,
             create_model=VendorCreate,
             update_model=VendorUpdate,
@@ -316,7 +316,7 @@ REGISTRY: dict[str, ResourceSpec] = {
                 "money, which has no product). Money is integer micros. Filter: "
                 "vendor_id."
             ),
-            permission="project_admin",
+            permission="spend_admin",
             read_model=SpendRuleRead,
             create_model=SpendRuleCreate,
             update_model=SpendRuleUpdate,

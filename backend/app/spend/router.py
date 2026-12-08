@@ -4,7 +4,9 @@ tokens and the caller's alert preference.
 Tenant-scoped like every overview route: a session's project is the one
 :func:`get_overview_caller` resolves (``X-Qontinui-Active-Tenant``, checked
 against the caller's coord memberships). A member reads; a project admin
-writes (``require_edit("project_admin")``). The ingest door also accepts an
+writes (``require_edit("spend_admin")``, which a paired device acting for an
+admin of the project may also exercise; every write names its device in
+``overview.change_log``). The ingest door also accepts an
 ``overview.import_tokens`` bearer, which is how a script (the fleet importer)
 posts without a browser session; an import token's project is the token's
 own, and nothing the request names can move it.
@@ -42,6 +44,7 @@ from app.api.deps import get_async_db
 from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.models.overview import ImportToken, SpendAlertPreference, Vendor
 from app.models.user import User as UserModel
+from app.overview import change_log
 from app.overview.permissions import (
     OverviewAccess,
     OverviewPrincipal,
@@ -71,6 +74,11 @@ MAX_INGEST_BYTES = 2 * 1024 * 1024
 #: Every import token starts with this, so the door can tell one from a
 #: Cognito JWT without asking anybody — and never sends it to coord or Cognito.
 IMPORT_TOKEN_PREFIX = "qsit_"
+
+#: The ``overview.change_log`` resource name import-token mints and revokes are
+#: recorded under. Not a registry resource (tokens have no generic CRUD), so
+#: ``GET /change-log`` does not serve it; the rows are the durable audit.
+IMPORT_TOKEN_RESOURCE = "spend_import_tokens"
 
 
 def _now() -> datetime:
@@ -246,7 +254,7 @@ async def _ingest_principal(request: Request, db: AsyncSession) -> IngestPrincip
     access = await resolve_overview_access(caller, principal, db)
     if not access.team_role:
         raise not_shared_refusal()
-    if not access.can_edit("project_admin"):
+    if not access.can_edit("spend_admin"):
         raise HTTPException(
             status_code=403,
             detail={
@@ -417,7 +425,8 @@ def _token_read(row: ImportToken) -> ImportTokenRead:
 @router.post("/import-tokens", status_code=201)
 async def create_import_token(
     payload: ImportTokenCreate,
-    access: OverviewAccess = Depends(require_edit("project_admin")),
+    request: Request,
+    access: OverviewAccess = Depends(require_edit("spend_admin")),
     db: AsyncSession = Depends(get_async_db),
 ) -> dict[str, str]:
     """Mint a token. Its value is in THIS response only; only its hash is kept."""
@@ -445,13 +454,27 @@ async def create_import_token(
         updated_by=access.actor,
     )
     db.add(row)
+    await db.flush()
+    # Audited like every spend write, the device included. The token's VALUE
+    # is never in the row: only what ``_token_read`` serves.
+    await change_log.record(
+        db,
+        tenant_id=access.tenant_id,
+        resource=IMPORT_TOKEN_RESOURCE,
+        record_id=str(row.id),
+        action="create",
+        source=change_log.change_source(request),
+        before=None,
+        after=_token_read(row),
+        **change_log.attribution(access, request),
+    )
     await db.commit()
     return {"id": str(row.id), "token": token}
 
 
 @router.get("/import-tokens")
 async def list_import_tokens(
-    access: OverviewAccess = Depends(require_edit("project_admin")),
+    access: OverviewAccess = Depends(require_edit("spend_admin")),
     db: AsyncSession = Depends(get_async_db),
 ) -> dict[str, Any]:
     rows = (
@@ -467,9 +490,18 @@ async def list_import_tokens(
 @router.delete("/import-tokens/{token_id}", status_code=204)
 async def revoke_import_token(
     token_id: UUID,
-    access: OverviewAccess = Depends(require_edit("project_admin")),
+    request: Request,
+    access: OverviewAccess = Depends(require_edit("spend_admin")),
     db: AsyncSession = Depends(get_async_db),
 ) -> Response:
+    before = await db.scalar(
+        select(ImportToken).where(
+            ImportToken.id == token_id,
+            ImportToken.tenant_id == access.tenant_id,
+            ImportToken.revoked_at.is_(None),
+        )
+    )
+    before_read = _token_read(before) if before is not None else None
     result = await db.execute(
         update(ImportToken)
         .where(
@@ -493,6 +525,18 @@ async def revoke_import_token(
                 "No import token with that id exists in this project.",
                 discriminator="import_token_not_found",
             )
+    elif before_read is not None:
+        await change_log.record(
+            db,
+            tenant_id=access.tenant_id,
+            resource=IMPORT_TOKEN_RESOURCE,
+            record_id=str(token_id),
+            action="delete",
+            source=change_log.change_source(request),
+            before=before_read,
+            after=None,
+            **change_log.attribution(access, request),
+        )
     await db.commit()
     return Response(status_code=204)
 
