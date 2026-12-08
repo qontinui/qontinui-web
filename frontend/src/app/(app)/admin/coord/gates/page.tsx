@@ -347,23 +347,57 @@ export default function CoordGatesPage() {
 
 /**
  * A persistent `role="status"` region. Notices render inside it, so the region
- * exists before its text changes. `gap` spaces the notices and cancels the
- * parent's `space-y` gap while the region is empty.
+ * exists before its text changes. `aria-atomic="false"`: only what changed is
+ * announced, not every notice the region holds. `className` spaces the
+ * notices; pass `empty:mb-0` so an empty region drops the `space-y`
+ * margin-block-end Tailwind v4 gives every non-last child, leaving one gap
+ * between its neighbours (a negative margin would remove that gap too).
  */
 function LiveRegion({
   testId,
-  gap,
+  className,
   children,
 }: {
   testId: string;
-  gap: string;
+  className: string;
   children: ReactNode;
 }) {
   return (
-    <div role="status" data-testid={testId} className={`flex flex-col ${gap}`}>
+    <div
+      role="status"
+      aria-atomic="false"
+      data-testid={testId}
+      className={className}
+    >
       {children}
     </div>
   );
+}
+
+/** The Linked gate's one-line status: what its head says, as plain text. */
+function linkedStatusText(reading: LinkedReading, id: string): string {
+  switch (reading.kind) {
+    case "loading":
+      return `Looking up gate ${id}…`;
+    case "not-found":
+      return `No gate ${id} in this tenant`;
+    case "coord-unavailable":
+      return `Coord is unavailable; gate ${id} could not be looked up`;
+    case "unsupported":
+      return "This server cannot look up a gate by id yet";
+    case "timeout":
+      return "Gate lookup timed out";
+    case "failed":
+      return "Gate lookup failed";
+    case "malformed":
+      return `${id} is not a gate id, so this link cannot name a gate`;
+    case "found": {
+      const rows = reading.rows.filter((g) => idStartsWith(g.gate_id, id));
+      return rows.length === 1
+        ? `Linked gate ${shortId(rows[0]?.gate_id ?? id)}`
+        : `${rows.length} gates start with ${id}`;
+    }
+  }
 }
 
 function CoordGatesPageInner() {
@@ -1183,7 +1217,10 @@ function CoordGatesPageInner() {
   // reader announces a notice when it appears (a region mounted together with
   // its text is often not announced).
   const notices = (
-    <LiveRegion testId="gates-notices" gap="gap-3 empty:-mb-3">
+    <LiveRegion
+      testId="gates-notices"
+      className="flex flex-col gap-3 empty:mb-0"
+    >
       {skew && (
         <div
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
@@ -1548,6 +1585,11 @@ function CoordGatesPageInner() {
 
       {/* ---- The Linked gate: a `?gate=<id>` link, read from the server by
            id whatever the filters, directly under the title. ---- */}
+      {/* The Linked gate's status, said from a region that exists before the
+           panel mounts (a region mounted with its text is often not read). */}
+      <LiveRegion testId="gates-linked-status" className="sr-only">
+        {linkedId && linked ? linkedStatusText(linked, linkedId) : null}
+      </LiveRegion>
       {linkedId && linked && (
         <LinkedGate
           id={linkedId}
@@ -1571,7 +1613,10 @@ function CoordGatesPageInner() {
 
       {/* One live region for both coord banners, mounted whether or not
            either shows, so their appearance is announced. */}
-      <LiveRegion testId="gates-coord-banners" gap="gap-4 empty:-mb-4">
+      <LiveRegion
+        testId="gates-coord-banners"
+        className="flex flex-col gap-4 empty:mb-0"
+      >
         {/* ---- Reconnecting hint (stale-while-revalidate over live data) ---- */}
         {overview?.coord_reconnecting && (
           <div
@@ -1775,7 +1820,8 @@ function LinkedGate({
 }) {
   const head = (text: ReactNode, testid: string) => (
     <div className="flex items-center gap-2 text-sm" data-testid={testid}>
-      <span role="status">{text}</span>
+      {/* Announced by the page's gates-linked-status region. */}
+      <span>{text}</span>
       <Button
         variant="ghost"
         size="sm"
@@ -1789,47 +1835,28 @@ function LinkedGate({
     </div>
   );
   let body: ReactNode;
+  const text = linkedStatusText(reading, id);
   switch (reading.kind) {
     case "loading":
-      body = head(`Looking up gate ${id}…`, "gates-linked-loading");
+      body = head(text, "gates-linked-loading");
       break;
     case "not-found":
-      body = head(`No gate ${id} in this tenant`, "gates-linked-not-found");
+      body = head(text, "gates-linked-not-found");
       break;
     case "coord-unavailable":
-      body = head(
-        `Coord is unavailable; gate ${id} could not be looked up`,
-        "gates-linked-unknown"
-      );
-      break;
     case "unsupported":
-      body = head(
-        "This server cannot look up a gate by id yet",
-        "gates-linked-unknown"
-      );
-      break;
     case "timeout":
-      body = head("Gate lookup timed out", "gates-linked-unknown");
-      break;
     case "failed":
-      body = head("Gate lookup failed", "gates-linked-unknown");
+      body = head(text, "gates-linked-unknown");
       break;
     case "malformed":
-      body = head(
-        `${id} is not a gate id, so this link cannot name a gate`,
-        "gates-linked-malformed"
-      );
+      body = head(text, "gates-linked-malformed");
       break;
     case "found": {
       const rows = reading.rows.filter((g) => idStartsWith(g.gate_id, id));
       body = (
         <div className="space-y-2">
-          {head(
-            rows.length === 1
-              ? `Linked gate ${shortId(rows[0]?.gate_id ?? id)}`
-              : `${rows.length} gates start with ${id}`,
-            "gates-linked-head"
-          )}
+          {head(text, "gates-linked-head")}
           {reading.stale && (
             <div
               className="text-xs text-amber-700 dark:text-amber-400"

@@ -61,6 +61,12 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   Table,
   TableBody,
   TableCell,
@@ -147,7 +153,7 @@ export function anchorGateCountText(
 }
 
 /**
- * Why an anchor's gate cell reads `–`: the tooltip names the state, so a read
+ * Why an anchor's gate cell reads `–`: the cell says the state, so a read
  * that failed or answered without saying whether it is complete is not
  * reported as never read. `null` when the cell shows a count.
  */
@@ -708,23 +714,31 @@ function ActiveClaimsSection() {
                       data-count={gateText}
                     >
                       {gateText === "–" ? (
-                        // One accessible reason, said once: screen readers
-                        // read the text; it shows on hover and on keyboard
-                        // focus for sighted users (a title shows on neither
-                        // focus nor touch).
-                        <span
-                          className="group text-xs text-muted-foreground"
-                          tabIndex={0}
-                          data-testid="claims-gate-unknown"
-                        >
-                          <span aria-hidden="true">–</span>
-                          <span
-                            className="sr-only group-hover:not-sr-only group-focus-visible:not-sr-only group-hover:block group-focus-visible:block"
-                            data-testid="claims-gate-unknown-reason"
-                          >
-                            {anchorGateUnknownReason(reading)}
-                          </span>
-                        </span>
+                        // The reason is screen-reader text, and a tooltip on
+                        // hover and keyboard focus for sighted users; the
+                        // cell itself never grows (no reflow of the row).
+                        <TooltipProvider delayDuration={100}>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span
+                                className="cursor-help text-xs text-muted-foreground"
+                                tabIndex={0}
+                                data-testid="claims-gate-unknown"
+                              >
+                                <span aria-hidden="true">–</span>
+                                <span
+                                  className="sr-only"
+                                  data-testid="claims-gate-unknown-reason"
+                                >
+                                  {anchorGateUnknownReason(reading)}
+                                </span>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {anchorGateUnknownReason(reading)}
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
                       ) : gateText === "0" ? (
                         <span className="text-xs text-muted-foreground">0</span>
                       ) : (
