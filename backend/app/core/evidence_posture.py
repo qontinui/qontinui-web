@@ -1025,6 +1025,43 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     **_overview_record_rows(
         f"{_OVERVIEW}/cost-entries", create=(), update=(), deletion=None
     ),
+    # Provider-reported spend (plan
+    # 2026-10-03-provider-reported-spend-collection-alerts-and-mobile). Vendors
+    # and spend rules are overview records under the generic contract: a
+    # change-log row per write and If-Match on update.
+    **_overview_record_rows(
+        f"{_OVERVIEW}/spend/vendors",
+        create=("category", "connector"),
+        update=("category", "connector"),
+        deletion=None,
+    ),
+    **_overview_record_rows(
+        f"{_OVERVIEW}/spend/rules", create=(), update=(), deletion=None
+    ),
+    # Import tokens are minted and revoked under ``project_admin``, which
+    # ``DEVICE_REFUSALS`` refuses to a device outright.
+    ("POST", f"{_OVERVIEW}/spend/import-tokens"): Read(
+        "refused to every device principal with 403 "
+        "device_not_supported_for_project_admin from its verified token alone, "
+        "before any token is minted, so a device mutates nothing through this "
+        "door"
+    ),
+    ("DELETE", f"{_OVERVIEW}/spend/import-tokens/{{token_id}}"): Read(
+        "refused to every device principal with 403 "
+        "device_not_supported_for_project_admin from its verified token alone, "
+        "before any token is revoked, so a device mutates nothing through this "
+        "door"
+    ),
+    ("PUT", f"{_OVERVIEW}/spend/alert-preferences"): Evidence(
+        closed_fields=(),
+        correction=SupersedeArg(
+            property="the caller's own (tenant, user)",
+            how=(
+                "one muted switch per member; a later PUT by the same caller "
+                "replaces it, and nobody can set another member's"
+            ),
+        ),
+    ),
     # The settings decide who may edit (``editing_roles``), so a device may
     # not write them: ``project_admin`` is in ``DEVICE_REFUSALS``.
     ("PUT", f"{_OVERVIEW}/settings"): Read(
