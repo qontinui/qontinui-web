@@ -775,6 +775,10 @@ function CoordGatesPageInner() {
         overview: {
           ...data,
           matching_total: data.matching_total ?? cur.overview?.matching_total,
+          // The loaded set is as stale as its stalest page: a kept page 1
+          // keeps the reconnecting notice up after a fresh page 2, as in the
+          // walk.
+          ...walkStaleness(cur.overview ?? data, data),
         },
         rows: appendRows(cur.rows, page),
         pagesLoaded: cur.pagesLoaded + 1,
@@ -890,7 +894,14 @@ function CoordGatesPageInner() {
     void loadLinked(linkedId);
   }, [linkedId, loadLinked]);
 
-  const [idHits, setIdHits] = useState<LinkedReading | null>(null);
+  // The by-id reading, tagged with the search it answers: a reading for an
+  // earlier search is never shown under a new one while its lookup runs.
+  const [idHitsFor, setIdHitsFor] = useState<{
+    q: string;
+    reading: LinkedReading;
+  } | null>(null);
+  const idHits: LinkedReading | null =
+    idHitsFor !== null && idHitsFor.q === debouncedQ ? idHitsFor.reading : null;
   const idHitSeq = useRef(0);
   // Set by Refresh, which re-runs the current id lookup, whatever its last
   // answer (one that timed out or failed included), bypassing the backend
@@ -902,12 +913,12 @@ function CoordGatesPageInner() {
   useEffect(() => {
     const seq = ++idHitSeq.current;
     if (!isIdShaped(debouncedQ)) {
-      setIdHits(null);
+      setIdHitsFor(null);
       return;
     }
     const refresh = idLookupRun.n > 0 && idLookupRun.q === debouncedQ;
     void readById(debouncedQ, refresh).then((r) => {
-      if (seq === idHitSeq.current) setIdHits(r);
+      if (seq === idHitSeq.current) setIdHitsFor({ q: debouncedQ, reading: r });
     });
   }, [debouncedQ, readById, idLookupRun]);
 

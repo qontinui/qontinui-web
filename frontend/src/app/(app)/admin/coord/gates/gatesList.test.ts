@@ -393,6 +393,20 @@ describe("walkStaleness", () => {
       last_good_generated_at: undefined,
     });
   });
+  it("never dates a kept walk by a page's generated_at", () => {
+    // Break: fall back to `generated_at` when a kept stamp is absent, so a
+    // walk's merged envelope (the newest page's read) dates a three-page walk
+    // as fresh (review 23 A1).
+    const merged = {
+      generated_at: "2026-12-07T10:30:00Z",
+      coord_reconnecting: true,
+      last_good_generated_at: undefined,
+    };
+    expect(walkStaleness(merged, fresh)).toStrictEqual({
+      coord_reconnecting: true,
+      last_good_generated_at: undefined,
+    });
+  });
   it("clears a page's own stamp when no stamp parses", () => {
     // Break: leave the stamp out of the no-stamp answer, so spreading it over
     // a page keeps that page's unparseable stamp (review 22 A1).

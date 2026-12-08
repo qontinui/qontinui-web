@@ -571,9 +571,12 @@ function predicateKindOf(g: GateOverviewRow): string | null {
  * The reconnecting flag and last-good stamp of a walk after `next`: set when
  * any page so far was a kept last-good copy, stamped with the oldest kept
  * read. Stamps are ordered by `readBefore` (coord writes 0 to 9 fraction
- * digits, so text order is wrong within a second); a stamp that does not
- * parse is left out, and with none left the stamp is omitted (the page then
- * dates the notice by the envelope's own read).
+ * digits, so text order is wrong within a second). Only a kept read's own
+ * stamp counts, never a page's `generated_at` (a kept envelope carries its
+ * read as `last_good_generated_at`, and a walk's merged envelope carries the
+ * newest page's read): a stamp that does not parse is left out, and with
+ * none left the stamp is cleared explicitly, so the page says the notice's
+ * age is unknown rather than dating it by a fresh read.
  */
 export function walkStaleness(
   sofar: Pick<
@@ -588,9 +591,9 @@ export function walkStaleness(
   const pages = [sofar, next].filter((p) => p.coord_reconnecting === true);
   if (pages.length === 0) return {};
   const stamps = pages
-    .map((p) => p.last_good_generated_at ?? p.generated_at)
+    .map((p) => p.last_good_generated_at)
     .filter((t): t is string => !!t && parseTimestamp(t) !== null);
-  // No readable stamp: say so explicitly, so a spread of this result over a
+  // No readable stamp: clear it explicitly, so a spread of this result over a
   // page clears that page's own stamp rather than letting it date the walk.
   return stamps.length === 0
     ? { coord_reconnecting: true, last_good_generated_at: undefined }
