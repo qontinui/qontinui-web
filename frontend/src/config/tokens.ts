@@ -60,6 +60,31 @@ export const tokens = {
       "secondary": "rgba(139, 107, 181, 0.2)",
       "success": "rgba(77, 184, 157, 0.2)"
     },
+    "landing": {
+      "bezel": "#1b1e33",
+      "ink": "#11142a",
+      "ink-secondary": "#434962",
+      "ink-tertiary": "#646c87",
+      "night": "#eceffb",
+      "paper": "#ffffff",
+      "paper-alt": "#f5f7fd",
+      "rule": "#e3e7f1",
+      "rule-strong": "#cdd4e4",
+      "tip-muted": "#c8cbe0"
+    },
+    "logo": {
+      "blue": "#256eba",
+      "blue-deep": "#1b528e",
+      "blue-ink": "#1f5fa3",
+      "cyan": "#2dc1ec",
+      "cyan-ink": "#0b7ea3",
+      "indigo": "#6647c1",
+      "indigo-ink": "#5638ad",
+      "magenta": "#c92cc6",
+      "magenta-ink": "#a8209f",
+      "violet": "#8c18b3",
+      "violet-ink": "#7d14a0"
+    },
     "role": {
       "accent": "Highlight",
       "accent-active": "color-mix(in oklab, HighlightText 14%, Highlight)",
@@ -273,6 +298,31 @@ export const vars = {
       "primary": "var(--dk-color-glow-primary)",
       "secondary": "var(--dk-color-glow-secondary)",
       "success": "var(--dk-color-glow-success)"
+    },
+    "landing": {
+      "bezel": "var(--dk-color-landing-bezel)",
+      "ink": "var(--dk-color-landing-ink)",
+      "ink-secondary": "var(--dk-color-landing-ink-secondary)",
+      "ink-tertiary": "var(--dk-color-landing-ink-tertiary)",
+      "night": "var(--dk-color-landing-night)",
+      "paper": "var(--dk-color-landing-paper)",
+      "paper-alt": "var(--dk-color-landing-paper-alt)",
+      "rule": "var(--dk-color-landing-rule)",
+      "rule-strong": "var(--dk-color-landing-rule-strong)",
+      "tip-muted": "var(--dk-color-landing-tip-muted)"
+    },
+    "logo": {
+      "blue": "var(--dk-color-logo-blue)",
+      "blue-deep": "var(--dk-color-logo-blue-deep)",
+      "blue-ink": "var(--dk-color-logo-blue-ink)",
+      "cyan": "var(--dk-color-logo-cyan)",
+      "cyan-ink": "var(--dk-color-logo-cyan-ink)",
+      "indigo": "var(--dk-color-logo-indigo)",
+      "indigo-ink": "var(--dk-color-logo-indigo-ink)",
+      "magenta": "var(--dk-color-logo-magenta)",
+      "magenta-ink": "var(--dk-color-logo-magenta-ink)",
+      "violet": "var(--dk-color-logo-violet)",
+      "violet-ink": "var(--dk-color-logo-violet-ink)"
     },
     "role": {
       "accent": "var(--dk-color-role-accent)",
