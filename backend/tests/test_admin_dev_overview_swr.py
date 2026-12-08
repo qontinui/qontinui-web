@@ -94,9 +94,11 @@ def _clear_caches():
 
     admin_dev._overview_cache.clear()
     admin_dev._last_good_cache.clear()
+    admin_dev._reread_keys.clear()
     yield
     admin_dev._overview_cache.clear()
     admin_dev._last_good_cache.clear()
+    admin_dev._reread_keys.clear()
 
 
 def test_coord_down_serves_last_known_good_as_reconnecting():
@@ -485,6 +487,54 @@ def test_a_burst_of_searches_does_not_evict_a_polled_views_last_good(monkeypatch
         r = client.get("/api/v1/admin-dev/overview?verdict=open&refresh=true")
     assert r.json().get("coord_reconnecting") is True
     assert len(r.json()["gates"]) == 3
+
+
+def test_a_burst_of_searches_does_not_evict_a_polled_search_or_linked_gate(
+    monkeypatch,
+):
+    """Break: class every search and by-id key as tier 0 whether or not it was
+    read again (no re-read tier).
+
+    A typed search the All view polls, and the Linked gate's by-id poll, are
+    read again after their first write. A later burst of one-off searches
+    goes before them, so a coord blip still serves their last-known-good.
+    """
+    from app.api.v1.endpoints import admin_dev
+
+    monkeypatch.setattr(admin_dev, "_CACHE_MAX_ROWS", 9)
+    clock = [1000.0]
+    monkeypatch.setattr(admin_dev, "_monotonic", lambda: clock[0])
+    client = TestClient(_build_test_app())
+    polled = [
+        "/api/v1/admin-dev/overview?verdict=open&q=polled",
+        "/api/v1/admin-dev/overview?gate_id=0123abcd",
+    ]
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(return_value=_rows(3)),
+    ):
+        for url in polled:
+            client.get(url)
+        clock[0] += 1
+        # The poll's re-read (a cache hit inside the freshness window).
+        for url in polled:
+            client.get(url)
+        for i in range(4):
+            clock[0] += 1
+            client.get(f"/api/v1/admin-dev/overview?verdict=open&q=s{i}")
+    for store in (admin_dev._overview_cache, admin_dev._last_good_cache):
+        kept = {(k[6], k[7]) for k in store}
+        assert (None, "polled") in kept
+        assert ("0123abcd", None) in kept
+
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(side_effect=HTTPException(504, "timeout waiting for coord")),
+    ):
+        for url in polled:
+            r = client.get(url + "&refresh=true")
+            assert r.json().get("coord_reconnecting") is True
+            assert len(r.json()["gates"]) == 3
 
 
 def test_one_tenants_entries_never_evict_another_tenants(monkeypatch):

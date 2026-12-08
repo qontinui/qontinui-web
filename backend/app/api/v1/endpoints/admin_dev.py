@@ -163,6 +163,11 @@ _overview_cache: dict[_CacheKey, tuple[float, dict[str, Any]]] = {}
 # Last-known-good store: same key, a longer (~10 min) monotonic expiry. Only
 # successful coord envelopes are ever stored here (written by `_cache_set`).
 _last_good_cache: dict[_CacheKey, tuple[float, dict[str, Any]]] = {}
+# Keys read again after their first write (a cache hit, or a rewrite of a key
+# already held): a polled search or the Linked gate's by-id poll, not a
+# one-off keystroke. :func:`_eviction_tier` keeps them with the view pages.
+# Pruned to the keys either store still holds on every bound.
+_reread_keys: set[_CacheKey] = set()
 _cache_lock = asyncio.Lock()
 
 # Upper bound on entries per TENANT in each store. The key carries free-text
@@ -686,6 +691,7 @@ async def _cache_get(key: _CacheKey) -> dict[str, Any] | None:
             # Stale — drop it so the dict doesn't accumulate dead keys.
             _overview_cache.pop(key, None)
             return None
+        _reread_keys.add(key)
         return envelope
 
 
@@ -699,21 +705,30 @@ async def _cache_set(key: _CacheKey, envelope: dict[str, Any]) -> None:
     """
     now = _monotonic()
     async with _cache_lock:
+        if key in _last_good_cache or key in _overview_cache:
+            _reread_keys.add(key)
         _overview_cache[key] = (now + _CACHE_TTL_SECONDS, envelope)
         _last_good_cache[key] = (now + _LAST_GOOD_TTL_SECONDS, envelope)
         _bound_store(_overview_cache, now, keep=key)
         _bound_store(_last_good_cache, now, keep=key)
+        _reread_keys.intersection_update(
+            _overview_cache.keys() | _last_good_cache.keys()
+        )
 
 
 def _eviction_tier(key: _CacheKey) -> int:
     """How cheap an entry is to lose: lower tiers are evicted first.
 
-    0: a search (``q``) or a by-id lookup (``gate_id``), written once per
-    typed value and rarely re-read. 1: a later page of a view (``cursor``).
-    2: a view's first page, the page a poll re-reads and the entry whose
-    last-known-good keeps that view on screen through a coord blip.
+    0: a search (``q``) or a by-id lookup (``gate_id``) read once, a typed
+    value nobody has read again. 1: a later page of a view (``cursor``).
+    2: a view's first page, or a search or by-id key read again since its
+    first write (:data:`_reread_keys`: a polled search, the Linked gate's
+    poll) — the reads whose last-known-good keeps the page on screen through
+    a coord blip.
     """
     _tenant, _limit, _verdict, _arch, _reap, cursor, gate_id, q = key[:8]
+    if key in _reread_keys:
+        return 2
     if q is not None or gate_id is not None:
         return 0
     if cursor is not None:
@@ -764,11 +779,11 @@ def _bound_store(
             count -= 1
             del store[k]
 
-    total_rows = sum(_envelope_rows(env) for _, env in store.values())
+    tenant_rows: dict[str | None, int] = {}
+    for k, (_, env) in store.items():
+        tenant_rows[k[0]] = tenant_rows.get(k[0], 0) + _envelope_rows(env)
+    total_rows = sum(tenant_rows.values())
     while len(store) > _CACHE_MAX_ENTRIES_TOTAL or total_rows > _CACHE_MAX_ROWS_TOTAL:
-        tenant_rows: dict[str | None, int] = {}
-        for k, (_, env) in store.items():
-            tenant_rows[k[0]] = tenant_rows.get(k[0], 0) + _envelope_rows(env)
         candidates = [k for k in store if k != keep]
         if not candidates:
             break
@@ -776,7 +791,9 @@ def _bound_store(
             candidates,
             key=lambda k: (_eviction_tier(k), -tenant_rows[k[0]], store[k][0]),
         )
-        total_rows -= _envelope_rows(store[victim][1])
+        victim_rows = _envelope_rows(store[victim][1])
+        total_rows -= victim_rows
+        tenant_rows[victim[0]] -= victim_rows
         del store[victim]
 
 

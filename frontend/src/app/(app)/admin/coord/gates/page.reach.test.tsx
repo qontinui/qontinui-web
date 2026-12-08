@@ -243,10 +243,16 @@ const norm = (v: string) => v.toLowerCase().replace(/-/g, "");
  */
 function coordQMatches(g: GateOverviewRow, q: string): boolean {
   const t = q.toLowerCase();
-  // coord drops hyphens from both sides of an id prefix (GateIdSel).
+  // coord's `q` id arm (QSearch::parse, list_page.rs): at most 36 characters
+  // of hex and hyphens holding 1 to 32 hex digits once the hyphens are
+  // dropped, matched as a prefix of the hyphenless id.
+  const digits = t.replace(/-/g, "");
   if (
+    t.length <= 36 &&
     /^[0-9a-f-]+$/.test(t) &&
-    g.gate_id.toLowerCase().replace(/-/g, "").startsWith(t.replace(/-/g, ""))
+    digits.length >= 1 &&
+    digits.length <= 32 &&
+    g.gate_id.toLowerCase().replace(/-/g, "").startsWith(digits)
   )
     return true;
   return [
@@ -1140,10 +1146,10 @@ describe("paging state", () => {
     expect(screen.getByTestId("gates-poll-paused").textContent).toMatch(
       /Auto-refresh paused while 2 pages are loaded/
     );
-    expect(screen.getByTestId("gates-poll-paused")).toHaveAttribute(
-      "role",
-      "status"
-    );
+    // Announced: it renders inside the page's persistent live region.
+    expect(
+      screen.getByTestId("gates-poll-paused").closest('[role="status"]')
+    ).toBe(screen.getByTestId("gates-notices"));
   });
 
   it("24c: a filter change resets to page 1", async () => {
@@ -1875,7 +1881,9 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
     await waitFor(() => expect(rowIds()).toHaveLength(1));
     expect(rowIds()[0]).toMatch(/operator approval: `ship the gates page`/);
     const hint = screen.getByTestId("gates-search-scope");
-    expect(hint).toHaveAttribute("role", "status");
+    expect(hint.closest('[role="status"]')).toBe(
+      screen.getByTestId("gates-notices")
+    );
     expect(hint.textContent).toMatch(/an approval's question/);
     expect(hint.textContent).toMatch(
       /not the measures line of other gate kinds/
@@ -2438,6 +2446,40 @@ describe("review round 12: the search in flight, a padded link", () => {
     });
     await waitFor(() => expect(rowIds()).toHaveLength(1));
     expect(rowIds()[0]).toMatch(/Gate number 1/);
+  });
+
+  it("64: the notices' live region is mounted before a notice appears", async () => {
+    // Break: mount the region with its notice (role="status" on each notice):
+    // the region the skew notice lands in did not exist a moment before.
+    let legacyMode = false;
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      legacyMode ? legacy([gate(1)]) : serve([gate(1)], o)
+    );
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    const region = screen.getByTestId("gates-notices");
+    expect(region).toHaveAttribute("role", "status");
+    expect(screen.queryByTestId("gates-skew-notice")).toBeNull();
+    legacyMode = true;
+    fireEvent.click(screen.getByTestId("gates-refresh"));
+    const notice = await screen.findByTestId("gates-skew-notice");
+    expect(notice.parentElement).toBe(region);
+    expect(notice).not.toHaveAttribute("role");
+  });
+
+  it("65: an unknown Needs-operator count is said in words", async () => {
+    // Break: render the bare dash with no accessible text.
+    coordOverview.mockImplementation(async () => legacy([gate(1)]));
+    render(<CoordGatesPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-chip-count").textContent).toBe("–")
+    );
+    expect(screen.getByTestId("gates-chip-count-unknown").textContent).toMatch(
+      /count unknown/
+    );
+    expect(screen.getByTestId("gates-chip-needs-operator").textContent).toMatch(
+      /count unknown/
+    );
   });
 
   it("61: a whitespace-only ?gate= is no link", async () => {

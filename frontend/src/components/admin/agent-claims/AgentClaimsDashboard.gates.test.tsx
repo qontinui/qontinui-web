@@ -211,6 +211,15 @@ describe("the Active claims gate column", () => {
       expect((await cellFor("plan:down:1")).dataset.count).toBe("–")
     );
     expect((await cellFor("plan:legacy:1")).dataset.count).toBe("–");
+    // The dash's reason is said once, in words, per state (no title).
+    const reasonOf = async (k: string) =>
+      within(await cellFor(k)).getByTestId("claims-gate-unknown-reason")
+        .textContent;
+    expect(await reasonOf("plan:down:1")).toMatch(/failed/);
+    expect(await reasonOf("plan:legacy:1")).toMatch(/did not say whether/);
+    expect(
+      within(await cellFor("plan:down:1")).getByTestId("claims-gate-unknown")
+    ).not.toHaveAttribute("title");
     await waitFor(async () =>
       expect((await cellFor("plan:many:1")).dataset.count).toBe("≥100")
     );
