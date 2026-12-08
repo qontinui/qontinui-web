@@ -1154,14 +1154,21 @@ function CoordGatesPageInner() {
 
   let emptyState: ReactNode = null;
   if (overview && !coordDown && list.rows.length === 0 && !verdictUnsupported) {
-    const text = skew
-      ? "No gates returned"
-      : isDefaultFilters &&
-          // A failed count (`null`) with nothing more on the server is still
-          // an empty answer: the page holds every row there is.
-          (matching === 0 || (matching === null && !moreOnServer))
-        ? "No open gates in this tenant"
-        : "No gates match these filters";
+    // A chip view the operator searched nothing in, read to its end, is
+    // empty because nothing waits on an operator: no filter of theirs did it.
+    const chipEmpty = !skew && decisionView && !debouncedQ && !moreOnServer;
+    const text = chipEmpty
+      ? view === "muted-approvals"
+        ? "No muted approvals are waiting on an operator"
+        : "No approvals are waiting on an operator"
+      : skew
+        ? "No gates returned"
+        : isDefaultFilters &&
+            // A failed count (`null`) with nothing more on the server is still
+            // an empty answer: the page holds every row there is.
+            (matching === 0 || (matching === null && !moreOnServer))
+          ? "No open gates in this tenant"
+          : "No gates match these filters";
     const hitCount = idHits?.kind === "found" ? idHits.rows.length : 0;
     emptyState = (
       <div
@@ -1169,7 +1176,9 @@ function CoordGatesPageInner() {
         data-testid="gates-empty"
         data-content-id="gates-empty-state"
       >
-        {text === "No gates returned" ? (
+        {chipEmpty ? (
+          text
+        ) : text === "No gates returned" ? (
           <>
             No <GlossaryTerm id="gate">gates</GlossaryTerm> returned
           </>

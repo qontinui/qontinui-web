@@ -724,7 +724,7 @@ function ActiveClaimsSection() {
                         data-count={gateText}
                       >
                         {gateText === "–" ? (
-                          // The trigger is an image named "count unknown" and
+                          // The trigger is a button named "count unknown" and
                           // DESCRIBED by the reason (one sr-only copy, beside
                           // it, referenced by id). The tooltip shows the same
                           // words to sighted users on hover and keyboard focus
@@ -737,15 +737,14 @@ function ActiveClaimsSection() {
                                 asChild
                                 aria-describedby={`${reasonIdBase}-${rowIndex}`}
                               >
-                                <span
-                                  role="img"
+                                <button
+                                  type="button"
                                   aria-label="Gate count unknown"
-                                  className="cursor-help text-xs text-muted-foreground"
-                                  tabIndex={0}
+                                  className="cursor-help bg-transparent p-0 text-xs text-muted-foreground"
                                   data-testid="claims-gate-unknown"
                                 >
                                   –
-                                </span>
+                                </button>
                               </TooltipTrigger>
                               <TooltipContent
                                 aria-hidden="true"
