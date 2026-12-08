@@ -92,5 +92,3 @@ export const FACTORY_SCENES: readonly FactoryScene[] = [
     mode: "illustrative",
   },
 ];
-
-export const HERO_SCENE: FactoryScene = FACTORY_SCENES[0]!;

@@ -1,55 +1,21 @@
-"use client";
+import type { Metadata } from "next";
 
-import React from "react";
+import { LandingPage } from "./_landing/landing-page";
 
-import { AuthDialog } from "@/components/auth-dialog";
-import { AuthProvider } from "@/contexts/auth-context";
-import { Footer } from "@/components/marketing/footer";
-import { useLandingPage } from "./_hooks/use-landing-page";
-import { Header } from "./_components/header";
-import { HeroSection } from "./_components/hero-section";
-import { UIBridgeSection } from "./_components/ui-bridge-section";
-import { ProviderSection } from "./_components/provider-section";
-import { KeyFeaturesSection } from "./_components/key-features-section";
-import { FactorySection } from "./_components/factory-section";
-import { ComparisonSection } from "./_components/comparison-section";
-import { ResearchSection } from "./_components/research-section";
-import { DownloadCTASection } from "./_components/download-cta-section";
+const TITLE = "Qontinui — software built by a factory of AI agents";
+const DESCRIPTION =
+  "Qontinui builds web and mobile software with a factory of AI agents: planned, written, tested in the running app and shipped, with a record of every change. See two products it built.";
 
-function LandingContent() {
-  const {
-    authDialogOpen,
-    setAuthDialogOpen,
-    platform,
-    user,
-    router,
-    handleDownload,
-    openSignIn,
-  } = useLandingPage();
+// Card images come from the root segment's `opengraph-image.tsx` / `twitter-image.tsx`, never from
+// `images` here: Next merges a file-based card only into a segment whose own `openGraph` / `twitter`
+// has no `images` key (see the (marketing) layout for the incident behind that rule).
+export const metadata: Metadata = {
+  title: TITLE,
+  description: DESCRIPTION,
+  openGraph: { title: TITLE, description: DESCRIPTION, siteName: "Qontinui", type: "website" },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
+};
 
-  return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Header user={user} router={router} openSignIn={openSignIn} />
-      <HeroSection platform={platform} handleDownload={handleDownload} />
-      <UIBridgeSection />
-      <ProviderSection />
-      <KeyFeaturesSection />
-      <FactorySection />
-      <ComparisonSection />
-      <ResearchSection />
-      <DownloadCTASection platform={platform} handleDownload={handleDownload} />
-
-      <AuthDialog open={authDialogOpen} onOpenChange={setAuthDialogOpen} />
-
-      <Footer />
-    </div>
-  );
-}
-
-export default function QontinuiLanding() {
-  return (
-    <AuthProvider>
-      <LandingContent />
-    </AuthProvider>
-  );
+export default function Home() {
+  return <LandingPage />;
 }

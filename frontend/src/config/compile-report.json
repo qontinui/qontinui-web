@@ -4,9 +4,9 @@
   "groups": {
     "color": {
       "state": "mixed",
-      "leaves": 54,
+      "leaves": 75,
       "counts": {
-        "declared": 0,
+        "declared": 21,
         "resolved": 52,
         "authored": 0,
         "derived": 0,
