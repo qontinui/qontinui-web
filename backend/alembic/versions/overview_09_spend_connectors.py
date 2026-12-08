@@ -17,11 +17,25 @@ re-implemented onto main (qontinui-web#1652 by route-around adoption):
   not money (a seat count; each domain's expiry and AutoRenew flag). The
   renewals read takes a domain's ``auto_renew`` from here. Never a credential.
 
+* ``overview.vendors.connector_config`` loses the keys no connector reads
+  any more. The allow-list (``ConnectorSpec.config_keys``) narrowed to what
+  each connector's fetch or normaliser actually reads, and the store
+  re-validates a vendor's WHOLE config on every edit — so a vendor still
+  holding a key ``overview_08`` admitted (an AWS ``role_arn``, a Vercel
+  ``team_slug``…) would be refused on every edit, even one that never touches
+  its config. The data step keeps exactly the keys :data:`_KEEP` names per
+  connector (frozen here, not read from the registry, so this revision means
+  the same thing whenever it runs) and bumps the row's ``version``. Nothing
+  read the dropped keys, so nothing that worked stops working. The
+  DOWNGRADE does not restore them: the values are gone, and every one is
+  optional under ``overview_08``'s wider allow-list.
+
 Unlike #1652, nothing is added to ``overview.recurring_costs``: that table is
 the Costs ledger's (``overview_05_cost_ledger``), the money the operator
 entered, and no connector writes it.
 
-Hand-authored (never ``alembic revision --autogenerate``). Additive: two
+Hand-authored (never ``alembic revision --autogenerate``). Besides the data
+step above, additive: two
 constant-default columns (metadata-only in PG 11+), and a CHECK widened by
 adding the new constraint ``NOT VALID`` (a brief catalogue lock) and then
 validating it in a SEPARATE autocommit transaction (``autocommit_block``),
@@ -30,6 +44,8 @@ existing row already satisfies the narrower one.
 """
 
 from collections.abc import Sequence
+
+import sqlalchemy as sa
 
 from alembic import op
 
@@ -44,6 +60,41 @@ _BEFORE = (
     "'google_workspace_seats', 'upstash_billing'"
 )
 _AFTER = _BEFORE + ", 'namecheap_domains'"
+
+#: connector -> the connector_config keys it reads at this revision.
+_KEEP: dict[str, tuple[str, ...]] = {
+    "github_billing": ("org",),
+    "aws_cost_explorer": ("account_id",),
+    "vercel_billing": ("team_id",),
+    "cloudflare_billing": ("account_id",),
+    "anthropic_cost_report": (),
+    "google_play_earnings": ("developer_id",),
+    "google_workspace_seats": (),
+    "upstash_billing": (),
+    "namecheap_domains": (),
+}
+
+_STRIP = sa.text(
+    """
+    UPDATE overview.vendors v
+       SET connector_config = COALESCE(
+               (SELECT jsonb_object_agg(e.key, e.value)
+                  FROM jsonb_each(v.connector_config) AS e
+                 WHERE e.key = ANY(CAST(:keep AS text[]))),
+               '{}'::jsonb),
+           version = v.version + 1
+     WHERE v.connector = :connector
+       AND EXISTS (SELECT 1
+                     FROM jsonb_object_keys(v.connector_config) AS k(key)
+                    WHERE k.key <> ALL(CAST(:keep AS text[])))
+    """
+)
+
+
+def _strip_unread_config_keys() -> None:
+    bind = op.get_bind()
+    for connector, keep in _KEEP.items():
+        bind.execute(_STRIP, {"connector": connector, "keep": list(keep)})
 
 
 def _connector_check(values: str) -> None:
@@ -68,6 +119,7 @@ def _connector_check(values: str) -> None:
 
 def upgrade() -> None:
     _connector_check(_AFTER)
+    _strip_unread_config_keys()
     op.execute(
         "ALTER TABLE overview.cost_import_runs "
         "ADD COLUMN IF NOT EXISTS notices jsonb NOT NULL DEFAULT '[]'::jsonb"

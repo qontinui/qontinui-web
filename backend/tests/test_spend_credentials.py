@@ -610,6 +610,106 @@ class TestServerPull:
         assert result["ok"] == 1
         assert result["skipped"] == 1
 
+    async def test_a_tick_pulls_the_least_recently_pulled_first(
+        self, async_db_session, admin, monkeypatch
+    ) -> None:
+        """Serial pulls under a task timeout: a tick that cannot finish must
+        not starve the same (later-created) vendors every hour. The least
+        recently pulled go first, and once the tick budget is spent the rest
+        are deferred — they lead the next tick."""
+        from contextlib import asynccontextmanager
+        from datetime import timedelta
+
+        from app.models.overview import CostImportRun
+        from app.spend import collect
+
+        github = await _vendor(
+            admin, "GitHub", "github_billing", "source_hosting", {"org": "o"}
+        )
+        anthropic = await _vendor(admin, "Anthropic", "anthropic_cost_report", "ai")
+        cloudflare = await _vendor(admin, "Cloudflare", "cloudflare_billing")
+        # GitHub (created first) was pulled an hour ago, Cloudflare two hours
+        # ago, Anthropic never.
+        for vendor_id, connector, age in (
+            (github, "github_billing", 1),
+            (cloudflare, "cloudflare_billing", 2),
+        ):
+            async_db_session.add(
+                CostImportRun(
+                    tenant_id=TENANT_A,
+                    vendor_id=UUID(vendor_id),
+                    connector=connector,
+                    transport="pull",
+                    granularity="range",
+                    status="ok",
+                    started_at=NOW - timedelta(hours=age),
+                )
+            )
+        await async_db_session.commit()
+        order: list[str] = []
+
+        async def record(db, vendor, now):
+            order.append(str(vendor.id))
+            return "ok"
+
+        monkeypatch.setattr(collect, "collect_vendor", record)
+
+        @asynccontextmanager
+        async def factory():
+            yield async_db_session
+
+        await collect.collect_all_tenants(
+            session_factory=factory, now=NOW, evaluate=False
+        )
+        assert order == [anthropic, cloudflare, github]
+
+        # Out of budget after the first vendor: the rest are deferred, not lost.
+        order.clear()
+        monkeypatch.setattr(collect, "TICK_BUDGET_SECONDS", 0.0)
+        result = await collect.collect_all_tenants(
+            session_factory=factory, now=NOW, evaluate=False
+        )
+        assert order == [anthropic]
+        assert result["deferred"] == 2
+
+    async def test_a_vendor_that_is_not_due_never_reads_the_vault(
+        self, async_db_session, admin, provider
+    ) -> None:
+        from datetime import timedelta
+
+        from app.models.overview import CostImportRun, Vendor
+        from app.spend import credentials
+        from app.spend.collect import collect_vendor
+
+        reads: list[str] = []
+
+        class CountingDeniedStore(credentials.MemoryStore):
+            async def get(self, name: str) -> str | None:
+                reads.append(name)
+                raise credentials.StoreUnavailable("store_forbidden", "AccessDenied")
+
+        credentials.set_store(CountingDeniedStore())
+        vendor_id = await _vendor(
+            admin, "GitHub", "github_billing", "source_hosting", {"org": "o"}
+        )
+        async_db_session.add(
+            CostImportRun(
+                tenant_id=TENANT_A,
+                vendor_id=UUID(vendor_id),
+                connector="github_billing",
+                transport="pull",
+                granularity="range",
+                status="ok",
+                started_at=NOW - timedelta(minutes=5),
+            )
+        )
+        await async_db_session.commit()
+        vendor = await async_db_session.get(Vendor, UUID(vendor_id))
+        assert await collect_vendor(async_db_session, vendor, NOW) == (
+            "skipped:interval"
+        )
+        assert reads == []
+
     async def test_spend_collect_is_scheduled_hourly_at_boot(self) -> None:
         from app.core.scheduler import SchedulerService, install_default_tasks
 
@@ -688,6 +788,25 @@ class TestAwsTenantPin:
         assert v["status"] == "ok"
         assert v["yesterday_micros"] == 0  # 10-02 was stated, with no service
         assert v["expected_lag_hours"] == 48
+
+    async def test_a_vault_outage_still_reads_the_pinned_tenant(
+        self, async_db_session, admin, ce
+    ) -> None:
+        """The task-role arm needs nothing from the vault, so an unreachable
+        vault does not stop the pinned tenant's pull."""
+        from app.models.overview import Vendor
+        from app.spend import credentials
+        from app.spend.collect import collect_vendor
+
+        class DeniedStore(credentials.MemoryStore):
+            async def get(self, name: str) -> str | None:
+                raise credentials.StoreUnavailable("store_forbidden", "AccessDenied")
+
+        credentials.set_store(DeniedStore())
+        vendor_id = await _vendor(admin, "AWS", "aws_cost_explorer")
+        vendor = await async_db_session.get(Vendor, UUID(vendor_id))
+        assert await collect_vendor(async_db_session, vendor, NOW) == "ok"
+        assert [arm for arm, _start, _end in ce] == ["task_role"]
 
     async def test_another_tenant_is_refused_on_the_task_role_arm(
         self, async_db_session, admin_b, ce

@@ -67,8 +67,9 @@ def _local(tag: str) -> str:
 
 
 def _parse(xml: str, where: str) -> ET.Element:
-    head = xml[:2048].upper()
-    if "<!DOCTYPE" in head or "<!ENTITY" in head:
+    # The WHOLE payload: a declaration after any prefix is still a DTD.
+    upper = xml.upper()
+    if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise NormaliseError(f"{where} declares a DOCTYPE/ENTITY — refused")
     try:
         return ET.fromstring(xml)  # nosec B314 — no DTD admitted (checked above)

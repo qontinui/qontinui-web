@@ -735,7 +735,192 @@ class TestUpstash:
         assert calls[0].headers["authorization"].startswith("Basic ")
         _assert_no_secret_in_urls(calls)
         assert [r["type"] for r in pulls[0].raw["resources"]] == ["redis"]
-        assert pulls[0].query.days() == (date(2026, 10, 1), date(2026, 10, 3))
+        # NOW is 10-03 12:00 and the lag 24 h: 10-01 is the newest SETTLED
+        # day, and only settled days are asked for.
+        assert pulls[0].query.days() == (date(2026, 10, 1), date(2026, 10, 1))
+
+    # -- the month boundary (the series is the CURRENT month's window) -------
+
+    @staticmethod
+    def _series(*days: str) -> dict[str, Any]:
+        return {
+            "dailybilling": [{"x": f"{d} 00:00:00 +0000 UTC", "y": 0.25} for d in days],
+            "total_monthly_billing": 0.25 * len(days),
+        }
+
+    def _serve(self, mock_http, *days: str, created: int | None = None):
+        db: dict[str, Any] = {"database_id": "db1", "database_name": "cache"}
+        if created is not None:
+            db["creation_time"] = created
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/v2/redis/databases":
+                return httpx.Response(200, json=[db])
+            if request.url.path == "/v2/redis/stats/db1":
+                return httpx.Response(200, json=self._series(*days))
+            return httpx.Response(404, json={"error": "not found"})
+
+        return mock_http(handler)
+
+    @staticmethod
+    def _at(now: datetime, last: date | None) -> FetchContext:
+        return FetchContext(
+            tenant_id=uuid4(),
+            credential={"email": "ops@example.com", "api_key": SENTINEL},
+            config={},
+            now=now,
+            last_pulled_day=last,
+        )
+
+    async def test_never_asks_for_a_day_inside_its_lag(self, mock_http) -> None:
+        from app.spend.connectors.upstash_billing import fetch, normalise
+
+        self._serve(mock_http, "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31")
+        # 10-31 18:00: 10-30 and 10-31 are still settling — never stored, so
+        # nothing "known" rests on a figure the new month may never re-read.
+        pulls = await fetch(self._at(datetime(2026, 10, 31, 18, tzinfo=UTC), None))
+        assert pulls[0].query.days() == (date(2026, 10, 1), date(2026, 10, 29))
+        batch = normalise(pulls[0].raw, pulls[0].query, {})
+        assert batch.period_end == date(2026, 10, 29)
+        assert {e.period_start for e in batch.entries} == {
+            date(2026, 10, 28),
+            date(2026, 10, 29),
+        }
+
+    async def test_the_first_of_the_month_is_not_a_failure(self, mock_http) -> None:
+        from app.spend.connectors.upstash_billing import fetch
+
+        # 11-01 00:30: the newest settled day is 10-30, but the window has
+        # turned to November and states only 11-01 — nothing is published
+        # for the days asked, so nothing is stored and nothing fails.
+        calls = self._serve(mock_http, "2026-11-01")
+        pulls = await fetch(
+            self._at(datetime(2026, 11, 1, 0, 30, tzinfo=UTC), date(2026, 10, 29))
+        )
+        assert pulls == []
+        assert calls  # it did ask
+
+    async def test_a_served_previous_month_is_re_read_once_settled(
+        self, mock_http
+    ) -> None:
+        from app.spend.connectors.upstash_billing import fetch, normalise
+
+        # If the window DOES still state October on 11-02, the days the last
+        # pull could not complete (10-30, 10-31) are read now that they are.
+        self._serve(mock_http, "2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02")
+        pulls = await fetch(
+            self._at(datetime(2026, 11, 2, 6, tzinfo=UTC), date(2026, 10, 29))
+        )
+        assert pulls[0].query.days() == (date(2026, 10, 30), date(2026, 10, 31))
+        batch = normalise(pulls[0].raw, pulls[0].query, {})
+        assert (batch.period_start, batch.period_end) == (
+            date(2026, 10, 30),
+            date(2026, 10, 31),
+        )
+        assert batch.notices == []
+
+    async def test_an_unserved_previous_month_stays_unknown_and_says_so(
+        self, mock_http
+    ) -> None:
+        from app.spend.connectors.upstash_billing import fetch, normalise
+
+        self._serve(mock_http, "2026-11-01", "2026-11-02", "2026-11-03")
+        pulls = await fetch(
+            self._at(datetime(2026, 11, 3, 12, tzinfo=UTC), date(2026, 10, 29))
+        )
+        assert pulls[0].query.days() == (date(2026, 10, 30), date(2026, 11, 1))
+        batch = normalise(pulls[0].raw, pulls[0].query, {})
+        # The run claims only 11-01: 10-30..10-31 are UNKNOWN, never $0.
+        assert (batch.period_start, batch.period_end) == (
+            date(2026, 11, 1),
+            date(2026, 11, 1),
+        )
+        assert batch.notices == [
+            "Upstash's dailybilling series does not state 2026-10-30..2026-10-31; "
+            "those days stay UNKNOWN."
+        ]
+
+    async def test_nothing_settled_left_asks_nothing(self, mock_http) -> None:
+        from app.spend.connectors.upstash_billing import fetch
+
+        calls = self._serve(mock_http, "2026-10-01")
+        pulls = await fetch(
+            self._at(datetime(2026, 10, 3, 12, tzinfo=UTC), date(2026, 10, 1))
+        )
+        assert pulls == [] and calls == []
+
+    async def test_a_database_created_mid_range_does_not_clip_the_others(
+        self,
+    ) -> None:
+        from app.spend.connectors.upstash_billing import normalise
+
+        series = self._series
+        raw = {
+            "resources": [
+                {
+                    "type": "redis",
+                    "id": "old",
+                    "name": "old",
+                    "stats": series("2026-10-10", "2026-10-11", "2026-10-12"),
+                },
+                {
+                    "type": "redis",
+                    "id": "new",
+                    "name": "new",
+                    "created": "2026-10-11",
+                    "stats": series("2026-10-11", "2026-10-12"),
+                },
+            ]
+        }
+        query = _range(date(2026, 10, 10), date(2026, 10, 12))
+        batch = normalise(raw, query, {})
+        # 10-10 stays in the statement: "new" did not exist then.
+        assert (batch.period_start, batch.period_end) == (
+            date(2026, 10, 10),
+            date(2026, 10, 12),
+        )
+        assert "upstash:redis:new:2026-10-10" not in {
+            e.source_ref for e in batch.entries
+        }
+        # Without a stated creation day the late series is UNKNOWN before it,
+        # and the run's start is clipped to it — with a notice.
+        del raw["resources"][1]["created"]
+        batch = normalise(raw, query, {})
+        assert batch.period_start == date(2026, 10, 11)
+        assert "2026-10-10..2026-10-10" in batch.notices[0]
+
+    async def test_a_database_created_after_the_range_is_not_silent(self) -> None:
+        from app.spend.connectors.upstash_billing import normalise
+
+        raw = {
+            "resources": [
+                {
+                    "type": "redis",
+                    "id": "old",
+                    "name": "old",
+                    "stats": self._series("2026-10-10", "2026-10-11"),
+                },
+                {
+                    "type": "redis",
+                    "id": "new",
+                    "name": "new",
+                    "created": "2026-10-12",
+                    "stats": self._series("2026-10-12"),
+                },
+            ]
+        }
+        batch = normalise(raw, _range(date(2026, 10, 10), date(2026, 10, 11)), {})
+        assert (batch.period_start, batch.period_end) == (
+            date(2026, 10, 10),
+            date(2026, 10, 11),
+        )
+
+    async def test_fetch_states_the_creation_day(self, mock_http) -> None:
+        from app.spend.connectors.upstash_billing import fetch
+
+        self._serve(mock_http, "2026-10-01", created=1_790_985_600)  # 10-03
+        pulls = await fetch(_ctx({"email": "ops@example.com", "api_key": SENTINEL}))
+        assert pulls[0].raw["resources"][0]["created"] == "2026-10-03"
 
 
 # ===========================================================================
@@ -948,6 +1133,10 @@ class TestNamecheap:
         bomb = '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "a">]><ApiResponse/>'
         with pytest.raises(NormaliseError, match="DOCTYPE"):
             normalise({"xml": bomb}, IngestQuery(2026, 10, 3), {})
+        # Past any prefix: a 4 KB comment does not hide the declaration.
+        padded = '<?xml version="1.0"?><!--' + "x" * 4096 + "--><!doctype x>"
+        with pytest.raises(NormaliseError, match="DOCTYPE"):
+            normalise({"xml": padded + "<ApiResponse/>"}, IngestQuery(2026, 10, 3), {})
 
     async def test_the_key_travels_in_the_post_body_never_the_url(
         self, mock_http

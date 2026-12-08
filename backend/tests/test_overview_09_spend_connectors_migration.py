@@ -138,3 +138,82 @@ def test_upgrade_shape_and_a_clean_round_trip(_admin_url: str) -> None:
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert _check_validated(engine) is True
         assert column_info(engine, "cost_import_runs", "facts", schema="overview")
+
+
+def test_the_frozen_keep_list_is_todays_allow_list() -> None:
+    """The data step keeps, per connector, exactly the keys the store admits
+    now — so a vendor it leaves alone passes the store's re-validation."""
+    import importlib.util
+
+    from app.spend.connectors import CONNECTORS
+
+    path = backend_root() / "alembic" / "versions" / _REVISION_FILENAME
+    spec = importlib.util.spec_from_file_location("overview_09_under_test", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert {k: set(v) for k, v in module._KEEP.items()} == {
+        key: set(c.config_keys) for key, c in CONNECTORS.items()
+    }
+
+
+def test_upgrade_strips_the_config_keys_no_connector_reads(_admin_url: str) -> None:
+    """A vendor holding a key ``overview_08`` admitted but no connector reads
+    would be refused on EVERY later edit (the store re-validates the whole
+    config); the upgrade drops just those keys and bumps the version."""
+    import json
+
+    from app.spend.resources import _check_config
+
+    tenant = uuid4()
+    configs = {
+        "aws_cost_explorer": {
+            "account_id": "123456789012",
+            "role_arn": "arn:x",
+            "region": "us-east-1",
+            "linked_account_ids": ["1"],
+        },
+        "vercel_billing": {"team_id": "team_1", "team_slug": "acme"},
+        "upstash_billing": {"team_id": "t"},
+        "github_billing": {"org": "acme"},
+        "cloudflare_billing": {},
+    }
+    with ephemeral_database(_admin_url, "overview_09_strip") as (engine, db_url):
+        run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
+        with engine.begin() as conn:
+            for connector, config in configs.items():
+                conn.execute(
+                    text(
+                        "INSERT INTO overview.vendors (tenant_id, name, category, "
+                        "connector, connector_config) VALUES (:t, :n, 'saas', :c, "
+                        "CAST(:cfg AS jsonb))"
+                    ),
+                    {
+                        "t": tenant,
+                        "n": connector,
+                        "c": connector,
+                        "cfg": json.dumps(config),
+                    },
+                )
+
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+        with engine.connect() as conn:
+            rows = {
+                r.connector: (r.connector_config, r.version)
+                for r in conn.execute(
+                    text(
+                        "SELECT connector, connector_config, version "
+                        "FROM overview.vendors"
+                    )
+                )
+            }
+        assert rows == {
+            "aws_cost_explorer": ({"account_id": "123456789012"}, 2),
+            "vercel_billing": ({"team_id": "team_1"}, 2),
+            "upstash_billing": ({}, 2),
+            # Nothing to drop: untouched, version kept.
+            "github_billing": ({"org": "acme"}, 1),
+            "cloudflare_billing": ({}, 1),
+        }
+        for connector, (config, _version) in rows.items():
+            _check_config(config, connector)  # an edit now passes re-validation
