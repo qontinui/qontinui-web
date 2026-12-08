@@ -1254,6 +1254,17 @@ class TestAwsTenantPin:
                 f"{SPEND}/connectors/aws_cost_explorer/credential"
             )
             assert gone.status_code == 200, gone.text
+            # Two back-to-back wall-clock stamps may tie; make the order the
+            # one that happened, so the case cannot flake on the tie-break.
+            await async_db_session.execute(
+                update(ChangeLog)
+                .where(
+                    ChangeLog.tenant_id == TENANT_A,
+                    ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
+                    ChangeLog.action == "delete",
+                )
+                .values(created_at=func.now() + timedelta(seconds=1))
+            )
         recorded = (
             await async_db_session.execute(
                 select(ChangeLog.action, ChangeLog.after).where(
@@ -1343,6 +1354,82 @@ class TestAwsTenantPin:
         }
         assert secret_name(TENANT_A, "aws_cost_explorer") not in _clock_and_vault.values
         assert "210987654321" not in resp.text
+
+    async def test_a_failed_relink_record_keeps_the_new_role_stored(
+        self, admin, ce, monkeypatch, _clock_and_vault
+    ) -> None:
+        """A RELINK whose record fails is not undone: the newest row already
+        records the tenant's own role, and deleting the validated new value
+        would leave a ``secret`` record over an empty vault."""
+        from app.overview import change_log as change_log_module
+        from app.spend.credentials import secret_name
+
+        role = "arn:aws:iam::210987654321:role/qontinui-spend-{}"
+        first = await admin.put(
+            f"{SPEND}/connectors/aws_cost_explorer/credential",
+            json={"credential": {"role_arn": role.format("a")}},
+        )
+        assert first.status_code == 200, first.text
+
+        async def broken_record(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("change log unavailable")
+
+        monkeypatch.setattr(change_log_module, "record", broken_record)
+        resp = await admin.put(
+            f"{SPEND}/connectors/aws_cost_explorer/credential",
+            json={"credential": {"role_arn": role.format("b")}},
+        )
+        assert resp.status_code == 500
+        stored = json.loads(
+            _clock_and_vault.values[secret_name(TENANT_A, "aws_cost_explorer")]
+        )
+        assert stored["role_arn"] == role.format("b")
+
+    async def test_a_secret_record_over_an_empty_vault_never_reads_the_task_role(
+        self, async_db_session, admin, ce, _clock_and_vault
+    ) -> None:
+        """The vault is UP but holds no secret, while the tenant's newest
+        recorded choice is its own role (a secret lost or removed outside the
+        app). ``resolve`` answers the task role for the pinned tenant; the
+        collector must refuse it rather than read the hosting account."""
+        from datetime import timedelta
+
+        from app.models.overview import CostImportRun, Vendor
+        from app.spend.collect import collect_vendor
+        from app.spend.credentials import secret_name
+
+        vendor_id = await _vendor(admin, "AWS", "aws_cost_explorer")
+        vendor = await async_db_session.get(Vendor, UUID(vendor_id))
+        assert await collect_vendor(async_db_session, vendor, NOW) == "ok"
+        linked = await admin.put(
+            f"{SPEND}/connectors/aws_cost_explorer/credential",
+            json={
+                "credential": {
+                    "role_arn": "arn:aws:iam::210987654321:role/qontinui-spend-r"
+                }
+            },
+        )
+        assert linked.status_code == 200, linked.text
+        del _clock_and_vault.values[secret_name(TENANT_A, "aws_cost_explorer")]
+        reads_before = len(ce)
+
+        async def run_count() -> int:
+            return int(
+                await async_db_session.scalar(
+                    select(func.count(CostImportRun.id)).where(
+                        CostImportRun.vendor_id == UUID(vendor_id)
+                    )
+                )
+                or 0
+            )
+
+        runs_before = await run_count()
+        await _age_pull_runs(async_db_session, vendor_id, timedelta(hours=13))
+        assert await collect_vendor(async_db_session, vendor, NOW) == (
+            "skipped:linked_secret_missing"
+        )
+        assert len(ce) == reads_before
+        assert await run_count() == runs_before
 
     async def test_a_vault_outage_before_any_pull_reads_nothing(
         self, async_db_session, admin, ce

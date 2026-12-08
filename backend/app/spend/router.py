@@ -693,9 +693,13 @@ async def link_credential(
     finally:
         submitted = None
     # The collector reads this row as the arm chosen at link time (a vault
-    # outage never falls back past it), so a stored secret with no row is the
-    # one state that must not survive: if recording fails, take the secret
-    # back out of the vault before answering.
+    # outage never falls back past it). A FIRST link whose record failed must
+    # not leave its secret behind, so it is taken back out of the vault. A
+    # RELINK is left in place: the newest row already says ``secret`` for the
+    # earlier role, the new value is validated, and deleting it would leave
+    # nothing stored under a ``secret`` record (the collector also refuses to
+    # read in that state, but the tenant would have lost a working link).
+    had_secret = before.status == "linked" and before.arm == "secret"
     try:
         await change_log.record(
             db,
@@ -712,23 +716,25 @@ async def link_credential(
             via_session=change_log.reported_session(request),
         )
         await db.commit()
-    except Exception as exc:
-        await db.rollback()
+    except BaseException as exc:
         try:
-            await credentials.unlink(access.tenant_id, connector)
-        except Exception as undo_exc:  # noqa: BLE001 — logged by type, never the value
-            logger.error(
-                "spend_credential_link_unrecorded",
-                connector=connector,
-                error_type=type(exc).__name__,
-                undo_error_type=type(undo_exc).__name__,
-            )
-        else:
-            logger.warning(
-                "spend_credential_link_undone",
-                connector=connector,
-                error_type=type(exc).__name__,
-            )
+            await db.rollback()
+        except Exception:  # noqa: BLE001 — the undo below must still run
+            pass
+        undo = "kept_relink" if had_secret else "undone"
+        if not had_secret:
+            try:
+                await credentials.unlink(access.tenant_id, connector)
+            except Exception as undo_exc:  # noqa: BLE001 — logged by type only
+                undo = f"undo_failed:{type(undo_exc).__name__}"
+        logger.error(
+            "spend_credential_link_unrecorded",
+            connector=connector,
+            error_type=type(exc).__name__,
+            undo=undo,
+        )
+        if not isinstance(exc, Exception):
+            raise  # a cancellation (or exit) still propagates, after the undo
         return JSONResponse(
             status_code=500,
             content={"error": "credential_link_failed", "reason": type(exc).__name__},

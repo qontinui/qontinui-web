@@ -221,6 +221,17 @@ async def collect_vendor(db: AsyncSession, vendor: Vendor, now: datetime) -> str
     if resolved is None:
         return "skipped:not_linked"
     credential, arm = resolved
+    if (
+        arm == "task_role"
+        and not credential
+        and await _secret_arm_chosen(db, vendor.tenant_id, vendor.connector or "")
+    ):
+        # The vault holds no secret, yet the tenant's newest recorded choice is
+        # its own role (a link whose secret was later lost, removed outside
+        # the app, or undone after the record landed). The task role would
+        # read the HOSTING account into this vendor: skip, never read.
+        logger.warning("spend_collect_linked_secret_missing", connector=spec.key)
+        return "skipped:linked_secret_missing"
     _last_attempt[vendor.id] = now
     last_pulled_day = await db.scalar(
         _NEWEST_PULLED_COMPLETE,
