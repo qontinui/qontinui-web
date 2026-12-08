@@ -64,7 +64,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "coord_wu_write_log_01"
-_PARENT_REVISION_ID = "mdroles_01"
+_PARENT_REVISION_ID = "coord_test_coverage_maps_01"
 _REVISION_FILENAME = "coord_wu_write_log_01_work_unit_write_log.py"
 
 _TENANT = uuid.UUID("00000000-0000-4000-8000-00000000a1a1")

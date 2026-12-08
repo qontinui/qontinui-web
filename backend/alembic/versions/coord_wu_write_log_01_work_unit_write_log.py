@@ -1,7 +1,7 @@
 """coord.work_unit_write_log — a row for every work-unit write that changes something
 
 Revision ID: coord_wu_write_log_01
-Revises: mdroles_01
+Revises: coord_test_coverage_maps_01
 Create Date: 2026-10-04
 
 Phase 1 of plan
@@ -154,7 +154,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_wu_write_log_01"
-down_revision: str | Sequence[str] | None = "mdroles_01"
+down_revision: str | Sequence[str] | None = "coord_test_coverage_maps_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -307,21 +307,6 @@ CREATE TRIGGER wu_write_log
 """,
 )
 
-_TABLE_COMMENT = (
-    "One row per write to coord.work_units that changed a watched column "
-    "(every column except id, created_at, updated_at, derive_checked_at, "
-    "vet_checked_at; metadata compared without the volatile keys "
-    "reconcile_checked_at and citations_refreshed_at). Written by the "
-    "wu_write_log trigger for every writer. No FK to work_units: a deleted "
-    "unit keeps its history. Retention not yet decided (measure first)."
-)
-
-_ACTOR_COMMENT = (
-    "Who made the write, from the transaction-local setting coord.write_actor "
-    "(set_config(..., true)). NULL = UNATTRIBUTED: the writer set no actor. "
-    "Never a guessed default."
-)
-
 
 def upgrade() -> None:
     # Bound the CREATE TRIGGER's SHARE ROW EXCLUSIVE wait on coord.work_units:
@@ -334,9 +319,22 @@ def upgrade() -> None:
     op.execute(_CREATE_FUNCTION_SQL)
     for sql in _CREATE_TRIGGER_SQLS:
         op.execute(sql)
-    op.execute(f"COMMENT ON TABLE coord.work_unit_write_log IS '{_TABLE_COMMENT}'")
+    # Static literals, not f-strings: coord's migration classifier admits an
+    # op.execute only when its argument is plain string literals.
     op.execute(
-        f"COMMENT ON COLUMN coord.work_unit_write_log.actor IS '{_ACTOR_COMMENT}'"
+        "COMMENT ON TABLE coord.work_unit_write_log IS "
+        "'One row per write to coord.work_units that changed a watched column "
+        "(every column except id, created_at, updated_at, derive_checked_at, "
+        "vet_checked_at; metadata compared without the volatile keys "
+        "reconcile_checked_at and citations_refreshed_at). Written by the "
+        "wu_write_log trigger for every writer. No FK to work_units: a deleted "
+        "unit keeps its history. Retention not yet decided (measure first).'"
+    )
+    op.execute(
+        "COMMENT ON COLUMN coord.work_unit_write_log.actor IS "
+        "'Who made the write, from the transaction-local setting coord.write_actor "
+        "(set_config(..., true)). NULL = UNATTRIBUTED: the writer set no actor. "
+        "Never a guessed default.'"
     )
     # env.py runs every revision of one `upgrade head` in ONE transaction, so a
     # SET LOCAL would otherwise leak into every later revision of the batch.
