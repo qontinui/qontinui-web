@@ -61,12 +61,6 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
   Table,
   TableBody,
   TableCell,
@@ -714,31 +708,30 @@ function ActiveClaimsSection() {
                       data-count={gateText}
                     >
                       {gateText === "–" ? (
-                        // The reason is screen-reader text, and a tooltip on
-                        // hover and keyboard focus for sighted users; the
-                        // cell itself never grows (no reflow of the row).
-                        <TooltipProvider delayDuration={100}>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <span
-                                className="cursor-help text-xs text-muted-foreground"
-                                tabIndex={0}
-                                data-testid="claims-gate-unknown"
-                              >
-                                <span aria-hidden="true">–</span>
-                                <span
-                                  className="sr-only"
-                                  data-testid="claims-gate-unknown-reason"
-                                >
-                                  {anchorGateUnknownReason(reading)}
-                                </span>
-                              </span>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              {anchorGateUnknownReason(reading)}
-                            </TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
+                        // The reason is said once, as screen-reader text. For
+                        // sighted users the same words show in a popup on
+                        // hover and keyboard focus, positioned over the row so
+                        // the cell never grows, and hidden from screen readers.
+                        <span
+                          className="group relative cursor-help text-xs text-muted-foreground"
+                          tabIndex={0}
+                          data-testid="claims-gate-unknown"
+                        >
+                          <span aria-hidden="true">–</span>
+                          <span
+                            className="sr-only"
+                            data-testid="claims-gate-unknown-reason"
+                          >
+                            {anchorGateUnknownReason(reading)}
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute right-0 top-full z-10 mt-1 hidden w-max max-w-xs rounded-md border bg-popover px-2 py-1 text-left text-xs text-popover-foreground shadow-md group-hover:block group-focus-visible:block"
+                            data-testid="claims-gate-unknown-popup"
+                          >
+                            {anchorGateUnknownReason(reading)}
+                          </span>
+                        </span>
                       ) : gateText === "0" ? (
                         <span className="text-xs text-muted-foreground">0</span>
                       ) : (

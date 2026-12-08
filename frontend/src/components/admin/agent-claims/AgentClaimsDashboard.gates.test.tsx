@@ -217,9 +217,20 @@ describe("the Active claims gate column", () => {
         .textContent;
     expect(await reasonOf("plan:down:1")).toMatch(/failed/);
     expect(await reasonOf("plan:legacy:1")).toMatch(/did not say whether/);
+    const cell = within(await cellFor("plan:down:1"));
+    expect(cell.getByTestId("claims-gate-unknown")).not.toHaveAttribute(
+      "title"
+    );
+    // The sighted popup repeats the words but is hidden from screen readers,
+    // so the reason is announced once.
+    const popup = cell.getByTestId("claims-gate-unknown-popup");
+    expect(popup).toHaveAttribute("aria-hidden", "true");
+    expect(popup.textContent).toBe(await reasonOf("plan:down:1"));
     expect(
-      within(await cellFor("plan:down:1")).getByTestId("claims-gate-unknown")
-    ).not.toHaveAttribute("title");
+      cell
+        .getAllByText(/failed/)
+        .filter((el) => !el.closest('[aria-hidden="true"]'))
+    ).toHaveLength(1);
     await waitFor(async () =>
       expect((await cellFor("plan:many:1")).dataset.count).toBe("≥100")
     );

@@ -311,7 +311,12 @@ function serve(all: GateOverviewRow[], o: DevOverviewQuery = {}): DevOverview {
         predicate_kind: null,
         muted: null,
         q: null,
-        gate_id: o.gateId,
+        // GateIdSel::echo: the canonical uuid for a whole id, else the
+        // lower-cased hyphenless prefix.
+        gate_id:
+          sel.length === 32
+            ? `${sel.slice(0, 8)}-${sel.slice(8, 12)}-${sel.slice(12, 16)}-${sel.slice(16, 20)}-${sel.slice(20)}`
+            : sel,
         archived_excluded: !o.includeArchived,
         would_reap: false,
       },
@@ -1673,6 +1678,10 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
     const linked = screen.getByTestId("gates-linked");
     expect(within(linked).getByText("Linked approval")).toBeInTheDocument();
     expect(within(linked).queryByTestId(`act-${target.gate_id}`)).toBeNull();
+    // The status region announces the change (decisions now withheld).
+    expect(screen.getByTestId("gates-linked-status").textContent).toMatch(
+      /may be out of date/
+    );
   });
 
   it("38: the count note counts what the table shows after its own Kind filter", async () => {
