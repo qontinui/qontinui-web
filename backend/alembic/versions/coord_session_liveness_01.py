@@ -1,7 +1,7 @@
 """coord session liveness (expand): closed_reason, last_seen meaning, handle status
 
 Revision ID: coord_session_liveness_01
-Revises: coord_test_coverage_maps_01
+Revises: overview_08_spend_collection
 Create Date: 2026-11-13
 
 Phase 4 (the EXPAND migration) of plan
@@ -270,7 +270,7 @@ from alembic import op
 
 revision: str = "coord_session_liveness_01"
 # KEEP THIS ASSIGNMENT ON ONE LINE: coord's alembic-graph parser is line-scoped.
-down_revision: str | Sequence[str] | None = "coord_test_coverage_maps_01"
+down_revision: str | Sequence[str] | None = "overview_08_spend_collection"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
