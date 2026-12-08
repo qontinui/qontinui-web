@@ -2316,7 +2316,7 @@ describe("review round 9: Load more counts, id-lookup refresh", () => {
     // (review 23 A2), promise automatic recovery while the poll is paused, or
     // poll at the reconnect cadence while paused (review 24 A1), or name a
     // control that is not on screen, or spin while nothing re-reads
-    // (review 25).
+    // (review 25), or paint amber while nothing re-reads (review 26).
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(NOW);
     const rows = Array.from({ length: 450 }, (_, i) => gate(i + 1));
@@ -2338,6 +2338,7 @@ describe("review round 9: Load more counts, id-lookup refresh", () => {
     expect(first.textContent).toMatch(/This recovers automatically\./);
     expect(first).toHaveAttribute("data-recovers", "auto");
     expect(first.querySelector("svg")).toHaveClass("animate-spin");
+    expect(first.className).toMatch(/amber/);
     fireEvent.click(screen.getByTestId("gates-load-more"));
     await waitFor(() => expect(rowIds()).toHaveLength(400));
     const notice = screen.getByTestId("gates-coord-reconnecting");
@@ -2354,6 +2355,8 @@ describe("review round 9: Load more counts, id-lookup refresh", () => {
     expect(notice.textContent).toMatch(/^Coord was unreachable/);
     expect(notice).toHaveAttribute("data-recovers", "manual");
     expect(notice.querySelector("svg")).not.toHaveClass("animate-spin");
+    // Calm, not amber: amber promises the state clears itself (review 26 A1).
+    expect(notice.className).not.toMatch(/amber/);
     expect(screen.getByTestId("gates-refresh-from-newest")).toBeInTheDocument();
     const before = coordOverview.mock.calls.length;
     await act(async () => {

@@ -1708,7 +1708,14 @@ function CoordGatesPageInner() {
         {/* ---- Reconnecting hint (stale-while-revalidate over live data) ---- */}
         {overview?.coord_reconnecting && (
           <div
-            className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400"
+            className={
+              // Amber promises the state clears itself (console guide R3):
+              // only while the poll will re-read the kept page. Otherwise
+              // calm, and the ask is in the words.
+              pollRereadsKept
+                ? "flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400"
+                : "flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground"
+            }
             data-testid="gates-coord-reconnecting"
             data-recovers={pollRereadsKept ? "auto" : "manual"}
           >

@@ -175,8 +175,7 @@ _K_Q = 7
 # Refresh (a refresh skips the cache read and still rewrites), while the
 # last-known-good store holds it. A one-off keystroke stays out.
 # :func:`_eviction_tier` keeps them with the view pages. Cursor pages are
-# never promoted (they stay tier 1). Pruned to the keys either store still
-# holds on every bound.
+# never promoted. Pruned to the keys either store still holds on every bound.
 _reread_keys: set[_CacheKey] = set()
 
 
@@ -728,7 +727,12 @@ async def _cache_set(key: _CacheKey, envelope: dict[str, Any]) -> None:
     """
     now = _monotonic()
     async with _cache_lock:
-        if key in _last_good_cache or key in _overview_cache:
+        # A rewrite promotes only a key a store still holds live: an entry
+        # past its expiry that no write has swept yet does not count.
+        if any(
+            held is not None and held[0] > now
+            for held in (_last_good_cache.get(key), _overview_cache.get(key))
+        ):
             _note_reread(key)
         _overview_cache[key] = (now + _CACHE_TTL_SECONDS, envelope)
         _last_good_cache[key] = (now + _LAST_GOOD_TTL_SECONDS, envelope)
