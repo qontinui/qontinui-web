@@ -94,11 +94,12 @@ def _clear_caches():
 
     admin_dev._overview_cache.clear()
     admin_dev._last_good_cache.clear()
-    admin_dev._reread_keys.clear()
+    # Absent from a module predating the re-read tier (the arming revert).
+    getattr(admin_dev, "_reread_keys", set()).clear()
     yield
     admin_dev._overview_cache.clear()
     admin_dev._last_good_cache.clear()
-    admin_dev._reread_keys.clear()
+    getattr(admin_dev, "_reread_keys", set()).clear()
 
 
 def test_coord_down_serves_last_known_good_as_reconnecting():
