@@ -61985,6 +61985,10 @@ export interface components {
             ceiling_pct: number | null;
             /** Connector */
             connector: string | null;
+            /** Connector Status */
+            connector_status?: string | null;
+            /** Credential Status */
+            credential_status?: string | null;
             /** Expected Lag Hours */
             expected_lag_hours: number | null;
             /** Foreign Currency Days */
@@ -62013,6 +62017,11 @@ export interface components {
             today_micros: number | null;
             /** Uncovered Days */
             uncovered_days: string[] | null;
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
             /** Yesterday Micros */
             yesterday_micros: number | null;
         };

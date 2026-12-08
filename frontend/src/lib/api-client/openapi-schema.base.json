@@ -75547,6 +75547,28 @@
             ],
             "title": "Connector"
           },
+          "connector_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Status"
+          },
+          "credential_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Status"
+          },
           "expected_lag_hours": {
             "anyOf": [
               {
@@ -75676,6 +75698,14 @@
               }
             ],
             "title": "Uncovered Days"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           },
           "yesterday_micros": {
             "anyOf": [
