@@ -243,7 +243,11 @@ const norm = (v: string) => v.toLowerCase().replace(/-/g, "");
  */
 function coordQMatches(g: GateOverviewRow, q: string): boolean {
   const t = q.toLowerCase();
-  if (/^[0-9a-f-]+$/.test(t) && g.gate_id.toLowerCase().startsWith(t))
+  // coord drops hyphens from both sides of an id prefix (GateIdSel).
+  if (
+    /^[0-9a-f-]+$/.test(t) &&
+    g.gate_id.toLowerCase().replace(/-/g, "").startsWith(t.replace(/-/g, ""))
+  )
     return true;
   return [
     g.phase_name,
@@ -2260,9 +2264,10 @@ describe("review round 11: malformed links, partial skew", () => {
 
   it("57: when coord applied q but not another filter, its search answer stands and says so", async () => {
     // Break: key the scope notice or the table's own search on `skew` as a
-    // whole (coord's `q` matches `claim_kind`, the table's haystack does not,
-    // so the row coord found by it is dropped, and the notice is hidden).
-    const rows = [gate(1), gate(2, { claim_kind: "ship_window_hold" })];
+    // whole (coord matches an id prefix with its hyphens dropped, the table's
+    // haystack does not, so the row coord found by it is dropped, and the
+    // notice is hidden).
+    const rows = [gate(1), gate(2)];
     // A coord or proxy that applies `q` but not `include_archived`.
     coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       const a = serve(rows, o);
@@ -2277,7 +2282,7 @@ describe("review round 11: malformed links, partial skew", () => {
     await waitFor(() => expect(rowIds()).toHaveLength(2));
     fireEvent.click(screen.getByTestId("gates-archived-toggle"));
     fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "ship_window" },
+      target: { value: "0000000200" },
     });
     await waitFor(() =>
       expect(listCalls().some((c) => c.q && c.includeArchived)).toBe(true)
@@ -2355,8 +2360,8 @@ describe("review round 12: the search in flight, a padded link", () => {
     // Break: drop the typed-text check from qOnServer: for the debounce window
     // the table treats the previous search's coord rows as searched for the
     // new text (the scope notice shows) and keeps the row its own haystack
-    // cannot match (coord found it by `claim_kind`).
-    const rows = [gate(1), gate(2, { claim_kind: "ship_window_hold" })];
+    // cannot match (coord found it by an id prefix across a hyphen).
+    const rows = [gate(1), gate(2)];
     coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       const a = serve(rows, o);
       return o.gateId
@@ -2370,7 +2375,7 @@ describe("review round 12: the search in flight, a padded link", () => {
     await waitFor(() => expect(rowIds()).toHaveLength(2));
     fireEvent.click(screen.getByTestId("gates-archived-toggle"));
     fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "ship_window" },
+      target: { value: "0000000200" },
     });
     await waitFor(() =>
       expect(screen.getByTestId("gates-search-scope")).toBeInTheDocument()
@@ -2378,7 +2383,7 @@ describe("review round 12: the search in flight, a padded link", () => {
     await waitFor(() => expect(rowIds()).toHaveLength(1));
     const before = listCalls().length;
     fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "ship_window_hold" },
+      target: { value: "000000020000" },
     });
     // Inside the debounce: no read has gone out for the new text yet.
     expect(listCalls().length).toBe(before);
@@ -2389,6 +2394,50 @@ describe("review round 12: the search in flight, a padded link", () => {
       expect(screen.getByTestId("gates-search-scope")).toBeInTheDocument()
     );
     await waitFor(() => expect(rowIds()).toHaveLength(1));
+  });
+
+  it("62: a manual Refresh bypasses the cache on every page of the Needs-operator walk", async () => {
+    // Break: send `refresh` on the walk's first page only.
+    const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      serve(many, { ...o, limit: Math.min(o.limit ?? 200, 200) })
+    );
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(201));
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-refresh")).not.toBeDisabled()
+    );
+    const before = listCalls().length;
+    fireEvent.click(screen.getByTestId("gates-refresh"));
+    await waitFor(() =>
+      expect(
+        listCalls()
+          .slice(before)
+          .filter((c) => c.audience === "operator")
+      ).toHaveLength(2)
+    );
+    const walk = listCalls()
+      .slice(before)
+      .filter((c) => c.audience === "operator");
+    expect(walk[1]?.cursor).toBe("c:200");
+    expect(walk.every((c) => c.refresh === true)).toBe(true);
+  });
+
+  it("63: a claim kind the Blocks cell shows is searchable in a chip view", async () => {
+    // Break: leave `claim_kind` out of the table's haystack.
+    useServer([
+      approval(1, { claim_kind: "ship_window_hold", phase_name: null }),
+      approval(2),
+    ]);
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "ship_window" },
+    });
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    expect(rowIds()[0]).toMatch(/Gate number 1/);
   });
 
   it("61: a whitespace-only ?gate= is no link", async () => {

@@ -712,7 +712,10 @@ function ActiveClaimsSection() {
                           className="text-xs text-muted-foreground"
                           title={anchorGateUnknownReason(reading) ?? undefined}
                         >
-                          –
+                          <span aria-hidden="true">–</span>
+                          <span className="sr-only">
+                            {anchorGateUnknownReason(reading)}
+                          </span>
                         </span>
                       ) : gateText === "0" ? (
                         <span className="text-xs text-muted-foreground">0</span>

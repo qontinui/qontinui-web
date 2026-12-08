@@ -818,6 +818,8 @@ export function GatesTable({
           g.work_unit_id,
           g.phase_name,
           g.resource_key,
+          // The Blocks cell shows a claim-anchored gate's claim kind.
+          g.claim_kind,
           g.measures,
           g.verdict,
           // The continuation's recorded outcome and deferral reason, verbatim:
