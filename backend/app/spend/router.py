@@ -9,7 +9,10 @@ admin of the project may also exercise; every write names its device in
 ``overview.change_log``). The ingest door also accepts an
 ``overview.import_tokens`` bearer, which is how a script (the fleet importer)
 posts without a browser session; an import token's project is the token's
-own, and nothing the request names can move it.
+own, and nothing the request names can move it. The ingest door and its
+read-only twin ``GET /ingest/{connector}/freshness`` (one vendor's freshness,
+no money, no alerts — what the importer needs to know where to start) are the
+ONLY routes that accept an import token; every other read here is a member's.
 
 Wire shapes are pinned by the session's API contract; money is integer micros
 and an UNKNOWN figure is ``null``, never 0.
@@ -117,6 +120,21 @@ async def read_summary(
     now = _now()
     end = to or now.date()
     start = from_ or (end - timedelta(days=59))
+    _check_range(start, end)
+    summary = await build_summary(
+        db,
+        access.tenant_id,
+        start=start,
+        end=end,
+        vendor_id=vendor,
+        group_by=group_by,
+        now=now,
+    )
+    return summary
+
+
+def _check_range(start: date, end: date) -> None:
+    """The range rules every spend read applies to ``from``/``to``."""
     if start > end:
         raise refusal_error(
             422,
@@ -133,16 +151,6 @@ async def read_summary(
             "The requested range is longer than 800 days.",
             discriminator="spend_range_too_long",
         )
-    summary = await build_summary(
-        db,
-        access.tenant_id,
-        start=start,
-        end=end,
-        vendor_id=vendor,
-        group_by=group_by,
-        now=now,
-    )
-    return summary
 
 
 @router.get("/renewals", response_model=RenewalsRead)
@@ -395,6 +403,113 @@ async def ingest(
         return JSONResponse(status_code=code, content=payload)
     background.add_task(after_ingest, principal.tenant_id)
     return payload
+
+
+class VendorFreshness(BaseModel):
+    """One vendor's freshness, as the summary states it — and nothing else:
+    no money figure, no alert. What an import token may read.
+
+    ``status_reason`` is the summary's own sentence, so for a vendor with
+    money in another currency it says such money exists (never how much);
+    that is the token's own vendor, and the importer reads it as a reason."""
+
+    id: str
+    name: str
+    connector: str | None
+    status: str
+    status_reason: str | None
+    newest_complete_day: date | None
+    last_ok_at: datetime | None
+    uncovered_days: list[date] | None
+    oldest_covered_day: date | None
+    expected_lag_hours: int | None
+
+
+class FreshnessRead(BaseModel):
+    #: The one vendor asked for; a list so a reader of the summary's
+    #: ``vendors[]`` reads this unchanged.
+    vendors: list[VendorFreshness]
+
+
+#: How far back the default freshness window reaches: the 1st of the month
+#: this many days ago, so ``uncovered_days`` spans an importer's whole range.
+FRESHNESS_DEFAULT_LOOKBACK_DAYS = 35
+
+
+@router.get("/ingest/{connector}/freshness", response_model=FreshnessRead)
+async def read_ingest_freshness(
+    connector: str,
+    request: Request,
+    vendor_id: UUID = Query(),
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = Query(default=None),
+    db: AsyncSession = Depends(get_async_db),
+) -> FreshnessRead:
+    """The ingest door's read-only twin: where the store already is for one
+    vendor, under the same credentials as the ingest (an import token, or a
+    project admin's session) and the same refusals."""
+    principal = await _ingest_principal(request, db)
+    if connector not in CONNECTORS:
+        raise refusal_error(
+            404,
+            RefusalCode.not_found,
+            NextActionKind.fix_request,
+            "No spend connector has that name.",
+            discriminator="unknown_connector",
+        )
+    if principal.vendor_id is not None and principal.vendor_id != vendor_id:
+        raise refusal_error(
+            403,
+            RefusalCode.permission_denied,
+            NextActionKind.fix_request,
+            "This import token is scoped to a different vendor.",
+            discriminator="import_token_wrong_vendor",
+        )
+    vendor = await db.scalar(
+        select(Vendor).where(
+            Vendor.id == vendor_id, Vendor.tenant_id == principal.tenant_id
+        )
+    )
+    if vendor is None:
+        raise refusal_error(
+            404,
+            RefusalCode.not_found,
+            NextActionKind.fix_request,
+            "No vendor with that id exists in this project.",
+            discriminator="unknown_vendor",
+        )
+    if vendor.connector != connector:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "connector_mismatch",
+                "message": f"That vendor's connector is {vendor.connector!r}.",
+            },
+        )
+    now = _now()
+    end = to or now.date()
+    start = from_ or (end - timedelta(days=FRESHNESS_DEFAULT_LOOKBACK_DAYS)).replace(
+        day=1
+    )
+    _check_range(start, end)
+    summary = await build_summary(
+        db,
+        principal.tenant_id,
+        start=start,
+        end=end,
+        vendor_id=vendor.id,
+        group_by="day",
+        now=now,
+    )
+    return FreshnessRead(
+        vendors=[
+            VendorFreshness(
+                **{name: getattr(v, name) for name in VendorFreshness.model_fields}
+            )
+            for v in summary.vendors
+            if v.id == str(vendor.id)
+        ]
+    )
 
 
 # ---------------------------------------------------------------------------
