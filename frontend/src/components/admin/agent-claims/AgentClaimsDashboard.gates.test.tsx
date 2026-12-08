@@ -221,16 +221,20 @@ describe("the Active claims gate column", () => {
     expect(cell.getByTestId("claims-gate-unknown")).not.toHaveAttribute(
       "title"
     );
-    // The sighted popup repeats the words but is hidden from screen readers,
-    // so the reason is announced once.
-    const popup = cell.getByTestId("claims-gate-unknown-popup");
-    expect(popup).toHaveAttribute("aria-hidden", "true");
-    expect(popup.textContent).toBe(await reasonOf("plan:down:1"));
-    expect(
-      cell
-        .getAllByText(/failed/)
-        .filter((el) => !el.closest('[aria-hidden="true"]'))
-    ).toHaveLength(1);
+    // Keyboard focus shows the reason to sighted users, and the trigger is
+    // not described by Radix's hidden copy, so it is announced once.
+    const trigger = cell.getByTestId("claims-gate-unknown");
+    act(() => trigger.focus());
+    const popup = await screen.findByTestId("claims-gate-unknown-popup");
+    expect(popup.textContent).toContain(await reasonOf("plan:down:1"));
+    expect(trigger).not.toHaveAttribute("aria-describedby");
+    // Escape dismisses it.
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("claims-gate-unknown-popup")).toBeNull()
+    );
     await waitFor(async () =>
       expect((await cellFor("plan:many:1")).dataset.count).toBe("≥100")
     );

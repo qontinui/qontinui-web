@@ -374,8 +374,20 @@ function LiveRegion({
   );
 }
 
-/** The Linked gate's one-line status: what its head says, as plain text. */
+/**
+ * The Linked gate's one-line status for the page's live region: its head, and
+ * when a poll confirmed nothing, that it may be out of date (the panel says
+ * that in its own paragraph, so the visible head leaves it out).
+ */
 function linkedStatusText(reading: LinkedReading, id: string): string {
+  const head = linkedHeadText(reading, id);
+  return reading.kind === "found" && reading.stale
+    ? `${head} (may be out of date)`
+    : head;
+}
+
+/** What the Linked gate's head says, as plain text. */
+function linkedHeadText(reading: LinkedReading, id: string): string {
   switch (reading.kind) {
     case "loading":
       return `Looking up gate ${id}…`;
@@ -393,13 +405,9 @@ function linkedStatusText(reading: LinkedReading, id: string): string {
       return `${id} is not a gate id, so this link cannot name a gate`;
     case "found": {
       const rows = reading.rows.filter((g) => idStartsWith(g.gate_id, id));
-      const head =
-        rows.length === 1
-          ? `Linked gate ${shortId(rows[0]?.gate_id ?? id)}`
-          : `${rows.length} gates start with ${id}`;
-      // A poll that confirmed nothing withholds decisions: say so, so the
-      // status region announces the change.
-      return reading.stale ? `${head} (may be out of date)` : head;
+      return rows.length === 1
+        ? `Linked gate ${shortId(rows[0]?.gate_id ?? id)}`
+        : `${rows.length} gates start with ${id}`;
     }
   }
 }
@@ -1824,9 +1832,10 @@ function LinkedGate({
 }) {
   const head = (text: ReactNode, testid: string) => (
     <div className="flex items-center gap-2 text-sm" data-testid={testid}>
-      {/* Said by the page's gates-linked-status region; hidden here so a
-          screen reader does not read the sentence twice. */}
-      <span aria-hidden="true">{text}</span>
+      {/* Exposed, so the section says why it is there to a screen reader
+          browsing it; the page's gates-linked-status region announces the
+          change (browse mode reads the sentence twice, the lesser cost). */}
+      <span>{text}</span>
       <Button
         variant="ghost"
         size="sm"
@@ -1840,7 +1849,7 @@ function LinkedGate({
     </div>
   );
   let body: ReactNode;
-  const text = linkedStatusText(reading, id);
+  const text = linkedHeadText(reading, id);
   switch (reading.kind) {
     case "loading":
       body = head(text, "gates-linked-loading");
