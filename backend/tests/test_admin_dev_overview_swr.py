@@ -16,6 +16,7 @@ best-effort bearer dependency overridden, and ``_proxy_coord_get`` patched so
 no live coord is needed.
 """
 
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -216,7 +217,7 @@ _NEW_PARAMS: list[tuple[str, str, object]] = [
 ]
 
 
-def _forwarded_params(query: str) -> dict:
+def _forwarded_params(query: str) -> dict[str, Any]:
     """GET the overview with ``query`` and return the params sent to coord."""
     client = TestClient(_build_test_app())
     mock = AsyncMock(return_value=_good_envelope())
@@ -224,7 +225,8 @@ def _forwarded_params(query: str) -> dict:
         r = client.get(f"/api/v1/admin-dev/overview?{query}")
     assert r.status_code == 200, r.text
     assert mock.await_count == 1
-    return mock.call_args.kwargs["params"]
+    params: dict[str, Any] = mock.call_args.kwargs["params"]
+    return params
 
 
 @pytest.mark.parametrize(("name", "sent", "forwarded"), _NEW_PARAMS)
@@ -381,7 +383,7 @@ def test_cache_stores_are_capped_and_keep_the_newest_entries(monkeypatch):
             client.get(f"/api/v1/admin-dev/overview?verdict=open&cursor=c{i}")
     for store in (admin_dev._overview_cache, admin_dev._last_good_cache):
         assert len(store) == 3
-        cursors = sorted(k[5] for k in store)
+        cursors = sorted(str(k[5]) for k in store)
         assert cursors == ["c2", "c3", "c4"]
 
 
@@ -406,7 +408,7 @@ def test_cache_stores_are_bounded_by_rows_and_keep_the_newest_entries(monkeypatc
             client.get(f"/api/v1/admin-dev/overview?verdict=open&cursor=c{i}")
     for store in (admin_dev._overview_cache, admin_dev._last_good_cache):
         # 3 rows each: two entries (6 rows) fit under 7, three do not.
-        assert sorted(k[5] for k in store) == ["c2", "c3"]
+        assert sorted(str(k[5]) for k in store) == ["c2", "c3"]
 
     # An envelope larger than the whole bound is still kept (alone).
     monkeypatch.setattr(admin_dev, "_CACHE_MAX_ROWS", 2)
@@ -417,12 +419,37 @@ def test_cache_stores_are_bounded_by_rows_and_keep_the_newest_entries(monkeypatc
         assert [k[5] for k in store] == ["big"]
 
 
-def _key(tenant: str, *, cursor=None, gate_id=None, q=None, verdict="open"):
+# The handler's cache key (admin_dev._CacheKey): tenant, limit, verdict,
+# include_archived, would_reap, cursor, gate_id, q, audience, predicate_kind,
+# muted.
+_Key = tuple[
+    str,
+    int,
+    str | None,
+    bool,
+    bool,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    bool | None,
+]
+
+
+def _key(
+    tenant: str,
+    *,
+    cursor: str | None = None,
+    gate_id: str | None = None,
+    q: str | None = None,
+    verdict: str | None = "open",
+) -> _Key:
     """A cache key in the handler's order (only the fields eviction reads)."""
     return (tenant, 200, verdict, False, False, cursor, gate_id, q, None, None, None)
 
 
-def _rows(n: int) -> dict:
+def _rows(n: int) -> dict[str, Any]:
     return {**_good_envelope(), "gates": [{"gate_id": f"g{i}"} for i in range(n)]}
 
 

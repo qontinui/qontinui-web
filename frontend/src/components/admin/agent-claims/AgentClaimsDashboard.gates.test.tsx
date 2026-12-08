@@ -13,6 +13,7 @@
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -361,6 +362,50 @@ describe("the Active claims gate column", () => {
     await waitFor(async () =>
       expect((await cellFor("plan:b:1")).dataset.count).toBe("1")
     );
+    expect([...reads].sort()).toEqual([
+      "plan:a:1",
+      "plan:a:1",
+      "plan:b:1",
+      "plan:b:1",
+    ]);
+  });
+
+  it("4g: Refresh clicks during a pass start one more pass after it, never a stack", async () => {
+    // Break: queue the held anchors at once on each click (the anchors in
+    // flight are then skipped, and no pass follows the one running), or
+    // refuse a click while reads are running.
+    const keys = ["plan:a:1", "plan:b:1"];
+    fetchActiveClaims.mockImplementation(async () => ({
+      kind: "phase",
+      prefix: "",
+      holders: keys.map(holder),
+      truncated: false,
+    }));
+    const reads: string[] = [];
+    const pending: Array<() => void> = [];
+    let hold = true;
+    fetchGatesList.mockImplementation(
+      async (_opts: unknown, query: GatesListQuery = {}) => {
+        if (query.resourceKey === undefined)
+          return { gates: [], shown: 0, total: 0, truncated: false };
+        reads.push(query.resourceKey);
+        if (hold) await new Promise<void>((r) => pending.push(r));
+        return { gates: [], shown: 0, total: 0, truncated: false };
+      }
+    );
+    render(<AgentClaimsDashboard />);
+    await waitFor(() => expect(reads).toHaveLength(2));
+    for (let i = 0; i < 3; i++)
+      fireEvent.click(screen.getByTestId("claims-active-refresh"));
+    expect(reads).toHaveLength(2);
+    hold = false;
+    await act(async () => {
+      for (const r of pending.splice(0)) r();
+    });
+    await waitFor(() => expect(reads).toHaveLength(4));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
     expect([...reads].sort()).toEqual([
       "plan:a:1",
       "plan:a:1",

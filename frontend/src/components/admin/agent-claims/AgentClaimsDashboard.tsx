@@ -194,13 +194,18 @@ async function readAnchorGates(a: {
  *   clock that a set change does not reset (a reset clock under steady churn
  *   would never fire). A pass that comes due while reads are queued or in
  *   flight waits, and none starts while the tab is hidden.
- * - A manual Refresh (`rereadAll`) queues every held anchor not already being
- *   read, and counts as the full pass, so an operator who acted on a gate
- *   elsewhere can see every count re-read without waiting for the clock.
+ * - A manual Refresh (`rereadAll`) is one more full pass over every held
+ *   anchor, and counts as the timer's pass, so an operator who acted on a gate
+ *   elsewhere can see every count re-read without waiting for the clock. A
+ *   Refresh made while reads are queued or in flight does not stack a second
+ *   pass on them: it starts one pass once they have drained, however many
+ *   clicks came meanwhile, so every click is answered by reads made after it.
  *
- * So one open tab sends at most about one per-anchor read per second on
- * average, plus one read per anchor that newly appears. An anchor keeps its
- * last reading until a new one lands; a released anchor's reading is dropped.
+ * So, Refresh clicks aside, one open tab sends at most about one per-anchor
+ * read per second on average, plus one read per anchor that newly appears.
+ * Each Refresh adds at most one pass (one read per held anchor), and passes
+ * never overlap. An anchor keeps its last reading until a new one lands; a
+ * released anchor's reading is dropped.
  */
 function useAnchorGateReadings(
   anchors: ReadonlyArray<{ kind: string; resource_key: string }>
@@ -230,8 +235,21 @@ function useAnchorGateReadings(
   // False once the page is left: readers stop at their next anchor.
   const alive = useRef(false);
   const lastFullPass = useRef(0);
+  // A Refresh waiting for the reads in progress to drain.
+  const refreshPending = useRef(false);
 
   const pump = useCallback(() => {
+    // A Refresh waits until nothing is queued or in flight, then is one pass.
+    if (
+      alive.current &&
+      refreshPending.current &&
+      queue.current.size === 0 &&
+      reading.current.size === 0
+    ) {
+      refreshPending.current = false;
+      lastFullPass.current = Date.now();
+      for (const key of held.current.keys()) queue.current.add(key);
+    }
     while (
       alive.current &&
       reading.current.size < ANCHOR_READS_IN_FLIGHT &&
@@ -300,11 +318,10 @@ function useAnchorGateReadings(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setKey, pump]);
 
-  // A manual Refresh: every held anchor, now, as a full pass.
+  // A manual Refresh: one full pass over every held anchor, as soon as the
+  // reads in progress have drained (at once when none are).
   const rereadAll = useCallback(() => {
-    lastFullPass.current = Date.now();
-    for (const key of held.current.keys())
-      if (!reading.current.has(key)) queue.current.add(key);
+    refreshPending.current = true;
     pump();
   }, [pump]);
 

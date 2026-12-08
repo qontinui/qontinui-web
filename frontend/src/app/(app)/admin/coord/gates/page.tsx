@@ -455,6 +455,9 @@ function CoordGatesPageInner() {
   const finishRequest = (seq: number) => {
     if (inFlight.current === seq) inFlight.current = null;
   };
+  // Leaving the page aborts the list read in flight, so a Needs-operator walk
+  // does not go on reading pages for a page nobody is viewing.
+  useEffect(() => () => abortRef.current?.abort(), []);
   // The seq of the newest manual Refresh. "Load more" must not abort it: the
   // operator asked for that read, and an aborted refresh would also leave the
   // Refresh button disabled with nothing left to clear it.
@@ -511,6 +514,8 @@ function CoordGatesPageInner() {
         );
         if (seq !== reqSeq.current) return;
         let rows = withConfirmed(data.gates, data);
+        // Every page the walk read, raw: see the overlay after the walk.
+        const pagesRead: DevOverview[] = [data];
         let pages = 1;
         let capped = false;
         let stopped = false;
@@ -522,6 +527,10 @@ function CoordGatesPageInner() {
             data.next_cursor &&
             unappliedFilters(opts.f, data).length === 0
           ) {
+            // Aborted (the page was left, or a newer read pre-empted this
+            // one): read no further page, whatever the transport did with the
+            // signal.
+            if (signal.aborted) return;
             if (rows.length >= WALK_CAP) {
               capped = true;
               break;
@@ -558,12 +567,22 @@ function CoordGatesPageInner() {
               break;
             }
             rows = appendRows(rows, withConfirmed(next.gates, next));
+            pagesRead.push(next);
             pages += 1;
             data = {
               ...next,
               matching_total: next.matching_total ?? data.matching_total,
             };
           }
+          // An action's re-read can confirm a row of an early page while a
+          // later page is still loading: lay the confirmed rows over every
+          // page again, each by its own read time, so the walk's answer never
+          // puts that row's pre-action state back.
+          if (pagesRead.length > 1)
+            rows = pagesRead.reduce<GateOverviewRow[]>(
+              (acc, p) => appendRows(acc, withConfirmed(p.gates, p)),
+              []
+            );
         }
         // A manual Refresh (it bypasses the backend cache) that started after
         // an action and answered fresh holds that gate's new state.
@@ -647,25 +666,29 @@ function CoordGatesPageInner() {
         setMoreUnavailable(data.coord_error ?? "coord unavailable");
         return;
       }
+      // Both updates apply to the list as it is NOW, not to the snapshot taken
+      // before the await: a row an action's re-read patched meanwhile
+      // (`rereadActed`) keeps its new verdict, and its decisions stay
+      // withdrawn.
       if (!continuedFromCursor(current.rows, data)) {
         // An older backend dropped the cursor and answered page 1 again: keep
         // what is loaded, stop paging, and say so.
-        setList({ ...current, nextCursor: null, pagingStopped: true });
+        setList((cur) => ({ ...cur, nextCursor: null, pagingStopped: true }));
         return;
       }
-      setList({
-        ...current,
+      const page = withConfirmed(data.gates, data);
+      setList((cur) => ({
+        ...cur,
         // A page whose count failed keeps the count page 1 made, as the
         // walk does.
         overview: {
           ...data,
-          matching_total:
-            data.matching_total ?? current.overview?.matching_total,
+          matching_total: data.matching_total ?? cur.overview?.matching_total,
         },
-        rows: appendRows(current.rows, withConfirmed(data.gates, data)),
-        pagesLoaded: current.pagesLoaded + 1,
+        rows: appendRows(cur.rows, page),
+        pagesLoaded: cur.pagesLoaded + 1,
         nextCursor: data.next_cursor ?? null,
-      });
+      }));
       setError(null);
       setMoreUnavailable(null);
       setRestarted(false);
@@ -721,6 +744,8 @@ function CoordGatesPageInner() {
 
   // ---- The Linked gate (`?gate=`) and the id-shaped search ---------------
   const [linked, setLinked] = useState<LinkedReading | null>(null);
+  const linkedRef = useRef(linked);
+  linkedRef.current = linked;
   const linkedSeq = useRef(0);
   const readById = useCallback(
     async (id: string, refresh = false): Promise<LinkedReading> => {
@@ -764,9 +789,10 @@ function CoordGatesPageInner() {
 
   const [idHits, setIdHits] = useState<LinkedReading | null>(null);
   const idHitSeq = useRef(0);
-  // Set by Refresh, which re-runs an id lookup that timed out or failed: the
-  // run count and the search it was made for. Only that search bypasses the
-  // backend cache; an id typed after it is read as any other.
+  // Set by Refresh, which re-runs the current id lookup, whatever its last
+  // answer (one that timed out or failed included), bypassing the backend
+  // cache: the run count and the search it was made for. Only that search
+  // bypasses the cache; an id typed after it is read as any other.
   const [idLookupRun, setIdLookupRun] = useState({ n: 0, q: "" });
   useEffect(() => {
     const seq = ++idHitSeq.current;
@@ -804,7 +830,12 @@ function CoordGatesPageInner() {
     );
     void loadFirst({ refresh: true, f: filters, decision: decisionView });
     void loadChips(true);
-    if (linkedId) void loadLinked(linkedId, true);
+    // A Linked gate already on screen is re-read quietly, as the poll does:
+    // a loading state would remount the pinned table, whose arrival focus
+    // would then pull the operator back to it on every Refresh. One that is
+    // not on screen (loading, failed, timed out) shows its re-read.
+    if (linkedId)
+      void loadLinked(linkedId, true, linkedRef.current?.kind === "found");
     setIdLookupRun((r) => ({ n: r.n + 1, q: debouncedQ }));
   }, [
     loadFirst,
@@ -1231,7 +1262,9 @@ function CoordGatesPageInner() {
           approval's question (`predicate.prompt`) and the continuation text.
           It does not match the `measures` line of any other predicate kind,
           which the table's own search used to: say so. */}
-      {view === "all" && debouncedQ && !coordDown && (
+      {/* Not under version skew: coord did not confirm it applied `q`, and
+          the table searches the loaded rows itself, measures included. */}
+      {view === "all" && debouncedQ && !coordDown && !skew && (
         <div
           className="text-xs text-muted-foreground"
           data-testid="gates-search-scope"
