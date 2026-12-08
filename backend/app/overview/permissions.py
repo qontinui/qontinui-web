@@ -10,7 +10,7 @@ controls on project B, only to have the save refused. The server gate was
 right; the affordance lied. Every overview surface now renders its controls
 from :class:`OverviewAccess`, resolved for the ACTIVE tenant only.
 
-Three rules, chosen by what a resource is and where it is stored:
+Four rules, chosen by what a resource is and where it is stored:
 
 * ``editing_roles`` — web-owned content. The tenant's
   ``overview.settings.editing_roles`` (default ``{admin}``) names the coord

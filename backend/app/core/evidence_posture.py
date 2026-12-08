@@ -932,7 +932,9 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     # overview D1), so every overview write admits a device JWT — except the
     # rules ``permissions.DEVICE_REFUSALS`` refuses a device outright
     # (coord-backed resources and the project settings), whose rows below
-    # are refusals.
+    # are refusals. Spend configuration (vendors, spend rules, import tokens)
+    # is ``spend_admin``, which admits an admin's device, so its rows are
+    # evidence rows.
     **_overview_record_rows(
         f"{_OVERVIEW}/pages",
         create=("kind",),
