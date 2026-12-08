@@ -1067,6 +1067,21 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
             verb=f"POST {_OVERVIEW}/spend/import-tokens", admits=("revoked",)
         ),
     ),
+    # Linking or unlinking a connector's vault credential runs under
+    # ``require_edit("project_admin")``, which ``DEVICE_REFUSALS`` refuses to
+    # a device outright.
+    ("PUT", f"{_OVERVIEW}/spend/connectors/{{connector}}/credential"): Read(
+        "refused to every device principal with 403 "
+        "device_not_supported_for_project_admin from its verified token alone, "
+        "before the body is read or any provider is called, so a device "
+        "mutates nothing through this door"
+    ),
+    ("DELETE", f"{_OVERVIEW}/spend/connectors/{{connector}}/credential"): Read(
+        "refused to every device principal with 403 "
+        "device_not_supported_for_project_admin from its verified token alone, "
+        "before any credential is removed, so a device mutates nothing through "
+        "this door"
+    ),
     ("PUT", f"{_OVERVIEW}/spend/alert-preferences"): Evidence(
         closed_fields=(),
         correction=SupersedeArg(

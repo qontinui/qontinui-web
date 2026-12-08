@@ -20165,6 +20165,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/overview/spend/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Connectors
+         * @description Every connector, the fields its "Link account" form asks for, and the
+         *     exact scope to grant. No credential state and no values.
+         */
+        get: operations["api_v1_overview_spend_connectors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/connectors/{connector}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Credential Status
+         * @description ``linked`` | ``not_linked`` | ``error:<reason>`` — the status ONLY.
+         */
+        get: operations["api_v1_overview_spend_connectors_connector_credential_get"];
+        /**
+         * Link Credential
+         * @description Validate the credential with one live provider call, then store it in
+         *     the vault. Body: ``{"credential": {<the connector's fields>}}``.
+         *
+         *     The body is parsed by hand, not by a pydantic model: a validation error
+         *     echoes its input, and the input here is the secret. Every refusal names a
+         *     field or a typed reason, never a value. A rejected credential stores
+         *     nothing.
+         */
+        put: operations["api_v1_overview_spend_connectors_connector_credential_put"];
+        post?: never;
+        /**
+         * Unlink Credential
+         * @description Delete the stored credential. Answers the status after.
+         */
+        delete: operations["api_v1_overview_spend_connectors_connector_credential_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/overview/spend/import-tokens": {
         parameters: {
             query?: never;
@@ -61872,7 +61927,7 @@ export interface components {
              */
             category: "ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other";
             /** Connector */
-            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing") | null;
+            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
             /** Connector Config */
             connector_config?: {
                 [key: string]: unknown;
@@ -61890,7 +61945,7 @@ export interface components {
              */
             category: "ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other";
             /** Connector */
-            connector: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing") | null;
+            connector: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
             /** Connector Config */
             connector_config: {
                 [key: string]: unknown;
@@ -61930,6 +61985,10 @@ export interface components {
             ceiling_pct: number | null;
             /** Connector */
             connector: string | null;
+            /** Connector Status */
+            connector_status?: string | null;
+            /** Credential Status */
+            credential_status?: string | null;
             /** Expected Lag Hours */
             expected_lag_hours: number | null;
             /** Foreign Currency Days */
@@ -61958,6 +62017,11 @@ export interface components {
             today_micros: number | null;
             /** Uncovered Days */
             uncovered_days: string[] | null;
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
             /** Yesterday Micros */
             yesterday_micros: number | null;
         };
@@ -61966,7 +62030,7 @@ export interface components {
             /** Category */
             category?: ("ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other") | null;
             /** Connector */
-            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing") | null;
+            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
             /** Connector Config */
             connector_config?: {
                 [key: string]: unknown;
@@ -93089,6 +93153,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlertPreferences"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_connectors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_connectors_connector_credential_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connector: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_connectors_connector_credential_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connector: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_connectors_connector_credential_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connector: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

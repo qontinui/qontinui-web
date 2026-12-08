@@ -1354,6 +1354,7 @@ SPEND_CONNECTORS: tuple[str, ...] = (
     "google_play_earnings",
     "google_workspace_seats",
     "upstash_billing",
+    "namecheap_domains",
 )
 
 #: Where a spend line item came from. Enforced by
@@ -1507,6 +1508,17 @@ class CostImportRun(_AuditMixin, Base):
         BigInteger, nullable=True
     )
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Warnings the provider's answer raised (a changed seat count, a domain
+    #: that will not auto-renew), shown on the vendor's Sources card. Never a
+    #: credential. (overview_09)
+    notices: Mapped[list] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb"), default=list
+    )
+    #: What the provider stated that is not money (a seat count, each
+    #: domain's expiry and AutoRenew flag). Never a credential. (overview_09)
+    facts: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb"), default=dict
+    )
 
 
 class SpendLineItem(_AuditMixin, Base):

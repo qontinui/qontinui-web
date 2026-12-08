@@ -534,6 +534,12 @@ async def _job_followup_reconcile() -> Any:
     return await run_followup_reconcile()
 
 
+async def _job_spend_collect() -> Any:
+    from app.spend.collect import collect_all_tenants
+
+    return await collect_all_tenants()
+
+
 async def _job_spend_evaluate() -> Any:
     from app.spend.evaluate import evaluate_all_tenants
 
@@ -794,6 +800,29 @@ def install_default_tasks(service: SchedulerService) -> None:
             coro=_job_spend_evaluate,
             cron="22 * * * *",
             timeout_seconds=300.0,
+            run_at_boot=True,
+        )
+    )
+
+    # Provider-reported spend: the SERVER PULL (plan Phase 7). For every
+    # vendor with a linked connector credential (or the pinned tenant's AWS
+    # task-role arm) pull through the same normaliser the ingest door uses,
+    # recorded as transport=pull. HOURLY with run_at_boot for the same
+    # redeploy reason as spend_evaluate; each connector bounds its own cadence
+    # (``min_pull_interval_hours``, at most 24 — AWS Cost Explorer: 12, so its
+    # $0.01 requests stay at two a day). Hourly ticks with a <= 24 h interval
+    # keep every pulled vendor inside the stale tolerance, which is set
+    # against the fleet's DAILY collector (app.spend.freshness STALE_SLACK).
+    # At :12 so it shares no tick with the */10, */15 and 5-59/10 sweeps, and
+    # the :22 evaluate reads what this tick collected (it also evaluates each
+    # tenant it pulled for, straight away). Kill switch:
+    # QONTINUI_SCHEDULER_SPEND_COLLECT_ENABLED=0.
+    service.register(
+        ScheduledTask(
+            name="spend_collect",
+            coro=_job_spend_collect,
+            cron="12 * * * *",
+            timeout_seconds=900.0,
             run_at_boot=True,
         )
     )

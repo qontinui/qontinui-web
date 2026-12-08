@@ -52,6 +52,7 @@ ConnectorKey = Literal[
     "google_play_earnings",
     "google_workspace_seats",
     "upstash_billing",
+    "namecheap_domains",
 ]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 #: Stored without outer whitespace; unique per tenant ignoring case

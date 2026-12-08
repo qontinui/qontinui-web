@@ -19,6 +19,17 @@ can tell those apart.
   X - 1 - ceil(lag/24), and the X+1 run missed, the vendor turns stale at
   X+2 18:20 — 12 h after the next run (X+2 06:20) was due.
 
+  The SERVER pull (``app.spend.collect``) keeps the same tolerance rather
+  than one of its own: it ticks hourly and pulls each vendor at least every
+  ``min_pull_interval_hours`` (at most 24), re-fetching from the oldest day
+  not yet complete, so a healthy pulled vendor completes its due day well
+  inside the slack, and one that misses a whole day of pulls turns stale on
+  the same clock as a pushed one. A registry test pins the interval under
+  the slack.
+* A connector that reports NO money (``produces_money=False``: seat counts,
+  domain expiries) states a snapshot, not days: it is stale once its last ok
+  run is older than ``expected_lag_hours`` + :data:`STALE_SLACK`.
+
 Statuses: ``ok``; ``stale``; ``failed`` (the last run failed); ``never`` (a
 connector with no run); ``manual`` (no connector, but Costs-ledger money is
 attributed to it — the operator's own statement, nothing to link);
@@ -255,6 +266,17 @@ async def vendor_freshness(
             fresh.status = "failed"
             fresh.reason = f"last import failed: {last.error or 'no reason recorded'}"
             fresh.last_failed_at = last.finished_at or last.started_at
+        elif not spec.produces_money:
+            # A no-money connector (a seat count, domain expiries) states a
+            # snapshot, not days: it is fresh while its last good read is
+            # within the connector's lag plus the same slack.
+            horizon = now - timedelta(hours=spec.expected_lag_hours) - STALE_SLACK
+            if fresh.last_ok_at is None or fresh.last_ok_at < horizon:
+                fresh.status = "stale"
+                fresh.reason = (
+                    f"no successful read since {fresh.last_ok_at or 'ever'} "
+                    f"(expected every {spec.expected_lag_hours} h)"
+                )
         else:
             need = required_day(now, spec.expected_lag_hours)
             if fresh.newest_complete_day is None or fresh.newest_complete_day < need:

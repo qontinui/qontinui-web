@@ -287,7 +287,12 @@ def _vendor_crossings(
     for r in counted:
         by_scope_day[(r.scope_label or "(unscoped)", r.day)] += r.net_micros
     lag_hours = spec.expected_lag_hours if spec else 0
-    for back in range(spike_lookback_days(lag_hours), 0, -1):
+    # A connector may opt out of the spike rule (Play's fees follow revenue;
+    # a no-money connector has nothing to spike).
+    spike_days = (
+        spike_lookback_days(lag_hours) if spec is None or spec.spike_rule else 0
+    )
+    for back in range(spike_days, 0, -1):
         day = today - timedelta(days=back)
         # Incomplete days are skipped; a day spiked once keeps its period
         # key, so the overlapping lookback never fires it twice.
@@ -422,7 +427,7 @@ async def evaluate_tenant(
         + [
             spike_lookback_days(spec.expected_lag_hours)
             for v in vendors
-            if (spec := connector_spec(v.connector)) is not None
+            if (spec := connector_spec(v.connector)) is not None and spec.spike_rule
         ]
     )
     start = min(today - timedelta(days=lookback + window + 1), month_start)
