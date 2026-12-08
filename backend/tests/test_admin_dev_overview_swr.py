@@ -619,6 +619,35 @@ def test_eviction_reads_the_key_positions_the_handler_builds():
     assert any(k[admin_dev._K_GATE_ID] == "0123abcd" for k in keys)
 
 
+def test_one_gate_id_in_two_cases_is_one_cache_entry():
+    """Break: key the cache on gate_id as sent (review 22 A4)."""
+    from app.api.v1.endpoints import admin_dev
+
+    client = TestClient(_build_test_app())
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(return_value=_rows(1)),
+    ):
+        client.get("/api/v1/admin-dev/overview?gate_id=0123ABCD")
+        client.get("/api/v1/admin-dev/overview?gate_id=0123abcd")
+    ids = [
+        k[admin_dev._K_GATE_ID]
+        for k in admin_dev._last_good_cache
+        if k[admin_dev._K_GATE_ID] is not None
+    ]
+    assert ids == ["0123abcd"]
+
+
+def test_an_empty_search_is_refused_rather_than_cached():
+    """Break: drop q's min_length, so `q=` is its own cache key (review 22 A4)."""
+    client = TestClient(_build_test_app())
+    proxy = AsyncMock(return_value=_rows(1))
+    with patch("app.api.v1.endpoints.admin_dev._proxy_coord_get", new=proxy):
+        resp = client.get("/api/v1/admin-dev/overview?q=")
+    assert resp.status_code == 422
+    proxy.assert_not_awaited()
+
+
 def test_one_tenants_entries_never_evict_another_tenants(monkeypatch):
     """Break: bound the store as one pool (no per-tenant caps)."""
     from app.api.v1.endpoints import admin_dev

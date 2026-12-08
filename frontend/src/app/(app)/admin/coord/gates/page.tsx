@@ -1171,6 +1171,11 @@ function CoordGatesPageInner() {
     )
   );
 
+  // The reconnecting notice's age: only a kept read's own stamp dates it (a
+  // kept page carries it as `last_good_generated_at`); an absent or
+  // unreadable one is an unknown age, never the newest read's time.
+  const reconnectingAge = isoAgoLabel(overview?.last_good_generated_at, now);
+
   let emptyState: ReactNode = null;
   let emptyText: string | null = null;
   if (overview && !coordDown && list.rows.length === 0 && !verdictUnsupported) {
@@ -1197,7 +1202,14 @@ function CoordGatesPageInner() {
                 (matching === 0 || (matching === null && !moreOnServer))
               ? "No open gates in this tenant"
               : "No gates match these filters";
-    const hitCount = idHits?.kind === "found" ? idHits.rows.length : 0;
+    // The by-id lookup ignores the filters, so a hit sits outside them only
+    // when the rows on hand are this view's whole answer: not while they
+    // answer other filters, and not while a chip view's walk is unfinished.
+    const answerKnown =
+      !listIsForOtherFilters &&
+      !(decisionView && !skew && !oldestFirstComplete);
+    const hitCount =
+      answerKnown && idHits?.kind === "found" ? idHits.rows.length : 0;
     const outsideNote =
       hitCount === 1
         ? "1 gate with this id exists outside these filters."
@@ -1685,12 +1697,9 @@ function CoordGatesPageInner() {
           >
             <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
             <span>
-              Reconnecting to coord — showing data from{" "}
-              {isoAgoLabel(
-                overview.last_good_generated_at ?? overview.generated_at,
-                now
-              )}
-              . This recovers automatically.
+              Reconnecting to coord — showing data{" "}
+              {reconnectingAge ? `from ${reconnectingAge}` : "of unknown age"}.
+              This recovers automatically.
             </span>
           </div>
         )}

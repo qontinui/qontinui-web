@@ -397,6 +397,7 @@ async def get_dev_overview(
     ),
     q: str | None = Query(
         default=None,
+        min_length=1,
         max_length=200,
         description="Server-side search: id prefix, plan, phase, resource, "
         "claim kind, work unit id, an approval's question and continuation "
@@ -460,7 +461,9 @@ async def get_dev_overview(
         include_archived,
         would_reap,
         cursor,
-        gate_id,
+        # coord lowercases the id it matches (GateIdSel): one key per id,
+        # whatever its case.
+        gate_id.lower() if gate_id is not None else None,
         q,
         audience,
         predicate_kind,
