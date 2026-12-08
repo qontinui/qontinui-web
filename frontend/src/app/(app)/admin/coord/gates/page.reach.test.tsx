@@ -1553,31 +1553,72 @@ describe("select, empty states, order and frozen anchors", () => {
     });
     const answer = await screen.findByTestId("gates-empty");
     expect(answer.textContent).toBe("No approvals are waiting on an operator");
-    // Said from a persistent status region, so the answer is announced.
-    expect(answer.closest('[role="status"]')).toBe(
-      screen.getByTestId("gates-empty-region")
+    // Said from the page's persistent status region (mounted before any read
+    // answered), so the answer is announced; the visible copy is not a region.
+    const said = screen.getByTestId("gates-empty-status");
+    expect(said).toHaveAttribute("role", "status");
+    expect(said.textContent).toBe("No approvals are waiting on an operator");
+    expect(answer.closest('[role="status"]')).toBeNull();
+  });
+
+  it("29e: the empty-state status region exists before the first read answers", async () => {
+    // Break: mount the empty-state region with its first answer.
+    let release: () => void = () => {};
+    const pending = new Promise<void>((r) => (release = r));
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      await pending;
+      return serve([], o);
+    });
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    const region = screen.getByTestId("gates-empty-status");
+    expect(region.textContent).toBe("");
+    await act(async () => {
+      release();
+    });
+    await waitFor(() =>
+      expect(region.textContent).toBe("No approvals are waiting on an operator")
     );
+    expect(screen.getByTestId("gates-empty-status")).toBe(region);
+  });
+
+  it("29f: a walk whose last page is truncated with no cursor says the set is incomplete", async () => {
+    // Break: leave the walk complete when the last page is truncated.
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      o.audience === "operator" && o.limit !== 1
+        ? { ...serve([approval(1)], o), truncated: true, next_cursor: null }
+        : serve([approval(1)], o)
+    );
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    expect(screen.getByTestId("gates-cursor-stopped")).toBeInTheDocument();
   });
 
   it("29d: a walk with a kept last-good page anywhere in it says it is reconnecting", async () => {
-    // Break: take the walk's staleness from its last page alone.
-    const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
+    // Break: take the walk's staleness from its last page alone, or stamp it
+    // with the first or newest kept read rather than the oldest.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    const many = Array.from({ length: 401 }, (_, i) => approval(i + 1));
+    const keptAt: Record<string, number> = { "": 300_000, "c:200": 600_000 };
     coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       const env = serve(many, { ...o, limit: Math.min(o.limit ?? 200, 200) });
-      // Page 1 of the walk is a kept last-good copy; page 2 is fresh.
-      return o.audience === "operator" && o.limit !== 1 && !o.cursor
+      const ago = keptAt[o.cursor ?? ""];
+      // Page 1 is kept from 5 min ago, page 2 from 10 min ago, page 3 fresh.
+      return o.audience === "operator" && o.limit !== 1 && ago !== undefined
         ? {
             ...env,
             coord_reconnecting: true,
-            last_good_generated_at: new Date(NOW - 300_000).toISOString(),
+            last_good_generated_at: new Date(NOW - ago).toISOString(),
           }
         : env;
     });
     searchParams = new URLSearchParams("view=needs-operator");
     render(<CoordGatesPage />);
-    await waitFor(() => expect(rowIds()).toHaveLength(201));
+    await waitFor(() => expect(rowIds()).toHaveLength(401));
     expect(screen.getByTestId("gates-coord-reconnecting").textContent).toMatch(
-      /5 minutes? ago|5m ago|ago/
+      /showing data from 10m( \d+s)? ago/
     );
   });
 

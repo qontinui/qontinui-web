@@ -1091,6 +1091,94 @@ export function GatesTable({
                   const continuation =
                     continuationByGate.get(g.gate_id) ?? null;
                   const Chevron = expanded ? ChevronDown : ChevronRight;
+                  // The cells both row layouts share, written once.
+                  const gateCell = (
+                    <TableCell className="max-w-[18rem]">
+                      <div className="flex items-center gap-1.5">
+                        <Chevron
+                          className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden
+                        />
+                        <span
+                          className="truncate text-sm font-medium"
+                          title={g.title}
+                        >
+                          {g.title}
+                        </span>
+                        {/* The short gate id stays on the COLLAPSED row: it
+                      is the handle the search box prefix-matches on,
+                      so folding it away would hide the thing a
+                      deep-linked operator pastes. It rides inline
+                      rather than on a line of its own. */}
+                        <GateIdCell gate={g} />
+                      </div>
+                    </TableCell>
+                  );
+                  const verdictCell = (
+                    <TableCell>
+                      {/* R3 — one audited badge where there used to be a
+                    verdict badge PLUS a separate red "stale" word in
+                    the next column. */}
+                      <StatusBadge
+                        status={status}
+                        palette={GATE_STATUS_PALETTE}
+                      />
+                    </TableCell>
+                  );
+                  const flagsCell = (
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {/* Archived chip — with "Show archived gates" on,
+                      the page mixes live gates with retention-archived
+                      history; this says which row is which. */}
+                        {g.archived_at && (
+                          <Badge
+                            variant="outline"
+                            title={`archived ${formatAbsolute(g.archived_at)}`}
+                            data-testid="gates-archived"
+                          >
+                            archived
+                          </Badge>
+                        )}
+                        {g.muted && <Badge variant="secondary">muted</Badge>}
+                        <SnoozeBadge gate={g} />
+                        {/* Gate-class chip — registrant self-classification
+                      (free vocabulary; NULL/absent = unclassified → no
+                      chip, identical to today). */}
+                        {g.gate_class && (
+                          <Badge
+                            variant="outline"
+                            className="font-mono"
+                            data-testid="gates-gate-class"
+                          >
+                            {g.gate_class}
+                          </Badge>
+                        )}
+                      </div>
+                    </TableCell>
+                  );
+                  const actionsCell = (
+                    <TableCell
+                      className="text-right"
+                      // The action buttons open dialogs; a click here must
+                      // not toggle the row underneath them.
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {withheldReason(g.gate_id) ? (
+                        <span
+                          className="text-xs text-muted-foreground"
+                          data-testid="gates-actions-withheld"
+                        >
+                          {withheldReason(g.gate_id)}
+                        </span>
+                      ) : (
+                        <GateActions
+                          gate={g}
+                          onActed={() => onActed(g.gate_id)}
+                        />
+                      )}
+                    </TableCell>
+                  );
                   return (
                     <Fragment key={g.gate_id}>
                       <TableRow
@@ -1124,110 +1212,14 @@ export function GatesTable({
                             >
                               {formatAge(g.age_secs)}
                             </TableCell>
-                            <TableCell className="max-w-[18rem]">
-                              <div className="flex items-center gap-1.5">
-                                <Chevron
-                                  className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                                  aria-hidden
-                                />
-                                <span
-                                  className="truncate text-sm font-medium"
-                                  title={g.title}
-                                >
-                                  {g.title}
-                                </span>
-                                {/* The short gate id stays on the COLLAPSED row: it
-                              is the handle the search box prefix-matches on,
-                              so folding it away would hide the thing a
-                              deep-linked operator pastes. It rides inline
-                              rather than on a line of its own. */}
-                                <GateIdCell gate={g} />
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              {/* R3 — one audited badge where there used to be a
-                            verdict badge PLUS a separate red "stale" word in
-                            the next column. */}
-                              <StatusBadge
-                                status={status}
-                                palette={GATE_STATUS_PALETTE}
-                              />
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap gap-1">
-                                {/* Archived chip — with "Show archived gates" on,
-                              the page mixes live gates with retention-archived
-                              history; this says which row is which. */}
-                                {g.archived_at && (
-                                  <Badge
-                                    variant="outline"
-                                    title={`archived ${formatAbsolute(g.archived_at)}`}
-                                    data-testid="gates-archived"
-                                  >
-                                    archived
-                                  </Badge>
-                                )}
-                                {g.muted && (
-                                  <Badge variant="secondary">muted</Badge>
-                                )}
-                                <SnoozeBadge gate={g} />
-                                {/* Gate-class chip — registrant self-classification
-                              (free vocabulary; NULL/absent = unclassified → no
-                              chip, identical to today). */}
-                                {g.gate_class && (
-                                  <Badge
-                                    variant="outline"
-                                    className="font-mono"
-                                    data-testid="gates-gate-class"
-                                  >
-                                    {g.gate_class}
-                                  </Badge>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell
-                              className="text-right"
-                              // The action buttons open dialogs; a click here must
-                              // not toggle the row underneath them.
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              {withheldReason(g.gate_id) ? (
-                                <span
-                                  className="text-xs text-muted-foreground"
-                                  data-testid="gates-actions-withheld"
-                                >
-                                  {withheldReason(g.gate_id)}
-                                </span>
-                              ) : (
-                                <GateActions
-                                  gate={g}
-                                  onActed={() => onActed(g.gate_id)}
-                                />
-                              )}
-                            </TableCell>
+                            {gateCell}
+                            {verdictCell}
+                            {flagsCell}
+                            {actionsCell}
                           </>
                         ) : (
                           <>
-                            <TableCell className="max-w-[18rem]">
-                              <div className="flex items-center gap-1.5">
-                                <Chevron
-                                  className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                                  aria-hidden
-                                />
-                                <span
-                                  className="truncate text-sm font-medium"
-                                  title={g.title}
-                                >
-                                  {g.title}
-                                </span>
-                                {/* The short gate id stays on the COLLAPSED row: it
-                              is the handle the search box prefix-matches on,
-                              so folding it away would hide the thing a
-                              deep-linked operator pastes. It rides inline
-                              rather than on a line of its own. */}
-                                <GateIdCell gate={g} />
-                              </div>
-                            </TableCell>
+                            {gateCell}
                             <TableCell className="max-w-[16rem]">
                               <div
                                 className="truncate text-xs text-muted-foreground"
@@ -1242,15 +1234,7 @@ export function GatesTable({
                             <TableCell className="whitespace-nowrap text-sm">
                               {formatEta(g)}
                             </TableCell>
-                            <TableCell>
-                              {/* R3 — one audited badge where there used to be a
-                            verdict badge PLUS a separate red "stale" word in
-                            the next column. */}
-                              <StatusBadge
-                                status={status}
-                                palette={GATE_STATUS_PALETTE}
-                              />
-                            </TableCell>
+                            {verdictCell}
                             <TableCell>
                               <ContinuationCell status={continuation} />
                             </TableCell>
@@ -1271,58 +1255,8 @@ export function GatesTable({
                                 </span>
                               )}
                             </TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap gap-1">
-                                {/* Archived chip — with "Show archived gates" on,
-                              the page mixes live gates with retention-archived
-                              history; this says which row is which. */}
-                                {g.archived_at && (
-                                  <Badge
-                                    variant="outline"
-                                    title={`archived ${formatAbsolute(g.archived_at)}`}
-                                    data-testid="gates-archived"
-                                  >
-                                    archived
-                                  </Badge>
-                                )}
-                                {g.muted && (
-                                  <Badge variant="secondary">muted</Badge>
-                                )}
-                                <SnoozeBadge gate={g} />
-                                {/* Gate-class chip — registrant self-classification
-                              (free vocabulary; NULL/absent = unclassified → no
-                              chip, identical to today). */}
-                                {g.gate_class && (
-                                  <Badge
-                                    variant="outline"
-                                    className="font-mono"
-                                    data-testid="gates-gate-class"
-                                  >
-                                    {g.gate_class}
-                                  </Badge>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell
-                              className="text-right"
-                              // The action buttons open dialogs; a click here must
-                              // not toggle the row underneath them.
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              {withheldReason(g.gate_id) ? (
-                                <span
-                                  className="text-xs text-muted-foreground"
-                                  data-testid="gates-actions-withheld"
-                                >
-                                  {withheldReason(g.gate_id)}
-                                </span>
-                              ) : (
-                                <GateActions
-                                  gate={g}
-                                  onActed={() => onActed(g.gate_id)}
-                                />
-                              )}
-                            </TableCell>
+                            {flagsCell}
+                            {actionsCell}
                           </>
                         )}
                       </TableRow>

@@ -162,6 +162,7 @@ import {
   patchRow,
   qApplied,
   readAt,
+  readBefore,
   readChipCount,
   readLinked,
   readLinkedError,
@@ -377,7 +378,7 @@ function LiveRegion({
 /**
  * The reconnecting flag and last-good stamp of a walk after `next`: set when
  * any page so far was a kept last-good copy, stamped with the oldest kept
- * read (ISO timestamps, compared as text).
+ * read (compared by readBefore: coord writes 0 to 9 fraction digits).
  */
 function walkStaleness(
   sofar: DevOverview,
@@ -389,7 +390,7 @@ function walkStaleness(
   if (kept.length === 0) return {};
   return {
     coord_reconnecting: true,
-    last_good_generated_at: kept.reduce((a, b) => (a < b ? a : b)),
+    last_good_generated_at: kept.reduce((a, b) => (readBefore(b, a) ? b : a)),
   };
 }
 
@@ -672,6 +673,17 @@ function CoordGatesPageInner() {
               ...walkStaleness(data, next),
             };
           }
+          // A last page coord marks truncated, with no cursor to continue,
+          // left matching rows unread: the set is incomplete (the notice and
+          // the empty row say so), as for a read the server did not continue.
+          if (
+            !capped &&
+            !stopped &&
+            interrupted === null &&
+            data.truncated === true &&
+            !data.next_cursor
+          )
+            stopped = true;
           // An action's re-read can confirm a row of an early page while a
           // later page is still loading: lay the confirmed rows over every
           // page again, each by its own read time, so the walk's answer never
@@ -1179,6 +1191,7 @@ function CoordGatesPageInner() {
   );
 
   let emptyState: ReactNode = null;
+  let emptyText: string | null = null;
   if (overview && !coordDown && list.rows.length === 0 && !verdictUnsupported) {
     // A chip view read to its end, under the view now selected, is empty
     // because nothing waits on an operator: no filter of the operator's did
@@ -1203,6 +1216,7 @@ function CoordGatesPageInner() {
                 (matching === 0 || (matching === null && !moreOnServer))
               ? "No open gates in this tenant"
               : "No gates match these filters";
+    emptyText = text;
     const hitCount = idHits?.kind === "found" ? idHits.rows.length : 0;
     emptyState = (
       <div
@@ -1210,7 +1224,8 @@ function CoordGatesPageInner() {
         data-testid="gates-empty"
         data-content-id="gates-empty-state"
       >
-        {listIsForOtherFilters || decisionView ? (
+        {listIsForOtherFilters ||
+        (decisionView && text !== "No gates returned") ? (
           text
         ) : text === "No gates returned" ? (
           <>
@@ -1642,6 +1657,11 @@ function CoordGatesPageInner() {
            id whatever the filters, directly under the title. ---- */}
       {/* The Linked gate's status, said from a region that exists before the
            panel mounts (a region mounted with its text is often not read). */}
+      {/* The empty-state answer (e.g. that nothing waits on an operator),
+          said from a region that exists before the first read ends. */}
+      <LiveRegion testId="gates-empty-status" className="sr-only">
+        {emptyText}
+      </LiveRegion>
       <LiveRegion testId="gates-linked-status" className="sr-only">
         {linkedId && linked ? linkedStatusText(linked, linkedId) : null}
       </LiveRegion>
@@ -1743,11 +1763,7 @@ function CoordGatesPageInner() {
             footer={coordDown ? null : footer}
             loadedLabel={loadedNote}
           />
-          {/* Persistent, so the empty-state answer (e.g. that nothing waits
-              on an operator) is announced when a read ends. */}
-          <LiveRegion testId="gates-empty-region" className="">
-            {emptyState}
-          </LiveRegion>
+          {emptyState}
 
           {overview && <SummaryCards overview={overview} />}
 
