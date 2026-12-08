@@ -328,6 +328,13 @@ import {
   CI_REPO_AUTHOR_GLYPH_KINDS,
   CI_REPO_BADGE_CLASS,
 } from "@/app/(app)/admin/coord/ci/_lib/ciDashboardStatus";
+// The Train tab's per-repo CI strip — its main-verdict badge. Plan
+// `2026-09-13-a-push-only-deploy-workflow-reds-main-and-no-pr-can-clear-it`.
+import {
+  CI_VERDICT_ATTENTION_BY_VERDICT,
+  CI_VERDICT_AUTHOR_GLYPH_KINDS,
+  CI_VERDICT_BADGE_CLASS,
+} from "@/components/operations/ciVerdictStatus";
 import {
   CAPABILITY_ATTENTION_BY_STATE,
   CAPABILITY_AUTHOR_GLYPH_KINDS,
@@ -1024,6 +1031,15 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     palette: {
       badgeClass: CI_REPO_BADGE_CLASS,
       authorGlyphKinds: CI_REPO_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
+  {
+    surface: "CI repo strip (/admin/coord/pipeline, Train tab)",
+    module: "components/operations/ciVerdictStatus.ts",
+    attentionByKind: CI_VERDICT_ATTENTION_BY_VERDICT,
+    palette: {
+      badgeClass: CI_VERDICT_BADGE_CLASS,
+      authorGlyphKinds: CI_VERDICT_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
     },
   },
   {

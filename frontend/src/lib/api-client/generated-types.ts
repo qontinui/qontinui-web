@@ -10882,11 +10882,13 @@ export interface paths {
          *     Exposes ALL alert kinds. Its operator PAGE is gone (plan
          *     ``2026-09-18-notifications-are-agent-actions-and-alerts-are-agent-work``
          *     D7), but the read API stays for its consumers: the console's
-         *     ``RedMainBanner`` (``?kind=red_main``, reading each row's ``claimed`` /
-         *     ``claim`` fields) and agent tooling. The kind vocabulary is **served by
-         *     the API** — coord returns the distinct kind list in the response, so
-         *     neither this proxy nor a caller hardcodes it (an enumeration here went
-         *     stale the moment a new watcher shipped).
+         *     ``RedMainBanner`` (``?kind=red_main&kind=deploy_red``, reading each
+         *     row's ``claimed`` / ``claim`` fields, and on a ``deploy_red`` row coord's
+         *     live ``detail.blocks_merging`` plus ``detail.blocking_workflows`` — the
+         *     workflow(s) a blocking row is on) and agent tooling. The kind
+         *     vocabulary is **served by the API** — coord returns the distinct kind
+         *     list in the response, so neither this proxy nor a caller hardcodes it
+         *     (an enumeration here went stale the moment a new watcher shipped).
          *
          *     ``severity`` and ``kind`` are REPEATABLE
          *     (``?kind=stale_wip&kind=red_main``) so the UI can multi-select; they
@@ -52560,8 +52562,11 @@ export interface components {
          * @description One repo's CI status, mirroring coord's ``RepoCiRow`` wire shape.
          *
          *     ``main_verdict`` is coord's ``MainCiStatus`` rendering (``green`` /
-         *     ``red`` / ``unknown`` / ``vacuously_green``); any amber tone is a frontend
-         *     derivation from ``open_pr_checks`` counts, not a backend value.
+         *     ``red`` / ``unknown`` / ``vacuously_green`` / ``deploy_red``); any amber
+         *     tone is a frontend derivation from ``open_pr_checks`` counts, not a backend
+         *     value. ``deploy_red`` means main is green FOR MERGING while a push-only
+         *     deploy workflow is red, so it does NOT block merges; the field stays a
+         *     plain string so a token coord adds later is not refused here.
          *     ``vacuously_green`` is coord's zero-baseline arm — no required check has
          *     ever reported on main, so "green" is an absence of evidence, not a pass.
          *
@@ -52589,7 +52594,7 @@ export interface components {
             main_head_sha?: string | null;
             /**
              * Main Verdict
-             * @description "green" | "red" | "unknown" | "vacuously_green"
+             * @description "green" | "red" | "unknown" | "vacuously_green" | "deploy_red"
              */
             main_verdict: string;
             /**

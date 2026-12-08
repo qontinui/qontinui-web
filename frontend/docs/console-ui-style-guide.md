@@ -1302,17 +1302,18 @@ one module:
 > _"Two surfaces sharing one paragraph had already drifted; two surfaces sharing one
 > implementation cannot."_
 
-What `statusRow.tsx` provides (300 lines):
+What `statusRow.tsx` provides:
 
 | Export                                                                              | What it is                                                                                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `RowStatus<K>` (`:67`)                                                              | The minimum a row's status must carry: `kind`, `label`, `reason?`, `attention`, `dwellEvidence?`. `prPipeline`'s `UnifiedStatus` is structurally assignable to it, as `alertStatus`'s `AlertStatus` was until that module was deleted (§3.4). |
-| `AUTHOR_RED` / `WAITING_AMBER` / `CI_YELLOW` / `INERT` (`:82`, `:84`, `:86`, `:88`) | The three colour families plus inert, **exported** — so a second surface cannot pick its own red.                                                                                                                                             |
-| `STATUS_BADGE_CLASS` (`:96`), `AUTHOR_GLYPH_KINDS` (`:139`)                         | The merge pipeline's own kind→class table and `✕`-glyph set, beside the families they are built from.                                                                                                                                         |
-| `StatusPalette<K>` (`:170`)                                                         | Everything a surface supplies to render its own badges: `badgeClass`, `authorGlyphKinds`, `doneGlyphKinds?`, `unknownNote?`. One object, so each surface's agreement test has a single thing to audit.                                        |
-| `rowAccentClass(status)` (`:182`)                                                   | R4, over `Pick<RowStatus, "attention">`.                                                                                                                                                                                                      |
-| `StatusBadge({status, palette, className})` (`:197`)                                | R3 + the colourblind-safe glyph rule + the native-`title` "why".                                                                                                                                                                              |
-| `RowTime({at, verb, prefix, absent, className})` (`:265`)                           | The right-hand timestamp, with an **explicit** rendering for "this row has no time" rather than a blank or a fabricated one.                                                                                                                  |
+| `AUTHOR_RED` / `WAITING_AMBER` / `CI_YELLOW` / `INERT` (`:82`, `:84`, `:87`, `:90`) | The three colour families plus inert, **exported** — so a second surface cannot pick its own red.                                                                                                                                             |
+| `ATTENTION_DOT_CLASS` / `AUTHOR_DOT_RING` (`:123`, `:135`)                          | A status dot's fill by attention, and the hollow red ring for an `author` state that must not read as the filled one (a red deploy beside a red main, §3.18). Exported so a dot's red and amber come from here too (§4.1).                    |
+| `STATUS_BADGE_CLASS` (`:143`), `AUTHOR_GLYPH_KINDS` (`:205`)                        | The merge pipeline's own kind→class table and `✕`-glyph set, beside the families they are built from.                                                                                                                                         |
+| `StatusPalette<K>` (`:239`)                                                         | Everything a surface supplies to render its own badges: `badgeClass`, `authorGlyphKinds`, `doneGlyphKinds?`, `unknownNote?`. One object, so each surface's agreement test has a single thing to audit.                                        |
+| `rowAccentClass(status)` (`:251`)                                                   | R4, over `Pick<RowStatus, "attention">`.                                                                                                                                                                                                      |
+| `StatusBadge({status, palette, className})` (`:297`)                                | R3 + the colourblind-safe glyph rule + the native-`title` "why".                                                                                                                                                                              |
+| `RowTime({at, verb, prefix, absent, className})` (`:365`)                           | The right-hand timestamp, with an **explicit** rendering for "this row has no time" rather than a blank or a fabricated one.                                                                                                                  |
 
 It is deliberately **type-only** on `prPipeline`, so a surface using these
 primitives does not bundle 1576 lines of merge-train derivation. **Keep that
@@ -1966,6 +1967,24 @@ are recorded rather than shipped silently:
   anchor shows nothing, since an unparented or unanchored topic is a normal
   state rather than an unknown one.
 
+### 3.18 The deploy-red signal — recorded under §6.4
+
+Coord's `deploy_red` verdict and its `deploy_red:<repo>` alert (plan
+`2026-09-13-a-push-only-deploy-workflow-reds-main-and-no-pr-can-clear-it`
+Phase 2.4) reach three surfaces: the CI repo strip (`/admin/coord/pipeline`,
+Train tab), the CI dashboard (§3.6) and the red-main banner in the coord
+layout. They compose `StatusBadge` and the banner's existing row, register one
+palette in `CONSOLE_PALETTES` (`CI_VERDICT_PALETTE`, from
+`components/operations/ciVerdictStatus.ts`, whose wording table the
+dashboard's verdict cell reads too), and add a `main_deploy_red` kind to the
+dashboard's repo palette. Beside §3.6, two things are recorded rather than
+shipped silently:
+
+| Pattern                                 | Where                                                                                       | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Why it is not an existing rule                                                                                                                                                                                                                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A hollow red status dot**             | `operations/CiRepoStrip.tsx` (`dotClass`), from `console/statusRow.tsx` (`AUTHOR_DOT_RING`) | A repo whose deploy is red gets a red RING where a red main gets the filled `ATTENTION_DOT_CLASS.author` dot. Both are `author`: nothing clears a red deploy but a fix, so it is never amber. The badge beside it reads `✕ deploy: red`, never `✕ main: red`, because the wording table, not the verdict's name, decides a badge's subject. The ring's red comes from `statusRow`, like every dot's red and amber (§4.1).                                                                                                                                                  | R3 gives the hue by whose move it is, and §4.1 the glyph. Neither covers two `author` states that must not be mistaken for each other on a dot too small for words: a red main counts toward merging, and a red deploy does not. The ring is the only difference in shape, and it always sits beside words that say which. |
+| **A deploy row in the red-main banner** | `components/admin/coord/RedMainBanner.tsx`                                                  | One poll reads `red_main` and `deploy_red` alerts. A deploy row takes the red main's row treatment whatever coord's `blocks_merging` says, and only its words differ: still counted toward main-red (worded as a red main, never as a land freeze), "this deploy failure does not block merges", or no merge claim at all. It has no dashed edge: §4.1 gives dashed to the calm `none` family and §3.12 to "provisional", and a red deploy is neither. Beside its repo's red-main row, sorted below it, it points at that row ("the red main above") without restating it. | The banner carried one kind. R3 makes the hue the same for both kinds, since someone must act on either, so the difference is carried by words, which R8 already requires to be plain. Writing it down stops the next author reaching for a second look (a dashed or darker row) to say "does not block merges".           |
+
 ---
 
 ## 4. The attention palette
@@ -2004,7 +2023,7 @@ Three clauses in that table are load-bearing and each is spelled out in
 Defined once at `MergePipeline.tsx:96-99`. **On `main` those four constants are
 module-private — they are not exported, so grepping for an import of them finds
 nothing.** qontinui-web#986 moved them into a shared module and Phase 1 moved that module
-into the console layer: they are now `console/statusRow.tsx:82-88`, **exported**
+into the console layer: they are now `console/statusRow.tsx:82-90`, **exported**
 for cross-surface reuse (both unlanded — see the §3.1 caveat). Either way the rule is
 the same: nothing else may mint a red or an amber.
 
@@ -2071,7 +2090,7 @@ cases the original bug got wrong (`prPipeline.test.ts:1678-1680`):
 `checks-pending` → `none`, `awaiting-ci` → `none`, `checks-failing` → `author`.
 
 **A console surface with statuses ships its own kind→attention table and its own
-agreement test.** `console/statusRow.tsx:170` (`StatusPalette<K>`) exists to make
+agreement test.** `console/statusRow.tsx:239` (`StatusPalette<K>`) exists to make
 that one object per surface rather than four loose constants, and Phase 1's
 `console/attention.ts` (`paletteDisagreements`) makes the agreement assertion
 itself shared — see §3.2.
