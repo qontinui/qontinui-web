@@ -708,12 +708,20 @@ function ActiveClaimsSection() {
                       data-count={gateText}
                     >
                       {gateText === "–" ? (
+                        // One accessible reason, said once: screen readers
+                        // read the text; it shows on hover and on keyboard
+                        // focus for sighted users (a title shows on neither
+                        // focus nor touch).
                         <span
-                          className="text-xs text-muted-foreground"
-                          title={anchorGateUnknownReason(reading) ?? undefined}
+                          className="group text-xs text-muted-foreground"
+                          tabIndex={0}
+                          data-testid="claims-gate-unknown"
                         >
                           <span aria-hidden="true">–</span>
-                          <span className="sr-only">
+                          <span
+                            className="sr-only group-hover:not-sr-only group-focus-visible:not-sr-only group-hover:block group-focus-visible:block"
+                            data-testid="claims-gate-unknown-reason"
+                          >
                             {anchorGateUnknownReason(reading)}
                           </span>
                         </span>

@@ -345,6 +345,27 @@ export default function CoordGatesPage() {
   );
 }
 
+/**
+ * A persistent `role="status"` region. Notices render inside it, so the region
+ * exists before its text changes. `gap` spaces the notices and cancels the
+ * parent's `space-y` gap while the region is empty.
+ */
+function LiveRegion({
+  testId,
+  gap,
+  children,
+}: {
+  testId: string;
+  gap: string;
+  children: ReactNode;
+}) {
+  return (
+    <div role="status" data-testid={testId} className={`flex flex-col ${gap}`}>
+      {children}
+    </div>
+  );
+}
+
 function CoordGatesPageInner() {
   const searchParams = useSearchParams();
   const urlView = parseView(searchParams?.get("view") ?? null);
@@ -1158,13 +1179,15 @@ function CoordGatesPageInner() {
                 ? `The lookup of gate id ${idText} failed; Refresh to retry.`
                 : null;
 
+  // One live region, mounted whether or not a notice shows, so a screen
+  // reader announces a notice when it appears (a region mounted together with
+  // its text is often not announced).
   const notices = (
-    <>
+    <LiveRegion testId="gates-notices" gap="gap-3 empty:-mb-3">
       {skew && (
         <div
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
           data-testid="gates-skew-notice"
-          role="status"
         >
           {/* "Not confirmed", never "not applied": an older coord applies
               `verdict` without echoing it, so the page cannot tell the two
@@ -1183,7 +1206,6 @@ function CoordGatesPageInner() {
         <div
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
           data-testid="gates-verdict-unsupported"
-          role="status"
         >
           This server cannot filter by {verdictUnsupported} yet.
         </div>
@@ -1192,7 +1214,6 @@ function CoordGatesPageInner() {
         <div
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
           data-testid="gates-cursor-stopped"
-          role="status"
         >
           The server did not continue from the last row; showing what is loaded.
           {decisionView &&
@@ -1203,7 +1224,6 @@ function CoordGatesPageInner() {
         <div
           className="rounded-md border border-border px-3 py-2 text-xs text-muted-foreground"
           data-testid="gates-cursor-restarted"
-          role="status"
         >
           The list restarted from the newest gates: the server no longer accepts
           the old position.
@@ -1213,7 +1233,6 @@ function CoordGatesPageInner() {
         <div
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
           data-testid="gates-walk-interrupted"
-          role="status"
         >
           Coord became unavailable while this set was loading (
           {list.walkInterrupted}); showing the {list.rows.length} loaded. The
@@ -1225,7 +1244,6 @@ function CoordGatesPageInner() {
         <div
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
           data-testid="gates-load-more-unavailable"
-          role="status"
         >
           Coord is unavailable ({moreUnavailable}); the next page was not
           loaded. Load more again to retry.
@@ -1235,7 +1253,6 @@ function CoordGatesPageInner() {
         <div
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
           data-testid="gates-walk-capped"
-          role="status"
         >
           Showing the newest {list.rows.length} of {matching ?? "?"}; the oldest
           are not loaded.
@@ -1245,7 +1262,6 @@ function CoordGatesPageInner() {
         <div
           className="flex items-center gap-2 text-xs text-muted-foreground"
           data-testid="gates-poll-paused"
-          role="status"
         >
           Auto-refresh paused while {list.pagesLoaded} pages are loaded ·
           <Button
@@ -1287,7 +1303,6 @@ function CoordGatesPageInner() {
           className="text-xs text-muted-foreground"
           data-testid="gates-id-lookup"
           data-kind={idHits?.kind}
-          role="status"
         >
           {idHitsNote}
         </div>
@@ -1303,14 +1318,13 @@ function CoordGatesPageInner() {
         <div
           className="text-xs text-muted-foreground"
           data-testid="gates-search-scope"
-          role="status"
         >
           This view searches gate id, plan, phase, resource key, claim kind,
           work unit, an approval&apos;s question and continuation text on the
           server, not the measures line of other gate kinds.
         </div>
       )}
-    </>
+    </LiveRegion>
   );
 
   const footer =
@@ -1555,37 +1569,39 @@ function CoordGatesPageInner() {
         </div>
       )}
 
-      {/* ---- Reconnecting hint (stale-while-revalidate over live data) ---- */}
-      {overview?.coord_reconnecting && (
-        <div
-          className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400"
-          data-testid="gates-coord-reconnecting"
-          role="status"
-        >
-          <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
-          <span>
-            Reconnecting to coord — showing data from{" "}
-            {isoAgoLabel(
-              overview.last_good_generated_at ?? overview.generated_at,
-              now
-            )}
-            . This recovers automatically.
-          </span>
-        </div>
-      )}
+      {/* One live region for both coord banners, mounted whether or not
+           either shows, so their appearance is announced. */}
+      <LiveRegion testId="gates-coord-banners" gap="gap-4 empty:-mb-4">
+        {/* ---- Reconnecting hint (stale-while-revalidate over live data) ---- */}
+        {overview?.coord_reconnecting && (
+          <div
+            className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400"
+            data-testid="gates-coord-reconnecting"
+          >
+            <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            <span>
+              Reconnecting to coord — showing data from{" "}
+              {isoAgoLabel(
+                overview.last_good_generated_at ?? overview.generated_at,
+                now
+              )}
+              . This recovers automatically.
+            </span>
+          </div>
+        )}
 
-      {/* ---- coord-unavailable banner (cold-start outage: empty envelope).
+        {/* ---- coord-unavailable banner (cold-start outage: empty envelope).
            It owns the state: no skew notice, no "No gates match". ---- */}
-      {coordDown && overview && (
-        <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
-          data-testid="gates-coord-unavailable"
-          role="status"
-        >
-          coord is currently unavailable ({overview.coord_error}) — showing no
-          gates or rollout state. Retry with Refresh.
-        </div>
-      )}
+        {coordDown && overview && (
+          <div
+            className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
+            data-testid="gates-coord-unavailable"
+          >
+            coord is currently unavailable ({overview.coord_error}) — showing no
+            gates or rollout state. Retry with Refresh.
+          </div>
+        )}
+      </LiveRegion>
 
       {/* ---- The Needs-operator chip: coord's `needs_me` set ---- */}
       <ChipRow
@@ -1693,7 +1709,7 @@ function ChipRow({
           className="ml-2 tabular-nums font-mono"
           data-testid="gates-chip-count"
         >
-          {chip.count === null ? "–" : chip.count}
+          {chip.count === null ? <span aria-hidden="true">–</span> : chip.count}
           {chip.count !== null && chip.stale && (
             <span
               data-testid="gates-chip-count-stale"
@@ -1703,6 +1719,12 @@ function ChipRow({
             </span>
           )}
         </span>
+        {/* The dash is a glyph; its meaning is said in words. */}
+        {chip.count === null && (
+          <span className="sr-only" data-testid="gates-chip-count-unknown">
+            , count unknown
+          </span>
+        )}
       </Button>
       {/* Hidden only for a COUNTED zero: a count the read could not make is
           UNKNOWN, and the view stays one click away with the count said so. */}
