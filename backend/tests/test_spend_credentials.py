@@ -1263,7 +1263,16 @@ class TestAwsTenantPin:
                     ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
                     ChangeLog.action == "delete",
                 )
-                .values(created_at=func.now() + timedelta(seconds=1))
+                .values(
+                    created_at=select(func.max(ChangeLog.created_at))
+                    .where(
+                        ChangeLog.tenant_id == TENANT_A,
+                        ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
+                        ChangeLog.action != "delete",
+                    )
+                    .scalar_subquery()
+                    + timedelta(seconds=1)
+                )
             )
         recorded = (
             await async_db_session.execute(
@@ -1430,6 +1439,14 @@ class TestAwsTenantPin:
         )
         assert len(ce) == reads_before
         assert await run_count() == runs_before
+
+        # The way out: unlinking records the change even though the vault had
+        # nothing left to remove, and the task role serves again.
+        gone = await admin.delete(f"{SPEND}/connectors/aws_cost_explorer/credential")
+        assert gone.status_code == 200, gone.text
+        await _age_pull_runs(async_db_session, vendor_id, timedelta(hours=13))
+        assert await collect_vendor(async_db_session, vendor, NOW) == "ok"
+        assert ce[-1][0] == "task_role" and len(ce) > reads_before
 
     async def test_a_vault_outage_before_any_pull_reads_nothing(
         self, async_db_session, admin, ce

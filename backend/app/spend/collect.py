@@ -130,7 +130,9 @@ async def _last_ok_source(db: AsyncSession, vendor: Vendor) -> str | None:
     )
 
 
-async def _secret_arm_chosen(db: AsyncSession, tenant_id: UUID, connector: str) -> bool:
+async def secret_arm_recorded(
+    db: AsyncSession, tenant_id: UUID, connector: str
+) -> bool:
     """Whether the tenant's NEWEST credential change for this connector links
     a stored (``secret``-arm) credential — the arm recorded at link time, read
     without the vault. Deciding by the newest row, not by comparing a link's
@@ -160,7 +162,7 @@ async def _task_role_survives_outage(db: AsyncSession, vendor: Vendor) -> bool:
     already running finished after the link."""
     if await _last_ok_source(db, vendor) != TASK_ROLE_SOURCE:
         return False
-    return not await _secret_arm_chosen(db, vendor.tenant_id, vendor.connector or "")
+    return not await secret_arm_recorded(db, vendor.tenant_id, vendor.connector or "")
 
 
 def _newest(*stamps: datetime | None) -> datetime | None:
@@ -224,7 +226,7 @@ async def collect_vendor(db: AsyncSession, vendor: Vendor, now: datetime) -> str
     if (
         arm == "task_role"
         and not credential
-        and await _secret_arm_chosen(db, vendor.tenant_id, vendor.connector or "")
+        and await secret_arm_recorded(db, vendor.tenant_id, vendor.connector or "")
     ):
         # The vault holds no secret, yet the tenant's newest recorded choice is
         # its own role (a link whose secret was later lost, removed outside

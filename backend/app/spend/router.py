@@ -25,6 +25,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+import anyio
 import structlog
 from fastapi import (
     APIRouter,
@@ -55,6 +56,7 @@ from app.overview.permissions import (
     resolve_overview_access,
 )
 from app.spend import credentials
+from app.spend.collect import secret_arm_recorded
 from app.spend.connectors import CONNECTORS, CredentialRejected, IngestQuery
 from app.spend.ingest import ingest_payload
 from app.spend.summary import (
@@ -699,7 +701,9 @@ async def link_credential(
     # earlier role, the new value is validated, and deleting it would leave
     # nothing stored under a ``secret`` record (the collector also refuses to
     # read in that state, but the tenant would have lost a working link).
-    had_secret = before.status == "linked" and before.arm == "secret"
+    # Decided from the same record the collector reads (not the per-process
+    # vault cache), so the route and the collector agree by construction.
+    had_secret = await secret_arm_recorded(db, access.tenant_id, connector)
     try:
         await change_log.record(
             db,
@@ -717,16 +721,19 @@ async def link_credential(
         )
         await db.commit()
     except BaseException as exc:
-        try:
-            await db.rollback()
-        except Exception:  # noqa: BLE001 — the undo below must still run
-            pass
         undo = "kept_relink" if had_secret else "undone"
-        if not had_secret:
+        # Shielded: under a cancel scope a cancellation is re-delivered at
+        # every await, which would otherwise skip the undo.
+        with anyio.CancelScope(shield=True):
             try:
-                await credentials.unlink(access.tenant_id, connector)
-            except Exception as undo_exc:  # noqa: BLE001 — logged by type only
-                undo = f"undo_failed:{type(undo_exc).__name__}"
+                await db.rollback()
+            except Exception:  # noqa: BLE001 — the undo below must still run
+                pass
+            if not had_secret:
+                try:
+                    await credentials.unlink(access.tenant_id, connector)
+                except Exception as undo_exc:  # noqa: BLE001 — logged by type only
+                    undo = f"undo_failed:{type(undo_exc).__name__}"
         logger.error(
             "spend_credential_link_unrecorded",
             connector=connector,
@@ -759,7 +766,11 @@ async def unlink_credential(
             content={"error": "credential_store_unavailable", "reason": exc.reason},
         )
     after = await credentials.status(access.tenant_id, connector)
-    if removed:
+    # A secret record over an already-empty vault (a lost or removed secret)
+    # makes the collector skip the vendor; recording the unlink is the
+    # tenant's way back to the task role, so it is recorded even when the
+    # vault had nothing left to remove.
+    if removed or await secret_arm_recorded(db, access.tenant_id, connector):
         await change_log.record(
             db,
             tenant_id=access.tenant_id,
