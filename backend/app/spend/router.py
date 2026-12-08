@@ -681,9 +681,10 @@ async def list_connectors(
     exact scope to grant. No credential state and no values.
 
     ``issued`` carries the values qontinui issues this project (the AWS
-    ExternalId) to a project administrator only: it is ``null`` when the
-    caller is not a project administrator (the value exists and is withheld),
-    and ``{}`` when the connector issues nothing."""
+    ExternalId) to a project administrator only. It is ``null`` when the
+    caller is not a project administrator (withheld; says nothing about
+    whether anything is issued), and, for an administrator, ``{}`` when the
+    connector issues nothing."""
     show_issued = access.can_edit("project_admin")
     return {
         "connectors": [
@@ -697,8 +698,9 @@ async def list_connectors(
                 "help": spec.credential_help,
                 # Values qontinui ISSUES this project (the AWS ExternalId) —
                 # not secrets, shown so the tenant's administrator can
-                # configure its side. Least privilege: ``None`` (withheld) for
-                # anyone else, never ``{}`` (which means nothing is issued).
+                # configure its side. Least privilege: ``None`` (withheld,
+                # whether or not anything is issued) for anyone else, never
+                # ``{}`` (which tells an administrator nothing is issued).
                 "issued": (
                     (
                         spec.issued_fields(access.tenant_id)

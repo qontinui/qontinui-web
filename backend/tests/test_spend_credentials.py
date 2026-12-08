@@ -2156,3 +2156,74 @@ class TestIssuedIsAdminOnly:
             assert by_key["github_billing"]["issued"] == {}
         else:
             assert all(c["issued"] is None for c in by_key.values())
+
+
+class TestReadInFlightAcrossAWrite:
+    """A vault read in flight while link/unlink completes on the same replica
+    must not cache its older answer over the write's (the generation guard)."""
+
+    GITHUB = f"qontinui/development/web/spend/{TENANT_A}/github_billing"
+
+    @pytest.fixture()
+    def gated(self):
+        import asyncio
+
+        from app.spend import credentials
+
+        class GatedStore(credentials.MemoryStore):
+            """The next ``get`` reads its value, then waits on ``release``."""
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.armed = False
+                self.entered = asyncio.Event()
+                self.release = asyncio.Event()
+
+            async def get(self, name: str) -> str | None:
+                value = self.values.get(name)
+                if self.armed:
+                    self.armed = False
+                    self.entered.set()
+                    await self.release.wait()
+                return value
+
+        store = GatedStore()
+        credentials.set_store(store)
+        return store
+
+    async def test_a_read_in_flight_across_a_link_does_not_cache_absence(
+        self, gated, provider
+    ) -> None:
+        import asyncio
+
+        from app.spend import credentials
+
+        provider(_github_ok)
+        gated.armed = True
+        racing = asyncio.create_task(credentials.status(TENANT_A, "github_billing"))
+        await gated.entered.wait()
+        linked = await credentials.link(
+            TENANT_A, "github_billing", {"token": SENTINEL, "org": "o"}, {}
+        )
+        assert linked.status == "linked"
+        gated.release.set()
+        assert (await racing).status == "not_linked"  # it read before the link
+        after = await credentials.status(TENANT_A, "github_billing")
+        assert (after.status, after.arm) == ("linked", "secret")
+
+    async def test_a_read_in_flight_across_an_unlink_does_not_recache_the_value(
+        self, gated
+    ) -> None:
+        import asyncio
+
+        from app.spend import credentials
+
+        gated.values[self.GITHUB] = json.dumps({"token": SENTINEL, "org": "o"})
+        gated.armed = True
+        racing = asyncio.create_task(credentials.status(TENANT_A, "github_billing"))
+        await gated.entered.wait()
+        assert await credentials.unlink(TENANT_A, "github_billing") is True
+        gated.release.set()
+        assert (await racing).status == "linked"  # it read before the unlink
+        after = await credentials.status(TENANT_A, "github_billing")
+        assert after.status == "not_linked"

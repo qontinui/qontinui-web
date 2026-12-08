@@ -230,6 +230,13 @@ _store: SecretStore | None = None
 _cache: dict[tuple[UUID, str], tuple[float, dict[str, Any] | None]] = {}
 #: (tenant, connector) -> (monotonic expiry, the vault's failure).
 _errors: dict[tuple[UUID, str], tuple[float, StoreUnavailable]] = {}
+#: (tenant, connector) -> generation, bumped by every writer that changes the
+#: stored credential (link, unlink). A vault read records the generation
+#: before it awaits the store and writes its answer to the caches only if no
+#: writer ran meanwhile — otherwise a read in flight across a link would cache
+#: its pre-link absence over the linked value (and one across an unlink would
+#: re-cache the unlinked value for :data:`CACHE_SECONDS`).
+_gen: dict[tuple[UUID, str], int] = {}
 #: The clock every cache expiry reads. A module seam so tests can move it
 #: without patching ``time.monotonic`` process-wide (asyncio reads that too).
 _monotonic = time.monotonic
@@ -260,6 +267,7 @@ def set_store(store: SecretStore | None) -> None:
     _store = store
     _cache.clear()
     _errors.clear()
+    _gen.clear()
 
 
 def secret_name(tenant_id: UUID, connector: str) -> str:
@@ -301,11 +309,31 @@ class CredentialStatus:
         return {"connector": connector, "status": self.status, "arm": self.arm}
 
 
+def _parse(raw: str | None) -> dict[str, Any] | None:
+    """The stored JSON object, or ``None`` for no stored secret."""
+    if raw is None:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        parsed = None
+    if not isinstance(parsed, dict):
+        raise StoreUnavailable("store_error", "the stored credential is not an object")
+    return parsed
+
+
+def _bump(key: tuple[UUID, str]) -> None:
+    """Mark a write to the stored credential, so a read in flight across it
+    does not cache its older answer."""
+    _gen[key] = _gen.get(key, 0) + 1
+
+
 async def _load(
     tenant_id: UUID, connector: str, *, fresh: bool = False
 ) -> dict[str, Any] | None:
     key = (tenant_id, connector)
     now = _monotonic()
+    gen = _gen.get(key, 0)
     if not fresh:
         hit = _cache.get(key)
         if hit is not None and hit[0] > now:
@@ -316,25 +344,20 @@ async def _load(
     try:
         raw = await get_store().get(secret_name(tenant_id, connector))
     except StoreUnavailable as exc:
-        _errors[key] = (now + ERROR_CACHE_SECONDS, exc)
-        # A cached absence is checked before ``_errors``; left in place it
-        # would mask this outage as ``not_linked``. Drop it so the failure
-        # is what the next cached read reports.
-        if (hit := _cache.get(key)) is not None and hit[1] is None:
-            _cache.pop(key, None)
+        if _gen.get(key, 0) == gen:
+            _errors[key] = (now + ERROR_CACHE_SECONDS, exc)
+            # A cached absence is checked before ``_errors``; left in place it
+            # would mask this outage as ``not_linked``. Drop it so the failure
+            # is what the next cached read reports.
+            if (hit := _cache.get(key)) is not None and hit[1] is None:
+                _cache.pop(key, None)
         raise
+    if _gen.get(key, 0) != gen:
+        # A link or unlink ran while this read was in flight: its answer
+        # predates that write, so it is returned but never cached.
+        return _parse(raw)
     _errors.pop(key, None)
-    value: dict[str, Any] | None = None
-    if raw is not None:
-        try:
-            parsed = json.loads(raw)
-        except ValueError:
-            parsed = None
-        if not isinstance(parsed, dict):
-            raise StoreUnavailable(
-                "store_error", "the stored credential is not an object"
-            )
-        value = parsed
+    value = _parse(raw)
     if value is None:
         _cache[key] = (now + ABSENT_CACHE_SECONDS, None)
     else:
@@ -439,6 +462,7 @@ async def link(
             f"validating with {spec.provider} failed ({type(exc).__name__})",
         ) from None
     await get_store().put(secret_name(tenant_id, connector), json.dumps(clean))
+    _bump((tenant_id, connector))
     _cache[(tenant_id, connector)] = (_monotonic() + CACHE_SECONDS, clean)
     _errors.pop((tenant_id, connector), None)
     logger.info(
@@ -450,6 +474,7 @@ async def link(
 async def unlink(tenant_id: UUID, connector: str) -> bool:
     """Delete the stored credential. True when one existed."""
     removed = await get_store().delete(secret_name(tenant_id, connector))
+    _bump((tenant_id, connector))
     _cache[(tenant_id, connector)] = (_monotonic() + ABSENT_CACHE_SECONDS, None)
     _errors.pop((tenant_id, connector), None)
     logger.info(
