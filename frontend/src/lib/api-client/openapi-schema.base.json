@@ -2288,6 +2288,105 @@
         "title": "AggregatedTaskRuns",
         "type": "object"
       },
+      "AlertOut": {
+        "properties": {
+          "coord_status": {
+            "title": "Coord Status",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "fired_at": {
+            "format": "date-time",
+            "title": "Fired At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "observed_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Micros"
+          },
+          "period_key": {
+            "title": "Period Key",
+            "type": "string"
+          },
+          "push_status": {
+            "title": "Push Status",
+            "type": "string"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "scope_key": {
+            "title": "Scope Key",
+            "type": "string"
+          },
+          "threshold_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold Micros"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          }
+        },
+        "required": [
+          "id",
+          "rule",
+          "scope_key",
+          "period_key",
+          "observed_micros",
+          "threshold_micros",
+          "fired_at",
+          "push_status",
+          "resolved_at",
+          "vendor_id",
+          "coord_status",
+          "detail"
+        ],
+        "title": "AlertOut",
+        "type": "object"
+      },
       "AlertPreferences": {
         "additionalProperties": false,
         "properties": {
@@ -53062,6 +53161,93 @@
         "title": "RenderLogWithImages",
         "type": "object"
       },
+      "Renewal": {
+        "description": "An annual recurring cost (from the Costs page) falling due soon.",
+        "properties": {
+          "amount_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Micros"
+          },
+          "auto_renew": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Renew"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "renews_on": {
+            "format": "date",
+            "title": "Renews On",
+            "type": "string"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          },
+          "vendor_name": {
+            "title": "Vendor Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vendor_id",
+          "vendor_name",
+          "description",
+          "renews_on",
+          "amount_micros",
+          "currency"
+        ],
+        "title": "Renewal",
+        "type": "object"
+      },
+      "RenewalsRead": {
+        "description": "The ``GET /overview/spend/renewals`` body.",
+        "properties": {
+          "renewals": {
+            "items": {
+              "$ref": "#/components/schemas/Renewal"
+            },
+            "title": "Renewals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "renewals"
+        ],
+        "title": "RenewalsRead",
+        "type": "object"
+      },
       "ReplayBundleCreate": {
         "additionalProperties": false,
         "properties": {
@@ -58598,6 +58784,65 @@
         "title": "SemanticSearchResultItem",
         "type": "object"
       },
+      "SeriesPoint": {
+        "properties": {
+          "discount_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discount Micros"
+          },
+          "gross_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Micros"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "net_micros": {
+            "title": "Net Micros",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          }
+        },
+        "required": [
+          "key",
+          "vendor_id",
+          "net_micros",
+          "gross_micros",
+          "discount_micros",
+          "source"
+        ],
+        "title": "SeriesPoint",
+        "type": "object"
+      },
       "SessionArtifactDetail": {
         "description": "Head row plus the turn index.\n\n``turn_index_state`` is not decoration. ``not_requested`` and\n``unavailable`` are both distinct from ``present`` with an empty list,\nbecause \"we did not look\" and \"the body is gone\" must never render as\n\"this session has no turns\".",
         "properties": {
@@ -63535,6 +63780,77 @@
           "can_edit"
         ],
         "title": "SpendRulesList",
+        "type": "object"
+      },
+      "SpendSummary": {
+        "description": "The ``GET /overview/spend/summary`` body. Declared as the route's\n``response_model`` so the OpenAPI snapshot (and the frontend's generated\ntypes) carry its shape; ``from`` is a Python keyword, hence the alias.",
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/AlertOut"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesPoint"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/Totals"
+          },
+          "unattributed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnattributedSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vendors": {
+            "items": {
+              "$ref": "#/components/schemas/VendorSummary"
+            },
+            "title": "Vendors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "currency",
+          "from",
+          "to",
+          "generated_at",
+          "vendors",
+          "unattributed",
+          "series",
+          "totals",
+          "alerts"
+        ],
+        "title": "SpendSummary",
         "type": "object"
       },
       "StateAnnotation": {
@@ -70851,6 +71167,32 @@
         "title": "TopMatch",
         "type": "object"
       },
+      "Totals": {
+        "properties": {
+          "net_micros": {
+            "title": "Net Micros",
+            "type": "integer"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "unknown_vendors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown Vendors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "net_micros",
+          "partial",
+          "unknown_vendors"
+        ],
+        "title": "Totals",
+        "type": "object"
+      },
       "TrainValTestSplit": {
         "description": "Train/val/test split configuration",
         "properties": {
@@ -73475,6 +73817,93 @@
         "title": "UIBridgeTransitionUpdate",
         "type": "object"
       },
+      "UnattributedSummary": {
+        "description": "Costs-ledger money whose vendor text names no vendor here \u2014 counted in\nevery org-wide figure and in no vendor's. Its figures follow the same\nrule: ``null`` over a window holding a period awaiting its amount or a\nday of money in another currency.",
+        "properties": {
+          "awaiting_amount_days": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Awaiting Amount Days",
+            "type": "array"
+          },
+          "foreign_currency_days": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Foreign Currency Days",
+            "type": "array"
+          },
+          "last_month_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Month Micros"
+          },
+          "month_to_date_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month To Date Micros"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "today_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today Micros"
+          },
+          "yesterday_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yesterday Micros"
+          }
+        },
+        "required": [
+          "status_reason",
+          "awaiting_amount_days",
+          "foreign_currency_days",
+          "month_to_date_micros",
+          "today_micros",
+          "yesterday_micros",
+          "last_month_micros"
+        ],
+        "title": "UnattributedSummary",
+        "type": "object"
+      },
       "UnavailableOutcome": {
         "description": "The resolver was not answered \u2014 UNKNOWN, never a pick.\n\n- ``no_credential``      \u2014 no caller bearer to forward (e.g. a scheduled\n                           job with no request behind it).\n- ``coord_unreachable``  \u2014 connect error or timeout.\n- ``not_deployed``       \u2014 coord answered 404/405: the door is not on the\n                           running coord build yet.\n- ``refused``            \u2014 coord refused the principal (401/403) or the\n                           body (400); ``code`` carries coord's error code.\n- ``upstream_error``     \u2014 coord answered 5xx.\n- ``malformed_response`` \u2014 a 200 that is not the contract.\n- ``misconfigured``      \u2014 the coord base URL is unset or not a URL.",
         "properties": {
@@ -74918,7 +75347,8 @@
                   "anthropic_cost_report",
                   "google_play_earnings",
                   "google_workspace_seats",
-                  "upstash_billing"
+                  "upstash_billing",
+                  "namecheap_domains"
                 ],
                 "type": "string"
               },
@@ -74984,7 +75414,8 @@
                   "anthropic_cost_report",
                   "google_play_earnings",
                   "google_workspace_seats",
-                  "upstash_billing"
+                  "upstash_billing",
+                  "namecheap_domains"
                 ],
                 "type": "string"
               },
@@ -75047,6 +75478,273 @@
         "title": "VendorRead",
         "type": "object"
       },
+      "VendorSummary": {
+        "properties": {
+          "awaiting_amount_days": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Awaiting Amount Days",
+            "type": "array"
+          },
+          "balance_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Micros"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "ceiling_basis_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling Basis Micros"
+          },
+          "ceiling_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling Micros"
+          },
+          "ceiling_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling Pct"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "connector_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Status"
+          },
+          "credential_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Status"
+          },
+          "expected_lag_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Lag Hours"
+          },
+          "foreign_currency_days": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Foreign Currency Days",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_month_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Month Micros"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          },
+          "month_to_date_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month To Date Micros"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "newest_complete_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Complete Day"
+          },
+          "oldest_covered_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Covered Day"
+          },
+          "provenance": {
+            "title": "Provenance",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "today_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today Micros"
+          },
+          "uncovered_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncovered Days"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "yesterday_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yesterday Micros"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "category",
+          "connector",
+          "status",
+          "status_reason",
+          "last_ok_at",
+          "newest_complete_day",
+          "oldest_covered_day",
+          "uncovered_days",
+          "awaiting_amount_days",
+          "foreign_currency_days",
+          "expected_lag_hours",
+          "provenance",
+          "month_to_date_micros",
+          "ceiling_micros",
+          "ceiling_pct",
+          "ceiling_basis_micros",
+          "today_micros",
+          "yesterday_micros",
+          "last_month_micros"
+        ],
+        "title": "VendorSummary",
+        "type": "object"
+      },
       "VendorUpdate": {
         "additionalProperties": false,
         "properties": {
@@ -75080,7 +75778,8 @@
                   "anthropic_cost_report",
                   "google_play_earnings",
                   "google_workspace_seats",
-                  "upstash_billing"
+                  "upstash_billing",
+                  "namecheap_domains"
                 ],
                 "type": "string"
               },
@@ -129605,6 +130304,193 @@
         ]
       }
     },
+    "/api/v1/overview/spend/connectors": {
+      "get": {
+        "description": "Every connector, the fields its \"Link account\" form asks for, and the\nexact scope to grant. No credential state and no values.",
+        "operationId": "api_v1_overview_spend_connectors_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Connectors Api V1 Overview Spend Connectors Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Connectors",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/connectors/{connector}/credential": {
+      "delete": {
+        "description": "Delete the stored credential. Answers the status after.",
+        "operationId": "api_v1_overview_spend_connectors_connector_credential_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector",
+            "required": true,
+            "schema": {
+              "title": "Connector",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Unlink Credential Api V1 Overview Spend Connectors  Connector  Credential Delete"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unlink Credential",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      },
+      "get": {
+        "description": "``linked`` | ``not_linked`` | ``error:<reason>`` \u2014 the status ONLY.",
+        "operationId": "api_v1_overview_spend_connectors_connector_credential_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector",
+            "required": true,
+            "schema": {
+              "title": "Connector",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Credential Status Api V1 Overview Spend Connectors  Connector  Credential Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Credential Status",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      },
+      "put": {
+        "description": "Validate the credential with one live provider call, then store it in\nthe vault. Body: ``{\"credential\": {<the connector's fields>}}``.\n\nThe body is parsed by hand, not by a pydantic model: a validation error\nechoes its input, and the input here is the secret. Every refusal names a\nfield or a typed reason, never a value. A rejected credential stores\nnothing.",
+        "operationId": "api_v1_overview_spend_connectors_connector_credential_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector",
+            "required": true,
+            "schema": {
+              "title": "Connector",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Link Credential Api V1 Overview Spend Connectors  Connector  Credential Put"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Link Credential",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
     "/api/v1/overview/spend/import-tokens": {
       "get": {
         "operationId": "api_v1_overview_spend_import_tokens_get",
@@ -129801,9 +130687,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Read Renewals Api V1 Overview Spend Renewals Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RenewalsRead"
                 }
               }
             },
@@ -130193,9 +131077,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Read Summary Api V1 Overview Spend Summary Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SpendSummary"
                 }
               }
             },

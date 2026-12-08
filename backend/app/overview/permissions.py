@@ -10,7 +10,7 @@ controls on project B, only to have the save refused. The server gate was
 right; the affordance lied. Every overview surface now renders its controls
 from :class:`OverviewAccess`, resolved for the ACTIVE tenant only.
 
-Three rules, chosen by what a resource is and where it is stored:
+Four rules, chosen by what a resource is and where it is stored:
 
 * ``editing_roles`` — web-owned content. The tenant's
   ``overview.settings.editing_roles`` (default ``{admin}``) names the coord
@@ -19,6 +19,16 @@ Three rules, chosen by what a resource is and where it is stored:
 * ``project_admin`` — web-owned AUTHORITY, i.e. the settings that say who may
   edit. An admin of the tenant (or a superuser) only: a setting that widens
   access must not be writable by the people it widens it to.
+* ``spend_admin`` — the project's spend configuration: vendors, spend alert
+  rules and spend import tokens. As narrow as ``project_admin`` for a person
+  (an admin of the tenant, or a superuser), and ``editing_roles`` does not
+  widen it either; but a paired DEVICE acting for an admin of the tenant may
+  exercise it too. These records say what the project pays and when to
+  alert, never who may edit anything, so an agent writing them cannot widen
+  access — and every such write names its device in ``overview.change_log``
+  (plan ``2026-10-03-provider-reported-spend-collection-alerts-and-mobile``,
+  coord finding 548c4034-ec90-46a1-8378-4de2be102487). A device acting for a
+  superuser gets no staff bypass here, as on every rule.
 * ``coord_admin`` — a resource stored somewhere that enforces its OWN rule.
   Coord's prompt documents accept a write only from an admin of the tenant,
   so that is the only honest answer here: promising a member an edit that
@@ -83,7 +93,7 @@ from app.services.coord_device_memberships import get_device_memberships
 from app.services.coord_identity import get_coord_identity
 from app.services.coord_jwks import kid_outside_coord_family
 
-PermissionRule = Literal["editing_roles", "project_admin", "coord_admin"]
+PermissionRule = Literal["editing_roles", "project_admin", "spend_admin", "coord_admin"]
 
 #: How a caller WITHOUT a team role reads a resource. ``none`` — not at all
 #: (403 :data:`NOT_SHARED_WITH_YOU`); the default, so a resource that never
@@ -356,7 +366,8 @@ class OverviewAccess:
             return is_admin
         if is_admin or self.qontinui_staff:
             return True
-        if rule == "project_admin":
+        if rule in ("project_admin", "spend_admin"):
+            # Admin-only: ``editing_roles`` never widens either rule.
             return False
         return any(role in self.editing_roles for role in self.roles)
 

@@ -3,7 +3,8 @@
 Each is a :class:`~app.overview.resource.ResourceSpec` in
 ``app.overview.registry``, so it gets the authoring layer's generic CRUD, the
 ``If-Match`` concurrency contract, ``overview.change_log`` audit and the
-``project_admin`` write rule from one place. This module supplies the read and
+``spend_admin`` write rule from one place (an admin, or an admin's paired
+device; ``app.overview.permissions``). This module supplies the read and
 write shapes and one small ORM-backed store per resource.
 
 Recurring costs and manually entered money are NOT spend resources: they are
@@ -51,6 +52,7 @@ ConnectorKey = Literal[
     "google_play_earnings",
     "google_workspace_seats",
     "upstash_billing",
+    "namecheap_domains",
 ]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 #: Stored without outer whitespace; unique per tenant ignoring case

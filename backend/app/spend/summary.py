@@ -11,18 +11,21 @@ currencies.
 
 from __future__ import annotations
 
+import asyncio
 import calendar
 from collections import defaultdict
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.overview import (
+    CostImportRun,
     RecurringCost,
     SpendAlert,
     SpendLineItem,
@@ -30,6 +33,7 @@ from app.models.overview import (
     Vendor,
 )
 from app.services.overview_costs import due_dates
+from app.spend import credentials
 from app.spend.connectors import connector_spec
 from app.spend.freshness import Freshness, vendor_freshness
 from app.spend.ledger import (
@@ -47,11 +51,14 @@ GroupBy = Literal["day", "month", "scope", "sku"]
 __all__ = [
     "SUMMARY_CURRENCY",
     "GroupBy",
+    "RenewalsRead",
     "SpendRow",
+    "SpendSummary",
     "build_renewals",
     "build_summary",
     "load_rows",
     "month_bounds",
+    "next_due",
 ]
 
 
@@ -152,6 +159,11 @@ class VendorSummary(BaseModel):
     #: attributed to this vendor fell due with no recorded amount. UNKNOWN,
     #: so a figure over one is ``null``.
     awaiting_amount_days: list[date]
+    #: Days of the summary window holding this vendor's money in a currency
+    #: other than the summary's. UNKNOWN, like an awaiting day: the series
+    #: carries only the summary currency, so such a day's series rows (or
+    #: their absence) are not the day's spend.
+    foreign_currency_days: list[date]
     expected_lag_hours: int | None
     provenance: str
     month_to_date_micros: int | None
@@ -165,6 +177,18 @@ class VendorSummary(BaseModel):
     last_month_micros: int | None
     #: A prepaid balance where one is known — a balance, never spend.
     balance_micros: int | None = None
+    #: The connector's own collection state (``ok|stale|failed|never|
+    #: not_linked``), or ``null`` for a vendor with no connector. Equal to
+    #: ``status`` for a connector that reports money; for one that reports
+    #: none (Workspace seats, Namecheap domains) ``status`` describes the
+    #: vendor's MONEY (its Costs-ledger figures) and this the connector.
+    connector_status: str | None = None
+    #: ``linked`` | ``not_linked`` | ``error:<reason>`` from the credential
+    #: vault (Phase 7); ``null`` for a vendor with no connector. Never a value.
+    credential_status: str | None = None
+    #: Warnings the connector's last good read raised (a changed seat count,
+    #: a domain that will not auto-renew). Empty when none or unknown.
+    warnings: list[str] = []
 
 
 class UnattributedSummary(BaseModel):
@@ -175,6 +199,8 @@ class UnattributedSummary(BaseModel):
 
     status_reason: str | None
     awaiting_amount_days: list[date]
+    #: As :attr:`VendorSummary.foreign_currency_days`.
+    foreign_currency_days: list[date]
     month_to_date_micros: int | None
     today_micros: int | None
     yesterday_micros: int | None
@@ -215,8 +241,16 @@ class AlertOut(BaseModel):
 
 
 class SpendSummary(BaseModel):
+    """The ``GET /overview/spend/summary`` body. Declared as the route's
+    ``response_model`` so the OpenAPI snapshot (and the frontend's generated
+    types) carry its shape; ``from`` is a Python keyword, hence the alias."""
+
+    model_config = ConfigDict(serialize_by_alias=True)
+
     currency: str
-    from_: date
+    from_: date = Field(
+        validation_alias=AliasChoices("from_", "from"), serialization_alias="from"
+    )
     to: date
     generated_at: datetime
     vendors: list[VendorSummary]
@@ -225,11 +259,6 @@ class SpendSummary(BaseModel):
     series: list[SeriesPoint]
     totals: Totals
     alerts: list[AlertOut]
-
-    def wire(self) -> dict[str, Any]:
-        out = self.model_dump(mode="json")
-        out["from"] = out.pop("from_")
-        return out
 
 
 _MANUAL = Freshness(status="manual")
@@ -446,6 +475,30 @@ async def _series(
     return [points[k] for k in sorted(points)]
 
 
+async def _last_runs(
+    db: AsyncSession, tenant_id: UUID, ids: list[UUID]
+) -> dict[UUID, CostImportRun]:
+    """Each vendor's newest ok run that is not a month check — whose notices
+    are the vendor's current warnings and whose facts are its current
+    non-money statement."""
+    if not ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(CostImportRun)
+            .where(
+                CostImportRun.tenant_id == tenant_id,
+                CostImportRun.vendor_id.in_(ids),
+                CostImportRun.status == "ok",
+                CostImportRun.granularity != "month",
+            )
+            .distinct(CostImportRun.vendor_id)
+            .order_by(CostImportRun.vendor_id, CostImportRun.started_at.desc())
+        )
+    ).scalars()
+    return {run.vendor_id: run for run in rows}
+
+
 def _uncovered(f: Freshness, start: date, end: date) -> list[date]:
     """Days in ``[start, end]`` ∩ ``[oldest_covered_day, newest_complete_day]``
     that no ok run fetched — the holes :func:`_window` treats as UNKNOWN."""
@@ -541,16 +594,58 @@ async def build_summary(
 
     yesterday = today - timedelta(days=1)
     range_end = end if end < today else today
+    last_runs = await _last_runs(db, tenant_id, ids)
+    # The vault's answer per connector, read concurrently (one call per
+    # connector, cached; a vault failure is remembered briefly). Status only —
+    # never a value.
+    keys = sorted({str(v.connector) for v in vendors if connector_spec(v.connector)})
+    vault = dict(
+        zip(
+            keys,
+            await asyncio.gather(*(credentials.status(tenant_id, k) for k in keys)),
+            strict=True,
+        )
+    )
     summaries: list[VendorSummary] = []
     unknown: list[str] = []
     for vendor in vendors:
         f = fresh[vendor.id]
         spec = connector_spec(vendor.connector)
+        credential_status: str | None = None
+        if spec is not None:
+            credential_status = vault[spec.key].status
+            if (
+                f.status == "never"
+                and credential_status == "not_linked"
+                and not spec.pushed_without_credential
+            ):
+                # No run AND nothing linked: the never-run state, named
+                # honestly. Still UNKNOWN — "not_linked" is not a known status.
+                f = replace(
+                    f,
+                    status="not_linked",
+                    reason=f"no {spec.provider} account is linked",
+                )
+        connector_status = f.status if spec is not None else None
+        if spec is not None and not spec.produces_money:
+            # A connector that reports no money: the vendor's figures are its
+            # Costs-ledger money, known or not on their own (decision 10).
+            has_ledger = vendor.id in ledger.vendors_with_money
+            f = Freshness(
+                status="manual" if has_ledger else "not_linked",
+                reason=(
+                    f"{spec.provider} connector: {connector_status}"
+                    if has_ledger
+                    else "no Costs-ledger money names this vendor"
+                ),
+                last_ok_at=f.last_ok_at,
+            )
         vrows = by_owner.get(vendor.id, [])
         awaiting = ledger.unknown_days(vendor.id)
         rule = rules.get(vendor.id)
         ceiling = rule.monthly_ceiling_micros if rule else None
-        has_connector = spec is not None
+        has_connector = spec is not None and spec.produces_money
+        last_run = last_runs.get(vendor.id)
 
         # An awaiting day and a foreign-currency day both null every window
         # that contains them.
@@ -595,6 +690,9 @@ async def build_summary(
                 oldest_covered_day=f.oldest_covered_day,
                 uncovered_days=(_uncovered(f, start, end) if has_connector else None),
                 awaiting_amount_days=_in(awaiting, start, end),
+                foreign_currency_days=_in(
+                    foreign_days.get(vendor.id, set()), start, end
+                ),
                 expected_lag_hours=spec.expected_lag_hours if spec else None,
                 provenance=_provenance(
                     vendor, f, vendor.id in ledger.vendors_with_money
@@ -606,6 +704,11 @@ async def build_summary(
                 today_micros=window(today, today),
                 yesterday_micros=window(yesterday, yesterday),
                 last_month_micros=window(last_month_start, last_month_end),
+                connector_status=connector_status,
+                credential_status=credential_status,
+                warnings=(
+                    [str(n) for n in (last_run.notices or [])] if last_run else []
+                ),
             )
         )
 
@@ -630,6 +733,7 @@ async def build_summary(
         unattributed = UnattributedSummary(
             status_reason=(FOREIGN_REASON if foreign else None),
             awaiting_amount_days=_in(uawaiting, start, end),
+            foreign_currency_days=_in(foreign_days.get(None, set()), start, end),
             month_to_date_micros=uwindow(month_start, today),
             today_micros=uwindow(today, today),
             yesterday_micros=uwindow(yesterday, yesterday),
@@ -704,11 +808,36 @@ class Renewal(BaseModel):
     auto_renew: bool | None = None
 
 
-def _next_due(cost: RecurringCost, today: date, horizon: date) -> date | None:
+class RenewalsRead(BaseModel):
+    """The ``GET /overview/spend/renewals`` body."""
+
+    renewals: list[Renewal]
+
+
+def next_due(cost: RecurringCost, today: date, horizon: date) -> date | None:
     for due in due_dates(cost.start_date, cost.end_date, cost.cadence, horizon):
         if due >= today:
             return due
     return None
+
+
+async def _auto_renew_by_domain(
+    db: AsyncSession, tenant_id: UUID, ids: list[UUID]
+) -> dict[tuple[UUID, str], bool]:
+    """``(vendor id, domain) -> AutoRenew`` from each domain connector's
+    newest ok read (its run ``facts``). A domain the read did not state an
+    AutoRenew flag for is absent — the renewal's ``auto_renew`` stays
+    ``null`` (not known), never ``false``."""
+    out: dict[tuple[UUID, str], bool] = {}
+    for vendor_id, run in (await _last_runs(db, tenant_id, ids)).items():
+        domains = (run.facts or {}).get("domains")
+        for domain in domains if isinstance(domains, list) else []:
+            if not isinstance(domain, dict):
+                continue
+            name, flag = domain.get("name"), domain.get("auto_renew")
+            if isinstance(name, str) and isinstance(flag, bool):
+                out[(vendor_id, name.strip().lower())] = flag
+    return out
 
 
 async def build_renewals(
@@ -718,10 +847,16 @@ async def build_renewals(
     soonest first — read from the Costs page's schedules."""
     today = now.astimezone(UTC).date()
     horizon = today + timedelta(days=days)
-    index = vendor_index(
+    every_vendor = list(
         (
             await db.execute(select(Vendor).where(Vendor.tenant_id == tenant_id))
         ).scalars()
+    )
+    index = vendor_index(every_vendor)
+    auto_renew = await _auto_renew_by_domain(
+        db,
+        tenant_id,
+        [v.id for v in every_vendor if v.connector == "namecheap_domains"],
     )
     costs = (
         await db.execute(
@@ -733,7 +868,7 @@ async def build_renewals(
     ).scalars()
     out: list[Renewal] = []
     for cost in costs:
-        nxt = _next_due(cost, today, horizon)
+        nxt = next_due(cost, today, horizon)
         if nxt is None:
             continue
         owner = attribute(cost.vendor, index)
@@ -748,6 +883,11 @@ async def build_renewals(
                     cost.amount_micros if cost.amount_kind == "fixed" else None
                 ),
                 currency=cost.currency,
+                auto_renew=(
+                    auto_renew.get((owner, cost.name.strip().lower()))
+                    if owner is not None
+                    else None
+                ),
             )
         )
     out.sort(key=lambda r: (r.renews_on, r.vendor_name, r.description))

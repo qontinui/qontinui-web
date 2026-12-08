@@ -4,7 +4,9 @@ tokens and the caller's alert preference.
 Tenant-scoped like every overview route: a session's project is the one
 :func:`get_overview_caller` resolves (``X-Qontinui-Active-Tenant``, checked
 against the caller's coord memberships). A member reads; a project admin
-writes (``require_edit("project_admin")``). The ingest door also accepts an
+writes (``require_edit("spend_admin")``, which a paired device acting for an
+admin of the project may also exercise; every write names its device in
+``overview.change_log``). The ingest door also accepts an
 ``overview.import_tokens`` bearer, which is how a script (the fleet importer)
 posts without a browser session; an import token's project is the token's
 own, and nothing the request names can move it.
@@ -42,6 +44,7 @@ from app.api.deps import get_async_db
 from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.models.overview import ImportToken, SpendAlertPreference, Vendor
 from app.models.user import User as UserModel
+from app.overview import change_log
 from app.overview.permissions import (
     OverviewAccess,
     OverviewPrincipal,
@@ -51,9 +54,16 @@ from app.overview.permissions import (
     require_edit,
     resolve_overview_access,
 )
-from app.spend.connectors import CONNECTORS, IngestQuery
+from app.spend import credentials
+from app.spend.connectors import CONNECTORS, CredentialRejected, IngestQuery
 from app.spend.ingest import ingest_payload
-from app.spend.summary import GroupBy, build_renewals, build_summary
+from app.spend.summary import (
+    GroupBy,
+    RenewalsRead,
+    SpendSummary,
+    build_renewals,
+    build_summary,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -65,6 +75,15 @@ MAX_INGEST_BYTES = 2 * 1024 * 1024
 #: Every import token starts with this, so the door can tell one from a
 #: Cognito JWT without asking anybody — and never sends it to coord or Cognito.
 IMPORT_TOKEN_PREFIX = "qsit_"
+
+#: The ``overview.change_log`` resource name import-token mints and revokes are
+#: recorded under. Not a registry resource (tokens have no generic CRUD), so
+#: ``GET /change-log`` does not serve it; the rows are the durable audit.
+IMPORT_TOKEN_RESOURCE = "spend_import_tokens"
+
+#: The change-log ``resource`` a credential link/unlink is recorded under —
+#: that it happened and by whom, never what was linked.
+CREDENTIAL_RESOURCE = "spend_credentials"
 
 
 def _now() -> datetime:
@@ -80,7 +99,7 @@ def hash_token(token: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-@router.get("/summary")
+@router.get("/summary", response_model=SpendSummary)
 async def read_summary(
     from_: date | None = Query(default=None, alias="from"),
     to: date | None = Query(default=None),
@@ -88,7 +107,7 @@ async def read_summary(
     group_by: GroupBy = Query(default="day"),
     access: OverviewAccess = Depends(get_overview_access),
     db: AsyncSession = Depends(get_async_db),
-) -> dict[str, Any]:
+) -> SpendSummary:
     """Per-vendor freshness and figures, the unattributed Costs-ledger
     bucket, the series, totals and alerts."""
     now = _now()
@@ -119,17 +138,18 @@ async def read_summary(
         group_by=group_by,
         now=now,
     )
-    return summary.wire()
+    return summary
 
 
-@router.get("/renewals")
+@router.get("/renewals", response_model=RenewalsRead)
 async def read_renewals(
     days: int = Query(default=60, ge=1, le=400),
     access: OverviewAccess = Depends(get_overview_access),
     db: AsyncSession = Depends(get_async_db),
-) -> dict[str, Any]:
-    renewals = await build_renewals(db, access.tenant_id, days=days, now=_now())
-    return {"renewals": [r.model_dump(mode="json") for r in renewals]}
+) -> RenewalsRead:
+    return RenewalsRead(
+        renewals=await build_renewals(db, access.tenant_id, days=days, now=_now())
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +259,7 @@ async def _ingest_principal(request: Request, db: AsyncSession) -> IngestPrincip
     access = await resolve_overview_access(caller, principal, db)
     if not access.team_role:
         raise not_shared_refusal()
-    if not access.can_edit("project_admin"):
+    if not access.can_edit("spend_admin"):
         raise HTTPException(
             status_code=403,
             detail={
@@ -410,7 +430,8 @@ def _token_read(row: ImportToken) -> ImportTokenRead:
 @router.post("/import-tokens", status_code=201)
 async def create_import_token(
     payload: ImportTokenCreate,
-    access: OverviewAccess = Depends(require_edit("project_admin")),
+    request: Request,
+    access: OverviewAccess = Depends(require_edit("spend_admin")),
     db: AsyncSession = Depends(get_async_db),
 ) -> dict[str, str]:
     """Mint a token. Its value is in THIS response only; only its hash is kept."""
@@ -438,13 +459,27 @@ async def create_import_token(
         updated_by=access.actor,
     )
     db.add(row)
+    await db.flush()
+    # Audited like every spend write, the device included. The token's VALUE
+    # is never in the row: only what ``_token_read`` serves.
+    await change_log.record(
+        db,
+        tenant_id=access.tenant_id,
+        resource=IMPORT_TOKEN_RESOURCE,
+        record_id=str(row.id),
+        action="create",
+        source=change_log.change_source(request),
+        before=None,
+        after=_token_read(row),
+        **change_log.attribution(access, request),
+    )
     await db.commit()
     return {"id": str(row.id), "token": token}
 
 
 @router.get("/import-tokens")
 async def list_import_tokens(
-    access: OverviewAccess = Depends(require_edit("project_admin")),
+    access: OverviewAccess = Depends(require_edit("spend_admin")),
     db: AsyncSession = Depends(get_async_db),
 ) -> dict[str, Any]:
     rows = (
@@ -460,9 +495,18 @@ async def list_import_tokens(
 @router.delete("/import-tokens/{token_id}", status_code=204)
 async def revoke_import_token(
     token_id: UUID,
-    access: OverviewAccess = Depends(require_edit("project_admin")),
+    request: Request,
+    access: OverviewAccess = Depends(require_edit("spend_admin")),
     db: AsyncSession = Depends(get_async_db),
 ) -> Response:
+    before = await db.scalar(
+        select(ImportToken).where(
+            ImportToken.id == token_id,
+            ImportToken.tenant_id == access.tenant_id,
+            ImportToken.revoked_at.is_(None),
+        )
+    )
+    before_read = _token_read(before) if before is not None else None
     result = await db.execute(
         update(ImportToken)
         .where(
@@ -486,8 +530,218 @@ async def revoke_import_token(
                 "No import token with that id exists in this project.",
                 discriminator="import_token_not_found",
             )
+    else:
+        # A match is always audited. The pre-read is unlocked, so in the
+        # (today unreachable) case it missed the row, the row is still
+        # recorded, with no before shape, rather than skipped.
+        await change_log.record(
+            db,
+            tenant_id=access.tenant_id,
+            resource=IMPORT_TOKEN_RESOURCE,
+            record_id=str(token_id),
+            action="delete",
+            source=change_log.change_source(request),
+            before=before_read,
+            after=None,
+            **change_log.attribution(access, request),
+        )
     await db.commit()
     return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Connectors and their linked credentials (Phase 7)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/connectors")
+async def list_connectors(
+    access: OverviewAccess = Depends(get_overview_access),
+) -> dict[str, Any]:
+    """Every connector, the fields its "Link account" form asks for, and the
+    exact scope to grant. No credential state and no values."""
+    return {
+        "connectors": [
+            {
+                "key": spec.key,
+                "provider": spec.provider,
+                "produces_money": spec.produces_money,
+                "expected_lag_hours": spec.expected_lag_hours,
+                "linkable": spec.validate is not None and bool(spec.credential_fields),
+                "pulled_by_server": spec.fetch is not None,
+                "help": spec.credential_help,
+                # Values qontinui ISSUES this project (the AWS ExternalId) —
+                # not secrets, shown so the tenant can configure its side.
+                "issued": (
+                    spec.issued_fields(access.tenant_id)
+                    if spec.issued_fields is not None
+                    else {}
+                ),
+                "fields": [
+                    {
+                        "name": f.name,
+                        "label": f.label,
+                        "secret": f.secret,
+                        "required": f.required,
+                        "help": f.help,
+                    }
+                    for f in spec.credential_fields
+                ],
+            }
+            for spec in sorted(CONNECTORS.values(), key=lambda c: c.key)
+        ]
+    }
+
+
+def _known_connector(connector: str) -> str:
+    if connector not in CONNECTORS:
+        raise refusal_error(
+            404,
+            RefusalCode.not_found,
+            NextActionKind.fix_request,
+            "No spend connector has that key; list them at GET /connectors.",
+            discriminator="unknown_connector",
+        )
+    return connector
+
+
+@router.get("/connectors/{connector}/credential")
+async def read_credential_status(
+    connector: str,
+    access: OverviewAccess = Depends(require_edit("project_admin")),
+) -> dict[str, Any]:
+    """``linked`` | ``not_linked`` | ``error:<reason>`` — the status ONLY."""
+    _known_connector(connector)
+    return (await credentials.status(access.tenant_id, connector)).wire(connector)
+
+
+@router.put("/connectors/{connector}/credential")
+async def link_credential(
+    connector: str,
+    request: Request,
+    access: OverviewAccess = Depends(require_edit("project_admin")),
+    db: AsyncSession = Depends(get_async_db),
+) -> Any:
+    """Validate the credential with one live provider call, then store it in
+    the vault. Body: ``{"credential": {<the connector's fields>}}``.
+
+    The body is parsed by hand, not by a pydantic model: a validation error
+    echoes its input, and the input here is the secret. Every refusal names a
+    field or a typed reason, never a value. A rejected credential stores
+    nothing.
+    """
+    _known_connector(connector)
+    raw = await request.body()
+    if len(raw) > 64 * 1024:
+        raise refusal_error(
+            413,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            "The credential body is larger than 64 KiB.",
+            discriminator="payload_too_large",
+        )
+    try:
+        body = json.loads(raw or b"null")
+    except ValueError:
+        body = None
+    if not isinstance(body, dict) or not isinstance(body.get("credential"), dict):
+        raise HTTPException(
+            status_code=422,
+            detail={"error": "invalid_body", "message": 'Send {"credential": {...}}.'},
+        )
+    vendor = await db.scalar(
+        select(Vendor)
+        .where(Vendor.tenant_id == access.tenant_id, Vendor.connector == connector)
+        .order_by(Vendor.created_at)
+        .limit(1)
+    )
+    config = dict(vendor.connector_config or {}) if vendor is not None else {}
+    # Only `submitted` holds the value from here on, and only until link()
+    # returns: no later frame (a change-log write, a commit) can carry it.
+    submitted: Any = body.pop("credential")
+    body = None
+    raw = b""
+    before = await credentials.status(access.tenant_id, connector)
+    try:
+        result = await credentials.link(access.tenant_id, connector, submitted, config)
+    except CredentialRejected as exc:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": "credential_rejected",
+                "reason": exc.reason,
+                "message": exc.detail or exc.reason,
+            },
+        )
+    except credentials.StoreUnavailable as exc:
+        return JSONResponse(
+            status_code=503,
+            content={"error": "credential_store_unavailable", "reason": exc.reason},
+        )
+    except Exception as exc:  # noqa: BLE001 — handled here, never re-raised with the value
+        logger.warning(
+            "spend_credential_link_failed",
+            connector=connector,
+            error_type=type(exc).__name__,
+        )
+        return JSONResponse(
+            status_code=500,
+            content={"error": "credential_link_failed", "reason": type(exc).__name__},
+        )
+    finally:
+        submitted = None
+    await change_log.record(
+        db,
+        tenant_id=access.tenant_id,
+        resource=CREDENTIAL_RESOURCE,
+        record_id=connector,
+        action="update" if before.status == "linked" else "create",
+        source=change_log.change_source(request),
+        actor=access.actor,
+        actor_user_id=access.user_id,
+        before=before.wire(connector) if before.status == "linked" else None,
+        after=result.wire(connector),
+        via_device=access.via_device,
+        via_session=change_log.reported_session(request),
+    )
+    await db.commit()
+    return result.wire(connector)
+
+
+@router.delete("/connectors/{connector}/credential")
+async def unlink_credential(
+    connector: str,
+    request: Request,
+    access: OverviewAccess = Depends(require_edit("project_admin")),
+    db: AsyncSession = Depends(get_async_db),
+) -> Any:
+    """Delete the stored credential. Answers the status after."""
+    _known_connector(connector)
+    try:
+        removed = await credentials.unlink(access.tenant_id, connector)
+    except credentials.StoreUnavailable as exc:
+        return JSONResponse(
+            status_code=503,
+            content={"error": "credential_store_unavailable", "reason": exc.reason},
+        )
+    after = await credentials.status(access.tenant_id, connector)
+    if removed:
+        await change_log.record(
+            db,
+            tenant_id=access.tenant_id,
+            resource=CREDENTIAL_RESOURCE,
+            record_id=connector,
+            action="delete",
+            source=change_log.change_source(request),
+            actor=access.actor,
+            actor_user_id=access.user_id,
+            before={"connector": connector, "status": "linked", "arm": "secret"},
+            after=None,
+            via_device=access.via_device,
+            via_session=change_log.reported_session(request),
+        )
+        await db.commit()
+    return after.wire(connector)
 
 
 # ---------------------------------------------------------------------------
