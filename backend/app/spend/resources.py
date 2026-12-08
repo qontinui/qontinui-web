@@ -13,8 +13,6 @@ them from there (``app.spend.ledger``).
 
 from __future__ import annotations
 
-import collections
-import math
 import re
 from datetime import datetime
 from decimal import Decimal
@@ -41,6 +39,7 @@ from app.overview.resource import (
     StoreContext,
     StoreRefused,
 )
+from app.spend.connectors import connector_spec
 
 VendorCategory = Literal["ai", "cloud", "source_hosting", "saas", "labour", "other"]
 ConnectorKey = Literal[
@@ -63,47 +62,15 @@ VendorName = Annotated[
 assert set(VendorCategory.__args__) == set(VENDOR_CATEGORIES)  # type: ignore[attr-defined]
 assert set(ConnectorKey.__args__) == set(SPEND_CONNECTORS)  # type: ignore[attr-defined]
 
-#: A connector_config key that looks like a credential. Credentials live in
-#: Secrets Manager (plan decision 7) and never in a database row.
-_SECRETISH = re.compile(
-    r"(token|secret|password|passwd|api_?key|private|credential)", re.I
-)
-
-
 #: A connector_config VALUE with a known credential prefix: GitHub tokens
-#: (classic, fine-grained, OAuth, app), OpenAI/Anthropic-style ``sk-`` keys,
-#: AWS access key ids, Slack tokens.
+#: (classic, fine-grained, OAuth, user-to-server, refresh), OpenAI- and
+#: Anthropic-style ``sk-`` keys, Stripe live keys, Slack tokens, AWS access
+#: key ids. Credentials live in Secrets Manager (plan decision 7), never in a
+#: database row.
 _SECRET_PREFIX = re.compile(
     r"^(gh[pousr]_|github_pat_|sk-|sk_live_|rk_live_|xox[abpors]-)"
     r"|^(AKIA|ASIA)[A-Z0-9]{16}$"
 )
-#: The shape of a bare generated token: one long run of token characters.
-_TOKEN_SHAPE = re.compile(r"^[A-Za-z0-9+/=_\-]{32,}$")
-_UUID_SHAPE = re.compile(
-    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-)
-#: Shannon entropy, bits per character, above which a token-shaped value is
-#: taken for random (a generated secret) rather than a name or a slug.
-_TOKEN_ENTROPY_BITS = 3.5
-
-
-def _entropy(value: str) -> float:
-    n = len(value)
-    return -sum((c / n) * math.log2(c / n) for c in collections.Counter(value).values())
-
-
-def _looks_like_secret(value: str) -> bool:
-    """A string value that looks like a credential: a known token prefix, or
-    a long high-entropy token (32+ token characters mixing letters and
-    digits). A UUID — an org or account id — is not one."""
-    value = value.strip()
-    if _SECRET_PREFIX.search(value):
-        return True
-    if not _TOKEN_SHAPE.match(value) or _UUID_SHAPE.match(value):
-        return False
-    has_letter = any(c.isalpha() for c in value)
-    has_digit = any(c.isdigit() for c in value)
-    return has_letter and has_digit and _entropy(value) >= _TOKEN_ENTROPY_BITS
 
 
 def _parse_id(value: str) -> UUID:
@@ -113,37 +80,52 @@ def _parse_id(value: str) -> UUID:
         raise RecordNotFound(value) from exc
 
 
-def _check_config(config: dict[str, Any] | None) -> None:
-    """Refuse a key named like a credential, or a string value shaped like
-    one (:func:`_looks_like_secret`). Raised by the STORE rather than as a
-    pydantic error, because a validation error echoes the input — and the
-    input here may be the very secret being refused; the refusal names the
-    PATH only, never the value."""
+def _check_config(config: dict[str, Any] | None, connector: str | None) -> None:
+    """Admit only the connector's declared non-secret settings.
+
+    Every key must be on the connector's allow-list
+    (:attr:`app.spend.connectors.ConnectorSpec.config_keys`; a vendor without
+    a connector admits none), each value a string, number, boolean or a list
+    of those, and no string may carry a known credential prefix. Raised by
+    the STORE rather than as a pydantic error, because a validation error
+    echoes the input — and the input here may be the very secret being
+    refused: a refusal names KEYS, never a value."""
     if not config:
         return
-    bad: list[str] = []
-
-    def walk(value: Any, path: str) -> None:
-        if isinstance(value, dict):
-            for key, inner in value.items():
-                where = f"{path}.{key}" if path else str(key)
-                if _SECRETISH.search(str(key)):
-                    bad.append(where)
-                walk(inner, where)
-        elif isinstance(value, list):
-            for index, inner in enumerate(value):
-                walk(inner, f"{path}[{index}]")
-        elif isinstance(value, str) and _looks_like_secret(value):
-            bad.append(path)
-
-    walk(config, "")
-    bad = sorted(set(bad))
-    if bad:
+    spec = connector_spec(connector)
+    allowed = spec.config_keys if spec is not None else frozenset()
+    unknown = sorted(str(k) for k in config if k not in allowed)
+    if unknown:
+        raise StoreRefused(
+            422,
+            "config_key_not_allowed",
+            f"connector_config admits only {sorted(allowed) or 'no keys'} for "
+            f"connector {connector!r}; {unknown} are not among them. Credentials "
+            "are linked through the credential vault, never stored here.",
+        )
+    shaped: list[str] = []
+    secret: list[str] = []
+    for key, value in config.items():
+        items = value if isinstance(value, list) else [value]
+        for item in items:
+            if not isinstance(item, str | int | float | bool) and item is not None:
+                shaped.append(str(key))
+            elif isinstance(item, str) and _SECRET_PREFIX.search(item.strip()):
+                secret.append(str(key))
+    if secret:
         raise StoreRefused(
             422,
             "credential_in_config",
-            f"connector_config holds non-secret settings only; {bad} look like "
-            "credentials — link those through the credential vault instead.",
+            f"connector_config holds non-secret settings only; the value of "
+            f"{sorted(set(secret))} is shaped like a credential — link it "
+            "through the credential vault instead.",
+        )
+    if shaped:
+        raise StoreRefused(
+            422,
+            "config_value_not_allowed",
+            f"connector_config values are strings, numbers, booleans or lists "
+            f"of those; {sorted(set(shaped))} are not.",
         )
 
 
@@ -458,7 +440,7 @@ class VendorStore(_OrmStore):
         )
 
     def _check(self, row: Any) -> None:
-        _check_config(row.connector_config)
+        _check_config(row.connector_config, row.connector)
 
     async def update(  # type: ignore[override]
         self,

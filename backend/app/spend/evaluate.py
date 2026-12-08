@@ -8,13 +8,16 @@ crossing already recorded writes nothing.
 The rules
 ---------
 * **daily_abs** — a vendor's (or, org-wide, every vendor's) connector-reported
-  day exceeds ``daily_abs_micros``. Evaluated for yesterday (complete) and
-  today so far.
+  day exceeds ``daily_abs_micros``. Evaluated for yesterday and today so far,
+  complete or not (``detail.complete`` says which).
 * **spike** — one scope's (a repo for GitHub, a service for AWS) COMPLETE day
   exceeds ``spike_multiplier ×`` the median of its previous
-  ``median_window_days`` days. The median runs over OBSERVED days only — days
-  an ok import covered completely; a day nobody fetched is not a $0 day and
-  is never filled with one. Fewer than 7 observed days is recorded as
+  ``median_window_days`` days. A day is complete once an ok import finished
+  at least the connector's ``expected_lag_hours`` after the day ended
+  (``app.spend.freshness``), so the rule looks back ``ceil(lag / 24) +
+  FIRST_RUN_GUARD_DAYS`` days, skipping the incomplete ones. The median runs
+  over OBSERVED days only — complete days; a day nobody fetched is not a $0
+  day and is never filled with one. Fewer than 7 observed days is recorded as
   "insufficient history", which is not a pass. A vendor with no rule still
   gets this rule, at 3× a 14-day median (decision 8).
 * **mtd_threshold** — month-to-date crosses N% of ``monthly_ceiling_micros``.
@@ -25,8 +28,9 @@ The rules
 
 Guards
 ------
-* **First run:** daily and spike rules look only at the last two days, so a
-  backfill of history never fires.
+* **First run:** the daily rule looks only at yesterday and today, and the
+  spike rule only at the newest few complete days (``spike_lookback_days``),
+  so a backfill of history never fires.
 * **Scheduled renewals (decision 13):** spike and daily rules read connector
   rows only (Costs-ledger figures never), and a connector row within ±3 days
   and ±10% of a known recurring charge attributed to the same vendor on the
@@ -46,6 +50,7 @@ Guards
 from __future__ import annotations
 
 import asyncio
+import math
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -76,7 +81,8 @@ logger = structlog.get_logger(__name__)
 DEFAULT_SPIKE_MULTIPLIER = Decimal("3")
 DEFAULT_MEDIAN_WINDOW_DAYS = 14
 MIN_OBSERVED_DAYS = 7
-#: Daily and spike rules look back this many days and no further.
+#: Daily rules look back this many days and no further; the spike rule looks
+#: back this many days PAST the connector's lag (:func:`spike_lookback_days`).
 FIRST_RUN_GUARD_DAYS = 2
 RENEWAL_DAY_TOLERANCE = 3
 RENEWAL_AMOUNT_TOLERANCE = Decimal("0.10")
@@ -138,6 +144,14 @@ def _renewal_exclusions(rows: list[SpendRow], charges: list[LedgerCharge]) -> se
                 excluded.add(index)
                 break
     return excluded
+
+
+def spike_lookback_days(lag_hours: int) -> int:
+    """How many days back the spike rule inspects: the days the connector's
+    lag keeps incomplete (``ceil(lag / 24)``) plus ``FIRST_RUN_GUARD_DAYS``.
+    A 48 h connector's newest complete day is today - 3 at the earliest, so
+    a fixed two-day lookback would never see a complete day at all."""
+    return math.ceil(lag_hours / 24) + FIRST_RUN_GUARD_DAYS
 
 
 def _scaled(multiplier: Decimal, value: float | int) -> int:
@@ -272,8 +286,11 @@ def _vendor_crossings(
     by_scope_day: dict[tuple[str, date], int] = defaultdict(int)
     for r in counted:
         by_scope_day[(r.scope_label or "(unscoped)", r.day)] += r.net_micros
-    for back in range(FIRST_RUN_GUARD_DAYS, 0, -1):
+    lag_hours = spec.expected_lag_hours if spec else 0
+    for back in range(spike_lookback_days(lag_hours), 0, -1):
         day = today - timedelta(days=back)
+        # Incomplete days are skipped; a day spiked once keeps its period
+        # key, so the overlapping lookback never fires it twice.
         if day not in fresh.complete_days:
             continue
         history_days = [

@@ -55,6 +55,17 @@ __all__ = [
 ]
 
 
+#: The status_reason of an owner with money in another currency. Such money
+#: is never converted or summed into a USD figure; instead every figure whose
+#: window holds a day of it is UNKNOWN (null), and the owner is listed in
+#: ``totals.unknown_vendors``.
+FOREIGN_REASON = (
+    "has figures in a currency other than USD, never converted: each of its "
+    "figures whose window holds one is unknown (null), and the totals name it "
+    "as partial"
+)
+
+
 def month_bounds(day: date) -> tuple[date, date]:
     return day.replace(day=1), day.replace(
         day=calendar.monthrange(day.year, day.month)[1]
@@ -159,7 +170,8 @@ class VendorSummary(BaseModel):
 class UnattributedSummary(BaseModel):
     """Costs-ledger money whose vendor text names no vendor here — counted in
     every org-wide figure and in no vendor's. Its figures follow the same
-    rule: ``null`` over a window holding a period awaiting its amount."""
+    rule: ``null`` over a window holding a period awaiting its amount or a
+    day of money in another currency."""
 
     status_reason: str | None
     awaiting_amount_days: list[date]
@@ -576,10 +588,7 @@ async def build_summary(
                 connector=vendor.connector,
                 status=f.status,
                 status_reason=(
-                    f.reason
-                    if vendor.id not in other_currency
-                    else "has figures in a currency other than USD, left out of "
-                    "every total"
+                    f.reason if vendor.id not in other_currency else FOREIGN_REASON
                 ),
                 last_ok_at=f.last_ok_at,
                 newest_complete_day=f.newest_complete_day,
@@ -619,11 +628,7 @@ async def build_summary(
         if uwindow(start, range_end) is None or foreign:
             unknown.append(UNATTRIBUTED_LABEL)
         unattributed = UnattributedSummary(
-            status_reason=(
-                "has figures in a currency other than USD, left out of every total"
-                if foreign
-                else None
-            ),
+            status_reason=(FOREIGN_REASON if foreign else None),
             awaiting_amount_days=_in(uawaiting, start, end),
             month_to_date_micros=uwindow(month_start, today),
             today_micros=uwindow(today, today),

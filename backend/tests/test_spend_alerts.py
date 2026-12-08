@@ -239,6 +239,39 @@ class TestSpike:
         for day in days:
             await _spend(db, vendor, day, 10 * M)
 
+    async def test_a_48h_connectors_complete_day_spike_fires(
+        self, async_db_session
+    ) -> None:
+        """AWS declares 48 h, so its newest complete day is today - 3 (10-01
+        at 10-04 12:00): the lookback reaches it, and fires it once."""
+        db = async_db_session
+        vendor = await _vendor(db, "AWS", "aws_cost_explorer")
+        spiked = TODAY - timedelta(days=3)
+        await self._history(
+            db, vendor, [spiked - timedelta(days=i) for i in range(1, 9)]
+        )
+        await _complete(db, vendor, spiked)
+        await _spend(db, vendor, spiked, 90 * M)
+        first = await _evaluate(db)
+        [alert] = await _alerts(db, "spike")
+        assert alert.period_key == spiked.isoformat()
+        assert alert.observed_micros == 90 * M
+        # Idempotent: the day stays in the lookback, its key does not repeat.
+        second = await _evaluate(db)
+        assert [f for f in first.fired if f.startswith("spike")] == [
+            f"spike:repo-a:{spiked.isoformat()}"
+        ]
+        assert [f for f in second.fired if f.startswith("spike")] == []
+        assert len(await _alerts(db, "spike")) == 1
+
+    def test_the_lookback_covers_the_lag(self) -> None:
+        from app.spend.evaluate import FIRST_RUN_GUARD_DAYS, spike_lookback_days
+
+        assert spike_lookback_days(0) == FIRST_RUN_GUARD_DAYS
+        assert spike_lookback_days(24) == 1 + FIRST_RUN_GUARD_DAYS
+        assert spike_lookback_days(48) == 2 + FIRST_RUN_GUARD_DAYS
+        assert spike_lookback_days(30) == 2 + FIRST_RUN_GUARD_DAYS
+
     async def test_median_runs_over_observed_days_only(self, async_db_session) -> None:
         db = async_db_session
         vendor = await _vendor(db)

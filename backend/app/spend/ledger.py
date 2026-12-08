@@ -47,7 +47,8 @@ from app.models.overview import CostEntry, RecurringCost, Vendor
 from app.services.overview_costs import summarize
 
 #: The one currency every spend total is in. Figures in any other currency are
-#: left out of every total and their owner named as partial — never converted.
+#: never converted or summed into it: a window holding one is UNKNOWN for its
+#: owner, and the owner is named as partial.
 SUMMARY_CURRENCY = "USD"
 
 #: What the org-level bucket of ledger money no vendor's name matches is

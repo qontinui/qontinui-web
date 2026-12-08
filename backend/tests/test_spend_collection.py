@@ -181,6 +181,7 @@ async def _vendor(
     body: dict[str, Any] = {"name": name, "category": category}
     if connector:
         body["connector"] = connector
+    if connector == "github_billing":
         body["connector_config"] = {"org": "example-org"}
     resp = await client.post(f"{SPEND}/vendors", json=body)
     assert resp.status_code == 201, resp.text
@@ -705,26 +706,42 @@ class TestImportTokens:
     ) -> None:
         import logging
 
+        from structlog.testing import capture_logs
+
         caplog.set_level(logging.DEBUG)
         vendor = await _vendor(admin)
         token = await _token(admin)
         capsys.readouterr()  # only what the two ingests log below
-        await _ingest(
-            async_db_session,
-            api_user,
-            token,
-            vendor,
-            {"bad": True},
-            request_logging=True,
-        )
-        await _ingest(
-            async_db_session, api_user, token, vendor, _fixture(), request_logging=True
-        )
+        with capture_logs() as events:
+            await _ingest(
+                async_db_session,
+                api_user,
+                token,
+                vendor,
+                {"bad": True},
+                request_logging=True,
+            )
+            await _ingest(
+                async_db_session,
+                api_user,
+                token,
+                vendor,
+                _fixture(),
+                request_logging=True,
+            )
+        # The control: LoggingMiddleware's own request event (``http_request``
+        # from app.core.logging_helpers.log_request) was emitted for both
+        # ingests — not some other logger's line — so the absence below is a
+        # statement about the request log, not about silence.
+        requests = [
+            e
+            for e in events
+            if e.get("event") == "http_request"
+            and str(e.get("path", "")).endswith("/spend/ingest/github_billing")
+        ]
+        assert [e["status_code"] for e in requests] == [422, 201]
         captured = capsys.readouterr()
-        logged = captured.out + captured.err + caplog.text
-        # The control: the real request log WAS written for these requests,
-        # so the absence below is a statement about it, not about silence.
-        assert "/spend/ingest/github_billing" in logged
+        logged = repr(events) + captured.out + captured.err + caplog.text
         assert token not in logged
         assert token.removeprefix("qsit_") not in logged
 
@@ -817,13 +834,14 @@ class TestUnknownIsNotZero:
         vendor = await _vendor(admin)
         token = await _token(admin)
         await _ingest(async_db_session, api_user, token, vendor, _fixture())
-        # 10-02 complete; 10-03 is due once 24 h + 12 h past its end.
+        # 10-02 complete; 10-03 is due once 24 h (lag) + 36 h (slack) past
+        # its end, i.e. 10-06 12:00.
         monkeypatch.setattr(
-            router_module, "_now", lambda: datetime(2026, 10, 5, 11, 0, tzinfo=UTC)
+            router_module, "_now", lambda: datetime(2026, 10, 6, 11, 0, tzinfo=UTC)
         )
         assert (await _summary(admin))["vendors"][0]["status"] == "ok"
         monkeypatch.setattr(
-            router_module, "_now", lambda: datetime(2026, 10, 5, 13, 0, tzinfo=UTC)
+            router_module, "_now", lambda: datetime(2026, 10, 6, 13, 0, tzinfo=UTC)
         )
         vendor_row = (await _summary(admin))["vendors"][0]
         assert vendor_row["status"] == "stale"
@@ -897,6 +915,55 @@ class TestLagAwareCompleteness:
         assert await ran(datetime(2026, 10, 2, 0, 30, tzinfo=UTC)) is None
         assert await ran(datetime(2026, 10, 3, 0, 30, tzinfo=UTC)) is None
         assert await ran(datetime(2026, 10, 4, 0, 30, tzinfo=UTC)) == day
+
+
+class TestStaleTolerance:
+    """The fleet collector runs daily at 06:20 UTC and re-fetches from the day
+    before its newest complete day. A run that is late, or one missed run,
+    is not stale; a whole missed day plus 12 h is."""
+
+    async def _freshness_at(self, db: AsyncSession, admin: Any, now: datetime) -> Any:
+        from app.models.overview import CostImportRun, Vendor
+        from app.spend.freshness import vendor_freshness
+
+        vendor_id = await _vendor(admin)
+        vendor = await db.get(Vendor, UUID(vendor_id))
+        ran = datetime(2026, 10, 4, 6, 20, tzinfo=UTC)
+        db.add(
+            CostImportRun(
+                tenant_id=TENANT_A,
+                vendor_id=UUID(vendor_id),
+                connector="github_billing",
+                transport="push",
+                granularity="range",
+                status="ok",
+                started_at=ran,
+                finished_at=ran,
+                period_start=date(2026, 10, 1),
+                period_end=date(2026, 10, 3),
+            )
+        )
+        await db.flush()
+        return (await vendor_freshness(db, TENANT_A, [vendor], now))[UUID(vendor_id)]
+
+    async def test_a_run_late_by_seven_hours_is_not_stale(
+        self, async_db_session, admin
+    ) -> None:
+        # 10-05's 06:20 run has not come by 13:20.
+        fresh = await self._freshness_at(
+            async_db_session, admin, datetime(2026, 10, 5, 13, 20, tzinfo=UTC)
+        )
+        assert fresh.newest_complete_day == date(2026, 10, 2)
+        assert fresh.status == "ok", fresh.reason
+
+    async def test_a_missed_day_plus_twelve_hours_is_stale(
+        self, async_db_session, admin
+    ) -> None:
+        # Neither 10-05's run nor 10-06's came; 12 h past 10-06's slot.
+        fresh = await self._freshness_at(
+            async_db_session, admin, datetime(2026, 10, 6, 18, 20, tzinfo=UTC)
+        )
+        assert fresh.status == "stale"
 
 
 class TestLedger:
@@ -1263,6 +1330,32 @@ class TestCurrencyAndCeiling:
         assert github["yesterday_micros"] == 0
         assert summary["totals"]["unknown_vendors"] == ["GitHub"]
 
+    async def test_foreign_ledger_money_nulls_the_unattributed_window(
+        self, admin
+    ) -> None:
+        for day, amount, currency in (
+            ("2026-10-02", 20_000_000, "USD"),
+            ("2026-10-03", 4_000_000, "EUR"),
+        ):
+            await _ledger(
+                admin,
+                "cost-entries",
+                incurred_on=day,
+                description="Sundries",
+                vendor="Corner shop",  # names no vendor
+                amount_micros=amount,
+                currency=currency,
+            )
+        summary = await _summary(admin)
+        bucket = summary["unattributed"]
+        assert bucket["yesterday_micros"] is None
+        assert bucket["month_to_date_micros"] is None
+        # Windows without the euro day stay numbers.
+        assert bucket["today_micros"] == 0
+        assert bucket["last_month_micros"] == 0
+        assert "currency other than USD" in bucket["status_reason"]
+        assert "Unattributed costs" in summary["totals"]["unknown_vendors"]
+
     async def test_foreign_ledger_money_nulls_the_vendors_figures(self, admin) -> None:
         vendor = await _vendor(admin, "Hetzner", None, "cloud")
         await _ledger(
@@ -1537,30 +1630,57 @@ class TestResources:
         assert resp.status_code == 201, resp.text
         assert resp.json()["item"]["name"] == "Hetzner"
 
-    async def test_connector_config_refuses_secret_shaped_values(self, admin) -> None:
-        secrets = [
-            "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
-            "github_pat_11ABCDEFG0123456789_abcdefghijklmnop",
-            "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
-            "AKIAIOSFODNN7EXAMPLE",
-            "x7Gq2LmP9vR4tY8wZ1kN3bH6jD5fS0aC",  # a bare generated token
-        ]
-        for secret in secrets:
-            resp = await admin.post(
-                f"{SPEND}/vendors",
-                json={
-                    "name": "Vercel",
-                    "category": "cloud",
-                    "connector": "vercel_billing",
-                    # An innocent key name: only the value gives it away.
-                    "connector_config": {"team": {"ref": secret}},
-                },
-            )
-            assert resp.status_code == 422, secret
-            assert resp.json()["error"] == "credential_in_config"
-            assert secret not in resp.text
-            assert "team.ref" in resp.text
-        # Ordinary settings — names, ids, ARNs, regions — are accepted.
+    async def test_connector_config_admits_only_the_connectors_keys(
+        self, admin
+    ) -> None:
+        """Each connector allow-lists its non-secret settings; any other key
+        is refused BY NAME, its value never echoed."""
+        secret = "x7Gq2LmP9vR4tY8wZ1kN3b"  # a 22-char token under a plain key
+        resp = await admin.post(
+            f"{SPEND}/vendors",
+            json={
+                "name": "Vercel",
+                "category": "cloud",
+                "connector": "vercel_billing",
+                "connector_config": {"team_id": "team_1", "ref": secret},
+            },
+        )
+        assert resp.status_code == 422, resp.text
+        assert resp.json()["error"] == "config_key_not_allowed"
+        assert "'ref'" in resp.text
+        assert secret not in resp.text
+        # A vendor with no connector admits no settings at all.
+        resp = await admin.post(
+            f"{SPEND}/vendors",
+            json={"name": "Hetzner", "category": "cloud", "connector_config": {"x": 1}},
+        )
+        assert resp.status_code == 422
+        assert resp.json()["error"] == "config_key_not_allowed"
+        # Nested objects are not settings.
+        resp = await admin.post(
+            f"{SPEND}/vendors",
+            json={
+                "name": "Vercel",
+                "category": "cloud",
+                "connector": "vercel_billing",
+                "connector_config": {"team_id": {"id": "t"}},
+            },
+        )
+        assert resp.status_code == 422
+        assert resp.json()["error"] == "config_value_not_allowed"
+
+    async def test_ids_and_slugs_under_allowed_keys_are_accepted(self, admin) -> None:
+        resp = await admin.post(
+            f"{SPEND}/vendors",
+            json={
+                "name": "Cloudflare",
+                "category": "cloud",
+                "connector": "cloudflare_billing",
+                # A Cloudflare account id: 32 hex characters.
+                "connector_config": {"account_id": "9f3c1e7a5b2d4c6e8a0b1c2d3e4f5a6b"},
+            },
+        )
+        assert resp.status_code == 201, resp.text
         resp = await admin.post(
             f"{SPEND}/vendors",
             json={
@@ -1569,14 +1689,37 @@ class TestResources:
                 "connector": "aws_cost_explorer",
                 "connector_config": {
                     "account_id": "123456789012",
-                    "org_id": "550e8400-e29b-41d4-a716-446655440000",
+                    "cur_bucket": "cost-and-usage-reports-123456789012",
                     "role_arn": "arn:aws:iam::123456789012:role/CostExplorerRead",
                     "region": "us-east-1",
-                    "label": "my-very-long-organization-name-for-billing",
+                    "linked_account_ids": ["210987654321"],
                 },
             },
         )
         assert resp.status_code == 201, resp.text
+
+    async def test_a_known_credential_prefix_is_refused_even_under_an_allowed_key(
+        self, admin
+    ) -> None:
+        for secret in (
+            "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+            "github_pat_11ABCDEFG0123456789_abcdefghijklmnop",
+            "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+            "AKIAIOSFODNN7EXAMPLE",
+        ):
+            resp = await admin.post(
+                f"{SPEND}/vendors",
+                json={
+                    "name": "GitHub",
+                    "category": "source_hosting",
+                    "connector": "github_billing",
+                    "connector_config": {"org": secret},
+                },
+            )
+            assert resp.status_code == 422, secret
+            assert resp.json()["error"] == "credential_in_config"
+            assert "'org'" in resp.text
+            assert secret not in resp.text
 
     async def test_writes_are_audited(self, async_db_session, admin) -> None:
         from app.models.overview import ChangeLog

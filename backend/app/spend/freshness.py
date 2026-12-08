@@ -11,9 +11,11 @@ can tell those apart.
   count.
 * The vendor is **stale** when the newest complete day is older than the
   latest day the connector should already serve: the day whose end lies more
-  than ``expected_lag_hours + 12`` hours in the past. The lag is declared per
+  than ``expected_lag_hours + 36`` hours in the past. The lag is declared per
   connector (GitHub 24, AWS 48), so a provider that is slow by design is not
-  permanently stale.
+  permanently stale; the 36 h of slack absorb one missed or late run of a
+  daily collector (the fleet's runs at 06:20 UTC), so only a whole missed
+  day plus half a day more raises it.
 
 Statuses: ``ok``; ``stale``; ``failed`` (the last run failed); ``never`` (a
 connector with no run); ``manual`` (no connector, but Costs-ledger money is
@@ -37,8 +39,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.overview import CostImportRun, Vendor
 from app.spend.connectors import connector_spec
 
-#: Slack added to a connector's declared lag before a missing day is stale.
-STALE_SLACK_HOURS = 12
+#: Slack added to a connector's declared lag before a missing day is stale:
+#: one daily collector run (24 h) may be missed or late, plus 12 h.
+STALE_SLACK_HOURS = 36
 
 KNOWN_STATUSES = frozenset({"ok", "manual"})
 
@@ -49,8 +52,9 @@ class Freshness:
     reason: str | None = None
     last_ok_at: datetime | None = None
     newest_complete_day: date | None = None
-    #: Every day an ok run covered COMPLETELY (fetched after the day ended) —
-    #: the "observed" days a spike median may use. A complete day with no
+    #: Every day an ok run covered COMPLETELY — the run finished at least the
+    #: connector's ``expected_lag_hours`` after the day ended — the
+    #: "observed" days a spike median may use. A complete day with no
     #: entry for a scope is a stated $0 for that scope. A day absent here is
     #: either unfetched or fetched only partly; the median never uses it and
     #: never fills it with a zero. Filled only from ``since`` onwards.

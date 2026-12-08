@@ -93,6 +93,11 @@ class ConnectorSpec:
     expected_lag_hours: int
     provenance: str
     normalise: Normaliser | None = None
+    #: The connector_config keys a vendor on this connector may set — its
+    #: NON-SECRET settings (an org, an account id, a bucket). Any other key
+    #: is refused by the vendor store: an allow-list, because a credential's
+    #: name or value cannot be recognised reliably, but a setting's name can.
+    config_keys: frozenset[str] = frozenset()
 
 
 #: The largest magnitude a ``bigint`` micros column holds.
@@ -132,6 +137,7 @@ def _registry() -> dict[str, ConnectorSpec]:
             expected_lag_hours=24,
             provenance="as reported by GitHub billing usage API",
             normalise=github_normalise,
+            config_keys=frozenset({"org", "enterprise"}),
         ),
         ConnectorSpec(
             key="aws_cost_explorer",
@@ -139,24 +145,37 @@ def _registry() -> dict[str, ConnectorSpec]:
             # Cost Explorer's complete day is day - 2.
             expected_lag_hours=48,
             provenance="as reported by AWS Cost Explorer (UnblendedCost)",
+            config_keys=frozenset(
+                {
+                    "account_id",
+                    "linked_account_ids",
+                    "region",
+                    "role_arn",
+                    "cur_bucket",
+                    "cur_prefix",
+                }
+            ),
         ),
         ConnectorSpec(
             key="vercel_billing",
             provider="Vercel",
             expected_lag_hours=24,
             provenance="as reported by Vercel billing charges (FOCUS BilledCost)",
+            config_keys=frozenset({"team_id", "team_slug"}),
         ),
         ConnectorSpec(
             key="cloudflare_billing",
             provider="Cloudflare",
             expected_lag_hours=48,
             provenance="as reported by Cloudflare billing history",
+            config_keys=frozenset({"account_id"}),
         ),
         ConnectorSpec(
             key="anthropic_cost_report",
             provider="Anthropic",
             expected_lag_hours=24,
             provenance="as reported by the Anthropic cost report API",
+            config_keys=frozenset({"organization_id", "workspace_ids"}),
         ),
         ConnectorSpec(
             key="google_play_earnings",
@@ -164,18 +183,21 @@ def _registry() -> dict[str, ConnectorSpec]:
             # Monthly earnings reports land days after the month ends.
             expected_lag_hours=24 * 35,
             provenance="as reported by Google Play earnings reports (fees only)",
+            config_keys=frozenset({"developer_id", "reports_bucket", "package_names"}),
         ),
         ConnectorSpec(
             key="google_workspace_seats",
             provider="Google Workspace",
             expected_lag_hours=24,
             provenance="seat count from the Enterprise License Manager API (no money)",
+            config_keys=frozenset({"customer_id", "domain", "product_ids"}),
         ),
         ConnectorSpec(
             key="upstash_billing",
             provider="Upstash",
             expected_lag_hours=24,
             provenance="as reported by the Upstash developer API (dailybilling)",
+            config_keys=frozenset({"team_id", "account_email"}),
         ),
     )
     return {spec.key: spec for spec in specs}
