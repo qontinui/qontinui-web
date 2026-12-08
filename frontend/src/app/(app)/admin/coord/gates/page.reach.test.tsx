@@ -1455,6 +1455,7 @@ describe("select, empty states, order and frozen anchors", () => {
 
   it("29c: an empty chip view says nothing waits, not that filters matched nothing", async () => {
     // Break: fall through to "No gates match these filters" in a chip view.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     useServer([]);
     searchParams = new URLSearchParams("view=needs-operator");
     const a = render(<CoordGatesPage />);
@@ -1470,18 +1471,69 @@ describe("select, empty states, order and frozen anchors", () => {
     );
     b.unmount();
 
-    // A search the operator typed is a filter of theirs (searched on the
-    // client in a chip view): the table says nothing matched, not that
-    // nothing waits.
-    useServer([approval(1)]);
+    // A typed search does not empty a chip view (it never reaches the
+    // server there): the empty set still says nothing waits.
+    useServer([]);
     searchParams = new URLSearchParams("view=needs-operator");
-    render(<CoordGatesPage />);
-    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    const c = render(<CoordGatesPage />);
+    await screen.findByTestId("gates-empty");
     fireEvent.change(screen.getByTestId("gates-search"), {
       target: { value: "zzz" },
     });
-    await waitFor(() => expect(rowIds()).toHaveLength(0));
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(screen.getByTestId("gates-empty").textContent).toBe(
+      "No approvals are waiting on an operator"
+    );
+    c.unmount();
+
+    // A walk that did not finish (an empty first page carrying a cursor,
+    // then coord down) is not an answer: nothing is said to be waiting.
+    coordOverview.mockReset();
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.audience === "operator" && o.limit !== 1) {
+        if (o.cursor)
+          return {
+            ...legacy([]),
+            counts: COUNTS,
+            coord_error: "coord read timed out",
+          };
+        return { ...serve([], o), next_cursor: "c:0", truncated: true };
+      }
+      return serve([], o);
+    });
+    searchParams = new URLSearchParams("view=needs-operator");
+    const d = render(<CoordGatesPage />);
+    await screen.findByTestId("gates-walk-interrupted");
     expect(document.body.textContent).not.toMatch(/waiting on an operator/);
+    d.unmount();
+
+    // While the chip's own walk is in flight, an earlier empty All-view read
+    // does not stand in for it.
+    let release: () => void = () => {};
+    const pending = new Promise<void>((r) => (release = r));
+    coordOverview.mockReset();
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.audience === "operator" && o.limit !== 1) await pending;
+      return serve([], o);
+    });
+    searchParams = new URLSearchParams();
+    render(<CoordGatesPage />);
+    expect((await screen.findByTestId("gates-empty")).textContent).toBe(
+      "No open gates in this tenant"
+    );
+    fireEvent.click(screen.getByTestId("gates-chip-needs-operator"));
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(document.body.textContent).not.toMatch(/waiting on an operator/);
+    await act(async () => {
+      release();
+    });
+    expect((await screen.findByTestId("gates-empty")).textContent).toBe(
+      "No approvals are waiting on an operator"
+    );
   });
 
   it("29b: an empty default view whose count failed still reads as empty", async () => {
