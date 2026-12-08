@@ -380,14 +380,24 @@ describe("walkStaleness", () => {
       ).last_good_generated_at
     ).toBe("2026-12-07T10:00:05Z");
   });
-  it("leaves out a stamp that does not parse", () => {
-    // Break: let an unparseable stamp win (the notice's age goes blank).
+  it("makes the walk's age unknown when a kept stamp does not parse", () => {
+    // Break: date the walk by the readable stamps alone, so a kept page of
+    // unknown (maybe older) age reads as the younger page's age (review 24
+    // A2), or let the unparseable stamp through.
     expect(
       walkStaleness(kept("not a time"), kept("2026-12-07T10:00:05Z"))
-    ).toEqual({
+    ).toStrictEqual({
       coord_reconnecting: true,
-      last_good_generated_at: "2026-12-07T10:00:05Z",
+      last_good_generated_at: undefined,
     });
+    // The unknown carries through: a merged envelope of unknown age, then a
+    // kept page with a readable stamp.
+    expect(
+      walkStaleness(
+        { coord_reconnecting: true, generated_at: "2026-12-07T10:30:00Z" },
+        kept("2026-12-07T10:00:05Z")
+      ).last_good_generated_at
+    ).toBeUndefined();
     expect(walkStaleness(kept("not a time"), fresh)).toStrictEqual({
       coord_reconnecting: true,
       last_good_generated_at: undefined,

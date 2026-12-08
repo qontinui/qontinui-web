@@ -533,7 +533,7 @@ export function readChipCount(
     return {
       count: o.matching_total,
       stale: true,
-      keptFrom: o.last_good_generated_at ?? o.generated_at,
+      keptFrom: o.last_good_generated_at,
     };
   return { count: o.matching_total, stale: false };
 }
@@ -572,11 +572,12 @@ function predicateKindOf(g: GateOverviewRow): string | null {
  * any page so far was a kept last-good copy, stamped with the oldest kept
  * read. Stamps are ordered by `readBefore` (coord writes 0 to 9 fraction
  * digits, so text order is wrong within a second). Only a kept read's own
- * stamp counts, never a page's `generated_at` (a kept envelope carries its
- * read as `last_good_generated_at`, and a walk's merged envelope carries the
- * newest page's read): a stamp that does not parse is left out, and with
- * none left the stamp is cleared explicitly, so the page says the notice's
- * age is unknown rather than dating it by a fresh read.
+ * stamp counts, never a page's `generated_at` (a walk's merged envelope
+ * carries the newest page's read). A kept page with no readable stamp makes
+ * the walk's age unknown, since it may be the oldest: the stamp is then
+ * cleared explicitly, and the page says the age is unknown. A merged envelope
+ * whose flag is set and whose stamp is absent is such a page, so the unknown
+ * carries through the rest of the walk.
  */
 export function walkStaleness(
   sofar: Pick<
@@ -590,16 +591,17 @@ export function walkStaleness(
 ): Pick<DevOverview, "coord_reconnecting" | "last_good_generated_at"> {
   const pages = [sofar, next].filter((p) => p.coord_reconnecting === true);
   if (pages.length === 0) return {};
-  const stamps = pages
-    .map((p) => p.last_good_generated_at)
-    .filter((t): t is string => !!t && parseTimestamp(t) !== null);
-  // No readable stamp: clear it explicitly, so a spread of this result over a
-  // page clears that page's own stamp rather than letting it date the walk.
-  return stamps.length === 0
+  const stamps = pages.map((p) => p.last_good_generated_at);
+  const readable = stamps.filter(
+    (t): t is string => !!t && parseTimestamp(t) !== null
+  );
+  // Any kept page of unknown age: clear the stamp explicitly, so a spread of
+  // this result over a page clears that page's own stamp too.
+  return readable.length < stamps.length
     ? { coord_reconnecting: true, last_good_generated_at: undefined }
     : {
         coord_reconnecting: true,
-        last_good_generated_at: stamps.reduce((a, b) =>
+        last_good_generated_at: readable.reduce((a, b) =>
           readBefore(b, a) ? b : a
         ),
       };

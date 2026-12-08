@@ -1095,10 +1095,13 @@ function CoordGatesPageInner() {
   };
   useEffect(() => {
     if (!autoRefresh) return;
-    const intervalMs = reconnecting ? RECONNECT_REFRESH_MS : AUTO_REFRESH_MS;
+    // The fast reconnect cadence only while the list poll can re-read the
+    // kept page: paused (more than one page loaded), nothing re-reads it.
+    const intervalMs =
+      reconnecting && !pollPaused ? RECONNECT_REFRESH_MS : AUTO_REFRESH_MS;
     const id = setInterval(() => pollRef.current(), intervalMs);
     return () => clearInterval(id);
-  }, [autoRefresh, reconnecting]);
+  }, [autoRefresh, reconnecting, pollPaused]);
 
   // 1s ticker for the relative "updated Xs ago" stamp.
   useEffect(() => {
@@ -1709,8 +1712,14 @@ function CoordGatesPageInner() {
             <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
             <span>
               Reconnecting to coord — showing data{" "}
-              {reconnectingAge ? `from ${reconnectingAge}` : "of unknown age"}.
-              This recovers automatically.
+              {reconnectingAge ? `from ${reconnectingAge}` : "of unknown age"}.{" "}
+              {/* Only the list poll re-reads a kept page: say so only when
+                  it runs. */}
+              {autoRefresh && !pollPaused
+                ? "This recovers automatically."
+                : pollPaused
+                  ? "Refresh from the newest to re-read it."
+                  : "Refresh to re-read it."}
             </span>
           </div>
         )}
@@ -1838,7 +1847,7 @@ function ChipRow({
           {chip.count !== null && chip.stale && (
             <span
               data-testid="gates-chip-count-stale"
-              title={`kept from ${isoAgoLabel(chip.keptFrom, now)}, coord reconnecting`}
+              title={`kept from ${isoAgoLabel(chip.keptFrom, now) || "an unknown time"}, coord reconnecting`}
             >
               *
             </span>
@@ -1867,7 +1876,7 @@ function ChipRow({
             mutedChip.count === null
               ? "The muted count could not be read"
               : mutedChip.stale
-                ? `kept from ${isoAgoLabel(mutedChip.keptFrom, now)}, coord reconnecting`
+                ? `kept from ${isoAgoLabel(mutedChip.keptFrom, now) || "an unknown time"}, coord reconnecting`
                 : undefined
           }
         >
