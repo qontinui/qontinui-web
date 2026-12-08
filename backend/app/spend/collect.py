@@ -22,16 +22,25 @@ uses (:func:`app.spend.ingest.ingest_payload`) and records the run with
   credential is skipped — the page shows it "not linked". So is every vendor
   while the vault itself cannot answer (no run is written: that says nothing
   about the provider's data, and a pull-only vendor goes stale by itself) —
-  except the pinned tenant's AWS vendor, whose task-role arm needs no vault
-  and is read anyway. Nothing here ever logs or stores a credential value.
+  except the pinned tenant's AWS vendor when its last ok pull ALREADY used
+  the task-role arm, which needs no vault. Each run records its arm in its
+  ``source`` (``pull:server:<arm>``): a pinned tenant that linked its own
+  cross-account role must never be read with the hosting account's role just
+  because the vault is down — that would store the hosting account's spend
+  beside the linked one's. Nothing here ever logs or stores a credential
+  value.
 * Fairness: a tick pulls the vendors least recently pulled (or attempted)
-  first, and starts no new vendor once :data:`TICK_BUDGET` is spent, so a
-  tick that cannot finish everything defers the rest to the next tick — it
-  is never cancelled at the same point every hour, starving the same vendors.
+  first, and starts no new vendor once :data:`TICK_BUDGET_SECONDS` is spent,
+  so a tick that cannot finish everything defers the rest to the next tick —
+  it is never cancelled at the same point every hour, starving the same
+  vendors. A pull still running at the tick's deadline (the budget plus
+  :data:`DEADLINE_MARGIN_SECONDS`, inside the task timeout) is cut off and
+  recorded as a ``failed`` run with the reason ``deadline``.
 """
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
@@ -50,6 +59,8 @@ from app.spend.ingest import ingest_payload, record_failed_fetch
 logger = structlog.get_logger(__name__)
 
 SOURCE = "pull:server"
+#: The arm whose runs may be repeated through a vault outage.
+TASK_ROLE_SOURCE = f"{SOURCE}:task_role"
 
 #: The newest day an ok PULL run of a vendor COMPLETED — the same predicate as
 #: :func:`app.spend.freshness.last_complete_day` (the run finished at least
@@ -83,6 +94,10 @@ PULL_GRACE = timedelta(minutes=10)
 #: finishes (a pull is bounded by its connector's HTTP timeouts). The rest are
 #: deferred to the next tick, where they sort first.
 TICK_BUDGET_SECONDS = 600.0
+#: After the budget, how long a pull already in flight may still run before
+#: it is cut off: budget + margin (840 s) stays inside the 900 s timeout, so
+#: the scheduler never cancels the tick itself.
+DEADLINE_MARGIN_SECONDS = 240.0
 
 #: vendor id -> when this process last attempted a pull. A pull that finds
 #: nothing published (Play before its monthly report) writes no run, and
@@ -92,6 +107,21 @@ _last_attempt: dict[UUID, datetime] = {}
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+async def _last_ok_source(db: AsyncSession, vendor: Vendor) -> str | None:
+    """The ``source`` of the vendor's newest ok pull run — which arm read it."""
+    return await db.scalar(
+        select(CostImportRun.source)
+        .where(
+            CostImportRun.tenant_id == vendor.tenant_id,
+            CostImportRun.vendor_id == vendor.id,
+            CostImportRun.transport == "pull",
+            CostImportRun.status == "ok",
+        )
+        .order_by(CostImportRun.started_at.desc())
+        .limit(1)
+    )
 
 
 def _newest(*stamps: datetime | None) -> datetime | None:
@@ -128,9 +158,13 @@ async def collect_vendor(db: AsyncSession, vendor: Vendor, now: datetime) -> str
     try:
         resolved = await credentials.resolve(vendor.tenant_id, spec.key, fresh=True)
     except credentials.StoreUnavailable as exc:
-        if credentials.task_role_serves(vendor.tenant_id, spec.key):
-            # The pinned tenant's AWS arm reads with the task role and needs
-            # nothing from the vault.
+        if (
+            credentials.task_role_serves(vendor.tenant_id, spec.key)
+            and await _last_ok_source(db, vendor) == TASK_ROLE_SOURCE
+        ):
+            # The pinned tenant's AWS vendor was last read with the task role,
+            # which needs nothing from the vault. Had it linked its own role
+            # (or never pulled), the vault is the only honest answer: skip.
             resolved = ({}, "task_role")
         else:
             # The VAULT could not answer — nothing about the provider's data.
@@ -188,7 +222,7 @@ async def collect_vendor(db: AsyncSession, vendor: Vendor, now: datetime) -> str
                 connector=spec.key,
                 query=pull.query,
                 raw=pull.raw,
-                source=SOURCE,
+                source=f"{SOURCE}:{arm}",
                 transport="pull",
             )
             statuses.append(result.status)
@@ -203,7 +237,7 @@ async def collect_vendor(db: AsyncSession, vendor: Vendor, now: datetime) -> str
         tenant_id=vendor.tenant_id,
         vendor=vendor,
         connector=spec.key,
-        source=SOURCE,
+        source=f"{SOURCE}:{arm}",
         error=error,
     )
     await db.commit()
@@ -253,12 +287,21 @@ async def collect_all_tenants(
             deferred = len(targets) - index
             logger.warning("spend_collect_tick_budget_spent", deferred=deferred)
             break
+        remaining = (
+            TICK_BUDGET_SECONDS + DEADLINE_MARGIN_SECONDS - (time.monotonic() - began)
+        )
         try:
             async with session_factory() as db:
                 vendor = await db.get(Vendor, vendor_id)
                 if vendor is None:
                     continue
-                outcome = await collect_vendor(db, vendor, when)
+                outcome = await asyncio.wait_for(
+                    collect_vendor(db, vendor, when), timeout=max(remaining, 0.0)
+                )
+        except TimeoutError:
+            outcome = "failed:deadline"
+            logger.warning("spend_collect_vendor_deadline", vendor_id=str(vendor_id))
+            await _record_deadline(session_factory, vendor_id)
         except Exception as exc:  # noqa: BLE001 — one vendor must not stop the rest
             outcome = "failed:collector_error"
             logger.warning(
@@ -314,3 +357,30 @@ async def _least_recently_pulled_first(
         return floor if stamp is None else stamp
 
     return sorted(targets, key=key)
+
+
+async def _record_deadline(session_factory: Any, vendor_id: UUID) -> None:
+    """A pull cut off at the tick's deadline is a ``failed`` run, so freshness
+    reports it rather than going quiet. Written in a session of its own: the
+    cut-off pull's session was closed when it was cancelled, which discards
+    whatever it had flushed and not committed."""
+    try:
+        async with session_factory() as db:
+            vendor = await db.get(Vendor, vendor_id)
+            if vendor is None or vendor.connector is None:
+                return
+            await record_failed_fetch(
+                db,
+                tenant_id=vendor.tenant_id,
+                vendor=vendor,
+                connector=vendor.connector,
+                source=SOURCE,
+                error="pull failed: deadline — the tick ran out of time",
+            )
+            await db.commit()
+    except Exception as exc:  # noqa: BLE001 — the next tick retries the vendor
+        logger.warning(
+            "spend_collect_deadline_record_failed",
+            vendor_id=str(vendor_id),
+            error_type=type(exc).__name__,
+        )

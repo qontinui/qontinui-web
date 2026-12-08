@@ -177,6 +177,9 @@ def test_upgrade_strips_the_config_keys_no_connector_reads(_admin_url: str) -> N
         "upstash_billing": {"team_id": "t"},
         "github_billing": {"org": "acme"},
         "cloudflare_billing": {},
+        # Not an object (written behind the store's back): must not abort the
+        # upgrade, and is left as it is.
+        "anthropic_cost_report": ["not", "an", "object"],
     }
     with ephemeral_database(_admin_url, "overview_09_strip") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
@@ -207,6 +210,14 @@ def test_upgrade_strips_the_config_keys_no_connector_reads(_admin_url: str) -> N
                     )
                 )
             }
+            stamped = set(
+                conn.execute(
+                    text(
+                        "SELECT connector FROM overview.vendors WHERE updated_by "
+                        "= 'migration:overview_09_spend_connectors'"
+                    )
+                ).scalars()
+            )
         assert rows == {
             "aws_cost_explorer": ({"account_id": "123456789012"}, 2),
             "vercel_billing": ({"team_id": "team_1"}, 2),
@@ -214,6 +225,9 @@ def test_upgrade_strips_the_config_keys_no_connector_reads(_admin_url: str) -> N
             # Nothing to drop: untouched, version kept.
             "github_billing": ({"org": "acme"}, 1),
             "cloudflare_billing": ({}, 1),
+            "anthropic_cost_report": (["not", "an", "object"], 1),
         }
+        assert stamped == {"aws_cost_explorer", "vercel_billing", "upstash_billing"}
         for connector, (config, _version) in rows.items():
-            _check_config(config, connector)  # an edit now passes re-validation
+            if isinstance(config, dict):
+                _check_config(config, connector)  # an edit passes re-validation

@@ -25,7 +25,11 @@ re-implemented onto main (qontinui-web#1652 by route-around adoption):
   ``team_slug``…) would be refused on every edit, even one that never touches
   its config. The data step keeps exactly the keys :data:`_KEEP` names per
   connector (frozen here, not read from the registry, so this revision means
-  the same thing whenever it runs) and bumps the row's ``version``. Nothing
+  the same thing whenever it runs), bumps the row's ``version`` and stamps
+  ``updated_at`` / ``updated_by``. A config that is not a JSON object is left
+  alone rather than aborting the upgrade (the store refuses one anyway). No
+  change_log row is written: the strip removes values nothing read, and the
+  version and stamp mark the edit. Nothing
   read the dropped keys, so nothing that worked stops working. The
   DOWNGRADE does not restore them: the values are gone, and every one is
   optional under ``overview_08``'s wider allow-list.
@@ -82,8 +86,11 @@ _STRIP = sa.text(
                   FROM jsonb_each(v.connector_config) AS e
                  WHERE e.key = ANY(CAST(:keep AS text[]))),
                '{}'::jsonb),
-           version = v.version + 1
+           version = v.version + 1,
+           updated_at = now(),
+           updated_by = 'migration:overview_09_spend_connectors'
      WHERE v.connector = :connector
+       AND jsonb_typeof(v.connector_config) = 'object'
        AND EXISTS (SELECT 1
                      FROM jsonb_object_keys(v.connector_config) AS k(key)
                     WHERE k.key <> ALL(CAST(:keep AS text[])))

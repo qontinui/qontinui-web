@@ -672,6 +672,45 @@ class TestServerPull:
         assert order == [anthropic]
         assert result["deferred"] == 2
 
+    async def test_a_pull_still_running_at_the_deadline_is_a_failed_run(
+        self, async_db_session, admin, monkeypatch
+    ) -> None:
+        """The budget stops NEW vendors; a pull already running is cut off at
+        budget + margin (inside the task timeout) and recorded, instead of the
+        scheduler cancelling the whole tick."""
+        import asyncio
+        from contextlib import asynccontextmanager
+
+        from app.models.overview import CostImportRun
+        from app.spend import collect
+
+        vendor_id = await _vendor(
+            admin, "GitHub", "github_billing", "source_hosting", {"org": "o"}
+        )
+
+        async def hang(db, vendor, now):
+            await asyncio.sleep(30)
+            return "ok"
+
+        monkeypatch.setattr(collect, "collect_vendor", hang)
+        monkeypatch.setattr(collect, "TICK_BUDGET_SECONDS", 0.0)
+        monkeypatch.setattr(collect, "DEADLINE_MARGIN_SECONDS", 0.05)
+
+        @asynccontextmanager
+        async def factory():
+            yield async_db_session
+
+        result = await collect.collect_all_tenants(
+            session_factory=factory, now=NOW, evaluate=False
+        )
+        assert result["failed"] == 1
+        run = await async_db_session.scalar(
+            select(CostImportRun).where(CostImportRun.vendor_id == UUID(vendor_id))
+        )
+        assert run is not None
+        assert (run.transport, run.status) == ("pull", "failed")
+        assert run.error is not None and "deadline" in run.error
+
     async def test_a_vendor_that_is_not_due_never_reads_the_vault(
         self, async_db_session, admin, provider
     ) -> None:
@@ -725,6 +764,24 @@ class TestServerPull:
 # ===========================================================================
 # Phase 8 — AWS Cost Explorer: the tenant pin and the day-2 completeness
 # ===========================================================================
+
+
+async def _age_pull_runs(db: AsyncSession, vendor_id: str, by: Any) -> None:
+    """Move a vendor's pull runs back in time, so the next pull is due at the
+    same clock (the fake Cost Explorer answers fixed days)."""
+    from app.models.overview import CostImportRun
+    from app.spend import collect
+
+    for run in (
+        await db.execute(
+            select(CostImportRun).where(CostImportRun.vendor_id == UUID(vendor_id))
+        )
+    ).scalars():
+        run.started_at = run.started_at - by
+        if run.finished_at is not None:
+            run.finished_at = run.finished_at - by
+    collect._last_attempt.pop(UUID(vendor_id), None)
+    await db.commit()
 
 
 class TestAwsTenantPin:
@@ -789,11 +846,92 @@ class TestAwsTenantPin:
         assert v["yesterday_micros"] == 0  # 10-02 was stated, with no service
         assert v["expected_lag_hours"] == 48
 
-    async def test_a_vault_outage_still_reads_the_pinned_tenant(
+    async def test_a_vault_outage_repeats_a_task_role_read(
+        self, async_db_session, admin, ce, _clock_and_vault
+    ) -> None:
+        """The task-role arm needs nothing from the vault, so a vendor whose
+        last ok pull used it is read through a vault outage."""
+        from datetime import timedelta
+
+        from app.models.overview import CostImportRun, Vendor
+        from app.spend import credentials
+        from app.spend.collect import collect_vendor
+
+        vendor_id = await _vendor(admin, "AWS", "aws_cost_explorer")
+        vendor = await async_db_session.get(Vendor, UUID(vendor_id))
+        assert await collect_vendor(async_db_session, vendor, NOW) == "ok"
+
+        class DeniedStore(credentials.MemoryStore):
+            async def get(self, name: str) -> str | None:
+                raise credentials.StoreUnavailable("store_forbidden", "AccessDenied")
+
+        credentials.set_store(DeniedStore())
+        await _age_pull_runs(async_db_session, vendor_id, timedelta(hours=13))
+        assert await collect_vendor(async_db_session, vendor, NOW) == "ok"
+        assert [arm for arm, _start, _end in ce] == ["task_role", "task_role"]
+        sources = set(
+            (
+                await async_db_session.execute(
+                    select(CostImportRun.source).where(
+                        CostImportRun.vendor_id == UUID(vendor_id)
+                    )
+                )
+            ).scalars()
+        )
+        assert sources == {"pull:server:task_role"}
+
+    async def test_a_vault_outage_never_swaps_a_linked_role_for_the_task_role(
+        self, async_db_session, admin, ce, _clock_and_vault
+    ) -> None:
+        """The pinned tenant linked its OWN cross-account role. With the vault
+        down, reading the hosting account's bill instead would store its
+        spend beside the linked account's — so the pull is skipped."""
+        from datetime import timedelta
+
+        from app.models.overview import CostImportRun, SpendLineItem, Vendor
+        from app.spend import credentials
+        from app.spend.collect import collect_vendor
+        from app.spend.credentials import secret_name
+
+        _clock_and_vault.values[secret_name(TENANT_A, "aws_cost_explorer")] = (
+            json.dumps(
+                {"role_arn": "arn:aws:iam::210987654321:role/r", "external_id": "x"}
+            )
+        )
+        vendor_id = await _vendor(admin, "AWS", "aws_cost_explorer")
+        vendor = await async_db_session.get(Vendor, UUID(vendor_id))
+        assert await collect_vendor(async_db_session, vendor, NOW) == "ok"
+        assert [arm for arm, _start, _end in ce] == ["secret"]
+
+        async def count(model: Any) -> int:
+            return len(
+                (
+                    await async_db_session.execute(
+                        select(model.id).where(model.vendor_id == UUID(vendor_id))
+                    )
+                ).all()
+            )
+
+        runs, items = await count(CostImportRun), await count(SpendLineItem)
+
+        class DeniedStore(credentials.MemoryStore):
+            async def get(self, name: str) -> str | None:
+                raise credentials.StoreUnavailable("store_forbidden", "AccessDenied")
+
+        credentials.set_store(DeniedStore())
+        await _age_pull_runs(async_db_session, vendor_id, timedelta(hours=13))
+        assert await collect_vendor(async_db_session, vendor, NOW) == (
+            "skipped:vault_store_forbidden"
+        )
+        assert [arm for arm, _start, _end in ce] == ["secret"]  # no second read
+        assert (await count(CostImportRun), await count(SpendLineItem)) == (
+            runs,
+            items,
+        )
+
+    async def test_a_vault_outage_before_any_pull_reads_nothing(
         self, async_db_session, admin, ce
     ) -> None:
-        """The task-role arm needs nothing from the vault, so an unreachable
-        vault does not stop the pinned tenant's pull."""
         from app.models.overview import Vendor
         from app.spend import credentials
         from app.spend.collect import collect_vendor
@@ -805,8 +943,10 @@ class TestAwsTenantPin:
         credentials.set_store(DeniedStore())
         vendor_id = await _vendor(admin, "AWS", "aws_cost_explorer")
         vendor = await async_db_session.get(Vendor, UUID(vendor_id))
-        assert await collect_vendor(async_db_session, vendor, NOW) == "ok"
-        assert [arm for arm, _start, _end in ce] == ["task_role"]
+        assert await collect_vendor(async_db_session, vendor, NOW) == (
+            "skipped:vault_store_forbidden"
+        )
+        assert ce == []
 
     async def test_another_tenant_is_refused_on_the_task_role_arm(
         self, async_db_session, admin_b, ce
