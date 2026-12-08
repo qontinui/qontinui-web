@@ -1,7 +1,7 @@
 """coord.work_unit_write_log — a row for every work-unit write that changes something
 
 Revision ID: coord_wu_write_log_01
-Revises: coord_test_coverage_maps_01
+Revises: verified_adv_01_coord_verified_advances
 Create Date: 2026-10-04
 
 Phase 1 of plan
@@ -158,7 +158,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_wu_write_log_01"
-down_revision: str | Sequence[str] | None = "coord_test_coverage_maps_01"
+down_revision: str | Sequence[str] | None = "verified_adv_01_coord_verified_advances"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
