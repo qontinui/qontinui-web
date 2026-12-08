@@ -2,7 +2,7 @@
 facts
 
 Revision ID: overview_09_spend_connectors
-Revises: overview_08_spend_collection
+Revises: coord_session_liveness_01
 Create Date: 2026-12-08
 
 Phases 7–9 of ``2026-10-03-provider-reported-spend-collection-alerts-and-mobile``,
@@ -32,7 +32,10 @@ re-implemented onto main (qontinui-web#1652 by route-around adoption):
   version and stamp mark the edit. Nothing
   read the dropped keys, so nothing that worked stops working. The
   DOWNGRADE does not restore them: the values are gone, and every one is
-  optional under ``overview_08``'s wider allow-list.
+  optional under ``overview_08``'s wider allow-list. The downgrade also
+  clears the connector of every ``namecheap_domains`` vendor (the row stays):
+  the narrower CHECK cannot validate while one holds it, and a re-upgrade does
+  not restore it, so such a vendor must be re-linked by hand.
 
 Unlike #1652, nothing is added to ``overview.recurring_costs``: that table is
 the Costs ledger's (``overview_05_cost_ledger``), the money the operator
@@ -44,7 +47,11 @@ constant-default columns (metadata-only in PG 11+), and a CHECK widened by
 adding the new constraint ``NOT VALID`` (a brief catalogue lock) and then
 validating it in a SEPARATE autocommit transaction (``autocommit_block``),
 which scans under SHARE UPDATE EXCLUSIVE and leaves the table writable. Every
-existing row already satisfies the narrower one.
+existing row already satisfies the narrower one. Each ``ACCESS EXCLUSIVE``
+statement waits at most :data:`_LOCK_TIMEOUT` for its lock (house style,
+``alembic/env.py``): a QUEUED request would block every reader behind it, so a
+deploy that cannot get the lock fails and is retried rather than stalling the
+tables' readers.
 """
 
 from collections.abc import Sequence
@@ -54,7 +61,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "overview_09_spend_connectors"
-down_revision: str | Sequence[str] | None = "overview_08_spend_collection"
+down_revision: str | Sequence[str] | None = "coord_session_liveness_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -108,7 +115,15 @@ def _strip_unread_config_keys() -> None:
         bind.execute(_STRIP, {"connector": connector, "keep": list(keep)})
 
 
+#: How long one of this revision's ``ACCESS EXCLUSIVE`` statements may wait
+#: for its lock. Restored to the default after each group, so the data step
+#: (row locks only) is never bounded by it.
+_LOCK_TIMEOUT = "SET LOCAL lock_timeout = '5s'"
+_LOCK_TIMEOUT_DEFAULT = "SET LOCAL lock_timeout = DEFAULT"
+
+
 def _connector_check(values: str) -> None:
+    op.execute(_LOCK_TIMEOUT)
     op.execute(
         "ALTER TABLE overview.vendors "
         "DROP CONSTRAINT IF EXISTS ck_overview_vendors_connector"
@@ -117,6 +132,7 @@ def _connector_check(values: str) -> None:
         "ALTER TABLE overview.vendors ADD CONSTRAINT ck_overview_vendors_connector "
         f"CHECK (connector IS NULL OR connector IN ({values})) NOT VALID"
     )
+    op.execute(_LOCK_TIMEOUT_DEFAULT)
     # VALIDATE in its OWN transaction: it takes only SHARE UPDATE EXCLUSIVE,
     # so the table stays writable while existing rows are checked; the
     # ACCESS EXCLUSIVE lock of the ADD ... NOT VALID above is held only for
@@ -131,6 +147,7 @@ def _connector_check(values: str) -> None:
 def upgrade() -> None:
     _connector_check(_AFTER)
     _strip_unread_config_keys()
+    op.execute(_LOCK_TIMEOUT)
     op.execute(
         "ALTER TABLE overview.cost_import_runs "
         "ADD COLUMN IF NOT EXISTS notices jsonb NOT NULL DEFAULT '[]'::jsonb"
@@ -139,11 +156,14 @@ def upgrade() -> None:
         "ALTER TABLE overview.cost_import_runs "
         "ADD COLUMN IF NOT EXISTS facts jsonb NOT NULL DEFAULT '{}'::jsonb"
     )
+    op.execute(_LOCK_TIMEOUT_DEFAULT)
 
 
 def downgrade() -> None:
+    op.execute(_LOCK_TIMEOUT)
     op.execute("ALTER TABLE overview.cost_import_runs DROP COLUMN IF EXISTS facts")
     op.execute("ALTER TABLE overview.cost_import_runs DROP COLUMN IF EXISTS notices")
+    op.execute(_LOCK_TIMEOUT_DEFAULT)
     op.execute(
         "UPDATE overview.vendors SET connector = NULL "
         "WHERE connector = 'namecheap_domains'"

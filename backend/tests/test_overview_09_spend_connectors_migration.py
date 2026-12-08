@@ -6,7 +6,7 @@ Phases 7–9 of plan
 ``notices`` / ``facts`` jsonb columns to ``overview.cost_import_runs``. What
 this file pins:
 
-* the parent is ``overview_08_spend_collection`` (one alembic head after it);
+* the parent is ``coord_session_liveness_01`` (one alembic head after it);
 * the widened CHECK arrives VALIDATED, admits ``namecheap_domains`` and still
   refuses an unknown connector; both columns arrive NOT NULL with their
   constant defaults, and a pre-existing run gets them;
@@ -37,7 +37,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "overview_09_spend_connectors"
-_PARENT_REVISION_ID = "overview_08_spend_collection"
+_PARENT_REVISION_ID = "coord_session_liveness_01"
 _REVISION_FILENAME = "overview_09_spend_connectors.py"
 
 
