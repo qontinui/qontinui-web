@@ -31576,6 +31576,22 @@
         "title": "FreshHostResponse",
         "type": "object"
       },
+      "FreshnessRead": {
+        "properties": {
+          "vendors": {
+            "items": {
+              "$ref": "#/components/schemas/VendorFreshness"
+            },
+            "title": "Vendors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "vendors"
+        ],
+        "title": "FreshnessRead",
+        "type": "object"
+      },
       "FreshnessRow": {
         "description": "Per-(device, app) deployment freshness (``project.app_deploy_state``).",
         "properties": {
@@ -75398,6 +75414,121 @@
           "category"
         ],
         "title": "VendorCreate",
+        "type": "object"
+      },
+      "VendorFreshness": {
+        "description": "One vendor's freshness, as the summary states it \u2014 and nothing else:\nno money figure, no alert. What an import token may read.\n\n``status_reason`` is the summary's own sentence, so for a vendor with\nmoney in another currency it says such money exists (never how much);\nthat is the token's own vendor, and the importer reads it as a reason.",
+        "properties": {
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "expected_lag_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Lag Hours"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "newest_complete_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Complete Day"
+          },
+          "oldest_covered_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Covered Day"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "uncovered_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncovered Days"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "connector",
+          "status",
+          "status_reason",
+          "newest_complete_day",
+          "last_ok_at",
+          "uncovered_days",
+          "oldest_covered_day",
+          "expected_lag_hours"
+        ],
+        "title": "VendorFreshness",
         "type": "object"
       },
       "VendorRead": {
@@ -130785,6 +130916,94 @@
           }
         },
         "summary": "Ingest",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/ingest/{connector}/freshness": {
+      "get": {
+        "description": "The ingest door's read-only twin: where the store already is for one\nvendor, under the same credentials as the ingest (an import token, or a\nproject admin's session) and the same refusals.",
+        "operationId": "api_v1_overview_spend_ingest_connector_freshness_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector",
+            "required": true,
+            "schema": {
+              "title": "Connector",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vendor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreshnessRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Ingest Freshness",
         "tags": [
           "overview",
           "overview:spend"
