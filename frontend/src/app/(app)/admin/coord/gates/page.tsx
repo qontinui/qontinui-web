@@ -1077,6 +1077,8 @@ function CoordGatesPageInner() {
   const overview = list.overview;
   const reconnecting = overview?.coord_reconnecting === true;
   const pollPaused = !decisionView && list.pagesLoaded > 1;
+  // Whether the list poll will re-read a kept page by itself.
+  const pollRereadsKept = autoRefresh && !pollPaused;
   const pollRef = useRef<() => void>(() => {});
   pollRef.current = () => {
     // The Linked gate is re-read on every tick, whether or not the list poll
@@ -1708,18 +1710,26 @@ function CoordGatesPageInner() {
           <div
             className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400"
             data-testid="gates-coord-reconnecting"
+            data-recovers={pollRereadsKept ? "auto" : "manual"}
           >
-            <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            {/* Only the list poll re-reads a kept page: the spinner, the
+                "reconnecting" lead and the promise appear only while it
+                runs; otherwise the notice names the control that re-reads
+                it (Refresh from the newest renders only while Auto is on). */}
+            <RefreshCw
+              className={`h-3.5 w-3.5 shrink-0${pollRereadsKept ? " animate-spin" : ""}`}
+            />
             <span>
-              Reconnecting to coord — showing data{" "}
+              {pollRereadsKept
+                ? "Reconnecting to coord"
+                : "Coord was unreachable"}{" "}
+              — showing data{" "}
               {reconnectingAge ? `from ${reconnectingAge}` : "of unknown age"}.{" "}
-              {/* Only the list poll re-reads a kept page: say so only when
-                  it runs. */}
-              {autoRefresh && !pollPaused
+              {pollRereadsKept
                 ? "This recovers automatically."
-                : pollPaused
-                  ? "Refresh from the newest to re-read it."
-                  : "Refresh to re-read it."}
+                : !autoRefresh
+                  ? "Refresh to re-read it."
+                  : "Refresh from the newest to re-read it."}
             </span>
           </div>
         )}
