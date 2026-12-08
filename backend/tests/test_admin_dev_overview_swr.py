@@ -623,6 +623,31 @@ def test_a_rewrite_of_an_expired_unswept_key_is_not_promoted(monkeypatch):
     assert admin_dev._eviction_tier(key) == 0
 
 
+def test_an_expired_keys_earlier_promotion_does_not_survive_its_rewrite(
+    monkeypatch,
+):
+    """Break: keep a key in _reread_keys across its expiry when no write swept
+    it (review 27 A1)."""
+    from app.api.v1.endpoints import admin_dev
+
+    clock = [1000.0]
+    monkeypatch.setattr(admin_dev, "_monotonic", lambda: clock[0])
+    client = TestClient(_build_test_app())
+    url = "/api/v1/admin-dev/overview?verdict=open&q=twice"
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(return_value=_rows(3)),
+    ):
+        client.get(url + "&refresh=true")
+        client.get(url + "&refresh=true")  # a rewrite of a live key: promoted
+        (key,) = [k for k in admin_dev._last_good_cache if k[admin_dev._K_Q] == "twice"]
+        assert key in admin_dev._reread_keys
+        clock[0] += admin_dev._LAST_GOOD_TTL_SECONDS + 1
+        client.get(url + "&refresh=true")
+    assert key not in admin_dev._reread_keys
+    assert admin_dev._eviction_tier(key) == 0
+
+
 def test_eviction_reads_the_key_positions_the_handler_builds():
     """Break: reorder the handler's key tuple without moving the _K_ indices."""
     from app.api.v1.endpoints import admin_dev

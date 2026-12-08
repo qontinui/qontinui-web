@@ -734,6 +734,10 @@ async def _cache_set(key: _CacheKey, envelope: dict[str, Any]) -> None:
             for held in (_last_good_cache.get(key), _overview_cache.get(key))
         ):
             _note_reread(key)
+        else:
+            # A first write of this life: a promotion from a previous one
+            # (kept because no write swept its expired entries) is dropped.
+            _reread_keys.discard(key)
         _overview_cache[key] = (now + _CACHE_TTL_SECONDS, envelope)
         _last_good_cache[key] = (now + _LAST_GOOD_TTL_SECONDS, envelope)
         _bound_store(_overview_cache, now, keep=key)
