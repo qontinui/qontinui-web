@@ -26,26 +26,37 @@ import {
   type PresentationScopeState,
 } from "@/components/presentation";
 import {
+  DEPLOY_RED_PROVENANCE_SOURCE,
   RED_MAIN_PROVENANCE_SOURCE,
   WITHHELD_REPOSITORY,
   RedMainBanner,
+  bannerHeadline,
+  blockingSinceLabel,
+  blockingReasonText,
+  compareRedMainRows,
+  type RedMainBeside,
+  deployRedHeadline,
+  presentationDeployHeadline,
   plainDuration,
   presentationHeadline,
   claimChip,
   compactPrincipal,
   presentableClaimant,
   redMainRowView,
+  redMainRowViews,
   remediationText,
   parseAlertClaim,
   parseBaselineFreshness,
   parseFixSession,
   parseRedMainAlerts,
   redMainHeadline,
+  redMainIsThisDeploy,
   sinceLabel,
   truncateAgentId,
   type AlertClaimState,
   type FixSessionState,
   type RedMainAlert,
+  type RedMainLens,
 } from "./RedMainBanner";
 
 /** Caption copy as the words on screen, glossary terms included. */
@@ -90,6 +101,7 @@ describe("parseRedMainAlerts", () => {
     expect(got).toEqual<RedMainAlert[]>([
       {
         alertKey: "red_main:jspinak/qontinui-runner",
+        kind: "red_main",
         repo: "jspinak/qontinui-runner",
         workflows: ["CI", "release"],
         blockedPrCount: 8,
@@ -100,6 +112,8 @@ describe("parseRedMainAlerts", () => {
         claim: { kind: "unknown", cause: "not-reported" },
         baselineFreshness: "unread",
         staleWorkflows: [],
+        blocksMerging: null,
+        blockingWorkflows: [],
       },
     ]);
   });
@@ -333,6 +347,7 @@ describe("redMainHeadline", () => {
     const headline = redMainHeadline(
       {
         alertKey: "red_main:jspinak/qontinui-runner",
+        kind: "red_main",
         repo: "jspinak/qontinui-runner",
         workflows: ["CI"],
         blockedPrCount: 8,
@@ -342,6 +357,8 @@ describe("redMainHeadline", () => {
         claim: { kind: "unknown", cause: "not-reported" },
         baselineFreshness: "unread",
         staleWorkflows: [],
+        blocksMerging: null,
+        blockingWorkflows: [],
       },
       now
     );
@@ -358,6 +375,7 @@ describe("redMainHeadline", () => {
     const headline = redMainHeadline(
       {
         alertKey: "red_main:a/b",
+        kind: "red_main",
         repo: "a/b",
         workflows: [],
         blockedPrCount: 1,
@@ -367,6 +385,8 @@ describe("redMainHeadline", () => {
         claim: { kind: "unknown", cause: "not-reported" },
         baselineFreshness: "unread",
         staleWorkflows: [],
+        blocksMerging: null,
+        blockingWorkflows: [],
       },
       now
     );
@@ -383,6 +403,7 @@ describe("redMainHeadline — unread queue depth", () => {
     const headline = redMainHeadline(
       {
         alertKey: "red_main:a/b",
+        kind: "red_main",
         repo: "a/b",
         workflows: [],
         blockedPrCount: 2,
@@ -392,6 +413,8 @@ describe("redMainHeadline — unread queue depth", () => {
         claim: { kind: "unknown", cause: "not-reported" },
         baselineFreshness: "unread",
         staleWorkflows: [],
+        blocksMerging: null,
+        blockingWorkflows: [],
       },
       Date.parse("2026-07-06T12:00:00Z")
     );
@@ -541,6 +564,7 @@ describe("redMainHeadline — baseline freshness", () => {
   const now = Date.parse("2026-07-06T12:00:00Z");
   const base: RedMainAlert = {
     alertKey: "red_main:a/b",
+    kind: "red_main",
     repo: "a/b",
     workflows: ["CI", "release"],
     blockedPrCount: 4,
@@ -550,6 +574,8 @@ describe("redMainHeadline — baseline freshness", () => {
     claim: { kind: "unknown", cause: "not-reported" },
     baselineFreshness: "unread",
     staleWorkflows: [],
+    blocksMerging: null,
+    blockingWorkflows: [],
   };
   const unread = redMainHeadline(base, now);
 
@@ -1437,6 +1463,7 @@ describe("redMainRowView", () => {
   const now = Date.parse("2026-07-06T12:00:00Z");
   const partial: RedMainAlert = {
     alertKey: "red_main:client-org/portal",
+    kind: "red_main",
     repo: "client-org/portal",
     workflows: ["deploy", "lint"],
     blockedPrCount: 1,
@@ -1446,6 +1473,8 @@ describe("redMainRowView", () => {
     claim: { kind: "unclaimed" },
     baselineFreshness: "partial",
     staleWorkflows: ["deploy", "lint-extra"],
+    blocksMerging: null,
+    blockingWorkflows: [],
   };
   const lens = (scope: PresentationScopeState) =>
     ({ presenting: true, scope, aliasDevice: () => "Machine A" }) as const;
@@ -1532,5 +1561,1338 @@ describe("redMainRowView", () => {
     ] as PresentationScopeState[]) {
       expect(redMainRowView(partial, now, lens(scope)).withheld).toBe(true);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Plan 2026-09-13-a-push-only-deploy-workflow-reds-main-and-no-pr-can-clear-it
+// Phase 2 (Option A) — coord raises `deploy_red:<repo>` INSTEAD of
+// `red_main:<repo>` for a repo whose only red is a push-only deploy workflow.
+// Without this, such a repo silently lost its banner.
+// ---------------------------------------------------------------------------
+
+describe("deploy_red alerts", () => {
+  const REPO = "portofino-pizzeria/backend";
+  const NOW = Date.parse("2026-09-12T12:00:00Z");
+
+  function deployRow(extra: Record<string, unknown> = {}) {
+    return {
+      id: 7,
+      alert_key: `deploy_red:${REPO}`,
+      severity: "critical",
+      kind: "deploy_red",
+      summary: `Deploy-side CI for ${REPO} is RED (Deploy backend)`,
+      first_seen_at: "2026-09-12T04:31:00Z",
+      detail: {
+        repo: REPO,
+        workflows: ["Deploy backend"],
+        blocks_merging: false,
+        fix_session: "none",
+      },
+      ...extra,
+    };
+  }
+
+  beforeEach(() => {
+    getMock.mockReset();
+    fetchMock.mockReset();
+  });
+
+  it("parses a deploy_red row with its own kind", () => {
+    const [a] = parseRedMainAlerts([deployRow()]);
+    expect(a.kind).toBe("deploy_red");
+    expect(a.alertKey).toBe(`deploy_red:${REPO}`);
+    expect(a.repo).toBe(REPO);
+    expect(a.workflows).toEqual(["Deploy backend"]);
+    expect(a.blocksMerging).toBe(false);
+  });
+
+  it("falls back to the deploy_red key suffix for the repo", () => {
+    const [a] = parseRedMainAlerts([
+      { alert_key: "deploy_red:owner/repo", detail: undefined },
+    ]);
+    expect(a.kind).toBe("deploy_red");
+    expect(a.repo).toBe("owner/repo");
+    expect(a.blocksMerging).toBeNull();
+  });
+
+  it("orders a repo's red main above its red deploy, and keeps both", () => {
+    const got = parseRedMainAlerts([
+      deployRow(),
+      {
+        alert_key: `red_main:${REPO}`,
+        kind: "red_main",
+        detail: { repo: REPO },
+      },
+    ]);
+    expect(got.map((a) => a.kind)).toEqual(["red_main", "deploy_red"]);
+  });
+
+  it("reads baseline freshness only off a red_main row", () => {
+    // A deploy row's headline does not word freshness, so a stale-baseline
+    // note on its `failing:` line would contradict it. Unread by construction.
+    const freshness = {
+      read: "ok",
+      all_contradicted: false,
+      workflows: [
+        wfRow("Deploy backend", "contradicted"),
+        wfRow("Deploy web", "corroborated"),
+      ],
+    };
+    const [deploy] = parseRedMainAlerts([
+      deployRow({
+        detail: {
+          repo: REPO,
+          workflows: ["Deploy backend", "Deploy web"],
+          blocks_merging: false,
+          baseline_freshness: freshness,
+        },
+      }),
+    ]);
+    expect(deploy.baselineFreshness).toBe("unread");
+    expect(deploy.staleWorkflows).toEqual([]);
+    expect(redMainRowView(deploy, NOW, { presenting: false }).workflows).toBe(
+      "failing: Deploy backend, Deploy web"
+    );
+    // The same evidence on a red_main row is still read.
+    const [red] = parseRedMainAlerts([
+      {
+        alert_key: `red_main:${REPO}`,
+        detail: {
+          repo: REPO,
+          workflows: ["Deploy backend", "Deploy web"],
+          baseline_freshness: freshness,
+        },
+      },
+    ]);
+    expect(red.baselineFreshness).toBe("partial");
+    expect(red.staleWorkflows).toEqual(["Deploy backend"]);
+  });
+
+  it("words coord's blocking reason, and shows a reason it cannot word raw", () => {
+    expect(blockingReasonText("push_only_proof_pending")).toBe(
+      "coord has not yet re-proved the workflow push-only"
+    );
+    expect(blockingReasonText("some_future_reason")).toBe(
+      "reason: some_future_reason"
+    );
+    // An inherited key is not a reason this build can word.
+    expect(blockingReasonText("constructor")).toBe("reason: constructor");
+  });
+
+  it("never reads blocks_merging off a red_main row", () => {
+    const [a] = parseRedMainAlerts([
+      {
+        alert_key: `red_main:${REPO}`,
+        detail: { repo: REPO, blocks_merging: false },
+      },
+    ]);
+    expect(a.blocksMerging).toBeNull();
+  });
+
+  it("says the deploy is red AND that this failure does not block merges", () => {
+    const [a] = parseRedMainAlerts([deployRow()]);
+    const headline = deployRedHeadline(a, NOW);
+    expect(headline).toBe(
+      `Deploy is red on ${REPO} for 7h 29m — this deploy failure does not ` +
+        "block merges; the fix may be outside this repo"
+    );
+    // One em dash at most.
+    expect(headline.split("—")).toHaveLength(2);
+    // Scoped to the alert: never a blanket claim that merges are open.
+    expect(headline).not.toMatch(/merges are NOT blocked/i);
+    expect(headline).not.toContain("coord_diagnose");
+    // It must not borrow the red-main wording, which describes a hold.
+    expect(headline).not.toMatch(/main is RED/);
+    expect(headline).not.toMatch(/main-red/);
+    expect(bannerHeadline(a, NOW)).toBe(headline);
+  });
+
+  it("leaves the red-main headline unchanged", () => {
+    const [a] = parseRedMainAlerts([
+      {
+        alert_key: `red_main:${REPO}`,
+        detail: { repo: REPO, blocked_pr_count: 1, queued_proposal_count: 0 },
+      },
+    ]);
+    expect(bannerHeadline(a, NOW)).toBe(redMainHeadline(a, NOW));
+    expect(bannerHeadline(a, NOW)).toContain(`${REPO} main is RED`);
+  });
+
+  it("asks coord for BOTH kinds in one poll", async () => {
+    getMock.mockResolvedValue([deployRow()]);
+    render(<RedMainBanner />);
+
+    await screen.findByTestId("red-main-banner");
+    expect(getMock).toHaveBeenCalledTimes(1);
+    const url = String(getMock.mock.calls[0][0]);
+    expect(url).toContain("kind=red_main");
+    expect(url).toContain("kind=deploy_red");
+    expect(url).toContain("include_resolved=false");
+  });
+
+  it("renders a deploy_red row in the red family, told apart by its words", async () => {
+    getMock.mockResolvedValue([deployRow()]);
+    render(<RedMainBanner />);
+
+    const row = await screen.findByTestId("red-main-banner-row");
+    expect(row).toHaveAttribute("data-alert-kind", "deploy_red");
+    // No dashed edge: dashed is the calm `none` family's (§4.1) and
+    // "provisional" (§3.12); a red deploy is neither.
+    expect(row.className).not.toContain("border-dashed");
+    expect(row.className).toContain("bg-red-900");
+    expect(row.textContent).toContain(`Deploy is red on ${REPO}`);
+    expect(row.textContent).toContain(
+      "this deploy failure does not block merges;"
+    );
+    expect(row.textContent).toContain("failing: Deploy backend");
+    expect(row.textContent).not.toContain("main is RED");
+  });
+
+  it("keeps a red_main row's look and attributes", async () => {
+    getMock.mockResolvedValue([
+      {
+        alert_key: `red_main:${REPO}`,
+        kind: "red_main",
+        detail: { repo: REPO },
+      },
+    ]);
+    render(<RedMainBanner />);
+
+    const row = await screen.findByTestId("red-main-banner-row");
+    expect(row).toHaveAttribute("data-alert-kind", "red_main");
+    expect(row).not.toHaveAttribute("data-blocks-merging");
+    expect(row.className).toContain("bg-red-900");
+    expect(row.className).not.toContain("border-dashed");
+  });
+});
+
+describe("deploy_red beside a red_main for the same repo", () => {
+  const REPO = "portofino-pizzeria/backend";
+  const NOW = Date.parse("2026-09-12T12:00:00Z");
+
+  // A repo can be red on main for `CI` while its deploy is red too, which
+  // opens BOTH alerts.
+  const both = [
+    {
+      alert_key: `deploy_red:${REPO}`,
+      kind: "deploy_red",
+      first_seen_at: "2026-09-12T04:31:00Z",
+      detail: {
+        repo: REPO,
+        workflows: ["Deploy backend"],
+        blocks_merging: false,
+      },
+      claimed: false,
+      claim: null,
+    },
+    {
+      alert_key: `red_main:${REPO}`,
+      kind: "red_main",
+      first_seen_at: "2026-09-12T04:31:00Z",
+      detail: { repo: REPO, workflows: ["CI"], blocked_pr_count: 2 },
+      claimed: false,
+      claim: null,
+    },
+  ];
+
+  beforeEach(() => {
+    getMock.mockReset();
+    fetchMock.mockReset();
+  });
+
+  it("points at the red main above without restating what it does", () => {
+    const [, deploy] = parseRedMainAlerts(both);
+    expect(deploy.kind).toBe("deploy_red");
+    const headline = bannerHeadline(deploy, NOW, "red");
+    expect(headline).toBe(
+      `Deploy is red on ${REPO} for 7h 29m — this deploy failure does not block merges; the red main above is why PRs read main-red, and the deploy fix ` +
+        "may be outside this repo"
+    );
+    expect(headline).not.toMatch(/merges are NOT blocked/i);
+    // The red main row says a candidate can still land; this row must not
+    // say the red main blocks merges.
+    expect(headline).not.toMatch(/red main above (does|blocks)/);
+  });
+
+  it("renders both rows without contradicting each other", async () => {
+    getMock.mockResolvedValue(both);
+    render(<RedMainBanner />);
+
+    await screen.findByTestId("red-main-banner");
+    const rows = screen.getAllByTestId("red-main-banner-row");
+    expect(rows.map((r) => r.getAttribute("data-alert-kind"))).toEqual([
+      "red_main",
+      "deploy_red",
+    ]);
+    expect(rows[0].textContent).toContain(`${REPO} main is RED`);
+    expect(rows[1].textContent).toContain(
+      "the red main above is why PRs read main-red"
+    );
+    expect(rows[0].textContent).toContain(
+      "a candidate lands only if its own rebased CI is green"
+    );
+  });
+
+  it("names the alert kind in the unclaimed tooltip", async () => {
+    getMock.mockResolvedValue(both);
+    render(<RedMainBanner />);
+
+    await screen.findByTestId("red-main-banner");
+    const chips = screen.getAllByTestId("red-main-claim");
+    expect(chips[0].getAttribute("title")).toBe(
+      "No agent holds a claim on this red main yet."
+    );
+    expect(chips[1].getAttribute("title")).toBe(
+      "No agent holds a claim on this deploy alert yet."
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// coord's live `detail.blocks_merging` on a deploy_red row. Right after a land
+// or a coord restart, coord cannot yet prove the workflow push-only, keeps
+// counting it toward main-red, and leaves the deploy_red alert open — so "does
+// not block merges" would be false there. It is the red main's own state, so
+// it is worded as one: PRs read main-red, which is NOT a land freeze.
+// ---------------------------------------------------------------------------
+
+/** Wording that would state a land freeze a red main is not. */
+const LAND_FREEZE =
+  /cannot land|nothing lands|until it is fixed|only a fix|blocked behind|while it is red|BLOCKED|merges are (currently )?blocked|holding pull requests back/i;
+
+describe("deploy_red blocks_merging states", () => {
+  const REPO = "portofino-pizzeria/backend";
+  const NOW = Date.parse("2026-09-12T12:00:00Z");
+
+  function row(detail: Record<string, unknown>) {
+    return {
+      alert_key: `deploy_red:${REPO}`,
+      kind: "deploy_red",
+      first_seen_at: "2026-09-12T04:31:00Z",
+      detail: { repo: REPO, workflows: ["Deploy backend"], ...detail },
+    };
+  }
+
+  beforeEach(() => {
+    getMock.mockReset();
+    fetchMock.mockReset();
+  });
+
+  it("points at nothing the console cannot reach", () => {
+    // coord_diagnose is MCP-only: no console surface shows "the coord
+    // diagnosis", so a headline must not send the operator to it.
+    for (const blocks_merging of [true, false, undefined]) {
+      const [a] = parseRedMainAlerts([row({ blocks_merging })]);
+      expect(deployRedHeadline(a, NOW)).not.toMatch(/diagnos/i);
+      expect(deployRedHeadline(a, NOW, "red")).not.toMatch(/diagnos/i);
+    }
+    const [red] = parseRedMainAlerts([
+      {
+        alert_key: `red_main:${REPO}`,
+        kind: "red_main",
+        first_seen_at: "2026-09-12T04:31:00Z",
+        detail: { repo: REPO, workflows: ["CI"], blocked_pr_count: 2 },
+      },
+    ]);
+    expect(bannerHeadline(red, NOW)).not.toMatch(/diagnos/i);
+  });
+
+  it("true: says it still counts toward main-red, styled as a red main", async () => {
+    const blocking = row({
+      blocks_merging: true,
+      blocking_reason: "push_only_proof_pending",
+      blocking_since: "2026-09-12T11:58:00Z",
+    });
+    const [a] = parseRedMainAlerts([blocking]);
+    expect(a.blocksMerging).toBe(true);
+    const headline = deployRedHeadline(a, NOW);
+    expect(headline).toBe(
+      `Deploy is red on ${REPO} for 7h 29m — it still counts toward ` +
+        "main-red until coord re-proves it push-only (PRs read main-red; a candidate lands only if its own rebased CI is green)"
+    );
+    expect(headline).not.toMatch(/does not block/);
+    // A main-red state, so not a land freeze either.
+    expect(headline).not.toMatch(LAND_FREEZE);
+    // Beside a red main it points at it, without restating what main-red
+    // means, and still never says "does not block".
+    const beside = deployRedHeadline(a, NOW, "red");
+    expect(beside).toBe(
+      `Deploy is red on ${REPO} for 7h 29m — it still counts toward ` +
+        "main-red until coord re-proves it push-only, as does the red main " +
+        "above"
+    );
+    expect(beside).not.toMatch(/does not block/);
+    expect(beside).not.toContain("a candidate lands only if");
+    expect(beside).not.toMatch(LAND_FREEZE);
+    // Another reason: no "until", still pointing at the red main.
+    const [other] = parseRedMainAlerts([
+      row({ blocks_merging: true, blocking_reason: "some_future_reason" }),
+    ]);
+    expect(deployRedHeadline(other, NOW, "red")).toBe(
+      `Deploy is red on ${REPO} for 7h 29m — it still counts toward ` +
+        "main-red, as does the red main above"
+    );
+
+    getMock.mockResolvedValue([blocking]);
+    render(<RedMainBanner />);
+    const el = await screen.findByTestId("red-main-banner-row");
+    expect(el).toHaveAttribute("data-alert-kind", "deploy_red");
+    expect(el).toHaveAttribute("data-blocks-merging", "true");
+    // The red main's severity treatment, not the dashed not-blocking look.
+    expect(el.className).toContain("bg-red-900");
+    expect(el.className).not.toContain("border-dashed");
+    // Coord's reason rides the tooltip, in words, never the raw token (R8).
+    expect(el.textContent).not.toContain("push_only_proof_pending");
+    expect(el.innerHTML).not.toContain("push_only_proof_pending");
+    expect(
+      el.querySelector(
+        "[title*='coord has not yet re-proved the workflow push-only']"
+      )
+    ).not.toBeNull();
+    expect(el.textContent).not.toMatch(LAND_FREEZE);
+  });
+
+  it("false: keeps the scoped not-blocking wording, in the red main's look", async () => {
+    const open = row({ blocks_merging: false });
+    const [a] = parseRedMainAlerts([open]);
+    expect(a.blocksMerging).toBe(false);
+    expect(deployRedHeadline(a, NOW)).toContain(
+      "this deploy failure does not block merges;"
+    );
+
+    getMock.mockResolvedValue([open]);
+    render(<RedMainBanner />);
+    const el = await screen.findByTestId("red-main-banner-row");
+    expect(el).toHaveAttribute("data-blocks-merging", "false");
+    expect(el.className).not.toContain("border-dashed");
+    expect(el.className).toContain("bg-red-900");
+  });
+
+  it("absent or non-boolean: makes NO merge claim either way", async () => {
+    for (const detail of [
+      {},
+      { blocks_merging: "false" },
+      { blocks_merging: null },
+    ]) {
+      const [a] = parseRedMainAlerts([row(detail)]);
+      expect(a.blocksMerging).toBeNull();
+      const headline = deployRedHeadline(a, NOW);
+      expect(headline).toBe(`Deploy is red on ${REPO} for 7h 29m`);
+      expect(headline).not.toMatch(/block/i);
+      // The red-main-beside variant makes no claim either.
+      expect(deployRedHeadline(a, NOW, "red")).toBe(headline);
+    }
+
+    getMock.mockResolvedValue([row({})]);
+    render(<RedMainBanner />);
+    const el = await screen.findByTestId("red-main-banner-row");
+    expect(el).toHaveAttribute("data-blocks-merging", "unknown");
+    // One look for every deploy row; only the words differ.
+    expect(el.className).not.toContain("border-dashed");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// `detail.blocking_workflows` and `detail.blocking_since`. What blocks can
+// differ from what fires the row.
+// ---------------------------------------------------------------------------
+
+describe("deploy_red blocking workflows and blocking_since", () => {
+  const REPO = "portofino-pizzeria/backend";
+  const NOW = Date.parse("2026-09-12T12:00:00Z");
+
+  // The mixed case: a proven "Deploy backend" fires the row while an
+  // unproven "Deploy web" is what blocks merging.
+  const mixed = {
+    alert_key: `deploy_red:${REPO}`,
+    kind: "deploy_red",
+    first_seen_at: "2026-09-12T04:31:00Z",
+    detail: {
+      repo: REPO,
+      workflows: ["Deploy backend"],
+      blocks_merging: true,
+      blocking_reason: "push_only_proof_pending",
+      blocking_workflows: ["Deploy web", 7, null],
+      blocking_since: "2026-09-12T09:59:59.123456+00:00",
+    },
+  };
+
+  beforeEach(() => {
+    getMock.mockReset();
+    fetchMock.mockReset();
+  });
+
+  it("names the BLOCKING workflow, not the failing one", () => {
+    const [a] = parseRedMainAlerts([mixed]);
+    // Non-strings are dropped.
+    expect(a.blockingWorkflows).toEqual(["Deploy web"]);
+    const headline = deployRedHeadline(a, NOW);
+    expect(headline).toBe(
+      `Deploy is red on ${REPO} for 7h 29m — Deploy web still counts toward ` +
+        "main-red until coord re-proves it push-only (PRs read main-red; a candidate lands only if its own rebased CI is green)"
+    );
+    expect(headline).not.toContain("Deploy backend");
+    expect(headline).not.toMatch(LAND_FREEZE);
+  });
+
+  it("says until coord re-proves only when that IS the reason", () => {
+    const withReason = (
+      blocking_reason: unknown,
+      blocking_workflows: unknown
+    ) =>
+      parseRedMainAlerts([
+        {
+          ...mixed,
+          detail: { ...mixed.detail, blocking_reason, blocking_workflows },
+        },
+      ])[0]!;
+    // Another reason: no "until"; the tooltip says why.
+    const other = withReason("some_future_reason", ["Deploy web"]);
+    expect(deployRedHeadline(other, NOW)).toBe(
+      `Deploy is red on ${REPO} for 7h 29m — Deploy web still counts toward ` +
+        "main-red (PRs read main-red; a candidate lands only if its own rebased CI is green)"
+    );
+    expect(deployRedHeadline(withReason("some_future_reason", []), NOW)).toBe(
+      `Deploy is red on ${REPO} for 7h 29m — it still counts toward ` +
+        "main-red (PRs read main-red; a candidate lands only if its own rebased CI is green)"
+    );
+    expect(deployRedHeadline(other, NOW)).not.toMatch(LAND_FREEZE);
+    expect(
+      redMainRowView(other, NOW, { presenting: false }).headlineTitle
+    ).toBe("reason: some_future_reason, counted toward main-red for 2h 0m");
+    // No reason at all (an older coord): the proof is what it waits on.
+    expect(deployRedHeadline(withReason(undefined, ["Deploy web"]), NOW)).toBe(
+      `Deploy is red on ${REPO} for 7h 29m — Deploy web still counts toward ` +
+        "main-red until coord re-proves it push-only (PRs read main-red; a candidate lands only if its own rebased CI is green)"
+    );
+  });
+
+  it("uses the plural for several blocking workflows", () => {
+    const [a] = parseRedMainAlerts([
+      {
+        ...mixed,
+        detail: {
+          ...mixed.detail,
+          blocking_workflows: ["Deploy web", "Deploy api"],
+        },
+      },
+    ]);
+    expect(deployRedHeadline(a, NOW)).toContain(
+      "Deploy web, Deploy api still count toward main-red until coord " +
+        "re-proves them push-only"
+    );
+  });
+
+  it("keeps the generic wording when the blocking list is empty or absent", () => {
+    for (const blocking_workflows of [[], undefined, "Deploy web"]) {
+      const [a] = parseRedMainAlerts([
+        { ...mixed, detail: { ...mixed.detail, blocking_workflows } },
+      ]);
+      expect(a.blockingWorkflows).toEqual([]);
+      expect(deployRedHeadline(a, NOW)).toContain(
+        "it still counts toward main-red until coord re-proves it push-only"
+      );
+    }
+  });
+
+  it("names the blocking workflow once, in the headline, apart from the failing chip", async () => {
+    getMock.mockResolvedValue([mixed]);
+    render(<RedMainBanner />);
+
+    const row = await screen.findByTestId("red-main-banner-row");
+    expect(row.textContent).toContain("failing: Deploy backend");
+    expect(row.textContent).toContain(
+      "Deploy web still counts toward main-red until"
+    );
+    // Exactly once on the row: the headline, never a second chip beside it.
+    expect(row.textContent!.split("Deploy web")).toHaveLength(2);
+  });
+
+  it("ages blocking_since alike in coord's chrono and Postgres spellings", () => {
+    // The same instant, give or take a second, in both spellings.
+    expect(blockingSinceLabel("2026-09-12T10:00:00Z", NOW)).toBe(
+      "counted toward main-red for 2h 0m"
+    );
+    expect(blockingSinceLabel("2026-09-12T09:59:59.123456+00:00", NOW)).toBe(
+      "counted toward main-red for 2h 0m"
+    );
+    // `json!(chrono::Utc::now())`, which is how coord stamps a fresh block.
+    expect(blockingSinceLabel("2026-09-12T09:59:59.123456789Z", NOW)).toBe(
+      "counted toward main-red for 2h 0m"
+    );
+  });
+
+  it("shows an unparseable blocking_since verbatim", () => {
+    expect(blockingSinceLabel("not-a-time", NOW)).toBe(
+      "counted toward main-red since not-a-time"
+    );
+  });
+
+  it("drops a non-string blocking_since", () => {
+    for (const blocking_since of [1726138800, null, {}, ""]) {
+      const [a] = parseRedMainAlerts([
+        { ...mixed, detail: { ...mixed.detail, blocking_since } },
+      ]);
+      expect(a.blockingSince).toBeUndefined();
+    }
+  });
+
+  it("puts the aged blocking_since in the headline's tooltip", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    try {
+      getMock.mockResolvedValue([mixed]);
+      render(<RedMainBanner />);
+      const row = await screen.findByTestId("red-main-banner-row");
+      const titled = row.querySelector(
+        "[title*='counted toward main-red for']"
+      );
+      expect(titled?.getAttribute("title")).toBe(
+        "coord has not yet re-proved the workflow push-only, counted toward main-red for 2h 0m"
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A deploy row in presentation mode (plan 2026-10-23-console-presentation-
+// spaces): its own plain sentence, the same three merge claims, the blocking
+// workflows named only on a row the scope clears, and coord's machine reason
+// never shown to an evaluator.
+// ---------------------------------------------------------------------------
+
+describe("presentationDeployHeadline", () => {
+  const now = Date.parse("2026-09-12T12:00:00Z");
+  const facts = {
+    repo: "qontinui/qontinui-web",
+    since: "2026-09-12T09:00:00Z",
+    blocksMerging: false as boolean | null,
+    blockingWorkflows: [] as string[],
+    awaitingPushOnlyProof: true,
+    named: true,
+    mainAlsoRed: false as RedMainBeside,
+    sameCause: false,
+  };
+
+  it("says the failure does not hold up the merge train, through the glossary", () => {
+    const headline = presentationDeployHeadline(facts, now);
+    expect(plain(headline)).toBe(
+      "qontinui/qontinui-web's deploy workflow is failing for 3 hours. This " +
+        "failure does not hold up the merge train; the fix may lie outside " +
+        "the repository."
+    );
+    expect(
+      captionSegments(headline).some(
+        (segment) =>
+          typeof segment !== "string" && segment.term === "merge_train"
+      )
+    ).toBe(true);
+  });
+
+  it("points at the failing main branch above as a separate problem", () => {
+    const words = plain(
+      presentationDeployHeadline({ ...facts, mainAlsoRed: "red" }, now)
+    );
+    expect(words).toBe(
+      "qontinui/qontinui-web's deploy workflow is failing for 3 hours. This " +
+        "failure does not hold up the merge train; the failing main branch " +
+        "above is a separate problem, and the deploy fix may lie outside the " +
+        "repository."
+    );
+    expect(words).not.toMatch(/main branch above (does|holds)/);
+  });
+
+  it("points at the failing checks above when it counts against main beside them", () => {
+    const words = plain(
+      presentationDeployHeadline(
+        {
+          ...facts,
+          blocksMerging: true,
+          blockingWorkflows: ["Deploy web"],
+          mainAlsoRed: "red",
+        },
+        now
+      )
+    );
+    expect(words).toBe(
+      "qontinui/qontinui-web's deploy workflow is failing for 3 hours. " +
+        "Deploy web counts against the main branch until it is confirmed " +
+        "that no pull request can run it, as do the failing checks above."
+    );
+    // The row above already says the merge train can still land one.
+    expect(words).not.toContain("can still land");
+  });
+
+  it("says until it is confirmed only when that is what it waits on", () => {
+    const other = {
+      ...facts,
+      blocksMerging: true,
+      blockingWorkflows: ["Deploy web", "Deploy api"],
+      awaitingPushOnlyProof: false,
+    };
+    expect(plain(presentationDeployHeadline(other, now))).toBe(
+      "qontinui/qontinui-web's deploy workflow is failing for 3 hours. " +
+        "Deploy web, Deploy api count against the main branch; the merge " +
+        "train can still land a pull request whose own checks pass."
+    );
+    expect(
+      plain(
+        presentationDeployHeadline(
+          { ...other, repo: WITHHELD_REPOSITORY, named: false },
+          now
+        )
+      )
+    ).toBe(
+      `${WITHHELD_REPOSITORY}'s deploy workflow is failing for 3 hours. The ` +
+        "failing workflow counts against the main branch; the merge train " +
+        "can still land a pull request whose own checks pass."
+    );
+  });
+
+  it("says what counts against the main branch, naming it only when cleared", () => {
+    const blocking = {
+      ...facts,
+      blocksMerging: true,
+      blockingWorkflows: ["Deploy web", "Deploy api"],
+    };
+    expect(plain(presentationDeployHeadline(blocking, now))).toBe(
+      "qontinui/qontinui-web's deploy workflow is failing for 3 hours. " +
+        "Deploy web, Deploy api count against the main branch until it is " +
+        "confirmed that no pull request can run them; the merge train can " +
+        "still land a pull request whose own checks pass."
+    );
+    // Like the red main's own sentence: not a land freeze.
+    expect(plain(presentationDeployHeadline(blocking, now))).not.toMatch(
+      LAND_FREEZE
+    );
+    const withheld = plain(
+      presentationDeployHeadline(
+        { ...blocking, repo: WITHHELD_REPOSITORY, named: false },
+        now
+      )
+    );
+    expect(withheld).toBe(
+      `${WITHHELD_REPOSITORY}'s deploy workflow is failing for 3 hours. The ` +
+        "failing workflow counts against the main branch until it is " +
+        "confirmed that no pull request can run it; the merge train can " +
+        "still land a pull request whose own checks pass."
+    );
+    expect(withheld).not.toContain("Deploy web");
+    // No count of what was withheld: singular, whatever the list held.
+    expect(withheld).not.toMatch(/\bthem\b|\bcount against/);
+    // One withheld workflow or several read the same.
+    expect(
+      plain(
+        presentationDeployHeadline(
+          {
+            ...blocking,
+            blockingWorkflows: ["Deploy web"],
+            repo: WITHHELD_REPOSITORY,
+            named: false,
+          },
+          now
+        )
+      )
+    ).toBe(withheld);
+  });
+
+  it("says the failing workflow when a cleared row has no blocking list", () => {
+    expect(
+      plain(
+        presentationDeployHeadline(
+          { ...facts, blocksMerging: true, blockingWorkflows: [] },
+          now
+        )
+      )
+    ).toBe(
+      "qontinui/qontinui-web's deploy workflow is failing for 3 hours. The " +
+        "failing workflow counts against the main branch until it is " +
+        "confirmed that no pull request can run it; the merge train can " +
+        "still land a pull request whose own checks pass."
+    );
+  });
+
+  it("makes no merge claim when coord did not say", () => {
+    const words = plain(
+      presentationDeployHeadline({ ...facts, blocksMerging: null }, now)
+    );
+    expect(words).toBe(
+      "qontinui/qontinui-web's deploy workflow is failing for 3 hours."
+    );
+  });
+
+  it("speaks no internal vocabulary to an evaluator", () => {
+    for (const blocksMerging of [true, false, null]) {
+      const words = plain(
+        presentationDeployHeadline(
+          { ...facts, blocksMerging, blockingWorkflows: ["Deploy web"] },
+          now
+        )
+      );
+      for (const internal of [
+        "BLOCKED",
+        "coord",
+        "push-only",
+        "push_only",
+        "deploy_red",
+        "main-red",
+        "main is RED",
+        "main branch is green",
+      ]) {
+        expect(words, `${blocksMerging}: "${internal}"`).not.toContain(
+          internal
+        );
+      }
+    }
+  });
+});
+
+describe("<RedMainBanner> deploy rows in presentation mode", () => {
+  const FIRST_PARTY = "qontinui/qontinui-web";
+  const FOREIGN = "client-org/portal";
+
+  function deployRow(repo: string, detail: Record<string, unknown> = {}) {
+    return {
+      id: 9,
+      alert_key: `deploy_red:${repo}`,
+      severity: "critical",
+      kind: "deploy_red",
+      first_seen_at: "2026-09-12T04:31:00Z",
+      detail: {
+        repo,
+        workflows: ["Deploy backend"],
+        blocks_merging: true,
+        blocking_reason: "push_only_proof_pending",
+        blocking_workflows: ["Deploy web"],
+        blocking_since: "2026-09-12T09:59:59Z",
+        fix_session: "none",
+        ...detail,
+      },
+    };
+  }
+
+  beforeEach(() => {
+    getMock.mockReset();
+    fetchMock.mockReset();
+  });
+
+  // One repo, two rows, and a confidential term on only one of them. Judged
+  // row by row, one row would stay named while the other was withheld, and
+  // the deploy row's "the failing main branch above" would tie the two.
+  function redMainRow(repo: string, workflows: string[]) {
+    return {
+      id: 8,
+      alert_key: `red_main:${repo}`,
+      severity: "critical",
+      kind: "red_main",
+      first_seen_at: "2026-09-12T04:31:00Z",
+      detail: { repo, workflows, blocked_pr_count: 2 },
+    };
+  }
+
+  function renderPresenting(rows: unknown[], confidentialTerms: string[]) {
+    getMock.mockResolvedValue(rows);
+    return render(
+      <FixedPresentationMode presenting>
+        <PresentationScopeProvider
+          state={{
+            status: "ready",
+            scope: { firstPartyOwners: ["qontinui"], confidentialTerms },
+          }}
+        >
+          <RedMainBanner />
+        </PresentationScopeProvider>
+      </FixedPresentationMode>
+    );
+  }
+
+  for (const [where, rows] of [
+    [
+      "the red main's workflow",
+      [
+        redMainRow(FIRST_PARTY, ["Atlas CI"]),
+        deployRow(FIRST_PARTY, {
+          blocks_merging: false,
+          blocking_workflows: [],
+        }),
+      ],
+    ],
+    [
+      "the deploy row's blocking workflow",
+      [
+        redMainRow(FIRST_PARTY, ["CI"]),
+        deployRow(FIRST_PARTY, { blocking_workflows: ["Atlas deploy"] }),
+      ],
+    ],
+  ] as const) {
+    it(`withholds BOTH of a repo's rows when ${where} is confidential`, async () => {
+      const { container } = renderPresenting([...rows], ["Atlas"]);
+
+      await screen.findByTestId("red-main-banner");
+      const rendered = screen.getAllByTestId("red-main-banner-row");
+      expect(rendered.map((r) => r.getAttribute("data-alert-kind"))).toEqual([
+        "red_main",
+        "deploy_red",
+      ]);
+      for (const row of rendered) {
+        expect(row).toHaveAttribute("data-redacted", "true");
+        expect(row.textContent).toContain(WITHHELD_REPOSITORY);
+      }
+      for (const leak of ["qontinui-web", "qontinui/", "Atlas"]) {
+        expect(container.innerHTML).not.toContain(leak);
+      }
+    });
+  }
+
+  it("names both of a repo's rows when none of their names is confidential", async () => {
+    renderPresenting(
+      [
+        redMainRow(FIRST_PARTY, ["CI"]),
+        deployRow(FIRST_PARTY, {
+          blocks_merging: false,
+          blocking_workflows: [],
+        }),
+      ],
+      ["Atlas"]
+    );
+
+    await screen.findByTestId("red-main-banner");
+    for (const row of screen.getAllByTestId("red-main-banner-row")) {
+      expect(row).toHaveAttribute("data-redacted", "false");
+      expect(row.textContent).toContain(FIRST_PARTY);
+    }
+  });
+
+  it("withholds a foreign deploy row's names, its reason and its blocking list", async () => {
+    getMock.mockResolvedValue([deployRow(FOREIGN)]);
+    const { container } = render(
+      <FixedPresentationMode presenting>
+        <PresentationScopeProvider
+          state={{
+            status: "ready",
+            scope: { firstPartyOwners: ["qontinui"], confidentialTerms: [] },
+          }}
+        >
+          <RedMainBanner />
+        </PresentationScopeProvider>
+      </FixedPresentationMode>
+    );
+
+    const row = await screen.findByTestId("red-main-banner-row");
+    expect(row).toHaveAttribute("data-redacted", "true");
+    expect(row).toHaveAttribute("data-alert-kind", "deploy_red");
+    expect(row).toHaveTextContent(
+      `${WITHHELD_REPOSITORY}'s deploy workflow is failing`
+    );
+    expect(screen.queryByTestId("red-main-workflows")).toBeNull();
+    for (const leak of [
+      "client-org",
+      "Deploy web",
+      "Deploy backend",
+      "push_only_proof_pending",
+    ]) {
+      expect(container.innerHTML).not.toContain(leak);
+    }
+  });
+
+  it("names a cleared row's blocking workflow in the sentence, and says where it came from", async () => {
+    getMock.mockResolvedValue([deployRow(FIRST_PARTY)]);
+    const { container } = render(
+      <FixedPresentationMode presenting>
+        <PresentationScopeProvider
+          state={{
+            status: "ready",
+            scope: { firstPartyOwners: ["qontinui"], confidentialTerms: [] },
+          }}
+        >
+          <RedMainBanner />
+        </PresentationScopeProvider>
+      </FixedPresentationMode>
+    );
+
+    const row = await screen.findByTestId("red-main-banner-row");
+    expect(row).toHaveAttribute("data-redacted", "false");
+    expect(row).toHaveTextContent(
+      "Deploy web counts against the main branch until it is confirmed"
+    );
+    expect(row).toHaveTextContent("failing checks: Deploy backend");
+    // Named once: the headline, nothing beside it.
+    expect(row.textContent!.split("Deploy web")).toHaveLength(2);
+    expect(container.innerHTML).not.toContain("push_only_proof_pending");
+    expect(screen.getByTestId("red-main-provenance")).toHaveTextContent(
+      `source: ${DEPLOY_RED_PROVENANCE_SOURCE}`
+    );
+  });
+
+  it("drops the until-confirmed clause for another reason, and never shows the token", async () => {
+    getMock.mockResolvedValue([
+      deployRow(FIRST_PARTY, { blocking_reason: "some_future_reason" }),
+    ]);
+    const { container } = render(
+      <FixedPresentationMode presenting>
+        <PresentationScopeProvider
+          state={{
+            status: "ready",
+            scope: { firstPartyOwners: ["qontinui"], confidentialTerms: [] },
+          }}
+        >
+          <RedMainBanner />
+        </PresentationScopeProvider>
+      </FixedPresentationMode>
+    );
+
+    const row = await screen.findByTestId("red-main-banner-row");
+    expect(row).toHaveTextContent(
+      "Deploy web counts against the main branch; the merge train can still land"
+    );
+    expect(row).not.toHaveTextContent("until it is confirmed");
+    expect(container.innerHTML).not.toContain("some_future_reason");
+  });
+});
+
+describe("redMainRowViews", () => {
+  const now = Date.parse("2026-09-12T12:00:00Z");
+  const rows = parseRedMainAlerts([
+    {
+      alert_key: "red_main:qontinui/qontinui-web",
+      detail: { repo: "qontinui/qontinui-web", workflows: ["Atlas CI"] },
+    },
+    {
+      alert_key: "deploy_red:qontinui/qontinui-web",
+      detail: {
+        repo: "qontinui/qontinui-web",
+        workflows: ["Deploy backend"],
+        blocks_merging: false,
+      },
+    },
+    {
+      alert_key: "deploy_red:qontinui/qontinui-runner",
+      detail: {
+        repo: "qontinui/qontinui-runner",
+        workflows: ["Deploy backend"],
+        blocks_merging: false,
+      },
+    },
+  ]);
+  const presenting = (confidentialTerms: string[]): RedMainLens => ({
+    presenting: true,
+    scope: {
+      status: "ready",
+      scope: { firstPartyOwners: ["qontinui"], confidentialTerms },
+    },
+    aliasDevice: () => "Machine A",
+  });
+
+  it("gives every row of a repo one verdict, and other repos their own", () => {
+    const views = redMainRowViews(rows, now, presenting(["Atlas"]));
+    // Sorted by repo: qontinui-runner first, then qontinui-web's two rows.
+    expect(views.map((v) => [v.alertKey, v.withheld])).toEqual([
+      ["deploy_red:qontinui/qontinui-runner", false],
+      ["red_main:qontinui/qontinui-web", true],
+      ["deploy_red:qontinui/qontinui-web", true],
+    ]);
+    // Judged alone, the web deploy row would have been named: that is the
+    // disagreement the shared verdict removes.
+    expect(
+      redMainRowView(rows[2]!, now, presenting(["Atlas"]), "red").withheld
+    ).toBe(false);
+  });
+
+  it('sorts the rows itself, so a deploy row\'s "above" always holds', () => {
+    // Fed deploy-first and repo-shuffled: the views still put each repo's red
+    // main above its deploy row, which points at it.
+    const shuffled = [rows[2]!, rows[1]!, rows[0]!];
+    const views = redMainRowViews(shuffled, now, { presenting: false });
+    expect(views.map((v) => v.alertKey)).toEqual([
+      "deploy_red:qontinui/qontinui-runner",
+      "red_main:qontinui/qontinui-web",
+      "deploy_red:qontinui/qontinui-web",
+    ]);
+    expect(views[2]!.headline).toContain("the red main above");
+    expect([...shuffled].sort(compareRedMainRows)).toEqual(rows);
+  });
+
+  it("calls a contradicted red main an alert, never a red main, in both lenses", () => {
+    // Every red baseline contradicted by a newer passing run: that row says
+    // main status UNKNOWN, so the deploy row beside it must not say "the red
+    // main above" or "the failing main branch above".
+    const contradicted = parseRedMainAlerts([
+      {
+        alert_key: "red_main:qontinui/qontinui-web",
+        detail: {
+          repo: "qontinui/qontinui-web",
+          workflows: ["CI"],
+          baseline_freshness: {
+            read: "ok",
+            all_contradicted: true,
+            workflows: [wfRow("CI", "contradicted")],
+          },
+        },
+      },
+      {
+        alert_key: "deploy_red:qontinui/qontinui-web",
+        detail: {
+          repo: "qontinui/qontinui-web",
+          workflows: ["Deploy backend"],
+          blocks_merging: false,
+        },
+      },
+      {
+        alert_key: "deploy_red:qontinui/qontinui-web-blocking",
+        detail: {
+          repo: "qontinui/qontinui-web",
+          workflows: ["Deploy backend"],
+          blocks_merging: true,
+          blocking_workflows: ["Deploy web"],
+        },
+      },
+    ]);
+    expect(contradicted[0]!.baselineFreshness).toBe("all_contradicted");
+
+    const operator = redMainRowViews(contradicted, now, { presenting: false });
+    expect(operator[0]!.headline).toContain("main status UNKNOWN");
+    const operatorDeploys = operator.slice(1).map((v) => v.headline as string);
+    expect(operatorDeploys.join(" | ")).not.toMatch(/red main above/);
+    expect(operatorDeploys).toContainEqual(
+      expect.stringContaining(
+        "the main-red alert above is why PRs read main-red"
+      )
+    );
+    expect(operatorDeploys).toContainEqual(
+      expect.stringContaining(
+        "Deploy web still counts toward main-red until coord re-proves it " +
+          "push-only, as does the main-red alert above"
+      )
+    );
+
+    const evaluator = redMainRowViews(contradicted, now, presenting([]));
+    const evaluatorDeploys = evaluator.slice(1).map((v) => plain(v.headline));
+    expect(evaluatorDeploys.join(" | ")).not.toMatch(
+      /failing (main branch|checks) above/
+    );
+    expect(evaluatorDeploys).toContainEqual(
+      expect.stringContaining(
+        "the main branch alert above is a separate problem"
+      )
+    );
+    expect(evaluatorDeploys).toContainEqual(
+      expect.stringContaining(", as does the main branch alert above.")
+    );
+  });
+
+  it("reads blocking fields off a deploy row only, so a red main's never reach redaction", () => {
+    const [red] = parseRedMainAlerts([
+      {
+        alert_key: "red_main:qontinui/qontinui-web",
+        detail: {
+          repo: "qontinui/qontinui-web",
+          workflows: ["Atlas CI"],
+          blocking_reason: "push_only_proof_pending",
+          blocking_since: "2026-09-12T10:00:00Z",
+          blocking_workflows: ["Secret deploy"],
+        },
+      },
+    ]);
+    expect(red!.blockingWorkflows).toEqual([]);
+    expect(red!.blockingReason).toBeUndefined();
+    expect(red!.blockingSince).toBeUndefined();
+    // A confidential term only the stray field carries withholds nothing.
+    const [view] = redMainRowViews([red!], now, presenting(["Secret"]));
+    expect(view!.withheld).toBe(false);
+  });
+
+  it("still tells a deploy row about its repo's red main", () => {
+    const views = redMainRowViews(rows, now, { presenting: false });
+    expect(views[2]!.headline).toContain(
+      "the red main above is why PRs read main-red"
+    );
+    expect(views[0]!.headline).not.toContain("red main above");
+    expect(views.every((v) => v.withheld === null)).toBe(true);
+  });
+});
+
+describe("a red main that is red for the deploy row's own workflows", () => {
+  // Coord's push-only proof unavailable for a whole proof lifetime: red_main
+  // fires naming exactly the unproven deploy workflows, which are also the
+  // deploy row's blocking_workflows. One failure, so the deploy row must not
+  // count the red main above as a second cause ("as does").
+  const now = Date.parse("2026-09-12T12:00:00Z");
+  const pair = (
+    redMainWorkflows: string[],
+    blockingWorkflows: string[],
+    freshness?: Record<string, unknown>
+  ) =>
+    parseRedMainAlerts([
+      {
+        alert_key: "red_main:qontinui/qontinui-web",
+        detail: {
+          repo: "qontinui/qontinui-web",
+          workflows: redMainWorkflows,
+          ...(freshness ? { baseline_freshness: freshness } : {}),
+        },
+      },
+      {
+        alert_key: "deploy_red:qontinui/qontinui-web",
+        detail: {
+          repo: "qontinui/qontinui-web",
+          workflows: blockingWorkflows,
+          blocks_merging: true,
+          blocking_reason: "push_only_proof_pending",
+          blocking_workflows: blockingWorkflows,
+        },
+      },
+    ]);
+  const evaluator: RedMainLens = {
+    presenting: true,
+    scope: {
+      status: "ready",
+      scope: { firstPartyOwners: ["qontinui"], confidentialTerms: [] },
+    },
+    aliasDevice: () => "Machine A",
+  };
+
+  it("holds only while every workflow the red main names is still counted", () => {
+    const [red, deploy] = pair(["Deploy backend"], ["Deploy backend"]);
+    expect(redMainIsThisDeploy(red!.workflows, deploy!)).toBe(true);
+    expect(
+      redMainIsThisDeploy(["Deploy backend", "CI"], deploy!),
+      "a red main red for CI too is a second cause"
+    ).toBe(false);
+    expect(redMainIsThisDeploy([], deploy!), "names nothing").toBe(false);
+    expect(
+      redMainIsThisDeploy(["Deploy backend"], {
+        ...deploy!,
+        blocksMerging: false,
+      }),
+      "a deploy row that counts nothing"
+    ).toBe(false);
+    expect(
+      redMainIsThisDeploy(["Deploy backend"], {
+        ...deploy!,
+        blocksMerging: null,
+      })
+    ).toBe(false);
+  });
+
+  it("says what the red main above is red for, in both lenses", () => {
+    const rows = pair(["Deploy backend"], ["Deploy backend"]);
+    const operator = redMainRowViews(rows, now, { presenting: false });
+    expect(operator[1]!.headline).toBe(
+      "Deploy is red on qontinui/qontinui-web — Deploy backend still counts " +
+        "toward main-red until coord re-proves it push-only; it is what the " +
+        "red main above is red for"
+    );
+    expect(operator[1]!.headline).not.toMatch(/as does/);
+
+    const words = plain(redMainRowViews(rows, now, evaluator)[1]!.headline);
+    expect(words).toBe(
+      "qontinui/qontinui-web's deploy workflow is failing. Deploy backend " +
+        "counts against the main branch until it is confirmed that no pull " +
+        "request can run it; it is what the main branch alert above is about."
+    );
+    expect(words).not.toMatch(/as do(es)? /);
+  });
+
+  it("agrees in number when it counts several", () => {
+    const both = ["Deploy backend", "Deploy web"];
+    const rows = pair(both, both);
+    expect(redMainRowViews(rows, now, { presenting: false })[1]!.headline).toBe(
+      "Deploy is red on qontinui/qontinui-web — Deploy backend, Deploy web " +
+        "still count toward main-red until coord re-proves them push-only; " +
+        "they are what the red main above is red for"
+    );
+    expect(plain(redMainRowViews(rows, now, evaluator)[1]!.headline)).toBe(
+      "qontinui/qontinui-web's deploy workflow is failing. Deploy backend, " +
+        "Deploy web count against the main branch until it is confirmed that " +
+        "no pull request can run them; they are what the main branch alert " +
+        "above is about."
+    );
+  });
+
+  it("calls a contradicted red main the main-red alert, not a red main", () => {
+    const rows = pair(["Deploy backend"], ["Deploy backend"], {
+      read: "ok",
+      all_contradicted: true,
+      workflows: [wfRow("Deploy backend", "contradicted")],
+    });
+    expect(rows[0]!.baselineFreshness).toBe("all_contradicted");
+    const headline = redMainRowViews(rows, now, { presenting: false })[1]!
+      .headline as string;
+    expect(headline).toContain(
+      "; it is what the main-red alert above is about"
+    );
+    expect(headline).not.toMatch(/red main above/);
+    expect(plain(redMainRowViews(rows, now, evaluator)[1]!.headline)).toContain(
+      "; it is what the main branch alert above is about."
+    );
+  });
+
+  it('keeps "as does" for a red main that is red for something else too', () => {
+    const rows = pair(["Deploy backend", "CI"], ["Deploy backend"]);
+    expect(redMainRowViews(rows, now, { presenting: false })[1]!.headline).toBe(
+      "Deploy is red on qontinui/qontinui-web — Deploy backend still counts " +
+        "toward main-red until coord re-proves it push-only, as does the red " +
+        "main above"
+    );
+    expect(plain(redMainRowViews(rows, now, evaluator)[1]!.headline)).toBe(
+      "qontinui/qontinui-web's deploy workflow is failing. Deploy backend " +
+        "counts against the main branch until it is confirmed that no pull " +
+        "request can run it, as do the failing checks above."
+    );
+  });
+});
+
+describe("redMainRowView — deploy rows", () => {
+  const now = Date.parse("2026-09-12T12:00:00Z");
+  const [blocking] = parseRedMainAlerts([
+    {
+      alert_key: "deploy_red:qontinui/qontinui-web",
+      first_seen_at: "2026-09-12T04:31:00Z",
+      detail: {
+        repo: "qontinui/qontinui-web",
+        workflows: ["Deploy backend"],
+        blocks_merging: true,
+        blocking_reason: "push_only_proof_pending",
+        blocking_workflows: ["Deploy web"],
+        blocking_since: "2026-09-12T10:00:00Z",
+      },
+    },
+  ]);
+
+  it("gives the operator the blocking workflow in the headline and coord's reason in the tooltip", () => {
+    const view = redMainRowView(blocking, now, { presenting: false });
+    expect(view.kind).toBe("deploy_red");
+    expect(view.blocksMerging).toBe(true);
+    expect(view.headline).toBe(deployRedHeadline(blocking, now));
+    expect(view.headline).toContain("Deploy web still counts toward main-red");
+    expect(view.workflows).toBe("failing: Deploy backend");
+    expect(view.headlineTitle).toBe(
+      "coord has not yet re-proved the workflow push-only, counted toward main-red for 2h 0m"
+    );
+    expect(view.provenanceSource).toBe(DEPLOY_RED_PROVENANCE_SOURCE);
+  });
+
+  it("gives an evaluator neither the workflow names nor the reason", () => {
+    const view = redMainRowView(blocking, now, {
+      presenting: true,
+      scope: { status: "unknown" },
+      aliasDevice: () => "Machine A",
+    });
+    expect(view.withheld).toBe(true);
+    expect(view.workflows).toBeNull();
+    expect(view.headlineTitle).toBeUndefined();
+    expect(plain(view.headline)).not.toContain("Deploy web");
+  });
+
+  it("carries the red-main provenance on a red-main row", () => {
+    const [red] = parseRedMainAlerts([
+      { alert_key: "red_main:a/b", detail: { repo: "a/b" } },
+    ]);
+    const view = redMainRowView(red, now, { presenting: false });
+    expect(view.provenanceSource).toBe(RED_MAIN_PROVENANCE_SOURCE);
+    expect(view.headlineTitle).toBeUndefined();
   });
 });
