@@ -221,13 +221,21 @@ describe("the Active claims gate column", () => {
     expect(cell.getByTestId("claims-gate-unknown")).not.toHaveAttribute(
       "title"
     );
-    // Keyboard focus shows the reason to sighted users, and the trigger is
-    // not described by Radix's hidden copy, so it is announced once.
+    // The focusable dash is named "count unknown" and described by the
+    // reason, closed or open; keyboard focus shows the reason to sighted
+    // users, and the open tooltip adds no exposed copy of it.
+    const reason = (await reasonOf("plan:down:1")) ?? "";
     const trigger = cell.getByTestId("claims-gate-unknown");
+    expect(trigger).toHaveAccessibleName("Gate count unknown");
+    expect(trigger).toHaveAccessibleDescription(reason);
     act(() => trigger.focus());
     const popup = await screen.findByTestId("claims-gate-unknown-popup");
-    expect(popup.textContent).toContain(await reasonOf("plan:down:1"));
-    expect(trigger).not.toHaveAttribute("aria-describedby");
+    expect(popup.textContent).toContain(reason);
+    expect(trigger).toHaveAccessibleDescription(reason);
+    const exposed = screen
+      .getAllByText((_, el) => el?.textContent === reason)
+      .filter((el) => !el.closest('[aria-hidden="true"]'));
+    expect(exposed).toHaveLength(1);
     // Escape dismisses it.
     fireEvent.keyDown(document.activeElement ?? document.body, {
       key: "Escape",

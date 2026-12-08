@@ -33,7 +33,14 @@
  */
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { humanizePredicate } from "@/components/operations/gatesPredicate";
 import type { GatePredicate } from "@/components/operations/types";
 import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
@@ -450,6 +457,8 @@ export function formatPredicate(pred: Record<string, unknown>): string {
 // ---------------------------------------------------------------------------
 
 function ActiveClaimsSection() {
+  // Per-instance prefix for the gate cells' reason ids (aria-describedby).
+  const reasonIdBase = useId();
   const [kind, setKind] = useState("phase");
   const [prefix, setPrefix] = useState("");
   // Legacy claim-metadata fallback (current source until cutover completes).
@@ -674,7 +683,7 @@ function ActiveClaimsSection() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.holders.map((h) => {
+                {data.holders.map((h, rowIndex) => {
                   const reading = gateReadings.get(
                     anchorKey(h.kind, h.resource_key)
                   );
@@ -715,35 +724,44 @@ function ActiveClaimsSection() {
                         data-count={gateText}
                       >
                         {gateText === "–" ? (
-                          // The reason is said once: the trigger's own sr-only
-                          // text. The tooltip shows it to sighted users on hover
-                          // and keyboard focus (Escape closes it; portalled, so
-                          // the table never clips it). aria-describedby is
-                          // cleared because Radix would point it at a hidden
-                          // role="tooltip" copy and repeat the reason on focus.
-                          <Tooltip>
-                            <TooltipTrigger
-                              asChild
-                              aria-describedby={undefined}
-                            >
-                              <span
-                                className="cursor-help text-xs text-muted-foreground"
-                                tabIndex={0}
-                                data-testid="claims-gate-unknown"
+                          // The trigger is an image named "count unknown" and
+                          // DESCRIBED by the reason (one sr-only copy, beside
+                          // it, referenced by id). The tooltip shows the same
+                          // words to sighted users on hover and keyboard focus
+                          // (Escape closes it; portalled, so the table never
+                          // clips it); Radix's own describedby, which points at
+                          // a hidden role="tooltip" copy, is replaced by ours.
+                          <>
+                            <Tooltip>
+                              <TooltipTrigger
+                                asChild
+                                aria-describedby={`${reasonIdBase}-${rowIndex}`}
                               >
-                                <span aria-hidden="true">–</span>
                                 <span
-                                  className="sr-only"
-                                  data-testid="claims-gate-unknown-reason"
+                                  role="img"
+                                  aria-label="Gate count unknown"
+                                  className="cursor-help text-xs text-muted-foreground"
+                                  tabIndex={0}
+                                  data-testid="claims-gate-unknown"
                                 >
-                                  {anchorGateUnknownReason(reading)}
+                                  –
                                 </span>
-                              </span>
-                            </TooltipTrigger>
-                            <TooltipContent data-testid="claims-gate-unknown-popup">
+                              </TooltipTrigger>
+                              <TooltipContent
+                                aria-hidden="true"
+                                data-testid="claims-gate-unknown-popup"
+                              >
+                                {anchorGateUnknownReason(reading)}
+                              </TooltipContent>
+                            </Tooltip>
+                            <span
+                              id={`${reasonIdBase}-${rowIndex}`}
+                              className="sr-only"
+                              data-testid="claims-gate-unknown-reason"
+                            >
                               {anchorGateUnknownReason(reading)}
-                            </TooltipContent>
-                          </Tooltip>
+                            </span>
+                          </>
                         ) : gateText === "0" ? (
                           <span className="text-xs text-muted-foreground">
                             0
