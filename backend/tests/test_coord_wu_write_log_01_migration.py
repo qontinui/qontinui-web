@@ -43,7 +43,6 @@ trigger was therefore NOT verified.
 
 from __future__ import annotations
 
-import re
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -57,6 +56,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_comment,
+    declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
     scalar,
@@ -84,14 +84,9 @@ def test_the_pinned_parent_matches_the_revisions_down_revision() -> None:
     source = (backend_root() / "alembic" / "versions" / _REVISION_FILENAME).read_text(
         encoding="utf-8"
     )
-    match = re.search(
-        r'^down_revision[^=]*=\s*["\'](?P<parent>[^"\']+)["\']',
-        source,
-        re.MULTILINE,
-    )
-    assert match is not None, f"no down_revision found in {_REVISION_FILENAME}"
-    assert match.group("parent") == _PARENT_REVISION_ID, (
-        f"{_REVISION_FILENAME} declares down_revision={match.group('parent')!r} "
+    parent = declared_parent_revision_id(source, _REVISION_FILENAME)
+    assert parent == _PARENT_REVISION_ID, (
+        f"{_REVISION_FILENAME} declares down_revision={parent!r} "
         f"but this test pins _PARENT_REVISION_ID={_PARENT_REVISION_ID!r}. "
         "Re-point both together."
     )
