@@ -595,7 +595,13 @@ async def list_connectors(
 
 def _known_connector(connector: str) -> str:
     if connector not in CONNECTORS:
-        raise HTTPException(status_code=404, detail="unknown_connector")
+        raise refusal_error(
+            404,
+            RefusalCode.not_found,
+            NextActionKind.fix_request,
+            "No spend connector has that key; list them at GET /connectors.",
+            discriminator="unknown_connector",
+        )
     return connector
 
 
@@ -627,7 +633,13 @@ async def link_credential(
     _known_connector(connector)
     raw = await request.body()
     if len(raw) > 64 * 1024:
-        raise HTTPException(status_code=413, detail="payload_too_large")
+        raise refusal_error(
+            413,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            "The credential body is larger than 64 KiB.",
+            discriminator="payload_too_large",
+        )
     try:
         body = json.loads(raw or b"null")
     except ValueError:

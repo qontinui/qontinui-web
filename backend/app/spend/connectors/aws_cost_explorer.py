@@ -217,9 +217,11 @@ def _session_for(credential: dict[str, Any], arm: str) -> tuple[Any, str]:
     # A fresh Session per call: the default session is not thread-safe, and
     # this runs in worker threads (a link can race a pull).
     session = boto3.session.Session()
-    hosting = str(session.client("sts").get_caller_identity()["Account"])
     if arm == "task_role":
-        return session, hosting
+        return session, str(session.client("sts").get_caller_identity()["Account"])
+    # The credential's own shape is checked before any AWS call: a malformed
+    # role ARN or a missing ExternalId is the caller's error whatever this
+    # host's AWS configuration, never a `not_configured` from STS.
     role_arn = str(credential.get("role_arn") or "").strip()
     external_id = str(credential.get("external_id") or "").strip()
     match = _ROLE_ARN.match(role_arn)
@@ -228,15 +230,16 @@ def _session_for(credential: dict[str, Any], arm: str) -> tuple[Any, str]:
             "invalid_credential",
             f"role_arn is not an IAM role ARN whose name starts {ROLE_PREFIX}",
         )
+    if not external_id:
+        raise CredentialRejected(
+            "invalid_credential", "the credential has no external_id"
+        )
+    hosting = str(session.client("sts").get_caller_identity()["Account"])
     if match.group(1) == hosting:
         # The hosting account's bill belongs to the pinned tenant alone, and
         # it reads it through the task-role arm (aws-account-is-per-tenant).
         raise CredentialRejected(
             "forbidden", "a role in the hosting AWS account cannot be linked"
-        )
-    if not external_id:
-        raise CredentialRejected(
-            "invalid_credential", "the credential has no external_id"
         )
     assumed = session.client("sts").assume_role(
         RoleArn=role_arn,
