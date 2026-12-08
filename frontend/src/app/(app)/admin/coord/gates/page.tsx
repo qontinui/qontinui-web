@@ -162,11 +162,11 @@ import {
   patchRow,
   qApplied,
   readAt,
-  readBefore,
   readChipCount,
   readLinked,
   readLinkedError,
   unappliedFilters,
+  walkStaleness,
   type ChipCount,
   type ConfirmedRow,
   type GatesView,
@@ -373,25 +373,6 @@ function LiveRegion({
       {children}
     </div>
   );
-}
-
-/**
- * The reconnecting flag and last-good stamp of a walk after `next`: set when
- * any page so far was a kept last-good copy, stamped with the oldest kept
- * read (compared by readBefore: coord writes 0 to 9 fraction digits).
- */
-function walkStaleness(
-  sofar: DevOverview,
-  next: DevOverview
-): Pick<DevOverview, "coord_reconnecting" | "last_good_generated_at"> {
-  const kept = [sofar, next]
-    .filter((p) => p.coord_reconnecting === true)
-    .map((p) => p.last_good_generated_at ?? p.generated_at);
-  if (kept.length === 0) return {};
-  return {
-    coord_reconnecting: true,
-    last_good_generated_at: kept.reduce((a, b) => (readBefore(b, a) ? b : a)),
-  };
 }
 
 /**
@@ -1216,8 +1197,13 @@ function CoordGatesPageInner() {
                 (matching === 0 || (matching === null && !moreOnServer))
               ? "No open gates in this tenant"
               : "No gates match these filters";
-    emptyText = text;
     const hitCount = idHits?.kind === "found" ? idHits.rows.length : 0;
+    const outsideNote =
+      hitCount === 1
+        ? "1 gate with this id exists outside these filters."
+        : `${hitCount} gates with this id exist outside these filters.`;
+    // What the status region says: the answer, and the hint beside it.
+    emptyText = hitCount > 0 ? `${text}. ${outsideNote}` : text;
     emptyState = (
       <div
         className="rounded-md border border-border px-3 py-8 text-center text-sm text-muted-foreground italic"
@@ -1245,8 +1231,7 @@ function CoordGatesPageInner() {
             className="mt-2 not-italic"
             data-testid="gates-id-outside-filters"
           >
-            {hitCount} {hitCount === 1 ? "gate" : "gates"} with this id exist
-            outside these filters.{" "}
+            {outsideNote}{" "}
             <Button
               variant="link"
               size="sm"
@@ -1322,7 +1307,7 @@ function CoordGatesPageInner() {
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
           data-testid="gates-cursor-stopped"
         >
-          The server did not continue from the last row; showing what is loaded.
+          The server did not return every matching gate; showing what is loaded.
           {decisionView &&
             " The oldest gates may not be loaded, so the first row is the oldest loaded, not the oldest waiting."}
         </div>

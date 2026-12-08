@@ -566,3 +566,36 @@ function predicateKindOf(g: GateOverviewRow): string | null {
   }
   return null;
 }
+
+/**
+ * The reconnecting flag and last-good stamp of a walk after `next`: set when
+ * any page so far was a kept last-good copy, stamped with the oldest kept
+ * read. Stamps are ordered by `readBefore` (coord writes 0 to 9 fraction
+ * digits, so text order is wrong within a second); a stamp that does not
+ * parse is left out, and with none left the stamp is omitted (the page then
+ * dates the notice by the envelope's own read).
+ */
+export function walkStaleness(
+  sofar: Pick<
+    DevOverview,
+    "coord_reconnecting" | "last_good_generated_at" | "generated_at"
+  >,
+  next: Pick<
+    DevOverview,
+    "coord_reconnecting" | "last_good_generated_at" | "generated_at"
+  >
+): Pick<DevOverview, "coord_reconnecting" | "last_good_generated_at"> {
+  const pages = [sofar, next].filter((p) => p.coord_reconnecting === true);
+  if (pages.length === 0) return {};
+  const stamps = pages
+    .map((p) => p.last_good_generated_at ?? p.generated_at)
+    .filter((t): t is string => !!t && parseTimestamp(t) !== null);
+  return stamps.length === 0
+    ? { coord_reconnecting: true }
+    : {
+        coord_reconnecting: true,
+        last_good_generated_at: stamps.reduce((a, b) =>
+          readBefore(b, a) ? b : a
+        ),
+      };
+}

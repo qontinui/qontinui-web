@@ -968,7 +968,11 @@ describe("search, requests and paging state", () => {
     const box = await screen.findByTestId("gates-search");
     fireEvent.change(box, { target: { value: cleared.gate_id.slice(0, 8) } });
     const outside = await screen.findByTestId("gates-id-outside-filters");
-    expect(outside.textContent).toMatch(/1 gate with this id exist/);
+    expect(outside.textContent).toMatch(/1 gate with this id exists/);
+    // The status region says the hint too, not only the answer.
+    expect(screen.getByTestId("gates-empty-status").textContent).toMatch(
+      /1 gate with this id exists outside these filters\.$/
+    );
     expect(calls().some((c) => c.gateId === cleared.gate_id.slice(0, 8))).toBe(
       true
     );
