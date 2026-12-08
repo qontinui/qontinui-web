@@ -534,6 +534,12 @@ async def _job_followup_reconcile() -> Any:
     return await run_followup_reconcile()
 
 
+async def _job_spend_evaluate() -> Any:
+    from app.spend.evaluate import evaluate_all_tenants
+
+    return await evaluate_all_tenants()
+
+
 def install_default_tasks(service: SchedulerService) -> None:
     """Register the canonical Qontinui schedule on ``service``.
 
@@ -769,6 +775,25 @@ def install_default_tasks(service: SchedulerService) -> None:
             name="followup_reconcile",
             coro=_job_followup_reconcile,
             interval_seconds=900.0,
+            run_at_boot=True,
+        )
+    )
+
+    # Provider-reported spend: evaluate every tenant's spend rules, push the
+    # alerts to the operator's phone, poll Expo receipts, and post to coord
+    # (plan 2026-10-03-provider-reported-spend-collection-alerts-and-mobile
+    # Phase 3). HOURLY with run_at_boot, never a daily cron slot: this backend
+    # redeploys more often than daily, so a daily slot can be skipped forever.
+    # Idempotent by construction — an alert row is unique per crossing — and
+    # also called at the end of every successful ingest. At :22 so it shares
+    # no tick with the */10 and 5-59/10 sweeps or :35 session_archive. Kill
+    # switch: QONTINUI_SCHEDULER_SPEND_EVALUATE_ENABLED=0.
+    service.register(
+        ScheduledTask(
+            name="spend_evaluate",
+            coro=_job_spend_evaluate,
+            cron="22 * * * *",
+            timeout_seconds=300.0,
             run_at_boot=True,
         )
     )
