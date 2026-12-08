@@ -544,6 +544,11 @@ function CoordGatesPageInner() {
                 queryFor(opts.f, {
                   limit: WALK_PAGE_SIZE,
                   cursor: data.next_cursor,
+                  // A manual Refresh bypasses the backend cache for every page
+                  // of the walk, not page 1 only: a later page's cursor is
+                  // unchanged while page 1 is, so its cached envelope would
+                  // otherwise stand.
+                  refresh: opts.refresh || undefined,
                   signal,
                 })
               );
@@ -777,11 +782,12 @@ function CoordGatesPageInner() {
         return;
       }
       // `urlGate` arrives trimmed (a link's `+`/`%20` padding is not part of
-      // the id, and the backend's pattern would refuse it); row clicks pass ids.
+      // the id) and row clicks pass ids. The guard judges the value the read
+      // sends: padding it would refuse is malformed here too.
       const id = raw;
       // A link whose value is not id-shaped can never be found: say so and
       // send no read (the poll and Refresh come back here, and stop here too).
-      if (!isIdShaped(id)) {
+      if (id !== id.trim() || !isIdShaped(id)) {
         setLinked((cur) =>
           cur?.kind === "malformed" ? cur : { kind: "malformed" }
         );
