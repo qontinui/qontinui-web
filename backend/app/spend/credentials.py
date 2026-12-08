@@ -255,6 +255,13 @@ def secret_name(tenant_id: UUID, connector: str) -> str:
     return f"qontinui/{env}/web/spend/{tenant_id}/{connector}"
 
 
+#: The change-log ``resource`` a credential link/unlink is recorded under —
+#: that it happened, by whom and which arm it linked, never what was linked.
+#: :mod:`app.spend.collect` reads it back: a link recorded here is the
+#: link-time record of the arm a vault outage must not fall back past.
+CHANGE_LOG_RESOURCE = "spend_credentials"
+
+
 def task_role_tenant() -> UUID | None:
     raw = (_settings().SPEND_AWS_TASK_ROLE_TENANT_ID or "").strip()
     if not raw:

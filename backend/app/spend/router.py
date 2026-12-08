@@ -82,8 +82,10 @@ IMPORT_TOKEN_PREFIX = "qsit_"
 IMPORT_TOKEN_RESOURCE = "spend_import_tokens"
 
 #: The change-log ``resource`` a credential link/unlink is recorded under —
-#: that it happened and by whom, never what was linked.
-CREDENTIAL_RESOURCE = "spend_credentials"
+#: that it happened and by whom, never what was linked. The collector reads
+#: the link rows back (the arm recorded at link time), so it lives beside the
+#: vault code.
+CREDENTIAL_RESOURCE = credentials.CHANGE_LOG_RESOURCE
 
 
 def _now() -> datetime:

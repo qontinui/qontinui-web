@@ -743,6 +743,204 @@ class TestServerPull:
         )
         assert run is None
 
+    async def test_the_post_pull_evaluate_is_skipped_once_the_deadline_has_passed(
+        self, async_db_session, admin, monkeypatch
+    ) -> None:
+        """A tick whose pulls finished ``ok`` evaluates the tenants it pulled —
+        unless the tick deadline has passed by then, when the evaluate is left
+        to the hourly job rather than run into the task timeout. The control
+        run (same tick, no overrun) proves the evaluate is otherwise called."""
+        import types
+        from contextlib import asynccontextmanager
+
+        from app.spend import collect
+        from app.spend import evaluate as evaluate_module
+
+        await _vendor(admin, "GitHub", "github_billing", "source_hosting", {"org": "o"})
+        # A fake clock on the collector ONLY (the event loop keeps its own).
+        clock = {"t": 1000.0}
+        monkeypatch.setattr(
+            collect, "time", types.SimpleNamespace(monotonic=lambda: clock["t"])
+        )
+        evaluated: list[UUID] = []
+
+        async def record_evaluate(tenant_id: UUID) -> None:
+            evaluated.append(tenant_id)
+
+        monkeypatch.setattr(
+            evaluate_module, "evaluate_and_deliver_tenant", record_evaluate
+        )
+        overrun = {"seconds": 0.0}
+
+        async def ok_after(db, vendor, now):
+            clock["t"] += overrun["seconds"]
+            return "ok"
+
+        monkeypatch.setattr(collect, "collect_vendor", ok_after)
+
+        @asynccontextmanager
+        async def factory():
+            yield async_db_session
+
+        result = await collect.collect_all_tenants(
+            session_factory=factory, now=NOW, evaluate=True
+        )
+        assert result["ok"] == 1
+        assert evaluated == [TENANT_A]
+
+        evaluated.clear()
+        overrun["seconds"] = (
+            collect.TICK_BUDGET_SECONDS + collect.DEADLINE_MARGIN_SECONDS + 1.0
+        )
+        result = await collect.collect_all_tenants(
+            session_factory=factory, now=NOW, evaluate=True
+        )
+        assert result["ok"] == 1  # the pull itself still counts
+        assert evaluated == []
+
+    @pytest.mark.parametrize("blocked_in", ["query", "flush"])
+    async def test_a_pull_cancelled_in_a_real_statement_records_only_the_deadline(
+        self, test_engine, monkeypatch, _clock_and_vault, blocked_in: str
+    ) -> None:
+        """The deadline cancels a pull while it is INSIDE a real Postgres
+        statement: a running query (``pg_sleep``) or a flush blocked on a row
+        lock another transaction holds. Real, separately committed sessions —
+        as in production, where each vendor gets its own — so what the
+        cut-off pull flushed is discarded, only the ``deadline`` run is
+        stored, and the cancelled statement is not left running server-side."""
+        import asyncio
+        import dataclasses
+        from contextlib import asynccontextmanager
+
+        from sqlalchemy import delete
+        from sqlalchemy.orm import sessionmaker
+
+        from app.models.overview import CostImportRun, Vendor
+        from app.spend import collect
+        from app.spend.connectors import CONNECTORS, IngestQuery, Pull
+        from app.spend.credentials import secret_name
+
+        tenant = uuid4()
+        marker = f"cut-off-{uuid4().hex[:8]}"
+        maker = sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+
+        @asynccontextmanager
+        async def factory():
+            async with maker() as db:
+                yield db
+
+        async with factory() as db:
+            vendor = Vendor(
+                tenant_id=tenant,
+                name="GitHub",
+                category="source_hosting",
+                connector="github_billing",
+                connector_config={"org": "o"},
+            )
+            db.add(vendor)
+            await db.commit()
+            vendor_id = vendor.id
+        _clock_and_vault.values[secret_name(tenant, "github_billing")] = json.dumps(
+            {"token": "t"}
+        )
+
+        async def one_pull(ctx):
+            return [Pull(query=IngestQuery(2026, 10, 2), raw={})]
+
+        monkeypatch.setitem(
+            CONNECTORS,
+            "github_billing",
+            dataclasses.replace(CONNECTORS["github_billing"], fetch=one_pull),
+        )
+
+        async def stuck_ingest(db, **kwargs):
+            db.add(
+                CostImportRun(
+                    tenant_id=tenant,
+                    vendor_id=vendor_id,
+                    connector="github_billing",
+                    transport="pull",
+                    granularity="range",
+                    status="ok",
+                    source=marker,
+                    started_at=NOW,
+                )
+            )
+            if blocked_in == "query":
+                await db.flush()
+                await db.execute(text("SELECT pg_sleep(30)"))
+            else:
+                # Same (tenant, name) as a row the holder inserted and has not
+                # committed: the INSERT waits on that transaction.
+                db.add(Vendor(tenant_id=tenant, name="Held", category="other"))
+                await db.flush()
+            raise AssertionError("the statement was expected to block")
+
+        monkeypatch.setattr(collect, "ingest_payload", stuck_ingest)
+        monkeypatch.setattr(collect, "TICK_BUDGET_SECONDS", 0.0)
+        monkeypatch.setattr(collect, "DEADLINE_MARGIN_SECONDS", 1.5)
+
+        holder = await test_engine.connect()
+        holder_tx = await holder.begin()
+        try:
+            if blocked_in == "flush":
+                await holder.execute(
+                    text(
+                        "INSERT INTO overview.vendors (tenant_id, name, category)"
+                        " VALUES (:t, 'held', 'other')"
+                    ),
+                    {"t": tenant},
+                )
+            result = await collect.collect_all_tenants(
+                session_factory=factory, now=NOW, evaluate=False
+            )
+            await holder_tx.rollback()
+            assert result["failed"] == 1
+
+            async with factory() as db:
+                runs = (
+                    await db.execute(
+                        select(
+                            CostImportRun.status,
+                            CostImportRun.source,
+                            CostImportRun.error,
+                        ).where(CostImportRun.vendor_id == vendor_id)
+                    )
+                ).all()
+                assert len(runs) == 1, runs
+                status, source, error = runs[0]
+                assert status == "failed" and source == collect.SOURCE
+                assert error is not None and "deadline" in error
+                assert marker not in {r[1] for r in runs}
+
+                # The cancelled statement is not still running on the server.
+                lingering = -1
+                for _ in range(20):
+                    lingering = await db.scalar(
+                        text(
+                            "SELECT count(*) FROM pg_stat_activity"
+                            " WHERE pid <> pg_backend_pid()"
+                            " AND state <> 'idle'"
+                            " AND (query ILIKE '%pg_sleep(30)%'"
+                            "      OR query ILIKE '%INSERT INTO overview.vendors%')"
+                        )
+                    )
+                    if lingering == 0:
+                        break
+                    await asyncio.sleep(0.25)
+                assert lingering == 0
+        finally:
+            if holder_tx.is_active:
+                await holder_tx.rollback()
+            await holder.close()
+            async with factory() as db:
+                await db.execute(
+                    delete(CostImportRun).where(CostImportRun.tenant_id == tenant)
+                )
+                await db.execute(delete(Vendor).where(Vendor.tenant_id == tenant))
+                await db.commit()
+            collect._last_attempt.pop(vendor_id, None)
+
     async def test_a_vendor_that_is_not_due_never_reads_the_vault(
         self, async_db_session, admin, provider
     ) -> None:
@@ -960,6 +1158,85 @@ class TestAwsTenantPin:
             runs,
             items,
         )
+
+    async def test_a_role_linked_after_a_task_role_read_survives_an_outage_unread(
+        self, async_db_session, admin, ce, _clock_and_vault
+    ) -> None:
+        """The pinned tenant was read with the task role, then linked its OWN
+        role. Before that role's first pull the newest ok run still says
+        ``task_role``, so only the arm recorded at LINK time tells the
+        collector the vault is now the only honest answer: a vault outage
+        must skip, never read the hosting account into the vendor."""
+        from datetime import timedelta
+
+        from app.models.overview import ChangeLog, CostImportRun, Vendor
+        from app.spend import credentials
+        from app.spend.collect import collect_vendor
+
+        vendor_id = await _vendor(admin, "AWS", "aws_cost_explorer")
+        vendor = await async_db_session.get(Vendor, UUID(vendor_id))
+        assert await collect_vendor(async_db_session, vendor, NOW) == "ok"
+        assert [arm for arm, _start, _end in ce] == ["task_role"]
+
+        linked = await admin.put(
+            f"{SPEND}/connectors/aws_cost_explorer/credential",
+            json={
+                "credential": {
+                    "role_arn": "arn:aws:iam::210987654321:role/qontinui-spend-r"
+                }
+            },
+        )
+        assert linked.status_code == 200, linked.text
+        assert linked.json()["arm"] == "secret"
+        # The link-time record the collector reads (validate read once).
+        recorded = (
+            (
+                await async_db_session.execute(
+                    select(ChangeLog.after).where(
+                        ChangeLog.tenant_id == TENANT_A,
+                        ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
+                        ChangeLog.record_id == "aws_cost_explorer",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert [row["arm"] for row in recorded] == ["secret"]
+        reads_after_link = len(ce)
+        runs_after_link = len(
+            (
+                await async_db_session.execute(
+                    select(CostImportRun.id).where(
+                        CostImportRun.vendor_id == UUID(vendor_id)
+                    )
+                )
+            ).all()
+        )
+
+        class DeniedStore(credentials.MemoryStore):
+            async def get(self, name: str) -> str | None:
+                raise credentials.StoreUnavailable("store_forbidden", "AccessDenied")
+
+        credentials.set_store(DeniedStore())
+        await _age_pull_runs(async_db_session, vendor_id, timedelta(hours=13))
+        assert await collect_vendor(async_db_session, vendor, NOW) == (
+            "skipped:vault_store_forbidden"
+        )
+        assert len(ce) == reads_after_link  # the hosting account was not read
+        runs_now = (
+            (
+                await async_db_session.execute(
+                    select(CostImportRun.source).where(
+                        CostImportRun.vendor_id == UUID(vendor_id)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(runs_now) == runs_after_link
+        assert set(runs_now) == {"pull:server:task_role"}
 
     async def test_a_vault_outage_before_any_pull_reads_nothing(
         self, async_db_session, admin, ce

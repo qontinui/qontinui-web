@@ -23,12 +23,14 @@ uses (:func:`app.spend.ingest.ingest_payload`) and records the run with
   while the vault itself cannot answer (no run is written: that says nothing
   about the provider's data, and a pull-only vendor goes stale by itself) —
   except the pinned tenant's AWS vendor when its last ok pull ALREADY used
-  the task-role arm, which needs no vault. Each run records its arm in its
-  ``source`` (``pull:server:<arm>``): a pinned tenant that linked its own
-  cross-account role must never be read with the hosting account's role just
-  because the vault is down — that would store the hosting account's spend
-  beside the linked one's. Nothing here ever logs or stores a credential
-  value.
+  the task-role arm, which needs no vault — and no secret-arm credential
+  link is recorded since that pull. Each run records its arm in its
+  ``source`` (``pull:server:<arm>``), and each link records its arm at link
+  time (the ``spend_credentials`` change-log row): a pinned tenant that linked
+  its own cross-account role must never be read with the hosting account's
+  role just because the vault is down — not even before that role's first
+  successful pull — since that would store the hosting account's spend beside
+  the linked one's. Nothing here ever logs or stores a credential value.
 * Fairness: a tick pulls the vendors least recently pulled (or attempted)
   first, and starts no new vendor once :data:`TICK_BUDGET_SECONDS` is spent,
   so a tick that cannot finish everything defers the rest to the next tick —
@@ -51,7 +53,7 @@ import structlog
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.overview import CostImportRun, Vendor
+from app.models.overview import ChangeLog, CostImportRun, Vendor
 from app.spend import credentials
 from app.spend.connectors import CONNECTORS, CredentialRejected, FetchContext
 from app.spend.ingest import ingest_payload, record_failed_fetch
@@ -113,18 +115,59 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-async def _last_ok_source(db: AsyncSession, vendor: Vendor) -> str | None:
-    """The ``source`` of the vendor's newest ok pull run — which arm read it."""
-    return await db.scalar(
-        select(CostImportRun.source)
-        .where(
-            CostImportRun.tenant_id == vendor.tenant_id,
-            CostImportRun.vendor_id == vendor.id,
-            CostImportRun.transport == "pull",
-            CostImportRun.status == "ok",
+async def _last_ok_pull(
+    db: AsyncSession, vendor: Vendor
+) -> tuple[str, datetime] | None:
+    """The ``source`` (which arm read it) and start of the vendor's newest ok
+    pull run, or ``None`` when no pull has succeeded."""
+    row = (
+        await db.execute(
+            select(CostImportRun.source, CostImportRun.started_at)
+            .where(
+                CostImportRun.tenant_id == vendor.tenant_id,
+                CostImportRun.vendor_id == vendor.id,
+                CostImportRun.transport == "pull",
+                CostImportRun.status == "ok",
+            )
+            .order_by(CostImportRun.started_at.desc())
+            .limit(1)
         )
-        .order_by(CostImportRun.started_at.desc())
+    ).first()
+    return None if row is None else (row[0], row[1])
+
+
+async def _secret_linked_since(
+    db: AsyncSession, tenant_id: UUID, connector: str, since: datetime
+) -> bool:
+    """Whether a link of a stored (``secret``-arm) credential for this
+    connector was recorded at or after ``since`` — the arm recorded at link
+    time, read without the vault."""
+    found = await db.scalar(
+        select(ChangeLog.id)
+        .where(
+            ChangeLog.tenant_id == tenant_id,
+            ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
+            ChangeLog.record_id == connector,
+            ChangeLog.action.in_(("create", "update")),
+            ChangeLog.after["arm"].astext == "secret",
+            ChangeLog.created_at >= since,
+        )
         .limit(1)
+    )
+    return found is not None
+
+
+async def _task_role_survives_outage(db: AsyncSession, vendor: Vendor) -> bool:
+    """Whether a vault outage may fall back to the task-role arm: the pinned
+    tenant's AWS vendor was last read with the task role, and no secret-arm
+    link was recorded since that read. A link between the two means the
+    tenant chose its own role, which only the vault can serve — even before
+    that role's first successful pull."""
+    last = await _last_ok_pull(db, vendor)
+    if last is None or last[0] != TASK_ROLE_SOURCE:
+        return False
+    return not await _secret_linked_since(
+        db, vendor.tenant_id, vendor.connector or "", last[1]
     )
 
 
@@ -162,13 +205,14 @@ async def collect_vendor(db: AsyncSession, vendor: Vendor, now: datetime) -> str
     try:
         resolved = await credentials.resolve(vendor.tenant_id, spec.key, fresh=True)
     except credentials.StoreUnavailable as exc:
-        if (
-            credentials.task_role_serves(vendor.tenant_id, spec.key)
-            and await _last_ok_source(db, vendor) == TASK_ROLE_SOURCE
-        ):
+        if credentials.task_role_serves(
+            vendor.tenant_id, spec.key
+        ) and await _task_role_survives_outage(db, vendor):
             # The pinned tenant's AWS vendor was last read with the task role,
-            # which needs nothing from the vault. Had it linked its own role
-            # (or never pulled), the vault is the only honest answer: skip.
+            # which needs nothing from the vault, and no role was linked since.
+            # Had it linked its own role (recorded at link time, whether or
+            # not that role has pulled yet) or never pulled, the vault is the
+            # only honest answer: skip.
             resolved = ({}, "task_role")
         else:
             # The VAULT could not answer — nothing about the provider's data.
