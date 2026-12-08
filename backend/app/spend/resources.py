@@ -94,7 +94,15 @@ def _check_config(config: dict[str, Any] | None, connector: str | None) -> None:
         return
     spec = connector_spec(connector)
     allowed = spec.config_keys if spec is not None else frozenset()
-    unknown = sorted(str(k) for k in config if k not in allowed)
+    # A key NAME can be the secret too (a token pasted as a key): one with a
+    # credential prefix is redacted before it is named in the refusal.
+    unknown = sorted(
+        "<redacted: shaped like a credential>"
+        if _SECRET_PREFIX.search(str(k).strip())
+        else str(k)
+        for k in config
+        if k not in allowed
+    )
     if unknown:
         raise StoreRefused(
             422,

@@ -264,6 +264,94 @@ class TestSpike:
         assert [f for f in second.fired if f.startswith("spike")] == []
         assert len(await _alerts(db, "spike")) == 1
 
+    async def _run(
+        self, db: AsyncSession, vendor: Any, start: date, end: date, finished: datetime
+    ) -> None:
+        from app.models.overview import CostImportRun
+
+        db.add(
+            CostImportRun(
+                tenant_id=TENANT,
+                vendor_id=vendor.id,
+                connector=vendor.connector,
+                transport="push",
+                granularity="day" if start == end else "range",
+                status="ok",
+                started_at=finished,
+                finished_at=finished,
+                period_start=start,
+                period_end=end,
+            )
+        )
+        await db.flush()
+
+    async def test_the_median_reads_loaded_days_only_never_a_zero_fill(
+        self, async_db_session
+    ) -> None:
+        """AWS (48 h), today 10-10, a 14-day window: the spike rule reaches
+        back to 10-06, whose history starts 09-22. A range run [09-21, 09-24]
+        completed 09-22 — its rows must be LOADED, never read as $0. Real
+        history: 40, 40, 40, 5, 5, 5, 40 → median 40, so 100 is no spike; a
+        zero-filled 09-22 would drop the median to 5 and fire."""
+        from app.spend.freshness import vendor_freshness
+
+        db = async_db_session
+        now = datetime(2026, 10, 10, 12, 0, tzinfo=UTC)
+        vendor = await _vendor(db, "AWS", "aws_cost_explorer")
+        await self._run(
+            db,
+            vendor,
+            date(2026, 9, 21),
+            date(2026, 9, 24),
+            datetime(2026, 9, 28, 0, 0, tzinfo=UTC),
+        )
+        quiet = [date(2026, 9, d) for d in (27, 28, 29)]
+        spiked = date(2026, 10, 6)
+        await _complete(db, vendor, *quiet, date(2026, 9, 30), spiked)
+        for day in (date(2026, 9, d) for d in (22, 23, 24, 30)):
+            await _spend(db, vendor, day, 40 * M)
+        for day in quiet:
+            await _spend(db, vendor, day, 5 * M)
+        await _spend(db, vendor, spiked, 100 * M)
+
+        report = await _evaluate(db, now)
+        assert await _alerts(db, "spike") == []
+        # Seven observed days were read: not "insufficient history".
+        assert not any(
+            s.startswith(f"AWS:repo-a:{spiked}") for s in report.insufficient_history
+        )
+
+        # And a complete day before ``since`` is never claimed: its rows were
+        # not loaded, so it would read as a stated $0.
+        fresh = (
+            await vendor_freshness(db, TENANT, [vendor], now, since=date(2026, 9, 23))
+        )[vendor.id]
+        assert min(fresh.complete_days) == date(2026, 9, 23)
+        assert min(fresh.covered_days) == date(2026, 9, 23)
+
+    async def test_a_48h_day_fetched_inside_its_lag_never_spikes(
+        self, async_db_session
+    ) -> None:
+        """10-02 is inside AWS's lookback at 10-04 but was fetched by a run
+        finishing 10-04 06:00, before its end + 48 h (10-05 00:00): fetched,
+        not complete, so even a huge figure does not fire."""
+        db = async_db_session
+        vendor = await _vendor(db, "AWS", "aws_cost_explorer")
+        today_minus_2 = TODAY - timedelta(days=2)
+        history = [today_minus_2 - timedelta(days=i) for i in range(1, 10)]
+        await self._history(db, vendor, history)
+        await self._run(
+            db,
+            vendor,
+            today_minus_2,
+            today_minus_2,
+            datetime(2026, 10, 4, 6, 0, tzinfo=UTC),
+        )
+        await _spend(db, vendor, today_minus_2, 500 * M)
+        report = await _evaluate(db)
+        assert await _alerts(db, "spike") == []
+        assert not any(str(today_minus_2) in s for s in report.insufficient_history)
+
     def test_the_lookback_covers_the_lag(self) -> None:
         from app.spend.evaluate import FIRST_RUN_GUARD_DAYS, spike_lookback_days
 

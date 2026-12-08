@@ -413,7 +413,19 @@ async def evaluate_tenant(
         + [r.median_window_days for r in rules.values() if r.median_window_days]
     )
     month_start, _ = month_bounds(today)
-    start = min(today - timedelta(days=window + FIRST_RUN_GUARD_DAYS + 1), month_start)
+    # The oldest day any rule reads: the spike rule's farthest lookback day
+    # (lag-dependent) minus its median window, minus one for margin. Rows and
+    # complete days are both loaded from here, so a complete day the median
+    # uses is never one whose rows were not loaded.
+    lookback = max(
+        [spike_lookback_days(0)]
+        + [
+            spike_lookback_days(spec.expected_lag_hours)
+            for v in vendors
+            if (spec := connector_spec(v.connector)) is not None
+        ]
+    )
+    start = min(today - timedelta(days=lookback + window + 1), month_start)
     ids = [v.id for v in vendors]
     fresh = await vendor_freshness(db, tenant_id, vendors, now, since=start)
     # Rules are in the summary currency; a figure in another currency is never

@@ -5,17 +5,19 @@ day with no entry might be a $0 day or a day nobody fetched, and only the runs
 can tell those apart.
 
 * A day ``D`` is **complete** when an ``ok`` day/range run covering it finished
-  more than the connector's ``expected_lag_hours`` after ``D`` ended (UTC): a
+  at least the connector's ``expected_lag_hours`` after ``D`` ended (UTC): a
   provider still settling a day can return part of it, so a run inside the lag
   fetched the day without completing it. Month reconciliation runs never
   count.
 * The vendor is **stale** when the newest complete day is older than the
-  latest day the connector should already serve: the day whose end lies more
-  than ``expected_lag_hours + 36`` hours in the past. The lag is declared per
-  connector (GitHub 24, AWS 48), so a provider that is slow by design is not
-  permanently stale; the 36 h of slack absorb one missed or late run of a
-  daily collector (the fleet's runs at 06:20 UTC), so only a whole missed
-  day plus half a day more raises it.
+  latest day the connector should already serve: the newest day whose end
+  lies at least ``expected_lag_hours`` + :data:`STALE_SLACK` in the past. The
+  lag is declared per connector (GitHub 24, AWS 48), so a provider that is
+  slow by design is not permanently stale. The slack is set against the
+  fleet's daily collector (06:20 UTC): ONE missed daily run plus 12 h is
+  tolerated, anything beyond is stale. With a run at X 06:20 completing day
+  X - 1 - ceil(lag/24), and the X+1 run missed, the vendor turns stale at
+  X+2 18:20 — 12 h after the next run (X+2 06:20) was due.
 
 Statuses: ``ok``; ``stale``; ``failed`` (the last run failed); ``never`` (a
 connector with no run); ``manual`` (no connector, but Costs-ledger money is
@@ -39,9 +41,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.overview import CostImportRun, Vendor
 from app.spend.connectors import connector_spec
 
+#: When the fleet's daily collector runs (UTC time of day).
+COLLECTOR_RUN_AT = timedelta(hours=6, minutes=20)
 #: Slack added to a connector's declared lag before a missing day is stale:
-#: one daily collector run (24 h) may be missed or late, plus 12 h.
-STALE_SLACK_HOURS = 36
+#: the collector's slot, one missed daily run (24 h), plus 12 h of grace.
+STALE_SLACK = COLLECTOR_RUN_AT + timedelta(hours=24 + 12)
 
 KNOWN_STATUSES = frozenset({"ok", "manual"})
 
@@ -81,16 +85,14 @@ class Freshness:
 
 def required_day(now: datetime, lag_hours: int) -> date:
     """The newest day a connector with this lag must already serve."""
-    return (now - timedelta(hours=lag_hours + STALE_SLACK_HOURS)).date() - timedelta(
-        days=1
-    )
+    return (now - timedelta(hours=lag_hours) - STALE_SLACK).date() - timedelta(days=1)
 
 
-def _fetched(run: CostImportRun) -> list[date]:
+def _fetched(run: CostImportRun, since: date | None) -> list[date]:
     if run.period_start is None or run.period_end is None:
         return []
     days: list[date] = []
-    current = run.period_start
+    current = run.period_start if since is None else max(run.period_start, since)
     while current <= run.period_end:
         days.append(current)
         current += timedelta(days=1)
@@ -105,13 +107,16 @@ def last_complete_day(finished_at: datetime, lag_hours: int) -> date:
     ).date() - timedelta(days=1)
 
 
-def _covered(run: CostImportRun, lag_hours: int) -> list[date]:
+def _covered(run: CostImportRun, lag_hours: int, since: date | None) -> list[date]:
+    """The days ``run`` completed, from ``since`` on: the caller loaded rows
+    from ``since`` only, so an earlier day claimed complete would read as a
+    stated $0 that was never loaded."""
     if run.period_start is None or run.period_end is None or run.finished_at is None:
         return []
     last_complete = last_complete_day(run.finished_at, lag_hours)
     last = min(run.period_end, last_complete)
     days: list[date] = []
-    current = run.period_start
+    current = run.period_start if since is None else max(run.period_start, since)
     while current <= last:
         days.append(current)
         current += timedelta(days=1)
@@ -236,8 +241,8 @@ async def vendor_freshness(
             fresh.newest_complete_day = fact.newest_complete_day
             fresh.oldest_covered_day = fact.oldest_covered_day
         for run in by_vendor.get(vendor.id, []):
-            fresh.complete_days.update(_covered(run, spec.expected_lag_hours))
-            fresh.covered_days.update(_fetched(run))
+            fresh.complete_days.update(_covered(run, spec.expected_lag_hours, since))
+            fresh.covered_days.update(_fetched(run, since))
         # A failed run decides the status only when it is about the present:
         # a rejected backfill of an old day says nothing about whether the
         # current days are known. A run whose period is unknown (its query

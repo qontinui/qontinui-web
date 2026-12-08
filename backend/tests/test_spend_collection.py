@@ -706,13 +706,19 @@ class TestImportTokens:
     ) -> None:
         import logging
 
+        import structlog
         from structlog.testing import capture_logs
 
         caplog.set_level(logging.DEBUG)
         vendor = await _vendor(admin)
         token = await _token(admin)
         capsys.readouterr()  # only what the two ingests log below
-        with capture_logs() as events:
+        # merge_contextvars keeps what the request bound to the log context
+        # (request id, user, …) in each captured event, so the absence check
+        # below covers bound data too.
+        with capture_logs(
+            processors=[structlog.contextvars.merge_contextvars]
+        ) as events:
             await _ingest(
                 async_db_session,
                 api_user,
@@ -834,14 +840,14 @@ class TestUnknownIsNotZero:
         vendor = await _vendor(admin)
         token = await _token(admin)
         await _ingest(async_db_session, api_user, token, vendor, _fixture())
-        # 10-02 complete; 10-03 is due once 24 h (lag) + 36 h (slack) past
-        # its end, i.e. 10-06 12:00.
+        # 10-02 complete; 10-03 is due once 24 h (lag) + 42 h 20 m (slack)
+        # past its end, i.e. 10-06 18:20.
         monkeypatch.setattr(
-            router_module, "_now", lambda: datetime(2026, 10, 6, 11, 0, tzinfo=UTC)
+            router_module, "_now", lambda: datetime(2026, 10, 6, 18, 19, tzinfo=UTC)
         )
         assert (await _summary(admin))["vendors"][0]["status"] == "ok"
         monkeypatch.setattr(
-            router_module, "_now", lambda: datetime(2026, 10, 6, 13, 0, tzinfo=UTC)
+            router_module, "_now", lambda: datetime(2026, 10, 6, 18, 21, tzinfo=UTC)
         )
         vendor_row = (await _summary(admin))["vendors"][0]
         assert vendor_row["status"] == "stale"
@@ -918,9 +924,10 @@ class TestLagAwareCompleteness:
 
 
 class TestStaleTolerance:
-    """The fleet collector runs daily at 06:20 UTC and re-fetches from the day
-    before its newest complete day. A run that is late, or one missed run,
-    is not stale; a whole missed day plus 12 h is."""
+    """The fleet collector runs daily at 06:20 UTC. ONE missed daily run plus
+    12 h is tolerated; beyond that is stale. With the 10-04 06:20 run done
+    and 10-05's missed, the vendor turns stale at 10-06 18:20 — 12 h after
+    10-06's run was due."""
 
     async def _freshness_at(self, db: AsyncSession, admin: Any, now: datetime) -> Any:
         from app.models.overview import CostImportRun, Vendor
@@ -956,12 +963,19 @@ class TestStaleTolerance:
         assert fresh.newest_complete_day == date(2026, 10, 2)
         assert fresh.status == "ok", fresh.reason
 
-    async def test_a_missed_day_plus_twelve_hours_is_stale(
+    async def test_one_missed_run_plus_twelve_hours_is_still_ok(
         self, async_db_session, admin
     ) -> None:
-        # Neither 10-05's run nor 10-06's came; 12 h past 10-06's slot.
         fresh = await self._freshness_at(
-            async_db_session, admin, datetime(2026, 10, 6, 18, 20, tzinfo=UTC)
+            async_db_session, admin, datetime(2026, 10, 6, 18, 19, tzinfo=UTC)
+        )
+        assert fresh.status == "ok", fresh.reason
+
+    async def test_just_past_one_missed_run_plus_twelve_hours_is_stale(
+        self, async_db_session, admin
+    ) -> None:
+        fresh = await self._freshness_at(
+            async_db_session, admin, datetime(2026, 10, 6, 18, 21, tzinfo=UTC)
         )
         assert fresh.status == "stale"
 
@@ -1649,6 +1663,21 @@ class TestResources:
         assert resp.json()["error"] == "config_key_not_allowed"
         assert "'ref'" in resp.text
         assert secret not in resp.text
+        # A key NAME shaped like a credential is redacted, not echoed.
+        pasted = "ghp_" + "Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4J3i2"
+        resp = await admin.post(
+            f"{SPEND}/vendors",
+            json={
+                "name": "Vercel",
+                "category": "cloud",
+                "connector": "vercel_billing",
+                "connector_config": {pasted: "team_1"},
+            },
+        )
+        assert resp.status_code == 422
+        assert resp.json()["error"] == "config_key_not_allowed"
+        assert pasted not in resp.text
+        assert "redacted" in resp.text
         # A vendor with no connector admits no settings at all.
         resp = await admin.post(
             f"{SPEND}/vendors",
