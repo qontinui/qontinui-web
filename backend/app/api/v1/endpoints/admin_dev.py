@@ -170,9 +170,10 @@ _K_CURSOR = 5
 _K_GATE_ID = 6
 _K_Q = 7
 # Search and by-id keys read again after their first write (a cache hit, or a
-# rewrite of a key already held): a polled search or the Linked gate's by-id
-# poll, not a one-off keystroke. :func:`_eviction_tier` keeps them with the
-# view pages. Cursor pages are never promoted (they stay tier 1). Pruned to the
+# rewrite of a key already held): mostly a polled search or the Linked gate's
+# by-id poll, but also a search typed again, or re-run by Refresh (a refresh
+# skips the cache read and still rewrites), within the TTL. A one-off
+# keystroke stays out. :func:`_eviction_tier` keeps them with the view pages. Cursor pages are never promoted (they stay tier 1). Pruned to the
 # keys either store still holds on every bound.
 _reread_keys: set[_CacheKey] = set()
 
@@ -743,7 +744,7 @@ def _eviction_tier(key: _CacheKey) -> int:
     value nobody has read again. 1: a later page of a view (``cursor``).
     2: a view's first page, or a search or by-id first page read again since
     its first write (:data:`_reread_keys`: a polled search, the Linked gate's
-    poll) — the reads whose last-known-good keeps the page on screen through
+    poll, or a search typed again or refreshed) — the reads whose last-known-good keeps the page on screen through
     a coord blip. A cursor page is never promoted however often it is read.
     """
     if key in _reread_keys:

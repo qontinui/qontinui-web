@@ -2313,7 +2313,8 @@ describe("review round 9: Load more counts, id-lookup refresh", () => {
 
   it("50b: a Load more answered fresh after a kept page 1 keeps the reconnecting notice", async () => {
     // Break: take the loaded set's staleness from the newest page alone
-    // (review 23 A2).
+    // (review 23 A2), promise automatic recovery while the poll is paused, or
+    // poll at the reconnect cadence while paused (review 24 A1).
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(NOW);
     const rows = Array.from({ length: 450 }, (_, i) => gate(i + 1));
@@ -2330,9 +2331,20 @@ describe("review round 9: Load more counts, id-lookup refresh", () => {
     await waitFor(() => expect(rowIds()).toHaveLength(200));
     fireEvent.click(screen.getByTestId("gates-load-more"));
     await waitFor(() => expect(rowIds()).toHaveLength(400));
-    expect(screen.getByTestId("gates-coord-reconnecting").textContent).toMatch(
-      /showing data from 5m( \d+s)? ago/
+    const notice = screen.getByTestId("gates-coord-reconnecting");
+    expect(notice.textContent).toMatch(/showing data from 5m( \d+s)? ago/);
+    // The list poll is paused at two pages, so nothing re-reads page 1: the
+    // notice must not promise automatic recovery, and the page must not
+    // re-read at the 5 s reconnect cadence (review 24 A1).
+    expect(notice.textContent).toMatch(
+      /Refresh from the newest to re-read it\./
     );
+    expect(notice.textContent).not.toMatch(/recovers automatically/);
+    const before = coordOverview.mock.calls.length;
+    await act(async () => {
+      vi.advanceTimersByTime(11_000);
+    });
+    expect(coordOverview.mock.calls.length).toBe(before);
   });
 
   it("51b: a new id search shows nothing of the previous id's lookup while its own runs", async () => {
