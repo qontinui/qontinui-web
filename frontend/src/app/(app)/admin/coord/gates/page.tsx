@@ -1745,7 +1745,13 @@ function CoordGatesPageInner() {
            It owns the state: no skew notice, no "No gates match". ---- */}
         {coordDown && overview && (
           <div
-            className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
+            className={
+              // Amber only while the poll will retry by itself (console
+              // guide R3); otherwise calm, with the ask in the words.
+              pollRereadsKept
+                ? "rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
+                : "rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
+            }
             data-testid="gates-coord-unavailable"
           >
             coord is currently unavailable ({overview.coord_error}) — showing no
