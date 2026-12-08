@@ -1506,8 +1506,25 @@ describe("select, empty states, order and frozen anchors", () => {
     searchParams = new URLSearchParams("view=needs-operator");
     const d = render(<CoordGatesPage />);
     await screen.findByTestId("gates-walk-interrupted");
-    expect(document.body.textContent).not.toMatch(/waiting on an operator/);
+    expect(screen.getByTestId("gates-empty").textContent).toBe(
+      "No approvals loaded: the set did not finish loading"
+    );
     d.unmount();
+
+    // A last page coord marks truncated, with no cursor to continue, left
+    // matching approvals unread: that is not "nothing waits" either.
+    coordOverview.mockReset();
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      o.audience === "operator" && o.limit !== 1
+        ? { ...serve([], o), truncated: true, next_cursor: null }
+        : serve([], o)
+    );
+    searchParams = new URLSearchParams("view=needs-operator");
+    const e = render(<CoordGatesPage />);
+    expect((await screen.findByTestId("gates-empty")).textContent).toBe(
+      "No approvals loaded: the set did not finish loading"
+    );
+    e.unmount();
 
     // While the chip's own walk is in flight, an earlier empty All-view read
     // does not stand in for it.
@@ -1527,12 +1544,40 @@ describe("select, empty states, order and frozen anchors", () => {
     await act(async () => {
       vi.advanceTimersByTime(1_000);
     });
-    expect(document.body.textContent).not.toMatch(/waiting on an operator/);
+    // The All view's answer is not the chip's: the page says it is loading.
+    expect(screen.getByTestId("gates-empty").textContent).toBe(
+      "Loading gates for these filters…"
+    );
     await act(async () => {
       release();
     });
-    expect((await screen.findByTestId("gates-empty")).textContent).toBe(
-      "No approvals are waiting on an operator"
+    const answer = await screen.findByTestId("gates-empty");
+    expect(answer.textContent).toBe("No approvals are waiting on an operator");
+    // Said from a persistent status region, so the answer is announced.
+    expect(answer.closest('[role="status"]')).toBe(
+      screen.getByTestId("gates-empty-region")
+    );
+  });
+
+  it("29d: a walk with a kept last-good page anywhere in it says it is reconnecting", async () => {
+    // Break: take the walk's staleness from its last page alone.
+    const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      const env = serve(many, { ...o, limit: Math.min(o.limit ?? 200, 200) });
+      // Page 1 of the walk is a kept last-good copy; page 2 is fresh.
+      return o.audience === "operator" && o.limit !== 1 && !o.cursor
+        ? {
+            ...env,
+            coord_reconnecting: true,
+            last_good_generated_at: new Date(NOW - 300_000).toISOString(),
+          }
+        : env;
+    });
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(201));
+    expect(screen.getByTestId("gates-coord-reconnecting").textContent).toMatch(
+      /5 minutes? ago|5m ago|ago/
     );
   });
 
