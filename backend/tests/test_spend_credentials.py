@@ -2171,11 +2171,13 @@ class TestReadInFlightAcrossAWrite:
         from app.spend import credentials
 
         class GatedStore(credentials.MemoryStore):
-            """The next ``get`` reads its value, then waits on ``release``."""
+            """The next ``get`` reads its value, then waits on ``release``
+            (and then raises ``StoreUnavailable`` when ``fail`` is set)."""
 
             def __init__(self) -> None:
                 super().__init__()
                 self.armed = False
+                self.fail = False
                 self.entered = asyncio.Event()
                 self.release = asyncio.Event()
 
@@ -2185,6 +2187,10 @@ class TestReadInFlightAcrossAWrite:
                     self.armed = False
                     self.entered.set()
                     await self.release.wait()
+                    if self.fail:
+                        raise credentials.StoreUnavailable(
+                            "store_forbidden", "AccessDenied"
+                        )
                 return value
 
         store = GatedStore()
@@ -2201,13 +2207,14 @@ class TestReadInFlightAcrossAWrite:
         provider(_github_ok)
         gated.armed = True
         racing = asyncio.create_task(credentials.status(TENANT_A, "github_billing"))
-        await gated.entered.wait()
+        await asyncio.wait_for(gated.entered.wait(), 5)
         linked = await credentials.link(
             TENANT_A, "github_billing", {"token": SENTINEL, "org": "o"}, {}
         )
         assert linked.status == "linked"
         gated.release.set()
-        assert (await racing).status == "not_linked"  # it read before the link
+        racing_status = await asyncio.wait_for(racing, 5)
+        assert racing_status.status == "not_linked"  # it read before the link
         after = await credentials.status(TENANT_A, "github_billing")
         assert (after.status, after.arm) == ("linked", "secret")
 
@@ -2221,9 +2228,51 @@ class TestReadInFlightAcrossAWrite:
         gated.values[self.GITHUB] = json.dumps({"token": SENTINEL, "org": "o"})
         gated.armed = True
         racing = asyncio.create_task(credentials.status(TENANT_A, "github_billing"))
-        await gated.entered.wait()
+        await asyncio.wait_for(gated.entered.wait(), 5)
         assert await credentials.unlink(TENANT_A, "github_billing") is True
         gated.release.set()
-        assert (await racing).status == "linked"  # it read before the unlink
+        racing_status = await asyncio.wait_for(racing, 5)
+        assert racing_status.status == "linked"  # it read before the unlink
+        after = await credentials.status(TENANT_A, "github_billing")
+        assert after.status == "not_linked"
+
+    async def test_a_failing_read_in_flight_across_a_link_records_no_error(
+        self, gated, provider
+    ) -> None:
+        import asyncio
+
+        from app.spend import credentials
+
+        provider(_github_ok)
+        gated.armed = gated.fail = True
+        racing = asyncio.create_task(credentials.status(TENANT_A, "github_billing"))
+        await asyncio.wait_for(gated.entered.wait(), 5)
+        await credentials.link(
+            TENANT_A, "github_billing", {"token": SENTINEL, "org": "o"}, {}
+        )
+        gated.release.set()
+        # status() turns the vault failure into a typed error status.
+        racing_status = await asyncio.wait_for(racing, 5)
+        assert racing_status.status == "error:store_forbidden"
+        after = await credentials.status(TENANT_A, "github_billing")
+        assert (after.status, after.arm) == ("linked", "secret")
+
+    async def test_a_failing_read_in_flight_across_an_unlink_records_no_error(
+        self, gated
+    ) -> None:
+        import asyncio
+
+        from app.spend import credentials
+
+        gated.values[self.GITHUB] = json.dumps({"token": SENTINEL, "org": "o"})
+        gated.armed = gated.fail = True
+        racing = asyncio.create_task(credentials.status(TENANT_A, "github_billing"))
+        await asyncio.wait_for(gated.entered.wait(), 5)
+        assert await credentials.unlink(TENANT_A, "github_billing") is True
+        gated.release.set()
+        racing_status = await asyncio.wait_for(racing, 5)
+        assert racing_status.status == "error:store_forbidden"
+        # The stale failure must not drop unlink's cached absence nor record
+        # an error over it.
         after = await credentials.status(TENANT_A, "github_billing")
         assert after.status == "not_linked"
