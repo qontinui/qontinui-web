@@ -1753,9 +1753,13 @@ function CoordGatesPageInner() {
                 : "rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
             }
             data-testid="gates-coord-unavailable"
+            data-recovers={pollRereadsKept ? "auto" : "manual"}
           >
             coord is currently unavailable ({overview.coord_error}) — showing no
-            gates or rollout state. Retry with Refresh.
+            gates or rollout state.{" "}
+            {pollRereadsKept
+              ? "Retrying automatically."
+              : "Retry with Refresh."}
           </div>
         )}
       </LiveRegion>

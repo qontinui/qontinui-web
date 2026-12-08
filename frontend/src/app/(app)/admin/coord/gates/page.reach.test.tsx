@@ -445,7 +445,7 @@ describe("the list read is the server's answer", () => {
 
   it("9: coord down: the banner owns the page — no skew notice, no 'No gates match'", async () => {
     // Break: evaluate the skew rule before `coord_error`, or paint the
-    // banner amber when nothing retries by itself.
+    // banner amber, or ask for Refresh, against what retries it.
     coordOverview.mockImplementation(async () =>
       legacy([], { coord_error: "timeout waiting for coord" })
     );
@@ -455,15 +455,17 @@ describe("the list read is the server's answer", () => {
     expect(screen.queryByTestId("gates-empty")).toBeNull();
     expect(document.body.textContent).not.toMatch(/No gates match/);
     expect(screen.getByTestId("gates-chip-count").textContent).toBe("–");
-    // Amber while the poll retries by itself; calm once Auto is off, when
-    // only Refresh retries (review 27 A2).
-    expect(screen.getByTestId("gates-coord-unavailable").className).toMatch(
-      /amber/
-    );
+    // Amber, and "Retrying automatically.", while the poll retries by itself;
+    // calm, asking for Refresh, once Auto is off, when only Refresh retries
+    // (review 27 A2, review 28 A1 and A2).
+    const banner = () => screen.getByTestId("gates-coord-unavailable");
+    expect(banner()).toHaveAttribute("data-recovers", "auto");
+    expect(banner().textContent).toMatch(/Retrying automatically\.$/);
+    expect(banner().className).toMatch(/amber/);
     fireEvent.click(screen.getByTestId("gates-autorefresh-toggle"));
-    expect(screen.getByTestId("gates-coord-unavailable").className).not.toMatch(
-      /amber/
-    );
+    expect(banner()).toHaveAttribute("data-recovers", "manual");
+    expect(banner().textContent).toMatch(/Retry with Refresh\.$/);
+    expect(banner().className).not.toMatch(/amber/);
   });
 
   it("9b: coord down keeps the search box and the verdict select, so a filter change reaches a good copy", async () => {
