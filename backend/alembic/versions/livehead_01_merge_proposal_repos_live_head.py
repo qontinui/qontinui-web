@@ -246,7 +246,7 @@ still live at the same head — the invariant refusing to recreate the
 duplicate; restore after a downgrade, or after the keeper is terminal.
 
 Revision ID: livehead_01
-Revises: coord_subprojects_05_note_events
+Revises: overview_09_spend_connectors
 Create Date: 2026-11-23
 
 """
@@ -257,7 +257,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "livehead_01"
-down_revision: str | Sequence[str] | None = "coord_subprojects_05_note_events"
+down_revision: str | Sequence[str] | None = "overview_09_spend_connectors"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
