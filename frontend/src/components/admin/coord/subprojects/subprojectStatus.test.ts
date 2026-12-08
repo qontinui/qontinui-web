@@ -18,6 +18,7 @@ import {
   UNREAD_COUNT,
   answeredCount,
   classifySubprojectReadFailure,
+  combineTopicsAvailability,
   countNoteOf,
   countText,
   countsFromFacet,
@@ -34,10 +35,13 @@ import {
   foldedReason,
   gateVerdictWords,
   githubPrUrl,
+  groupByTopic,
   headlineKindOf,
   historyEventWords,
   isRouteMissing,
   joinedViaWords,
+  memberViaPr,
+  titleBasisText,
   memberEmptyText,
   memberList,
   memberSessionKey,
@@ -52,6 +56,8 @@ import {
   readFailureWords,
   reasonWords,
   refTarget,
+  rowTopicOf,
+  rowTopicWords,
   safeExternalUrl,
   sessionWorkWords,
   sessionsText,
@@ -59,6 +65,7 @@ import {
   sortMemberSessions,
   subprojectChipWords,
   tabOf,
+  topicsAvailabilityOf,
   unreadSources,
   viewQuery,
   viewStreams,
@@ -509,6 +516,51 @@ describe("member sessions", () => {
       "a member gate's continuation"
     );
     expect(joinedViaWords("brand_new_way")).toBe("brand new way");
+    expect(joinedViaWords("anchor")).toBe(
+      "a continuation of a member's gate, PR or work unit"
+    );
+    expect(joinedViaWords("work_evidence")).toBe(
+      "evidence that its commits or worktree belong here"
+    );
+  });
+
+  it("reads the PR an anchor or work-evidence member joined through", () => {
+    expect(
+      memberViaPr({
+        joined_via: "anchor",
+        via_ref: "claim:pr:qontinui/qontinui-claude-config#1441",
+      })
+    ).toBe("qontinui/qontinui-claude-config#1441");
+    expect(
+      memberViaPr({
+        joined_via: "work_evidence",
+        via_ref: "qontinui/qontinui-web#12",
+      })
+    ).toBe("qontinui/qontinui-web#12");
+  });
+
+  it("names no PR for a unit, another claim kind, a bare repo, or another rule", () => {
+    const UNIT = "0a1b2c3d-0000-4000-8000-000000000001";
+    expect(memberViaPr({ joined_via: "work_evidence", via_ref: UNIT })).toBe(
+      null
+    );
+    expect(
+      memberViaPr({ joined_via: "anchor", via_ref: `unit:${UNIT}:Phase 2` })
+    ).toBe(null);
+    expect(
+      memberViaPr({ joined_via: "anchor", via_ref: "claim:branch:main" })
+    ).toBe(null);
+    expect(
+      memberViaPr({ joined_via: "anchor", via_ref: "claim:pr:qontinui-web#3" })
+    ).toBe(null);
+    expect(memberViaPr({ joined_via: "anchor", via_ref: null })).toBe(null);
+    // A gate continuation's via_ref is a gate id, linked by its own arm.
+    expect(
+      memberViaPr({
+        joined_via: "gate_continuation",
+        via_ref: "qontinui/qontinui-web#12",
+      })
+    ).toBe(null);
   });
 });
 
@@ -1387,5 +1439,91 @@ describe("the home count line", () => {
         failure: null,
       })
     ).toEqual({ value: "0", note: null });
+  });
+});
+
+describe("titleBasisText", () => {
+  const rs = "root_session";
+  it("says nothing when coord predates the field (absent)", () => {
+    expect(titleBasisText({ title_source: rs })).toBeNull();
+    expect(
+      titleBasisText({ title_source: rs, title_basis: undefined })
+    ).toBeNull();
+  });
+  it("reads a null basis as not recorded, never as derived", () => {
+    expect(titleBasisText({ title_source: rs, title_basis: null })).toBe(
+      "not recorded"
+    );
+  });
+  it("passes a recorded basis through", () => {
+    expect(titleBasisText({ title_source: rs, title_basis: "pr_title" })).toBe(
+      "pr_title"
+    );
+  });
+  it("says nothing for a title that is not taken from the root session", () => {
+    expect(
+      titleBasisText({ title_source: "explicit", title_basis: null })
+    ).toBeNull();
+  });
+});
+
+describe("subproject topics (topics plan D9)", () => {
+  const T = { id: "t1", slug: "alpha", title: "Alpha" };
+  const OK = { state: "ok" } as const;
+
+  it("reads topics_status: ok, unavailable with its reason, absent, and unrecognised", () => {
+    expect(topicsAvailabilityOf("ok")).toEqual({ state: "ok" });
+    expect(topicsAvailabilityOf("unavailable:tables_missing")).toEqual({
+      state: "unknown",
+      reason: "coord could not read topics (tables_missing)",
+    });
+    expect(topicsAvailabilityOf(undefined)).toEqual({
+      state: "unknown",
+      reason: "this coord does not serve topic data",
+    });
+    expect(topicsAvailabilityOf("maybe").state).toBe("unknown");
+  });
+
+  it("combines reads: ok only when every read said ok, unknown when none did", () => {
+    expect(combineTopicsAvailability([OK, OK])).toEqual(OK);
+    expect(
+      combineTopicsAvailability([OK, topicsAvailabilityOf(undefined)]).state
+    ).toBe("unknown");
+    expect(combineTopicsAvailability([]).state).toBe("unknown");
+  });
+
+  it("calls null 'no topic' only under ok, and unknown otherwise", () => {
+    expect(rowTopicOf({ topic: T }, OK)).toEqual({ kind: "topic", topic: T });
+    expect(rowTopicOf({ topic: null }, OK)).toEqual({ kind: "none" });
+    expect(rowTopicOf({}, OK).kind).toBe("unknown");
+    const unknown = rowTopicOf(
+      { topic: null },
+      topicsAvailabilityOf("unavailable:x")
+    );
+    expect(unknown.kind).toBe("unknown");
+    expect(rowTopicWords(unknown).text).toBe("topic –");
+    expect(rowTopicWords({ kind: "none" }).text).toBe("no topic");
+    expect(rowTopicWords({ kind: "topic", topic: T }).text).toBe("topic Alpha");
+  });
+
+  it("groups by topic id, named topics by title, No topic last, keeping row order", () => {
+    const row = (id: string, topic: SubprojectSummary["topic"]) =>
+      ({ id, topic }) as SubprojectSummary;
+    const groups = groupByTopic(
+      [
+        row("1", { id: "z", slug: "zeta", title: "Zeta" }),
+        row("2", null),
+        row("3", T),
+        row("4", { id: "z", slug: "zeta", title: "Zeta" }),
+        row("5", { id: "n", slug: "none", title: "A topic slugged none" }),
+      ],
+      OK
+    );
+    expect(groups.map((g) => [g.key, g.items.map((s) => s.id)])).toEqual([
+      ["topic:n", ["5"]],
+      ["topic:t1", ["3"]],
+      ["topic:z", ["1", "4"]],
+      ["none", ["2"]],
+    ]);
   });
 });

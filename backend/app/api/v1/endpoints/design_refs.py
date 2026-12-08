@@ -39,17 +39,20 @@ posture). On top of that:
 
 Holdout
 =======
+The split is assigned when the site is created (``POST /sites``), by the
+domain hash alone (``services.design_refs.intake_split``), and never changes.
 Agent-facing reads — ``POST /search``, ``GET /examples/{level}/{id}``,
 ``POST /similar-by-style``, ``POST /compare-to-references`` and
-``GET /principles`` evidence — never return a holdout site, nor one whose split
-is not yet assigned. Only an operator principal may pass
-``include_holdout=true`` (the review UI); any other caller sending it gets 403.
-The CRUD reads (the worker's plumbing) hide ASSIGNED holdout sites from a
-non-operator but keep unassigned ones visible, so a worker can attach pages to
-a site it just created; they are not references. The same rule hides an
-assigned holdout's source copies and bundle from a paired device. A
-non-operator never sees an OPERATOR judgement that touches a site which is not
-a reference — decided per row over every target it names, so a comparison of a
+``GET /principles`` evidence — never return a holdout site, nor one whose
+context is not yet confirmed: they serve a CONFIRMED REFERENCE site only. Only
+an operator principal may pass ``include_holdout=true`` (the review UI); any
+other caller sending it gets 403. The CRUD reads (the worker's plumbing) hide a
+CONFIRMED holdout from a non-operator but keep every unconfirmed site visible,
+whatever its split, so a worker can attach pages to a site it just created;
+an unconfirmed site is not a reference. The same rule hides a confirmed
+holdout's source copies and bundle from a paired device. A non-operator never
+sees an OPERATOR judgement that touches a site which is not a confirmed
+reference — decided per row over every target it names, so a comparison of a
 reference page against a holdout one is hidden through either side — and the
 correction log (which carries the operator's edits) is operator-only: an AI
 judge never sees the operator's judgements of a holdout.
@@ -81,7 +84,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -157,6 +160,8 @@ from app.schemas.design_refs import (
     FlowUpdate,
     JudgeBenchRunCreate,
     JudgeBenchRunOut,
+    MeasuredExampleOut,
+    PageIdentityOut,
     PageOut,
     PersonalityConfirm,
     PersonalityCreate,
@@ -176,6 +181,7 @@ from app.schemas.design_refs import (
     SimilarByStyleRequest,
     SimilarByStyleResponse,
     SiteCreate,
+    SiteIdentityOut,
     SiteOut,
     SiteUpdate,
     StyleFamilyOut,
@@ -350,10 +356,10 @@ async def _owned[RowT](
 async def _site_or_404(
     db: AsyncSession, principal: MemoryPrincipal, site_id: UUID
 ) -> Site:
-    """A site of the tenant a CRUD read may show this caller: an ASSIGNED
+    """A site of the tenant a CRUD read may show this caller: a CONFIRMED
     holdout is hidden from every non-operator."""
     site = await _owned(db, Site, principal.tenant_id, site_id)
-    if site is None or (site.split == "holdout" and not is_operator(principal)):
+    if site is None or (svc.is_hidden_holdout(site) and not is_operator(principal)):
         raise _not_found("site")
     return site
 
@@ -777,6 +783,8 @@ async def create_site(body: SiteCreate, principal: Principal, db: Db) -> SiteOut
         tenant_id=principal.tenant_id,
         **body.model_dump(exclude={"domain"}),
         domain=domain,
+        split=await svc.intake_split(db, principal.tenant_id, domain),
+        split_assigned_at=datetime.now(UTC),
     )
     db.add(site)
     await db.commit()
@@ -801,7 +809,9 @@ async def list_sites(
     if tier is not None:
         stmt = stmt.where(Site.tier == tier)
     if not is_operator(principal):
-        stmt = stmt.where(or_(Site.split.is_(None), Site.split != "holdout"))
+        stmt = stmt.where(
+            or_(Site.split != "holdout", Site.context_state != "confirmed")
+        )
     stmt = stmt.order_by(Site.created_at.desc()).limit(limit).offset(offset)
     return [SiteOut.model_validate(row) for row in (await db.execute(stmt)).scalars()]
 
@@ -821,7 +831,7 @@ async def update_site(
         raise _refusal(
             status.HTTP_409_CONFLICT,
             "split_immutable",
-            "split is assigned once, at the first context confirmation, and "
+            "split is assigned once, at intake, by a hash of the domain, and "
             "never changes: a site an agent has seen cannot become a clean "
             "holdout.",
             split=site.split,
@@ -857,20 +867,13 @@ async def confirm_context(
     site_id: UUID, body: ContextConfirm, principal: Principal, db: Db
 ) -> SiteOut:
     """The operator confirms (and may edit) the site context. Every edited
-    field goes to the correction log; the first confirmation assigns
-    ``split``."""
+    field goes to the correction log. The split was assigned at intake and is
+    not touched here."""
     require_operator(principal, "confirm a site context")
     site = await _site_or_404(db, principal, site_id)
     edits = body.model_dump(exclude_unset=True)
     family = edits.get("style_family", site.style_family)
-    if family is None:
-        raise _refusal(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "style_family_required",
-            "A site context is confirmed with a style family: the holdout split "
-            "is drawn within it.",
-        )
-    if await db.get(StyleFamily, family) is None:
+    if family is not None and await db.get(StyleFamily, family) is None:
         raise _refusal(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "unknown_style_family",
@@ -892,7 +895,6 @@ async def confirm_context(
         site.context_state = "confirmed"
         site.context_confirmed_at = datetime.now(UTC)
         site.context_confirmed_by = principal.user_id
-    await svc.assign_split(db, site)
     await db.commit()
     await db.refresh(site)
     return SiteOut.model_validate(site)
@@ -1814,7 +1816,7 @@ async def search_examples(
                 level=hit.level,  # type: ignore[arg-type]
                 target_id=hit.target_id,
                 site_id=hit.site.id,
-                domain=hit.site.domain,
+                domain=_shown_domain(hit.site, include_holdout),
                 tier=hit.record.tier,
                 review_state=hit.record.review_state,
                 quality=hit.record.quality,
@@ -1825,6 +1827,7 @@ async def search_examples(
                 personality_basis=hit.personality_basis,  # type: ignore[arg-type]
                 labels=hit.labels,
                 snippet=hit.snippet,
+                confirmation=hit.site.context_state,  # type: ignore[arg-type]
             )
             for hit in hits
         ],
@@ -1840,7 +1843,7 @@ async def _judgements(
     """The judgements of ``target_ids`` this caller may see.
 
     A non-operator never sees an OPERATOR row that touches a site which is
-    not a reference (a holdout, or not yet split) — decided per row over
+    not a confirmed reference (a holdout, or unconfirmed) — decided per row over
     EVERY target the row names, so a comparison of a reference page against
     a holdout one stays hidden when read through the reference side."""
     if not target_ids:
@@ -1872,7 +1875,8 @@ async def _judgements(
 
     def reference(target: UUID) -> bool:
         site = sites.get(target)
-        return site is not None and splits.get(site) == "reference"
+        state = splits.get(site) if site is not None else None
+        return state is not None and svc.is_agent_reference_state(*state)
 
     ratings = [r for r in ratings if r.rater_kind == "ai" or reference(r.target_id)]
     comparisons = [
@@ -1895,7 +1899,11 @@ def _record_dict(level: str, row: Any) -> dict[str, Any]:
 
 
 @router.get(
-    "/examples/{level}/{target_id}", response_model=ExampleOut, summary="get_example"
+    "/examples/{level}/{target_id}",
+    response_model=Annotated[
+        ExampleOut | MeasuredExampleOut, Field(discriminator="content")
+    ],
+    summary="get_example",
 )
 async def get_example(
     level: Literal["site", "page", "flow", "component"],
@@ -1903,7 +1911,7 @@ async def get_example(
     principal: Principal,
     db: Db,
     include_holdout: bool = False,
-) -> ExampleOut:
+) -> ExampleOut | MeasuredExampleOut:
     include = gate_include_holdout(principal, include_holdout)
     found = await svc.candidate_entities(
         db,
@@ -1911,11 +1919,19 @@ async def get_example(
         level,
         include_holdout=include,
         include_anti_pattern=True,
+        proposed_facts=True,
         ids=[target_id],
     )
     if not found:
         raise _not_found(level)
     record, site = found[0]
+    if not include and site.context_state != "confirmed":
+        # Only a page of an unconfirmed REFERENCE site reaches here (page
+        # level is the only one proposed_facts widens): measured facts only,
+        # and never one marked anti_pattern.
+        if record.quality == "anti_pattern" or site.quality == "anti_pattern":
+            raise _not_found(level)
+        return await _measured_example(db, principal, record, site)
     descriptions = list(
         (
             await db.execute(
@@ -1977,6 +1993,8 @@ async def get_example(
     if record.review_state == "pending":
         labels.append("unreviewed")
     return ExampleOut(
+        content="full",
+        confirmation=site.context_state,  # type: ignore[arg-type]
         level=level,
         record=_record_dict(level, record),
         site=SiteOut.model_validate(site),
@@ -1990,21 +2008,100 @@ async def get_example(
     )
 
 
+def _shown_domain(site: Site, raw: bool) -> str | None:
+    """A site's domain as an agent read serves it: verbatim once the operator
+    confirmed the site (or to an operator's own review read), else only when it
+    is a DNS host name, since an unconfirmed site's domain is device-written."""
+    return (
+        site.domain
+        if raw or site.context_state == "confirmed"
+        else (svc.measured_domain(site.domain))
+    )
+
+
+async def _measured_example(
+    db: AsyncSession, principal: MemoryPrincipal, page: Any, site: Site
+) -> MeasuredExampleOut:
+    """A proposed page: identity plus :func:`svc.measured_capture` of each of
+    its captures. Nothing else of the page or its site is read."""
+    captures = (
+        await db.execute(
+            select(Capture)
+            .where(Capture.tenant_id == principal.tenant_id, Capture.page_id == page.id)
+            .order_by(Capture.created_at.desc())
+            .limit(svc.MEASURED_MAX_CAPTURES)
+        )
+    ).scalars()
+    labels = svc.site_labels(site)
+    if page.review_state == "pending":
+        labels.append("unreviewed")
+    return MeasuredExampleOut(
+        content="measured_facts",
+        confirmation="proposed",
+        level="page",
+        site=SiteIdentityOut(
+            id=site.id,
+            domain=svc.measured_domain(site.domain),
+            tier=site.tier,  # type: ignore[arg-type]
+        ),
+        page=PageIdentityOut(
+            id=page.id,
+            site_id=page.site_id,
+            url=svc.measured_url(page.url, site.domain),
+            captured_at=page.captured_at,
+            viewports=svc.measured_viewports(page.viewports),
+        ),
+        captures=[svc.measured_capture(c) for c in reversed(list(captures))],
+        labels=labels,
+    )
+
+
 async def _page_tokens(
     db: AsyncSession, tenant_id: UUID, page_ids: list[UUID]
 ) -> dict[UUID, dict[str, Any]]:
-    """The newest capture's tokens per page."""
-    tokens: dict[UUID, dict[str, Any]] = {}
+    """The newest MEASURED capture's tokens per page.
+
+    A newer capture that carries the stated-unknown sentinel (or no token
+    leaves) does not hide an older measurement: an older measurement is still a
+    measurement. A page with no measured capture at all is absent from the
+    result, and the caller counts it in ``unmeasured_candidates``."""
+    measured: dict[UUID, dict[str, Any]] = {}
     if not page_ids:
-        return tokens
+        return measured
     rows = await db.execute(
         select(Capture.page_id, Capture.tokens)
         .where(Capture.tenant_id == tenant_id, Capture.page_id.in_(page_ids))
-        .order_by(Capture.created_at)
+        .order_by(Capture.created_at, Capture.id)
     )
     for page_id, value in rows.all():
-        tokens[page_id] = value or {}
-    return tokens
+        if svc.is_measured_token_set(value or {}):
+            measured[page_id] = value
+    return measured
+
+
+def _require_measured_query(tokens: dict[str, Any]) -> None:
+    """A query token set that is not a measurement (empty, leafless, or the
+    stated-unknown sentinel) has no distance to anything: refuse it rather
+    than rank every candidate 1.0."""
+    if not svc.is_measured_token_set(tokens):
+        raise _refusal(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "tokens_not_measured",
+            "The query tokens are not a measurement: they carry no token values "
+            'or are the stated-unknown sentinel {"state": "unknown"}. Comparing an unknown '
+            "token set against anything is not a distance; capture measured "
+            "tokens first.",
+        )
+
+
+def _split_measured(
+    candidates: list[tuple[Any, Site, dict[str, Any], dict[str, Any]]],
+) -> tuple[list[tuple[Any, Site, dict[str, Any], dict[str, Any]]], int]:
+    """The candidates that can be ranked, and how many could not be: every
+    candidate whose token set is not a measurement (no capture, empty or
+    leafless tokens, or the stated-unknown sentinel)."""
+    measured = [c for c in candidates if svc.is_measured_token_set(c[2])]
+    return measured, len(candidates) - len(measured)
 
 
 async def _style_candidates(
@@ -2013,14 +2110,51 @@ async def _style_candidates(
     level: str,
     role: str | None,
     include_holdout: bool,
-) -> list[tuple[Any, Site, dict[str, Any]]]:
+) -> list[tuple[Any, Site, dict[str, Any], dict[str, Any]]]:
+    """Every candidate as ``(row, site, tokens to compare, raw tokens)``
+    (``{}`` to compare when it has none); :func:`_split_measured` decides which
+    can be ranked. Page level also serves unconfirmed reference sites, through
+    the numeric-only filter: what is compared of them is measured numbers,
+    never text."""
     found = await svc.candidate_entities(
-        db, principal.tenant_id, level, include_holdout=include_holdout, role=role
+        db,
+        principal.tenant_id,
+        level,
+        include_holdout=include_holdout,
+        proposed_facts=level == "page",
+        role=role,
     )
     if level == "component":
-        return [(row, site, row.tokens or {}) for row, site in found]
-    tokens = await _page_tokens(db, principal.tenant_id, [row.id for row, _ in found])
-    return [(row, site, tokens.get(row.id, {})) for row, site in found]
+        raw = [(row, site, row.tokens or {}) for row, site in found]
+    else:
+        tokens = await _page_tokens(
+            db, principal.tenant_id, [row.id for row, _ in found]
+        )
+        raw = [(row, site, tokens.get(row.id, {})) for row, site in found]
+    out: list[tuple[Any, Site, dict[str, Any], dict[str, Any]]] = []
+    for row, site, tokens_ in raw:
+        shown = tokens_
+        if (
+            site.context_state != "confirmed"
+            and not include_holdout
+            and svc.is_measured_token_set(tokens_)
+        ):
+            shown, _dropped = svc.numeric_only(tokens_)
+            if shown is svc._DROPPED or not isinstance(shown, dict):
+                shown = {}
+        out.append((row, site, shown, tokens_))
+    return out
+
+
+def _ours_for(
+    site: Site, raw: bool, ours: dict[str, Any], ours_numeric: Any
+) -> dict[str, Any]:
+    """The caller's tokens as compared against ``site``: for an unconfirmed site
+    only their numeric part, so a distance cannot be used to test guesses of a
+    withheld (string) value."""
+    if raw or site.context_state == "confirmed":
+        return ours
+    return ours_numeric if isinstance(ours_numeric, dict) else {}
 
 
 @router.post(
@@ -2035,26 +2169,37 @@ async def similar_by_style(
     The UI Bridge ``/design/style-fingerprint`` primitive does not exist yet,
     so the arm is ``tokens_only`` and the response says so."""
     include = gate_include_holdout(principal, body.include_holdout)
-    candidates = await _style_candidates(db, principal, body.level, body.role, include)
+    _require_measured_query(body.tokens)
+    candidates, unmeasured = _split_measured(
+        await _style_candidates(db, principal, body.level, body.role, include)
+    )
+    ours_numeric = svc.numeric_only(body.tokens)[0]
     ranked = sorted(
         (
-            (svc.token_distance(body.tokens, tokens), row, site)
-            for row, site, tokens in candidates
-            if tokens
+            (
+                svc.token_distance(
+                    _ours_for(site, include, body.tokens, ours_numeric), tokens
+                ),
+                row,
+                site,
+            )
+            for row, site, tokens, _raw in candidates
         ),
         key=lambda item: (item[0], -item[1].created_at.timestamp()),
     )[: body.limit]
     return SimilarByStyleResponse(
         style_arm="tokens_only",
+        unmeasured_candidates=unmeasured,
         results=[
             StyleHit(
                 level=body.level,
                 target_id=row.id,
                 site_id=site.id,
-                domain=site.domain,
+                domain=_shown_domain(site, include),
                 role=getattr(row, "role", None),
                 token_distance=distance,
                 labels=svc.site_labels(site),
+                confirmation=site.context_state,  # type: ignore[arg-type]
             )
             for distance, row, site in ranked
         ],
@@ -2076,36 +2221,50 @@ async def compare_to_references(
     level: Literal["page", "component"] = (
         "component" if body.snapshot.role is not None else "page"
     )
-    candidates = await _style_candidates(
-        db, principal, level, body.snapshot.role, include
+    _require_measured_query(body.snapshot.tokens)
+    candidates, unmeasured = _split_measured(
+        await _style_candidates(db, principal, level, body.snapshot.role, include)
     )
+    ours_numeric = svc.numeric_only(body.snapshot.tokens)[0]
     ranked = sorted(
         (
-            (svc.token_distance(body.snapshot.tokens, tokens), row, site, tokens)
-            for row, site, tokens in candidates
-            if tokens
+            (
+                svc.token_distance(
+                    _ours_for(site, include, body.snapshot.tokens, ours_numeric),
+                    tokens,
+                ),
+                row,
+                site,
+                tokens,
+                raw,
+            )
+            for row, site, tokens, raw in candidates
         ),
         key=lambda item: (item[0], -item[1].created_at.timestamp()),
     )[: body.limit]
     return CompareResponse(
         fidelity_arm="tokens_only",
+        unmeasured_candidates=unmeasured,
         results=[
             CompareHit(
                 target_id=row.id,
                 level=level,
                 site_id=site.id,
-                domain=site.domain,
+                domain=_shown_domain(site, include),
                 role=getattr(row, "role", None),
                 token_distance=distance,
                 differences=[
                     TokenDifference(token=name, ours=ours, reference=theirs)
                     for name, ours, theirs in svc.token_differences(
-                        body.snapshot.tokens, tokens
+                        _ours_for(site, include, body.snapshot.tokens, ours_numeric),
+                        tokens,
+                        raw,
                     )
                 ],
                 labels=svc.site_labels(site),
+                confirmation=site.context_state,  # type: ignore[arg-type]
             )
-            for distance, row, site, tokens in ranked
+            for distance, row, site, tokens, raw in ranked
         ],
     )
 
@@ -2360,7 +2519,7 @@ async def list_personality(
         SitePersonality.tenant_id == principal.tenant_id,
         SitePersonality.site_id == site.id,
     )
-    if not is_operator(principal) and site.split != "reference":
+    if not is_operator(principal) and not svc.is_agent_reference(site):
         stmt = stmt.where(SitePersonality.rater_kind == "ai")
     rows = await db.execute(stmt.order_by(SitePersonality.created_at))
     return [PersonalityOut.model_validate(r) for r in rows.scalars()]
@@ -2469,7 +2628,7 @@ async def attach_evidence(
     principle_id: UUID, body: EvidenceAttach, principal: Principal, db: Db
 ) -> PrincipleEvidenceOut:
     """Cite a rating or comparison. ``site_ids`` are derived server-side
-    from its targets; evidence touching a holdout (or not-yet-split) site is
+    from its targets; evidence touching a holdout or unconfirmed site is
     refused here, at insert."""
     principle = await _owned(db, DesignPrinciple, principal.tenant_id, principle_id)
     if principle is None:
@@ -2480,13 +2639,17 @@ async def attach_evidence(
     if not site_ids:
         raise _not_found(body.evidence_kind)
     splits = await svc.site_splits(db, principal.tenant_id, site_ids)
-    not_reference = [str(s) for s in site_ids if splits.get(s) != "reference"]
+    not_reference = [
+        str(s)
+        for s in site_ids
+        if not (s in splits and svc.is_agent_reference_state(*splits[s]))
+    ]
     if not_reference:
         raise _refusal(
             status.HTTP_409_CONFLICT,
             "holdout_evidence_refused",
-            "Evidence touching a holdout site, or a site not yet split, is never "
-            "cited for a principle.",
+            "Evidence touching a holdout site, or a site whose context is not "
+            "confirmed, is never cited for a principle.",
             site_ids=not_reference,
         )
     existing = await db.get(
@@ -2619,17 +2782,39 @@ async def corpus_balance(principal: Principal, db: Db) -> CorpusBalance:
 
     rows = await db.execute(
         select(
-            Site.style_family, Site.industry, Site.price_tier, Site.split, func.count()
+            Site.style_family,
+            Site.industry,
+            Site.price_tier,
+            Site.split,
+            Site.context_state,
+            func.count(),
         )
         .where(Site.tenant_id == principal.tenant_id)
-        .group_by(Site.style_family, Site.industry, Site.price_tier, Site.split)
-        .order_by(Site.style_family, Site.industry, Site.price_tier, Site.split)
+        .group_by(
+            Site.style_family,
+            Site.industry,
+            Site.price_tier,
+            Site.split,
+            Site.context_state,
+        )
+        .order_by(
+            Site.style_family,
+            Site.industry,
+            Site.price_tier,
+            Site.split,
+            Site.context_state,
+        )
     )
     report = await svc.correlation_report(db, principal.tenant_id)
     return CorpusBalance(
         cells=[
             BalanceCell(
-                style_family=r[0], industry=r[1], price_tier=r[2], split=r[3], n=r[4]
+                style_family=r[0],
+                industry=r[1],
+                price_tier=r[2],
+                split=r[3],
+                context_state=r[4],
+                n=r[5],
             )
             for r in rows.all()
         ],

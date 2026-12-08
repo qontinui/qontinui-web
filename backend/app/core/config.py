@@ -5,6 +5,7 @@ Loads configuration from environment variables and .env file.
 
 import ipaddress
 import json
+import os
 import re
 import socket
 import warnings
@@ -15,10 +16,25 @@ from pydantic import (
     AnyHttpUrl,
     Field,
     PostgresDsn,
+    PrivateAttr,
     field_validator,
     model_validator,
 )
 from pydantic_settings import BaseSettings
+
+#: The SECRET_KEY a deployment gets when it sets none. It is public (it is in
+#: this file), so ``_refuse_public_secret_for_local_storage`` refuses it under
+#: local storage outside development and test runs, and the local-storage URL
+#: signer refuses to use it at all outside a test run
+#: (``app/services/storage/local_backend.py``).
+SHIPPED_DEFAULT_SECRET_KEY = "change-me-in-production-min-32-chars"
+#: Every SECRET_KEY value published in this repository: the field default
+#: above and the placeholder ``backend/.env.example`` ships beside
+#: ``STORAGE_BACKEND=local``. A box set up from either signs with a key anyone
+#: can read, so both get the shipped default's treatment.
+PUBLISHED_SECRET_KEYS = frozenset(
+    {SHIPPED_DEFAULT_SECRET_KEY, "your-secret-key-here-change-in-production"}
+)
 
 # Trust posture is derived FAIL-CLOSED (see ``is_production_posture``): only a
 # literal ``development`` ENVIRONMENT is a local/dev posture that may trust the
@@ -67,6 +83,18 @@ def derived_cognito_issuer(*, region: str, pool_id: str) -> str:
     return f"https://cognito-idp.{region}.amazonaws.com/{pool_id}"
 
 
+# RATE_LIMIT_TRUSTED_PROXY_CIDRS defaults, by ENVIRONMENT.
+_LOCAL_TRUSTED_PROXY_CIDRS = ("127.0.0.0/8", "::1/128")
+_DEPLOYED_TRUSTED_PROXY_CIDRS = (
+    "127.0.0.0/8",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "::1/128",
+    "fc00::/7",
+)
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables.
 
@@ -88,7 +116,7 @@ class Settings(BaseSettings):
 
     # Security
     SECRET_KEY: str = Field(
-        default="change-me-in-production-min-32-chars",
+        default=SHIPPED_DEFAULT_SECRET_KEY,
         min_length=32,
         description="Secret key for JWT encoding",
     )
@@ -189,10 +217,72 @@ class Settings(BaseSettings):
         description="Use AWS SES API instead of SMTP (recommended for AWS deployments)",
     )
 
+    # Provider-reported spend (plan
+    # 2026-10-03-provider-reported-spend-collection-alerts-and-mobile).
+    # The ONE tenant the AWS Cost Explorer task-role arm serves: this
+    # deployment's AWS account bill belongs to that tenant alone (policy
+    # aws-account-is-per-tenant). Unset/empty disables the arm; every other
+    # tenant links its own cross-account role. Set by IaC
+    # (qontinui-stack aws/modules/web, SPEND_AWS_TASK_ROLE_TENANT_ID).
+    SPEND_AWS_TASK_ROLE_TENANT_ID: str | None = Field(
+        default=None,
+        description="Tenant id the AWS Cost Explorer task-role arm serves",
+    )
+    # The key the AWS ExternalId issued to each tenant is derived from (an
+    # HMAC of the tenant id). Unset: HKDF of SECRET_KEY under a fixed label.
+    # ROTATING IT (or SECRET_KEY while it is unset) CHANGES EVERY TENANT'S
+    # ExternalId, and each linked cross-account role refuses the assume until
+    # its trust policy is updated.
+    SPEND_EXTERNAL_ID_KEY: str | None = Field(
+        default=None,
+        description="Derivation key for spend AWS ExternalIds (rotation changes them)",
+    )
+    # Where linked connector credentials live: "aws" (Secrets Manager, under
+    # qontinui/<ENVIRONMENT>/web/spend/) or "none" (no vault: nothing is
+    # linked, and a link is refused). Unset means "aws" under a production
+    # posture (staging/production) and "none" in development, so a dev box
+    # never reaches for AWS credentials it does not have.
+    SPEND_CREDENTIAL_STORE: str | None = Field(
+        default=None,
+        description="Spend connector credential vault: aws | none",
+    )
+
     # Rate limiting
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_PER_MINUTE: int = 60
     RATE_LIMIT_PER_HOUR: int = 600
+    # Socket peers whose X-Forwarded-For the rate-limit keys believe
+    # (comma-separated CIDRs). Application-level proxy trust, independent of
+    # uvicorn's FORWARDED_ALLOW_IPS: from a peer inside one of these the key is
+    # the rightmost X-Forwarded-For entry (what the proxy saw); from any other
+    # peer the header is the caller's own and the key is the socket peer. See
+    # app.middleware.rate_limit.peer_ip.
+    #
+    # Unset, the default depends on ENVIRONMENT (``_default_trusted_proxies``):
+    # - production or staging (production itself reports staging): loopback
+    #   plus EVERY RFC1918/ULA peer (10/8, 172.16/12, 192.168/16, fc00::/7).
+    #   That is correct only when the app is reachable SOLELY through a proxy
+    #   in those ranges. The hosted deployment is ASSUMED to be such a case
+    #   (tasks behind the ALB in private subnets); that is not verified from
+    #   this repo.
+    # - development: loopback only, because a local backend may be reached
+    #   directly from a LAN, a Docker bridge or a VPN.
+    # A production-posture deployment that is reachable DIRECTLY from a
+    # private network (LAN, VPN, Docker bridge) MUST set this explicitly: to
+    # its proxy's addresses, or to an empty value when there is no proxy.
+    # Otherwise any such client can forge X-Forwarded-For and pick its own
+    # rate-limit bucket. An explicit value always wins; empty trusts nothing.
+    # The effective ranges, and whether they are the default, are logged once
+    # at startup (app.middleware.rate_limit.log_trusted_proxy_ranges).
+    _trusted_proxy_cidrs_is_default: bool = PrivateAttr(default=False)
+    RATE_LIMIT_TRUSTED_PROXY_CIDRS: str | None = Field(
+        default=None,
+        description=(
+            "Comma-separated CIDRs of proxies whose X-Forwarded-For the rate "
+            "limiter trusts; unset picks a per-ENVIRONMENT default; empty "
+            "trusts none."
+        ),
+    )
 
     # Redis (for task queue) - Optional, will fall back to synchronous operations
     # Default is False for production since we don't have Redis in AWS yet
@@ -556,6 +646,50 @@ class Settings(BaseSettings):
         description="Allowed hosts for TrustedHostMiddleware in production. Empty list uses defaults.",
     )
 
+    @field_validator("RATE_LIMIT_TRUSTED_PROXY_CIDRS")
+    @classmethod
+    def validate_trusted_proxy_cidrs(cls, v: str | None) -> str | None:
+        """Every entry must be a CIDR (no host bits set). A malformed entry
+        fails startup rather than silently trusting or distrusting a proxy.
+        ``None`` (unset) is filled per ENVIRONMENT after validation."""
+        if v is None:
+            return None
+        entries = [e.strip() for e in v.split(",")] if v.strip() else []
+        for entry in entries:
+            try:
+                ipaddress.ip_network(entry, strict=True)
+            except ValueError as exc:
+                raise ValueError(
+                    f"RATE_LIMIT_TRUSTED_PROXY_CIDRS entry {entry!r} is not a "
+                    f"CIDR network: {exc}"
+                ) from exc
+        return ",".join(entries)
+
+    @property
+    def rate_limit_trusted_proxy_cidrs_is_default(self) -> bool:
+        """True when RATE_LIMIT_TRUSTED_PROXY_CIDRS was unset and filled from
+        ENVIRONMENT, False when it was set explicitly (including empty)."""
+        return self._trusted_proxy_cidrs_is_default
+
+    @model_validator(mode="after")
+    def _default_trusted_proxies(self) -> "Settings":
+        """Fill an unset RATE_LIMIT_TRUSTED_PROXY_CIDRS from ENVIRONMENT
+        (see the setting's comment). Deployed means production or staging:
+        production reports ``environment: staging`` on ``/health``."""
+        self._trusted_proxy_cidrs_is_default = (
+            self.RATE_LIMIT_TRUSTED_PROXY_CIDRS is None
+        )
+        if self.RATE_LIMIT_TRUSTED_PROXY_CIDRS is None:
+            if self.ENVIRONMENT in ("production", "staging"):
+                self.RATE_LIMIT_TRUSTED_PROXY_CIDRS = ",".join(
+                    _DEPLOYED_TRUSTED_PROXY_CIDRS
+                )
+            else:
+                self.RATE_LIMIT_TRUSTED_PROXY_CIDRS = ",".join(
+                    _LOCAL_TRUSTED_PROXY_CIDRS
+                )
+        return self
+
     @field_validator("ALLOWED_HOSTS", mode="before")
     @classmethod
     def parse_allowed_hosts(cls, v: str | list[str]) -> list[str]:
@@ -681,6 +815,36 @@ class Settings(BaseSettings):
         # Strip anything after a "?" that urlparse may leave when the DSN is
         # not fully URL-shaped.
         return path.split("?", 1)[0]
+
+    @model_validator(mode="after")
+    def _refuse_public_secret_for_local_storage(self) -> "Settings":
+        """Refuse the shipped-default SECRET_KEY when it would sign storage URLs.
+
+        Under ``STORAGE_BACKEND=local`` the backend HMAC-signs object URLs
+        with ``SECRET_KEY`` (``app/services/storage/local_backend.py``). The
+        shipped default is public, so those signatures would be forgeable and
+        every stored object readable. Scoped to local storage on purpose:
+        login is Cognito. The only other reader of SECRET_KEY is
+        ``middleware/rate_limit.py``, which verifies a refresh token's subject
+        with it to choose a rate-limit bucket - so a known key lets an
+        attacker pick buckets, but no authorisation decision depends on it.
+        An S3 deployment whose secret happened to equal the default must not
+        crash-loop over a rule that protects nothing it uses. Tolerated under ``development`` and test
+        runs (``TESTING=1``); the signer's own fail-closed check
+        (``signing_enabled``) still applies everywhere.
+        """
+        if (
+            self.SECRET_KEY in PUBLISHED_SECRET_KEYS
+            and self.STORAGE_BACKEND == "local"
+            and self.ENVIRONMENT != "development"
+            and os.getenv("TESTING") != "1"
+        ):
+            raise ValueError(
+                "SECRET_KEY is the public shipped default while "
+                "STORAGE_BACKEND=local signs object URLs with it; set a "
+                "private SECRET_KEY"
+            )
+        return self
 
     @model_validator(mode="after")
     def _enforce_dev_local_auth_safety(self) -> "Settings":
