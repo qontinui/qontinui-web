@@ -82,9 +82,18 @@ TRIPWIRE_STEP_NAME = "Warn if the job is approaching its budget"
 # deliberately differ, which is why every assertion below reads each carrier's
 # own `timeout-minutes` rather than a shared constant. Asserted against a glob,
 # exactly like MARKER_WORKFLOWS.
+#
+# `frontend-ci.yml` carries it in TWO jobs, `lint-and-typecheck` and
+# `composed-cloud-build` (plan
+# 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+# F3), each against its own bound, and neither job carries the marker. They
+# are the first tripwire jobs that do not, so their stamp-first pin holds by
+# its own assertion rather than by the marker's. Two sites in one file is why
+# every per-site pin below walks `_tripwire_steps` rather than a first match.
 TRIPWIRE_WORKFLOWS = [
     "backend-ci.yml",
     "backend-coverage-producer.yml",
+    "frontend-ci.yml",
 ]
 
 EXTERNAL_CANCEL_NOTE = "a newer push to the same ref supersedes the run"
@@ -553,9 +562,10 @@ def test_every_tripwire_job_stamps_its_job_start_as_the_first_step():
     """The tripwire's ONLY input is `JOB_START_EPOCH`, and nothing pinned it.
 
     The marker's carriers are pinned by
-    `test_every_carrier_stamps_its_job_start_as_the_first_step`, and today the
-    two tripwires happen to sit in marker-carrying jobs -- so this holds
-    transitively, by coincidence rather than by assertion. Put a tripwire in a
+    `test_every_carrier_stamps_its_job_start_as_the_first_step`, and the first
+    two tripwires sat in marker-carrying jobs -- so it held for them
+    transitively, by coincidence rather than by assertion. Frontend CI's two
+    sit in jobs with no marker (see TRIPWIRE_WORKFLOWS). Put a tripwire in a
     job with no stamp step and it degrades to its own UNKNOWN arm on every run:
     "budget tripwire did not run", forever, on a GREEN lane nobody is reading
     closely, with every test in this file still passing.
@@ -979,8 +989,8 @@ def _tripwire_warn_title(workflow: str) -> str:
 def test_tripwire_carriers_are_exactly_the_expected_set():
     """Derived by glob, for the same reason the marker's carrier set is.
 
-    The tripwire started at one site and now has two; the next person adding a
-    90-minute job to this repo is the one this census is for.
+    The tripwire started at one site and keeps gaining carriers; the next
+    person adding a 90-minute job to this repo is the one this census is for.
     """
     found = sorted(
         p.name
