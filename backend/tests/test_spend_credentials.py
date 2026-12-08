@@ -41,7 +41,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 API = "/api/v1/overview"
@@ -816,12 +816,14 @@ class TestServerPull:
         from sqlalchemy.orm import sessionmaker
 
         from app.models.overview import CostImportRun, Vendor
-        from app.spend import collect
+        from app.spend import collect, credentials
         from app.spend.connectors import CONNECTORS, IngestQuery, Pull
         from app.spend.credentials import secret_name
 
         tenant = uuid4()
-        marker = f"cut-off-{uuid4().hex[:8]}"
+        # A token unique to this run, carried in each blocking statement as a
+        # comment, so the server-side check below matches only OUR statements.
+        marker = f"cutoff{uuid4().hex[:12]}"
         maker = sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
 
         @asynccontextmanager
@@ -829,60 +831,89 @@ class TestServerPull:
             async with maker() as db:
                 yield db
 
-        async with factory() as db:
-            vendor = Vendor(
-                tenant_id=tenant,
-                name="GitHub",
-                category="source_hosting",
-                connector="github_billing",
-                connector_config={"org": "o"},
-            )
-            db.add(vendor)
-            await db.commit()
-            vendor_id = vendor.id
-        _clock_and_vault.values[secret_name(tenant, "github_billing")] = json.dumps(
-            {"token": "t"}
-        )
-
-        async def one_pull(ctx):
-            return [Pull(query=IngestQuery(2026, 10, 2), raw={})]
-
-        monkeypatch.setitem(
-            CONNECTORS,
-            "github_billing",
-            dataclasses.replace(CONNECTORS["github_billing"], fetch=one_pull),
-        )
-
-        async def stuck_ingest(db, **kwargs):
-            db.add(
-                CostImportRun(
-                    tenant_id=tenant,
-                    vendor_id=vendor_id,
-                    connector="github_billing",
-                    transport="pull",
-                    granularity="range",
-                    status="ok",
-                    source=marker,
-                    started_at=NOW,
+        async def ours_on_server(db: AsyncSession, waiting_on_lock: bool) -> int:
+            # pg_stat_activity is snapshotted once per transaction: clear the
+            # snapshot or a polling session keeps reading its first answer.
+            await db.execute(text("SELECT pg_stat_clear_snapshot()"))
+            return int(
+                await db.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity"
+                        " WHERE datname = current_database()"
+                        " AND pid <> pg_backend_pid()"
+                        " AND state = 'active'"
+                        " AND position(:m in query) > 0"
+                        + (" AND wait_event_type = 'Lock'" if waiting_on_lock else "")
+                    ),
+                    {"m": marker},
                 )
+                or 0
             )
-            if blocked_in == "query":
-                await db.flush()
-                await db.execute(text("SELECT pg_sleep(30)"))
-            else:
-                # Same (tenant, name) as a row the holder inserted and has not
-                # committed: the INSERT waits on that transaction.
-                db.add(Vendor(tenant_id=tenant, name="Held", category="other"))
-                await db.flush()
-            raise AssertionError("the statement was expected to block")
 
-        monkeypatch.setattr(collect, "ingest_payload", stuck_ingest)
-        monkeypatch.setattr(collect, "TICK_BUDGET_SECONDS", 0.0)
-        monkeypatch.setattr(collect, "DEADLINE_MARGIN_SECONDS", 1.5)
-
-        holder = await test_engine.connect()
-        holder_tx = await holder.begin()
+        vendor_id = None
+        holder = None
+        holder_tx = None
         try:
+            async with factory() as db:
+                vendor = Vendor(
+                    tenant_id=tenant,
+                    name="GitHub",
+                    category="source_hosting",
+                    connector="github_billing",
+                    connector_config={"org": "o"},
+                )
+                db.add(vendor)
+                await db.commit()
+                vendor_id = vendor.id
+            _clock_and_vault.values[secret_name(tenant, "github_billing")] = json.dumps(
+                {"token": "t"}
+            )
+
+            async def one_pull(ctx):
+                return [Pull(query=IngestQuery(2026, 10, 2), raw={})]
+
+            monkeypatch.setitem(
+                CONNECTORS,
+                "github_billing",
+                dataclasses.replace(CONNECTORS["github_billing"], fetch=one_pull),
+            )
+            seen_blocked: list[int] = []
+
+            async def stuck_ingest(db, **kwargs):
+                db.add(
+                    CostImportRun(
+                        tenant_id=tenant,
+                        vendor_id=vendor_id,
+                        connector="github_billing",
+                        transport="pull",
+                        granularity="range",
+                        status="ok",
+                        source=marker,
+                        started_at=NOW,
+                    )
+                )
+                await db.flush()
+                if blocked_in == "query":
+                    await db.execute(text(f"SELECT pg_sleep(30) /* {marker} */"))
+                else:
+                    # The holder inserted 'held' for this tenant and has not
+                    # committed; uq_overview_vendors_name is unique on the
+                    # trimmed, lower-cased name, so this INSERT waits on it.
+                    await db.execute(
+                        text(
+                            f"INSERT INTO overview.vendors (tenant_id, name, category)"
+                            f" VALUES (:t, 'held', 'other') /* {marker} */"
+                        ),
+                        {"t": tenant},
+                    )
+                raise AssertionError("the statement was expected to block")
+
+            monkeypatch.setattr(collect, "ingest_payload", stuck_ingest)
+            monkeypatch.setattr(collect, "TICK_BUDGET_SECONDS", 0.0)
+            monkeypatch.setattr(collect, "DEADLINE_MARGIN_SECONDS", 1.5)
+
+            holder = await test_engine.connect()
+            holder_tx = await holder.begin()
             if blocked_in == "flush":
                 await holder.execute(
                     text(
@@ -891,11 +922,34 @@ class TestServerPull:
                     ),
                     {"t": tenant},
                 )
-            result = await collect.collect_all_tenants(
-                session_factory=factory, now=NOW, evaluate=False
-            )
-            await holder_tx.rollback()
+
+                async def watch_the_wait() -> None:
+                    # Proves the INSERT really waited on the holder's lock:
+                    # polls until it is seen waiting or the tick returns.
+                    async with factory() as probe:
+                        while not tick_done.is_set():
+                            seen_blocked.append(await ours_on_server(probe, True))
+                            if seen_blocked[-1]:
+                                return
+                            await asyncio.sleep(0.05)
+
+                watcher = asyncio.create_task(watch_the_wait())
+            tick_done = asyncio.Event()
+            try:
+                result = await collect.collect_all_tenants(
+                    session_factory=factory, now=NOW, evaluate=False
+                )
+            finally:
+                tick_done.set()
             assert result["failed"] == 1
+            if blocked_in == "flush":
+                await watcher
+                assert any(seen_blocked), seen_blocked
+                # Checked BEFORE the holder lets go: a blocked INSERT that was
+                # not cancelled would still be waiting here.
+                async with factory() as db:
+                    assert await ours_on_server(db, False) == 0
+            await holder_tx.rollback()
 
             async with factory() as db:
                 runs = (
@@ -911,35 +965,30 @@ class TestServerPull:
                 status, source, error = runs[0]
                 assert status == "failed" and source == collect.SOURCE
                 assert error is not None and "deadline" in error
-                assert marker not in {r[1] for r in runs}
 
                 # The cancelled statement is not still running on the server.
                 lingering = -1
                 for _ in range(20):
-                    lingering = await db.scalar(
-                        text(
-                            "SELECT count(*) FROM pg_stat_activity"
-                            " WHERE pid <> pg_backend_pid()"
-                            " AND state <> 'idle'"
-                            " AND (query ILIKE '%pg_sleep(30)%'"
-                            "      OR query ILIKE '%INSERT INTO overview.vendors%')"
-                        )
-                    )
+                    lingering = await ours_on_server(db, False)
                     if lingering == 0:
                         break
                     await asyncio.sleep(0.25)
                 assert lingering == 0
         finally:
-            if holder_tx.is_active:
+            if holder_tx is not None and holder_tx.is_active:
                 await holder_tx.rollback()
-            await holder.close()
+            if holder is not None:
+                await holder.close()
             async with factory() as db:
                 await db.execute(
                     delete(CostImportRun).where(CostImportRun.tenant_id == tenant)
                 )
                 await db.execute(delete(Vendor).where(Vendor.tenant_id == tenant))
                 await db.commit()
-            collect._last_attempt.pop(vendor_id, None)
+            if vendor_id is not None:
+                collect._last_attempt.pop(vendor_id, None)
+            for key in [k for k in credentials._cache if k[0] == tenant]:
+                credentials._cache.pop(key, None)
 
     async def test_a_vendor_that_is_not_due_never_reads_the_vault(
         self, async_db_session, admin, provider
@@ -1159,15 +1208,27 @@ class TestAwsTenantPin:
             items,
         )
 
-    async def test_a_role_linked_after_a_task_role_read_survives_an_outage_unread(
-        self, async_db_session, admin, ce, _clock_and_vault
+    @pytest.mark.parametrize(
+        "change", ["linked", "linked_while_a_pull_ran", "linked_then_unlinked"]
+    )
+    async def test_the_arm_recorded_at_link_time_decides_a_vault_outage(
+        self, async_db_session, admin, ce, _clock_and_vault, change: str
     ) -> None:
-        """The pinned tenant was read with the task role, then linked its OWN
-        role. Before that role's first pull the newest ok run still says
-        ``task_role``, so only the arm recorded at LINK time tells the
-        collector the vault is now the only honest answer: a vault outage
-        must skip, never read the hosting account into the vendor."""
+        """The pinned tenant was read with the task role, then changed its
+        credential. Before a linked role's first pull the newest ok run still
+        says ``task_role``, so only the arm recorded at LINK time tells the
+        collector the vault is now the only honest answer:
+
+        * ``linked`` — a vault outage skips; the hosting account is not read.
+        * ``linked_while_a_pull_ran`` — the link row is OLDER than the newest
+          task-role run (a pull that resolved its arm before the link and
+          stamped its run after it). Still skips: the newest credential change
+          decides, not a comparison of the two times.
+        * ``linked_then_unlinked`` — the role is gone again, so the task role
+          is the tenant's arm once more and the outage reads with it."""
         from datetime import timedelta
+
+        from sqlalchemy import update
 
         from app.models.overview import ChangeLog, CostImportRun, Vendor
         from app.spend import credentials
@@ -1188,30 +1249,28 @@ class TestAwsTenantPin:
         )
         assert linked.status_code == 200, linked.text
         assert linked.json()["arm"] == "secret"
-        # The link-time record the collector reads (validate read once).
+        if change == "linked_then_unlinked":
+            gone = await admin.delete(
+                f"{SPEND}/connectors/aws_cost_explorer/credential"
+            )
+            assert gone.status_code == 200, gone.text
         recorded = (
-            (
-                await async_db_session.execute(
-                    select(ChangeLog.after).where(
-                        ChangeLog.tenant_id == TENANT_A,
-                        ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
-                        ChangeLog.record_id == "aws_cost_explorer",
-                    )
+            await async_db_session.execute(
+                select(ChangeLog.action, ChangeLog.after).where(
+                    ChangeLog.tenant_id == TENANT_A,
+                    ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
+                    ChangeLog.record_id == "aws_cost_explorer",
                 )
             )
-            .scalars()
-            .all()
-        )
-        assert [row["arm"] for row in recorded] == ["secret"]
-        reads_after_link = len(ce)
-        runs_after_link = len(
-            (
-                await async_db_session.execute(
-                    select(CostImportRun.id).where(
-                        CostImportRun.vendor_id == UUID(vendor_id)
-                    )
-                )
-            ).all()
+        ).all()
+        assert {(action, (after or {}).get("arm")) for action, after in recorded} >= {
+            ("update", "secret")
+        }
+        reads_before = len(ce)
+        runs_before = await async_db_session.scalar(
+            select(func.count(CostImportRun.id)).where(
+                CostImportRun.vendor_id == UUID(vendor_id)
+            )
         )
 
         class DeniedStore(credentials.MemoryStore):
@@ -1220,11 +1279,22 @@ class TestAwsTenantPin:
 
         credentials.set_store(DeniedStore())
         await _age_pull_runs(async_db_session, vendor_id, timedelta(hours=13))
-        assert await collect_vendor(async_db_session, vendor, NOW) == (
-            "skipped:vault_store_forbidden"
-        )
-        assert len(ce) == reads_after_link  # the hosting account was not read
-        runs_now = (
+        if change == "linked_while_a_pull_ran":
+            newest_run = await async_db_session.scalar(
+                select(func.max(CostImportRun.started_at)).where(
+                    CostImportRun.vendor_id == UUID(vendor_id)
+                )
+            )
+            await async_db_session.execute(
+                update(ChangeLog)
+                .where(
+                    ChangeLog.tenant_id == TENANT_A,
+                    ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
+                )
+                .values(created_at=newest_run - timedelta(minutes=1))
+            )
+        outcome = await collect_vendor(async_db_session, vendor, NOW)
+        sources = (
             (
                 await async_db_session.execute(
                     select(CostImportRun.source).where(
@@ -1235,8 +1305,44 @@ class TestAwsTenantPin:
             .scalars()
             .all()
         )
-        assert len(runs_now) == runs_after_link
-        assert set(runs_now) == {"pull:server:task_role"}
+        if change == "linked_then_unlinked":
+            assert outcome == "ok"
+            assert ce[-1][0] == "task_role" and len(ce) > reads_before
+            assert len(sources) > runs_before
+        else:
+            assert outcome == "skipped:vault_store_forbidden"
+            assert len(ce) == reads_before  # the hosting account was not read
+            assert len(sources) == runs_before
+        assert set(sources) == {"pull:server:task_role"}
+
+    async def test_a_link_whose_record_fails_takes_the_secret_back_out(
+        self, admin, ce, monkeypatch, _clock_and_vault
+    ) -> None:
+        """The collector trusts the link-time record, so a stored secret with
+        no record must not survive: when recording the link fails after the
+        vault put, the route removes the secret again and answers 500."""
+        from app.overview import change_log as change_log_module
+        from app.spend.credentials import secret_name
+
+        async def broken_record(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("change log unavailable")
+
+        monkeypatch.setattr(change_log_module, "record", broken_record)
+        resp = await admin.put(
+            f"{SPEND}/connectors/aws_cost_explorer/credential",
+            json={
+                "credential": {
+                    "role_arn": "arn:aws:iam::210987654321:role/qontinui-spend-r"
+                }
+            },
+        )
+        assert resp.status_code == 500
+        assert resp.json() == {
+            "error": "credential_link_failed",
+            "reason": "RuntimeError",
+        }
+        assert secret_name(TENANT_A, "aws_cost_explorer") not in _clock_and_vault.values
+        assert "210987654321" not in resp.text
 
     async def test_a_vault_outage_before_any_pull_reads_nothing(
         self, async_db_session, admin, ce

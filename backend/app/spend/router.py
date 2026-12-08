@@ -692,21 +692,47 @@ async def link_credential(
         )
     finally:
         submitted = None
-    await change_log.record(
-        db,
-        tenant_id=access.tenant_id,
-        resource=CREDENTIAL_RESOURCE,
-        record_id=connector,
-        action="update" if before.status == "linked" else "create",
-        source=change_log.change_source(request),
-        actor=access.actor,
-        actor_user_id=access.user_id,
-        before=before.wire(connector) if before.status == "linked" else None,
-        after=result.wire(connector),
-        via_device=access.via_device,
-        via_session=change_log.reported_session(request),
-    )
-    await db.commit()
+    # The collector reads this row as the arm chosen at link time (a vault
+    # outage never falls back past it), so a stored secret with no row is the
+    # one state that must not survive: if recording fails, take the secret
+    # back out of the vault before answering.
+    try:
+        await change_log.record(
+            db,
+            tenant_id=access.tenant_id,
+            resource=CREDENTIAL_RESOURCE,
+            record_id=connector,
+            action="update" if before.status == "linked" else "create",
+            source=change_log.change_source(request),
+            actor=access.actor,
+            actor_user_id=access.user_id,
+            before=before.wire(connector) if before.status == "linked" else None,
+            after=result.wire(connector),
+            via_device=access.via_device,
+            via_session=change_log.reported_session(request),
+        )
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        try:
+            await credentials.unlink(access.tenant_id, connector)
+        except Exception as undo_exc:  # noqa: BLE001 — logged by type, never the value
+            logger.error(
+                "spend_credential_link_unrecorded",
+                connector=connector,
+                error_type=type(exc).__name__,
+                undo_error_type=type(undo_exc).__name__,
+            )
+        else:
+            logger.warning(
+                "spend_credential_link_undone",
+                connector=connector,
+                error_type=type(exc).__name__,
+            )
+        return JSONResponse(
+            status_code=500,
+            content={"error": "credential_link_failed", "reason": type(exc).__name__},
+        )
     return result.wire(connector)
 
 

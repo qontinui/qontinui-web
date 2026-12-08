@@ -23,8 +23,8 @@ uses (:func:`app.spend.ingest.ingest_payload`) and records the run with
   while the vault itself cannot answer (no run is written: that says nothing
   about the provider's data, and a pull-only vendor goes stale by itself) —
   except the pinned tenant's AWS vendor when its last ok pull ALREADY used
-  the task-role arm, which needs no vault — and no secret-arm credential
-  link is recorded since that pull. Each run records its arm in its
+  the task-role arm, which needs no vault — and the tenant's newest recorded
+  credential change does not link its own role. Each run records its arm in its
   ``source`` (``pull:server:<arm>``), and each link records its arm at link
   time (the ``spend_credentials`` change-log row): a pinned tenant that linked
   its own cross-account role must never be read with the hosting account's
@@ -115,60 +115,52 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-async def _last_ok_pull(
-    db: AsyncSession, vendor: Vendor
-) -> tuple[str, datetime] | None:
-    """The ``source`` (which arm read it) and start of the vendor's newest ok
-    pull run, or ``None`` when no pull has succeeded."""
+async def _last_ok_source(db: AsyncSession, vendor: Vendor) -> str | None:
+    """The ``source`` of the vendor's newest ok pull run — which arm read it."""
+    return await db.scalar(
+        select(CostImportRun.source)
+        .where(
+            CostImportRun.tenant_id == vendor.tenant_id,
+            CostImportRun.vendor_id == vendor.id,
+            CostImportRun.transport == "pull",
+            CostImportRun.status == "ok",
+        )
+        .order_by(CostImportRun.started_at.desc())
+        .limit(1)
+    )
+
+
+async def _secret_arm_chosen(db: AsyncSession, tenant_id: UUID, connector: str) -> bool:
+    """Whether the tenant's NEWEST credential change for this connector links
+    a stored (``secret``-arm) credential — the arm recorded at link time, read
+    without the vault. Deciding by the newest row, not by comparing a link's
+    time with a pull's, leaves no race with a pull still in flight when the
+    link lands and no clock to skew between the two writers."""
     row = (
         await db.execute(
-            select(CostImportRun.source, CostImportRun.started_at)
+            select(ChangeLog.action, ChangeLog.after["arm"].astext)
             .where(
-                CostImportRun.tenant_id == vendor.tenant_id,
-                CostImportRun.vendor_id == vendor.id,
-                CostImportRun.transport == "pull",
-                CostImportRun.status == "ok",
+                ChangeLog.tenant_id == tenant_id,
+                ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
+                ChangeLog.record_id == connector,
             )
-            .order_by(CostImportRun.started_at.desc())
+            .order_by(ChangeLog.created_at.desc(), ChangeLog.id.desc())
             .limit(1)
         )
     ).first()
-    return None if row is None else (row[0], row[1])
-
-
-async def _secret_linked_since(
-    db: AsyncSession, tenant_id: UUID, connector: str, since: datetime
-) -> bool:
-    """Whether a link of a stored (``secret``-arm) credential for this
-    connector was recorded at or after ``since`` — the arm recorded at link
-    time, read without the vault."""
-    found = await db.scalar(
-        select(ChangeLog.id)
-        .where(
-            ChangeLog.tenant_id == tenant_id,
-            ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
-            ChangeLog.record_id == connector,
-            ChangeLog.action.in_(("create", "update")),
-            ChangeLog.after["arm"].astext == "secret",
-            ChangeLog.created_at >= since,
-        )
-        .limit(1)
-    )
-    return found is not None
+    return row is not None and row[0] in ("create", "update") and row[1] == "secret"
 
 
 async def _task_role_survives_outage(db: AsyncSession, vendor: Vendor) -> bool:
     """Whether a vault outage may fall back to the task-role arm: the pinned
-    tenant's AWS vendor was last read with the task role, and no secret-arm
-    link was recorded since that read. A link between the two means the
-    tenant chose its own role, which only the vault can serve — even before
-    that role's first successful pull."""
-    last = await _last_ok_pull(db, vendor)
-    if last is None or last[0] != TASK_ROLE_SOURCE:
+    tenant's AWS vendor was last read with the task role, and the tenant's
+    newest credential change does not link its own role. A role linked (and
+    not since unlinked) means only the vault can answer — even before that
+    role's first successful pull, and even when a task-role pull that was
+    already running finished after the link."""
+    if await _last_ok_source(db, vendor) != TASK_ROLE_SOURCE:
         return False
-    return not await _secret_linked_since(
-        db, vendor.tenant_id, vendor.connector or "", last[1]
-    )
+    return not await _secret_arm_chosen(db, vendor.tenant_id, vendor.connector or "")
 
 
 def _newest(*stamps: datetime | None) -> datetime | None:
