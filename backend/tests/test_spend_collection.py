@@ -390,7 +390,11 @@ class TestIngest:
         assert vendors[vendor]["newest_complete_day"] == "2026-10-02"
         assert vendors[vendor]["expected_lag_hours"] == 24
         assert "GitHub billing" in vendors[vendor]["provenance"]
-        assert vendors[aws]["status"] == "never"
+        # No run AND no linked credential: for a pull-only connector that is
+        # "not linked" (Phase 9), the never-run state named honestly.
+        assert vendors[aws]["status"] == "not_linked"
+        assert vendors[aws]["connector_status"] == "not_linked"
+        assert vendors[aws]["credential_status"] == "not_linked"
         assert vendors[aws]["month_to_date_micros"] is None
         assert summary["totals"]["partial"] is True
         assert summary["totals"]["unknown_vendors"] == ["AWS"]
@@ -773,7 +777,7 @@ class TestUnknownIsNotZero:
         # and today (10-04) has not been fetched at all.
         assert vendors[zero]["month_to_date_micros"] is None
         assert vendors[zero]["today_micros"] is None
-        assert vendors[never]["status"] == "never"
+        assert vendors[never]["status"] == "not_linked"  # no run, no credential
         assert vendors[never]["yesterday_micros"] is None
         assert vendors[never]["ceiling_pct"] is None
         assert summary["totals"]["unknown_vendors"] == ["Vercel"]
@@ -1726,16 +1730,24 @@ class TestResources:
                 "name": "AWS",
                 "category": "cloud",
                 "connector": "aws_cost_explorer",
-                "connector_config": {
-                    "account_id": "123456789012",
-                    "cur_bucket": "cost-and-usage-reports-123456789012",
-                    "role_arn": "arn:aws:iam::123456789012:role/CostExplorerRead",
-                    "region": "us-east-1",
-                    "linked_account_ids": ["210987654321"],
-                },
+                "connector_config": {"account_id": "123456789012"},
             },
         )
         assert resp.status_code == 201, resp.text
+        # The allow-list is what the connector READS: a role ARN is part of
+        # the linked credential (the vault), not a vendor setting.
+        resp = await admin.patch(
+            f"{SPEND}/vendors/{resp.json()['item']['id']}",
+            json={
+                "connector_config": {
+                    "account_id": "123456789012",
+                    "role_arn": "arn:aws:iam::123456789012:role/qontinui-spend-r",
+                }
+            },
+            headers={"If-Match": '"1"'},
+        )
+        assert resp.status_code == 422, resp.text
+        assert resp.json()["error"] == "config_key_not_allowed"
 
     async def test_a_known_credential_prefix_is_refused_even_under_an_allowed_key(
         self, admin
