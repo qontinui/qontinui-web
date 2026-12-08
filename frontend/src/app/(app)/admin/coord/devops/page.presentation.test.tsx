@@ -276,7 +276,7 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
       "ci-capacity-disclosure",
       "ci-runner-drain-scope",
       "fleet-roles-set-workhorse",
-      "fleet-roles-set-bench",
+      "fleet-roles-set-testbed",
       "fleet-roles-set-ci_node",
       "fleet-roles-by-host",
       "fleet-roles-dialog",

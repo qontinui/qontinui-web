@@ -206,7 +206,7 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
         error: "role_closes_agent_lane",
         device_id: DEV,
         reason: "role_closes_agent_lane",
-        detail: "device's dispatch role (bench / ci_node) takes no runner work",
+        detail: "device's dispatch role (testbed / ci_node) takes no runner work",
       }),
       pin
     );

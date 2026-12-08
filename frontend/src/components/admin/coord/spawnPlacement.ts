@@ -229,7 +229,7 @@ function describeNoEligibleDevice(body: JsonObject): SpawnRefusal {
       return noEligible(
         "Every device that could take this session has a role that takes no sessions",
         detail,
-        "Its role (bench / CI node) does not accept agent sessions, and " +
+        "Its role (testbed / CI node) does not accept agent sessions, and " +
           "overriding a drain does not lift a role. Change a machine's role " +
           "to workhorse to place sessions on it."
       );
@@ -274,7 +274,7 @@ export function describeSpawnRefusal(
       headline: `${device} has a role that takes no sessions`,
       detail: withDeviceId(body !== null ? str(body.detail) : "", id),
       remedy:
-        "Its role (bench / CI node) does not accept agent sessions, and " +
+        "Its role (testbed / CI node) does not accept agent sessions, and " +
         "overriding a drain does not lift a role. Switch to automatic " +
         "placement, or change the machine's role to workhorse.",
       offerOverride: false,

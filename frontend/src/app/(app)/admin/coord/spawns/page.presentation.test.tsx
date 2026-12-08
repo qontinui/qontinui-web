@@ -229,7 +229,7 @@ function presentationRoutes(): SpawnsRoutes {
         {
           device_id: DEVICE_B,
           name: HOST_B,
-          role: { dispatch_role: "bench" },
+          role: { dispatch_role: "testbed" },
           registration: "registered",
         },
       ],
@@ -695,7 +695,7 @@ describe("/admin/coord/spawns?present=1", () => {
     await openEverything();
     // The operator's words for a switch, which no glossary term reads.
     const JARGON =
-      /\b(?:class switch|knob|dial|enforce|env-only|runner-only|shadow|workhorse|bench|ci node|dispatch role|agent registry|fleet flag|autonomy level)\b/i;
+      /\b(?:class switch|knob|dial|enforce|env-only|runner-only|shadow|workhorse|bench|testbed|ci node|dispatch role|agent registry|fleet flag|autonomy level)\b/i;
     const words = pageWords();
     expect(words.match(JARGON)?.[0] ?? null).toBeNull();
     // Each switch still says whether it applies, in what it does.

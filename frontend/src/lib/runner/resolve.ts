@@ -33,7 +33,7 @@ export type PinIneligibility =
   | "offline"
   | "missing_capabilities"
   | "drained"
-  /** The machine's dispatch role (bench / CI node) takes no work from coord. */
+  /** The machine's dispatch role (testbed / CI node) takes no work from coord. */
   | "role_closes_agent_lane"
   /** At its concurrent-session cap (part of coord's wire enum). */
   | "at_capacity";
@@ -81,7 +81,7 @@ export type ResolvedRunnerState =
       capableDevices: number;
       pinReleased: PinReleased | null;
     }
-  /** Every capable runner's role (bench / CI node) does not accept this work. */
+  /** Every capable runner's role (testbed / CI node) does not accept this work. */
   | { status: "all_role_closed"; pinReleased: PinReleased | null }
   /** Coord could not read the drain set, so it names no device (fail-closed). */
   | { status: "drain_unreadable" }

@@ -408,7 +408,7 @@ const PIN_REASON_PHRASE: Record<PinIneligibility, string> = {
   missing_capabilities: "missing a capability this work needs",
   not_a_paired_device: "no longer paired to your account",
   role_closes_agent_lane:
-    "on a role (bench / CI node) that does not accept this work",
+    "on a role (testbed / CI node) that does not accept this work",
   at_capacity: "at its limit on concurrent sessions",
 };
 
@@ -475,7 +475,7 @@ function nothingEligibleRefusal(resolution: NoDeviceAnswer): DispatchTarget {
     case "all_role_closed":
       return refused(
         "all_role_closed",
-        "The runners able to take this work have a role (bench / CI node) that does not accept it. Change a runner's role to workhorse to run it there."
+        "The runners able to take this work have a role (testbed / CI node) that does not accept it. Change a runner's role to workhorse to run it there."
       );
     case "unknown_outcome":
       return refused(
