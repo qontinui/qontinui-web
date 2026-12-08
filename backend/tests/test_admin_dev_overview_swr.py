@@ -580,6 +580,27 @@ def test_the_route_promotes_a_read_again_search_but_not_a_read_again_page():
     assert admin_dev._eviction_tier(search) == 2
 
 
+def test_a_refreshed_search_is_promoted_by_its_rewrite_alone():
+    """Break: drop _cache_set's promotion of a rewritten held key (a poll with
+    refresh=true never hits the cache, so only the rewrite can promote it)."""
+    from app.api.v1.endpoints import admin_dev
+
+    client = TestClient(_build_test_app())
+    url = "/api/v1/admin-dev/overview?verdict=open&q=polled"
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(return_value=_rows(3)),
+    ):
+        client.get(url + "&refresh=true")
+        (key,) = [
+            k for k in admin_dev._last_good_cache if k[admin_dev._K_Q] == "polled"
+        ]
+        assert key not in admin_dev._reread_keys
+        client.get(url + "&refresh=true")
+    assert key in admin_dev._reread_keys
+    assert admin_dev._eviction_tier(key) == 2
+
+
 def test_eviction_reads_the_key_positions_the_handler_builds():
     """Break: reorder the handler's key tuple without moving the _K_ indices."""
     from app.api.v1.endpoints import admin_dev

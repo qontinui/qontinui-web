@@ -61,6 +61,12 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   Table,
   TableBody,
   TableCell,
@@ -655,96 +661,105 @@ function ActiveClaimsSection() {
             </TableBody>
           </Table>
         ) : data && data.holders.length > 0 ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>resource_key</TableHead>
-                <TableHead>machine_id</TableHead>
-                <TableHead className="w-[120px] text-right">
-                  ttl_seconds
-                </TableHead>
-                <TableHead className="w-[80px] text-right">gates</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.holders.map((h) => {
-                const reading = gateReadings.get(
-                  anchorKey(h.kind, h.resource_key)
-                );
-                const gateText = anchorGateCountText(reading);
-                return (
-                  <TableRow
-                    key={`${h.kind}:${h.resource_key}`}
-                    data-testid="claims-active-row"
-                  >
-                    <TableCell className="font-mono text-xs">
-                      {h.resource_key}
-                      {h.status_text ? (
-                        <div
-                          className="mt-1 font-sans text-xs italic text-muted-foreground whitespace-normal"
-                          data-testid="claims-status-text"
-                        >
-                          {h.status_text}
-                        </div>
-                      ) : null}
-                      {h.blocked_on ? (
-                        <div
-                          className="mt-1 font-sans text-xs font-medium text-amber-600 dark:text-amber-400 whitespace-normal"
-                          data-testid="claims-blocked-on"
-                        >
-                          ⛔ blocked: {h.blocked_on}
-                        </div>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {shortId(h.machine_id)}
-                    </TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">
-                      {h.ttl_seconds}
-                    </TableCell>
-                    <TableCell
-                      className="text-right"
-                      data-testid="claims-gate-count"
-                      data-count={gateText}
+          <TooltipProvider delayDuration={100}>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>resource_key</TableHead>
+                  <TableHead>machine_id</TableHead>
+                  <TableHead className="w-[120px] text-right">
+                    ttl_seconds
+                  </TableHead>
+                  <TableHead className="w-[80px] text-right">gates</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.holders.map((h) => {
+                  const reading = gateReadings.get(
+                    anchorKey(h.kind, h.resource_key)
+                  );
+                  const gateText = anchorGateCountText(reading);
+                  return (
+                    <TableRow
+                      key={`${h.kind}:${h.resource_key}`}
+                      data-testid="claims-active-row"
                     >
-                      {gateText === "–" ? (
-                        // The reason is said once, as screen-reader text. For
-                        // sighted users the same words show in a popup on
-                        // hover and keyboard focus, positioned over the row so
-                        // the cell never grows, and hidden from screen readers.
-                        <span
-                          className="group relative cursor-help text-xs text-muted-foreground"
-                          tabIndex={0}
-                          data-testid="claims-gate-unknown"
-                        >
-                          <span aria-hidden="true">–</span>
-                          <span
-                            className="sr-only"
-                            data-testid="claims-gate-unknown-reason"
+                      <TableCell className="font-mono text-xs">
+                        {h.resource_key}
+                        {h.status_text ? (
+                          <div
+                            className="mt-1 font-sans text-xs italic text-muted-foreground whitespace-normal"
+                            data-testid="claims-status-text"
                           >
-                            {anchorGateUnknownReason(reading)}
-                          </span>
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute right-0 top-full z-10 mt-1 hidden w-max max-w-xs rounded-md border bg-popover px-2 py-1 text-left text-xs text-popover-foreground shadow-md group-hover:block group-focus-visible:block"
-                            data-testid="claims-gate-unknown-popup"
+                            {h.status_text}
+                          </div>
+                        ) : null}
+                        {h.blocked_on ? (
+                          <div
+                            className="mt-1 font-sans text-xs font-medium text-amber-600 dark:text-amber-400 whitespace-normal"
+                            data-testid="claims-blocked-on"
                           >
-                            {anchorGateUnknownReason(reading)}
+                            ⛔ blocked: {h.blocked_on}
+                          </div>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {shortId(h.machine_id)}
+                      </TableCell>
+                      <TableCell className="text-right text-xs tabular-nums">
+                        {h.ttl_seconds}
+                      </TableCell>
+                      <TableCell
+                        className="text-right"
+                        data-testid="claims-gate-count"
+                        data-count={gateText}
+                      >
+                        {gateText === "–" ? (
+                          // The reason is said once: the trigger's own sr-only
+                          // text. The tooltip shows it to sighted users on hover
+                          // and keyboard focus (Escape closes it; portalled, so
+                          // the table never clips it). aria-describedby is
+                          // cleared because Radix would point it at a hidden
+                          // role="tooltip" copy and repeat the reason on focus.
+                          <Tooltip>
+                            <TooltipTrigger
+                              asChild
+                              aria-describedby={undefined}
+                            >
+                              <span
+                                className="cursor-help text-xs text-muted-foreground"
+                                tabIndex={0}
+                                data-testid="claims-gate-unknown"
+                              >
+                                <span aria-hidden="true">–</span>
+                                <span
+                                  className="sr-only"
+                                  data-testid="claims-gate-unknown-reason"
+                                >
+                                  {anchorGateUnknownReason(reading)}
+                                </span>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent data-testid="claims-gate-unknown-popup">
+                              {anchorGateUnknownReason(reading)}
+                            </TooltipContent>
+                          </Tooltip>
+                        ) : gateText === "0" ? (
+                          <span className="text-xs text-muted-foreground">
+                            0
                           </span>
-                        </span>
-                      ) : gateText === "0" ? (
-                        <span className="text-xs text-muted-foreground">0</span>
-                      ) : (
-                        <Badge className="bg-yellow-100 text-yellow-800 border-yellow-300">
-                          {gateText} open
-                        </Badge>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+                        ) : (
+                          <Badge className="bg-yellow-100 text-yellow-800 border-yellow-300">
+                            {gateText} open
+                          </Badge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TooltipProvider>
         ) : (
           <p className="text-sm text-muted-foreground italic">
             No active claims for kind={kind}
