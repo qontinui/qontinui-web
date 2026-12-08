@@ -1405,7 +1405,14 @@ class Vendor(_AuditMixin, Base):
             name="ck_overview_vendors_category",
         ),
         CheckConstraint(_CONNECTOR_CHECK, name="ck_overview_vendors_connector"),
-        UniqueConstraint("tenant_id", "name", name="uq_overview_vendors_name"),
+        # Unique ignoring case and outer whitespace: the normalisation
+        # Costs-ledger attribution matches vendor names on.
+        Index(
+            "uq_overview_vendors_name",
+            text("tenant_id"),
+            text("lower(btrim(name))"),
+            unique=True,
+        ),
         {"schema": _SCHEMA},
     )
 

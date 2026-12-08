@@ -75,8 +75,7 @@ def upgrade() -> None:
                 connector IN ('github_billing', 'aws_cost_explorer',
                 'vercel_billing', 'cloudflare_billing', 'anthropic_cost_report',
                 'google_play_earnings', 'google_workspace_seats',
-                'upstash_billing')),
-            CONSTRAINT uq_overview_vendors_name UNIQUE (tenant_id, name)
+                'upstash_billing'))
         )
         """
     )
@@ -256,6 +255,15 @@ def upgrade() -> None:
         """
     )
     with op.get_context().autocommit_block():
+        # A vendor's name is unique per tenant IGNORING case and outer
+        # whitespace — the same normalisation Costs-ledger attribution matches
+        # on (app.spend.ledger.vendor_index), so "GitHub" and "github " can
+        # never both exist and split one vendor's money.
+        op.execute(
+            "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "
+            "uq_overview_vendors_name "
+            "ON overview.vendors (tenant_id, lower(btrim(name)))"
+        )
         op.execute(
             "CREATE INDEX CONCURRENTLY IF NOT EXISTS "
             "ix_overview_cost_import_runs_vendor "

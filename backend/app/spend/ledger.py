@@ -122,8 +122,13 @@ class Ledger:
 
 def vendor_index(vendors: Iterable[Vendor]) -> dict[str, UUID]:
     """Each vendor's id by its normalised name (case and outer whitespace
-    ignored — the tenant's vendor names are unique as stored)."""
-    return {v.name.strip().lower(): v.id for v in vendors}
+    ignored). ``uq_overview_vendors_name`` makes that normalisation unique
+    per tenant; should two rows ever collide anyway, the lowest id wins, so
+    the answer never depends on query order."""
+    out: dict[str, UUID] = {}
+    for v in sorted(vendors, key=lambda v: str(v.id)):
+        out.setdefault(v.name.strip().lower(), v.id)
+    return out
 
 
 def attribute(text: str | None, index: dict[str, UUID]) -> UUID | None:

@@ -30,9 +30,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 pytestmark = pytest.mark.asyncio
 
 TENANT = UUID("cccccccc-0000-4000-8000-0000000000c3")
-NOW = datetime(2026, 10, 3, 12, 0, tzinfo=UTC)
+NOW = datetime(2026, 10, 4, 12, 0, tzinfo=UTC)
 TODAY = NOW.date()
-D = TODAY - timedelta(days=1)  # 2026-10-02, the newest complete day
+# 2026-10-02, the newest complete day: GitHub's 24 h lag means yesterday
+# (10-03) is fetched but not complete until 10-05 00:00.
+D = TODAY - timedelta(days=2)
+YESTERDAY = TODAY - timedelta(days=1)
 M = 1_000_000
 
 
@@ -55,11 +58,17 @@ async def _vendor(
 
 
 async def _complete(db: AsyncSession, vendor: Any, *days: date) -> None:
-    """An ok day run per day, finished after the day ended."""
+    """An ok day run per day, finished once the connector's lag had run out
+    after the day ended — the fetch that completed it."""
     from app.models.overview import CostImportRun
+    from app.spend.connectors import connector_spec
 
+    spec = connector_spec(vendor.connector)
+    lag = timedelta(hours=spec.expected_lag_hours if spec else 0)
     for day in days:
-        finished = datetime.combine(day + timedelta(days=1), datetime.min.time(), UTC)
+        finished = (
+            datetime.combine(day + timedelta(days=1), datetime.min.time(), UTC) + lag
+        )
         db.add(
             CostImportRun(
                 tenant_id=TENANT,
@@ -198,13 +207,17 @@ class TestDailyAbsolute:
         vendor = await _vendor(db)
         await _complete(db, vendor, D)
         await _rule(db, vendor, daily_abs_micros=50 * M)
-        await _spend(db, vendor, D, 50 * M)
+        # The daily rule reads yesterday and today, complete or not.
+        await _spend(db, vendor, YESTERDAY, 50 * M)
         await _evaluate(db)
         assert await _alerts(db, "daily_abs") == []
-        await _spend(db, vendor, D, 1, scope="repo-b")
+        await _spend(db, vendor, YESTERDAY, 1, scope="repo-b")
         await _evaluate(db)
         [alert] = await _alerts(db, "daily_abs")
-        assert (alert.period_key, alert.observed_micros) == (D.isoformat(), 50 * M + 1)
+        assert (alert.period_key, alert.observed_micros) == (
+            YESTERDAY.isoformat(),
+            50 * M + 1,
+        )
 
     async def test_today_so_far_and_product_filter(self, async_db_session) -> None:
         db = async_db_session
@@ -467,6 +480,32 @@ class TestMonthToDate:
         ]
         assert await _alerts(db, "mtd_threshold") == []
 
+    async def test_a_product_filtered_org_rule_counts_no_ledger_money(
+        self, async_db_session
+    ) -> None:
+        """product_filter names PROVIDER products; Costs-ledger money has no
+        product, so a filtered org rule counts only the connector lines it
+        names — and the ledger's UNKNOWN periods cannot block it."""
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _complete(db, vendor, D)
+        await _spend(db, vendor, D, 30 * M, product="actions")
+        await _spend(db, vendor, D, 500 * M, product="packages")
+        await _ledger_entry(db, incurred_on=D, amount_micros=900 * M)
+        await _schedule(db, name="Usage bill", amount_kind="variable")
+        await _rule(
+            db,
+            None,
+            monthly_ceiling_micros=30 * M,
+            mtd_thresholds_pct=[100],
+            product_filter=["actions"],
+        )
+        report = await _evaluate(db)
+        assert report.unknown_ledger == []
+        [alert] = await _alerts(db, "mtd_threshold")
+        assert alert.vendor_key == "*"
+        assert alert.observed_micros == 30 * M
+
     async def test_a_vendor_ceiling_sees_only_its_connector_spend(
         self, async_db_session
     ) -> None:
@@ -486,7 +525,7 @@ class TestDedupAndStale:
         vendor = await _vendor(db)
         await _complete(db, vendor, D)
         await _rule(db, vendor, daily_abs_micros=50 * M)
-        await _spend(db, vendor, D, 60 * M)
+        await _spend(db, vendor, YESTERDAY, 60 * M)
         first = await _evaluate(db)
         second = await _evaluate(db)
         assert len(first.fired) == 1 and second.fired == []
@@ -501,8 +540,11 @@ class TestDedupAndStale:
         await _complete(db, vendor, date(2026, 9, 28))
         await _evaluate(db)
         [alert] = await _alerts(db, "stale")
-        # The last ok run's instant: one episode per staleness.
-        assert alert.period_key == "2026-09-29T06:00:00Z"
+        # The last ok run's instant, plus the newest run when the episode
+        # was raised: one key per episode.
+        assert alert.period_key == (
+            "2026-09-30T06:00:00Z/run:2026-09-30T06:00:00.000000Z"
+        )
         assert alert.resolved_at is None
         alert.coord_status = "sent"
         await db.flush()
@@ -547,6 +589,56 @@ class TestDedupAndStale:
         stale = await _alerts(db, "stale")
         assert len(stale) == 2
         assert [a.resolved_at is None for a in stale] == [False, True]
+
+    async def test_a_second_episode_with_no_ok_run_between_is_a_new_alert(
+        self, async_db_session
+    ) -> None:
+        """A failed run raises an episode; a failed BACKFILL of an old day
+        (no new ok run) flips the status back to ok and resolves it; a new
+        present-day failure is a second episode — a new row, not swallowed
+        by the first one's key."""
+        from app.models.overview import CostImportRun
+
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(db, vendor, daily_abs_micros=50 * M)
+        await _complete(db, vendor, D)
+
+        async def failed(at: datetime, day: date) -> None:
+            db.add(
+                CostImportRun(
+                    tenant_id=TENANT,
+                    vendor_id=vendor.id,
+                    connector="github_billing",
+                    transport="push",
+                    granularity="day",
+                    status="failed",
+                    started_at=at,
+                    finished_at=at,
+                    period_start=day,
+                    period_end=day,
+                )
+            )
+            await db.flush()
+
+        await failed(NOW - timedelta(hours=3), TODAY)
+        await _evaluate(db)
+        [first] = await _alerts(db, "stale")
+        assert first.resolved_at is None
+        # A rejected backfill of an old day says nothing about the present.
+        await failed(NOW - timedelta(hours=2), date(2026, 9, 1))
+        await _evaluate(db)
+        [first] = await _alerts(db, "stale")
+        assert first.resolved_at is not None
+        await failed(NOW - timedelta(hours=1), TODAY)
+        await _evaluate(db)
+        # While the second episode stands, a later tick adds nothing more.
+        await failed(NOW - timedelta(minutes=30), TODAY)
+        await _evaluate(db)
+        stale = await _alerts(db, "stale")
+        assert len(stale) == 2
+        assert [a.resolved_at is None for a in stale] == [False, True]
+        assert stale[0].period_key != stale[1].period_key
 
     async def test_a_seeded_connector_with_no_rule_is_not_stale_noise(
         self, async_db_session
@@ -639,6 +731,7 @@ async def _busy_day(db: AsyncSession) -> Any:
     for day in history:
         await _spend(db, vendor, day, 10 * M)
     await _spend(db, vendor, D, 360 * M)
+    await _spend(db, vendor, YESTERDAY, 60 * M, scope="repo-c")
     await _spend(db, vendor, TODAY, 250 * M, scope="repo-b")
     await _rule(
         db,

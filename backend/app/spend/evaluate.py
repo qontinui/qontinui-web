@@ -38,7 +38,9 @@ Guards
   attributed or not (``app.spend.ledger``) — and is not evaluated at all while
   that ledger money is UNKNOWN (a variable period awaiting its amount) or in
   another currency: a crossing computed over a figure with a hole in it would
-  be a guess.
+  be a guess. An org-wide rule WITH a ``product_filter`` reads only the
+  connector lines of those products: the filter names provider products, and
+  Costs-ledger money has no product, so it is outside every filtered rule.
 """
 
 from __future__ import annotations
@@ -155,11 +157,14 @@ def _vendor_crossings(
     report: EvaluationReport,
     *,
     money: bool = True,
+    stale_open: bool = False,
 ) -> list[_Crossing]:
     """Every crossing for one connector vendor. ``money=False`` (a vendor
     with figures in a foreign currency) runs only the stale rule — its money
     rules would sum the wrong figures, but whether its data is fresh is
-    still known and still alerts. ``rows`` are its connector
+    still known and still alerts. ``stale_open`` — an unresolved stale
+    alert already stands for this vendor, so the episode is already raised.
+    ``rows`` are its connector
     rows with scheduled renewals removed (what the daily and spike rules
     read); ``all_rows`` are all of them (what a ceiling reads — a connector
     charge is real spend against it even when it looks like a renewal)."""
@@ -184,17 +189,25 @@ def _vendor_crossings(
     # Stale (decision 5). A vendor with a connector that has never run is
     # flagged only once a rule says data is expected from it — a seeded,
     # not-yet-collected connector is "never", which the page already shows.
-    if fresh.status in ("stale", "failed") or (
-        fresh.status == "never" and rule is not None
+    if not stale_open and (
+        fresh.status in ("stale", "failed")
+        or (fresh.status == "never" and rule is not None)
     ):
-        # Keyed on the last ok run's INSTANT, not its day: a vendor that goes
-        # stale, recovers and goes stale again on one day is two episodes,
-        # and the second must not collide with the first, resolved, row.
+        # One alert per EPISODE. An episode is raised once (``stale_open``
+        # holds it while it stands) and keyed on the last ok run's instant
+        # plus the run that was newest when it was raised, so a second
+        # episode — even one with no new ok run since the first resolved,
+        # e.g. after a failed backfill of an old day flipped the status back
+        # to ok — gets a new key instead of colliding with the resolved row.
         since = (
             fresh.last_ok_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             if fresh.last_ok_at
             else "never"
         )
+        if fresh.last_run_started_at is not None:
+            since += "/run:" + fresh.last_run_started_at.astimezone(UTC).strftime(
+                "%Y-%m-%dT%H:%M:%S.%fZ"
+            )
         out.append(
             _Crossing(
                 rule="stale",
@@ -424,12 +437,26 @@ async def evaluate_tenant(
         key = (vendor_key, period)
         existing_mtd[key] = max(existing_mtd.get(key, 0), threshold)
 
+    open_stale = set(
+        (
+            await db.execute(
+                select(SpendAlert.vendor_id).where(
+                    SpendAlert.tenant_id == tenant_id,
+                    SpendAlert.rule == "stale",
+                    SpendAlert.resolved_at.is_(None),
+                )
+            )
+        ).scalars()
+    )
+
     crossings: list[_Crossing] = []
     for vendor in vendors:
         if vendor.connector is None:
             continue
         f = fresh[vendor.id]
+        stale_open = vendor.id in open_stale
         if f.status == "ok":
+            stale_open = False
             resolved = await db.execute(
                 update(SpendAlert)
                 .where(
@@ -455,6 +482,7 @@ async def evaluate_tenant(
                 # Foreign-currency vendor: stale raise/resolve still run;
                 # the money rules (daily, spike, month-to-date) do not.
                 money=vendor.id not in foreign,
+                stale_open=stale_open,
             )
         )
 
@@ -486,23 +514,31 @@ async def evaluate_tenant(
                     )
         if org_rule.monthly_ceiling_micros and org_rule.mtd_thresholds_pct:
             # Org-wide: every vendor's connector spend plus ALL the Costs
-            # ledger's money this month, attributed or not.
-            holes = sorted(
-                {
-                    f"{u.label} on {u.day.isoformat()} (amount not recorded)"
-                    for u in ledger.unknown
-                    if month_start <= u.day <= today
-                }
-            )
-            names = {v.id: v.name for v in vendors}
-            holes += sorted(
-                {
-                    f"{names.get(o, UNATTRIBUTED_LABEL) if o else UNATTRIBUTED_LABEL}"
-                    " (Costs-ledger money in another currency)"
-                    for o, day in ledger.foreign_on
-                    if month_start <= day <= today
-                }
-            )
+            # ledger's money this month, attributed or not — unless the rule
+            # has a product_filter. A product_filter names PROVIDER products
+            # (what a connector reports per line item); ledger money has no
+            # product, so a filtered rule counts only the connector lines it
+            # names, exactly as a filtered vendor rule does, and the ledger's
+            # unknown or foreign periods cannot make it UNKNOWN.
+            ledger_counted = not pf
+            holes: list[str] = []
+            if ledger_counted:
+                holes = sorted(
+                    {
+                        f"{u.label} on {u.day.isoformat()} (amount not recorded)"
+                        for u in ledger.unknown
+                        if month_start <= u.day <= today
+                    }
+                )
+                names = {v.id: v.name for v in vendors}
+                holes += sorted(
+                    {
+                        f"{names.get(o, UNATTRIBUTED_LABEL) if o else UNATTRIBUTED_LABEL}"
+                        " (Costs-ledger money in another currency)"
+                        for o, day in ledger.foreign_on
+                        if month_start <= day <= today
+                    }
+                )
             if holes:
                 report.unknown_ledger = holes
                 logger.warning(
@@ -511,9 +547,14 @@ async def evaluate_tenant(
                     reasons=holes[:20],
                 )
             else:
+                counted = (
+                    [*connector_rows, *ledger.rows]
+                    if ledger_counted
+                    else connector_rows
+                )
                 mtd = sum(
                     r.net_micros
-                    for r in [*connector_rows, *ledger.rows]
+                    for r in counted
                     if month_start <= r.day <= today and _matches(r.product, pf)
                 )
                 crossings.extend(

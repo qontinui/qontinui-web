@@ -252,9 +252,11 @@ def _window(
 ) -> int | None:
     """An owner's total over ``[lo, hi]``, or ``None`` when it is UNKNOWN: the
     vendor is not known, a connector day in the window was never fetched (a
-    gap is not $0), or a ledger period in it is awaiting its amount (not $0
-    either). Today counts only for a window that is today alone; a longer
-    window runs through yesterday plus whatever of today is fetched."""
+    gap is not $0), or a day in it is in ``awaiting`` — a ledger period
+    awaiting its amount (not $0 either) or a day holding money in another
+    currency (its USD part alone is not the total). Today counts only for a
+    window that is today alone; a longer window runs through yesterday plus
+    whatever of today is fetched."""
     if not f.known:
         return None
     if any(lo <= d <= hi for d in awaiting):
@@ -322,26 +324,31 @@ async def _line_item_day_totals(
     ]
 
 
-async def _vendors_with_foreign_line_items(
+async def _foreign_line_item_days(
     db: AsyncSession, tenant_id: UUID, vendor_ids: list[UUID], start: date, end: date
-) -> set[UUID]:
+) -> dict[UUID, set[date]]:
+    """Per vendor, the days in ``[start, end]`` holding a provider line item
+    in a currency other than :data:`SUMMARY_CURRENCY`. Such a day makes every
+    window that contains it UNKNOWN for that vendor: its USD part alone is
+    not the vendor's spend."""
+    out: dict[UUID, set[date]] = defaultdict(set)
     if not vendor_ids:
-        return set()
-    return set(
-        (
-            await db.execute(
-                select(SpendLineItem.vendor_id)
-                .where(
-                    SpendLineItem.tenant_id == tenant_id,
-                    SpendLineItem.vendor_id.in_(vendor_ids),
-                    SpendLineItem.currency != SUMMARY_CURRENCY,
-                    SpendLineItem.period_start >= start,
-                    SpendLineItem.period_start <= end,
-                )
-                .distinct()
+        return out
+    for vid, day in (
+        await db.execute(
+            select(SpendLineItem.vendor_id, SpendLineItem.period_start)
+            .where(
+                SpendLineItem.tenant_id == tenant_id,
+                SpendLineItem.vendor_id.in_(vendor_ids),
+                SpendLineItem.currency != SUMMARY_CURRENCY,
+                SpendLineItem.period_start >= start,
+                SpendLineItem.period_start <= end,
             )
-        ).scalars()
-    )
+            .distinct()
+        )
+    ).all():
+        out[vid].add(day)
+    return out
 
 
 async def _series(
@@ -506,11 +513,19 @@ async def build_summary(
         by_owner[row.vendor_id].append(row)
     for row in ledger.rows:
         by_owner[row.vendor_id].append(row)
-    # The whole loaded window: a foreign-currency row last month makes
-    # last_month and month-to-date as unknown as one inside [start, end].
-    other_currency = await _vendors_with_foreign_line_items(
-        db, tenant_id, ids, load_start, load_end
-    ) | {o for o in ledger.foreign if o is not None}
+    # The whole loaded window, per owner and day: a window containing a
+    # foreign-currency row (line item or ledger) is UNKNOWN for that owner —
+    # its USD part alone is not the owner's spend.
+    foreign_days: dict[UUID | None, set[date]] = defaultdict(set)
+    for vid, days in (
+        await _foreign_line_item_days(db, tenant_id, ids, load_start, load_end)
+    ).items():
+        foreign_days[vid] |= days
+    for owner, day in ledger.foreign_on:
+        foreign_days[owner].add(day)
+    other_currency = {o for o in ledger.foreign if o is not None} | {
+        o for o, days in foreign_days.items() if o is not None and days
+    }
 
     yesterday = today - timedelta(days=1)
     range_end = end if end < today else today
@@ -525,8 +540,15 @@ async def build_summary(
         ceiling = rule.monthly_ceiling_micros if rule else None
         has_connector = spec is not None
 
+        # An awaiting day and a foreign-currency day both null every window
+        # that contains them.
         window = partial(
-            _window, f, has_connector, vrows, today=today, awaiting=awaiting
+            _window,
+            f,
+            has_connector,
+            vrows,
+            today=today,
+            awaiting=awaiting | foreign_days.get(vendor.id, set()),
         )
 
         mtd = window(month_start, today)
@@ -585,7 +607,12 @@ async def build_summary(
         uawaiting = ledger.unknown_days(None)
 
         uwindow = partial(
-            _window, _MANUAL, False, urows, today=today, awaiting=uawaiting
+            _window,
+            _MANUAL,
+            False,
+            urows,
+            today=today,
+            awaiting=uawaiting | foreign_days.get(None, set()),
         )
 
         foreign = None in ledger.foreign

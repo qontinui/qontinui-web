@@ -13,13 +13,17 @@ them from there (``app.spend.ledger``).
 
 from __future__ import annotations
 
+import collections
+import math
 import re
 from datetime import datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -50,6 +54,11 @@ ConnectorKey = Literal[
     "upstash_billing",
 ]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+#: Stored without outer whitespace; unique per tenant ignoring case
+#: (``uq_overview_vendors_name``), as ledger attribution matches it.
+VendorName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
 
 assert set(VendorCategory.__args__) == set(VENDOR_CATEGORIES)  # type: ignore[attr-defined]
 assert set(ConnectorKey.__args__) == set(SPEND_CONNECTORS)  # type: ignore[attr-defined]
@@ -61,6 +70,42 @@ _SECRETISH = re.compile(
 )
 
 
+#: A connector_config VALUE with a known credential prefix: GitHub tokens
+#: (classic, fine-grained, OAuth, app), OpenAI/Anthropic-style ``sk-`` keys,
+#: AWS access key ids, Slack tokens.
+_SECRET_PREFIX = re.compile(
+    r"^(gh[pousr]_|github_pat_|sk-|sk_live_|rk_live_|xox[abpors]-)"
+    r"|^(AKIA|ASIA)[A-Z0-9]{16}$"
+)
+#: The shape of a bare generated token: one long run of token characters.
+_TOKEN_SHAPE = re.compile(r"^[A-Za-z0-9+/=_\-]{32,}$")
+_UUID_SHAPE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+#: Shannon entropy, bits per character, above which a token-shaped value is
+#: taken for random (a generated secret) rather than a name or a slug.
+_TOKEN_ENTROPY_BITS = 3.5
+
+
+def _entropy(value: str) -> float:
+    n = len(value)
+    return -sum((c / n) * math.log2(c / n) for c in collections.Counter(value).values())
+
+
+def _looks_like_secret(value: str) -> bool:
+    """A string value that looks like a credential: a known token prefix, or
+    a long high-entropy token (32+ token characters mixing letters and
+    digits). A UUID — an org or account id — is not one."""
+    value = value.strip()
+    if _SECRET_PREFIX.search(value):
+        return True
+    if not _TOKEN_SHAPE.match(value) or _UUID_SHAPE.match(value):
+        return False
+    has_letter = any(c.isalpha() for c in value)
+    has_digit = any(c.isdigit() for c in value)
+    return has_letter and has_digit and _entropy(value) >= _TOKEN_ENTROPY_BITS
+
+
 def _parse_id(value: str) -> UUID:
     try:
         return UUID(value)
@@ -69,9 +114,11 @@ def _parse_id(value: str) -> UUID:
 
 
 def _check_config(config: dict[str, Any] | None) -> None:
-    """Refuse a key that looks like a credential. Raised by the STORE rather
-    than as a pydantic error, because a validation error echoes the input —
-    and the input here may be the very secret being refused."""
+    """Refuse a key named like a credential, or a string value shaped like
+    one (:func:`_looks_like_secret`). Raised by the STORE rather than as a
+    pydantic error, because a validation error echoes the input — and the
+    input here may be the very secret being refused; the refusal names the
+    PATH only, never the value."""
     if not config:
         return
     bad: list[str] = []
@@ -86,9 +133,11 @@ def _check_config(config: dict[str, Any] | None) -> None:
         elif isinstance(value, list):
             for index, inner in enumerate(value):
                 walk(inner, f"{path}[{index}]")
+        elif isinstance(value, str) and _looks_like_secret(value):
+            bad.append(path)
 
     walk(config, "")
-    bad.sort()
+    bad = sorted(set(bad))
     if bad:
         raise StoreRefused(
             422,
@@ -118,7 +167,7 @@ class VendorRead(BaseModel):
 class VendorCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1, max_length=200)
+    name: VendorName
     category: VendorCategory
     preset_key: str | None = Field(default=None, max_length=100)
     connector: ConnectorKey | None = None
@@ -128,7 +177,7 @@ class VendorCreate(BaseModel):
 class VendorUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: VendorName | None = None
     category: VendorCategory | None = None
     preset_key: str | None = Field(default=None, max_length=100)
     connector: ConnectorKey | None = None
@@ -282,15 +331,35 @@ class _OrmStore:
                 422, "unknown_vendor", "There is no such vendor in this project."
             )
 
-    async def _flush(self, ctx: StoreContext, add: Any = None) -> None:
-        """Flush inside a savepoint, so a duplicate refused by a unique
-        constraint leaves the request's transaction usable for the 409."""
+    async def _flush(
+        self,
+        ctx: StoreContext,
+        add: Any = None,
+        changed: Any = None,
+        changes: dict[str, Any] | None = None,
+    ) -> None:
+        """Write inside a savepoint, so a duplicate refused by a unique
+        constraint leaves the request's transaction usable for the 409.
+
+        An update's ``changes`` are applied to ``changed`` INSIDE the
+        savepoint: ``begin_nested`` flushes pending state first, so edits
+        made before it would hit the constraint outside the savepoint and
+        poison the whole transaction. On refusal the row is taken out of
+        the session (an added row expunged, a changed row's edits expired),
+        or the next autoflush would replay the same violation."""
         try:
             async with ctx.db.begin_nested():
                 if add is not None:
                     ctx.db.add(add)
+                if changed is not None:
+                    for key, value in (changes or {}).items():
+                        setattr(changed, key, value)
                 await ctx.db.flush()
         except IntegrityError as exc:
+            if add is not None and add in ctx.db:
+                ctx.db.expunge(add)
+            if changed is not None:
+                ctx.db.expire(changed)
             raise self._duplicate() from exc
 
     async def list(
@@ -343,17 +412,24 @@ class _OrmStore:
         for name in self.vendor_fields:
             if name in changes:
                 await self._check_vendor(ctx, changes[name])
-        changed = False
-        for key, value in changes.items():
-            if getattr(row, key) != value:
-                setattr(row, key, value)
-                changed = True
-        if not changed:
+        diff = {k: v for k, v in changes.items() if getattr(row, k) != v}
+        if not diff:
             return before, before
-        self._check(row)
-        row.version += 1
-        row.updated_by = ctx.access.actor
-        await self._flush(ctx)
+        # Checked on a detached copy, so a refused edit never touches the
+        # session's row (an autoflush would otherwise write it anyway).
+        columns = [a.key for a in sa_inspect(row).mapper.column_attrs]
+        probe = SimpleNamespace(**{k: getattr(row, k) for k in columns})
+        for key, value in diff.items():
+            setattr(probe, key, value)
+        self._check(probe)
+        final = {
+            k: getattr(probe, k)
+            for k in columns
+            if getattr(probe, k) != getattr(row, k)
+        }
+        final["version"] = row.version + 1
+        final["updated_by"] = ctx.access.actor
+        await self._flush(ctx, changed=row, changes=final)
         await ctx.db.refresh(row)
         return before, self._read(row)
 

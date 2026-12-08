@@ -5,7 +5,10 @@ day with no entry might be a $0 day or a day nobody fetched, and only the runs
 can tell those apart.
 
 * A day ``D`` is **complete** when an ``ok`` day/range run covering it finished
-  after ``D`` ended (UTC). Month reconciliation runs never count.
+  more than the connector's ``expected_lag_hours`` after ``D`` ended (UTC): a
+  provider still settling a day can return part of it, so a run inside the lag
+  fetched the day without completing it. Month reconciliation runs never
+  count.
 * The vendor is **stale** when the newest complete day is older than the
   latest day the connector should already serve: the day whose end lies more
   than ``expected_lag_hours + 12`` hours in the past. The lag is declared per
@@ -63,6 +66,9 @@ class Freshness:
     oldest_covered_day: date | None = None
     #: The finish time of the newest failed run, when the last run failed.
     last_failed_at: datetime | None = None
+    #: When the vendor's newest day/range run started (any status) — what a
+    #: stale alert keys a NEW episode on.
+    last_run_started_at: datetime | None = None
 
     @property
     def known(self) -> bool:
@@ -87,10 +93,18 @@ def _fetched(run: CostImportRun) -> list[date]:
     return days
 
 
-def _covered(run: CostImportRun) -> list[date]:
+def last_complete_day(finished_at: datetime, lag_hours: int) -> date:
+    """The newest day a run finishing at ``finished_at`` completed: the last
+    day that ended at least ``lag_hours`` before the run finished."""
+    return (
+        finished_at.astimezone(UTC) - timedelta(hours=lag_hours)
+    ).date() - timedelta(days=1)
+
+
+def _covered(run: CostImportRun, lag_hours: int) -> list[date]:
     if run.period_start is None or run.period_end is None or run.finished_at is None:
         return []
-    last_complete = run.finished_at.astimezone(UTC).date() - timedelta(days=1)
+    last_complete = last_complete_day(run.finished_at, lag_hours)
     last = min(run.period_end, last_complete)
     days: list[date] = []
     current = run.period_start
@@ -100,22 +114,30 @@ def _covered(run: CostImportRun) -> list[date]:
     return days
 
 
+# ``lag.hours`` is each vendor's connector lag, so "complete" here is the same
+# predicate as :func:`last_complete_day`.
 _RUN_FACTS = text(
     """
-    SELECT vendor_id,
-           max(finished_at) FILTER (WHERE status = 'ok') AS last_ok_at,
-           max(LEAST(period_end, (finished_at AT TIME ZONE 'UTC')::date - 1))
-               FILTER (WHERE status = 'ok'
-                       AND period_end IS NOT NULL
-                       AND finished_at IS NOT NULL
-                       AND (finished_at AT TIME ZONE 'UTC')::date - 1 >= period_start)
+    SELECT r.vendor_id,
+           max(r.finished_at) FILTER (WHERE r.status = 'ok') AS last_ok_at,
+           max(LEAST(r.period_end,
+                     ((r.finished_at AT TIME ZONE 'UTC')
+                        - make_interval(hours => lag.hours))::date - 1))
+               FILTER (WHERE r.status = 'ok'
+                       AND r.period_end IS NOT NULL
+                       AND r.finished_at IS NOT NULL
+                       AND ((r.finished_at AT TIME ZONE 'UTC')
+                              - make_interval(hours => lag.hours))::date - 1
+                           >= r.period_start)
                AS newest_complete_day,
-           min(period_start) FILTER (WHERE status = 'ok') AS oldest_covered_day
-      FROM overview.cost_import_runs
-     WHERE tenant_id = :tenant
-       AND vendor_id = ANY(:ids)
-       AND granularity <> 'month'
-     GROUP BY vendor_id
+           min(r.period_start) FILTER (WHERE r.status = 'ok') AS oldest_covered_day
+      FROM overview.cost_import_runs r
+      JOIN unnest(CAST(:ids AS uuid[]), CAST(:lags AS integer[]))
+           AS lag(vendor_id, hours)
+        ON lag.vendor_id = r.vendor_id
+     WHERE r.tenant_id = :tenant
+       AND r.granularity <> 'month'
+     GROUP BY r.vendor_id
     """
 )
 
@@ -130,6 +152,11 @@ _LAST_RUN = text(
      ORDER BY vendor_id, started_at DESC
     """
 )
+
+
+def _lag_hours(vendor: Vendor) -> int:
+    spec = connector_spec(vendor.connector)
+    return spec.expected_lag_hours if spec is not None else 0
 
 
 async def vendor_freshness(
@@ -157,7 +184,13 @@ async def vendor_freshness(
     if not ids:
         return {}
     params = {"tenant": tenant_id, "ids": ids}
-    facts = {row.vendor_id: row for row in (await db.execute(_RUN_FACTS, params)).all()}
+    lags = {v.id: _lag_hours(v) for v in vendors}
+    facts = {
+        row.vendor_id: row
+        for row in (
+            await db.execute(_RUN_FACTS, {**params, "lags": [lags[i] for i in ids]})
+        ).all()
+    }
     last_runs = {
         row.vendor_id: row for row in (await db.execute(_LAST_RUN, params)).all()
     }
@@ -193,13 +226,13 @@ async def vendor_freshness(
             out[vendor.id] = Freshness(status="never", reason="no import has run")
             continue
         fact = facts.get(vendor.id)
-        fresh = Freshness(status="ok")
+        fresh = Freshness(status="ok", last_run_started_at=last.started_at)
         if fact is not None:
             fresh.last_ok_at = fact.last_ok_at
             fresh.newest_complete_day = fact.newest_complete_day
             fresh.oldest_covered_day = fact.oldest_covered_day
         for run in by_vendor.get(vendor.id, []):
-            fresh.complete_days.update(_covered(run))
+            fresh.complete_days.update(_covered(run, spec.expected_lag_hours))
             fresh.covered_days.update(_fetched(run))
         # A failed run decides the status only when it is about the present:
         # a rejected backfill of an old day says nothing about whether the

@@ -312,7 +312,8 @@ REGISTRY: dict[str, ResourceSpec] = {
                 "(vendor_id null): monthly_ceiling_micros with "
                 "mtd_thresholds_pct, daily_abs_micros, spike_multiplier over "
                 "median_window_days, and product_filter (which provider "
-                "products the rule counts). Money is integer micros. Filter: "
+                "products the rule counts; a filtered rule counts no Costs-ledger "
+                "money, which has no product). Money is integer micros. Filter: "
                 "vendor_id."
             ),
             permission="project_admin",

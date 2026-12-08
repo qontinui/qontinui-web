@@ -48,7 +48,10 @@ pytestmark = pytest.mark.asyncio
 
 TENANT_A = UUID("aaaaaaaa-0000-4000-8000-0000000000a1")
 TENANT_B = UUID("bbbbbbbb-0000-4000-8000-0000000000b2")
-NOW = datetime(2026, 10, 3, 12, 0, tzinfo=UTC)
+# The fixture's day (10-02) is complete only once GitHub's 24 h lag has run
+# out after it (from 10-04 00:00), so the clock reads a day after that: the
+# ingests below are the fetch that completed it. Yesterday is 10-03.
+NOW = datetime(2026, 10, 4, 12, 0, tzinfo=UTC)
 FIXTURE = (
     Path(__file__).parent / "fixtures" / "spend" / "github_usage_day_2026-10-02.json"
 )
@@ -201,14 +204,40 @@ async def _ingest(
     raw: Any,
     query: dict[str, int] | None = None,
     tenant: UUID = TENANT_A,
+    *,
+    request_logging: bool = False,
 ) -> httpx.Response:
-    """POST with ONLY the import token — no session at all."""
+    """POST with ONLY the import token — no session at all.
+    ``request_logging`` mounts the request-logging middleware ``app.main``
+    installs (``LoggingMiddleware`` inside ``RequestIDMiddleware``), so what
+    production would log about the request is actually logged."""
     app = _app(db, user, tenant, ())
+    if request_logging:
+        from app.middleware.logging_middleware import LoggingMiddleware
+        from app.middleware.request_id import RequestIDMiddleware
+
+        app.add_middleware(LoggingMiddleware)
+        app.add_middleware(RequestIDMiddleware)
     async with _client(app, {"Authorization": f"Bearer {token}"}) as c:
         return await c.post(
             f"{SPEND}/ingest/github_billing",
             json={"vendor_id": vendor_id, "query": query or DAY, "raw": raw},
         )
+
+
+async def _fetched_nothing(
+    db: AsyncSession, user: Any, token: str, vendor_id: str, day: int
+) -> None:
+    """An ok fetch of October ``day`` that stated no line: a known $0."""
+    resp = await _ingest(
+        db,
+        user,
+        token,
+        vendor_id,
+        {"usageItems": []},
+        query={"year": 2026, "month": 10, "day": day},
+    )
+    assert resp.status_code == 201, resp.text
 
 
 async def _summary(client: httpx.AsyncClient, **params: Any) -> dict[str, Any]:
@@ -674,13 +703,30 @@ class TestImportTokens:
     async def test_the_token_value_is_never_logged(
         self, async_db_session, api_user, admin, capsys, caplog
     ) -> None:
+        import logging
+
+        caplog.set_level(logging.DEBUG)
         vendor = await _vendor(admin)
         token = await _token(admin)
-        await _ingest(async_db_session, api_user, token, vendor, {"bad": True})
-        await _ingest(async_db_session, api_user, token, vendor, _fixture())
+        capsys.readouterr()  # only what the two ingests log below
+        await _ingest(
+            async_db_session,
+            api_user,
+            token,
+            vendor,
+            {"bad": True},
+            request_logging=True,
+        )
+        await _ingest(
+            async_db_session, api_user, token, vendor, _fixture(), request_logging=True
+        )
         captured = capsys.readouterr()
-        assert token not in captured.out + captured.err
-        assert token not in caplog.text
+        logged = captured.out + captured.err + caplog.text
+        # The control: the real request log WAS written for these requests,
+        # so the absence below is a statement about it, not about silence.
+        assert "/spend/ingest/github_billing" in logged
+        assert token not in logged
+        assert token.removeprefix("qsit_") not in logged
 
 
 class TestUnknownIsNotZero:
@@ -694,13 +740,14 @@ class TestUnknownIsNotZero:
             async_db_session, api_user, token, zero, {"usageItems": []}
         )
         assert resp.status_code == 201
-        summary = await _summary(admin, **{"from": "2026-10-02", "to": "2026-10-02"})
+        await _fetched_nothing(async_db_session, api_user, token, zero, 3)
+        summary = await _summary(admin, **{"from": "2026-10-02", "to": "2026-10-03"})
         vendors = {v["id"]: v for v in summary["vendors"]}
         assert vendors[zero]["status"] == "ok"
-        # 10-02 was fetched and stated nothing: a real $0.
+        # 10-03 was fetched and stated nothing: a real $0.
         assert vendors[zero]["yesterday_micros"] == 0
         # 10-01 was never fetched, so the month so far is UNKNOWN, not $0;
-        # and today (10-03) has not been fetched at all.
+        # and today (10-04) has not been fetched at all.
         assert vendors[zero]["month_to_date_micros"] is None
         assert vendors[zero]["today_micros"] is None
         assert vendors[never]["status"] == "never"
@@ -731,9 +778,10 @@ class TestUnknownIsNotZero:
             day1,
             query={"year": 2026, "month": 10, "day": 1},
         )
+        await _fetched_nothing(async_db_session, api_user, token, vendor, 3)
         github = (await _summary(admin))["vendors"][0]
         assert github["month_to_date_micros"] == 2 * sum(_per_repo(raw).values())
-        assert github["today_micros"] is None  # 10-03 still unfetched
+        assert github["today_micros"] is None  # 10-04 still unfetched
 
     async def test_a_rejected_backfill_does_not_unknow_the_present(
         self, async_db_session, api_user, admin
@@ -804,6 +852,51 @@ async def _schedule(client: httpx.AsyncClient, **body: Any) -> dict[str, Any]:
         **body,
     }
     return await _ledger(client, "recurring-costs", **payload)
+
+
+class TestLagAwareCompleteness:
+    async def test_a_day_is_complete_only_after_the_connectors_lag(
+        self, async_db_session, admin
+    ) -> None:
+        """AWS declares 48 h, so day D is complete only from D+3 00:00 (48 h
+        after D ended). A run finishing at D+1 00:30 fetched D without
+        completing it, so did one at D+2 00:30; one at D+3 00:30 completes
+        it."""
+        from app.models.overview import CostImportRun, Vendor
+        from app.spend.freshness import vendor_freshness
+
+        vendor_id = await _vendor(admin, "AWS", "aws_cost_explorer", "cloud")
+        vendor = await async_db_session.get(Vendor, UUID(vendor_id))
+        day = date(2026, 10, 1)
+
+        async def ran(finished: datetime) -> date | None:
+            async_db_session.add(
+                CostImportRun(
+                    tenant_id=TENANT_A,
+                    vendor_id=UUID(vendor_id),
+                    connector="aws_cost_explorer",
+                    transport="push",
+                    granularity="day",
+                    status="ok",
+                    started_at=finished,
+                    finished_at=finished,
+                    period_start=day,
+                    period_end=day,
+                )
+            )
+            await async_db_session.flush()
+            fresh = (
+                await vendor_freshness(
+                    async_db_session, TENANT_A, [vendor], finished, since=day
+                )
+            )[UUID(vendor_id)]
+            assert day in fresh.covered_days  # fetched, every time
+            assert (fresh.newest_complete_day == day) is (day in fresh.complete_days)
+            return fresh.newest_complete_day
+
+        assert await ran(datetime(2026, 10, 2, 0, 30, tzinfo=UTC)) is None
+        assert await ran(datetime(2026, 10, 3, 0, 30, tzinfo=UTC)) is None
+        assert await ran(datetime(2026, 10, 4, 0, 30, tzinfo=UTC)) == day
 
 
 class TestLedger:
@@ -901,7 +994,7 @@ class TestLedger:
         await _ledger(
             admin,
             "cost-entries",
-            incurred_on="2026-10-02",
+            incurred_on="2026-10-03",
             description="USB hub",
             vendor="GitHub Store",  # not an exact match
             amount_micros=50_000_000,
@@ -1124,6 +1217,80 @@ class TestCurrencyAndCeiling:
                 ("Pro plan", 2_000_000)
             ]
 
+    async def test_a_foreign_day_nulls_every_window_that_holds_it(
+        self, async_db_session, api_user, admin
+    ) -> None:
+        """A vendor's USD part alone is not its spend: each figure whose
+        window holds a foreign-currency line is null — ceiling_pct too —
+        while a window without one stays a number."""
+        from app.models.overview import SpendLineItem
+
+        vendor = await _vendor(admin)
+        token = await _token(admin)
+        await _fetched_nothing(async_db_session, api_user, token, vendor, 1)
+        await _ingest(async_db_session, api_user, token, vendor, _fixture())
+        await _fetched_nothing(async_db_session, api_user, token, vendor, 3)
+        resp = await admin.post(
+            f"{SPEND}/rules",
+            json={"vendor_id": vendor, "monthly_ceiling_micros": 750_000_000},
+        )
+        assert resp.status_code == 201, resp.text
+        # The control: every October day through yesterday is fetched in USD.
+        before = (await _summary(admin))["vendors"][0]
+        assert before["month_to_date_micros"] == sum(_per_repo(_fixture()).values())
+        assert before["ceiling_pct"] is not None
+
+        async_db_session.add(
+            SpendLineItem(
+                tenant_id=TENANT_A,
+                vendor_id=UUID(vendor),
+                source="connector",
+                source_ref="eur-1",
+                description="Seats billed in euros",
+                amount_micros=9_000_000,
+                currency="EUR",
+                period_start=date(2026, 10, 2),
+                period_end=date(2026, 10, 2),
+            )
+        )
+        await async_db_session.commit()
+        summary = await _summary(admin)
+        (github,) = summary["vendors"]
+        assert github["month_to_date_micros"] is None
+        assert github["ceiling_pct"] is None
+        assert github["ceiling_basis_micros"] is None
+        # 10-03 holds no foreign line: still a known $0.
+        assert github["yesterday_micros"] == 0
+        assert summary["totals"]["unknown_vendors"] == ["GitHub"]
+
+    async def test_foreign_ledger_money_nulls_the_vendors_figures(self, admin) -> None:
+        vendor = await _vendor(admin, "Hetzner", None, "cloud")
+        await _ledger(
+            admin,
+            "cost-entries",
+            incurred_on="2026-10-02",
+            description="Server",
+            vendor="Hetzner",
+            amount_micros=20_000_000,
+            currency="USD",
+        )
+        await _ledger(
+            admin,
+            "cost-entries",
+            incurred_on="2026-10-03",
+            description="Backup box",
+            vendor="Hetzner",
+            amount_micros=4_000_000,
+            currency="EUR",
+        )
+        (row,) = (await _summary(admin))["vendors"]
+        assert row["id"] == vendor
+        assert row["month_to_date_micros"] is None
+        assert row["yesterday_micros"] is None
+        # Windows without the euro day stay numbers.
+        assert row["today_micros"] == 0
+        assert row["last_month_micros"] == 0
+
     async def test_a_connector_row_in_another_currency_is_left_out_and_named(
         self, async_db_session, api_user, admin
     ) -> None:
@@ -1179,6 +1346,7 @@ class TestCurrencyAndCeiling:
             query={"year": 2026, "month": 10, "day": 1},
         )
         await _ingest(async_db_session, api_user, token, vendor, day2)
+        await _fetched_nothing(async_db_session, api_user, token, vendor, 3)
         resp = await admin.post(
             f"{SPEND}/rules",
             json={
@@ -1195,6 +1363,8 @@ class TestCurrencyAndCeiling:
         assert github["month_to_date_micros"] == actions + 5_000_000
         assert github["ceiling_pct"] == round(actions * 100 / 750_000_000, 1)
         assert github["oldest_covered_day"] == "2026-10-01"
+        # Fetched at 10-04 12:00 with a 24 h lag: complete through 10-02;
+        # the 10-03 fetch covers it without completing it yet.
         assert github["newest_complete_day"] == "2026-10-02"
 
 
@@ -1340,6 +1510,73 @@ class TestResources:
         )
         assert resp.status_code == 422
         assert "nope" not in resp.text
+
+    async def test_vendor_names_are_unique_ignoring_case_and_whitespace(
+        self, admin
+    ) -> None:
+        """Ledger attribution matches vendor names ignoring case and outer
+        whitespace, so the store refuses names that would collide there."""
+        await _vendor(admin)  # "GitHub"
+        for name in ("github", " GITHUB ", "GitHub\t"):
+            resp = await admin.post(
+                f"{SPEND}/vendors", json={"name": name, "category": "saas"}
+            )
+            assert resp.status_code == 409, (name, resp.text)
+            assert resp.json()["error"] == "name_taken"
+        other = await _vendor(admin, "Elsewhere", None, "saas")
+        resp = await admin.patch(
+            f"{SPEND}/vendors/{other}",
+            json={"name": "  github"},
+            headers={"If-Match": '"1"'},
+        )
+        assert resp.status_code == 409, resp.text
+        # Stored without outer whitespace.
+        resp = await admin.post(
+            f"{SPEND}/vendors", json={"name": "  Hetzner  ", "category": "cloud"}
+        )
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["item"]["name"] == "Hetzner"
+
+    async def test_connector_config_refuses_secret_shaped_values(self, admin) -> None:
+        secrets = [
+            "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+            "github_pat_11ABCDEFG0123456789_abcdefghijklmnop",
+            "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+            "AKIAIOSFODNN7EXAMPLE",
+            "x7Gq2LmP9vR4tY8wZ1kN3bH6jD5fS0aC",  # a bare generated token
+        ]
+        for secret in secrets:
+            resp = await admin.post(
+                f"{SPEND}/vendors",
+                json={
+                    "name": "Vercel",
+                    "category": "cloud",
+                    "connector": "vercel_billing",
+                    # An innocent key name: only the value gives it away.
+                    "connector_config": {"team": {"ref": secret}},
+                },
+            )
+            assert resp.status_code == 422, secret
+            assert resp.json()["error"] == "credential_in_config"
+            assert secret not in resp.text
+            assert "team.ref" in resp.text
+        # Ordinary settings — names, ids, ARNs, regions — are accepted.
+        resp = await admin.post(
+            f"{SPEND}/vendors",
+            json={
+                "name": "AWS",
+                "category": "cloud",
+                "connector": "aws_cost_explorer",
+                "connector_config": {
+                    "account_id": "123456789012",
+                    "org_id": "550e8400-e29b-41d4-a716-446655440000",
+                    "role_arn": "arn:aws:iam::123456789012:role/CostExplorerRead",
+                    "region": "us-east-1",
+                    "label": "my-very-long-organization-name-for-billing",
+                },
+            },
+        )
+        assert resp.status_code == 201, resp.text
 
     async def test_writes_are_audited(self, async_db_session, admin) -> None:
         from app.models.overview import ChangeLog
