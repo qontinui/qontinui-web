@@ -619,8 +619,9 @@ def test_eviction_reads_the_key_positions_the_handler_builds():
     assert any(k[admin_dev._K_GATE_ID] == "0123abcd" for k in keys)
 
 
-def test_one_gate_id_in_two_cases_is_one_cache_entry():
-    """Break: key the cache on gate_id as sent (review 22 A4)."""
+def test_one_gate_id_however_written_is_one_cache_entry():
+    """Break: key the cache on gate_id as sent, or keep its hyphens (review 22
+    A4, review 23 finding 6)."""
     from app.api.v1.endpoints import admin_dev
 
     client = TestClient(_build_test_app())
@@ -630,6 +631,7 @@ def test_one_gate_id_in_two_cases_is_one_cache_entry():
     ):
         client.get("/api/v1/admin-dev/overview?gate_id=0123ABCD")
         client.get("/api/v1/admin-dev/overview?gate_id=0123abcd")
+        client.get("/api/v1/admin-dev/overview?gate_id=0123-abcd")
     ids = [
         k[admin_dev._K_GATE_ID]
         for k in admin_dev._last_good_cache

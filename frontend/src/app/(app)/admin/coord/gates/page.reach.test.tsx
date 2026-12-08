@@ -1627,8 +1627,8 @@ describe("select, empty states, order and frozen anchors", () => {
   });
 
   it("29g: a walk whose kept stamp does not parse reads 'of unknown age', not the newest read's", async () => {
-    // Break: date the notice by `generated_at` when no kept stamp is readable,
-    // or let the walk's last fresh page keep the bad stamp (review 22 A1).
+    // Break: date the notice by `generated_at` when no kept stamp is readable
+    // (review 22 A1).
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(NOW);
     const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
@@ -2309,6 +2309,53 @@ describe("review round 9: Load more counts, id-lookup refresh", () => {
     expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
       "400 shown of 450 matching"
     );
+  });
+
+  it("50b: a Load more answered fresh after a kept page 1 keeps the reconnecting notice", async () => {
+    // Break: take the loaded set's staleness from the newest page alone
+    // (review 23 A2).
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    const rows = Array.from({ length: 450 }, (_, i) => gate(i + 1));
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      o.cursor || o.limit === 1
+        ? serve(rows, o)
+        : {
+            ...serve(rows, o),
+            coord_reconnecting: true,
+            last_good_generated_at: new Date(NOW - 300_000).toISOString(),
+          }
+    );
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(200));
+    fireEvent.click(screen.getByTestId("gates-load-more"));
+    await waitFor(() => expect(rowIds()).toHaveLength(400));
+    expect(screen.getByTestId("gates-coord-reconnecting").textContent).toMatch(
+      /showing data from 5m( \d+s)? ago/
+    );
+  });
+
+  it("51b: a new id search shows nothing of the previous id's lookup while its own runs", async () => {
+    // Break: keep the last id reading until the new lookup answers, so it
+    // says "No gate id starts with <new id>" with no read behind it
+    // (review 23 A3).
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      o.gateId === "cafebabe" ? new Promise(() => {}) : serve([gate(1)], o)
+    );
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    const box = screen.getByTestId("gates-search");
+    fireEvent.change(box, { target: { value: "deadbeef" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-id-lookup").textContent).toBe(
+        "No gate id starts with deadbeef in this tenant."
+      )
+    );
+    fireEvent.change(box, { target: { value: "cafebabe" } });
+    await waitFor(() =>
+      expect(calls().some((c) => c.gateId === "cafebabe")).toBe(true)
+    );
+    expect(screen.queryByTestId("gates-id-lookup")).toBeNull();
   });
 
   it("51: Refresh bypasses the cache for the id it re-runs, not for every later id", async () => {

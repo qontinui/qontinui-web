@@ -461,9 +461,9 @@ async def get_dev_overview(
         include_archived,
         would_reap,
         cursor,
-        # coord lowercases the id it matches (GateIdSel): one key per id,
-        # whatever its case.
-        gate_id.lower() if gate_id is not None else None,
+        # coord drops hyphens from the id it matches and lowercases it
+        # (GateIdSel::parse): one key per id, however it is written.
+        gate_id.replace("-", "").lower() if gate_id is not None else None,
         q,
         audience,
         predicate_kind,
