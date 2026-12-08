@@ -601,6 +601,28 @@ def test_a_refreshed_search_is_promoted_by_its_rewrite_alone():
     assert admin_dev._eviction_tier(key) == 2
 
 
+def test_a_rewrite_of_an_expired_unswept_key_is_not_promoted(monkeypatch):
+    """Break: promote on the key's presence in a store rather than on a live
+    entry (review 26 A3)."""
+    from app.api.v1.endpoints import admin_dev
+
+    clock = [1000.0]
+    monkeypatch.setattr(admin_dev, "_monotonic", lambda: clock[0])
+    client = TestClient(_build_test_app())
+    url = "/api/v1/admin-dev/overview?verdict=open&q=once"
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(return_value=_rows(3)),
+    ):
+        client.get(url + "&refresh=true")
+        # Past both expiries, with no other write to sweep the entry.
+        clock[0] += admin_dev._LAST_GOOD_TTL_SECONDS + 1
+        client.get(url + "&refresh=true")
+    (key,) = [k for k in admin_dev._last_good_cache if k[admin_dev._K_Q] == "once"]
+    assert key not in admin_dev._reread_keys
+    assert admin_dev._eviction_tier(key) == 0
+
+
 def test_eviction_reads_the_key_positions_the_handler_builds():
     """Break: reorder the handler's key tuple without moving the _K_ indices."""
     from app.api.v1.endpoints import admin_dev
