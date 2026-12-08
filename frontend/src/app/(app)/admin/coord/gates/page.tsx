@@ -348,7 +348,9 @@ export default function CoordGatesPage() {
 function CoordGatesPageInner() {
   const searchParams = useSearchParams();
   const urlView = parseView(searchParams?.get("view") ?? null);
-  const urlGate = searchParams?.get("gate") ?? null;
+  // Trimmed once here, so the guard, the read, the poll, Refresh and the
+  // Linked panel all see one value; a whitespace-only link is no link.
+  const urlGate = searchParams?.get("gate")?.trim() || null;
 
   const [list, setList] = useState<ListState>(EMPTY_LIST);
   const [loading, setLoading] = useState(true);
@@ -774,8 +776,8 @@ function CoordGatesPageInner() {
         setLinked(null);
         return;
       }
-      // The guard and the read see the same value: a link's surrounding
-      // whitespace (a `+` or `%20`) is not part of the id, and the backend's
+      // Defensive: `urlGate` is already trimmed, but a link's surrounding
+      // whitespace (a `+` or `%20`) is never part of the id, and the backend's
       // pattern would refuse it.
       const id = raw.trim();
       // A link whose value is not id-shaped can never be found: say so and
@@ -1019,13 +1021,14 @@ function CoordGatesPageInner() {
   // another filter alone; coord's `q` answer then still stands, so neither the
   // table nor the scope notice treats it as unsearched (plan Phase 2 item 4:
   // no client narrowing on top of a server-applied `q`). Under skew that holds
-  // only for rows read with the search now typed: while that search's read is
-  // in flight the rows on screen were not searched by coord, so the table
-  // searches them itself and the notice claims nothing.
+  // only for rows read with the search now typed: while that search waits out
+  // its debounce or its read is in flight, the rows on screen were not
+  // searched by coord for it, so the table searches them itself and the
+  // notice claims nothing. (Outside skew the table waits for coord's answer.)
   const qOnServer =
     !skew ||
-    (list.filters.q === filters.q &&
-      !!overview &&
+    (searchText.trim() === debouncedQ &&
+      list.filters.q === filters.q &&
       qApplied(list.filters, overview));
   // In the skew fallback the page narrows the rows it holds itself, and says so.
   const tableRows = skew ? clientNarrow(list.rows, list.filters) : list.rows;
