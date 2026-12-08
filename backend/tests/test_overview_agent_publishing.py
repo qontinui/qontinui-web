@@ -1926,3 +1926,41 @@ class TestSpendAgentDoor:
         )
         assert response.status_code == 403, response.text
         assert _code(response) == "device_not_supported_for_project_admin"
+
+    async def test_a_superuser_device_without_admin_gets_no_staff_bypass(
+        self, async_db_session, coord: FakeCoord, verified_devices, owner
+    ) -> None:
+        owner.is_superuser = True
+        await async_db_session.commit()
+        async with _client(_app(async_db_session), token=OPERATOR_TOKEN) as device:
+            vendor = await device.post(
+                f"{SPEND}/vendors", json={"name": "X", "category": "other"}
+            )
+            token = await device.post(f"{SPEND}/import-tokens", json={"name": "t"})
+        for response in (vendor, token):
+            assert response.status_code == 403, response.text
+            assert _code(response) == "not_permitted"
+
+    async def test_an_unbound_tenant_is_refused_on_the_spend_doors(
+        self, async_db_session, coord: FakeCoord, verified_devices
+    ) -> None:
+        async with _client(_app(async_db_session), tenant=TENANT_T2) as device:
+            vendor = await device.post(
+                f"{SPEND}/vendors", json={"name": "X", "category": "other"}
+            )
+            token = await device.post(f"{SPEND}/import-tokens", json={"name": "t"})
+        for response in (vendor, token):
+            assert response.status_code == 403, response.text
+            assert _code(response) == "tenant_not_bound"
+
+    async def test_a_team_members_device_reads_spend_configuration(
+        self, async_db_session, coord: FakeCoord, verified_devices
+    ) -> None:
+        """A device is its user: a team member who reads spend configuration
+        in a browser reads it through their device too (no longer refused
+        outright as it was under ``project_admin``)."""
+        async with _client(_app(async_db_session), token=OPERATOR_TOKEN) as device:
+            vendors = await device.get(f"{SPEND}/vendors")
+            rules = await device.get(f"{SPEND}/rules")
+        assert vendors.status_code == 200, vendors.text
+        assert rules.status_code == 200, rules.text

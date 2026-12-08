@@ -525,7 +525,10 @@ async def revoke_import_token(
                 "No import token with that id exists in this project.",
                 discriminator="import_token_not_found",
             )
-    elif before_read is not None:
+    else:
+        # A match is always audited. The pre-read is unlocked, so in the
+        # (today unreachable) case it missed the row, the row is still
+        # recorded, with no before shape, rather than skipped.
         await change_log.record(
             db,
             tenant_id=access.tenant_id,
