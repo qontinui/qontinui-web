@@ -308,7 +308,11 @@ describe("the Active claims gate column", () => {
     );
     expect([...reads].sort()).toEqual(keys);
     keys = [...keys, "plan:d:1"];
-    fireEvent.click(screen.getByTestId("claims-active-refresh"));
+    // A new claim read (the prefix filter changed), not the Refresh button,
+    // which re-reads every anchor by design (4f).
+    fireEvent.change(screen.getByTestId("claims-active-prefix-input"), {
+      target: { value: "plan:" },
+    });
     await waitFor(async () =>
       expect((await cellFor("plan:d:1")).dataset.count).toBe("0")
     );
@@ -318,6 +322,50 @@ describe("the Active claims gate column", () => {
       "plan:b:1",
       "plan:c:1",
       "plan:d:1",
+    ]);
+  });
+
+  it("4f: a manual Refresh re-reads every held anchor's gates", async () => {
+    // Break: let Refresh re-read only the claims (and so only anchors that
+    // newly appear), leaving held anchors' counts to the full-pass clock.
+    const keys = ["plan:a:1", "plan:b:1"];
+    fetchActiveClaims.mockImplementation(async () => ({
+      kind: "phase",
+      prefix: "",
+      holders: keys.map(holder),
+      truncated: false,
+    }));
+    let open = 0;
+    const reads: string[] = [];
+    fetchGatesList.mockImplementation(
+      async (_opts: unknown, query: GatesListQuery = {}) => {
+        if (query.resourceKey === undefined)
+          return { gates: [], shown: 0, total: 0, truncated: false };
+        reads.push(query.resourceKey);
+        const gates = Array.from({ length: open }, () =>
+          gate({ claim_kind: "phase", resource_key: query.resourceKey })
+        );
+        return { gates, shown: open, total: open, truncated: false };
+      }
+    );
+    render(<AgentClaimsDashboard />);
+    await waitFor(async () =>
+      expect((await cellFor("plan:b:1")).dataset.count).toBe("0")
+    );
+    expect([...reads].sort()).toEqual(keys);
+    open = 1;
+    fireEvent.click(screen.getByTestId("claims-active-refresh"));
+    await waitFor(async () =>
+      expect((await cellFor("plan:a:1")).dataset.count).toBe("1")
+    );
+    await waitFor(async () =>
+      expect((await cellFor("plan:b:1")).dataset.count).toBe("1")
+    );
+    expect([...reads].sort()).toEqual([
+      "plan:a:1",
+      "plan:a:1",
+      "plan:b:1",
+      "plan:b:1",
     ]);
   });
 

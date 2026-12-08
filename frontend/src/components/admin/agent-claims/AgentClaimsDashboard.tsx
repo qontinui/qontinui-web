@@ -194,6 +194,9 @@ async function readAnchorGates(a: {
  *   clock that a set change does not reset (a reset clock under steady churn
  *   would never fire). A pass that comes due while reads are queued or in
  *   flight waits, and none starts while the tab is hidden.
+ * - A manual Refresh (`rereadAll`) queues every held anchor not already being
+ *   read, and counts as the full pass, so an operator who acted on a gate
+ *   elsewhere can see every count re-read without waiting for the clock.
  *
  * So one open tab sends at most about one per-anchor read per second on
  * average, plus one read per anchor that newly appears. An anchor keeps its
@@ -201,7 +204,7 @@ async function readAnchorGates(a: {
  */
 function useAnchorGateReadings(
   anchors: ReadonlyArray<{ kind: string; resource_key: string }>
-): Map<string, AnchorGateReading> {
+): { readings: Map<string, AnchorGateReading>; rereadAll: () => void } {
   const [readings, setReadings] = useState<Map<string, AnchorGateReading>>(
     () => new Map()
   );
@@ -297,7 +300,15 @@ function useAnchorGateReadings(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setKey, pump]);
 
-  return readings;
+  // A manual Refresh: every held anchor, now, as a full pass.
+  const rereadAll = useCallback(() => {
+    lastFullPass.current = Date.now();
+    for (const key of held.current.keys())
+      if (!reading.current.has(key)) queue.current.add(key);
+    pump();
+  }, [pump]);
+
+  return { readings, rereadAll };
 }
 
 // ---------------------------------------------------------------------------
@@ -472,9 +483,10 @@ function ActiveClaimsSection() {
   );
 
   const usingAgentStatus = agentStatus !== null && agentStatus.length > 0;
-  const gateReadings = useAnchorGateReadings(
-    usingAgentStatus ? NO_ANCHORS : (data?.holders ?? NO_ANCHORS)
-  );
+  const { readings: gateReadings, rereadAll: rereadAnchorGates } =
+    useAnchorGateReadings(
+      usingAgentStatus ? NO_ANCHORS : (data?.holders ?? NO_ANCHORS)
+    );
   const count = usingAgentStatus
     ? agentStatus.length
     : (data?.holders.length ?? 0);
@@ -528,7 +540,10 @@ function ActiveClaimsSection() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void refreshData()}
+              onClick={() => {
+                void refreshData();
+                rereadAnchorGates();
+              }}
               data-testid="claims-active-refresh"
             >
               <RefreshCw className="h-3 w-3" />
@@ -539,7 +554,10 @@ function ActiveClaimsSection() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void refreshData()}
+              onClick={() => {
+                void refreshData();
+                rereadAnchorGates();
+              }}
               data-testid="claims-active-refresh"
             >
               <RefreshCw className="h-3 w-3" />

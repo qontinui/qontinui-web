@@ -235,9 +235,11 @@ const norm = (v: string) => v.toLowerCase().replace(/-/g, "");
  * Coord's `q` arms, exactly (`list_page.rs` `FILTER_SQL`): the gate id (whole,
  * or a hex prefix of its text form), then a case-insensitive substring of
  * `phase_name`, `resource_key`, `claim_kind`, the work unit's slug, the work
- * unit id and the three continuation reason columns. NOT the title and NOT
- * `measures` — so a test that finds a row by its title through the server
- * would be testing a coord that does not exist.
+ * unit id, an approval's question (`predicate ->> 'prompt'`, list_page.rs
+ * FILTER_SQL_HEAD on the coord Phase 1 branch) and the three continuation
+ * reason columns. NOT the title as a whole and NOT `measures` — so a test that
+ * finds a row by its title through the server would be testing a coord that
+ * does not exist.
  */
 function coordQMatches(g: GateOverviewRow, q: string): boolean {
   const t = q.toLowerCase();
@@ -249,6 +251,7 @@ function coordQMatches(g: GateOverviewRow, q: string): boolean {
     g.claim_kind,
     g.work_unit_slug,
     g.work_unit_id,
+    typeof g.predicate?.prompt === "string" ? g.predicate.prompt : null,
     g.continuation_consumed_outcome,
     g.continuation_deferred_reason,
     g.continuation_expired_reason,
@@ -471,6 +474,8 @@ describe("the list read is the server's answer", () => {
   });
 
   it("10b: a page whose first row repeats the last loaded row is not a continuation", async () => {
+    // Break: trust `cursor_applied` without the order check
+    // (`sortsStrictlyAfter` in continuedFromCursor).
     const all = Array.from({ length: 250 }, (_, i) => gate(i + 1));
     coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (!o.cursor) return serve(all, o);
@@ -596,6 +601,7 @@ describe("the Linked gate (?gate=)", () => {
       const { unmount } = render(<CoordGatesPage />);
       const el = await screen.findByTestId("gates-linked-unknown");
       expect(el.textContent).toBe(text);
+      expect(within(el).getByRole("status").textContent).toBe(text);
       expect(screen.queryByTestId("gates-linked-not-found")).toBeNull();
       expect(screen.queryByTestId("gates-linked-head")).toBeNull();
       unmount();
@@ -1129,6 +1135,10 @@ describe("paging state", () => {
     expect(listCalls().length).toBe(before);
     expect(screen.getByTestId("gates-poll-paused").textContent).toMatch(
       /Auto-refresh paused while 2 pages are loaded/
+    );
+    expect(screen.getByTestId("gates-poll-paused")).toHaveAttribute(
+      "role",
+      "status"
     );
   });
 
@@ -1688,8 +1698,8 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
   });
 
   it("40: the Needs-operator search runs over the loaded set, the approval prompt included", async () => {
-    // Break: send `q` to the server in the chip views (coord's `q` does not
-    // match `measures`, where an approval carries its prompt).
+    // Break: send `q` to the server in the chip views (they hold their whole
+    // set, so the search narrows it on the page and sends no request).
     const rows = [
       approval(1, { measures: "operator approval: `ship the gates page`" }),
       approval(2, { measures: "operator approval: `rotate the keys`" }),
@@ -1841,28 +1851,31 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
     expect(rowIds()).toHaveLength(400);
   });
 
-  it("45: an All-view search says what it does not search, and opens the approvals with the same text", async () => {
-    // Break: drop the scope hint (the All view's q cannot find a prompt).
+  it("45: an All-view search finds an approval by its question on the server, and says what it does not search", async () => {
+    // Break: drop the scope hint, or name an approval's question as
+    // unsearchable (coord's q matches `predicate.prompt`).
     const rows = [
-      gate(1),
-      approval(2, { measures: "operator approval: `ship the gates page`" }),
+      gate(1, { measures: "pr merged: `ship the gates page`" }),
+      approval(2, {
+        measures: "operator approval: `ship the gates page`",
+        predicate: { kind: "operator_approval", prompt: "ship the gates page" },
+      }),
     ];
     useServer(rows);
     render(<CoordGatesPage />);
     await waitFor(() => expect(rowIds()).toHaveLength(2));
     fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "ship the gates" },
+      target: { value: "Ship the GATES" },
     });
-    await screen.findByTestId("gates-empty");
-    const hint = screen.getByTestId("gates-search-scope");
-    expect(hint.textContent).toMatch(
-      /not a gate's title or an approval's prompt/
-    );
-    fireEvent.click(screen.getByTestId("gates-search-in-needs-operator"));
-    expect(window.location.search).toContain("view=needs-operator");
+    await waitFor(() => expect(listCalls().some((c) => c.q)).toBe(true));
     await waitFor(() => expect(rowIds()).toHaveLength(1));
-    expect(rowIds()[0]).toMatch(/^plan-2phase 2/);
-    expect(screen.queryByTestId("gates-search-scope")).toBeNull();
+    expect(rowIds()[0]).toMatch(/operator approval: `ship the gates page`/);
+    const hint = screen.getByTestId("gates-search-scope");
+    expect(hint).toHaveAttribute("role", "status");
+    expect(hint.textContent).toMatch(/an approval's question/);
+    expect(hint.textContent).toMatch(
+      /not the measures line of other gate kinds/
+    );
   });
 
   it("46: a Load more answered by coord-down keeps the cursor and says coord is unavailable", async () => {
@@ -2013,5 +2026,50 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
     expect(input.maxLength).toBe(200);
     fireEvent.change(input, { target: { value: "y".repeat(250) } });
     await waitFor(() => expect(listCalls().at(-1)?.q).toBe("y".repeat(200)));
+  });
+});
+
+describe("review round 9: Load more counts, id-lookup refresh", () => {
+  it("50: a Load more whose count failed keeps the count page 1 made", async () => {
+    // Break: store the later page's `matching_total` as it came (null), as
+    // Load more did, so a counted set turns 'could not count'.
+    const rows = Array.from({ length: 450 }, (_, i) => gate(i + 1));
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      o.cursor ? { ...serve(rows, o), matching_total: null } : serve(rows, o)
+    );
+    render(<CoordGatesPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
+        "200 shown of 450 matching"
+      )
+    );
+    fireEvent.click(screen.getByTestId("gates-load-more"));
+    await waitFor(() => expect(rowIds()).toHaveLength(400));
+    expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
+      "400 shown of 450 matching"
+    );
+  });
+
+  it("51: Refresh bypasses the cache for the id it re-runs, not for every later id", async () => {
+    // Break: send refresh=1 on every id lookup after the first Refresh
+    // (`idLookupRun > 0` alone).
+    useServer([gate(1)]);
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    const byId = (id: string) => calls().filter((c) => c.gateId === id);
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "deadbeef" },
+    });
+    await waitFor(() => expect(byId("deadbeef")).toHaveLength(1));
+    expect(byId("deadbeef")[0]?.refresh).toBeFalsy();
+    fireEvent.click(screen.getByTestId("gates-refresh"));
+    await waitFor(() =>
+      expect(byId("deadbeef").some((c) => c.refresh)).toBe(true)
+    );
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "cafebabe" },
+    });
+    await waitFor(() => expect(byId("cafebabe").length).toBeGreaterThan(0));
+    expect(byId("cafebabe").some((c) => c.refresh)).toBe(false);
   });
 });

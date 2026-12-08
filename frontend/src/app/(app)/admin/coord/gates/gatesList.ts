@@ -29,7 +29,8 @@ export const PAGE_SIZE = 200;
 /** Rows per request while walking the Needs-operator set whole. */
 export const WALK_PAGE_SIZE = 500;
 /** The Needs-operator walk stops here (4 requests); the set is bounded by its
- *  predicate (193 on 2026-12-07). */
+ *  predicate (coord finding 280105bb, 2026-12-07: 193 open operator_approval
+ *  gates addressed to the operator, 2 of them muted). */
 export const WALK_CAP = 2000;
 /** Debounce for the server-side search box. */
 export const SEARCH_DEBOUNCE_MS = 300;
@@ -109,11 +110,11 @@ export function isDecisionView(view: GatesView): boolean {
  * says it is the same set as Home's "Needs you".
  *
  * The search text is a SERVER filter only in the All view, cut to the
- * backend's 200-character bound. The chip views load their whole set (193
- * approvals on 2026-12-07), so the table searches those loaded rows itself,
- * with its full haystack: coord's `q` does not match the gate's title or
- * `measures`, which is where an operator-approval gate carries its prompt —
- * the very text an operator hunting an approval types.
+ * backend's 200-character bound. The chip views load their whole set (see
+ * {@link WALK_CAP}), so the table searches those loaded rows itself, with its
+ * full haystack (the title and `measures` included), and typing sends no
+ * request. Coord's `q` matches an approval's question (`predicate.prompt`)
+ * too, but not the `measures` line of other predicate kinds.
  */
 export function filtersForView(
   view: GatesView,
