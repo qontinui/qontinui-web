@@ -567,6 +567,7 @@ export function GatesTable({
   verdict: verdictProp,
   onVerdictChange,
   serverFiltered = false,
+  serverSearched,
   clientSearch = false,
   oldestFirstComplete = true,
   view = "all",
@@ -605,6 +606,13 @@ export function GatesTable({
    * the skew fallback against an older coord — narrows the loaded rows here.
    */
   serverFiltered?: boolean;
+  /**
+   * Whether the server applied the search text, when that differs from
+   * `serverFiltered`: under version skew that left another filter unconfirmed
+   * coord may still have applied `q`, and its answer then stands (no client
+   * haystack on top of it). Defaults to `serverFiltered`.
+   */
+  serverSearched?: boolean;
   /**
    * True when the search text was NOT sent to the server and this table
    * searches the loaded rows itself, with its full haystack (title and
@@ -786,6 +794,7 @@ export function GatesTable({
     [gates]
   );
 
+  const searchOnServer = serverSearched ?? serverFiltered;
   const rows = useMemo(() => {
     let r = gates;
     if (pinned) return r;
@@ -797,7 +806,7 @@ export function GatesTable({
     // a short id lands on its row. Each field is guarded for null/undefined.
     // Skipped when the server applied the search: its answer IS the result.
     const q =
-      serverFiltered && !clientSearch ? "" : search.trim().toLowerCase();
+      searchOnServer && !clientSearch ? "" : search.trim().toLowerCase();
     if (q) {
       r = r.filter((g) => {
         const haystacks = [
@@ -861,6 +870,7 @@ export function GatesTable({
     effectiveSort,
     pinned,
     serverFiltered,
+    searchOnServer,
     clientSearch,
   ]);
 
@@ -879,7 +889,7 @@ export function GatesTable({
               type="text"
               className="h-8 w-72 rounded-md border border-input bg-background px-2 text-sm text-foreground"
               placeholder={
-                serverFiltered && !clientSearch
+                searchOnServer && !clientSearch
                   ? "Search id, plan, phase, resource, claim, approval question, continuation text"
                   : "title, prompt, gate id, anchor…"
               }
