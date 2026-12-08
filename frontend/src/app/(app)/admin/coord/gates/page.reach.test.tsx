@@ -2356,4 +2356,58 @@ describe("review round 12: the search in flight, a padded link", () => {
     expect(byId.length).toBeGreaterThan(0);
     expect(byId.every((c) => c.gateId === OLD.gate_id)).toBe(true);
   });
+  it("60: under skew a search waiting out its debounce claims no server search", async () => {
+    // Break: drop the typed-text check from qOnServer: for the debounce window
+    // the table treats the previous search's coord rows as searched for the
+    // new text and shows the row its own haystack cannot match.
+    const rows = [
+      gate(1),
+      approval(2, {
+        predicate: { kind: "operator_approval", prompt: "ship the gates page" },
+      }),
+    ];
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      const a = serve(rows, o);
+      return o.gateId
+        ? a
+        : {
+            ...a,
+            filters_applied: { ...a.filters_applied!, archived_excluded: true },
+          };
+    });
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    fireEvent.click(screen.getByTestId("gates-archived-toggle"));
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "ship the gates" },
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-search-scope")).toBeInTheDocument()
+    );
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    const before = listCalls().length;
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "ship the gates page" },
+    });
+    // Inside the debounce: no read has gone out for the new text yet.
+    expect(listCalls().length).toBe(before);
+    expect(screen.queryByTestId("gates-search-scope")).toBeNull();
+    expect(rowIds()).toHaveLength(0);
+    // Coord's answer for the new text stands once it arrives.
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-search-scope")).toBeInTheDocument()
+    );
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+  });
+
+  it("61: a whitespace-only ?gate= is no link", async () => {
+    // Break: read `gate` untrimmed: the page shows a "malformed" Linked panel.
+    useServer([gate(1)]);
+    searchParams = new URLSearchParams("gate=+++");
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    expect(screen.queryByTestId("gates-linked")).toBeNull();
+    expect(screen.queryByTestId("gates-linked-malformed")).toBeNull();
+    expect(calls().filter((c) => c.gateId)).toHaveLength(0);
+  });
 });
