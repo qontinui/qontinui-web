@@ -1,7 +1,7 @@
 """coord.claims_audit.repo — the repo a claim event was made in
 
 Revision ID: claims_audit_repo_01
-Revises: outbound_budget_windows_01
+Revises: overview_09_spend_connectors
 Create Date: 2026-11-07
 
 Phase 5a of plan
@@ -47,7 +47,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "claims_audit_repo_01"
-down_revision: str | Sequence[str] | None = "outbound_budget_windows_01"
+down_revision: str | Sequence[str] | None = "overview_09_spend_connectors"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
