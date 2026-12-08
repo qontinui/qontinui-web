@@ -11,9 +11,12 @@ web task role's ``task_spend_secrets`` grant is scoped to (qontinui-stack
 **A credential value is never returned, logged, or put in a database row.**
 Errors carry a typed reason and a value-free sentence; the change log records
 that a link happened, never what was linked. The server pull reads the value
-fresh through :func:`resolve`; other reads (status, the summary) use an
-in-process cache of five minutes for a present value — absence is never
-cached, and a vault failure is remembered for 60 seconds.
+fresh through :func:`resolve`, and so does the link route's ``before`` read;
+other reads (status, the summary) use an in-process, per-replica cache: a
+present value for five minutes, an absence ("not linked") for 60 seconds, and
+a vault failure for 60 seconds. A link or unlink on THIS replica takes effect
+at once (link writes the value, unlink writes the absence). Another replica
+sees a link within 60 seconds and an unlink within five minutes.
 
 **The AWS task-role arm** (Phase 8) needs no stored value: the web task role
 itself reads the hosting account's Cost Explorer. It serves exactly one
@@ -39,9 +42,13 @@ logger = structlog.get_logger(__name__)
 
 #: How long a resolved credential is reused in process. Short, because the
 #: cache is per replica: an unlink or re-link on another replica reaches this
-#: one within this bound. Absence is never cached, and the server pull always
-#: reads the vault fresh.
+#: one within this bound. The server pull always reads the vault fresh.
 CACHE_SECONDS = 300.0
+#: How long an ABSENCE ("not linked") is reused in process. Shorter than
+#: :data:`CACHE_SECONDS`, because a link is the moment an admin watches the
+#: status: a link made on another replica reads ``not_linked`` here for at
+#: most this long. The replica that served the link sees it at once.
+ABSENT_CACHE_SECONDS = 60.0
 #: How long a vault failure is remembered, so a degraded Secrets Manager does
 #: not stall every summary read.
 ERROR_CACHE_SECONDS = 60.0
@@ -217,10 +224,15 @@ class AwsSecretsManagerStore:
 
 
 _store: SecretStore | None = None
-#: (tenant, connector) -> (monotonic expiry, value). Only PRESENT values.
-_cache: dict[tuple[UUID, str], tuple[float, dict[str, Any]]] = {}
+#: (tenant, connector) -> (monotonic expiry, value). ``None`` is a cached
+#: ABSENCE (expiring after :data:`ABSENT_CACHE_SECONDS`); a dict is a present
+#: value (expiring after :data:`CACHE_SECONDS`).
+_cache: dict[tuple[UUID, str], tuple[float, dict[str, Any] | None]] = {}
 #: (tenant, connector) -> (monotonic expiry, the vault's failure).
 _errors: dict[tuple[UUID, str], tuple[float, StoreUnavailable]] = {}
+#: The clock every cache expiry reads. A module seam so tests can move it
+#: without patching ``time.monotonic`` process-wide (asyncio reads that too).
+_monotonic = time.monotonic
 
 
 def _settings() -> Any:
@@ -293,7 +305,7 @@ async def _load(
     tenant_id: UUID, connector: str, *, fresh: bool = False
 ) -> dict[str, Any] | None:
     key = (tenant_id, connector)
-    now = time.monotonic()
+    now = _monotonic()
     if not fresh:
         hit = _cache.get(key)
         if hit is not None and hit[0] > now:
@@ -305,6 +317,11 @@ async def _load(
         raw = await get_store().get(secret_name(tenant_id, connector))
     except StoreUnavailable as exc:
         _errors[key] = (now + ERROR_CACHE_SECONDS, exc)
+        # A cached absence is checked before ``_errors``; left in place it
+        # would mask this outage as ``not_linked``. Drop it so the failure
+        # is what the next cached read reports.
+        if (hit := _cache.get(key)) is not None and hit[1] is None:
+            _cache.pop(key, None)
         raise
     _errors.pop(key, None)
     value: dict[str, Any] | None = None
@@ -319,7 +336,7 @@ async def _load(
             )
         value = parsed
     if value is None:
-        _cache.pop(key, None)
+        _cache[key] = (now + ABSENT_CACHE_SECONDS, None)
     else:
         _cache[key] = (now + CACHE_SECONDS, value)
     return value
@@ -339,11 +356,16 @@ async def resolve(
     return None
 
 
-async def status(tenant_id: UUID, connector: str) -> CredentialStatus:
+async def status(
+    tenant_id: UUID, connector: str, *, fresh: bool = False
+) -> CredentialStatus:
+    """The connector's credential status. ``fresh`` bypasses the cache (the
+    link route's ``before`` read, so a create/update label comes from the
+    vault)."""
     if connector not in CONNECTORS:
         return CredentialStatus("error:unknown_connector")
     try:
-        resolved = await resolve(tenant_id, connector)
+        resolved = await resolve(tenant_id, connector, fresh=fresh)
     except StoreUnavailable as exc:
         if task_role_serves(tenant_id, connector):
             return CredentialStatus("linked", "task_role")
@@ -417,7 +439,7 @@ async def link(
             f"validating with {spec.provider} failed ({type(exc).__name__})",
         ) from None
     await get_store().put(secret_name(tenant_id, connector), json.dumps(clean))
-    _cache[(tenant_id, connector)] = (time.monotonic() + CACHE_SECONDS, clean)
+    _cache[(tenant_id, connector)] = (_monotonic() + CACHE_SECONDS, clean)
     _errors.pop((tenant_id, connector), None)
     logger.info(
         "spend_credential_linked", tenant_id=str(tenant_id), connector=connector
@@ -428,7 +450,7 @@ async def link(
 async def unlink(tenant_id: UUID, connector: str) -> bool:
     """Delete the stored credential. True when one existed."""
     removed = await get_store().delete(secret_name(tenant_id, connector))
-    _cache.pop((tenant_id, connector), None)
+    _cache[(tenant_id, connector)] = (_monotonic() + ABSENT_CACHE_SECONDS, None)
     _errors.pop((tenant_id, connector), None)
     logger.info(
         "spend_credential_unlinked",

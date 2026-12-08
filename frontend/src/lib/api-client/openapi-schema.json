@@ -132926,7 +132926,7 @@
     },
     "/api/v1/overview/spend/connectors": {
       "get": {
-        "description": "Every connector, the fields its \"Link account\" form asks for, and the\nexact scope to grant. No credential state and no values.",
+        "description": "Every connector, the fields its \"Link account\" form asks for, and the\nexact scope to grant. No credential state and no values.\n\n``issued`` carries the values qontinui issues this project (the AWS\nExternalId) to a project administrator only: it is ``null`` when the\ncaller is not a project administrator (the value exists and is withheld),\nand ``{}`` when the connector issues nothing.",
         "operationId": "api_v1_overview_spend_connectors_get",
         "responses": {
           "200": {

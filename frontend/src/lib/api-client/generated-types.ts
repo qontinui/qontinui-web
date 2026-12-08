@@ -20189,6 +20189,11 @@ export interface paths {
          * List Connectors
          * @description Every connector, the fields its "Link account" form asks for, and the
          *     exact scope to grant. No credential state and no values.
+         *
+         *     ``issued`` carries the values qontinui issues this project (the AWS
+         *     ExternalId) to a project administrator only: it is ``null`` when the
+         *     caller is not a project administrator (the value exists and is withheld),
+         *     and ``{}`` when the connector issues nothing.
          */
         get: operations["api_v1_overview_spend_connectors_get"];
         put?: never;
