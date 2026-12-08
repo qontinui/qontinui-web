@@ -162,7 +162,7 @@ export function GateActions({
   const runAction = useCallback(
     async (
       action: () => Promise<unknown>,
-      opts: { successMsg: string }
+      opts: { successMsg: string },
     ): Promise<boolean> => {
       setBusy(true);
       try {
@@ -188,7 +188,7 @@ export function GateActions({
         setBusy(false);
       }
     },
-    [onActed]
+    [onActed],
   );
 
   const id = gate.gate_id;
@@ -201,7 +201,7 @@ export function GateActions({
     void runAction(() => approveGate(id), { successMsg: "Gate approved" }).then(
       (ok) => {
         if (ok) setDialog(null);
-      }
+      },
     );
   }, [runAction, id]);
 
@@ -225,7 +225,7 @@ export function GateActions({
         successMsg: `Gate snoozed for ${label}`,
       });
     },
-    [runAction, id]
+    [runAction, id],
   );
 
   const onSetAudience = useCallback(
@@ -234,7 +234,7 @@ export function GateActions({
         successMsg: `Audience set to ${next}`,
       });
     },
-    [runAction, id]
+    [runAction, id],
   );
 
   // ---- Destructive actions (reason dialog) --------------------------------
@@ -267,7 +267,7 @@ export function GateActions({
           cancelled_by: OPERATOR_ACTOR,
           reason: reason.trim(),
         }),
-      { successMsg: "Continuation cancelled" }
+      { successMsg: "Continuation cancelled" },
     ).then((ok) => {
       if (ok) closeDialog();
     });
@@ -506,9 +506,7 @@ export function GateActions({
       >
         <AlertDialogContent data-testid="gate-cancel-continuation-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              Cancel this gate&apos;s continuation?
-            </AlertDialogTitle>
+            <AlertDialogTitle>Cancel this gate&apos;s continuation?</AlertDialogTitle>
             <AlertDialogDescription>
               Clearing this gate will no longer spawn the armed follow-up
               session. The gate itself is unaffected.

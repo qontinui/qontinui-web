@@ -368,8 +368,7 @@ function humanizeHoldCode(code: string): string {
       .split("|")
       .map((c) => c.trim())
       .filter((c) => c !== "");
-    if (list.length === 0)
-      return "no online device advertises the required capabilities";
+    if (list.length === 0) return "no online device advertises the required capabilities";
     if (list.length === 1) return `no online device advertises ${list[0]}`;
     return `no online device advertises all of ${list.join(", ")}`;
   }
@@ -478,9 +477,7 @@ export function humanizeDeferralReason(
     return `the machine was out of OS threads (${severity}) — ${observed} observed against a limit of ${limit}`;
   }
 
-  const commit = /^commit_pressure:([^:]+):(\d+)_(?:under|over)_(\d+)$/.exec(
-    reason
-  );
+  const commit = /^commit_pressure:([^:]+):(\d+)_(?:under|over)_(\d+)$/.exec(reason);
   if (commit) {
     const [, severity, observed, limit] = commit;
     return `the machine was low on memory (${severity}) — ${gib(observed)} free against a floor of ${gib(limit)}`;
@@ -623,10 +620,7 @@ export interface ContinuationStatus {
 }
 
 /** Split `"spawn_failed: no Tauri AppHandle …"` into its marker and detail. */
-function splitOutcome(outcome: string): {
-  marker: string;
-  detail: string | null;
-} {
+function splitOutcome(outcome: string): { marker: string; detail: string | null } {
   const idx = outcome.indexOf(":");
   if (idx < 0) return { marker: outcome.trim(), detail: null };
   const detail = outcome.slice(idx + 1).trim();
@@ -640,9 +634,7 @@ function readDeferral(g: ContinuationStatusInput): ContinuationDeferral | null {
   // A stamped `continuation_deferred_at`/`_reason` with a zero or absent count
   // still means a deferral happened — the count column is the thing that can be
   // missing, not the event.
-  const stamped = Boolean(
-    g.continuation_deferred_at || g.continuation_deferred_reason
-  );
+  const stamped = Boolean(g.continuation_deferred_at || g.continuation_deferred_reason);
   // The ONLY gate on "is there a deferral at all". Everything below reports
   // what coord recorded; nothing below re-decides existence.
   if (!stamped && count <= 0) return null;
@@ -875,9 +867,7 @@ function holdReading(
   action: string | undefined
 ): RowStatus<ContinuationKind> | null {
   if (!deferral || !isClearanceHold(deferral.rawReason)) return null;
-  const veto = deferral.rawReason?.startsWith(
-    `${CLEARANCE_HOLD_PREFIX}registry_veto:`
-  );
+  const veto = deferral.rawReason?.startsWith(`${CLEARANCE_HOLD_PREFIX}registry_veto:`);
   const what = veto
     ? "the agent registry vetoed its spawn"
     : "coord found no eligible device to run it on";
@@ -980,9 +970,9 @@ export function deriveContinuationStatus(
     attached ||
     Boolean(
       g.continuation_dispatched_at ||
-      g.continuation_consumed_at ||
-      g.continuation_cancelled_at ||
-      g.continuation_expired_at
+        g.continuation_consumed_at ||
+        g.continuation_cancelled_at ||
+        g.continuation_expired_at
     ) ||
     deferral !== null;
   if (!touched) return null;
@@ -1197,10 +1187,7 @@ export function deriveContinuationStatus(
   // 5 — attached, nothing in flight yet. A clearance HOLD first: the gate has
   // already cleared, so "will fire when this gate's anchor clears" would be
   // false about it.
-  const fromHold = holdReading(
-    deferral,
-    g.continuation_action?.trim() || undefined
-  );
+  const fromHold = holdReading(deferral, g.continuation_action?.trim() || undefined);
   if (fromHold) return wrap(fromHold, true);
   if (g.continuation_will_dispatch === false) {
     const action = g.continuation_action?.trim();

@@ -27,12 +27,75 @@ import type {
   GateOverviewRow,
 } from "@/services/admin-dev-service";
 
-const getOverview = vi.fn();
-vi.mock("@/services/admin-dev-service", () => ({
-  adminDevService: {
-    getOverview: (...args: unknown[]) => getOverview(...args),
-  },
-}));
+/**
+ * The fake coord answers the HTTP GET the page's real service sends, so every
+ * test enters through the page AND the real `adminDevService`: what the page
+ * asks for reaches the fake only through the query string the service builds.
+ * `coordOverview` receives that query string read back into the service's own
+ * option names (`overviewQuery`), so a parameter the service drops or
+ * misspells never reaches the fake.
+ */
+const coordOverview = vi.fn();
+vi.mock("@/services/service-factory", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@/services/service-factory")>();
+  return {
+    ...real,
+    httpClient: {
+      get: async (url: string, init?: { signal?: AbortSignal }) =>
+        coordOverview(overviewQuery(url, init)),
+    },
+  };
+});
+
+/** The query string of a `GET /api/v1/admin-dev/overview`, as service options.
+ *  Any other URL, and any parameter the contract does not name, throws. */
+function overviewQuery(
+  url: string,
+  init?: { signal?: AbortSignal }
+): DevOverviewQuery {
+  const u = new URL(url, "http://web.test");
+  if (u.pathname !== "/api/v1/admin-dev/overview")
+    throw new Error(`unexpected GET ${url}`);
+  const known = new Set([
+    "refresh",
+    "verdict",
+    "limit",
+    "include_archived",
+    "would_reap",
+    "cursor",
+    "gate_id",
+    "q",
+    "audience",
+    "predicate_kind",
+    "muted",
+  ]);
+  const p = u.searchParams;
+  for (const k of p.keys())
+    if (!known.has(k)) throw new Error(`unexpected parameter ${k} in ${url}`);
+  const o: DevOverviewQuery = {};
+  if (p.get("refresh") === "1") o.refresh = true;
+  const verdict = p.get("verdict");
+  if (verdict) o.verdict = verdict as DevOverviewQuery["verdict"];
+  const limit = p.get("limit");
+  if (limit) o.limit = Number(limit);
+  if (p.get("include_archived") === "1") o.includeArchived = true;
+  if (p.get("would_reap") === "1") o.wouldReap = true;
+  const cursor = p.get("cursor");
+  if (cursor) o.cursor = cursor;
+  const gateId = p.get("gate_id");
+  if (gateId) o.gateId = gateId;
+  const q = p.get("q");
+  if (q) o.q = q;
+  const audience = p.get("audience");
+  if (audience) o.audience = audience as DevOverviewQuery["audience"];
+  const predicateKind = p.get("predicate_kind");
+  if (predicateKind) o.predicateKind = predicateKind;
+  const muted = p.get("muted");
+  if (muted !== null) o.muted = muted === "true";
+  if (init?.signal) o.signal = init.signal;
+  return o;
+}
 
 // The URL the page reads. Mutated by a test, then `rerender` (no remount).
 let searchParams = new URLSearchParams();
@@ -276,13 +339,13 @@ function serve(all: GateOverviewRow[], o: DevOverviewQuery = {}): DevOverview {
 
 /** Serve `all` for every read. */
 function useServer(all: GateOverviewRow[]) {
-  getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+  coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
     serve(all, o)
   );
 }
 
 const calls = (): DevOverviewQuery[] =>
-  getOverview.mock.calls.map((c) => (c[0] ?? {}) as DevOverviewQuery);
+  coordOverview.mock.calls.map((c) => (c[0] ?? {}) as DevOverviewQuery);
 const listCalls = () => calls().filter((c) => !c.gateId && c.limit !== 1);
 const rowIds = () =>
   screen
@@ -291,7 +354,7 @@ const rowIds = () =>
     .map((r) => r.textContent ?? "");
 
 beforeEach(() => {
-  getOverview.mockReset();
+  coordOverview.mockReset();
   searchParams = new URLSearchParams();
   window.history.replaceState(null, "", "/admin/coord/gates");
 });
@@ -318,7 +381,7 @@ describe("the list read is the server's answer", () => {
     // The pre-Phase-1 coord APPLIES `verdict` (645ed728 dev_overview.rs) but
     // echoes nothing, so the page cannot know: it says "not confirmed", never
     // "not applied" and never "unfiltered".
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
       legacy(
         Array.from({ length: 200 }, (_, i) => gate(i + 1)).filter(
           (g) => o.verdict === undefined || g.verdict === o.verdict
@@ -336,8 +399,8 @@ describe("the list read is the server's answer", () => {
     unmount();
 
     // A coord that pages but does not know `audience`: it echoes the others.
-    getOverview.mockReset();
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockReset();
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       const env = serve([approval(1), approval(2)], {
         ...o,
         audience: undefined,
@@ -358,7 +421,7 @@ describe("the list read is the server's answer", () => {
 
   it("9: coord down: the banner owns the page — no skew notice, no 'No gates match'", async () => {
     // Break: evaluate the skew rule before `coord_error`.
-    getOverview.mockImplementation(async () =>
+    coordOverview.mockImplementation(async () =>
       legacy([], { coord_error: "timeout waiting for coord" })
     );
     render(<CoordGatesPage />);
@@ -372,7 +435,7 @@ describe("the list read is the server's answer", () => {
   it("9b: coord down keeps the search box and the verdict select, so a filter change reaches a good copy", async () => {
     // Break: unmount the GatesTable while coord is down (review finding 2).
     const cleared = gate(2, { verdict: "cleared", title: "A cleared gate" });
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
       o.verdict === "cleared"
         ? serve([gate(1), cleared], o)
         : legacy([], { coord_error: "timeout waiting for coord" })
@@ -394,7 +457,7 @@ describe("the list read is the server's answer", () => {
   it("10: a 'Load more' the server did not continue stops paging, with no duplicate row", async () => {
     // Break: append without the ordering check.
     const all = Array.from({ length: 250 }, (_, i) => gate(i + 1));
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       // An old backend drops the cursor: page 1 again, cursor_applied false.
       return serve(all, { ...o, cursor: undefined });
     });
@@ -409,7 +472,7 @@ describe("the list read is the server's answer", () => {
 
   it("10b: a page whose first row repeats the last loaded row is not a continuation", async () => {
     const all = Array.from({ length: 250 }, (_, i) => gate(i + 1));
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (!o.cursor) return serve(all, o);
       // cursor_applied claims true, but the page restarts at row 200.
       const env = serve(all, { ...o, cursor: "c:199" });
@@ -423,7 +486,7 @@ describe("the list read is the server's answer", () => {
 
   it("11: a 422 on verdict=withdrawn says this server cannot filter by it", async () => {
     // Break: route the 422 to the generic error.
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (o.verdict === "withdrawn")
         throw new Error("GET /api/v1/admin-dev/overview failed: 422 - {}");
       return serve([gate(1)], o);
@@ -468,7 +531,7 @@ describe("the Linked gate (?gate=)", () => {
     const twinB = gate(7002, {
       gate_id: "abcdef12-0000-4000-8000-000000000002",
     });
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (o.gateId) {
         const env = serve([twinA, twinB], o);
         // An unrelated row a broken server might add.
@@ -525,8 +588,8 @@ describe("the Linked gate (?gate=)", () => {
       ],
     ];
     for (const [, byId, text] of cases) {
-      getOverview.mockReset();
-      getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      coordOverview.mockReset();
+      coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
         o.gateId ? byId() : serve([gate(1)], o)
       );
       searchParams = new URLSearchParams(`gate=${id}`);
@@ -538,7 +601,7 @@ describe("the Linked gate (?gate=)", () => {
       unmount();
     }
     // (d) a well-formed, echoed, available, zero-row answer IS "not found".
-    getOverview.mockReset();
+    coordOverview.mockReset();
     useServer([gate(1)]);
     render(<CoordGatesPage />);
     const nf = await screen.findByTestId("gates-linked-not-found");
@@ -568,7 +631,7 @@ describe("the Linked gate (?gate=)", () => {
   it("15b: a re-read after acting that comes from a reconnecting envelope stays stale", async () => {
     // Break: patch the Linked gate with `stale: false` whatever the re-read.
     let reconnecting = false;
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       const env = serve(all, o);
       return reconnecting
         ? {
@@ -593,7 +656,7 @@ describe("the Linked gate (?gate=)", () => {
     // Break: leave loadLinked out of the poll.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let reconnecting = true;
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       const env = serve(all, o);
       return reconnecting && o.gateId
         ? {
@@ -617,7 +680,7 @@ describe("the Linked gate (?gate=)", () => {
     expect(screen.getByTestId("gates-linked-head")).toBeInTheDocument();
   });
 
-  // Settles the after-action re-read (getOverview resolves, then onActed's
+  // Settles the after-action re-read (coordOverview resolves, then onActed's
   // state updates run).
   const settle = () =>
     act(async () => {
@@ -627,7 +690,7 @@ describe("the Linked gate (?gate=)", () => {
   it("15d: acting on another gate with a fresh re-read leaves a stale Linked gate stale", async () => {
     // Break: set the Linked gate's `stale` from any acted gate's re-read
     // (review A1), whether or not the Linked reading holds that gate.
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       const env = serve(all, o);
       return o.gateId === OLD.gate_id
         ? {
@@ -653,7 +716,7 @@ describe("the Linked gate (?gate=)", () => {
   it("15e: acting on another gate during a reconnect leaves a fresh Linked gate fresh", async () => {
     // Break: as 15d, the reverse direction.
     let reconnecting = false;
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       const env = serve(all, o);
       return reconnecting && o.gateId
         ? {
@@ -685,7 +748,7 @@ describe("the Linked gate (?gate=)", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const rows = Array.from({ length: 450 }, (_, i) => gate(i + 1));
     let reconnecting = false;
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       const env = serve(rows, { ...o, verdict: o.gateId ? undefined : "open" });
       return reconnecting && o.gateId
         ? {
@@ -740,7 +803,7 @@ describe("the Linked gate (?gate=)", () => {
     // Break: re-enable the row's decisions when the re-read throws.
     const rows = Array.from({ length: 450 }, (_, i) => gate(i + 1));
     let failing = false;
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (failing && o.gateId) throw new Error("GET overview failed: 502 - x");
       return serve(rows, { ...o, verdict: o.gateId ? undefined : "open" });
     });
@@ -817,7 +880,7 @@ describe("search, requests and paging state", () => {
     ];
     let releaseFirst: (v: DevOverview) => void = () => {};
     let n = 0;
-    getOverview.mockImplementation((o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation((o: DevOverviewQuery = {}) => {
       if (o.limit === 1 || o.gateId) return Promise.resolve(serve(all, o));
       n += 1;
       // The second list read (a Refresh of the unfiltered view) is slow.
@@ -958,7 +1021,7 @@ describe("the Needs-operator chip and view", () => {
   });
 
   it("21b: a failed chip read is –, a reconnecting one carries *", async () => {
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (o.limit === 1 && o.muted === false) throw new Error("failed: 500");
       return serve(all, o);
     });
@@ -968,8 +1031,8 @@ describe("the Needs-operator chip and view", () => {
       expect(screen.getByTestId("gates-chip-count").textContent).toBe("–")
     );
     unmount();
-    getOverview.mockReset();
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => ({
+    coordOverview.mockReset();
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => ({
       ...serve(all, o),
       coord_reconnecting: true,
       coord_error: "x",
@@ -983,7 +1046,7 @@ describe("the Needs-operator chip and view", () => {
   it("22: the Needs-operator view walks every page and lists the oldest first", async () => {
     // Break: stop after the first page.
     const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
       // Pages of 200 even though 500 was asked, so the walk must follow the
       // cursor.
       serve(many, { ...o, limit: Math.min(o.limit ?? 200, 200) })
@@ -1002,7 +1065,7 @@ describe("the Needs-operator chip and view", () => {
   it("22b: a Needs-operator walk the server does not continue says so", async () => {
     // Break: break out of the walk without setting pagingStopped.
     const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
       // An old backend: pages of 200 and the cursor dropped.
       serve(many, {
         ...o,
@@ -1082,7 +1145,7 @@ describe("paging state", () => {
 
   it("25: cursor_malformed on Load more reloads page 1 with the restart notice", async () => {
     // Break: surface the 400 as a page error.
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (o.cursor)
         throw new Error(
           'GET /api/v1/admin-dev/overview failed: 400 - {"detail":"{\\"error\\":\\"cursor_malformed\\"}"}'
@@ -1105,6 +1168,44 @@ describe("paging state", () => {
     expect(screen.getByTestId("gates-load-more")).not.toBeDisabled();
   });
 
+  it("25h: the restart notice clears when the filters change", async () => {
+    // Break: clear the notice only from a manual Refresh (review A8).
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.cursor)
+        throw new Error(
+          'GET /api/v1/admin-dev/overview failed: 400 - {"detail":"{\\"error\\":\\"cursor_malformed\\"}"}'
+        );
+      return serve(all, o);
+    });
+    render(<CoordGatesPage />);
+    fireEvent.click(await screen.findByTestId("gates-load-more"));
+    await screen.findByTestId("gates-cursor-restarted");
+    fireEvent.click(screen.getByTestId("gates-archived-toggle"));
+    await waitFor(() =>
+      expect(listCalls().at(-1)).toMatchObject({ includeArchived: true })
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("gates-cursor-restarted")).toBeNull()
+    );
+  });
+
+  it("25i: a Needs-operator walk whose cursor coord refuses keeps its pages and says the set is incomplete", async () => {
+    // Break: let the walk's cursor_malformed fall into the page error (review A6).
+    const many = Array.from({ length: 600 }, (_, i) => approval(i + 1));
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.cursor)
+        throw new Error(
+          'GET /api/v1/admin-dev/overview failed: 400 - {"detail":"{\\"error\\":\\"cursor_malformed\\"}"}'
+        );
+      return serve(many, o);
+    });
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    await screen.findByTestId("gates-cursor-stopped");
+    await waitFor(() => expect(rowIds()).toHaveLength(500));
+    expect(screen.queryByTestId("gates-error")).toBeNull();
+  });
+
   const oddEven = Array.from({ length: 450 }, (_, i) => {
     const parity = (i + 1) % 2 ? "odd" : "even";
     return gate(i + 1, {
@@ -1115,7 +1216,7 @@ describe("paging state", () => {
 
   it("25c: a Load more that a search pre-empts leaves Load more usable", async () => {
     // Break: reset loadingMore only from loadMore's own `finally`.
-    getOverview.mockImplementation((o: DevOverviewQuery = {}) =>
+    coordOverview.mockImplementation((o: DevOverviewQuery = {}) =>
       o.cursor
         ? new Promise<DevOverview>(() => {})
         : Promise.resolve(serve(oddEven, o))
@@ -1142,7 +1243,7 @@ describe("paging state", () => {
     // Break: let loadMore take the old rows' filters and cursor (drop the
     // filters-key guard and the button's disabled state).
     let release: () => void = () => {};
-    getOverview.mockImplementation((o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation((o: DevOverviewQuery = {}) => {
       if (o.q && !o.gateId && o.limit !== 1)
         return new Promise<DevOverview>((r) => {
           release = () => r(serve(oddEven, o));
@@ -1176,7 +1277,7 @@ describe("paging state", () => {
 
   it("25e: a failed first read for new filters does not keep the old rows", async () => {
     // Break: keep `list` when the read for new filters fails.
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (o.verdict === "failed" && o.limit !== 1)
         throw new Error("GET /api/v1/admin-dev/overview failed: 504 - timeout");
       return serve(all, o);
@@ -1201,7 +1302,7 @@ describe("paging state", () => {
     // Break: drop the Refresh arm of Load more's disabled state and of its
     // guard (review A2) — the refresh is aborted and Refresh stays disabled.
     let release: () => void = () => {};
-    getOverview.mockImplementation((o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation((o: DevOverviewQuery = {}) => {
       if (o.refresh && !o.gateId && o.limit !== 1)
         return new Promise<DevOverview>((r) => {
           release = () => r(serve(all, o));
@@ -1309,12 +1410,23 @@ describe("select, empty states, order and frozen anchors", () => {
     expect(el.textContent).toBe("No gates match these filters");
     b.unmount();
 
-    getOverview.mockReset();
-    getOverview.mockImplementation(async () => legacy([]));
+    coordOverview.mockReset();
+    coordOverview.mockImplementation(async () => legacy([]));
     render(<CoordGatesPage />);
     el = await screen.findByTestId("gates-empty");
     expect(el.textContent).toBe("No gates returned");
     expect(screen.getByTestId("gates-skew-notice")).toBeInTheDocument();
+  });
+
+  it("29b: an empty default view whose count failed still reads as empty", async () => {
+    // Break: require matching_total 0 for the unfiltered empty text (review A7).
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => ({
+      ...serve([], o),
+      matching_total: null,
+    }));
+    render(<CoordGatesPage />);
+    const el = await screen.findByTestId("gates-empty");
+    expect(el.textContent).toBe("No open gates in this tenant");
   });
 
   it("30: page order — linked gate, chip row, search, note, table, summary", async () => {
@@ -1362,7 +1474,7 @@ describe("what the count and the empty row may claim (review findings)", () => {
   it("33: in the skew fallback the count follows the table's own search narrowing", async () => {
     // Break: pass the skew count note as a fixed node built from the page's
     // rows (it then reads "200 of 200 gates loaded" while 11 rows show).
-    getOverview.mockImplementation(async () =>
+    coordOverview.mockImplementation(async () =>
       legacy(Array.from({ length: 200 }, (_, i) => gate(i + 1)))
     );
     render(<CoordGatesPage />);
@@ -1418,7 +1530,7 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
     // Break: require a numeric `matching_total` in hasPagingKeys (the page
     // then calls a filtered page unfiltered and hides Load more).
     const rows = Array.from({ length: 250 }, (_, i) => gate(i + 1));
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => ({
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => ({
       ...serve(rows, o),
       matching_total: null,
     }));
@@ -1451,7 +1563,7 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
     const T0 = new Date(NOW).toISOString();
     const T1 = new Date(NOW + 10_000).toISOString();
     let acted = false;
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
       // The re-read by id bypasses the cache and sees the decision; every
       // list read is the cached pre-action envelope, with its original time.
       o.gateId && acted
@@ -1508,7 +1620,7 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const target = approval(2, { title: "Linked approval" });
     let failing = false;
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (failing && o.gateId)
         throw new Error("GET overview failed: 504 - timeout");
       return serve([gate(1), target], o);
@@ -1562,7 +1674,7 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
 
   it("39: in the skew fallback the decision view says 'oldest loaded', in the sort and the notice", async () => {
     // Break: label the sort "Age (oldest first)" in every decision view.
-    getOverview.mockImplementation(async () =>
+    coordOverview.mockImplementation(async () =>
       legacy([approval(1), approval(2)])
     );
     searchParams = new URLSearchParams("view=needs-operator");
@@ -1616,7 +1728,7 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
     const T0 = new Date(NOW).toISOString();
     const T1 = new Date(NOW + 10_000).toISOString();
     let acted = false;
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
       // Every by-id read after the action sees it; every list read is the
       // page another tab cached before it, with its original time.
       o.gateId && acted
@@ -1653,7 +1765,7 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
 
   it("42: a muted count the page could not read keeps the link, said unknown", async () => {
     // Break: render the link only for a positive count.
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (o.limit === 1 && o.muted === true) throw new Error("failed: 504");
       return serve([approval(1), approval(2, { muted: true })], o);
     });
@@ -1757,7 +1869,7 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
     // Break: treat the coord-down envelope as a dropped cursor.
     const rows = Array.from({ length: 450 }, (_, i) => gate(i + 1));
     let down = true;
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (o.cursor && down)
         return {
           ...legacy([]),
@@ -1781,7 +1893,7 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
   it("46b: a Needs-operator walk interrupted by coord-down blames coord, not paging", async () => {
     // Break: treat the coord-down envelope as a dropped cursor in the walk.
     const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (o.cursor)
         return {
           ...legacy([]),
@@ -1806,7 +1918,7 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
     // Break: drop the incomplete-walk arm of the empty row (the table then
     // says "No gates match the current filters" for a set it did not load).
     const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
       // An old backend: pages of 200 and the cursor dropped.
       serve(many, {
         ...o,
@@ -1852,7 +1964,7 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
   it("47: under skew an id search the server could not look up says so, never 'no match'", async () => {
     // Break: render nothing for an unsupported by-id reading, or leave the
     // table's default empty row under skew.
-    getOverview.mockImplementation(async () =>
+    coordOverview.mockImplementation(async () =>
       legacy(Array.from({ length: 5 }, (_, i) => gate(i + 1)))
     );
     render(<CoordGatesPage />);
@@ -1872,7 +1984,7 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
   it("47b: a timed-out id lookup says so; Refresh re-runs it", async () => {
     let fail = true;
     const rows = [gate(1)];
-    getOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       if (o.gateId && fail) throw new Error("GET overview failed: 504 - x");
       return serve(rows, o);
     });

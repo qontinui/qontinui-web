@@ -51,9 +51,7 @@ const HELD_KIND: ContinuationKind = "held";
 const NOW = Date.parse("2026-09-09T12:00:00Z");
 const minsAgo = (m: number) => new Date(NOW - m * 60_000).toISOString();
 
-const row = (
-  over: Partial<ContinuationStatusInput> = {}
-): ContinuationStatusInput => ({
+const row = (over: Partial<ContinuationStatusInput> = {}): ContinuationStatusInput => ({
   continuation_spawn: { target_device_id: "abcdef1234567890" },
   ...over,
 });
@@ -562,10 +560,7 @@ describe("deriveContinuationStatus — deferral pressure", () => {
       ],
       [
         "unknown",
-        {
-          continuation_deferred_at: "not a timestamp",
-          continuation_deferred_count: 2,
-        },
+        { continuation_deferred_at: "not a timestamp", continuation_deferred_count: 2 },
       ],
     ];
     for (const [expected, over] of arms) {
@@ -784,9 +779,7 @@ describe("deriveContinuationStatus — held by an anchor sibling", () => {
 
 describe("humanizeDeferralReason", () => {
   it("expands the thread-pressure grammar", () => {
-    expect(
-      humanizeDeferralReason("thread_pressure:critical:540_over_400")
-    ).toBe(
+    expect(humanizeDeferralReason("thread_pressure:critical:540_over_400")).toBe(
       "the machine was out of OS threads (critical) — 540 observed against a limit of 400"
     );
   });
@@ -795,21 +788,19 @@ describe("humanizeDeferralReason", () => {
     const gib = 1024 ** 3;
     const expected =
       "the machine was low on memory (warn) — 1.00 GiB free against a floor of 3.00 GiB";
-    expect(
-      humanizeDeferralReason(`commit_pressure:warn:${gib}_under_${3 * gib}`)
-    ).toBe(expected);
-    expect(
-      humanizeDeferralReason(`commit_pressure:warn:${gib}_over_${3 * gib}`)
-    ).toBe(expected);
+    expect(humanizeDeferralReason(`commit_pressure:warn:${gib}_under_${3 * gib}`)).toBe(
+      expected
+    );
+    expect(humanizeDeferralReason(`commit_pressure:warn:${gib}_over_${3 * gib}`)).toBe(
+      expected
+    );
   });
 
   it("expands the other producer constructors", () => {
     expect(humanizeDeferralReason("at_cap:4")).toContain(
       "continuation cap of 4"
     );
-    expect(humanizeDeferralReason("at_cap:4")).toContain(
-      "newer runner builds no longer have"
-    );
+    expect(humanizeDeferralReason("at_cap:4")).toContain("newer runner builds no longer have");
     expect(humanizeDeferralReason("duplicate_anchor:term-9f")).toContain(
       "terminal term-9f"
     );
@@ -832,9 +823,7 @@ describe("humanizeDeferralReason", () => {
       "could not establish this device's coord drain state"
     );
     // A class the producer never writes is not guessed at.
-    expect(humanizeDeferralReason("device_drain:clear")).toBe(
-      "device_drain:clear"
-    );
+    expect(humanizeDeferralReason("device_drain:clear")).toBe("device_drain:clear");
   });
 
   it("returns an unrecognised reason verbatim rather than blanking it", () => {
@@ -928,9 +917,7 @@ describe("deriveContinuationStatus — coord's clearance hold (coord_hold.*)", (
       expect(s.deferralRendered).toBe(true);
       expect(s.deferral?.hold).toBe(true);
       expect(s.status.reason).toContain(text);
-      expect(s.status.reason).not.toContain(
-        "will fire when this gate's anchor clears"
-      );
+      expect(s.status.reason).not.toContain("will fire when this gate's anchor clears");
     });
 
     it(`humanizes ${code}`, () => {
@@ -974,10 +961,8 @@ describe("deriveContinuationStatus — coord's clearance hold (coord_hold.*)", (
   it("discriminates held from armed on the reason alone", () => {
     expect(held("coord_hold.pin_stale").status.kind).toBe("held");
     expect(
-      derive({
-        continuation_action: "run_skill",
-        continuation_will_dispatch: true,
-      }).status.kind
+      derive({ continuation_action: "run_skill", continuation_will_dispatch: true })
+        .status.kind
     ).toBe("armed");
   });
 
@@ -1066,11 +1051,7 @@ describe("the deferral history chip and problem note — a hold is not a push-ba
       "held_registry_veto",
       "held_unit_terminal",
     ]) {
-      const s = derive({
-        ...heldRow,
-        continuation_expired_at: minsAgo(1),
-        continuation_expired_reason: why,
-      });
+      const s = derive({ ...heldRow, continuation_expired_at: minsAgo(1), continuation_expired_reason: why });
       expect(s.status.kind).toBe("expired");
       expect(s.status.reason).toContain(why);
       expect(deferralHistoryChip(s.deferral!).text).toBe("after 12 holds");
@@ -1096,10 +1077,7 @@ describe("the deferral history chip and problem note — a hold is not a push-ba
   });
 
   it("notes a hold reason at coord's 200-character cap may be cut short", () => {
-    const capped = `coord_hold.no_capable_device:${"x".repeat(200)}`.slice(
-      0,
-      200
-    );
+    const capped = `coord_hold.no_capable_device:${"x".repeat(200)}`.slice(0, 200);
     expect(capped).toHaveLength(200);
     expect(humanizeDeferralReason(capped)).toContain("may be cut short");
     expect(humanizeDeferralReason(HOLD)).not.toContain("cut short");

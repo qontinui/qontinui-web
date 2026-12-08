@@ -68,9 +68,12 @@
  * toggle that flipped `?exclude_orphans=1` on `GET /operations/gates/list`.
  * It is **unportable**, not merely unported. Verified against `qontinui-coord`
  * `origin/main` @ `e40b28a7`: `DevOverviewQuery`
- * (`crates/coord/src/api/dev_overview.rs:316-333`) accepts exactly `limit`,
- * `verdict`, `include_archived` and `would_reap`; `exclude_orphans` exists only
- * on `ListGatesQuery` (`gate_routes.rs:338`), which backs the retired read.
+ * (`crates/coord/src/api/dev_overview.rs:316-333`) accepted exactly `limit`,
+ * `verdict`, `include_archived` and `would_reap` then. Plan
+ * `2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200`
+ * adds `cursor`, `gate_id`, `q`, `audience`, `predicate_kind` and `muted`, and
+ * still not `exclude_orphans`, which exists only on `ListGatesQuery`
+ * (`gate_routes.rs:338`), the door behind the retired read.
  * Nor can it be reconstructed client-side: the filter hides a `pr_merged` gate
  * on a known-closed PR and a `commit_live` gate on a dead SHA, and
  * `GateOverviewRow` carries neither piece of repo state.
@@ -522,13 +525,23 @@ function CoordGatesPageInner() {
               capped = true;
               break;
             }
-            const next = await adminDevService.getOverview(
-              queryFor(opts.f, {
-                limit: WALK_PAGE_SIZE,
-                cursor: data.next_cursor,
-                signal,
-              })
-            );
+            let next: DevOverview;
+            try {
+              next = await adminDevService.getOverview(
+                queryFor(opts.f, {
+                  limit: WALK_PAGE_SIZE,
+                  cursor: data.next_cursor,
+                  signal,
+                })
+              );
+            } catch (e) {
+              // Coord refusing the cursor it just issued (a sort-key change
+              // during a deploy) leaves the set incomplete, not unreadable:
+              // keep the pages loaded and say so, as for a dropped cursor.
+              if (!isCursorMalformed(e)) throw e;
+              stopped = true;
+              break;
+            }
             if (seq !== reqSeq.current) return;
             // The coord-down envelope (no paging keys, `coord_error`) is an
             // outage, not a dropped cursor: say which.
@@ -647,6 +660,7 @@ function CoordGatesPageInner() {
       });
       setError(null);
       setMoreUnavailable(null);
+      setRestarted(false);
     } catch (e) {
       if (seq !== reqSeq.current || isAbort(e)) return;
       if (isCursorMalformed(e)) {
@@ -758,6 +772,9 @@ function CoordGatesPageInner() {
   // ---- Loads ---------------------------------------------------------------
   // A filter change (and the first render) starts over from page 1.
   useEffect(() => {
+    // The restart notice explains the list it reset; other filters are
+    // another list.
+    setRestarted(false);
     void loadFirst({ refresh: false, f: filters, decision: decisionView });
     // `fKey` captures `filters`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -987,7 +1004,10 @@ function CoordGatesPageInner() {
   if (overview && !coordDown && list.rows.length === 0 && !verdictUnsupported) {
     const text = skew
       ? "No gates returned"
-      : matching === 0 && isDefaultFilters
+      : isDefaultFilters &&
+          // A failed count (`null`) with nothing more on the server is still
+          // an empty answer: the page holds every row there is.
+          (matching === 0 || (matching === null && !moreOnServer))
         ? "No open gates in this tenant"
         : "No gates match these filters";
     const hitCount = idHits?.kind === "found" ? idHits.rows.length : 0;
