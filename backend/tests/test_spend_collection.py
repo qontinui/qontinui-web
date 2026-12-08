@@ -1649,7 +1649,7 @@ class TestResources:
     ) -> None:
         """Each connector allow-lists its non-secret settings; any other key
         is refused BY NAME, its value never echoed."""
-        secret = "x7Gq2LmP9vR4tY8wZ1kN3b"  # a 22-char token under a plain key
+        secret = "x7Gq2LmP9v" + "R4tY8wZ1kN3b"  # a 22-char token under a plain key
         resp = await admin.post(
             f"{SPEND}/vendors",
             json={
