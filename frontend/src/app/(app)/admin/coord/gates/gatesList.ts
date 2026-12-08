@@ -590,8 +590,10 @@ export function walkStaleness(
   const stamps = pages
     .map((p) => p.last_good_generated_at ?? p.generated_at)
     .filter((t): t is string => !!t && parseTimestamp(t) !== null);
+  // No readable stamp: say so explicitly, so a spread of this result over a
+  // page clears that page's own stamp rather than letting it date the walk.
   return stamps.length === 0
-    ? { coord_reconnecting: true }
+    ? { coord_reconnecting: true, last_good_generated_at: undefined }
     : {
         coord_reconnecting: true,
         last_good_generated_at: stamps.reduce((a, b) =>

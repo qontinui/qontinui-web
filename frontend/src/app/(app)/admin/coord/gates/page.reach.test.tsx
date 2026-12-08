@@ -1626,6 +1626,53 @@ describe("select, empty states, order and frozen anchors", () => {
     );
   });
 
+  it("29g: a walk whose kept stamp does not parse reads 'of unknown age', not the newest read's", async () => {
+    // Break: date the notice by `generated_at` when no kept stamp is readable,
+    // or let the walk's last fresh page keep the bad stamp (review 22 A1).
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    const many = Array.from({ length: 201 }, (_, i) => approval(i + 1));
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      const env = serve(many, { ...o, limit: Math.min(o.limit ?? 200, 200) });
+      return o.audience === "operator" && o.limit !== 1 && !o.cursor
+        ? {
+            ...env,
+            coord_reconnecting: true,
+            last_good_generated_at: "not a time",
+          }
+        : { ...env, generated_at: new Date(NOW).toISOString() };
+    });
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(201));
+    expect(screen.getByTestId("gates-coord-reconnecting").textContent).toMatch(
+      /showing data of unknown age\./
+    );
+  });
+
+  it("20d: while rows for a new search load, an id hit is not said to be outside the filters", async () => {
+    // Break: announce the outside-filters hint whatever the rows answer
+    // (review 22 A2).
+    const cleared = gate(9, { verdict: "cleared" });
+    const prefix = cleared.gate_id.slice(0, 8);
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) =>
+      o.q ? new Promise(() => {}) : serve([cleared], o)
+    );
+    render(<CoordGatesPage />);
+    const box = await screen.findByTestId("gates-search");
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-empty-status").textContent).toBe(
+        "No open gates in this tenant"
+      )
+    );
+    fireEvent.change(box, { target: { value: prefix } });
+    await screen.findByTestId("gates-id-hit");
+    expect(screen.getByTestId("gates-empty-status").textContent).toBe(
+      "Loading gates for these filters…"
+    );
+    expect(screen.queryByTestId("gates-id-outside-filters")).toBeNull();
+  });
+
   it("29b: an empty default view whose count failed still reads as empty", async () => {
     // Break: require matching_total 0 for the unfiltered empty text (review A7).
     coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => ({

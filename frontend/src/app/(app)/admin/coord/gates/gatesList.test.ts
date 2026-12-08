@@ -388,8 +388,20 @@ describe("walkStaleness", () => {
       coord_reconnecting: true,
       last_good_generated_at: "2026-12-07T10:00:05Z",
     });
-    expect(walkStaleness(kept("not a time"), fresh)).toEqual({
+    expect(walkStaleness(kept("not a time"), fresh)).toStrictEqual({
+      coord_reconnecting: true,
+      last_good_generated_at: undefined,
+    });
+  });
+  it("clears a page's own stamp when no stamp parses", () => {
+    // Break: leave the stamp out of the no-stamp answer, so spreading it over
+    // a page keeps that page's unparseable stamp (review 22 A1).
+    const page = kept("not a time");
+    expect({ ...page, ...walkStaleness(page, fresh) }).toMatchObject({
       coord_reconnecting: true,
     });
+    expect(
+      { ...page, ...walkStaleness(page, fresh) }.last_good_generated_at
+    ).toBeUndefined();
   });
 });
