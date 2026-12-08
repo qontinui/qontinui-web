@@ -1682,6 +1682,16 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
     expect(screen.getByTestId("gates-linked-status").textContent).toMatch(
       /may be out of date/
     );
+    // The visible head stays exposed and does not repeat the stale wording
+    // (the panel's stale paragraph says it on screen).
+    const headEl = screen.getByTestId("gates-linked-head");
+    expect(headEl.textContent).not.toMatch(/may be out of date/);
+    expect(headEl.closest('[aria-hidden="true"]')).toBeNull();
+    expect(
+      within(headEl)
+        .getByText(/^Linked gate /)
+        .closest('[aria-hidden="true"]')
+    ).toBeNull();
   });
 
   it("38: the count note counts what the table shows after its own Kind filter", async () => {
