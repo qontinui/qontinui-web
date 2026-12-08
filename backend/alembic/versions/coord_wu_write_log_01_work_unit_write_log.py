@@ -114,8 +114,12 @@ Lock posture (deliberate)
 
 ``CREATE TABLE`` / ``CREATE INDEX`` / ``CREATE FUNCTION`` touch only objects
 this revision creates. ``CREATE TRIGGER`` takes a ``SHARE ROW EXCLUSIVE`` lock
-on ``coord.work_units`` — it blocks writers (and is blocked by them) for the
-instant of the catalog change, but not plain readers. ``SET LOCAL lock_timeout
+on ``coord.work_units`` — it blocks writers (and is blocked by them), but not
+plain readers, and it is HELD until the ``upgrade`` transaction commits:
+``env.py`` runs every revision of one ``upgrade head`` in ONE transaction, so a
+later revision applied in the same batch extends how long writers stay blocked.
+Ship a slow revision (a backfill, an index build) in a separate deploy from this
+one. ``SET LOCAL lock_timeout
 = '3s'`` makes it fail FAST rather than queue behind an in-flight write: a
 queued lock request itself blocks every later writer that arrives behind it.
 The indexes are built non-concurrently because the table is empty at creation.
@@ -336,8 +340,9 @@ def upgrade() -> None:
         "(set_config(..., true)). NULL = UNATTRIBUTED: the writer set no actor. "
         "Never a guessed default.'"
     )
-    # env.py runs every revision of one `upgrade head` in ONE transaction, so a
-    # SET LOCAL would otherwise leak into every later revision of the batch.
+    # env.py also RESETs lock_timeout after every revision
+    # (RESET_AFTER_EACH_REVISION_SQL); this restore keeps the revision
+    # self-contained rather than relying on that hook.
     op.execute("SET LOCAL lock_timeout = DEFAULT")
 
 
