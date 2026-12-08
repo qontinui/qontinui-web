@@ -295,6 +295,77 @@ describe("/admin/coord/ci", () => {
     );
   });
 
+  it("a deploy_red repo is its own red row kind, counted apart from main red", async () => {
+    ciStream.mockReturnValue({
+      byRepo: new Map([[WEB, { ...CI_ROW, main_verdict: "deploy_red" }]]),
+      connected: true,
+      seeded: true,
+      error: null,
+      asOf: NOW_ISO,
+      refetch: vi.fn(),
+    });
+    route(overviewBody([measuredPool()]));
+    render(<CoordCiPage />);
+    const row = await screen.findByTestId(`ci-repo-row-${WEB}`);
+    expect(row.textContent).toContain("deploy: red");
+    // The wording table decides the subject: never "main deploy red", which
+    // reads as "main is red".
+    expect(row.textContent).not.toMatch(/main\s*deploy/i);
+    expect(screen.getByTestId("ci-page").getAttribute("data-ci-health")).toBe(
+      "red"
+    );
+    expect(screen.getByTestId("ci-health-strip").textContent).toContain(
+      "this deploy failure does not block merges"
+    );
+    expect(screen.getByTestId("ci-repos-summary-deploy-red").textContent).toBe(
+      "✕ deploy red 1"
+    );
+    expect(screen.getByTestId("ci-repos-panel").textContent).not.toContain(
+      "main red"
+    );
+  });
+
+  it("marks the main-red summary with ✕, as every red count is", async () => {
+    ciStream.mockReturnValue({
+      byRepo: new Map([[WEB, { ...CI_ROW, main_verdict: "red" }]]),
+      connected: true,
+      seeded: true,
+      error: null,
+      asOf: NOW_ISO,
+      refetch: vi.fn(),
+    });
+    route(overviewBody([measuredPool()]));
+    render(<CoordCiPage />);
+    await screen.findByTestId(`ci-repo-row-${WEB}`);
+    expect(screen.getByTestId("ci-repos-summary-main-red").textContent).toBe(
+      "✕ main red 1"
+    );
+    expect(screen.queryByTestId("ci-repos-summary-deploy-red")).toBeNull();
+  });
+
+  it("marks the stuck-pools summary with ✕ too: every red count carries one", async () => {
+    route(
+      overviewBody([
+        measuredPool({
+          eligibility_state: "no_eligible_runner",
+          eligible_runners: 0,
+          queued_jobs: 14,
+        }),
+      ])
+    );
+    render(<CoordCiPage />);
+    expect(
+      (await screen.findByTestId("ci-pools-summary-stuck")).textContent
+    ).toBe("✕ stuck 1");
+    // Style guide §4.1, red ⇔ ✕: every red summary count on the page.
+    const redCounts = document.querySelectorAll(
+      "[data-testid^='ci-pools-summary-'].text-red-200, " +
+        "[data-testid^='ci-repos-summary-'].text-red-200"
+    );
+    expect(redCounts.length).toBeGreaterThan(0);
+    for (const count of redCounts) expect(count.textContent).toMatch(/^✕ /);
+  });
+
   it("an observed hosted refusal renders as an infra floor on the repo row, never content red", async () => {
     route(
       overviewBody([measuredPool()], {

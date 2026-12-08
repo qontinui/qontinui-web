@@ -63,7 +63,7 @@ vi.mock("@/services/service-factory", () => ({
   httpClient: {
     get: (...args: unknown[]) => httpGet(...args),
     fetch: async (url: string, init?: unknown) =>
-      /fleet\/health|resource-samples|worktree-slots|ci-runners|fault-to-visibility|dispatch-roles|coord\/audit/.test(
+      /fleet\/health|resource-samples|resource-stops|worktree-slots|ci-runners|fault-to-visibility|dispatch-roles|coord\/audit/.test(
         String(url)
       )
         ? new Response(JSON.stringify(await httpGet(url, init)), {
@@ -81,9 +81,14 @@ const deviceStatusRows = new Map<string, unknown>();
  * `everSeeded` false when no fleet read ever answered — the hook's own report
  * for a route that has failed from the start.
  */
-const deviceStatusState: { error: string | null; everSeeded: boolean } = {
+const deviceStatusState: {
+  error: string | null;
+  everSeeded: boolean;
+  answeredAtMs: number | null;
+} = {
   error: null,
   everSeeded: true,
+  answeredAtMs: Date.now(),
 };
 vi.mock("@/components/operations/useDeviceStatusStream", () => ({
   useDeviceStatusStream: () => ({
@@ -92,6 +97,9 @@ vi.mock("@/components/operations/useDeviceStatusStream", () => ({
     error: deviceStatusState.error,
     seeded: true,
     everSeeded: deviceStatusState.everSeeded,
+    answeredAtMs: deviceStatusState.everSeeded
+      ? deviceStatusState.answeredAtMs
+      : null,
     refetch: vi.fn(),
   }),
 }));
@@ -150,6 +158,7 @@ import {
   DEVOPS_CAPTIONS,
   type DevOpsFixture,
   DISPLAY_NAME_A,
+  ENGINEERING_VOCABULARY,
   engineeringVocabularyOnPage,
   ERROR_DEVICE,
   ERROR_HOST,
@@ -187,6 +196,7 @@ function resetEnvironment() {
   deviceStatusRows.clear();
   deviceStatusState.error = null;
   deviceStatusState.everSeeded = true;
+  deviceStatusState.answeredAtMs = Date.now();
   window.localStorage.clear();
   window.sessionStorage.clear();
   sessionMachineAliases.reset();
@@ -259,13 +269,10 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
     // `getAllByTestId` throws on none, so the first row exists.
     fireEvent.click(toggleOf(screen.getAllByTestId("fleet-roles-row")[0]!));
 
-    // The lever, its dialog and its target line — gone, not hidden.
+    // The link to the maintenance lever — gone, not hidden: it carries the
+    // device id and leads to an operator page.
     for (const testId of [
-      "device-drain",
-      "device-drain-open",
-      "device-drain-undrain",
-      "device-drain-dialog",
-      "device-drain-target",
+      "machine-maintenance-link",
       "ci-capacity-disclosure",
       "ci-runner-drain-scope",
       "fleet-roles-set-workhorse",
@@ -299,16 +306,16 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
       "Every operator write coord stamped"
     );
 
-    // What remains is the drain STATE, read-only: the drained machine says
-    // so, with no actor and no reason.
-    const states = screen.getAllByTestId("device-drain-status");
+    // What remains is the maintenance STATE, read-only: the drained machine
+    // says so, with no actor and no reason — not even in a title.
+    const states = screen.getAllByTestId("machine-maintenance-badge");
     expect(states.length).toBeGreaterThan(0);
     const drained = states.filter(
-      (s) => s.getAttribute("data-device-drain") === "drained"
+      (s) => s.getAttribute("data-maintenance-state") === "drained_outside"
     );
     expect(drained).toHaveLength(1);
-    expect(drained[0]).toHaveTextContent(/out of service/i);
-    expect(drained[0]).toHaveTextContent(/drained until/i);
+    expect(drained[0]).toHaveTextContent(/drained \(outside a window\)/i);
+    expect(drained[0]!.getAttribute("title")).toBeNull();
   });
 
   it("renders no hostname, device id, display name, repository, person or free text — in text or attributes", async () => {
@@ -454,6 +461,15 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
       screen.getByTestId("coord-devops-conditions-domain-merge_train")
     ).toBeTruthy();
     expect(screen.getByTestId("coord-devops-f2v-badge")).toBeTruthy();
+    // Coord's runner-database tally carries a verdict newer than this build
+    // (`breaker_flapping`): in presentation mode it folds into "other". Read
+    // by name, because the badge ends the strip and `textContent` glues its
+    // last word onto the next element's, which the page scan cannot split.
+    const dbTally = screen.getByTestId("coord-devops-runner-database-badge");
+    expect(dbTally).toHaveTextContent(
+      "runner database 0 degraded · 0 unknown · 1 ok · 1 other"
+    );
+    expect(dbTally.textContent).not.toMatch(ENGINEERING_VOCABULARY);
     checkBehindEveryDisclosure(() => {
       expect(engineeringVocabularyOnPage()).toEqual([]);
     });
@@ -518,8 +534,10 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
 
     // Machine card: the one carrying the drained state.
     const drainedCard = screen
-      .getAllByTestId("device-drain-status")
-      .find((s) => s.getAttribute("data-device-drain") === "drained")!
+      .getAllByTestId("machine-maintenance-badge")
+      .find(
+        (s) => s.getAttribute("data-maintenance-state") === "drained_outside"
+      )!
       .closest("[data-operations-machine-card]") as HTMLElement;
     expect(within(drainedCard).getByText(aliasA)).toBeTruthy();
     // Its disk: the figure, named by its position — never by its mount.
@@ -693,6 +711,66 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
     );
   });
 
+  it("a device-status read that answered with no row is dated by that answer on both sections that show it, through a later failure; rows pushed before any read answered date nothing", async () => {
+    const chipKnown = (id: "dev-ops.health-strip" | "dev-ops.machines") =>
+      sectionChips(id)
+        .get(DEVOPS_SOURCES.deviceStatus)
+        ?.getAttribute("data-provenance-known");
+    const expectBoth = (known: "true" | "false") =>
+      waitFor(() => {
+        expect(chipKnown("dev-ops.health-strip")).toBe(known);
+        expect(chipKnown("dev-ops.machines")).toBe(known);
+      });
+
+    const expectBothDated = () =>
+      waitFor(() => {
+        for (const id of [
+          "dev-ops.health-strip",
+          "dev-ops.machines",
+        ] as const) {
+          expect(
+            sectionChips(id).get(DEVOPS_SOURCES.deviceStatus)
+          ).toHaveTextContent("as of 3m ago");
+        }
+      });
+
+    deviceStatusState.answeredAtMs = Date.now() - 180_000;
+    mockRoutes();
+    const answered = renderInPresentationMode(<CoordDevOpsPage />, {
+      scope: SCOPE,
+    });
+    await settle();
+    await expectBoth("true");
+    await expectBothDated();
+    answered.unmount();
+
+    deviceStatusState.error = "HTTP 500";
+    const stale = renderInPresentationMode(<CoordDevOpsPage />, {
+      scope: SCOPE,
+    });
+    await settle();
+    await expectBoth("true");
+    await expectBothDated();
+    stale.unmount();
+
+    // Rows kept through the failure: last-known words, safe to present.
+    seedDeviceStatus();
+    const lastKnown = renderInPresentationMode(<CoordDevOpsPage />, {
+      scope: SCOPE,
+    });
+    await settle();
+    expect(
+      await screen.findByTestId("device-status-last-known")
+    ).toBeInTheDocument();
+    expectPresentationSafe(lastKnown, { captions: DEVOPS_CAPTIONS });
+    lastKnown.unmount();
+
+    deviceStatusState.everSeeded = false;
+    renderInPresentationMode(<CoordDevOpsPage />, { scope: SCOPE });
+    await settle();
+    await expectBoth("false");
+  });
+
   it("a read that answered and then failed is dated UNKNOWN where its section shows nothing from it — drain, roles, the audit feed", async () => {
     // The hooks KEEP the last answer's date through a failed poll
     // (`devOpsAsOf.test.ts`), so only each section's own gate stops an
@@ -721,9 +799,18 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
         );
       });
       const drainedBefore = screen
-        .getAllByTestId("device-drain-status")
-        .filter((s) => s.getAttribute("data-device-drain") === "drained");
+        .getAllByTestId("machine-maintenance-badge")
+        .filter(
+          (s) => s.getAttribute("data-maintenance-state") === "drained_outside"
+        );
       expect(drainedBefore).toHaveLength(1);
+      // Cards the machines stub does not list already read UNKNOWN, so the
+      // check below counts: the drained card must be the one that joins them.
+      const unknownBefore = screen
+        .getAllByTestId("machine-maintenance-badge")
+        .filter(
+          (s) => s.getAttribute("data-maintenance-state") === "unknown"
+        ).length;
 
       failingRoutes.push("/fleet/drain", "dispatch-roles", "coord/audit");
       // The drain and role polls run every 30 s; the audit feed is re-read
@@ -737,15 +824,18 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
       // cards stay, each drain UNKNOWN rather than the last state read, and
       // the roles and the feed say their reads failed...
       await waitFor(() => {
-        const drains = screen.getAllByTestId("device-drain-status");
+        const drains = screen.getAllByTestId("machine-maintenance-badge");
         expect(
           drains.filter(
-            (s) => s.getAttribute("data-device-drain") === "drained"
+            (s) =>
+              s.getAttribute("data-maintenance-state") === "drained_outside"
           )
         ).toHaveLength(0);
         expect(
-          drains.some((s) => s.getAttribute("data-device-drain") === "unknown")
-        ).toBe(true);
+          drains.filter(
+            (s) => s.getAttribute("data-maintenance-state") === "unknown"
+          )
+        ).toHaveLength(unknownBefore + 1);
         expect(screen.getByTestId("fleet-roles-unknown")).toBeTruthy();
         expect(screen.getByTestId("operator-audit-error")).toBeTruthy();
       });
@@ -820,6 +910,7 @@ describe("/admin/coord/devops?present=1 — a failed read says it failed, in fix
       "fleet-resource-error",
       "ci-run-error",
       "fleet-worktree-slots-error",
+      "fleet-resource-stops-error",
     ]) {
       await waitFor(() => expect(screen.getByTestId(testId)).toBeTruthy());
     }
@@ -886,6 +977,7 @@ describe("/admin/coord/devops?present=1 — a failed read says it failed, in fix
       "fleet-resource-error",
       "ci-run-error",
       "fleet-worktree-slots-error",
+      "fleet-resource-stops-error",
     ]) {
       expect(screen.getByTestId(testId), testId).toHaveTextContent(
         FAILURE_REASON_WITHHELD
@@ -947,13 +1039,14 @@ describe("/admin/coord/devops?present=1 — a failed read says it failed, in fix
         .getByTestId("coord-devops-credential-unknown-badge")
         .getAttribute("title")
     ).toContain(FAILURE_REASON_WITHHELD);
-    // Every machine's drain is UNKNOWN — said, not guessed.
-    const drains = screen.getAllByTestId("device-drain-status");
+    // Every machine's maintenance state is UNKNOWN — said, not guessed, and
+    // the failed read's own text is not carried in a title.
+    const drains = screen.getAllByTestId("machine-maintenance-badge");
     expect(drains.length).toBeGreaterThan(0);
     for (const d of drains) {
-      if (d.getAttribute("data-device-drain") === "no_device") continue;
-      expect(d.getAttribute("data-device-drain")).toBe("unknown");
-      expect(d).toHaveTextContent(/drain state has not been read/i);
+      expect(d.getAttribute("data-maintenance-state")).toBe("unknown");
+      expect(d).toHaveTextContent(/maintenance unknown/i);
+      expect(d.getAttribute("title")).toBeNull();
     }
     // The runner inventory did not answer, so its counts are UNKNOWN — never
     // "Runners 0 · Healthy 0".
@@ -1087,7 +1180,7 @@ describe("/admin/coord/devops?present=1 — the console's page gate renders it",
 describe("/admin/coord/devops for the operator — the console is unchanged", () => {
   beforeEach(resetEnvironment);
 
-  it("still shows the drain lever, the rename, the CI capacity and the real names; no headline, no captions", async () => {
+  it("still shows the maintenance link, the rename, the CI capacity and the real names; no headline, no captions", async () => {
     mockRoutes();
     seedDeviceStatus();
     render(
@@ -1097,18 +1190,21 @@ describe("/admin/coord/devops for the operator — the console is unchanged", ()
     );
 
     await waitFor(() =>
-      expect(screen.getAllByTestId("device-drain").length).toBeGreaterThan(0)
+      expect(
+        screen.getAllByTestId("machine-maintenance-link").length
+      ).toBeGreaterThan(0)
     );
-    // Machine A is drained, so its lever offers Undrain; the others Drain.
-    await waitFor(() =>
-      expect(screen.getAllByTestId("device-drain-undrain")).toHaveLength(1)
-    );
-    expect(screen.getAllByTestId("device-drain-open").length).toBeGreaterThan(
-      0
-    );
-    expect(screen.getAllByTestId("device-drain-target").length).toBeGreaterThan(
-      0
-    );
+    // Machine A is drained outside any window; the operator sees its badge
+    // with the reason in its title, and the CI host by name.
+    const drainedBadges = screen
+      .getAllByTestId("machine-maintenance-badge")
+      .filter(
+        (s) => s.getAttribute("data-maintenance-state") === "drained_outside"
+      );
+    expect(drainedBadges).toHaveLength(1);
+    expect(
+      screen.getAllByTestId("machine-maintenance-ci-hosts")[0]
+    ).toHaveTextContent(`${HOST_A}-wsl`);
     expect(screen.getAllByTestId("ci-capacity-disclosure")).toHaveLength(1);
     expect(
       screen.getAllByRole("button", { name: /rename/i }).length

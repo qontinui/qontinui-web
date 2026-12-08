@@ -22,7 +22,10 @@ Mounted under ``/api/v1/devenv``. Endpoints:
 * ``GET``/``PUT /machines/{id}/ci-node`` — the machine's desired CI-node
   configuration (the runner's ``CiNodeSettings``). The PUT saves and then
   dispatches through coord to the paired runner; see the section comment above
-  those handlers for why that is the only write path.
+  those handlers for why that is the only write path. These two are the
+  module's exception to the user-JWT rule above: they also admit a coord
+  device JWT carrying ``user_id`` (``get_audit_actor_principal``), acting as
+  that device's owning user.
 * ``GET``/``PUT /auto-enroll-policy`` — the owner's connect-time
   auto-enrollment policy (may new boxes self-enroll, and into which
   environment). Owner-scoped; an absent row reads as enabled.
@@ -35,6 +38,8 @@ Mounted under ``/api/v1/devenv``. Endpoints:
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 import httpx
@@ -46,9 +51,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.coord_proxy import _extract_caller_token
-from app.api.deps import get_async_db, get_current_active_user_async
+from app.api.deps import (
+    ActorPrincipal,
+    get_async_db,
+    get_audit_actor_principal,
+    get_current_active_user_async,
+)
 from app.config.redis_config import get_redis
 from app.core.config import settings
+from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.crud import devenv_machine_crud
 from app.models.devenv import AutoEnrollPolicy, Environment, Machine
 from app.models.device import Device
@@ -989,6 +1000,65 @@ async def set_auto_enroll_policy(
 # `events.ci.settings_requested.<device_id>` on the family the runner's CI
 # socket already subscribes to.
 _COORD_CI_NODE_DISPATCH_PATH = "/devenv/ci-node-dispatch"
+# Its agent-authed twin (plan
+# 2026-09-27-ci-node-shadow-dispatch-never-passes-checkout-race-lost-leases-unfiltered-selection,
+# Phase 0). Each coord door rejects the other tier's credential, so the
+# forwarded bearer must go to the door matching the arm that authenticated it
+# here — a Cognito bearer to the operator door, a coord device JWT to this one.
+# The twin derives the tenant from the token and refuses any body key outside
+# ``target_device_id`` / ``machine_id`` / ``ci_node`` — ``400 unknown_field``,
+# or ``400 tenant_in_body_refused`` for a ``tenant``/``tenant_id`` key — so the
+# body below must stay that exact shape for both doors.
+_COORD_AGENT_CI_NODE_DISPATCH_PATH = "/devenv/agent-ci-node-dispatch"
+
+
+def _ci_node_dispatch_path(principal: ActorPrincipal) -> str:
+    """The coord door for ``principal``'s credential — never sniffed from the
+    token: ``kind`` is the decision the auth dependency already made."""
+    if principal.kind == "device":
+        return _COORD_AGENT_CI_NODE_DISPATCH_PATH
+    return _COORD_CI_NODE_DISPATCH_PATH
+
+
+def _ci_node_forward_token(request: Request, principal: ActorPrincipal) -> str | None:
+    """The bearer to forward to coord: the one that PROVED ``principal``.
+
+    The operator arm keeps ``_extract_caller_token``'s cookie-then-header
+    order (the browser sends its session as the cookie only). The device arm
+    was proven by the ``Authorization`` header alone — ``_resolve_actor_principal``
+    verifies ``HTTPBearer`` credentials — so it forwards that header and never
+    a stray ``access_token`` cookie, which would send coord's agent door a
+    token other than the one this backend verified.
+    """
+    if principal.kind != "device":
+        return _extract_caller_token(request)
+    auth = request.headers.get("Authorization", "")
+    scheme, _, token = auth.partition(" ")
+    token = token.strip()
+    return token if scheme.lower() == "bearer" and token else None
+
+
+#: The ``post_to_coord`` transport status after which coord MAY have
+#: processed the request: 504 is its single-attempt read/write timeout ("the
+#: operation may not have completed"). Its 503 is NOT ambiguous: it is raised
+#: only once every attempt failed to connect ("provably not sent") or got a
+#: gateway status ("the application never saw the request").
+_AMBIGUOUS_TRANSPORT_STATUS = 504
+
+#: Appended to a device-arm answer that saved nothing.
+_DEVICE_ARM_NOT_SAVED = (
+    " Nothing was saved: an agent's change is kept only once the coordinator "
+    "accepts it."
+)
+
+#: The device arm's own wording for a prose-less coord status whose
+#: operator-arm sentence would be wrong for a device (it says the BROWSER
+#: session was missing; for a device, coord refused the device's own bearer).
+_DEVICE_STATUS_FALLBACKS: dict[int, str] = {
+    401: (
+        "The coordinator did not accept this device's credential, so nothing was sent."
+    ),
+}
 
 # What to say when coord refuses WITHOUT prose. Keyed by status because the
 # status is the only thing we know in that case; each sentence claims exactly
@@ -1019,7 +1089,7 @@ _COORD_STATUS_FALLBACKS: dict[int, str] = {
 
 async def _ci_node_reachability(
     request: Request,
-    current_user: User,
+    principal: ActorPrincipal,
     coord_device_id: UUID | None,
 ) -> CiNodeReachabilityT:
     """Ask coord whether the paired device could receive a directive at all.
@@ -1027,14 +1097,21 @@ async def _ci_node_reachability(
     Degrades honestly: a coord that cannot be reached yields ``"unknown"``
     rather than ``"offline"``, because "we could not ask" and "it is not there"
     are different claims and only one of them is evidence.
+
+    A DEVICE caller gets ``"unknown"`` without asking: coord's routing read
+    (``/coord/devices/:id/routing``) is an SSO-only door, so forwarding a device
+    JWT there could only be refused — and would hand coord a credential that
+    door never accepts. "We could not ask" is the true answer for that arm.
     """
     if coord_device_id is None:
         return "unlinked"
+    if principal.kind == "device":
+        return "unknown"
     try:
         routing = await coord_device.get_device_routing(
             coord_device_id,
             bearer=coord_device.extract_bearer(request),
-            user_id=str(current_user.id),
+            user_id=str(principal.user.id),
         )
     except HTTPException:
         # 502/504 from the coord client, or coord's own error status. The
@@ -1047,7 +1124,7 @@ async def _ci_node_reachability(
     return "online" if routing.get("ws_session_id") is not None else "offline"
 
 
-def _coord_transport_detail(exc: HTTPException) -> str:
+def _coord_transport_detail(exc: HTTPException, *, saved: bool = True) -> str:
     """Human sentence for a `post_to_coord` transport failure.
 
     ``post_to_coord`` raises with ``detail`` as either a plain string
@@ -1065,6 +1142,11 @@ def _coord_transport_detail(exc: HTTPException) -> str:
         message = detail.get("message")
         if isinstance(message, str) and message:
             return message
+    if not saved:
+        return (
+            "qontinui.io could not reach the coordinator, so the settings were "
+            "not sent. Try again shortly."
+        )
     return (
         "qontinui.io could not reach the coordinator, so the settings were not "
         "sent. They are saved here — try again shortly."
@@ -1080,54 +1162,238 @@ CI_NODE_MODEL_ACCESS_NOT_RELAYED = "coord_predates_model_access"
 #: ``applied`` object, so whether ``model_access`` travelled cannot be told.
 #: That is NOT evidence of an older coord, and is not reported as one.
 CI_NODE_MODEL_ACCESS_UNCONFIRMED = "model_access_unconfirmed"
+#: ``dispatch_error`` when coord's ``applied`` echo CARRIES ``model_access``
+#: but with a different value than this save sent: that coord knows the field,
+#: so calling it older would misname it.
+CI_NODE_MODEL_ACCESS_ECHO_MISMATCH = "model_access_echo_mismatch"
+#: The same three outcomes for the canonical-convergence grant (plan
+#: ``2026-11-28-a-coord-relayed-ci-node-directive-revokes-the-canonical-convergence-grant``
+#: Phase 3): a coord predating ``CiNodeDirective.canonical_converge`` drops the
+#: key with a 2xx, an answer that cannot be read confirms nothing, and an echo
+#: carrying another value contradicts this save.
+CI_NODE_CANONICAL_CONVERGE_NOT_RELAYED = "coord_predates_canonical_converge"
+CI_NODE_CANONICAL_CONVERGE_UNCONFIRMED = "canonical_converge_unconfirmed"
+CI_NODE_CANONICAL_CONVERGE_ECHO_MISMATCH = "canonical_converge_echo_mismatch"
 
-_MODEL_ACCESS_NOT_RELAYED_DETAIL = (
-    "The coordinator accepted the other settings, but it does not yet carry "
-    "the model-access choice, so that choice did not reach the machine. It is "
-    "saved here; apply again once the coordinator is updated."
+#: What a directive WITHOUT the grant does on a runner built before that plan's
+#: Phase 1: its ``CiSettingsDirective::canonical_converge`` is a plain ``bool``
+#: with ``#[serde(default)]``, so a missing key reads as ``false`` and the
+#: settings that did arrive revoked the grant. Said whenever the grant may have
+#: been dropped, because "it did not reach the machine" alone would hide that.
+_CANONICAL_CONVERGE_NOT_RELAYED_NOTE = (
+    "A runner that does not yet keep a toolchain-convergence grant nothing was "
+    "sent for reads its absence as a revoke, so on such a runner the settings "
+    "that did arrive turned toolchain convergence off."
 )
-_MODEL_ACCESS_UNCONFIRMED_DETAIL = (
-    "The coordinator accepted the settings, but its answer did not say what it "
-    "sent, so whether the model-access choice reached the machine is unknown. "
-    "It is saved here; apply again to retry."
+_CANONICAL_CONVERGE_UNCONFIRMED_NOTE = (
+    "If it was dropped, a runner that does not yet keep a toolchain-convergence "
+    "grant nothing was sent for read its absence as a revoke and turned "
+    "toolchain convergence off."
 )
 
 
-def _model_access_relay_problem(
-    payload: CiNodeConfig, resp: httpx.Response
-) -> str | None:
-    """Why this save's ``model_access`` cannot be counted as delivered, or None.
+@dataclass(frozen=True)
+class _ConsentRelayField:
+    """A ``CiNodeConfig`` field whose explicit value is a consent or a grant,
+    so a save that set it counts as delivered only once coord's ``applied``
+    echo carries the same value back."""
 
-    Coord's 2xx body echoes what it published as ``applied``. Three outcomes
-    when a value was sent:
+    field: str
+    #: How a ``dispatch_detail`` sentence names it, article included.
+    noun: str
+    #: ``dispatch_error`` when coord's ``applied`` object lacks the key.
+    not_relayed: str
+    #: ``dispatch_error`` when coord's answer could not confirm it either way.
+    unconfirmed: str
+    #: ``dispatch_error`` when ``applied`` carries the key with another value.
+    echo_mismatch: str
+    #: What the directive that DID arrive did to this choice on a runner that
+    #: reads a missing key as a value, when the key was dropped / may have been.
+    #: ``None`` when a missing key leaves the runner's value alone.
+    not_relayed_note: str | None = None
+    unconfirmed_note: str | None = None
 
-    * ``applied`` is an object carrying the same value — delivered (None).
-    * ``applied`` is an object WITHOUT it — the coord predates the field
-      (serde ignores unknown keys): ``CI_NODE_MODEL_ACCESS_NOT_RELAYED``.
-    * the body is unparseable or has no ``applied`` object — nothing can be
-      told either way: ``CI_NODE_MODEL_ACCESS_UNCONFIRMED``.
 
-    A save that sent no value (``None``) has nothing to confirm.
+#: Checked in this order, which is also the order ``dispatch_error`` reports
+#: them in when more than one is unconfirmed (see ``_consent_relay_problem``).
+_CONSENT_RELAY_FIELDS: tuple[_ConsentRelayField, ...] = (
+    _ConsentRelayField(
+        field="model_access",
+        noun="the model-access choice",
+        not_relayed=CI_NODE_MODEL_ACCESS_NOT_RELAYED,
+        unconfirmed=CI_NODE_MODEL_ACCESS_UNCONFIRMED,
+        echo_mismatch=CI_NODE_MODEL_ACCESS_ECHO_MISMATCH,
+    ),
+    _ConsentRelayField(
+        field="canonical_converge",
+        noun="the toolchain-convergence grant",
+        not_relayed=CI_NODE_CANONICAL_CONVERGE_NOT_RELAYED,
+        unconfirmed=CI_NODE_CANONICAL_CONVERGE_UNCONFIRMED,
+        echo_mismatch=CI_NODE_CANONICAL_CONVERGE_ECHO_MISMATCH,
+        not_relayed_note=_CANONICAL_CONVERGE_NOT_RELAYED_NOTE,
+        unconfirmed_note=_CANONICAL_CONVERGE_UNCONFIRMED_NOTE,
+    ),
+)
+
+
+@dataclass(frozen=True)
+class _ConsentRelayProblem:
+    """Why a save's consent/grant choices cannot be counted as delivered."""
+
+    #: The FIRST problem's code, in ``_CONSENT_RELAY_FIELDS`` order — what
+    #: ``dispatch_error`` carries.
+    code: str
+    #: Every problem's code, in the same order; ``codes[0] == code``.
+    codes: list[str]
+    #: One sentence group naming every choice that did not arrive as chosen.
+    detail: str
+
+
+def _relay_nouns(fields: list[_ConsentRelayField]) -> str:
+    return " and ".join(f.noun for f in fields)
+
+
+def _saved_here(count: int, retry: str) -> str:
+    return f"{'It is' if count == 1 else 'They are'} saved here; apply again {retry}."
+
+
+def _unconfirmed_detail(fields: list[_ConsentRelayField]) -> str:
+    parts = [
+        "The coordinator accepted the settings, but its answer did not say what it "
+        f"sent, so whether {_relay_nouns(fields)} reached the machine is unknown."
+    ]
+    parts += [f.unconfirmed_note for f in fields if f.unconfirmed_note]
+    parts.append(_saved_here(len(fields), "to retry"))
+    return " ".join(parts)
+
+
+def _echo_detail(
+    dropped: list[_ConsentRelayField], mismatched: list[_ConsentRelayField]
+) -> str:
+    parts: list[str] = []
+    if dropped:
+        parts.append(
+            "The coordinator accepted the other settings, but it does not yet carry "
+            f"{_relay_nouns(dropped)}, so "
+            f"{'that choice' if len(dropped) == 1 else 'those choices'} did not "
+            "reach the machine."
+        )
+        parts += [f.not_relayed_note for f in dropped if f.not_relayed_note]
+    if mismatched:
+        lead = (
+            "Its answer also carried"
+            if dropped
+            else "The coordinator accepted the settings, but its answer carried"
+        )
+        parts.append(
+            f"{lead} {_relay_nouns(mismatched)} with a different value than this "
+            "save sent, so the machine may hold "
+            f"{'a choice' if len(mismatched) == 1 else 'choices'} you did not make."
+        )
+    parts.append(_echo_closing(dropped, mismatched))
+    return " ".join(parts)
+
+
+def _echo_closing(
+    dropped: list[_ConsentRelayField], mismatched: list[_ConsentRelayField]
+) -> str:
+    """The closing advice, per kind of problem.
+
+    A DROPPED choice waits on the coordinator learning the field, so it says
+    to apply again once the coordinator is updated. A MISMATCHED choice is one
+    the coordinator already carries but changed, so updating it is not the
+    remedy: it says to apply again, and that a choice which still differs is
+    being changed by the coordinator and should be reported to support — no
+    page here shows what the coordinator published for this machine, so the
+    advice names only what the owner can do. A save with both kinds gets both pieces of advice, each naming its
+    own choice.
     """
-    if payload.model_access is None:
+    count = len(dropped) + len(mismatched)
+    if not mismatched:
+        return _saved_here(count, "once the coordinator is updated")
+    saved = "It is saved here" if count == 1 else "They are saved here"
+    one = len(mismatched) == 1
+    changed = (
+        f"but changed {'it' if one else 'them'}, so apply again; if "
+        f"{'it still differs' if one else 'they still differ'}, the coordinator is "
+        f"changing {'it' if one else 'them'} — report this to support@qontinui.io."
+    )
+    if not dropped:
+        choice = "that choice" if one else "those choices"
+        return f"{saved}; the coordinator carries {choice} {changed}"
+    return (
+        f"{saved}. Apply again for {_relay_nouns(dropped)} once the coordinator is "
+        f"updated; the coordinator carries {_relay_nouns(mismatched)} {changed}"
+    )
+
+
+def _consent_relay_problem(
+    payload: CiNodeConfig, resp: httpx.Response
+) -> _ConsentRelayProblem | None:
+    """Why this save's consent/grant choices cannot be counted as delivered,
+    or None when every one that was sent is confirmed.
+
+    Coord's 2xx body echoes what it published as ``applied``. For each field
+    in ``_CONSENT_RELAY_FIELDS`` that this save SET (not ``None``):
+
+    * ``applied`` is an object carrying the same value — delivered.
+    * ``applied`` is an object WITHOUT the key — the coord predates the field
+      (serde ignores unknown keys): the field's ``not_relayed`` code.
+    * ``applied`` carries the key with ANOTHER value — the coord knows the
+      field but published something else: the field's ``echo_mismatch`` code.
+    * the body is unparseable or has no ``applied`` object — nothing can be
+      told either way: the field's ``unconfirmed`` code. That verdict is about
+      the whole answer, so it covers every field the save set.
+
+    A field the save left unset has nothing to confirm.
+
+    **One code slot, every field named.** ``dispatch_error`` is a single
+    machine code the panel matches exactly, so it carries the FIRST problem in
+    ``_CONSENT_RELAY_FIELDS`` order — a join would break that match for the
+    codes clients already key on. The others are not dropped: ``codes`` (the
+    response's ``consent_relay_errors``) lists every one, and the detail
+    sentence, which the panel and its toast show the owner, names every
+    choice that did not arrive as chosen.
+    """
+    sent = [f for f in _CONSENT_RELAY_FIELDS if getattr(payload, f.field) is not None]
+    if not sent:
         return None
     try:
         body = resp.json()
     except ValueError:
-        return CI_NODE_MODEL_ACCESS_UNCONFIRMED
+        body = None
     applied = body.get("applied") if isinstance(body, dict) else None
     if not isinstance(applied, dict):
-        return CI_NODE_MODEL_ACCESS_UNCONFIRMED
-    if applied.get("model_access") is payload.model_access:
+        codes = [f.unconfirmed for f in sent]
+        return _ConsentRelayProblem(codes[0], codes, _unconfirmed_detail(sent))
+    dropped: list[_ConsentRelayField] = []
+    mismatched: list[_ConsentRelayField] = []
+    codes = []
+    for f in sent:
+        if f.field not in applied:
+            dropped.append(f)
+            codes.append(f.not_relayed)
+        elif applied[f.field] is not getattr(payload, f.field):
+            mismatched.append(f)
+            codes.append(f.echo_mismatch)
+    if not codes:
         return None
-    return CI_NODE_MODEL_ACCESS_NOT_RELAYED
+    return _ConsentRelayProblem(codes[0], codes, _echo_detail(dropped, mismatched))
 
 
 #: ``dispatch_error`` when coord STORED the directive but could not publish it.
-#: Web-owned, like the model-access codes above, so a client can tell this
+#: Web-owned, like the consent-relay codes above, so a client can tell this
 #: outcome from coord's ``directive_publish_failed`` refusal without reading
 #: prose.
 CI_NODE_STORED_FOR_NEXT_CONNECT = "stored_for_next_connect"
+#: ``dispatch_detail`` when a device-arm write reached coord but another save
+#: landed on the row first. Only the row's order is known here, not the order
+#: coord received the two directives in, so this says no more than that.
+CI_NODE_DEVICE_SAVE_LOST_DETAIL = (
+    "Another change to these settings was saved here while this one was being "
+    "sent. This one was sent to the coordinator but is not recorded here; "
+    "apply it again if it should be the one in force."
+)
 #: ``dispatch_detail`` for that outcome. Plan
 #: ``2026-11-22-ci-node-directive-replays-on-connect`` Phase 2 makes coord keep
 #: the latest accepted directive per device, written before it publishes, and
@@ -1211,7 +1477,9 @@ def _coord_stored_directive(resp: httpx.Response) -> bool:
     )
 
 
-def _coord_dispatch_refusal(resp: httpx.Response) -> tuple[str | None, str]:
+def _coord_dispatch_refusal(
+    resp: httpx.Response, *, saved: bool = True, device: bool = False
+) -> tuple[str | None, str]:
     """Turn coord's non-2xx answer into ``(machine code, human sentence)``.
 
     This is the passthrough shape that ``operations.py``'s
@@ -1254,10 +1522,19 @@ def _coord_dispatch_refusal(resp: httpx.Response) -> tuple[str | None, str]:
     if message is None:
         # No prose from coord. Say what we actually know — the status and, when
         # there is one, the code — instead of dressing it up.
-        message = _COORD_STATUS_FALLBACKS.get(
+        fallbacks = (
+            {**_COORD_STATUS_FALLBACKS, **_DEVICE_STATUS_FALLBACKS}
+            if device
+            else _COORD_STATUS_FALLBACKS
+        )
+        message = fallbacks.get(
             resp.status_code,
             f"The coordinator refused to send these settings (HTTP {resp.status_code}).",
         )
+        if not saved:
+            # The fallbacks are written for the save-first operator arm; a
+            # device-arm refusal saved nothing, so the claim must not ride.
+            message = message.replace(" The settings are saved here.", "")
         if code is not None:
             message = f"{message} (coordinator said: {code})"
     return code, message
@@ -1271,9 +1548,21 @@ def _ci_node_response(
     dispatch_status: int | None = None,
     dispatch_error: str | None = None,
     dispatch_detail: str | None = None,
+    consent_relay_errors: list[str] | None = None,
 ) -> CiNodeConfigResponse:
-    """Build the response from a machine row + a reachability verdict."""
+    """Build the response from a machine row + a reachability verdict.
+
+    ``dispatched is None`` is the READ path (a PUT always passes True or
+    False): there the three dispatch fields come from the machine row, which
+    holds the verdict of the last save's dispatch, and ``dispatched`` stays
+    ``None`` because this request attempted nothing. A PUT response is never
+    filled from the row; it carries its own in-hand verdict.
+    """
     stored = machine.ci_node_config
+    if dispatched is None:
+        dispatch_status = machine.ci_node_dispatch_status
+        dispatch_error = machine.ci_node_dispatch_error
+        dispatch_detail = machine.ci_node_dispatch_detail
     return CiNodeConfigResponse(
         machine_id=machine.id,
         coord_device_id=machine.coord_device_id,
@@ -1288,6 +1577,7 @@ def _ci_node_response(
         dispatch_status=dispatch_status,
         dispatch_error=dispatch_error,
         dispatch_detail=dispatch_detail,
+        consent_relay_errors=consent_relay_errors,
     )
 
 
@@ -1296,20 +1586,29 @@ async def get_ci_node_config(
     machine_id: UUID,
     request: Request,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(get_current_active_user_async),
+    principal: ActorPrincipal = Depends(get_audit_actor_principal),
 ) -> CiNodeConfigResponse:
     """Read the machine's desired CI-node config + its delivery state.
 
     ``dispatched`` is always ``None`` here: a read attempts no delivery, and a
-    client must not be able to mistake a GET for a successful push.
+    client must not be able to mistake a GET for a successful push. The
+    ``dispatch_status`` / ``dispatch_error`` / ``dispatch_detail`` fields are
+    the stored verdict of the LAST save's dispatch (e.g. ``superseded_by_newer``
+    or coord's refusal), so a reload shows what the PUT showed. All three NULL
+    means no verdict was recorded for that save (delivered, never attempted,
+    coord unreachable, or not paired), never "delivered" on its own;
+    ``dispatched_at`` against ``requested_at`` says what was handed off.
+
+    Admits an operator session or a coord device JWT carrying ``user_id``; a
+    device acts as its owning user, so it sees exactly that user's machines.
     """
     machine = await machine_repo.get(
-        db, owner_id=current_user.id, machine_id=machine_id
+        db, owner_id=principal.user.id, machine_id=machine_id
     )
     if machine is None:
         raise _not_found("machine")
     reachability = await _ci_node_reachability(
-        request, current_user, machine.coord_device_id
+        request, principal, machine.coord_device_id
     )
     return _ci_node_response(machine, reachability)
 
@@ -1320,37 +1619,170 @@ async def set_ci_node_config(
     payload: CiNodeConfig,
     request: Request,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(get_current_active_user_async),
+    principal: ActorPrincipal = Depends(get_audit_actor_principal),
 ) -> CiNodeConfigResponse:
     """Save the desired CI-node config and dispatch it to the paired runner.
 
-    The save ALWAYS happens; the dispatch is best-effort, exactly like
-    ``dispatch_enroll``. That ordering is deliberate: an owner who curates an
-    allowlist while their machine is asleep must not lose the work, and a
-    silent "saved but never sent" is precisely the state the response's
-    ``dispatched`` / ``dispatched_at`` / ``reachability`` triple exists to make
-    visible.
+    Two credentials reach it (plan
+    ``2026-09-27-ci-node-shadow-dispatch-never-passes-checkout-race-lost-leases-unfiltered-selection``
+    Phase 0b): an operator's session, and a coord device JWT carrying
+    ``user_id`` — an agent that must enable, probe and DISABLE ci_node itself.
+    Either way the caller acts as one user (a device as its owning user), the
+    machine is looked up under that user, and the caller's bearer is forwarded
+    to the coord door matching its credential (:func:`_ci_node_dispatch_path`).
+    The tenant is never sent: coord derives it from the forwarded token. The
+    durable record is ``devenv.machines.ci_node_config`` on both arms, so the
+    panel never shows a config an agent changed behind it.
+
+    **The two arms order save and dispatch differently, on purpose.**
+
+    * OPERATOR — save first, dispatch best-effort, exactly like
+      ``dispatch_enroll``: an owner who curates an allowlist while their
+      machine is asleep must not lose the work, and a silent "saved but never
+      sent" is precisely the state the response's ``dispatched`` /
+      ``dispatched_at`` / ``reachability`` triple exists to make visible.
+    * DEVICE — dispatch first, save only once coord ACCEPTED (a 2xx, or the
+      stored-for-next-connect answer). This backend admits any coord-signed
+      JWT carrying ``user_id``, while coord's agent door is narrower (it
+      refuses service, acting-user and bootstrap-class presenters, and tokens
+      with no tenant) and is where the operator notification for an agent
+      write is recorded. Saving first would let a credential coord refuses
+      rewrite the operator's desired config with no notification at all. So a
+      refused, declined, unreachable or unpaired device-arm write changes
+      nothing here, and says so. A timeout (504) is the exception: coord may
+      have applied it, so it is recorded as requested, not as sent. And the
+      device-arm save is conditional: if another save landed on the row while
+      its dispatch was in flight, that save is kept and this one is not.
+
+    Once saved, both arms record the dispatch verdict the same way, keyed on
+    that save's ``ci_node_requested_at``.
     """
     machine = await machine_repo.get(
-        db, owner_id=current_user.id, machine_id=machine_id
+        db, owner_id=principal.user.id, machine_id=machine_id
     )
     if machine is None:
         raise _not_found("machine")
+    save_first = principal.kind != "device"
+    not_saved = "" if save_first else _DEVICE_ARM_NOT_SAVED
+    # The key of this save's verdict slot; set by ``_save``.
+    saved_at: datetime | None = None
+    # What the device arm's conditional save compares against: the save that
+    # was current when this request read the row, before its dispatch.
+    read_requested_at = machine.ci_node_requested_at
 
-    now = utc_now()
-    await machine_repo.update(
-        db,
-        machine=machine,
-        fields={
-            "ci_node_config": payload.model_dump(mode="json"),
-            "ci_node_requested_at": now,
-        },
-    )
-    await db.commit()
-    await db.refresh(machine)
+    async def _save() -> bool:
+        """Save this request's config; False when a newer save won the row.
+
+        The operator arm saves unconditionally, before its dispatch. The
+        device arm saves after coord accepted, and only if no other save
+        landed on the row meanwhile, so an operator save made while the
+        device's dispatch was in flight is not overwritten by it. This orders
+        saves by the ROW, not by coord's arrival order: two writers whose
+        dispatches interleave can still leave the row naming the config coord
+        received first (a coord-issued directive sequence would close that).
+        """
+        nonlocal saved_at
+        if save_first:
+            await machine_repo.update(
+                db,
+                machine=machine,
+                fields={
+                    "ci_node_config": payload.model_dump(mode="json"),
+                    "ci_node_requested_at": utc_now(),
+                    # The previous save's verdict is about a different config:
+                    # clear it in the SAME write, so a crash before the
+                    # dispatch leaves "saved, verdict unknown", never a stale
+                    # verdict on new settings.
+                    "ci_node_dispatch_status": None,
+                    "ci_node_dispatch_error": None,
+                    "ci_node_dispatch_detail": None,
+                },
+            )
+            await db.commit()
+        else:
+            won = await machine_repo.save_ci_node_config_if_unchanged(
+                db,
+                machine_id=machine.id,
+                expected_requested_at=read_requested_at,
+                config=payload.model_dump(mode="json"),
+                requested_at=utc_now(),
+            )
+            await db.commit()
+            if not won:
+                logger.info(
+                    "devenv_ci_node_device_save_lost_to_newer_save",
+                    machine_id=str(machine.id),
+                )
+                # Answer with the save that stands, not the stale read.
+                await db.refresh(machine)
+                return False
+        await db.refresh(machine)
+        # Read back from the row (never the stamped value) so the
+        # compare-and-set matches the stored value exactly.
+        saved_at = machine.ci_node_requested_at
+        if saved_at is None:  # the save above always stamps it
+            raise refusal_error(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                RefusalCode.internal_error,
+                NextActionKind.report_defect,
+                "CI-node save did not record its time",
+                discriminator="ci_node_save_time_unrecorded",
+            )
+        return True
+
+    def _lost_to_newer_save(
+        reachability: CiNodeReachabilityT, coord_status: int | None
+    ) -> CiNodeConfigResponse:
+        """The device arm's answer when another save won the row.
+
+        ``coord_status`` is coord's own answer to THIS request (None after a
+        timeout), so an agent can tell its directive was sent even though the
+        row does not record it.
+        """
+        return _ci_node_response(
+            machine,
+            reachability,
+            dispatched=False,
+            dispatch_status=coord_status,
+            dispatch_detail=CI_NODE_DEVICE_SAVE_LOST_DETAIL,
+        )
+
+    if save_first:
+        await _save()
+
+    async def _record_verdict(
+        status: int | None,
+        error: str | None,
+        detail: str | None,
+        dispatched_at: datetime | None = None,
+    ) -> None:
+        """Persist this save's verdict unless a newer save owns the slot."""
+        if saved_at is None:  # every caller has saved first
+            raise RuntimeError("CI-node verdict recorded before the save")
+        matched = await machine_repo.record_ci_node_dispatch_verdict(
+            db,
+            machine_id=machine.id,
+            saved_at=saved_at,
+            status=status,
+            error=error,
+            detail=detail,
+            dispatched_at=dispatched_at,
+        )
+        await db.commit()
+        if matched:
+            await db.refresh(machine)
+        else:
+            # A newer save owns the row now. Do not refresh: this response
+            # describes THIS save, so it keeps this save's settings beside
+            # this save's verdict rather than the newer save's settings.
+            logger.info(
+                "devenv_ci_node_verdict_superseded_by_newer_save",
+                machine_id=str(machine.id),
+                dispatch_error=error,
+            )
 
     reachability = await _ci_node_reachability(
-        request, current_user, machine.coord_device_id
+        request, principal, machine.coord_device_id
     )
     if machine.coord_device_id is None:
         return _ci_node_response(
@@ -1359,12 +1791,17 @@ async def set_ci_node_config(
             dispatched=False,
             dispatch_detail=(
                 "This machine is not paired with a runner, so there is nothing "
-                "to send the settings to. They are saved and will be sent the "
-                "next time you apply them after pairing."
+                "to send the settings to."
+                + (
+                    " They are saved and will be sent the next time you apply "
+                    "them after pairing."
+                    if save_first
+                    else not_saved
+                )
             ),
         )
 
-    token = _extract_caller_token(request)
+    token = _ci_node_forward_token(request, principal)
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     coord_body: dict[str, object] = {
         "target_device_id": str(machine.coord_device_id),
@@ -1375,7 +1812,7 @@ async def set_ci_node_config(
     }
     try:
         resp = await post_to_coord(
-            _COORD_CI_NODE_DISPATCH_PATH,
+            _ci_node_dispatch_path(principal),
             headers=headers,
             json_body=coord_body,
             log_event="devenv_ci_node_dispatch",
@@ -1385,6 +1822,7 @@ async def set_ci_node_config(
             accept_gateway_status=_coord_stored_directive,
             machine_id=str(machine.id),
             target_device_id=str(machine.coord_device_id),
+            principal_kind=principal.kind,
         )
     except HTTPException as exc:
         # A TRANSPORT failure, raised by `post_to_coord` itself (coord
@@ -1392,9 +1830,33 @@ async def set_ci_node_config(
         # coord never answered, so there is no coord status or code to forward
         # and both stay None. `dispatch_error` is left None on purpose — an
         # invented code here would be indistinguishable from one coord sent.
-        detail = _coord_transport_detail(exc)
+        if not save_first and exc.status_code == _AMBIGUOUS_TRANSPORT_STATUS:
+            # The device arm saves only on acceptance, but a timeout (504) may
+            # have reached coord and been APPLIED — an agent's disable
+            # included. Saving nothing would leave the operator's record
+            # claiming the old config while the runner runs the new one, and
+            # the next panel apply would revert it. So record the request
+            # (``dispatched_at`` stays put: delivery is not known) and say the
+            # outcome is unknown.
+            if not await _save():
+                return _lost_to_newer_save(reachability, None)
+            return _ci_node_response(
+                machine,
+                reachability,
+                dispatched=False,
+                dispatch_detail=(
+                    _coord_transport_detail(exc, saved=False)
+                    + " The coordinator may already have applied this change, "
+                    "so it is recorded here as requested but not as sent; "
+                    "apply it again to confirm."
+                ),
+            )
+        detail = _coord_transport_detail(exc, saved=save_first)
         return _ci_node_response(
-            machine, reachability, dispatched=False, dispatch_detail=detail
+            machine,
+            reachability,
+            dispatched=False,
+            dispatch_detail=detail + not_saved,
         )
 
     if resp.status_code >= 400:
@@ -1411,6 +1873,14 @@ async def set_ci_node_config(
             # fetches it on its next connect, so this is not a refusal. Still
             # ``dispatched=False`` (nothing reached the machine now), and
             # ``dispatched_at`` does not move — it would render as "sent".
+            # Coord kept it, so a device-arm write is accepted: save it now.
+            if not save_first and not await _save():
+                return _lost_to_newer_save(reachability, resp.status_code)
+            await _record_verdict(
+                resp.status_code,
+                CI_NODE_STORED_FOR_NEXT_CONNECT,
+                CI_NODE_STORED_FOR_NEXT_CONNECT_DETAIL,
+            )
             return _ci_node_response(
                 machine,
                 reachability,
@@ -1422,17 +1892,43 @@ async def set_ci_node_config(
         # A REFUSAL: coord answered, with a reason. Forward its status and its
         # parsed body so the panel can say which class of refusal this was — a
         # value the user can fix here, or a device that is not theirs.
-        code, message = _coord_dispatch_refusal(resp)
+        # A device-arm refusal saved nothing, so there is no verdict slot.
+        code, message = _coord_dispatch_refusal(
+            resp, saved=save_first, device=not save_first
+        )
+        if save_first:
+            await _record_verdict(resp.status_code, code, message)
         return _ci_node_response(
             machine,
             reachability,
             dispatched=False,
             dispatch_status=resp.status_code,
             dispatch_error=code,
-            dispatch_detail=message,
+            dispatch_detail=message + not_saved,
         )
 
     declined = _coord_declined_dispatch(resp)
+    if declined is not None and not save_first:
+        # Coord answered but sent nothing for this request (typically a newer
+        # directive won), so the device arm's change was not accepted: keep
+        # nothing, and leave the stored config and its verdict as they are.
+        device_declined_detail = (
+            "The coordinator already holds a newer settings change for this "
+            "machine and will use it instead of this one."
+            if declined == CI_NODE_SUPERSEDED_BY_NEWER
+            else CI_NODE_NOT_DISPATCHED_DETAIL
+        )
+        return _ci_node_response(
+            machine,
+            reachability,
+            dispatched=False,
+            dispatch_status=resp.status_code,
+            dispatch_error=declined,
+            dispatch_detail=device_declined_detail + not_saved,
+        )
+    # Coord published it: a device-arm write is kept from here on.
+    if not save_first and not await _save():
+        return _lost_to_newer_save(reachability, resp.status_code)
     if declined is not None:
         logger.info(
             "devenv_ci_node_dispatch_declined",
@@ -1443,44 +1939,51 @@ async def set_ci_node_config(
         )
         # NOT PUBLISHED: coord accepted the call but sent nothing for it,
         # typically because a newer directive for this device won. Checked
-        # before the model-access relay check, whose "unconfirmed" reading
+        # before the consent relay check, whose "unconfirmed" reading
         # would otherwise mislabel it. ``dispatched_at`` does not move: this
         # request's settings never reached the machine.
+        declined_detail = (
+            CI_NODE_SUPERSEDED_BY_NEWER_DETAIL
+            if declined == CI_NODE_SUPERSEDED_BY_NEWER
+            else CI_NODE_NOT_DISPATCHED_DETAIL
+        )
+        await _record_verdict(resp.status_code, declined, declined_detail)
         return _ci_node_response(
             machine,
             reachability,
             dispatched=False,
             dispatch_status=resp.status_code,
             dispatch_error=declined,
-            dispatch_detail=(
-                CI_NODE_SUPERSEDED_BY_NEWER_DETAIL
-                if declined == CI_NODE_SUPERSEDED_BY_NEWER
-                else CI_NODE_NOT_DISPATCHED_DETAIL
-            ),
+            dispatch_detail=declined_detail,
         )
 
-    await machine_repo.update(
-        db, machine=machine, fields={"ci_node_dispatched_at": utc_now()}
-    )
-    await db.commit()
-    await db.refresh(machine)
-    relay_problem = _model_access_relay_problem(payload, resp)
+    relay_problem = _consent_relay_problem(payload, resp)
+    # Published either way, so ``dispatched_at`` moves — in the same
+    # compare-and-set as the verdict, so a stale request cannot move it past a
+    # newer save. A clean delivery stores all-NULL: no refusal to remember.
+    if relay_problem is None:
+        await _record_verdict(None, None, None, dispatched_at=utc_now())
+    else:
+        await _record_verdict(
+            resp.status_code,
+            relay_problem.code,
+            relay_problem.detail,
+            dispatched_at=utc_now(),
+        )
     if relay_problem is not None:
         # Coord accepted and published the directive — so the other settings
         # were handed off and ``dispatched_at`` moves — but the owner's
-        # model-access choice is not confirmed. Reporting that as delivered
-        # would hide exactly the switch this save was most likely made for.
+        # model-access or toolchain-convergence choice is not confirmed.
+        # Reporting that as delivered would hide exactly the switch this save
+        # was most likely made for.
         return _ci_node_response(
             machine,
             reachability,
             dispatched=False,
             dispatch_status=resp.status_code,
-            dispatch_error=relay_problem,
-            dispatch_detail=(
-                _MODEL_ACCESS_NOT_RELAYED_DETAIL
-                if relay_problem == CI_NODE_MODEL_ACCESS_NOT_RELAYED
-                else _MODEL_ACCESS_UNCONFIRMED_DETAIL
-            ),
+            dispatch_error=relay_problem.code,
+            dispatch_detail=relay_problem.detail,
+            consent_relay_errors=relay_problem.codes,
         )
     return _ci_node_response(machine, reachability, dispatched=True)
 

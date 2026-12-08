@@ -19,10 +19,12 @@
  * - `did_not_compound` — **author.** The vision's central claim failed as
  *   measured and new domains stop. Whether the vision itself is edited is the
  *   operator's call alone — intent is the one thing no twin holds.
- * - `unfalsifiable` — **waiting.** Nothing can be claimed until attribution
- *   coverage rises, and raising it is the ranked agent work the verdict
- *   names, so it clears itself; it is also a statement of what we do not
- *   know, which R3's ignorance floor paints amber.
+ * - `unfalsifiable` — **waiting.** Nothing can be claimed yet: either
+ *   attribution coverage or the agreement rate is below its floor (raising it
+ *   is the ranked agent work the verdict names), or no stage is attained by
+ *   both domains (which waits on stage-attainment claims). Either way it clears
+ *   as the missing measurement arrives; it is also a statement of what we do
+ *   not know, which R3's ignorance floor paints amber.
  * - `unknown` — **waiting**, the ignorance floor: a verdict string this build
  *   has no row for.
  */

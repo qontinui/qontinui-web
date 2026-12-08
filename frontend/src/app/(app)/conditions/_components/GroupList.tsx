@@ -6,6 +6,13 @@ import { DestructiveButton } from "@/components/ui/destructive-button";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -35,7 +42,39 @@ import { GroupEditorDialog } from "./GroupEditorDialog";
 import { ConditionList } from "./ConditionList";
 import { RunHistory } from "./RunHistory";
 import { StatusBadge } from "./StatusBadge";
+import { IngestedChecks } from "./IngestedChecks";
+import {
+  KindBadge,
+  UncalibratedBadge,
+  fmtWhen,
+  groupIsIngested,
+  groupIsUncalibrated,
+  ingestStateLine,
+  isVerdictStatus,
+  kindLabel,
+  sourceLine,
+} from "./facets";
 import type { ConditionGroup, ConditionGroupDetail } from "../types";
+
+/** The filter value that shows every kind. */
+const ALL_KINDS = "__all__";
+
+/**
+ * How far a group's last result is from "nothing to look at", lowest first:
+ * the gap the operator opens this page to see (`conditions.operator.1`). A
+ * fail, an error, an unknown, or a source that could not be read comes first;
+ * a pass last. Any status word this page does not know sorts with the
+ * failures, never with the passes.
+ */
+function attentionRank(group: ConditionGroup): number {
+  const ingestUnknown =
+    groupIsIngested(group) && ingestStateLine(group.ingest_state).unknown;
+  const status = group.last_status ?? null;
+  if (status === "pass") return ingestUnknown ? 0 : 3;
+  if (status === null) return ingestUnknown ? 0 : 2;
+  if (status === "running") return 1;
+  return 0;
+}
 
 /** Human-readable schedule label for a group's interval. */
 function scheduleLabel(secs: number | null | undefined): string {
@@ -62,7 +101,9 @@ export function GroupList() {
     runGroup,
     listRuns,
     getRun,
+    getCheckHistory,
   } = useConditions();
+  const [kindFilter, setKindFilter] = useState<string>(ALL_KINDS);
   const projectName = useActiveProjectName();
   const runnerHint = useRunnerHint();
   const runnerHintMessage = runnerHint
@@ -156,6 +197,21 @@ export function GroupList() {
     [reorderConditions, expandedId, reloadDetail]
   );
 
+  // Kinds present, so the filter offers only what can narrow the list.
+  const kinds = [...new Set(groups.map((g) => g.kind ?? ""))].filter(Boolean);
+  // A filter on a kind no group has any more (its last group was deleted, or
+  // a reload dropped it) would hide every group with no control left to clear
+  // it, so it reads as "all kinds".
+  const activeKind =
+    kindFilter !== ALL_KINDS && kinds.length > 1 && kinds.includes(kindFilter)
+      ? kindFilter
+      : ALL_KINDS;
+  const visible = groups
+    .filter((g) => activeKind === ALL_KINDS || g.kind === activeKind)
+    .map((g, i) => ({ g, i }))
+    .sort((a, b) => attentionRank(a.g) - attentionRank(b.g) || a.i - b.i)
+    .map(({ g }) => g);
+
   if (loading) {
     return (
       <div className="space-y-2">
@@ -182,7 +238,26 @@ export function GroupList() {
         </p>
       )}
 
-      <div className="flex justify-end">
+      <div className="flex items-center justify-end gap-2">
+        {kinds.length > 1 && (
+          <Select value={activeKind} onValueChange={setKindFilter}>
+            <SelectTrigger
+              className="h-9 w-48"
+              aria-label="Filter by kind"
+              data-testid="kind-filter"
+            >
+              <SelectValue placeholder="All kinds" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_KINDS}>All kinds</SelectItem>
+              {kinds.map((k) => (
+                <SelectItem key={k} value={k}>
+                  {kindLabel(k)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         <Button onClick={openCreate} data-testid="new-group">
           <Plus className="size-4" />
           New Group
@@ -219,8 +294,12 @@ export function GroupList() {
         </div>
       ) : (
         <div className="space-y-2">
-          {groups.map((group) => {
+          {visible.map((group) => {
             const isOpen = expandedId === group.group_id;
+            const ingested = groupIsIngested(group);
+            const ingestState = ingested
+              ? ingestStateLine(group.ingest_state)
+              : null;
             return (
               <div
                 key={group.group_id}
@@ -254,25 +333,63 @@ export function GroupList() {
                         {group.condition_count}{" "}
                         {group.condition_count === 1 ? "check" : "checks"}
                       </span>
+                      <KindBadge kind={group.kind} />
                     </div>
-                    <a
-                      href={group.target_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-0.5 inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <span className="truncate">{group.target_url}</span>
-                      <ExternalLink className="size-3 shrink-0" />
-                    </a>
+                    {group.facets_unavailable && (
+                      <p
+                        className="mt-0.5 text-xs text-muted-foreground"
+                        data-testid="group-facets-unavailable"
+                      >
+                        Kind, source and oracle could not be read (
+                        {group.facets_unavailable}); whether this group is read
+                        from a source is unknown.
+                      </p>
+                    )}
+                    {ingested ? (
+                      <div className="mt-0.5 space-y-0.5 text-xs text-muted-foreground">
+                        <p className="truncate" data-testid="ingest-source">
+                          {sourceLine(group.ingest_source)}
+                        </p>
+                        <p data-testid="ingest-state">
+                          {ingestState?.text}
+                          {group.next_ingest_at
+                            ? ` · next read ${fmtWhen(group.next_ingest_at)}`
+                            : ""}
+                        </p>
+                      </div>
+                    ) : (
+                      <a
+                        href={group.target_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-0.5 inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span className="truncate">{group.target_url}</span>
+                        <ExternalLink className="size-3 shrink-0" />
+                      </a>
+                    )}
                   </div>
 
-                  <span className="hidden shrink-0 items-center gap-1 text-xs text-muted-foreground sm:flex">
-                    <Clock className="size-3" />
-                    {scheduleLabel(group.schedule_interval_secs)}
-                  </span>
+                  {!ingested && (
+                    <span className="hidden shrink-0 items-center gap-1 text-xs text-muted-foreground sm:flex">
+                      <Clock className="size-3" />
+                      {scheduleLabel(group.schedule_interval_secs)}
+                    </span>
+                  )}
 
-                  <StatusBadge status={group.last_status} />
+                  {groupIsUncalibrated(group) &&
+                  isVerdictStatus(group.last_status) ? (
+                    <UncalibratedBadge
+                      said={group.last_status as string}
+                      oracle={group.oracle}
+                    />
+                  ) : (
+                    <StatusBadge
+                      status={group.last_status}
+                      emptyLabel={ingested ? "No run yet" : "Never run"}
+                    />
+                  )}
 
                   <Switch
                     checked={group.enabled}
@@ -283,35 +400,40 @@ export function GroupList() {
                     aria-label="Enabled"
                   />
 
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 shrink-0"
-                    onClick={() => void handleRunNow(group.group_id)}
-                    disabled={saving || !group.enabled}
-                    title={
-                      group.enabled
-                        ? (runnerHintMessage ?? "Run now")
-                        : "Enable the group to run it"
-                    }
-                    aria-describedby={
-                      runnerHintMessage ? "conditions-runner-hint" : undefined
-                    }
-                    data-testid="run-group"
-                  >
-                    <Play className="size-4" />
-                    Run now
-                  </Button>
+                  {!ingested && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 shrink-0"
+                      onClick={() => void handleRunNow(group.group_id)}
+                      disabled={saving || !group.enabled}
+                      title={
+                        group.enabled
+                          ? (runnerHintMessage ?? "Run now")
+                          : "Enable the group to run it"
+                      }
+                      aria-describedby={
+                        runnerHintMessage ? "conditions-runner-hint" : undefined
+                      }
+                      data-testid="run-group"
+                    >
+                      <Play className="size-4" />
+                      Run now
+                    </Button>
+                  )}
 
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 w-8 shrink-0 p-0"
-                    onClick={() => openEdit(group)}
-                    title="Edit group"
-                  >
-                    <Pencil className="size-4" />
-                  </Button>
+                  {!ingested && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 w-8 shrink-0 p-0"
+                      onClick={() => openEdit(group)}
+                      title="Edit group"
+                      data-testid="edit-group"
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                  )}
 
                   <DestructiveButton
                     size="sm"
@@ -332,12 +454,27 @@ export function GroupList() {
                     )}
 
                     <div className="space-y-2">
-                      <h4 className="text-sm font-medium">Conditions</h4>
+                      <h4 className="text-sm font-medium">
+                        {ingested
+                          ? "Acceptance criteria (read-only)"
+                          : "Conditions"}
+                      </h4>
+                      {ingested && (
+                        <p className="text-xs text-muted-foreground">
+                          These checks are the source’s own definitions, so they
+                          are changed in the product repo, not here.
+                        </p>
+                      )}
                       {detailLoading || detail === null ? (
                         <div className="space-y-2">
                           <Skeleton className="h-10 w-full" />
                           <Skeleton className="h-10 w-full" />
                         </div>
+                      ) : ingested ? (
+                        <IngestedChecks
+                          conditions={detail.conditions}
+                          loadHistory={getCheckHistory}
+                        />
                       ) : (
                         <ConditionList
                           groupId={group.group_id}
@@ -348,6 +485,7 @@ export function GroupList() {
                           onUpdate={wrappedUpdateCondition}
                           onDelete={wrappedDeleteCondition}
                           onReorder={wrappedReorderConditions}
+                          loadHistory={getCheckHistory}
                         />
                       )}
                     </div>
@@ -358,6 +496,7 @@ export function GroupList() {
                       listRuns={listRuns}
                       getRun={getRun}
                       refreshKey={runsRefreshKey}
+                      ingested={ingested}
                     />
                   </div>
                 )}

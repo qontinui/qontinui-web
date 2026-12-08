@@ -10,7 +10,7 @@ controls on project B, only to have the save refused. The server gate was
 right; the affordance lied. Every overview surface now renders its controls
 from :class:`OverviewAccess`, resolved for the ACTIVE tenant only.
 
-Three rules, chosen by what a resource is and where it is stored:
+Four rules, chosen by what a resource is and where it is stored:
 
 * ``editing_roles`` — web-owned content. The tenant's
   ``overview.settings.editing_roles`` (default ``{admin}``) names the coord
@@ -19,6 +19,16 @@ Three rules, chosen by what a resource is and where it is stored:
 * ``project_admin`` — web-owned AUTHORITY, i.e. the settings that say who may
   edit. An admin of the tenant (or a superuser) only: a setting that widens
   access must not be writable by the people it widens it to.
+* ``spend_admin`` — the project's spend configuration: vendors, spend alert
+  rules and spend import tokens. As narrow as ``project_admin`` for a person
+  (an admin of the tenant, or a superuser), and ``editing_roles`` does not
+  widen it either; but a paired DEVICE acting for an admin of the tenant may
+  exercise it too. These records say what the project pays and when to
+  alert, never who may edit anything, so an agent writing them cannot widen
+  access — and every such write names its device in ``overview.change_log``
+  (plan ``2026-10-03-provider-reported-spend-collection-alerts-and-mobile``,
+  coord finding 548c4034-ec90-46a1-8378-4de2be102487). A device acting for a
+  superuser gets no staff bypass here, as on every rule.
 * ``coord_admin`` — a resource stored somewhere that enforces its OWN rule.
   Coord's prompt documents accept a write only from an admin of the tenant,
   so that is the only honest answer here: promising a member an edit that
@@ -33,6 +43,24 @@ refuse a device outright, reads included (:data:`DEVICE_REFUSALS`): a
 ``coord_admin`` resource, because coord stores those behind operator routes
 that reject a device JWT; and ``project_admin``, because those settings decide
 who else may edit, and a device acts for its user with nobody watching.
+
+Who may READ: a team role, or a resource that declared it (plan
+``2026-11-26-questions-only-another-party-can-answer-have-no-queue-no-answerer-and-no-visibility``
+Phase 5, D5). A caller whose roles in this tenant hold a TEAM role
+(:data:`TEAM_ROLES`, coord ``rbac.rs``'s operator hierarchy) or who is qontinui
+staff reads every resource, as before. Anyone else — a member holding only an
+outside role — is refused with 403 ``not_shared_with_you``
+(:data:`NOT_SHARED_WITH_YOU`) on every overview read, unless the resource
+declares ``outside_read="marked"`` on its :class:`ResourceSpec`, and then the
+store serves only what is marked for them. It fails CLOSED by construction:
+:func:`get_overview_access` refuses such a caller, so a route added later
+refuses them too until it opts in through :func:`resolve_overview_access`.
+
+Today no such caller reaches this module in production: web resolves a person
+through coord ``/admin/coord/me``, which refuses a member without the
+``operator`` role (``tenant_not_resolved``). The rule is built now so the
+stakeholder role (that plan's Phases 10–11) meets it, and it is proved with
+injected roles (``tests/test_overview_outside_read.py``).
 """
 
 from __future__ import annotations
@@ -65,7 +93,23 @@ from app.services.coord_device_memberships import get_device_memberships
 from app.services.coord_identity import get_coord_identity
 from app.services.coord_jwks import kid_outside_coord_family
 
-PermissionRule = Literal["editing_roles", "project_admin", "coord_admin"]
+PermissionRule = Literal["editing_roles", "project_admin", "spend_admin", "coord_admin"]
+
+#: How a caller WITHOUT a team role reads a resource. ``none`` — not at all
+#: (403 :data:`NOT_SHARED_WITH_YOU`); the default, so a resource that never
+#: declared one fails closed. ``marked`` — only the records marked for them;
+#: the store filters (``intent_documents`` serves only ``visibility: shared``).
+OutsideRead = Literal["none", "marked"]
+
+#: Coord's operator hierarchy (coord ``crates/coord/src/rbac.rs``): the roles
+#: of the operator's TEAM, plus ``owner``: coord counts owner as admin-class
+#: (``principal_headers.rs`` ADMIN_ROLES), and qontinui-coord PR #4627 (open,
+#: not yet on coord's main) admits owner at its ``TenantId`` team-role floor.
+#: Any other role a tenant grants
+#: (``helper`` today, ``stakeholder`` once it ships) is an OUTSIDE role.
+TEAM_ROLES: frozenset[str] = frozenset(
+    {"operator", "agent_supervisor", "admin", "owner"}
+)
 
 #: Which credential proved the caller. ``user`` — a Cognito user JWT (a person
 #: in a browser, or anything holding their token). ``device`` — a coord device
@@ -79,6 +123,26 @@ TENANT_NOT_BOUND = "tenant_not_bound"
 DEVICE_NOT_SUPPORTED_FOR_COORD_BACKED = "device_not_supported_for_coord_backed_resource"
 DEVICE_NOT_SUPPORTED_FOR_PROJECT_ADMIN = "device_not_supported_for_project_admin"
 NOT_A_DEVICE_PRINCIPAL = "not_a_device_principal"
+#: A caller without a team role asked for something not shared with them.
+NOT_SHARED_WITH_YOU = "not_shared_with_you"
+
+
+def holds_team_role(roles: tuple[str, ...] | list[str], *, staff: bool) -> bool:
+    """True when ``roles`` (the caller's roles in ONE tenant) include a team
+    role, or the caller is qontinui staff. An empty or unknown role set is not
+    a team role: an unknown answer must not widen a read."""
+    return staff or any(role in TEAM_ROLES for role in roles)
+
+
+def not_shared_refusal() -> HTTPException:
+    """The 403 every overview read gives a caller without a team role when
+    nothing there is marked for them. Says nothing about what exists."""
+    return _refusal(
+        403,
+        NOT_SHARED_WITH_YOU,
+        "This part of the project's overview has not been shared with you.",
+    )
+
 
 #: The rules a device principal is refused on OUTRIGHT, reads as well as
 #: writes and before any store runs, with the code and message each refusal
@@ -127,8 +191,8 @@ class OverviewPrincipal:
     Deliberately not :class:`app.api.deps.ActorPrincipal`: that type is the
     narrow "which arm" answer and forbids carrying claims, while a device
     principal here needs its claims (``device_id`` for attribution) and its
-    verified bearer (forwarded to coord's device-membership door, and nowhere
-    else).
+    verified bearer (forwarded to coord's device-membership door and the three
+    schedule read doors listed on :attr:`token`, and nowhere else).
     """
 
     kind: PrincipalKind
@@ -137,8 +201,22 @@ class OverviewPrincipal:
     device_id: UUID | None = None
     #: The verified device JWT's claim set; ``None`` for a user.
     claims: dict[str, Any] | None = None
-    #: The verified device bearer itself; ``None`` for a user. Only ever sent
-    #: to coord's ``/coord/devices/me/memberships``.
+    #: The verified device bearer itself; ``None`` for a user. Sent to a CLOSED
+    #: list of coord READ doors, and nowhere else (plan
+    #: ``2026-11-25-overview-timeline-and-milestones-derive-from-coord`` D1
+    #: widened this from the single memberships door):
+    #:
+    #: * ``/coord/devices/me/memberships`` (:func:`_device_caller`);
+    #: * ``/coord/agent-work-units``, ``/coord/agent-gates`` and
+    #:   ``/coord/agent-prompt-documents`` (``app.overview.coord_schedule``
+    #:   ``DEVICE_READ_DOORS``, reached only by ``GET /overview/schedule``).
+    #:
+    #: Every one is a GET; no write verb is reachable with it, and it is never
+    #: forwarded to an operator route. ``tests/test_overview_schedule.py`` pins
+    #: the list: a new door is a visible change to that test and to this comment.
+    #: The device source puts it in an explicit ``Authorization`` header; it
+    #: never goes through ``capture_caller_bearer``'s ContextVars, which are the
+    #: operator door's.
     token: str | None = None
 
 
@@ -262,8 +340,23 @@ class OverviewAccess:
     via_device: UUID | None
     #: See :attr:`OverviewCaller.named_project_degraded`.
     named_project_degraded: bool = False
+    #: The caller holds a team role in THIS tenant (:data:`TEAM_ROLES`) or is
+    #: qontinui staff (:func:`holds_team_role`). A device keeps its user's
+    #: roles, so a device of a team member is a team caller. ``False`` is the
+    #: default, so an access built without the answer reads as outside.
+    team_role: bool = False
+
+    def can_read(self, outside_read: OutsideRead) -> bool:
+        """Whether the caller may read a resource declaring ``outside_read``
+        at all — the same answer :func:`require_read` enforces. ``marked``
+        still filters per record in the store."""
+        return self.team_role or outside_read == "marked"
 
     def can_edit(self, rule: PermissionRule) -> bool:
+        if not self.team_role:
+            # Every write path refuses a caller without a team role
+            # (:func:`get_overview_access`), so no edit is offered either.
+            return False
         if rule in DEVICE_REFUSALS and self.via_device is not None:
             # A rule only a person may exercise (see DEVICE_REFUSALS): the
             # catalog says so rather than offering an edit the door refuses.
@@ -273,7 +366,8 @@ class OverviewAccess:
             return is_admin
         if is_admin or self.qontinui_staff:
             return True
-        if rule == "project_admin":
+        if rule in ("project_admin", "spend_admin"):
+            # Admin-only: ``editing_roles`` never widens either rule.
             return False
         return any(role in self.editing_roles for role in self.roles)
 
@@ -400,15 +494,23 @@ async def get_overview_caller(
     return await _operator_caller(request)
 
 
-async def get_overview_access(
+async def resolve_overview_access(
     caller: OverviewCaller = Depends(get_overview_caller),
     principal: OverviewPrincipal = Depends(get_overview_principal),
     db: AsyncSession = Depends(get_async_db),
 ) -> OverviewAccess:
     """The caller plus the project's ``editing_roles`` — everything
-    :meth:`OverviewAccess.can_edit` needs."""
+    :meth:`OverviewAccess.can_edit` needs — WITHOUT the team-role refusal.
+
+    Only for a route that serves a caller without a team role on purpose: a
+    resource declaring ``outside_read="marked"`` (through :func:`require_read`)
+    and the resource catalog, which tells such a caller what it may read.
+    Everything else depends on :func:`get_overview_access`."""
     settings = await db.get(OverviewSettings, caller.tenant_id)
     user = principal.user
+    # Staff's cross-project edit is a person's: a device acting for a
+    # superuser gets only the roles its tenant binding gives it.
+    staff = principal.kind != "device" and bool(getattr(user, "is_superuser", False))
     access = OverviewAccess(
         tenant_id=caller.tenant_id,
         roles=caller.roles,
@@ -418,15 +520,12 @@ async def get_overview_access(
             if settings is not None and settings.editing_roles is not None
             else ("admin",)
         ),
-        # Staff's cross-project edit is a person's: a device acting for a
-        # superuser gets only the roles its tenant binding gives it.
-        qontinui_staff=(
-            principal.kind != "device" and bool(getattr(user, "is_superuser", False))
-        ),
+        qontinui_staff=staff,
         user_id=getattr(user, "id", None),
         actor=(user.email or str(user.id)) if user is not None else None,
         kind=principal.kind,
         via_device=principal.device_id,
+        team_role=holds_team_role(caller.roles, staff=staff),
     )
     # End the read transaction here. Several resources then call another
     # service (coord) before touching this database again, and an open
@@ -439,6 +538,22 @@ async def get_overview_access(
     # `editing_roles` change landing between this read and that write does
     # not stop a write already past this gate.
     await db.commit()
+    return access
+
+
+async def get_overview_access(
+    access: OverviewAccess = Depends(resolve_overview_access),
+) -> OverviewAccess:
+    """:func:`resolve_overview_access`, refusing a caller without a team role
+    with 403 ``not_shared_with_you``.
+
+    The default for every overview route, reads and writes alike, so a route
+    that never declared how outside roles read it fails closed (plan
+    ``2026-11-26-questions-only-another-party-can-answer-have-no-queue-no-answerer-and-no-visibility``
+    D5): the change log (which carries every write's before and after), an
+    estimate's rollup, a page's versions, a file's bytes, the schedule."""
+    if not access.team_role:
+        raise not_shared_refusal()
     return access
 
 
@@ -489,9 +604,23 @@ def device_gate(rule: PermissionRule):
     return dependency
 
 
-def require_read(rule: PermissionRule):
+def require_read(rule: PermissionRule, outside_read: OutsideRead = "none"):
     """A dependency for a resource's READ routes: any member of the active
-    project, except a device on a rule in :data:`DEVICE_REFUSALS`."""
+    project with a team role, except a device on a rule in
+    :data:`DEVICE_REFUSALS`.
+
+    A caller without a team role is refused with 403 ``not_shared_with_you``
+    unless the resource declares ``outside_read="marked"``; then it is let
+    through and the store serves only the records marked for them."""
+    if outside_read == "marked":
+
+        async def marked(
+            _gate: None = Depends(device_gate(rule)),
+            access: OverviewAccess = Depends(resolve_overview_access),
+        ) -> OverviewAccess:
+            return access
+
+        return marked
 
     async def dependency(
         _gate: None = Depends(device_gate(rule)),

@@ -56,6 +56,7 @@ vi.mock("@/lib/ui-bridge/relay", async () => {
     relay,
     handlers: sdk.createRelayHandlers(relay, { version: "test" }),
     getRelayBusStatus: () => "in-memory",
+    getRelayBusDetail: () => null,
   };
 });
 
@@ -496,12 +497,15 @@ describe("the installed SDK's Next handler reads request bodies only through its
  *      the client sends must be one of the three transport routes, billed to
  *      its own sub-lane, and within that route's per-tab cadence in EVERY
  *      60-s window — for a visible tab on a healthy stream, a hidden tab
- *      whose stream is refused, and a tab whose heartbeat is once answered
- *      `tabRegistered: false`. The one exception is measured, not assumed:
- *      when a stream starts being refused, the first heartbeat's
- *      `tabRegistered: false` forces one immediate reopen
- *      (`relay-client.ts` `forceReconnect`), which the envelope deliberately
- *      leaves out (`_transport.ts` `STREAM_OPENS_PER_TAB_PER_MIN`).
+ *      whose stream is refused, a tab whose heartbeat is once answered
+ *      `tabRegistered: false`, and one answered it twice in a row. The SDK
+ *      reopens at once (`heartbeat.ts` -> `forceReconnect`) only after
+ *      `UNREGISTERED_BEFORE_RECONNECT` (2) consecutive `tabRegistered: false`
+ *      answers (ui-bridge 82f00eda, in 0.69.0); a single one reopens nothing.
+ *      That forced reopen is not floored by the reconnect cadence, and the
+ *      envelope deliberately leaves it out (`_transport.ts`
+ *      `STREAM_OPENS_PER_TAB_PER_MIN`); measured here, it never pushes a
+ *      window past the cadence.
  */
 
 /** The `// <sourceFile>` section of an installed SDK bundle. */
@@ -832,25 +836,15 @@ describe("the installed SDK's relay client sends only transport, within its cade
     return peak;
   }
 
-  /**
-   * `forcedReopens`: immediate reopens the envelope deliberately leaves out
-   * (`_transport.ts` `STREAM_OPENS_PER_TAB_PER_MIN`), allowed in the run's
-   * first minute only; every window after it must hold the cadence exactly.
-   */
-  function expectTransportWithinCadence(
-    sent: readonly Sent[],
-    { forcedReopens = 0 }: { forcedReopens?: number } = {}
-  ): void {
+  /** Every request is transport, on its own lane, within its cadence in every window. */
+  function expectTransportWithinCadence(sent: readonly Sent[]): void {
     for (const route of new Set(sent.map((s) => s.route))) {
       const [method = "", path = ""] = route.split(" ");
       expect(laneFor(path, method), route).toBe(LANE_OF[route]);
     }
     expect(peakPerMinute(sent, "GET /commands/stream")).toBeLessThanOrEqual(
-      STREAM_OPENS_PER_TAB_PER_MIN + forcedReopens
+      STREAM_OPENS_PER_TAB_PER_MIN
     );
-    expect(
-      peakPerMinute(sent, "GET /commands/stream", T0 + MINUTE_MS)
-    ).toBeLessThanOrEqual(STREAM_OPENS_PER_TAB_PER_MIN);
     expect(peakPerMinute(sent, "POST /heartbeat")).toBeLessThanOrEqual(
       HEARTBEATS_PER_TAB_PER_MIN
     );
@@ -894,43 +888,74 @@ describe("the installed SDK's relay client sends only transport, within its cade
     expect(peakPerMinute(sent, "POST /heartbeat")).toBeGreaterThanOrEqual(6);
   });
 
-  it("a hidden tab whose stream is refused: one forced reopen as the refusals start, then the reconnect cadence and no faster", async () => {
+  it("a hidden tab whose stream is refused: the reconnect cadence and no faster, the forced reopens landing on its ticks", async () => {
     // The relay holds no stream for the tab, so it answers every heartbeat
-    // `tabRegistered: false`, and the boot heartbeat's answer reopens the
-    // stream at once beside the boot open. The reopen clears the pending
-    // reconnect, so from then on the client opens once per heartbeat.
+    // `tabRegistered: false`. The refused boot open schedules a reconnect
+    // SSE_RECONNECT_DELAY_MS (10 s) later; the second false answer in a row
+    // (the 10-s beat, UNREGISTERED_BEFORE_RECONNECT = 2) forces a reopen at
+    // that same moment, and forceReconnect clears the pending reconnect, so
+    // the two are one open. The count then restarts, so every second beat
+    // forces the open its tick would have made anyway: one open per 10 s.
+    // Before ui-bridge 82f00eda (0.69.0) the boot beat's single false answer
+    // forced a second open at 0 s, one over the cadence in the first minute.
     const { sent, streams } = await runTab({
       visibility: "hidden",
       streamOk: false,
     });
-    expectTransportWithinCadence(sent, { forcedReopens: 1 });
-    // Read exactly, so both bounds are met rather than merely respected:
-    // 6 + the one forced reopen in the first minute, 6 in every later window.
-    expect(peakPerMinute(sent, "GET /commands/stream")).toBe(7);
+    expectTransportWithinCadence(sent);
+    // Read exactly, so the bound is met rather than merely respected: opens
+    // at 0, 10, ..., 180 s — 6 in every 60-s window, 19 in all.
+    expect(peakPerMinute(sent, "GET /commands/stream")).toBe(6);
     expect(peakPerMinute(sent, "GET /commands/stream", T0 + MINUTE_MS)).toBe(6);
-    expect(count(sent, "GET /commands/stream")).toBe(20);
+    expect(count(sent, "GET /commands/stream")).toBe(19);
     expect(streams).toEqual([]);
     expect(count(sent, "POST /commands")).toBe(0);
     expect(peakPerMinute(sent, "POST /heartbeat")).toBeGreaterThanOrEqual(6);
   });
 
-  it("a tab once answered tabRegistered:false: one forced reopen, then lease rotation, all within cadence", async () => {
+  it("a tab once answered tabRegistered:false keeps its healthy stream: lease rotation only", async () => {
     const run = await runTab({
       visibility: "visible",
       streamOk: true,
-      // The per-instance recovery path: one heartbeat lands on an instance
-      // that holds no stream for the tab.
+      // One heartbeat lands on an instance that holds no stream for the tab
+      // (or reads a moment-stale presence). Since ui-bridge 82f00eda (0.69.0)
+      // one false answer reopens nothing (UNREGISTERED_BEFORE_RECONNECT = 2).
       tabRegistered: (beat, holdsStream) => (beat === 2 ? false : holdsStream),
     });
     const { sent, streams } = run;
     expectTransportWithinCadence(sent);
-    // Read exactly: the boot open; the forced reopen at the second heartbeat
-    // (10 s), which aborts the boot stream first (`forceReconnect`); then one
-    // rotation per lease from it — at 60, 110 and 160 s.
+    // Read exactly: the same opens as the healthy tab — the boot open, then
+    // one rotation per lease at 50, 100 and 150 s.
+    expect(count(sent, "GET /commands/stream")).toBe(4);
+    expect(peakPerMinute(sent, "GET /commands/stream")).toBe(2);
+    expect(count(sent, "POST /commands")).toBe(8);
+    expect(streams[0]).toMatchObject({
+      reason: "replaced",
+      endedAt: T0 + STREAM_LEASE_MS,
+    });
+    expectLeaseRotation(run, streams);
+    expect(streams.at(-1)?.reason).toBe("abort");
+  });
+
+  it("a tab answered tabRegistered:false twice in a row: one forced reopen, then lease rotation, all within cadence", async () => {
+    const run = await runTab({
+      visibility: "visible",
+      streamOk: true,
+      // The per-instance recovery path: two heartbeats in a row land where
+      // no instance holds a stream for the tab.
+      tabRegistered: (beat, holdsStream) =>
+        beat === 2 || beat === 3 ? false : holdsStream,
+    });
+    const { sent, streams } = run;
+    expectTransportWithinCadence(sent);
+    // Read exactly: the boot open; the forced reopen at the third heartbeat
+    // (20 s), the second false answer in a row, which aborts the boot stream
+    // first (`forceReconnect`); then one rotation per lease from it — at 70,
+    // 120 and 170 s.
     expect(count(sent, "GET /commands/stream")).toBe(5);
     expect(peakPerMinute(sent, "GET /commands/stream")).toBe(2);
     expect(count(sent, "POST /commands")).toBe(10);
-    expect(streams[0]).toMatchObject({ reason: "abort", endedAt: T0 + 10_000 });
+    expect(streams[0]).toMatchObject({ reason: "abort", endedAt: T0 + 20_000 });
     expectLeaseRotation(run, streams.slice(1));
     expect(streams.at(-1)?.reason).toBe("abort");
   });
