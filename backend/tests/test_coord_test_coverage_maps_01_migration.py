@@ -56,7 +56,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "coord_test_coverage_maps_01"
-_PARENT_REVISION_ID = "coord_test_selection_02"
+_PARENT_REVISION_ID = "coord_test_results_autovac_01"
 _REVISION_FILENAME = "coord_test_coverage_maps_01_map_header_and_row_validity.py"
 _MAPS = "test_coverage_maps"
 _ROWS = "test_coverage_map"

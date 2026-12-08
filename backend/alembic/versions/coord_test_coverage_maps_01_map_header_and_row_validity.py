@@ -115,14 +115,15 @@ Idempotency / authorship posture
 
 Chaining
 ========
-``down_revision`` -- ``coord_test_selection_02``, main's single alembic head when
-this revision was authored on 2026-12-07 (web#2512). A re-point is three
+``down_revision`` -- ``coord_test_results_autovac_01``, main's single alembic
+head on 2026-12-08: authored on ``coord_test_selection_02`` (web#2512), then
+re-pointed when the sibling revision landed ahead of it. A re-point is three
 coupled edits: ``down_revision``, the ``Revises:`` line below, and
 ``_PARENT_REVISION_ID`` in
 ``tests/test_coord_test_coverage_maps_01_migration.py``.
 
 Revision ID: coord_test_coverage_maps_01
-Revises: coord_test_selection_02
+Revises: coord_test_results_autovac_01
 Create Date: 2026-12-07
 """
 
@@ -134,7 +135,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_test_coverage_maps_01"
-down_revision: str | None = "coord_test_selection_02"
+down_revision: str | None = "coord_test_results_autovac_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
