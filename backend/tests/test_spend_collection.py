@@ -1732,8 +1732,8 @@ class TestResources:
     ) -> None:
         for secret in (
             "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
-            "github_pat_11ABCDEFG0123456789_abcdefghijklmnop",
-            "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+            "github_pat_" + "11ABCDEFG0123456789_abcdefghijklmnop",
+            "sk-ant-" + "api03-abcdefghijklmnopqrstuvwxyz",
             "AKIAIOSFODNN7EXAMPLE",
         ):
             resp = await admin.post(

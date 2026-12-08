@@ -3,7 +3,7 @@ runs, spend rules, alerts and their push deliveries, import tokens, alert
 preferences
 
 Revision ID: overview_08_spend_collection
-Revises: coord_test_coverage_maps_01
+Revises: verified_adv_01_coord_verified_advances
 Create Date: 2026-12-08
 
 Phases 1 and 3 of ``2026-10-03-provider-reported-spend-collection-alerts-and-mobile``,
@@ -46,7 +46,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "overview_08_spend_collection"
-down_revision: str | Sequence[str] | None = "coord_test_coverage_maps_01"
+down_revision: str | Sequence[str] | None = "verified_adv_01_coord_verified_advances"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
