@@ -75,7 +75,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "livehead_01"
-_PARENT_REVISION_ID = "coord_subprojects_05_note_events"
+_PARENT_REVISION_ID = "overview_09_spend_connectors"
 _INDEX_NAME = "uq_merge_proposal_repos_live_head"
 _REVISION_PATH = (
     backend_root()
