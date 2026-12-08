@@ -163,8 +163,9 @@ _overview_cache: dict[_CacheKey, tuple[float, dict[str, Any]]] = {}
 # Last-known-good store: same key, a longer (~10 min) monotonic expiry. Only
 # successful coord envelopes are ever stored here (written by `_cache_set`).
 _last_good_cache: dict[_CacheKey, tuple[float, dict[str, Any]]] = {}
-# Positions in :data:`_CacheKey` that eviction reads, named so a reorder of the
-# key cannot silently misread them.
+# Positions in :data:`_CacheKey` that eviction reads. They must follow the
+# tuple ``get_dev_overview`` builds: reordering that tuple means updating these
+# (test_eviction_reads_the_key_positions_the_handler_builds pins them).
 _K_CURSOR = 5
 _K_GATE_ID = 6
 _K_Q = 7

@@ -553,6 +553,51 @@ def test_a_cursor_page_read_again_is_not_promoted_to_the_view_tier():
     assert admin_dev._eviction_tier(by_id) == 2
 
 
+def test_the_route_promotes_a_read_again_search_but_not_a_read_again_page():
+    """Break: have _cache_get or _cache_set add every key read again to
+    _reread_keys, cursor pages included (bypassing _note_reread)."""
+    from app.api.v1.endpoints import admin_dev
+
+    client = TestClient(_build_test_app())
+    urls = [
+        "/api/v1/admin-dev/overview?verdict=open&cursor=c1",
+        "/api/v1/admin-dev/overview?verdict=open&q=find",
+    ]
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(return_value=_rows(3)),
+    ):
+        for url in urls:
+            client.get(url)
+            client.get(url)  # a cache hit: read again
+            client.get(url + "&refresh=true")  # a rewrite of a held key
+    keys = list(admin_dev._last_good_cache)
+    page = next(k for k in keys if k[admin_dev._K_CURSOR] == "c1")
+    search = next(k for k in keys if k[admin_dev._K_Q] == "find")
+    assert page not in admin_dev._reread_keys
+    assert admin_dev._eviction_tier(page) == 1
+    assert search in admin_dev._reread_keys
+    assert admin_dev._eviction_tier(search) == 2
+
+
+def test_eviction_reads_the_key_positions_the_handler_builds():
+    """Break: reorder the handler's key tuple without moving the _K_ indices."""
+    from app.api.v1.endpoints import admin_dev
+
+    client = TestClient(_build_test_app())
+    with patch(
+        "app.api.v1.endpoints.admin_dev._proxy_coord_get",
+        new=AsyncMock(return_value=_rows(1)),
+    ):
+        client.get("/api/v1/admin-dev/overview?verdict=open&cursor=cX&q=qX")
+        client.get("/api/v1/admin-dev/overview?gate_id=0123abcd")
+    keys = list(admin_dev._last_good_cache)
+    assert any(
+        k[admin_dev._K_CURSOR] == "cX" and k[admin_dev._K_Q] == "qX" for k in keys
+    )
+    assert any(k[admin_dev._K_GATE_ID] == "0123abcd" for k in keys)
+
+
 def test_one_tenants_entries_never_evict_another_tenants(monkeypatch):
     """Break: bound the store as one pool (no per-tenant caps)."""
     from app.api.v1.endpoints import admin_dev
