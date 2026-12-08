@@ -375,6 +375,25 @@ function LiveRegion({
 }
 
 /**
+ * The reconnecting flag and last-good stamp of a walk after `next`: set when
+ * any page so far was a kept last-good copy, stamped with the oldest kept
+ * read (ISO timestamps, compared as text).
+ */
+function walkStaleness(
+  sofar: DevOverview,
+  next: DevOverview
+): Pick<DevOverview, "coord_reconnecting" | "last_good_generated_at"> {
+  const kept = [sofar, next]
+    .filter((p) => p.coord_reconnecting === true)
+    .map((p) => p.last_good_generated_at ?? p.generated_at);
+  if (kept.length === 0) return {};
+  return {
+    coord_reconnecting: true,
+    last_good_generated_at: kept.reduce((a, b) => (a < b ? a : b)),
+  };
+}
+
+/**
  * The Linked gate's one-line status for the page's live region: its head, and
  * when a poll confirmed nothing, that it may be out of date (the panel says
  * that in its own paragraph, so the visible head leaves it out).
@@ -647,6 +666,10 @@ function CoordGatesPageInner() {
             data = {
               ...next,
               matching_total: next.matching_total ?? data.matching_total,
+              // The walk is as stale as its stalest page: a kept last-good
+              // page anywhere in it keeps the reconnecting notice up, dated
+              // by the oldest kept read.
+              ...walkStaleness(data, next),
             };
           }
           // An action's re-read can confirm a row of an early page while a
@@ -1112,6 +1135,9 @@ function CoordGatesPageInner() {
   const oldestFirstComplete =
     decisionView &&
     !skew &&
+    // A last page coord marks truncated with no cursor to continue left
+    // matching rows unread.
+    overview?.truncated !== true &&
     !list.pagingStopped &&
     !list.walkCapped &&
     list.walkInterrupted === null;
@@ -1159,18 +1185,24 @@ function CoordGatesPageInner() {
     // it (a chip view sends no search to the server, so a typed search
     // cannot empty it).
     const chipEmpty = oldestFirstComplete && !listIsForOtherFilters;
-    const text = chipEmpty
-      ? view === "muted-approvals"
-        ? "No muted approvals are waiting on an operator"
-        : "No approvals are waiting on an operator"
-      : skew
-        ? "No gates returned"
-        : isDefaultFilters &&
-            // A failed count (`null`) with nothing more on the server is still
-            // an empty answer: the page holds every row there is.
-            (matching === 0 || (matching === null && !moreOnServer))
-          ? "No open gates in this tenant"
-          : "No gates match these filters";
+    const text = listIsForOtherFilters
+      ? // The rows on hand answer other filters: claim nothing about these.
+        "Loading gates for these filters…"
+      : decisionView && !skew && !oldestFirstComplete
+        ? // A chip view (no operator filters) whose walk did not finish.
+          "No approvals loaded: the set did not finish loading"
+        : chipEmpty
+          ? view === "muted-approvals"
+            ? "No muted approvals are waiting on an operator"
+            : "No approvals are waiting on an operator"
+          : skew
+            ? "No gates returned"
+            : isDefaultFilters &&
+                // A failed count (`null`) with nothing more on the server is still
+                // an empty answer: the page holds every row there is.
+                (matching === 0 || (matching === null && !moreOnServer))
+              ? "No open gates in this tenant"
+              : "No gates match these filters";
     const hitCount = idHits?.kind === "found" ? idHits.rows.length : 0;
     emptyState = (
       <div
@@ -1178,7 +1210,7 @@ function CoordGatesPageInner() {
         data-testid="gates-empty"
         data-content-id="gates-empty-state"
       >
-        {chipEmpty ? (
+        {listIsForOtherFilters || decisionView ? (
           text
         ) : text === "No gates returned" ? (
           <>
@@ -1711,7 +1743,11 @@ function CoordGatesPageInner() {
             footer={coordDown ? null : footer}
             loadedLabel={loadedNote}
           />
-          {emptyState}
+          {/* Persistent, so the empty-state answer (e.g. that nothing waits
+              on an operator) is announced when a read ends. */}
+          <LiveRegion testId="gates-empty-region" className="">
+            {emptyState}
+          </LiveRegion>
 
           {overview && <SummaryCards overview={overview} />}
 
