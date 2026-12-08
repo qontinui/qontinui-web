@@ -23,6 +23,7 @@ import {
   readLinked,
   sortsStrictlyAfter,
   unappliedFilters,
+  walkStaleness,
 } from "./gatesList";
 
 const row = (gate_id: string, created_at: string, age_secs = 60) =>
@@ -350,5 +351,45 @@ describe("qApplied: whether coord confirmed the search", () => {
   it("is the rule unappliedFilters names q= by", () => {
     expect(unappliedFilters({ q: "x" }, withEcho({}))).toEqual(["q=x"]);
     expect(unappliedFilters({ q: "x" }, withEcho({ q: "x" }))).toEqual([]);
+  });
+});
+
+describe("walkStaleness", () => {
+  const fresh = { generated_at: "2026-12-07T10:00:00Z" };
+  const kept = (at: string) => ({
+    generated_at: "2026-12-07T10:30:00Z",
+    coord_reconnecting: true,
+    last_good_generated_at: at,
+  });
+  it("is empty when no page was kept", () => {
+    expect(walkStaleness(fresh, fresh)).toEqual({});
+  });
+  it("stamps the oldest kept read by time, not text order", () => {
+    // Break: compare as text ("." sorts before "Z", so 10:00:05.5Z would
+    // read as older than 10:00:05Z).
+    expect(
+      walkStaleness(
+        kept("2026-12-07T10:00:05.5Z"),
+        kept("2026-12-07T10:00:05Z")
+      ).last_good_generated_at
+    ).toBe("2026-12-07T10:00:05Z");
+    expect(
+      walkStaleness(
+        kept("2026-12-07T10:00:05Z"),
+        kept("2026-12-07T10:00:05.5Z")
+      ).last_good_generated_at
+    ).toBe("2026-12-07T10:00:05Z");
+  });
+  it("leaves out a stamp that does not parse", () => {
+    // Break: let an unparseable stamp win (the notice's age goes blank).
+    expect(
+      walkStaleness(kept("not a time"), kept("2026-12-07T10:00:05Z"))
+    ).toEqual({
+      coord_reconnecting: true,
+      last_good_generated_at: "2026-12-07T10:00:05Z",
+    });
+    expect(walkStaleness(kept("not a time"), fresh)).toEqual({
+      coord_reconnecting: true,
+    });
   });
 });
