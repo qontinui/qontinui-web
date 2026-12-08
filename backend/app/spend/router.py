@@ -39,6 +39,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db
+from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.models.overview import ImportToken, SpendAlertPreference, Vendor
 from app.models.user import User as UserModel
 from app.overview.permissions import (
@@ -94,9 +95,21 @@ async def read_summary(
     end = to or now.date()
     start = from_ or (end - timedelta(days=59))
     if start > end:
-        raise HTTPException(status_code=422, detail="from is after to")
+        raise refusal_error(
+            422,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            "The range start (from) is after its end (to).",
+            discriminator="spend_range_inverted",
+        )
     if (end - start).days > 800:
-        raise HTTPException(status_code=422, detail="range is longer than 800 days")
+        raise refusal_error(
+            422,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            "The requested range is longer than 800 days.",
+            discriminator="spend_range_too_long",
+        )
     summary = await build_summary(
         db,
         access.tenant_id,
@@ -175,7 +188,13 @@ async def _resolve_session_user(token: str, db: AsyncSession) -> UserModel | Non
 async def _ingest_principal(request: Request, db: AsyncSession) -> IngestPrincipal:
     bearer = _bearer(request)
     if bearer is None:
-        raise HTTPException(status_code=401, detail="not_authenticated")
+        raise refusal_error(
+            401,
+            RefusalCode.authentication_required,
+            NextActionKind.sign_in,
+            "Sign in, or present an import token, to use this route.",
+            discriminator="not_authenticated",
+        )
     if bearer.startswith(IMPORT_TOKEN_PREFIX):
         row = await db.scalar(
             select(ImportToken).where(
@@ -184,7 +203,13 @@ async def _ingest_principal(request: Request, db: AsyncSession) -> IngestPrincip
             )
         )
         if row is None:
-            raise HTTPException(status_code=401, detail="import_token_invalid")
+            raise refusal_error(
+                401,
+                RefusalCode.credential_rejected,
+                NextActionKind.sign_in,
+                "The import token is unknown or has been revoked.",
+                discriminator="import_token_invalid",
+            )
         # An import token is valid for its own tenant only, and that tenant is
         # the one it writes to. The request's project selection is not read:
         # it is a client value no coord membership check has validated here
@@ -199,7 +224,13 @@ async def _ingest_principal(request: Request, db: AsyncSession) -> IngestPrincip
 
     user = await _resolve_session_user(bearer, db)
     if user is None:
-        raise HTTPException(status_code=401, detail="not_authenticated")
+        raise refusal_error(
+            401,
+            RefusalCode.authentication_required,
+            NextActionKind.sign_in,
+            "Sign in, or present an import token, to use this route.",
+            discriminator="not_authenticated",
+        )
     # The same resolution every overview route makes, called directly because
     # this door cannot declare it as a dependency (an import token would be
     # refused by it before the token could be read).
@@ -249,17 +280,35 @@ async def ingest(
     principal = await _ingest_principal(request, db)
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > MAX_INGEST_BYTES:
-        raise HTTPException(status_code=413, detail="payload_too_large")
+        raise refusal_error(
+            413,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            "The ingest payload is larger than the accepted maximum.",
+            discriminator="payload_too_large",
+        )
     chunks: list[bytes] = []
     size = 0
     async for chunk in request.stream():
         size += len(chunk)
         if size > MAX_INGEST_BYTES:
-            raise HTTPException(status_code=413, detail="payload_too_large")
+            raise refusal_error(
+                413,
+                RefusalCode.invalid_request,
+                NextActionKind.fix_request,
+                "The ingest payload is larger than the accepted maximum.",
+                discriminator="payload_too_large",
+            )
         chunks.append(chunk)
     raw_body = b"".join(chunks)
     if connector not in CONNECTORS:
-        raise HTTPException(status_code=404, detail="unknown_connector")
+        raise refusal_error(
+            404,
+            RefusalCode.not_found,
+            NextActionKind.fix_request,
+            "No spend connector has that name.",
+            discriminator="unknown_connector",
+        )
     try:
         body = IngestBody.model_validate(json.loads(raw_body or b"null"))
     except (ValueError, ValidationError) as exc:
@@ -267,14 +316,26 @@ async def ingest(
         raise HTTPException(status_code=422, detail=detail) from exc
 
     if principal.vendor_id is not None and principal.vendor_id != body.vendor_id:
-        raise HTTPException(status_code=403, detail="import_token_wrong_vendor")
+        raise refusal_error(
+            403,
+            RefusalCode.permission_denied,
+            NextActionKind.fix_request,
+            "This import token is scoped to a different vendor.",
+            discriminator="import_token_wrong_vendor",
+        )
     vendor = await db.scalar(
         select(Vendor).where(
             Vendor.id == body.vendor_id, Vendor.tenant_id == principal.tenant_id
         )
     )
     if vendor is None:
-        raise HTTPException(status_code=404, detail="unknown_vendor")
+        raise refusal_error(
+            404,
+            RefusalCode.not_found,
+            NextActionKind.fix_request,
+            "No vendor with that id exists in this project.",
+            discriminator="unknown_vendor",
+        )
     if vendor.connector != connector:
         raise HTTPException(
             status_code=409,
@@ -360,7 +421,13 @@ async def create_import_token(
             )
         )
         if found is None:
-            raise HTTPException(status_code=422, detail="unknown_vendor")
+            raise refusal_error(
+                422,
+                RefusalCode.invalid_request,
+                NextActionKind.fix_request,
+                "No vendor with that id exists in this project.",
+                discriminator="unknown_vendor",
+            )
     token = IMPORT_TOKEN_PREFIX + secrets.token_urlsafe(32)
     row = ImportToken(
         tenant_id=access.tenant_id,
@@ -412,7 +479,13 @@ async def revoke_import_token(
             )
         )
         if exists is None:
-            raise HTTPException(status_code=404, detail="not_found")
+            raise refusal_error(
+                404,
+                RefusalCode.not_found,
+                NextActionKind.none_terminal,
+                "No import token with that id exists in this project.",
+                discriminator="import_token_not_found",
+            )
     await db.commit()
     return Response(status_code=204)
 
@@ -430,7 +503,13 @@ class AlertPreferences(BaseModel):
 
 def _user_id(access: OverviewAccess) -> UUID:
     if access.user_id is None:
-        raise HTTPException(status_code=401, detail="not_authenticated")
+        raise refusal_error(
+            401,
+            RefusalCode.authentication_required,
+            NextActionKind.sign_in,
+            "Sign in, or present an import token, to use this route.",
+            discriminator="not_authenticated",
+        )
     return access.user_id
 
 
