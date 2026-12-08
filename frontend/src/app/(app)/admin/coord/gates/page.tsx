@@ -776,10 +776,9 @@ function CoordGatesPageInner() {
         setLinked(null);
         return;
       }
-      // Defensive: `urlGate` is already trimmed, but a link's surrounding
-      // whitespace (a `+` or `%20`) is never part of the id, and the backend's
-      // pattern would refuse it.
-      const id = raw.trim();
+      // `urlGate` arrives trimmed (a link's `+`/`%20` padding is not part of
+      // the id, and the backend's pattern would refuse it); row clicks pass ids.
+      const id = raw;
       // A link whose value is not id-shaped can never be found: say so and
       // send no read (the poll and Refresh come back here, and stop here too).
       if (!isIdShaped(id)) {

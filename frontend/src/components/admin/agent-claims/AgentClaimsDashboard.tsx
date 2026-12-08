@@ -147,6 +147,22 @@ export function anchorGateCountText(
 }
 
 /**
+ * Why an anchor's gate cell reads `–`: the tooltip names the state, so a read
+ * that failed or answered without saying whether it is complete is not
+ * reported as never read. `null` when the cell shows a count.
+ */
+export function anchorGateUnknownReason(
+  reading: AnchorGateReading | undefined
+): string | null {
+  if (anchorGateCountText(reading) !== "–") return null;
+  if (!reading || reading.state === "pending")
+    return "This anchor's open gates have not been read yet";
+  if (reading.state === "failed")
+    return "The read of this anchor's open gates failed";
+  return "The read answered but did not say whether it holds every open gate";
+}
+
+/**
  * The Gates section's count line: "newest N of M gates" when coord counted
  * the total, else "N shown, total unknown".
  */
@@ -652,9 +668,10 @@ function ActiveClaimsSection() {
             </TableHeader>
             <TableBody>
               {data.holders.map((h) => {
-                const gateText = anchorGateCountText(
-                  gateReadings.get(anchorKey(h.kind, h.resource_key))
+                const reading = gateReadings.get(
+                  anchorKey(h.kind, h.resource_key)
                 );
+                const gateText = anchorGateCountText(reading);
                 return (
                   <TableRow
                     key={`${h.kind}:${h.resource_key}`}
@@ -693,7 +710,7 @@ function ActiveClaimsSection() {
                       {gateText === "–" ? (
                         <span
                           className="text-xs text-muted-foreground"
-                          title="This anchor's open gates have not been read"
+                          title={anchorGateUnknownReason(reading) ?? undefined}
                         >
                           –
                         </span>

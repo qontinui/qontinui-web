@@ -617,8 +617,8 @@ export function GatesTable({
    * True when the search text was NOT sent to the server and this table
    * searches the loaded rows itself, with its full haystack (title and
    * `measures` included), even though the server applied the other filters.
-   * The chip views load their whole set, so the operator-approval prompt —
-   * which coord's `q` does not match — stays searchable there.
+   * The chip views load their whole set, so searching it here sees every row
+   * the view holds and costs no read per keystroke.
    */
   clientSearch?: boolean;
   /**

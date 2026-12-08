@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ANCHOR_READ_SPACING_MS,
+  anchorGateUnknownReason,
   anchorPollMs,
   formatPredicate,
 } from "./AgentClaimsDashboard";
@@ -25,6 +26,35 @@ describe("formatPredicate time_elapsed", () => {
       since: "2026-06-05T00:00:00Z",
     };
     expect(formatPredicate(pred)).toBe(JSON.stringify(pred));
+  });
+});
+
+describe("anchorGateUnknownReason", () => {
+  const env = (
+    o: Partial<{
+      shown: number;
+      total: number | null;
+      truncated: boolean | null;
+    }>
+  ) => ({
+    state: "read" as const,
+    envelope: { rows: [], shown: 0, total: null, truncated: null, ...o },
+  });
+  it("names pending, failed and an answer that does not say it is complete apart", () => {
+    expect(anchorGateUnknownReason(undefined)).toMatch(/not been read/);
+    expect(anchorGateUnknownReason({ state: "pending" })).toMatch(
+      /not been read/
+    );
+    expect(anchorGateUnknownReason({ state: "failed" })).toMatch(/failed/);
+    expect(anchorGateUnknownReason(env({ shown: 3 }))).toMatch(
+      /did not say whether/
+    );
+  });
+  it("is null when the cell shows a count", () => {
+    expect(
+      anchorGateUnknownReason(env({ shown: 2, truncated: false }))
+    ).toBeNull();
+    expect(anchorGateUnknownReason(env({ shown: 2, total: 9 }))).toBeNull();
   });
 });
 

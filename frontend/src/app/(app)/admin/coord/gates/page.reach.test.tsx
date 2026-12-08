@@ -2260,14 +2260,9 @@ describe("review round 11: malformed links, partial skew", () => {
 
   it("57: when coord applied q but not another filter, its search answer stands and says so", async () => {
     // Break: key the scope notice or the table's own search on `skew` as a
-    // whole (the table's haystack has no approval question, so the row coord
-    // found by it is dropped, and the notice is hidden).
-    const rows = [
-      gate(1),
-      approval(2, {
-        predicate: { kind: "operator_approval", prompt: "ship the gates page" },
-      }),
-    ];
+    // whole (coord's `q` matches `claim_kind`, the table's haystack does not,
+    // so the row coord found by it is dropped, and the notice is hidden).
+    const rows = [gate(1), gate(2, { claim_kind: "ship_window_hold" })];
     // A coord or proxy that applies `q` but not `include_archived`.
     coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       const a = serve(rows, o);
@@ -2282,7 +2277,7 @@ describe("review round 11: malformed links, partial skew", () => {
     await waitFor(() => expect(rowIds()).toHaveLength(2));
     fireEvent.click(screen.getByTestId("gates-archived-toggle"));
     fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "ship the gates" },
+      target: { value: "ship_window" },
     });
     await waitFor(() =>
       expect(listCalls().some((c) => c.q && c.includeArchived)).toBe(true)
@@ -2344,8 +2339,8 @@ describe("review round 12: the search in flight, a padded link", () => {
   });
 
   it("59: a ?gate= value with surrounding whitespace is read trimmed", async () => {
-    // Break: send the raw link value (the guard trims, the read would not, and
-    // the backend's pattern refuses the padded id).
+    // Break: read `?gate=` untrimmed where the page reads it (`urlGate`): the
+    // guard calls the padded id malformed and no read is sent.
     const OLD = approval(5000, { title: "The old approval" });
     useServer([gate(1), OLD]);
     searchParams = new URLSearchParams(`gate=+${OLD.gate_id}+`);
@@ -2359,13 +2354,9 @@ describe("review round 12: the search in flight, a padded link", () => {
   it("60: under skew a search waiting out its debounce claims no server search", async () => {
     // Break: drop the typed-text check from qOnServer: for the debounce window
     // the table treats the previous search's coord rows as searched for the
-    // new text and shows the row its own haystack cannot match.
-    const rows = [
-      gate(1),
-      approval(2, {
-        predicate: { kind: "operator_approval", prompt: "ship the gates page" },
-      }),
-    ];
+    // new text (the scope notice shows) and keeps the row its own haystack
+    // cannot match (coord found it by `claim_kind`).
+    const rows = [gate(1), gate(2, { claim_kind: "ship_window_hold" })];
     coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
       const a = serve(rows, o);
       return o.gateId
@@ -2379,7 +2370,7 @@ describe("review round 12: the search in flight, a padded link", () => {
     await waitFor(() => expect(rowIds()).toHaveLength(2));
     fireEvent.click(screen.getByTestId("gates-archived-toggle"));
     fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "ship the gates" },
+      target: { value: "ship_window" },
     });
     await waitFor(() =>
       expect(screen.getByTestId("gates-search-scope")).toBeInTheDocument()
@@ -2387,7 +2378,7 @@ describe("review round 12: the search in flight, a padded link", () => {
     await waitFor(() => expect(rowIds()).toHaveLength(1));
     const before = listCalls().length;
     fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "ship the gates page" },
+      target: { value: "ship_window_hold" },
     });
     // Inside the debounce: no read has gone out for the new text yet.
     expect(listCalls().length).toBe(before);
