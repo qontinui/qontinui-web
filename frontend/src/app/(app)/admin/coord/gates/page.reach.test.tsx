@@ -2073,3 +2073,165 @@ describe("review round 9: Load more counts, id-lookup refresh", () => {
     expect(byId("cafebabe").some((c) => c.refresh)).toBe(false);
   });
 });
+
+describe("review round 10: actions during reads, skew scope, Refresh focus, leaving", () => {
+  const T0 = new Date(NOW).toISOString();
+  const T1 = new Date(NOW + 10_000).toISOString();
+  const rowTitled = (title: string) =>
+    screen
+      .getAllByTestId("gates-table-row")
+      .find((r) => r.textContent?.includes(title))!;
+
+  it("52: a row confirmed while Load more is in flight keeps its new verdict when the page lands", async () => {
+    // Break: write Load more's answer over the rows captured before its
+    // await (`setList({ ...current, rows: appendRows(current.rows, …) })`).
+    const target = gate(3, { title: "The target" });
+    const rows = Array.from({ length: 450 }, (_, i) =>
+      i === 2 ? target : gate(i + 1)
+    );
+    let release: () => void = () => {};
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.gateId)
+        return {
+          ...serve([{ ...target, verdict: "cleared" as const }], o),
+          generated_at: T1,
+        };
+      if (o.cursor)
+        await new Promise<void>((r) => {
+          release = r;
+        });
+      return { ...serve(rows, o), generated_at: T0 };
+    });
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(200));
+    fireEvent.click(screen.getByTestId("gates-load-more"));
+    await waitFor(() => expect(listCalls().some((c) => c.cursor)).toBe(true));
+    fireEvent.click(screen.getByTestId(`act-${target.gate_id}`));
+    await waitFor(() =>
+      expect(rowTitled("The target").textContent).toMatch(/Cleared/i)
+    );
+    await act(async () => {
+      release();
+    });
+    await waitFor(() => expect(rowIds()).toHaveLength(400));
+    expect(rowTitled("The target").textContent).toMatch(/Cleared/i);
+  });
+
+  it("52b: a row confirmed while a Needs-operator walk reads a later page keeps its new verdict", async () => {
+    // Break: keep each page's confirmed overlay as it stood when that page
+    // landed (no overlay over every page once the walk has ended).
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const target = approval(5, { title: "The approval" });
+    const many = Array.from({ length: 201 }, (_, i) =>
+      i === 4 ? target : approval(i + 1)
+    );
+    let hold = false;
+    let release: () => void = () => {};
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.gateId)
+        return {
+          ...serve([{ ...target, verdict: "cleared" as const }], o),
+          generated_at: T1,
+        };
+      if (o.cursor && hold)
+        await new Promise<void>((r) => {
+          release = r;
+        });
+      return {
+        ...serve(many, { ...o, limit: Math.min(o.limit ?? 200, 200) }),
+        generated_at: T0,
+      };
+    });
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(201));
+    hold = true;
+    const cursorReads = () => listCalls().filter((c) => c.cursor).length;
+    const before = cursorReads();
+    await act(async () => {
+      vi.advanceTimersByTime(46_000);
+    });
+    await waitFor(() => expect(cursorReads()).toBe(before + 1));
+    fireEvent.click(screen.getByTestId(`act-${target.gate_id}`));
+    await waitFor(() =>
+      expect(rowTitled("The approval").textContent).toMatch(/Cleared/i)
+    );
+    await act(async () => {
+      release();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(rowIds()).toHaveLength(201);
+    expect(rowTitled("The approval").textContent).toMatch(/Cleared/i);
+  });
+
+  it("53: under version skew an All-view search does not claim it ran on the server", async () => {
+    // Break: drop `!skew` from the search-scope notice's condition.
+    coordOverview.mockImplementation(async () =>
+      legacy(Array.from({ length: 5 }, (_, i) => gate(i + 1)))
+    );
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(5));
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "phase 2" },
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-skew-notice").textContent).toMatch(
+        /q=phase 2/
+      )
+    );
+    expect(screen.queryByTestId("gates-search-scope")).toBeNull();
+  });
+
+  it("54: Refresh re-reads a Linked gate on screen without taking focus", async () => {
+    // Break: re-read the Linked gate non-quietly on Refresh (loading, then
+    // found remounts the pinned table, whose arrival focus fires again).
+    const OLD = approval(5000, { title: "The old approval" });
+    useServer([gate(1), OLD]);
+    searchParams = new URLSearchParams(`gate=${OLD.gate_id}`);
+    render(<CoordGatesPage />);
+    const linked = await screen.findByTestId("gates-linked");
+    await within(linked).findByText("The old approval");
+    const search = screen.getByTestId("gates-search");
+    search.focus();
+    expect(document.activeElement).toBe(search);
+    const refreshed = () =>
+      calls().filter((c) => c.gateId === OLD.gate_id && c.refresh).length;
+    fireEvent.click(screen.getByTestId("gates-refresh"));
+    await waitFor(() => expect(refreshed()).toBe(1));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await within(screen.getByTestId("gates-linked")).findByText(
+      "The old approval"
+    );
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("55: leaving the page stops a Needs-operator walk before its next page", async () => {
+    // Break: abort nothing on unmount, or let the walk read its next page
+    // whatever the signal says.
+    const many = Array.from({ length: 401 }, (_, i) => approval(i + 1));
+    let release: () => void = () => {};
+    let first = true;
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      if (o.audience === "operator" && o.limit !== 1 && !o.cursor && first) {
+        first = false;
+        await new Promise<void>((r) => {
+          release = r;
+        });
+      }
+      return serve(many, { ...o, limit: Math.min(o.limit ?? 200, 200) });
+    });
+    searchParams = new URLSearchParams("view=needs-operator");
+    const { unmount } = render(<CoordGatesPage />);
+    await waitFor(() => expect(first).toBe(false));
+    unmount();
+    await act(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(listCalls().filter((c) => c.cursor)).toHaveLength(0);
+  });
+});

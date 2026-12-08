@@ -281,7 +281,7 @@ export function countPendingOperatorQuestions(
 }
 
 /** An open gate the operator must clear — coord's `needs_me` predicate
- *  (`needs_me.rs` `read_operator_gates`), unmuted included. */
+ *  (`needs_me.rs` `read_operator_gates`), unmuted only. */
 function isOpenOperatorApproval(g: DevOverview["gates"][number]): boolean {
   return (
     g.verdict === "open" &&
