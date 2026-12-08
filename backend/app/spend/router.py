@@ -666,6 +666,10 @@ async def link_credential(
     body = None
     raw = b""
     before = await credentials.status(access.tenant_id, connector)
+    # Whether this is a relink, decided from the same record the collector
+    # reads (not the per-process vault cache) and BEFORE the vault put: a
+    # database that cannot answer fails the route while nothing is stored.
+    had_secret = await secret_arm_recorded(db, access.tenant_id, connector)
     try:
         result = await credentials.link(access.tenant_id, connector, submitted, config)
     except CredentialRejected as exc:
@@ -701,9 +705,6 @@ async def link_credential(
     # earlier role, the new value is validated, and deleting it would leave
     # nothing stored under a ``secret`` record (the collector also refuses to
     # read in that state, but the tenant would have lost a working link).
-    # Decided from the same record the collector reads (not the per-process
-    # vault cache), so the route and the collector agree by construction.
-    had_secret = await secret_arm_recorded(db, access.tenant_id, connector)
     try:
         await change_log.record(
             db,

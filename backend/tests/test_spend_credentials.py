@@ -1364,6 +1364,34 @@ class TestAwsTenantPin:
         assert secret_name(TENANT_A, "aws_cost_explorer") not in _clock_and_vault.values
         assert "210987654321" not in resp.text
 
+    async def test_a_database_down_before_the_put_stores_nothing(
+        self, admin, ce, monkeypatch, _clock_and_vault
+    ) -> None:
+        """The relink decision reads the database BEFORE the vault put, so a
+        database that cannot answer fails the link with nothing stored."""
+        from app.spend import router as spend_router
+        from app.spend.credentials import secret_name
+
+        async def db_down(*args: Any, **kwargs: Any) -> bool:
+            raise ConnectionError("database unavailable")
+
+        monkeypatch.setattr(spend_router, "secret_arm_recorded", db_down)
+        reads = len(ce)
+        try:
+            resp = await admin.put(
+                f"{SPEND}/connectors/aws_cost_explorer/credential",
+                json={
+                    "credential": {
+                        "role_arn": "arn:aws:iam::210987654321:role/qontinui-spend-r"
+                    }
+                },
+            )
+            assert resp.status_code == 500
+        except ConnectionError:
+            pass  # the in-process transport re-raises an unhandled error
+        assert secret_name(TENANT_A, "aws_cost_explorer") not in _clock_and_vault.values
+        assert len(ce) == reads  # not even validated
+
     async def test_a_failed_relink_record_keeps_the_new_role_stored(
         self, admin, ce, monkeypatch, _clock_and_vault
     ) -> None:
