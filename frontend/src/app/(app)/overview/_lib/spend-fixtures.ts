@@ -29,6 +29,9 @@ export function vendor(over: Partial<SpendVendor> = {}): SpendVendor {
     yesterday_micros: 359_446_000,
     last_month_micros: 3_867_340_000,
     balance_micros: null,
+    connector_status: null,
+    credential_status: null,
+    warnings: [],
     ...over,
   };
 }
