@@ -773,6 +773,14 @@ function CoordGatesPageInner() {
         setLinked(null);
         return;
       }
+      // A link whose value is not id-shaped can never be found: say so and
+      // send no read (the poll and Refresh come back here, and stop here too).
+      if (!isIdShaped(id)) {
+        setLinked((cur) =>
+          cur?.kind === "malformed" ? cur : { kind: "malformed" }
+        );
+        return;
+      }
       // A quiet re-read (the poll's) keeps what is shown until it answers.
       if (!quiet) setLinked({ kind: "loading" });
       const reading = await readById(id, refresh);
@@ -792,7 +800,9 @@ function CoordGatesPageInner() {
   // Set by Refresh, which re-runs the current id lookup, whatever its last
   // answer (one that timed out or failed included), bypassing the backend
   // cache: the run count and the search it was made for. Only that search
-  // bypasses the cache; an id typed after it is read as any other.
+  // bypasses the cache: another id is read through it, and typing back to
+  // the id the Refresh ran for bypasses it again (until the next Refresh
+  // names another search).
   const [idLookupRun, setIdLookupRun] = useState({ n: 0, q: "" });
   useEffect(() => {
     const seq = ++idHitSeq.current;
@@ -1000,6 +1010,11 @@ function CoordGatesPageInner() {
     !!overview &&
     !coordDown &&
     (unapplied.length > 0 || !hasPagingKeys(overview));
+  // Whether coord confirmed it applied the search text. Skew can come from
+  // another filter alone; coord's `q` answer then still stands, so neither the
+  // table nor the scope notice treats it as unsearched (plan Phase 2 item 4:
+  // no client narrowing on top of a server-applied `q`).
+  const qOnServer = !skew || !unapplied.some((u) => u.startsWith("q="));
   // In the skew fallback the page narrows the rows it holds itself, and says so.
   const tableRows = skew ? clientNarrow(list.rows, list.filters) : list.rows;
   // `null`: coord served the page but could not count it (UNKNOWN).
@@ -1262,9 +1277,9 @@ function CoordGatesPageInner() {
           approval's question (`predicate.prompt`) and the continuation text.
           It does not match the `measures` line of any other predicate kind,
           which the table's own search used to: say so. */}
-      {/* Not under version skew: coord did not confirm it applied `q`, and
-          the table searches the loaded rows itself, measures included. */}
-      {view === "all" && debouncedQ && !coordDown && !skew && (
+      {/* Not when coord did not confirm it applied `q`: the table then
+          searches the loaded rows itself, measures included. */}
+      {view === "all" && debouncedQ && !coordDown && qOnServer && (
         <div
           className="text-xs text-muted-foreground"
           data-testid="gates-search-scope"
@@ -1581,6 +1596,7 @@ function CoordGatesPageInner() {
             verdict={decisionView ? "open" : verdict}
             onVerdictChange={(v) => setVerdict(v as VerdictChoice)}
             serverFiltered={!skew}
+            serverSearched={qOnServer}
             clientSearch={decisionView}
             oldestFirstComplete={oldestFirstComplete}
             view={view}
@@ -1755,6 +1771,12 @@ function LinkedGate({
       break;
     case "failed":
       body = head("Gate lookup failed", "gates-linked-unknown");
+      break;
+    case "malformed":
+      body = head(
+        `${id} is not a gate id, so this link cannot name a gate`,
+        "gates-linked-malformed"
+      );
       break;
     case "found": {
       const rows = reading.rows.filter((g) => idStartsWith(g.gate_id, id));

@@ -2167,7 +2167,7 @@ describe("review round 10: actions during reads, skew scope, Refresh focus, leav
   });
 
   it("53: under version skew an All-view search does not claim it ran on the server", async () => {
-    // Break: drop `!skew` from the search-scope notice's condition.
+    // Break: drop `qOnServer` from the search-scope notice's condition.
     coordOverview.mockImplementation(async () =>
       legacy(Array.from({ length: 5 }, (_, i) => gate(i + 1)))
     );
@@ -2233,5 +2233,70 @@ describe("review round 10: actions during reads, skew scope, Refresh focus, leav
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(listCalls().filter((c) => c.cursor)).toHaveLength(0);
+  });
+});
+
+describe("review round 11: malformed links, partial skew", () => {
+  it("56: a ?gate= value that is not a gate id is said so and never read", async () => {
+    // Break: drop the isIdShaped check in loadLinked (the value is sent and
+    // the page shows an answer about a gate, re-read on every tick).
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useServer([gate(1)]);
+    // Inside the backend's pattern, but 7 hex digits: coord refuses it.
+    searchParams = new URLSearchParams("gate=123-4567");
+    render(<CoordGatesPage />);
+    const head = await screen.findByTestId("gates-linked-malformed");
+    expect(head.textContent).toMatch(/123-4567 is not a gate id/);
+    await act(async () => {
+      vi.advanceTimersByTime(46_000);
+    });
+    fireEvent.click(screen.getByTestId("gates-refresh"));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(calls().filter((c) => c.gateId)).toHaveLength(0);
+    expect(screen.getByTestId("gates-linked-malformed")).toBeInTheDocument();
+  });
+
+  it("57: when coord applied q but not another filter, its search answer stands and says so", async () => {
+    // Break: key the scope notice or the table's own search on `skew` as a
+    // whole (the table's haystack has no approval question, so the row coord
+    // found by it is dropped, and the notice is hidden).
+    const rows = [
+      gate(1),
+      approval(2, {
+        predicate: { kind: "operator_approval", prompt: "ship the gates page" },
+      }),
+    ];
+    // A coord or proxy that applies `q` but not `include_archived`.
+    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
+      const a = serve(rows, o);
+      return o.gateId
+        ? a
+        : {
+            ...a,
+            filters_applied: { ...a.filters_applied!, archived_excluded: true },
+          };
+    });
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    fireEvent.click(screen.getByTestId("gates-archived-toggle"));
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "ship the gates" },
+    });
+    await waitFor(() =>
+      expect(listCalls().some((c) => c.q && c.includeArchived)).toBe(true)
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-skew-notice").textContent).toMatch(
+        /include_archived/
+      )
+    );
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    expect(rowIds()[0]).toMatch(/Gate number 2/);
+    expect(screen.getByTestId("gates-skew-notice").textContent).not.toMatch(
+      /q=/
+    );
+    expect(screen.getByTestId("gates-search-scope")).toBeInTheDocument();
   });
 });

@@ -413,7 +413,10 @@ export type LinkedReading =
   | { kind: "coord-unavailable" }
   | { kind: "unsupported" }
   | { kind: "timeout" }
-  | { kind: "failed" };
+  | { kind: "failed" }
+  // The value is not id-shaped (`isIdShaped`), so no read can find it: the
+  // backend or coord refuses it. Decided locally; nothing is sent.
+  | { kind: "malformed" };
 
 /**
  * Read a by-id answer. Only rows whose id starts with the value are ever
