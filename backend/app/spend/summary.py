@@ -18,7 +18,7 @@ from functools import partial
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,7 +47,9 @@ GroupBy = Literal["day", "month", "scope", "sku"]
 __all__ = [
     "SUMMARY_CURRENCY",
     "GroupBy",
+    "RenewalsRead",
     "SpendRow",
+    "SpendSummary",
     "build_renewals",
     "build_summary",
     "load_rows",
@@ -152,6 +154,11 @@ class VendorSummary(BaseModel):
     #: attributed to this vendor fell due with no recorded amount. UNKNOWN,
     #: so a figure over one is ``null``.
     awaiting_amount_days: list[date]
+    #: Days of the summary window holding this vendor's money in a currency
+    #: other than the summary's. UNKNOWN, like an awaiting day: the series
+    #: carries only the summary currency, so such a day's series rows (or
+    #: their absence) are not the day's spend.
+    foreign_currency_days: list[date]
     expected_lag_hours: int | None
     provenance: str
     month_to_date_micros: int | None
@@ -175,6 +182,8 @@ class UnattributedSummary(BaseModel):
 
     status_reason: str | None
     awaiting_amount_days: list[date]
+    #: As :attr:`VendorSummary.foreign_currency_days`.
+    foreign_currency_days: list[date]
     month_to_date_micros: int | None
     today_micros: int | None
     yesterday_micros: int | None
@@ -215,8 +224,16 @@ class AlertOut(BaseModel):
 
 
 class SpendSummary(BaseModel):
+    """The ``GET /overview/spend/summary`` body. Declared as the route's
+    ``response_model`` so the OpenAPI snapshot (and the frontend's generated
+    types) carry its shape; ``from`` is a Python keyword, hence the alias."""
+
+    model_config = ConfigDict(serialize_by_alias=True)
+
     currency: str
-    from_: date
+    from_: date = Field(
+        validation_alias=AliasChoices("from_", "from"), serialization_alias="from"
+    )
     to: date
     generated_at: datetime
     vendors: list[VendorSummary]
@@ -225,11 +242,6 @@ class SpendSummary(BaseModel):
     series: list[SeriesPoint]
     totals: Totals
     alerts: list[AlertOut]
-
-    def wire(self) -> dict[str, Any]:
-        out = self.model_dump(mode="json")
-        out["from"] = out.pop("from_")
-        return out
 
 
 _MANUAL = Freshness(status="manual")
@@ -595,6 +607,9 @@ async def build_summary(
                 oldest_covered_day=f.oldest_covered_day,
                 uncovered_days=(_uncovered(f, start, end) if has_connector else None),
                 awaiting_amount_days=_in(awaiting, start, end),
+                foreign_currency_days=_in(
+                    foreign_days.get(vendor.id, set()), start, end
+                ),
                 expected_lag_hours=spec.expected_lag_hours if spec else None,
                 provenance=_provenance(
                     vendor, f, vendor.id in ledger.vendors_with_money
@@ -630,6 +645,7 @@ async def build_summary(
         unattributed = UnattributedSummary(
             status_reason=(FOREIGN_REASON if foreign else None),
             awaiting_amount_days=_in(uawaiting, start, end),
+            foreign_currency_days=_in(foreign_days.get(None, set()), start, end),
             month_to_date_micros=uwindow(month_start, today),
             today_micros=uwindow(today, today),
             yesterday_micros=uwindow(yesterday, yesterday),
@@ -702,6 +718,12 @@ class Renewal(BaseModel):
     #: Whether the provider will renew it by itself — known only from a
     #: connector (Phase 9); ``null`` until one reports it.
     auto_renew: bool | None = None
+
+
+class RenewalsRead(BaseModel):
+    """The ``GET /overview/spend/renewals`` body."""
+
+    renewals: list[Renewal]
 
 
 def _next_due(cost: RecurringCost, today: date, horizon: date) -> date | None:

@@ -1343,6 +1343,10 @@ class TestCurrencyAndCeiling:
         # 10-03 holds no foreign line: still a known $0.
         assert github["yesterday_micros"] == 0
         assert summary["totals"]["unknown_vendors"] == ["GitHub"]
+        # The day is named, so a per-day reader (the daily chart) can show it
+        # as unknown rather than as the covered day's reported $0.
+        assert github["foreign_currency_days"] == ["2026-10-02"]
+        assert before["foreign_currency_days"] == []
 
     async def test_foreign_ledger_money_nulls_the_unattributed_window(
         self, admin
@@ -1368,6 +1372,7 @@ class TestCurrencyAndCeiling:
         assert bucket["today_micros"] == 0
         assert bucket["last_month_micros"] == 0
         assert "currency other than USD" in bucket["status_reason"]
+        assert bucket["foreign_currency_days"] == ["2026-10-03"]
         assert "Unattributed costs" in summary["totals"]["unknown_vendors"]
 
     async def test_foreign_ledger_money_nulls_the_vendors_figures(self, admin) -> None:
@@ -1397,6 +1402,7 @@ class TestCurrencyAndCeiling:
         # Windows without the euro day stay numbers.
         assert row["today_micros"] == 0
         assert row["last_month_micros"] == 0
+        assert row["foreign_currency_days"] == ["2026-10-03"]
 
     async def test_a_connector_row_in_another_currency_is_left_out_and_named(
         self, async_db_session, api_user, admin
@@ -1422,6 +1428,10 @@ class TestCurrencyAndCeiling:
         await async_db_session.commit()
         summary = await _summary(admin, **{"from": "2026-10-02", "to": "2026-10-02"})
         assert summary["totals"]["net_micros"] == sum(_per_repo(raw).values())
+        # The window is served under the wire name `from` (the response
+        # model's alias), never the Python field name.
+        assert (summary["from"], summary["to"]) == ("2026-10-02", "2026-10-02")
+        assert "from_" not in summary
         # A foreign row OUTSIDE [from, to] but inside the figures' window
         # (last month) still makes the vendor partial.
         later = await _summary(admin, **{"from": "2026-10-03", "to": "2026-10-03"})

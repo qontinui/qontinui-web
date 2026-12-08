@@ -29635,6 +29635,38 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** AlertOut */
+        AlertOut: {
+            /** Coord Status */
+            coord_status: string;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+            /**
+             * Fired At
+             * Format: date-time
+             */
+            fired_at: string;
+            /** Id */
+            id: string;
+            /** Observed Micros */
+            observed_micros: number | null;
+            /** Period Key */
+            period_key: string;
+            /** Push Status */
+            push_status: string;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Rule */
+            rule: string;
+            /** Scope Key */
+            scope_key: string;
+            /** Threshold Micros */
+            threshold_micros: number | null;
+            /** Vendor Id */
+            vendor_id: string | null;
+        };
         /** AlertPreferences */
         AlertPreferences: {
             /** Muted */
@@ -52658,6 +52690,39 @@ export interface components {
             /** Viewport Width */
             viewport_width?: number | null;
         };
+        /**
+         * Renewal
+         * @description An annual recurring cost (from the Costs page) falling due soon.
+         */
+        Renewal: {
+            /** Amount Micros */
+            amount_micros: number | null;
+            /** Auto Renew */
+            auto_renew?: boolean | null;
+            /** Currency */
+            currency: string;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /**
+             * Renews On
+             * Format: date
+             */
+            renews_on: string;
+            /** Vendor Id */
+            vendor_id: string | null;
+            /** Vendor Name */
+            vendor_name: string;
+        };
+        /**
+         * RenewalsRead
+         * @description The ``GET /overview/spend/renewals`` body.
+         */
+        RenewalsRead: {
+            /** Renewals */
+            renewals: components["schemas"]["Renewal"][];
+        };
         /** ReplayBundleCreate */
         ReplayBundleCreate: {
             /** Bundle Key */
@@ -54975,6 +55040,21 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** SeriesPoint */
+        SeriesPoint: {
+            /** Discount Micros */
+            discount_micros: number | null;
+            /** Gross Micros */
+            gross_micros: number | null;
+            /** Key */
+            key: string;
+            /** Net Micros */
+            net_micros: number;
+            /** Source */
+            source: string;
+            /** Vendor Id */
+            vendor_id: string | null;
+        };
         /**
          * SessionArtifactDetail
          * @description Head row plus the turn index.
@@ -56581,6 +56661,39 @@ export interface components {
              * @default false
              */
             withheld: boolean;
+        };
+        /**
+         * SpendSummary
+         * @description The ``GET /overview/spend/summary`` body. Declared as the route's
+         *     ``response_model`` so the OpenAPI snapshot (and the frontend's generated
+         *     types) carry its shape; ``from`` is a Python keyword, hence the alias.
+         */
+        SpendSummary: {
+            /** Alerts */
+            alerts: components["schemas"]["AlertOut"][];
+            /** Currency */
+            currency: string;
+            /**
+             * From
+             * Format: date
+             */
+            from: string;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Series */
+            series: components["schemas"]["SeriesPoint"][];
+            /**
+             * To
+             * Format: date
+             */
+            to: string;
+            totals: components["schemas"]["Totals"];
+            unattributed: components["schemas"]["UnattributedSummary"] | null;
+            /** Vendors */
+            vendors: components["schemas"]["VendorSummary"][];
         };
         /**
          * StateAnnotation
@@ -59854,6 +59967,15 @@ export interface components {
             dimensions?: components["schemas"]["MatchLocation"] | null;
             location: components["schemas"]["MatchLocation"];
         };
+        /** Totals */
+        Totals: {
+            /** Net Micros */
+            net_micros: number;
+            /** Partial */
+            partial: boolean;
+            /** Unknown Vendors */
+            unknown_vendors: string[];
+        };
         /**
          * TrainValTestSplit
          * @description Train/val/test split configuration
@@ -61101,6 +61223,29 @@ export interface components {
             stays_visible?: boolean | null;
         };
         /**
+         * UnattributedSummary
+         * @description Costs-ledger money whose vendor text names no vendor here — counted in
+         *     every org-wide figure and in no vendor's. Its figures follow the same
+         *     rule: ``null`` over a window holding a period awaiting its amount or a
+         *     day of money in another currency.
+         */
+        UnattributedSummary: {
+            /** Awaiting Amount Days */
+            awaiting_amount_days: string[];
+            /** Foreign Currency Days */
+            foreign_currency_days: string[];
+            /** Last Month Micros */
+            last_month_micros: number | null;
+            /** Month To Date Micros */
+            month_to_date_micros: number | null;
+            /** Status Reason */
+            status_reason: string | null;
+            /** Today Micros */
+            today_micros: number | null;
+            /** Yesterday Micros */
+            yesterday_micros: number | null;
+        };
+        /**
          * UnavailableOutcome
          * @description The resolver was not answered — UNKNOWN, never a pick.
          *
@@ -61768,6 +61913,53 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+        };
+        /** VendorSummary */
+        VendorSummary: {
+            /** Awaiting Amount Days */
+            awaiting_amount_days: string[];
+            /** Balance Micros */
+            balance_micros?: number | null;
+            /** Category */
+            category: string;
+            /** Ceiling Basis Micros */
+            ceiling_basis_micros: number | null;
+            /** Ceiling Micros */
+            ceiling_micros: number | null;
+            /** Ceiling Pct */
+            ceiling_pct: number | null;
+            /** Connector */
+            connector: string | null;
+            /** Expected Lag Hours */
+            expected_lag_hours: number | null;
+            /** Foreign Currency Days */
+            foreign_currency_days: string[];
+            /** Id */
+            id: string;
+            /** Last Month Micros */
+            last_month_micros: number | null;
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Month To Date Micros */
+            month_to_date_micros: number | null;
+            /** Name */
+            name: string;
+            /** Newest Complete Day */
+            newest_complete_day: string | null;
+            /** Oldest Covered Day */
+            oldest_covered_day: string | null;
+            /** Provenance */
+            provenance: string;
+            /** Status */
+            status: string;
+            /** Status Reason */
+            status_reason: string | null;
+            /** Today Micros */
+            today_micros: number | null;
+            /** Uncovered Days */
+            uncovered_days: string[] | null;
+            /** Yesterday Micros */
+            yesterday_micros: number | null;
         };
         /** VendorUpdate */
         VendorUpdate: {
@@ -93044,9 +93236,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RenewalsRead"];
                 };
             };
             /** @description Validation Error */
@@ -93234,9 +93424,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SpendSummary"];
                 };
             };
             /** @description Validation Error */

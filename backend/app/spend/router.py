@@ -53,7 +53,13 @@ from app.overview.permissions import (
 )
 from app.spend.connectors import CONNECTORS, IngestQuery
 from app.spend.ingest import ingest_payload
-from app.spend.summary import GroupBy, build_renewals, build_summary
+from app.spend.summary import (
+    GroupBy,
+    RenewalsRead,
+    SpendSummary,
+    build_renewals,
+    build_summary,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -80,7 +86,7 @@ def hash_token(token: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-@router.get("/summary")
+@router.get("/summary", response_model=SpendSummary)
 async def read_summary(
     from_: date | None = Query(default=None, alias="from"),
     to: date | None = Query(default=None),
@@ -88,7 +94,7 @@ async def read_summary(
     group_by: GroupBy = Query(default="day"),
     access: OverviewAccess = Depends(get_overview_access),
     db: AsyncSession = Depends(get_async_db),
-) -> dict[str, Any]:
+) -> SpendSummary:
     """Per-vendor freshness and figures, the unattributed Costs-ledger
     bucket, the series, totals and alerts."""
     now = _now()
@@ -119,17 +125,18 @@ async def read_summary(
         group_by=group_by,
         now=now,
     )
-    return summary.wire()
+    return summary
 
 
-@router.get("/renewals")
+@router.get("/renewals", response_model=RenewalsRead)
 async def read_renewals(
     days: int = Query(default=60, ge=1, le=400),
     access: OverviewAccess = Depends(get_overview_access),
     db: AsyncSession = Depends(get_async_db),
-) -> dict[str, Any]:
-    renewals = await build_renewals(db, access.tenant_id, days=days, now=_now())
-    return {"renewals": [r.model_dump(mode="json") for r in renewals]}
+) -> RenewalsRead:
+    return RenewalsRead(
+        renewals=await build_renewals(db, access.tenant_id, days=days, now=_now())
+    )
 
 
 # ---------------------------------------------------------------------------
