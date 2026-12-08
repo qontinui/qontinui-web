@@ -1,7 +1,7 @@
 """coord.verification_runs - one row per Rust verification-wrapper invocation
 
 Revision ID: fpl_03
-Revises: lifecycle_02_session_message_leases_tenant_fk
+Revises: coord_session_liveness_01
 Create Date: 2026-10-17
 
 Phase 4 of plan
@@ -109,7 +109,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "fpl_03"
-down_revision: str | Sequence[str] | None = "lifecycle_02_session_message_leases_tenant_fk"
+down_revision: str | Sequence[str] | None = "coord_session_liveness_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
