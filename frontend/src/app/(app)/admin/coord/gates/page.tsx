@@ -1154,9 +1154,11 @@ function CoordGatesPageInner() {
 
   let emptyState: ReactNode = null;
   if (overview && !coordDown && list.rows.length === 0 && !verdictUnsupported) {
-    // A chip view the operator searched nothing in, read to its end, is
-    // empty because nothing waits on an operator: no filter of theirs did it.
-    const chipEmpty = !skew && decisionView && !debouncedQ && !moreOnServer;
+    // A chip view read to its end, under the view now selected, is empty
+    // because nothing waits on an operator: no filter of the operator's did
+    // it (a chip view sends no search to the server, so a typed search
+    // cannot empty it).
+    const chipEmpty = oldestFirstComplete && !listIsForOtherFilters;
     const text = chipEmpty
       ? view === "muted-approvals"
         ? "No muted approvals are waiting on an operator"
