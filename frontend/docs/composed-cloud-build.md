@@ -381,7 +381,7 @@ The two conditions are pinned separately, and by different things:
 - **The static boot import.** What fails if it stops being static is the
   composed half of `cloud-extensions-boot.registration.test.tsx` — importing
   the boot module would then register nothing — and that runs in the
-  `composed-cloud-build` job, not the ordinary unit-test job.
+  composed shape's unit shards (`unit-composed`), not the OSS ones.
 - **`AppAuthGate`.** `CloudProviders.test.tsx`'s "mount site" block reads
   `app/(app)/layout.tsx` as source and asserts the three structural facts:
   `<CloudProviders>` is rendered at all, it sits *inside* `<AppAuthGate>`,
@@ -554,8 +554,8 @@ before adding a step, because two of the cells that look like coverage are not.
 
 | Lane | Shape | lint | type-check | unit tests | build |
 |---|---|---|---|---|---|
-| **qontinui-web** Actions — `lint-and-typecheck` | OSS-only | ✅ | ✅ | ✅ | — |
-| **qontinui-web** Actions — `composed-cloud-build` | composed | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ | ✅ |
+| **qontinui-web** Actions — `lint-and-typecheck` | OSS-only | ✅ | ✅ | ✅ in its own jobs: four `unit-oss` shards, one verdict `Unit tests (OSS)` | — |
+| **qontinui-web** Actions — `composed-cloud-build` | composed | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ in its own jobs: four `unit-composed` shards, one verdict `Unit tests (composed)` | ✅ |
 | **qontinui-web** local-CI (`.qontinui/ci.toml`) | both, in sequence | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ | ✅ |
 | **qontinui-cloud-control** Actions — `composed-typecheck` | composed | — | ✅ | ✅ | — |
 | **qontinui-cloud-control** local-CI (`.qontinui/ci.toml`) | — | — | — | — | — |

@@ -94,6 +94,16 @@ on:
       # `test_ci_timeout_marker.py` asserts every MARKER_WORKFLOWS entry
       # appears in BOTH filters, so adding a marker workflow without adding it
       # here is now a test failure rather than a silent hole.
+      #
+      # The same module also censuses the soft-budget tripwire, the "Warn if
+      # the job is approaching its budget" step (its TRIPWIRE_WORKFLOWS), and
+      # pins each carrier's `run:` body, `if:`, labels and budget against its
+      # own job, so every tripwire carrier is listed here too. frontend-ci.yml
+      # carries the tripwire and no marker (plan
+      # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+      # F3): without this entry a PR that edits only Frontend CI runs no
+      # Backend CI, and the census would first fail after the merge, the
+      # `62ffe43ee` hole above. backend-coverage-producer.yml carries both.
       - '.github/workflows/backend-coverage-producer.yml'
       - '.github/workflows/cross-browser-survey.yml'
       # e2e-playwright-stack.yml carries the marker; e2e-tests.yml calls it,
@@ -105,6 +115,8 @@ on:
       - '.github/workflows/spec-ci.yml'
       - '.github/workflows/style-gate.yml'
       - '.github/workflows/verify-frontend-run.yml'
+      # Carries the soft-budget tripwire, not the marker (see above).
+      - '.github/workflows/frontend-ci.yml'
       # The setup-death declarer (plan
       # 2026-11-11-web-setup-step-deaths-declare-not-a-verdict), and the one
       # carrier workflow no entry above covers. tests/test_declare_setup_death.py
@@ -159,6 +171,8 @@ on:
       - '.github/workflows/spec-ci.yml'
       - '.github/workflows/style-gate.yml'
       - '.github/workflows/verify-frontend-run.yml'
+      # See the pull_request filter above (the soft-budget tripwire).
+      - '.github/workflows/frontend-ci.yml'
       # See the pull_request filter above (the setup-death declarer).
       - '.github/scripts/declare-setup-death.sh'
       - '.github/scripts/harness-diff-guard.sh'
