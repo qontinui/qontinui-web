@@ -2254,6 +2254,9 @@ class TestReadInFlightAcrossAWrite:
         # status() turns the vault failure into a typed error status.
         racing_status = await asyncio.wait_for(racing, 5)
         assert racing_status.status == "error:store_forbidden"
+        # The stale failure is not recorded (status() reads the cached value
+        # before ``_errors``, so only the map itself can show it).
+        assert (TENANT_A, "github_billing") not in credentials._errors
         after = await credentials.status(TENANT_A, "github_billing")
         assert (after.status, after.arm) == ("linked", "secret")
 
