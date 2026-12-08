@@ -160,6 +160,7 @@ import {
   overlayConfirmed,
   parseView,
   patchRow,
+  qApplied,
   readAt,
   readChipCount,
   readLinked,
@@ -767,12 +768,16 @@ function CoordGatesPageInner() {
     []
   );
   const loadLinked = useCallback(
-    async (id: string | null, refresh = false, quiet = false) => {
+    async (raw: string | null, refresh = false, quiet = false) => {
       const seq = ++linkedSeq.current;
-      if (!id) {
+      if (!raw) {
         setLinked(null);
         return;
       }
+      // The guard and the read see the same value: a link's surrounding
+      // whitespace (a `+` or `%20`) is not part of the id, and the backend's
+      // pattern would refuse it.
+      const id = raw.trim();
       // A link whose value is not id-shaped can never be found: say so and
       // send no read (the poll and Refresh come back here, and stop here too).
       if (!isIdShaped(id)) {
@@ -1013,8 +1018,15 @@ function CoordGatesPageInner() {
   // Whether coord confirmed it applied the search text. Skew can come from
   // another filter alone; coord's `q` answer then still stands, so neither the
   // table nor the scope notice treats it as unsearched (plan Phase 2 item 4:
-  // no client narrowing on top of a server-applied `q`).
-  const qOnServer = !skew || !unapplied.some((u) => u.startsWith("q="));
+  // no client narrowing on top of a server-applied `q`). Under skew that holds
+  // only for rows read with the search now typed: while that search's read is
+  // in flight the rows on screen were not searched by coord, so the table
+  // searches them itself and the notice claims nothing.
+  const qOnServer =
+    !skew ||
+    (list.filters.q === filters.q &&
+      !!overview &&
+      qApplied(list.filters, overview));
   // In the skew fallback the page narrows the rows it holds itself, and says so.
   const tableRows = skew ? clientNarrow(list.rows, list.filters) : list.rows;
   // `null`: coord served the page but could not count it (UNKNOWN).
