@@ -90,10 +90,14 @@ _STRIP = sa.text(
            updated_at = now(),
            updated_by = 'migration:overview_09_spend_connectors'
      WHERE v.connector = :connector
-       AND jsonb_typeof(v.connector_config) = 'object'
-       AND EXISTS (SELECT 1
-                     FROM jsonb_object_keys(v.connector_config) AS k(key)
-                    WHERE k.key <> ALL(CAST(:keep AS text[])))
+       -- CASE, not AND: SQL does not fix AND's evaluation order, and
+       -- jsonb_object_keys raises on a non-object.
+       AND CASE WHEN jsonb_typeof(v.connector_config) = 'object'
+                THEN EXISTS (SELECT 1
+                               FROM jsonb_object_keys(v.connector_config) AS k(key)
+                              WHERE k.key <> ALL(CAST(:keep AS text[])))
+                ELSE false
+           END
     """
 )
 

@@ -711,6 +711,38 @@ class TestServerPull:
         assert (run.transport, run.status) == ("pull", "failed")
         assert run.error is not None and "deadline" in run.error
 
+    async def test_a_timeout_inside_the_pull_is_not_the_deadline(
+        self, async_db_session, admin, monkeypatch
+    ) -> None:
+        """A driver command timeout raised by the pull itself, long before the
+        tick deadline, is a collector error -- not a ``deadline`` run."""
+        from contextlib import asynccontextmanager
+
+        from app.models.overview import CostImportRun
+        from app.spend import collect
+
+        vendor_id = await _vendor(
+            admin, "GitHub", "github_billing", "source_hosting", {"org": "o"}
+        )
+
+        async def query_timeout(db, vendor, now):
+            raise TimeoutError("command timed out")
+
+        monkeypatch.setattr(collect, "collect_vendor", query_timeout)
+
+        @asynccontextmanager
+        async def factory():
+            yield async_db_session
+
+        result = await collect.collect_all_tenants(
+            session_factory=factory, now=NOW, evaluate=False
+        )
+        assert result["failed"] == 1
+        run = await async_db_session.scalar(
+            select(CostImportRun).where(CostImportRun.vendor_id == UUID(vendor_id))
+        )
+        assert run is None
+
     async def test_a_vendor_that_is_not_due_never_reads_the_vault(
         self, async_db_session, admin, provider
     ) -> None:

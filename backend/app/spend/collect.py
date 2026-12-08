@@ -89,15 +89,19 @@ _NEWEST_PULLED_COMPLETE = text(
 #: back a whole extra tick: with hourly ticks, a 24 h interval is 24 h, not 25.
 PULL_GRACE = timedelta(minutes=10)
 
-#: How long a tick may keep STARTING vendors: well inside the scheduler's
-#: 900 s task timeout, so the vendor in flight when it runs out still
-#: finishes (a pull is bounded by its connector's HTTP timeouts). The rest are
-#: deferred to the next tick, where they sort first.
+#: How long a tick may keep STARTING vendors. The rest are deferred to the
+#: next tick, where they sort first.
 TICK_BUDGET_SECONDS = 600.0
 #: After the budget, how long a pull already in flight may still run before
-#: it is cut off: budget + margin (840 s) stays inside the 900 s timeout, so
-#: the scheduler never cancels the tick itself.
+#: it is cut off and recorded as a ``deadline`` failure. Budget + margin
+#: (840 s) leaves 60 s of the scheduler's 900 s task timeout for recording
+#: that failure; the post-pull evaluate is skipped once the deadline has
+#: passed (the hourly evaluate job picks it up). Neither of those last two
+#: steps is itself bounded, so the task timeout remains the final backstop.
 DEADLINE_MARGIN_SECONDS = 240.0
+#: A wait_for timeout fires at the deadline; anything this much earlier is a
+#: timeout raised inside the pull itself, not the tick deadline.
+_DEADLINE_SLOP_SECONDS = 1.0
 
 #: vendor id -> when this process last attempted a pull. A pull that finds
 #: nothing published (Play before its monthly report) writes no run, and
@@ -278,6 +282,7 @@ async def collect_all_tenants(
     outcomes: Counter[str] = Counter()
     pulled: set[UUID] = set()
     began = time.monotonic()
+    deadline_at = began + TICK_BUDGET_SECONDS + DEADLINE_MARGIN_SECONDS
     deferred = 0
     for index, (vendor_id, tenant_id) in enumerate(targets):
         if index and time.monotonic() - began >= TICK_BUDGET_SECONDS:
@@ -287,9 +292,7 @@ async def collect_all_tenants(
             deferred = len(targets) - index
             logger.warning("spend_collect_tick_budget_spent", deferred=deferred)
             break
-        remaining = (
-            TICK_BUDGET_SECONDS + DEADLINE_MARGIN_SECONDS - (time.monotonic() - began)
-        )
+        remaining = deadline_at - time.monotonic()
         try:
             async with session_factory() as db:
                 vendor = await db.get(Vendor, vendor_id)
@@ -298,10 +301,23 @@ async def collect_all_tenants(
                 outcome = await asyncio.wait_for(
                     collect_vendor(db, vendor, when), timeout=max(remaining, 0.0)
                 )
-        except TimeoutError:
-            outcome = "failed:deadline"
-            logger.warning("spend_collect_vendor_deadline", vendor_id=str(vendor_id))
-            await _record_deadline(session_factory, vendor_id)
+        except TimeoutError as exc:
+            # asyncio.TimeoutError IS TimeoutError on 3.11+, so a driver
+            # command timeout inside the pull lands here too: only a timeout
+            # at (or past) the tick deadline is the deadline.
+            if time.monotonic() < deadline_at - _DEADLINE_SLOP_SECONDS:
+                outcome = "failed:collector_error"
+                logger.warning(
+                    "spend_collect_vendor_failed",
+                    vendor_id=str(vendor_id),
+                    error_type=type(exc).__name__,
+                )
+            else:
+                outcome = "failed:deadline"
+                logger.warning(
+                    "spend_collect_vendor_deadline", vendor_id=str(vendor_id)
+                )
+                await _record_deadline(session_factory, vendor_id)
         except Exception as exc:  # noqa: BLE001 — one vendor must not stop the rest
             outcome = "failed:collector_error"
             logger.warning(
@@ -312,7 +328,11 @@ async def collect_all_tenants(
         outcomes[outcome.split(":", 1)[0]] += 1
         if outcome in ("ok", "partial"):
             pulled.add(tenant_id)
-    if evaluate:
+    if evaluate and pulled and time.monotonic() >= deadline_at:
+        logger.warning(
+            "spend_collect_evaluate_skipped_past_deadline", tenants=len(pulled)
+        )
+    elif evaluate:
         from app.spend.evaluate import evaluate_and_deliver_tenant
 
         for tenant_id in pulled:
