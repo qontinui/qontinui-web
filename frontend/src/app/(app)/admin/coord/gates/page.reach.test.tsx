@@ -242,7 +242,8 @@ const norm = (v: string) => v.toLowerCase().replace(/-/g, "");
  * does not exist.
  */
 function coordQMatches(g: GateOverviewRow, q: string): boolean {
-  const t = q.toLowerCase();
+  // QSearch::parse trims the text first.
+  const t = q.trim().toLowerCase();
   // coord's `q` id arm (QSearch::parse, list_page.rs): at most 36 characters
   // of hex and hyphens holding 1 to 32 hex digits once the hyphens are
   // dropped, matched as a prefix of the hyphenless id.
@@ -282,9 +283,14 @@ function serve(all: GateOverviewRow[], o: DevOverviewQuery = {}): DevOverview {
     rollouts: ROLLOUTS,
   };
   if (o.gateId) {
-    const hits = ordered.filter((g) =>
-      norm(g.gate_id).startsWith(norm(o.gateId!))
-    );
+    // GateIdSel::parse (list_page.rs): trim, drop hyphens; 32 hex digits is
+    // a whole id, 8 to 31 a prefix, anything else a 400 gate_id_malformed.
+    const sel = norm(o.gateId.trim());
+    if (!/^[0-9a-f]{8,32}$/.test(sel))
+      throw new Error(
+        "GET /api/v1/admin-dev/overview failed: 400 - gate_id_malformed"
+      );
+    const hits = ordered.filter((g) => norm(g.gate_id).startsWith(sel));
     return {
       ...base,
       gates: hits.slice(0, limit),
@@ -611,7 +617,11 @@ describe("the Linked gate (?gate=)", () => {
       const { unmount } = render(<CoordGatesPage />);
       const el = await screen.findByTestId("gates-linked-unknown");
       expect(el.textContent).toBe(text);
-      expect(within(el).getByRole("status").textContent).toBe(text);
+      // Said by the page's persistent status region, not by the panel.
+      const status = screen.getByTestId("gates-linked-status");
+      expect(status).toHaveAttribute("role", "status");
+      expect(status.textContent).toBe(text);
+      expect(within(el).queryByRole("status")).toBeNull();
       expect(screen.queryByTestId("gates-linked-not-found")).toBeNull();
       expect(screen.queryByTestId("gates-linked-head")).toBeNull();
       unmount();
@@ -2459,6 +2469,16 @@ describe("review round 12: the search in flight, a padded link", () => {
     await waitFor(() => expect(rowIds()).toHaveLength(1));
     const region = screen.getByTestId("gates-notices");
     expect(region).toHaveAttribute("role", "status");
+    // Only what changed is announced, not every notice the region holds.
+    expect(region).toHaveAttribute("aria-atomic", "false");
+    // jsdom computes no layout: pin the class that keeps one gap while the
+    // region is empty (Tailwind v4 space-y is margin-block-end; a negative
+    // margin would remove the gap between its neighbours).
+    for (const id of ["gates-notices", "gates-coord-banners"]) {
+      const cls = screen.getByTestId(id).className;
+      expect(cls).toMatch(/(^| )empty:mb-0( |$)/);
+      expect(cls).not.toMatch(/empty:-m/);
+    }
     expect(screen.queryByTestId("gates-skew-notice")).toBeNull();
     legacyMode = true;
     fireEvent.click(screen.getByTestId("gates-refresh"));

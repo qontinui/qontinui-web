@@ -538,6 +538,21 @@ def test_a_burst_of_searches_does_not_evict_a_polled_search_or_linked_gate(
             assert len(r.json()["gates"]) == 3
 
 
+def test_a_cursor_page_read_again_is_not_promoted_to_the_view_tier():
+    """Break: promote every key read again, cursor pages included (a polled
+    Needs-operator walk would then rank its later pages with view pages)."""
+    from app.api.v1.endpoints import admin_dev
+
+    page = _key("t-a", cursor="c1")
+    search = _key("t-a", q="find")
+    by_id = _key("t-a", gate_id="0123abcd")
+    for k in (page, search, by_id):
+        admin_dev._note_reread(k)
+    assert admin_dev._eviction_tier(page) == 1
+    assert admin_dev._eviction_tier(search) == 2
+    assert admin_dev._eviction_tier(by_id) == 2
+
+
 def test_one_tenants_entries_never_evict_another_tenants(monkeypatch):
     """Break: bound the store as one pool (no per-tenant caps)."""
     from app.api.v1.endpoints import admin_dev
