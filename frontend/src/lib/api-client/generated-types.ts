@@ -13848,18 +13848,24 @@ export interface paths {
          *     named in the response's ``roster_source``) and for ``shared``, coord
          *     reports work units by
          *     status class, wall-clock, PRs, sessions, operator touches and tokens, each
-         *     in the ``{value, coverage_n, population_n, basis}`` shape; the marginal
-         *     cost ratio ``R`` per dimension with its coverage floor; and a ``verdict``
-         *     by fixed comparison. Beside them: ``unmapped_areas``,
-         *     ``unattributed_units_n``, ``roster_source`` and ``computed_at``.
+         *     in the ``{value, coverage_n, population_n, basis}`` shape. Then
+         *     ``comparisons``: one entry per ordered pair the roster's ``compare``
+         *     declares, in that order, each with the marginal cost ratio ``R`` per
+         *     dimension, its coverage floor and a ``verdict`` (``[]`` with
+         *     ``comparisons_reason: "no_compare_declared"`` when the roster declares no
+         *     pair). Beside them: ``unmapped_areas``, ``unattributed_units_n``,
+         *     ``roster_source`` and ``computed_at``.
          *
          *     Unknown is first-class on this wire and the proxy preserves it: a
          *     dimension with no producer arrives as ``value: null`` with a ``reason``
-         *     (``tokens`` and the session-trailer arm ship ``"no_producer"``), a
-         *     dimension below its coverage floor arrives with ``R: null``, and an
-         *     unreadable roster arrives as HTTP 200 with ``roster: null`` plus
-         *     ``roster_error`` and every ratio ``null`` — never an empty domain list. A
-         *     database failure is coord's typed error, raised here, never zeros.
+         *     (``tokens`` and the session-trailer arm ship ``"no_producer"``, and
+         *     ``sessions`` ships ``"allocations_pruned"`` because coord prunes the
+         *     allocation rows it would count), a ratio below its coverage floor arrives
+         *     as ``R: null``, and an unreadable roster arrives as HTTP 200 with
+         *     ``roster: null`` plus ``roster_error``, ``domains`` and ``comparisons``
+         *     null and ``comparisons_reason: "roster_unavailable"`` — never an empty
+         *     domain list. A database failure is coord's typed error, raised here,
+         *     never zeros.
          *
          *     ``as_of`` is forwarded verbatim when set; coord owns its grammar. The body
          *     is passed through untouched — no ``response_model`` — so a field coord
