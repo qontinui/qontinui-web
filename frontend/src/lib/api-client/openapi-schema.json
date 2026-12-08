@@ -82054,7 +82054,7 @@
             }
           },
           {
-            "description": "Server-side search: id prefix, plan, phase, resource, claim kind, work unit id and continuation text.",
+            "description": "Server-side search: id prefix, plan, phase, resource, claim kind, work unit id, an approval's question and continuation text.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -82068,7 +82068,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Server-side search: id prefix, plan, phase, resource, claim kind, work unit id and continuation text.",
+              "description": "Server-side search: id prefix, plan, phase, resource, claim kind, work unit id, an approval's question and continuation text.",
               "title": "Q"
             }
           },

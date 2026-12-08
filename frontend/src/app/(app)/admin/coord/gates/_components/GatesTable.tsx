@@ -880,7 +880,7 @@ export function GatesTable({
               className="h-8 w-72 rounded-md border border-input bg-background px-2 text-sm text-foreground"
               placeholder={
                 serverFiltered && !clientSearch
-                  ? "Search id, phase, resource, claim, work unit, continuation text"
+                  ? "Search id, plan, phase, resource, claim, approval question, continuation text"
                   : "title, prompt, gate id, anchor…"
               }
               // The web backend refuses a longer search with a 422.

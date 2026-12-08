@@ -352,7 +352,7 @@ def test_cache_write_sweeps_expired_entries_from_both_stores(monkeypatch):
     from app.api.v1.endpoints import admin_dev
 
     clock = [1000.0]
-    monkeypatch.setattr(admin_dev.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(admin_dev, "_monotonic", lambda: clock[0])
     client = TestClient(_build_test_app())
     mock = AsyncMock(return_value=_good_envelope())
     with patch("app.api.v1.endpoints.admin_dev._proxy_coord_get", new=mock):
@@ -372,7 +372,7 @@ def test_cache_stores_are_capped_and_keep_the_newest_entries(monkeypatch):
 
     monkeypatch.setattr(admin_dev, "_CACHE_MAX_ENTRIES", 3)
     clock = [1000.0]
-    monkeypatch.setattr(admin_dev.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(admin_dev, "_monotonic", lambda: clock[0])
     client = TestClient(_build_test_app())
     mock = AsyncMock(return_value=_good_envelope())
     with patch("app.api.v1.endpoints.admin_dev._proxy_coord_get", new=mock):
@@ -396,7 +396,7 @@ def test_cache_stores_are_bounded_by_rows_and_keep_the_newest_entries(monkeypatc
 
     monkeypatch.setattr(admin_dev, "_CACHE_MAX_ROWS", 7)
     clock = [1000.0]
-    monkeypatch.setattr(admin_dev.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(admin_dev, "_monotonic", lambda: clock[0])
     client = TestClient(_build_test_app())
     page = {**_good_envelope(), "gates": [{"gate_id": f"g{i}"} for i in range(3)]}
     mock = AsyncMock(return_value=page)
@@ -437,7 +437,7 @@ def test_a_burst_of_searches_does_not_evict_a_polled_views_last_good(monkeypatch
 
     monkeypatch.setattr(admin_dev, "_CACHE_MAX_ROWS", 6)
     clock = [1000.0]
-    monkeypatch.setattr(admin_dev.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(admin_dev, "_monotonic", lambda: clock[0])
     client = TestClient(_build_test_app())
     with patch(
         "app.api.v1.endpoints.admin_dev._proxy_coord_get",

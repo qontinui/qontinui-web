@@ -64433,7 +64433,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Read one gate by full id, or the gates whose id starts with a hex prefix (8+ hex digits). Ignores every other filter, so a cleared or archived gate is returned. Coord validates the shape. */
                 gate_id?: string | null;
-                /** @description Server-side search: id prefix, plan, phase, resource, claim kind, work unit id and continuation text. */
+                /** @description Server-side search: id prefix, plan, phase, resource, claim kind, work unit id, an approval's question and continuation text. */
                 q?: string | null;
                 /** @description Filter on the gate's clearance audience. */
                 audience?: string | null;

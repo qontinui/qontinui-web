@@ -130,6 +130,13 @@ _CACHE_TTL_SECONDS = 30.0
 # consulted on the coord-down path, never served as if fresh.
 _LAST_GOOD_TTL_SECONDS = 600.0
 
+
+def _monotonic() -> float:
+    """The cache clock: a module seam, so a test can move it without freezing
+    the process-wide ``time.monotonic`` (the event loop's clock included)."""
+    return time.monotonic()
+
+
 # cache key (effective_tenant, limit, verdict, include_archived, would_reap,
 # cursor, gate_id, q, audience, predicate_kind, muted) ->
 # (monotonic_expiry, cached_envelope). The effective tenant is the dashboard
@@ -368,7 +375,8 @@ async def get_dev_overview(
         default=None,
         max_length=200,
         description="Server-side search: id prefix, plan, phase, resource, "
-        "claim kind, work unit id and continuation text.",
+        "claim kind, work unit id, an approval's question and continuation "
+        "text.",
     ),
     audience: str | None = Query(
         default=None,
@@ -666,7 +674,7 @@ async def get_release_verdict(
 
 async def _cache_get(key: _CacheKey) -> dict[str, Any] | None:
     """Return a non-expired cached envelope for ``key`` or ``None``."""
-    now = time.monotonic()
+    now = _monotonic()
     async with _cache_lock:
         entry = _overview_cache.get(key)
         if entry is None:
@@ -687,7 +695,7 @@ async def _cache_set(key: _CacheKey, envelope: dict[str, Any]) -> None:
     stale-while-revalidate). Callers must only pass a successful coord
     envelope here — never a ``coord_error`` degraded one.
     """
-    now = time.monotonic()
+    now = _monotonic()
     async with _cache_lock:
         _overview_cache[key] = (now + _CACHE_TTL_SECONDS, envelope)
         _last_good_cache[key] = (now + _LAST_GOOD_TTL_SECONDS, envelope)
@@ -783,7 +791,7 @@ async def _last_good_get(key: _CacheKey) -> dict[str, Any] | None:
     last-known-good for this view, or it has aged past
     :data:`_LAST_GOOD_TTL_SECONDS` (too old to present as "reconnecting").
     """
-    now = time.monotonic()
+    now = _monotonic()
     async with _cache_lock:
         entry = _last_good_cache.get(key)
         if entry is None:

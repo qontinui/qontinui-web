@@ -17,9 +17,10 @@
  *
  * Plan `2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200`
  * Phase 2. This page used to load the newest 200 gates and run its search and
- * filters over those rows only: of ~5,000 open gates the oldest 95% — where an
- * operator decision left waiting sits — could not be seen, searched or acted
- * on, and a `?gate=<id>` link to one landed on "No gates match". Now:
+ * filters over those rows only: of 5,001 open gates (coord finding 280105bb,
+ * 2026-12-07) all but those 200 — where an operator decision left waiting
+ * sits — could not be seen, searched or acted on, and a `?gate=<id>` link to
+ * one landed on "No gates match". Now:
  *
  * - the search text, the verdict and the Needs-operator chip are SERVER
  *   filters, and the list pages newest first by coord's keyset cursor ("Load
@@ -539,6 +540,7 @@ function CoordGatesPageInner() {
               // during a deploy) leaves the set incomplete, not unreadable:
               // keep the pages loaded and say so, as for a dropped cursor.
               if (!isCursorMalformed(e)) throw e;
+              if (seq !== reqSeq.current) return;
               stopped = true;
               break;
             }
@@ -653,7 +655,13 @@ function CoordGatesPageInner() {
       }
       setList({
         ...current,
-        overview: { ...data, matching_total: data.matching_total },
+        // A page whose count failed keeps the count page 1 made, as the
+        // walk does.
+        overview: {
+          ...data,
+          matching_total:
+            data.matching_total ?? current.overview?.matching_total,
+        },
         rows: appendRows(current.rows, withConfirmed(data.gates, data)),
         pagesLoaded: current.pagesLoaded + 1,
         nextCursor: data.next_cursor ?? null,
@@ -756,15 +764,18 @@ function CoordGatesPageInner() {
 
   const [idHits, setIdHits] = useState<LinkedReading | null>(null);
   const idHitSeq = useRef(0);
-  // Bumped by Refresh, which re-runs an id lookup that timed out or failed.
-  const [idLookupRun, setIdLookupRun] = useState(0);
+  // Set by Refresh, which re-runs an id lookup that timed out or failed: the
+  // run count and the search it was made for. Only that search bypasses the
+  // backend cache; an id typed after it is read as any other.
+  const [idLookupRun, setIdLookupRun] = useState({ n: 0, q: "" });
   useEffect(() => {
     const seq = ++idHitSeq.current;
     if (!isIdShaped(debouncedQ)) {
       setIdHits(null);
       return;
     }
-    void readById(debouncedQ, idLookupRun > 0).then((r) => {
+    const refresh = idLookupRun.n > 0 && idLookupRun.q === debouncedQ;
+    void readById(debouncedQ, refresh).then((r) => {
       if (seq === idHitSeq.current) setIdHits(r);
     });
   }, [debouncedQ, readById, idLookupRun]);
@@ -794,8 +805,16 @@ function CoordGatesPageInner() {
     void loadFirst({ refresh: true, f: filters, decision: decisionView });
     void loadChips(true);
     if (linkedId) void loadLinked(linkedId, true);
-    setIdLookupRun((n) => n + 1);
-  }, [loadFirst, loadChips, loadLinked, filters, decisionView, linkedId]);
+    setIdLookupRun((r) => ({ n: r.n + 1, q: debouncedQ }));
+  }, [
+    loadFirst,
+    loadChips,
+    loadLinked,
+    filters,
+    decisionView,
+    linkedId,
+    debouncedQ,
+  ]);
 
   // After Approve / Reject / …: re-read the acted gate by id and patch it in
   // place, keeping the loaded depth and the scroll position. Until a re-read
@@ -1160,6 +1179,7 @@ function CoordGatesPageInner() {
         <div
           className="flex items-center gap-2 text-xs text-muted-foreground"
           data-testid="gates-poll-paused"
+          role="status"
         >
           Auto-refresh paused while {list.pagesLoaded} pages are loaded ·
           <Button
@@ -1206,26 +1226,20 @@ function CoordGatesPageInner() {
           {idHitsNote}
         </div>
       )}
-      {/* The All view's search is coord's `q`, which does not match a gate's
-          title or `measures` (an approval's prompt). The chip views search
-          their loaded set with both, so point there. */}
+      {/* The All view's search is coord's `q`: the id, the title's parts
+          (plan, phase, claim kind, resource key), the work unit, an
+          approval's question (`predicate.prompt`) and the continuation text.
+          It does not match the `measures` line of any other predicate kind,
+          which the table's own search used to: say so. */}
       {view === "all" && debouncedQ && !coordDown && (
         <div
-          className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
+          className="text-xs text-muted-foreground"
           data-testid="gates-search-scope"
+          role="status"
         >
-          This view searches gate id, phase, resource key, claim kind, work unit
-          and continuation text on the server, not a gate&apos;s title or an
-          approval&apos;s prompt.
-          <Button
-            variant="link"
-            size="sm"
-            className="h-auto p-0 text-xs"
-            onClick={() => setView("needs-operator")}
-            data-testid="gates-search-in-needs-operator"
-          >
-            Search the approvals in Needs operator
-          </Button>
+          This view searches gate id, plan, phase, resource key, claim kind,
+          work unit, an approval&apos;s question and continuation text on the
+          server, not the measures line of other gate kinds.
         </div>
       )}
     </>
@@ -1670,7 +1684,7 @@ function LinkedGate({
 }) {
   const head = (text: ReactNode, testid: string) => (
     <div className="flex items-center gap-2 text-sm" data-testid={testid}>
-      <span>{text}</span>
+      <span role="status">{text}</span>
       <Button
         variant="ghost"
         size="sm"
