@@ -38,6 +38,7 @@ import type {
 } from "@/components/admin/coord/machineHealth";
 import {
   GATES_PAGE_SIZE,
+  OPERATOR_APPROVAL_FILTERS,
   MACHINES_NOT_READ,
   QUESTIONS_PAGE_SIZE,
   QUEUE_NOT_READ,
@@ -142,7 +143,7 @@ export function useHomeSupplements({
         fetchFleetHealth(COORD_DASHBOARD_POLL_OPTIONS),
         queues
           ? adminDevService.getOverview({
-              verdict: "open",
+              ...OPERATOR_APPROVAL_FILTERS,
               limit: GATES_PAGE_SIZE,
               ...(fresh ? { refresh: true } : {}),
             })

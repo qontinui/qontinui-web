@@ -1,5 +1,5 @@
 /**
- * `/operations/alerts` — the raw `coord.alerts` rows, narrowed to one kind.
+ * `/operations/alerts` — the raw `coord.alerts` rows, narrowed by kind.
  *
  * Part of the typed `/operations` client (plan
  * `2026-10-04-web-coord-operator-pages-are-monolith-components-with-hand-typed-urls`,
@@ -19,16 +19,23 @@ import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE, readJson } from "./base";
 
 /**
- * `GET /alerts?include_resolved=false&kind=` (handler `get_coord_alerts`) —
- * the unresolved alerts of one `coord.alerts.kind`. A coord that predates the
- * `kind` filter ignores it and answers the unfiltered rollup, so the caller
- * still filters. Polled, so the caller's retry budget.
+ * `GET /alerts?include_resolved=false&kind=…&kind=…` (handler
+ * `get_coord_alerts`) — the unresolved alerts of the given
+ * `coord.alerts.kind` values, in ONE read. `kind` is repeatable and OR-ed on
+ * coord's side; a kind coord does not know is reported in `unknown_kinds`,
+ * never rejected, so asking for a newer kind cannot cost an older one's rows.
+ * A coord that predates the `kind` filter ignores it and answers the
+ * unfiltered rollup, so the caller still filters. Polled, so the caller's
+ * retry budget.
  */
-export async function fetchOpenAlertsOfKind(
-  kind: string,
+export async function fetchOpenAlertsOfKinds(
+  kinds: readonly [string, ...string[]],
   options: HttpOptions = {}
 ): Promise<unknown> {
-  const url = `${OPERATIONS_BASE}/alerts?include_resolved=false&kind=${encodeURIComponent(kind)}`;
+  const kindParams = kinds
+    .map((kind) => `&kind=${encodeURIComponent(kind)}`)
+    .join("");
+  const url = `${OPERATIONS_BASE}/alerts?include_resolved=false${kindParams}`;
   const res = await httpClient.fetch(url, {
     ...options,
     method: "GET",

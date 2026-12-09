@@ -124,6 +124,8 @@ export {
 export type { BackendErrorMessageProps } from "./BackendErrorMessage";
 
 export {
+  ATTENTION_DOT_CLASS,
+  AUTHOR_DOT_RING,
   AUTHOR_GLYPH_KINDS,
   AUTHOR_RED,
   CI_YELLOW,

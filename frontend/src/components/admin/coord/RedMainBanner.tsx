@@ -13,15 +13,54 @@
  * D4). This banner is the loud surface for that state on every coord console
  * page.
  *
- * Driven SOLELY by the coord `red_main:<repo>` alert rows (single source
- * of truth): coord's `stuck_pr_watcher` detector 6 upserts one live
- * `coord.alerts` row per (repo, red-episode) and self-resolves it when
- * main goes green, so the banner can never disagree with coord. Fetched
- * over `/api/v1/operations/alerts?kind=red_main`, a raw pass-through of
- * coord's `/coord/alerts` read API.
+ * Driven SOLELY by the coord `red_main:<repo>` and `deploy_red:<repo>`
+ * alert rows (single source of truth): coord's `stuck_pr_watcher`
+ * detector 6 upserts one live `coord.alerts` row per (repo, red-episode)
+ * and self-resolves it when the red clears, so the banner can never
+ * disagree with coord. Fetched in ONE poll over
+ * `/api/v1/operations/alerts?kind=red_main&kind=deploy_red`, a raw
+ * pass-through of coord's `/coord/alerts` read API.
  *
  * Deliberately NOT dismissable and NOT a toast — it clears only when the
  * alert row resolves.
+ *
+ * ## It also carries `deploy_red:<repo>` rows, scoped to what they block
+ *
+ * Plan
+ * `2026-09-13-a-push-only-deploy-workflow-reds-main-and-no-pr-can-clear-it`
+ * Phase 2 (Option A) moved one class of red OFF coord's merge verdict: in a
+ * repo with no readable required checks, a failing workflow that no pull
+ * request can run (push-only, deploy-side) no longer reds main. Coord raises
+ * a `deploy_red:<repo>` alert INSTEAD of `red_main:<repo>` for it — critical
+ * and paged exactly like `red_main`. Such a repo would otherwise lose its
+ * banner the moment it stopped being a red main, so the same poll asks for
+ * both kinds and this banner renders each with its own wording: a red main
+ * says what it holds; a red deploy says what coord's live
+ * `detail.blocks_merging` says — still counted toward main-red (coord has
+ * not yet re-proved the workflow push-only, e.g. right after a land or a
+ * restart), which IS the red main's state and so is worded in the red main's
+ * terms, never as a land freeze, naming WHICH workflows
+ * (`detail.blocking_workflows`, which need not be the failing ones); THIS
+ * deploy failure does not block merges; or (an older coord)
+ * nothing about merges at all. It never defaults to "does not block". A repo
+ * can carry both at once. Each is its own row, and the deploy row then
+ * POINTS at the red main above it without restating what that red main does,
+ * so the two rows can never contradict each other. How it points depends on
+ * whether the two are one cause or two:
+ *
+ * - **two causes** — main red for `CI` and the deploy red for `Deploy
+ *   backend` opens both alerts; a deploy row still counted toward main-red
+ *   says the red main above counts too ("as does the red main above");
+ * - **one cause** — when coord's push-only proof has been unavailable for a
+ *   whole proof lifetime, `red_main` fires naming exactly the unproven deploy
+ *   workflows, which are also the deploy row's `blocking_workflows`. When
+ *   every workflow the red main names is one the deploy row still counts,
+ *   the deploy row says it is what the red main above is red for, and never
+ *   "as does", which would count one failure twice.
+ *
+ * Either way a red main whose every red baseline is contradicted reads
+ * UNKNOWN, so the deploy row calls it "the main-red alert above", never "the
+ * red main".
  *
  * ## It reports who is fixing it; it does not offer to fix it
  *
@@ -87,14 +126,20 @@
  * hold keeps a green pull request open), which is why the onboarding page and
  * coord's PR-body notice both say a PR lands when its merge gate clears.
  *
+ * A deploy row is decided the same way: its own plain sentence
+ * ({@link presentationDeployHeadline}), the blocking workflows named only on a
+ * row the scope clears, and coord's machine reason (`blocking_reason`) never
+ * shown to an evaluator.
+ *
  * A field added to the parsed row later renders nothing in presentation mode
  * until someone decides here how it may.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import { fetchOpenAlertsOfKind } from "@/lib/api/operations/alerts";
+import { fetchOpenAlertsOfKinds } from "@/lib/api/operations/alerts";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
+import { RED_MAIN_CANDIDATE_LANDS } from "@/components/operations/ciVerdictStatus";
 import {
   CaptionCopy,
   Provenance,
@@ -160,8 +205,20 @@ export interface CoordAlertRow {
 const POLL_INTERVAL_MS = 10_000;
 
 const RED_MAIN_KEY_PREFIX = "red_main:";
-/** The `coord.alerts.kind` value the server-side filter narrows on. */
+const DEPLOY_RED_KEY_PREFIX = "deploy_red:";
+/** The `coord.alerts.kind` values the server-side filter narrows on. */
 const RED_MAIN_KIND = "red_main";
+const DEPLOY_RED_KIND = "deploy_red";
+/**
+ * Both kinds, asked for in ONE poll. `kind` is repeatable and OR-ed on coord's
+ * side, and a coord that predates `deploy_red` REPORTS the kind in
+ * `unknown_kinds` rather than rejecting the request (`fleet_health.rs`), so
+ * asking for both cannot cost the red-main row.
+ */
+const BANNER_KINDS = [RED_MAIN_KIND, DEPLOY_RED_KIND] as const;
+
+/** Which banner kind an alert row is. */
+export type BannerAlertKind = (typeof BANNER_KINDS)[number];
 
 /**
  * How many CONSECUTIVE empty polls it takes to clear the banner.
@@ -199,6 +256,8 @@ const PRESENTED_REMEDIATION: Readonly<
 
 /** Where the banner's facts come from, for the presentation chip. */
 export const RED_MAIN_PROVENANCE_SOURCE = "coord red-main alerts";
+/** Where a deploy row's facts come from, for the presentation chip. */
+export const DEPLOY_RED_PROVENANCE_SOURCE = "coord deploy-red alerts";
 
 /** A row's repository in presentation mode when the scope does not clear it. */
 export const WITHHELD_REPOSITORY = "A repository";
@@ -248,9 +307,15 @@ export type AlertClaimState =
       expiresAt?: string;
     };
 
-/** One red-main episode, parsed from its `coord.alerts` row. */
+/** One red-main (or red-deploy) episode, parsed from its `coord.alerts` row. */
 export interface RedMainAlert {
   alertKey: string;
+  /**
+   * `red_main` — main is red and PRs read `main-red`; `deploy_red` — a
+   * deploy workflow is red; whether it still counts toward main-red is
+   * {@link RedMainAlert.blocksMerging}, never assumed.
+   */
+  kind: BannerAlertKind;
   repo: string;
   /** Failing workflow names (alert `detail.workflows`). */
   workflows: string[];
@@ -272,6 +337,30 @@ export interface RedMainAlert {
   baselineFreshness: BaselineFreshness;
   /** Failing workflows whose red push baseline a newer passing main run contradicts. */
   staleWorkflows: string[];
+  /**
+   * `deploy_red` only — coord's LIVE answer to "does this deploy still count
+   * toward main-red right now" (alert `detail.blocks_merging`). It is `true`
+   * while coord cannot yet prove the workflow push-only (right after a land or
+   * a restart it keeps counting it red), which is the red main's own state —
+   * PRs read main-red, not a land freeze. `null` = absent or not a boolean (an
+   * older coord): UNKNOWN, and the banner then makes no merge claim at all.
+   * Always `null` on a `red_main` row.
+   */
+  blocksMerging: boolean | null;
+  /**
+   * `detail.blocking_reason` — a machine token such as
+   * `push_only_proof_pending`; shown only in the operator's tooltip (R8).
+   */
+  blockingReason?: string;
+  /** `detail.blocking_since` — when the current blocking state began. */
+  blockingSince?: string;
+  /**
+   * `detail.blocking_workflows` — the deploy-side workflows that still count
+   * toward main-red RIGHT NOW. Not necessarily {@link RedMainAlert.workflows}:
+   * a proven workflow A can fire the row while an unproven B is what counts.
+   * Non-strings are dropped; `[]` when absent.
+   */
+  blockingWorkflows: string[];
 }
 
 /**
@@ -356,11 +445,57 @@ export function compactPrincipal(label: string): string {
 }
 
 /**
- * Extract the live red-main episodes from a `coord.alerts` slice: rows
- * whose `alert_key` starts with `red_main:` and are unresolved. Repo
- * falls back to the alert-key suffix when the detail is missing, so a
- * malformed detail payload can never hide an episode. Pure — exported
- * for the vitest suite.
+ * The banner kind an `alert_key` belongs to, and its prefix — or `null` for a
+ * row this banner does not render. Keyed on the KEY rather than `kind`
+ * because the key is the row's identity, and an older coord that ignores the
+ * `kind` filter returns rows of every kind.
+ */
+function bannerKindOf(
+  alertKey: string
+): { kind: BannerAlertKind; prefix: string } | null {
+  if (alertKey.startsWith(RED_MAIN_KEY_PREFIX)) {
+    return { kind: RED_MAIN_KIND, prefix: RED_MAIN_KEY_PREFIX };
+  }
+  if (alertKey.startsWith(DEPLOY_RED_KEY_PREFIX)) {
+    return { kind: DEPLOY_RED_KIND, prefix: DEPLOY_RED_KEY_PREFIX };
+  }
+  return null;
+}
+
+/**
+ * The fields only a `deploy_red` row carries. Read off a deploy row alone: a
+ * `red_main` row's stray `blocks_merging` or `blocking_*` must never feed a
+ * deploy wording or the repo's shared redaction verdict, so
+ * {@link parseRedMainAlerts} calls this for a deploy row and gives a red-main
+ * row `blocksMerging: null` and no blocking workflows. Only a real boolean
+ * counts as `blocks_merging`: anything else is UNKNOWN (`null`), never "does
+ * not block".
+ */
+function parseDeployFields(
+  detail: Record<string, unknown>
+): Pick<
+  RedMainAlert,
+  "blocksMerging" | "blockingReason" | "blockingSince" | "blockingWorkflows"
+> {
+  return {
+    blocksMerging:
+      typeof detail.blocks_merging === "boolean" ? detail.blocks_merging : null,
+    blockingReason: nonEmptyString(detail.blocking_reason),
+    blockingSince: nonEmptyString(detail.blocking_since),
+    blockingWorkflows: Array.isArray(detail.blocking_workflows)
+      ? detail.blocking_workflows.filter(
+          (w): w is string => typeof w === "string" && w.length > 0
+        )
+      : [],
+  };
+}
+
+/**
+ * Extract the live red-main and red-deploy episodes from a `coord.alerts`
+ * slice: rows whose `alert_key` starts with `red_main:` or `deploy_red:` and
+ * are unresolved. Repo falls back to the alert-key suffix when the detail is
+ * missing, so a malformed detail payload can never hide an episode. Pure —
+ * exported for the vitest suite.
  */
 export function parseRedMainAlerts(
   alerts: unknown,
@@ -371,13 +506,14 @@ export function parseRedMainAlerts(
   const out: RedMainAlert[] = [];
   for (const a of alerts as CoordAlertRow[]) {
     if (!a || typeof a.alert_key !== "string") continue;
-    if (!a.alert_key.startsWith(RED_MAIN_KEY_PREFIX)) continue;
+    const bannerKind = bannerKindOf(a.alert_key);
+    if (!bannerKind) continue;
     if (a.resolved_at) continue;
     const detail = (a.detail ?? {}) as Record<string, unknown>;
     const repo =
       typeof detail.repo === "string" && detail.repo.length > 0
         ? detail.repo
-        : a.alert_key.slice(RED_MAIN_KEY_PREFIX.length);
+        : a.alert_key.slice(bannerKind.prefix.length);
     const workflows = Array.isArray(detail.workflows)
       ? detail.workflows.filter((w): w is string => typeof w === "string")
       : [];
@@ -394,6 +530,7 @@ export function parseRedMainAlerts(
         : null;
     out.push({
       alertKey: a.alert_key,
+      kind: bannerKind.kind,
       repo,
       workflows,
       blockedPrCount,
@@ -401,12 +538,35 @@ export function parseRedMainAlerts(
       since: a.first_seen_at,
       fixSession: parseFixSession(detail.fix_session),
       claim: parseAlertClaim(a, claimsScrapeUp),
-      ...parseBaselineFreshness(detail.baseline_freshness),
+      // A red-main field only. A deploy row's headline does not word
+      // freshness, so reading it there would let the row's `failing:` line
+      // disagree with its headline; on a deploy row it is unread by
+      // construction.
+      ...(bannerKind.kind === RED_MAIN_KIND
+        ? parseBaselineFreshness(detail.baseline_freshness)
+        : { baselineFreshness: "unread" as const, staleWorkflows: [] }),
+      // Deploy-row fields, never read off a red main: see parseDeployFields.
+      ...(bannerKind.kind === DEPLOY_RED_KIND
+        ? parseDeployFields(detail)
+        : { blocksMerging: null, blockingWorkflows: [] }),
     });
   }
-  // Stable per-repo order so the banner stack never reshuffles between polls.
-  out.sort((x, y) => x.repo.localeCompare(y.repo));
+  out.sort(compareRedMainRows);
   return out;
+}
+
+/**
+ * The banner's row order: by repo, so the stack never reshuffles between
+ * polls, and within one repo the red main (which PRs read as main-red) above
+ * its deploy row, which points "above" at it. Exported for the vitest suite;
+ * {@link redMainRowViews} sorts by it too, so "above" never rests on the
+ * caller's order.
+ */
+export function compareRedMainRows(x: RedMainAlert, y: RedMainAlert): number {
+  return (
+    x.repo.localeCompare(y.repo) ||
+    (x.kind === y.kind ? 0 : x.kind === RED_MAIN_KIND ? -1 : 1)
+  );
 }
 
 /**
@@ -500,9 +660,7 @@ function headlineFrom(f: HeadlineFacts, nowMs: number): string {
     f.queuedProposalCount === null
       ? "merge-queue depth unknown"
       : `${f.queuedProposalCount} ${f.queuedProposalCount === 1 ? "proposal" : "proposals"} queued`;
-  const tail =
-    `${f.blockedPrCount} ${prs} read main-red, ${queue}; ` +
-    `a candidate lands only if its own rebased CI is green`;
+  const tail = `${f.blockedPrCount} ${prs} read main-red, ${queue}; ${RED_MAIN_CANDIDATE_LANDS}`;
   if (f.baselineFreshness === "all_contradicted") {
     // Plan 2026-10-03 D3: never "main is RED", and never "main is green" —
     // a newer run's job set may differ from the push run's.
@@ -538,6 +696,196 @@ export function redMainHeadline(a: RedMainAlert, nowMs: number): string {
     },
     nowMs
   );
+}
+
+/**
+ * Whether the same repo also has a live `red_main` row in this answer, and how
+ * that row reads, so a deploy row can point at it truthfully: `red` (its red
+ * push baseline stands), `unknown` (every red baseline is contradicted by a
+ * newer passing run, so that row says main status UNKNOWN and must not be
+ * called a red main), or `false` (no such row).
+ */
+export type RedMainBeside = false | "red" | "unknown";
+
+/** How a `red_main` row reads, for the deploy row beside it. */
+function redMainBeside(r: RedMainAlert): RedMainBeside {
+  return r.baselineFreshness === "all_contradicted" ? "unknown" : "red";
+}
+
+/**
+ * Whether the red main beside a deploy row is red for that row's own cause
+ * and nothing else: the deploy row still counts toward main-red, and every
+ * workflow the red main names is one it counts (`blockingWorkflows`). Coord
+ * raises exactly that pair when its push-only proof has been unavailable for
+ * a whole proof lifetime. The deploy row then says it is what the red main is
+ * red for, rather than "as does the red main above", which would count one
+ * failure as two. A red main that names no workflow is never this. Pure —
+ * exported for the vitest suite.
+ */
+export function redMainIsThisDeploy(
+  redMainWorkflows: readonly string[],
+  deploy: RedMainAlert
+): boolean {
+  return (
+    deploy.blocksMerging === true &&
+    redMainWorkflows.length > 0 &&
+    redMainWorkflows.every((w) => deploy.blockingWorkflows.includes(w))
+  );
+}
+
+/**
+ * The operator's headline for a `deploy_red` row. Pure — exported for the
+ * vitest suite.
+ *
+ * What it says about merges follows coord's live `detail.blocks_merging`
+ * ({@link RedMainAlert.blocksMerging}) and nothing else:
+ *
+ *   - `true`  — the workflow still counts toward main-red, which IS the red
+ *     main's state, so it is worded in the red main's terms: PRs read
+ *     main-red, and a candidate lands only if its own rebased CI is green.
+ *     Never "merges are blocked", which would state the land freeze a red
+ *     main is not. The counted workflows are named HERE and nowhere else on
+ *     the row, since they can differ from the failing ones the row's
+ *     `failing:` chip lists. "Until coord re-proves it push-only" is said only
+ *     when that IS the reason (`push_only_proof_pending`, or no reason sent);
+ *     any other reason is worded in the tooltip. Beside a red main
+ *     (`mainAlsoRed`) it leaves what main-red means to that row rather than
+ *     restating it: it says the red main above counts too, or, when that red
+ *     main is red for these workflows alone ({@link redMainIsThisDeploy}),
+ *     that this is what the red main above is red for. Beside one whose
+ *     baseline is all contradicted (`"unknown"`) it says "the main-red alert
+ *     above", never "the red main", since that row says main is UNKNOWN.
+ *   - `false` — scoped to the alert: THIS deploy failure does not block
+ *     merges. Never "merges are open", because the same repo can carry a
+ *     `red_main` at the same time; `mainAlsoRed` is that case, and the row
+ *     then points at the red main above as why PRs read main-red, without
+ *     restating what that row says.
+ *   - `null`  — an older coord that does not say: NO merge claim either way.
+ *
+ * It must not claim main is green. Only the `true` arm says THIS deploy
+ * counts toward main-red (and, alone, what that means: "a candidate lands
+ * only if…"); the `false` arm names main-red only as the red main's doing,
+ * and the `null` arm not at all.
+ */
+export function deployRedHeadline(
+  a: RedMainAlert,
+  nowMs: number,
+  mainAlsoRed: RedMainBeside = false,
+  /** {@link redMainIsThisDeploy}: the red main above is this row's cause. */
+  sameCause = false
+): string {
+  const label = sinceLabel(a.since, nowMs);
+  // What a deploy row calls the red-main row above it.
+  const above =
+    mainAlsoRed === "unknown"
+      ? "the main-red alert above"
+      : "the red main above";
+  const since = a.since && label !== a.since ? ` for ${label}` : "";
+  const head = `Deploy is red on ${a.repo}${since}`;
+  if (a.blocksMerging === true) {
+    const n = a.blockingWorkflows.length;
+    const counted = n > 0 ? a.blockingWorkflows.join(", ") : "it";
+    // Another reason than the proof: no "until", and the tooltip says why.
+    const until = awaitsPushOnlyProof(a)
+      ? ` until coord re-proves ${n > 1 ? "them" : "it"} push-only`
+      : "";
+    const counts = `${head} — ${counted} still ${n > 1 ? "count" : "counts"} toward main-red${until}`;
+    // Beside a red main, point at it rather than restate what main-red means:
+    // as the same failure, or as a second cause.
+    if (mainAlsoRed && sameCause) {
+      const what = mainAlsoRed === "unknown" ? "about" : "red for";
+      return `${counts}; ${n > 1 ? "they are" : "it is"} what ${above} is ${what}`;
+    }
+    return mainAlsoRed
+      ? `${counts}, as does ${above}`
+      : `${counts} (PRs read main-red; ${RED_MAIN_CANDIDATE_LANDS})`;
+  }
+  if (a.blocksMerging === false) {
+    const scope = mainAlsoRed
+      ? `this deploy failure does not block merges; ${above} is why PRs read main-red, and the deploy fix`
+      : "this deploy failure does not block merges; the fix";
+    return `${head} — ${scope} may be outside this repo`;
+  }
+  return head;
+}
+
+/**
+ * `detail.blocking_since`, aged the way {@link sinceLabel} ages an episode.
+ * Coord writes it two ways — chrono on the fire path (`…Z`) and Postgres on
+ * the mark path (`….123456+00:00`) — and both parse to the same age, so they
+ * display alike. An unparseable value is shown verbatim rather than hidden.
+ * Pure — exported for the vitest suite.
+ */
+export function blockingSinceLabel(iso: string, nowMs: number): string {
+  const label = sinceLabel(iso, nowMs);
+  return label === iso
+    ? `counted toward main-red since ${iso}`
+    : `counted toward main-red for ${label}`;
+}
+
+/** coord's `detail.blocking_reason` while it re-proves a workflow push-only. */
+const PUSH_ONLY_PROOF_PENDING = "push_only_proof_pending";
+
+/**
+ * Whether a blocking deploy row still counts toward main-red for want of
+ * coord's push-only proof: the reason says so, or (an older coord) sends no
+ * reason at all.
+ */
+function awaitsPushOnlyProof(a: RedMainAlert): boolean {
+  return (
+    a.blockingReason === undefined ||
+    a.blockingReason === PUSH_ONLY_PROOF_PENDING
+  );
+}
+
+/**
+ * coord's `detail.blocking_reason` tokens, in words (R8). A token not here is
+ * shown raw as `reason: <token>` rather than dropped: coord said something,
+ * and this build cannot word it.
+ */
+const BLOCKING_REASON_TEXT: Readonly<Record<string, string>> = {
+  [PUSH_ONLY_PROOF_PENDING]:
+    "coord has not yet re-proved the workflow push-only",
+};
+
+/** `detail.blocking_reason` in words, or the raw token when it has none. */
+export function blockingReasonText(reason: string): string {
+  const text = Object.hasOwn(BLOCKING_REASON_TEXT, reason)
+    ? BLOCKING_REASON_TEXT[reason]
+    : undefined;
+  return text ?? `reason: ${reason}`;
+}
+
+/**
+ * The operator's tooltip on a BLOCKING deploy row: why coord still counts it
+ * toward main-red, and for how long. Kept off the headline, which already
+ * says what counts.
+ */
+function blockingTitle(a: RedMainAlert, nowMs: number): string | undefined {
+  if (a.kind !== DEPLOY_RED_KIND || a.blocksMerging !== true) return undefined;
+  const parts = [
+    a.blockingReason ? blockingReasonText(a.blockingReason) : null,
+    a.blockingSince ? blockingSinceLabel(a.blockingSince, nowMs) : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : undefined;
+}
+
+/**
+ * The operator's headline for one banner row, by its kind. `mainAlsoRed` says
+ * whether the same repo also has a live `red_main` row in this answer, and how
+ * it reads ({@link RedMainBeside}); `sameCause`, whether that red main is red
+ * for this deploy row alone ({@link redMainIsThisDeploy}). Pure — exported
+ * for the vitest suite.
+ */
+export function bannerHeadline(
+  a: RedMainAlert,
+  nowMs: number,
+  mainAlsoRed: RedMainBeside = false,
+  sameCause = false
+): string {
+  return a.kind === DEPLOY_RED_KIND
+    ? deployRedHeadline(a, nowMs, mainAlsoRed, sameCause)
+    : redMainHeadline(a, nowMs);
 }
 
 function plural(n: number, one: string): string {
@@ -615,6 +963,83 @@ export function presentationHeadline(
   ].filter((segment) => segment !== "");
 }
 
+/** What a deploy row's presentation headline states, every name decided. */
+export interface DeployPresentationFacts {
+  /** The repository's name, or {@link WITHHELD_REPOSITORY}. */
+  readonly repo: string;
+  readonly since?: string;
+  readonly blocksMerging: boolean | null;
+  /** The workflows still counted against main, NAMED only on a cleared row. */
+  readonly blockingWorkflows: readonly string[];
+  /**
+   * The row counts against main for want of coord's push-only proof. A
+   * boolean, not coord's reason token, so no machine vocabulary reaches an
+   * evaluator.
+   */
+  readonly awaitingPushOnlyProof: boolean;
+  readonly named: boolean;
+  /**
+   * The same repository also has a failing main branch in this answer, and
+   * how its row reads ({@link RedMainBeside}).
+   */
+  readonly mainAlsoRed: RedMainBeside;
+  /**
+   * That failing main branch fails for this deploy row's workflows alone
+   * ({@link redMainIsThisDeploy}). A boolean, so no name reaches it.
+   */
+  readonly sameCause: boolean;
+}
+
+/**
+ * A deploy row's headline in presentation mode: the same three merge claims
+ * as {@link deployRedHeadline} — counted against the main branch (and, like
+ * the red main's own sentence, the merge train can still land a pull request
+ * whose own checks pass; beside a failing main branch, "as do the failing
+ * checks above" instead of restating it, or, when that main branch fails for
+ * this deploy alone, "it is what the main branch alert above is about"), not
+ * held, or none at all — in plain words, with the merge train through
+ * `GlossaryTerm`. It never says the main branch is fine. Pure — exported for
+ * the vitest suite.
+ */
+export function presentationDeployHeadline(
+  f: DeployPresentationFacts,
+  nowMs: number
+): CaptionText {
+  const lead = `${f.repo}'s deploy workflow is failing${plainDuration(f.since, nowMs)}.`;
+  if (f.blocksMerging === true) {
+    // Named only on a cleared row. A withheld (or empty) list says "the
+    // failing workflow", singular whatever the count, so "them" never leaks
+    // how many workflows the scope withheld.
+    const n = f.named ? f.blockingWorkflows.length : 0;
+    const counted =
+      n > 0 ? f.blockingWorkflows.join(", ") : "The failing workflow";
+    const until = f.awaitingPushOnlyProof
+      ? ` until it is confirmed that no pull request can run ${n > 1 ? "them" : "it"}`
+      : "";
+    const counts = `${lead} ${counted} ${n > 1 ? "count" : "counts"} against the main branch${until}`;
+    if (f.mainAlsoRed && f.sameCause)
+      return `${counts}; ${n > 1 ? "they are" : "it is"} what the main branch alert above is about.`;
+    if (f.mainAlsoRed === "unknown")
+      return `${counts}, as does the main branch alert above.`;
+    if (f.mainAlsoRed) return `${counts}, as do the failing checks above.`;
+    return [
+      `${counts}; the `,
+      term("merge_train", "merge train"),
+      " can still land a pull request whose own checks pass.",
+    ];
+  }
+  if (f.blocksMerging === false) {
+    return [
+      `${lead} This failure does not hold up the `,
+      term("merge_train", "merge train"),
+      f.mainAlsoRed
+        ? `; the ${f.mainAlsoRed === "unknown" ? "main branch alert" : "failing main branch"} above is a separate problem, and the deploy fix may lie outside the repository.`
+        : "; the fix may lie outside the repository.",
+    ];
+  }
+  return lead;
+}
+
 /** The claim chip as it renders. */
 export interface ClaimChip {
   readonly state: AlertClaimState["kind"];
@@ -670,7 +1095,8 @@ export function presentableClaimant(
  */
 export function claimChip(
   claim: AlertClaimState,
-  presentation: { readonly aliasDevice: (deviceId: string) => string } | null
+  presentation: { readonly aliasDevice: (deviceId: string) => string } | null,
+  alertKind: BannerAlertKind = RED_MAIN_KIND
 ): ClaimChip {
   if (claim.kind === "claimed") {
     const by = claim.claimedBy;
@@ -718,7 +1144,10 @@ export function claimChip(
     return {
       state: "unclaimed",
       text: "no agent has claimed it",
-      title: "No agent holds a claim on this red main yet.",
+      title:
+        alertKind === DEPLOY_RED_KIND
+          ? "No agent holds a claim on this deploy alert yet."
+          : "No agent holds a claim on this red main yet.",
     };
   }
   return {
@@ -787,15 +1216,22 @@ function workflowsLine(
 /** One banner row as it renders — every field already decided for the mode. */
 export interface RedMainRowView {
   readonly alertKey: string;
+  readonly kind: BannerAlertKind;
+  /** {@link RedMainAlert.blocksMerging} — a fact in both modes. */
+  readonly blocksMerging: boolean | null;
   /** Whether the presentation lens withheld the row; `null` in operator mode. */
   readonly withheld: boolean | null;
   readonly baselineFreshness: BaselineFreshness;
   /** The operator's sentence, or the presentation lens's (with glossary terms). */
   readonly headline: CaptionText;
+  /** The headline's tooltip — coord's blocking reason and age, operator only. */
+  readonly headlineTitle?: string;
   /** `"failing: CI, release"`, or `null` when there is none to name. */
   readonly workflows: string | null;
   readonly remediation: RemediationText | null;
   readonly claim: ClaimChip;
+  /** Where the row's facts come from, for the presentation chip. */
+  readonly provenanceSource: string;
 }
 
 /** Which rendering a row is for: the operator's, or the presentation lens's. */
@@ -809,6 +1245,81 @@ export type RedMainLens =
     };
 
 /**
+ * Whether presentation mode may NAME a repository, judged over every name its
+ * rows could print: the repo, and each row's failing, stale and blocking
+ * workflows. The stale ones are included though coord sends them as a subset
+ * of `workflows`: the parser does not enforce that, and the verdict must not
+ * rest on it.
+ */
+function repoNamed(
+  repo: string,
+  rows: readonly RedMainAlert[],
+  scope: PresentationScopeState
+): boolean {
+  const names = rows.flatMap((a) => [
+    ...a.workflows,
+    ...a.staleWorkflows,
+    ...a.blockingWorkflows,
+  ]);
+  return redactionVerdict({ text: [repo, ...names].join(" "), repo }, scope)
+    .show;
+}
+
+/**
+ * Every row of one answer as the banner renders it — the component's only
+ * door to {@link redMainRowView}. Pure — exported for the vitest suite.
+ *
+ * A repository's rows share ONE presentation verdict, judged over the union
+ * of the names they could print. Judged row by row, a confidential workflow
+ * on a red main would withhold that row while the same repo's deploy row
+ * stayed named, and the deploy row's "the failing main branch above" would
+ * then tie the withheld row to the named repository (and the reverse leaks
+ * the same way).
+ */
+export function redMainRowViews(
+  rows: readonly RedMainAlert[],
+  nowMs: number,
+  lens: RedMainLens
+): RedMainRowView[] {
+  // A deploy row says "the red main above": sorted here, so that holds
+  // whatever order the caller passed.
+  const sorted = [...rows].sort(compareRedMainRows);
+  // Repos with a live red main in this answer, how it reads, and what it is
+  // red for: their deploy row must not read as if merges were open, nor call a
+  // contradicted red main (its own row says main status UNKNOWN) "the red
+  // main", nor count the red main as a second cause when it is red for that
+  // deploy row's own workflows.
+  const redMainByRepo = new Map<
+    string,
+    { readonly reads: RedMainBeside; readonly workflows: readonly string[] }
+  >(
+    sorted
+      .filter((r) => r.kind === RED_MAIN_KIND)
+      .map((r) => [r.repo, { reads: redMainBeside(r), workflows: r.workflows }])
+  );
+  const namedByRepo = new Map<string, boolean>();
+  if (lens.presenting) {
+    const byRepo = new Map<string, RedMainAlert[]>();
+    for (const r of sorted)
+      byRepo.set(r.repo, [...(byRepo.get(r.repo) ?? []), r]);
+    for (const [repo, group] of byRepo) {
+      namedByRepo.set(repo, repoNamed(repo, group, lens.scope));
+    }
+  }
+  return sorted.map((r) => {
+    const redMain = redMainByRepo.get(r.repo);
+    return redMainRowView(
+      r,
+      nowMs,
+      lens,
+      redMain?.reads ?? false,
+      namedByRepo.get(r.repo),
+      redMain?.workflows ?? []
+    );
+  });
+}
+
+/**
  * One row as the banner renders it (see the module doc). The operator view is
  * the parsed row verbatim; the presentation view is built field by field, so
  * nothing reaches it that was not decided here. Pure — exported for the vitest
@@ -817,49 +1328,79 @@ export type RedMainLens =
 export function redMainRowView(
   a: RedMainAlert,
   nowMs: number,
-  lens: RedMainLens
+  lens: RedMainLens,
+  /** The same repo's live `red_main` row in this answer, and how it reads. */
+  mainAlsoRed: RedMainBeside = false,
+  /**
+   * Presentation mode: the verdict shared by every row of this repo in the
+   * answer ({@link redMainRowViews} computes it). Absent, the row is judged
+   * alone, which is the same verdict only when it is the repo's sole row.
+   */
+  sharedNamed?: boolean,
+  /**
+   * The workflows that same `red_main` row names, for
+   * {@link redMainIsThisDeploy}.
+   */
+  redMainWorkflows: readonly string[] = []
 ): RedMainRowView {
+  const deploy = a.kind === DEPLOY_RED_KIND;
+  const sameCause =
+    mainAlsoRed !== false && redMainIsThisDeploy(redMainWorkflows, a);
+  const common = {
+    alertKey: a.alertKey,
+    kind: a.kind,
+    blocksMerging: a.blocksMerging,
+    baselineFreshness: a.baselineFreshness,
+    provenanceSource: deploy
+      ? DEPLOY_RED_PROVENANCE_SOURCE
+      : RED_MAIN_PROVENANCE_SOURCE,
+  };
   if (!lens.presenting) {
     return {
-      alertKey: a.alertKey,
+      ...common,
       withheld: null,
-      baselineFreshness: a.baselineFreshness,
-      headline: redMainHeadline(a, nowMs),
+      headline: bannerHeadline(a, nowMs, mainAlsoRed, sameCause),
+      headlineTitle: blockingTitle(a, nowMs),
       workflows: workflowsLine(a.baselineFreshness, a.workflows, false),
       remediation: remediationText(a.fixSession, false),
-      claim: claimChip(a.claim, null),
+      claim: claimChip(a.claim, null, a.kind),
     };
   }
-  // Every name the row could print is in the verdict's text — the stale
-  // workflows too, though coord sends them as a subset of `workflows`: the
-  // parser does not enforce that, and the verdict must not rest on it.
-  const named = redactionVerdict(
-    {
-      text: [a.repo, ...a.workflows, ...a.staleWorkflows].join(" "),
-      repo: a.repo,
-    },
-    lens.scope
-  ).show;
+  const named = sharedNamed ?? repoNamed(a.repo, [a], lens.scope);
+  const repo = named ? a.repo : WITHHELD_REPOSITORY;
   return {
-    alertKey: a.alertKey,
+    ...common,
     withheld: !named,
-    baselineFreshness: a.baselineFreshness,
-    headline: presentationHeadline(
-      {
-        repo: named ? a.repo : WITHHELD_REPOSITORY,
-        since: a.since,
-        blockedPrCount: a.blockedPrCount,
-        baselineFreshness: a.baselineFreshness,
-        staleWorkflows: a.staleWorkflows,
-        named,
-      },
-      nowMs
-    ),
+    headline: deploy
+      ? presentationDeployHeadline(
+          {
+            repo,
+            since: a.since,
+            blocksMerging: a.blocksMerging,
+            blockingWorkflows: a.blockingWorkflows,
+            awaitingPushOnlyProof: awaitsPushOnlyProof(a),
+            named,
+            mainAlsoRed,
+            sameCause,
+          },
+          nowMs
+        )
+      : presentationHeadline(
+          {
+            repo,
+            since: a.since,
+            blockedPrCount: a.blockedPrCount,
+            baselineFreshness: a.baselineFreshness,
+            staleWorkflows: a.staleWorkflows,
+            named,
+          },
+          nowMs
+        ),
     workflows: named
       ? workflowsLine(a.baselineFreshness, a.workflows, true)
       : null,
     remediation: remediationText(a.fixSession, true),
-    claim: claimChip(a.claim, { aliasDevice: lens.aliasDevice }),
+    claim: claimChip(a.claim, { aliasDevice: lens.aliasDevice }, a.kind),
   };
 }
 
@@ -904,7 +1445,8 @@ export function RedMainBanner() {
   const aliasMachine = useMachineAliaser();
   const [reds, setReds] = useState<RedMainAlert[]>([]);
   /**
-   * Consecutive polls that came back with no `red_main` row. See
+   * Consecutive polls that came back with no `red_main` or `deploy_red` row
+   * (one streak for both kinds, since they arrive in one answer). See
    * {@link EMPTY_POLLS_BEFORE_CLEAR} — the banner clears only once this
    * crosses the threshold, so one evicted or dropped answer cannot blank it.
    */
@@ -943,8 +1485,8 @@ export function RedMainBanner() {
       // `2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland` D5):
       // this banner is mounted by the coord layout on every page, and the
       // next tick is the retry. `inFlight` above is its single-flight.
-      const body = await fetchOpenAlertsOfKind(
-        RED_MAIN_KIND,
+      const body = await fetchOpenAlertsOfKinds(
+        BANNER_KINDS,
         COORD_DASHBOARD_POLL_OPTIONS
       );
       // Tolerate both `{alerts: [...]}` and bare-list shapes (two coord
@@ -1028,16 +1570,22 @@ export function RedMainBanner() {
         aliasDevice: (deviceId) => aliasMachine({ deviceId }),
       }
     : { presenting: false };
-
   return (
     <div data-testid="red-main-banner" className="shrink-0">
-      {reds.map((episode) => {
-        const a = redMainRowView(episode, nowMs, lens);
+      {redMainRowViews(reds, nowMs, lens).map((a) => {
         return (
           <div
             key={a.alertKey}
             role="alert"
             data-testid="red-main-banner-row"
+            data-alert-kind={a.kind}
+            data-blocks-merging={
+              a.kind === DEPLOY_RED_KIND
+                ? a.blocksMerging === null
+                  ? "unknown"
+                  : String(a.blocksMerging)
+                : undefined
+            }
             data-baseline-freshness={a.baselineFreshness}
             data-redacted={a.withheld === null ? undefined : String(a.withheld)}
             // Deep-red bar + white text (~10:1, passes WCAG AAA), NOT
@@ -1050,13 +1598,23 @@ export function RedMainBanner() {
             // `--destructive` (#e5534b) is only 3.7:1 and fails AA for 14px
             // text anyway, so the surface is darkened rather than just
             // re-colouring the text. The bright border + icon keep it loud.
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 sm:px-6 py-2 bg-red-900 text-white border-b-2 border-red-500"
+            //
+            // A `deploy_red` row takes the red main's treatment whatever
+            // coord's `blocks_merging` says (R3: nothing clears it but a fix,
+            // and coord pages it like a red main). Only its words differ. No
+            // dashed edge for "does not block merges": §4.1 gives dashed to
+            // the calm `none` family and §3.12 to "provisional", and a red
+            // deploy is neither (style guide §3.18).
+            className={[
+              "flex flex-wrap items-center gap-x-3 gap-y-1 px-3 sm:px-6 py-2",
+              "text-white border-b-2 border-red-500 bg-red-900",
+            ].join(" ")}
           >
             <AlertTriangle
               className="h-4 w-4 shrink-0 text-red-300"
               aria-hidden
             />
-            <span className="text-sm font-semibold">
+            <span className="text-sm font-semibold" title={a.headlineTitle}>
               <CaptionCopy text={a.headline} />
             </span>
             {a.workflows !== null && (
@@ -1071,7 +1629,7 @@ export function RedMainBanner() {
                 confirmed it — the age says how old the claim is, so the
                 operator's staleness note below is not needed beside it. */}
             <Provenance
-              source={RED_MAIN_PROVENANCE_SOURCE}
+              source={a.provenanceSource}
               asOf={lastSuccessAt}
               // The row's own light-on-red text: the chip's muted grey is
               // unreadable on this bar. Always the KNOWN style here — a row
