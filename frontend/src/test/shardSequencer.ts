@@ -270,19 +270,40 @@ export function readDurations(root: string): Durations {
   }
 }
 
-/** `files` keyed by their vitest-root-relative path (one path can carry a spec per project). */
-function specsByPath(
+/**
+ * `files` keyed by their vitest-root-relative path, ONE spec per path. A
+ * second spec for a path (a vitest project, or a second pool such as
+ * typecheck, running the same file again) is refused rather than packed:
+ * scripts/verify-unit-shards.mjs counts executed files by path, so a path run
+ * twice reads there as `executed_mismatch`. Teach both to key on the project
+ * before adding one; this config defines none.
+ */
+function specByPath(
   root: string,
   files: readonly TestSpecification[]
-): Map<string, TestSpecification[]> {
-  const byPath = new Map<string, TestSpecification[]>();
+): Map<string, TestSpecification> {
+  const byPath = new Map<string, TestSpecification>();
   for (const spec of files) {
     const path = rootRelative(root, spec.moduleId);
-    const specs = byPath.get(path);
-    if (specs === undefined) byPath.set(path, [spec]);
-    else specs.push(spec);
+    if (byPath.has(path)) {
+      throw new Error(
+        `shard sequencer: ${path} has more than one test specification (a vitest project or a second pool runs it again). This sequencer packs one per path, and scripts/verify-unit-shards.mjs reads a path executed twice as executed_mismatch: teach both to key on the project first.`
+      );
+    }
+    byPath.set(path, spec);
   }
   return byPath;
+}
+
+/** The specs of `paths`, in that order. */
+function specsOf(
+  paths: readonly string[],
+  specs: ReadonlyMap<string, TestSpecification>
+): TestSpecification[] {
+  return paths.flatMap((path) => {
+    const spec = specs.get(path);
+    return spec === undefined ? [] : [spec];
+  });
 }
 
 /** The vitest sequencer: {@link assignShards} for `shard()`, {@link orderFiles} for `sort()`. */
@@ -302,7 +323,7 @@ export class ShardSequencer extends BaseSequencer {
     // vitest calls shard() only under `--shard`, which sets this.
     if (shard === undefined) return files;
     const seed = shuffleSeed(this.env);
-    const specs = specsByPath(root, files);
+    const specs = specByPath(root, files);
     const all = [...specs.keys()].sort(comparePaths);
     const assigned =
       assignShards(all, readDurations(root), shardGroups(), shard.count)[
@@ -324,7 +345,7 @@ export class ShardSequencer extends BaseSequencer {
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, `${JSON.stringify(manifest, null, 2)}\n`);
     }
-    return assigned.flatMap((path) => specs.get(path) ?? []);
+    return specsOf(assigned, specs);
   }
 
   override async sort(
@@ -340,12 +361,12 @@ export class ShardSequencer extends BaseSequencer {
       return super.sort(files);
     }
     const { root } = this.ctx.config;
-    const specs = specsByPath(root, files);
+    const specs = specByPath(root, files);
     const order = orderFiles(
       [...specs.keys()],
       seed === undefined ? readDurations(root) : {},
       seed
     );
-    return order.flatMap((path) => specs.get(path) ?? []);
+    return specsOf(order, specs);
   }
 }

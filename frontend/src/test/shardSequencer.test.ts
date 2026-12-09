@@ -434,6 +434,19 @@ describe("ShardSequencer", () => {
     expect(own).toHaveBeenCalledWith(files);
   });
 
+  it("shard() and sort() refuse a path that carries two specs, naming the path and the checker", async () => {
+    const twice = [
+      ...specs(),
+      { moduleId: `${root}/${FILES[0]}` } as unknown as TestSpecification,
+    ];
+    await expect(
+      new ShardSequencer(vitest({ index: 1, count: 2 }), {}).shard(twice)
+    ).rejects.toThrow(/verify-unit-shards\.mjs/);
+    await expect(
+      new ShardSequencer(vitest({ index: 1, count: 2 }), {}).sort(twice)
+    ).rejects.toThrow(FILES[0]);
+  });
+
   it("sort() refuses a seed that would not stay one token", async () => {
     await expect(
       new ShardSequencer(vitest({ index: 1, count: 2 }), {

@@ -498,9 +498,10 @@ working_dir = "frontend"
 # THE SIBLING IS ALREADY DECLARED — the `qontinui/qontinui-cloud-control`
 # `[[siblings]]` entry above, provisioned for the BACKEND half of this same
 # composition, is the same tree the frontend half needs. `pin =
-# "default-branch"` also matches what the Actions job does (its
-# `actions/checkout` for the sibling passes no `ref:`), so the two lanes gate
-# the same pair.
+# "default-branch"` also matches what the Actions jobs do (they check out the
+# default branch's head, which frontend-ci.yml's `cloud-control-head` job reads
+# once per run so the composed build and its shards share one commit), so the
+# two lanes gate the same pair.
 # ---------------------------------------------------------------------------
 
 [[steps]]

@@ -4,9 +4,12 @@
 // manifests and reports laid out the way download-artifact lays them out, then
 // the order the verdicts are checked in, the per-shard line, the proposed
 // durations, and the command line's exit codes. Also the durations script the
-// checker shares its path basis and digest with.
+// checker shares its path basis and digest with, and the Frontend CI steps
+// that call the checker: their bound, shard count and file names must agree
+// with the jobs and with what this script reads.
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -18,11 +21,18 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
 import { filesDigest, main as durationsMain } from "./test-durations.mjs";
 import {
   formatLaneLine,
   main,
+  MANIFEST_FILE,
+  parseArgs,
+  parseJobStartEpoch,
+  parseTiming,
+  REPORT_FILE,
   shardLine,
+  TIMING_FILE,
   verifyLane,
 } from "./verify-unit-shards.mjs";
 
@@ -48,6 +58,10 @@ const SPLIT = [
   ["src/a.test.ts", "src/c.test.ts"],
 ];
 const START = 1_700_000_000_000;
+/** A shard job's JOB_START_EPOCH, in seconds. */
+const JOB_START = 1_700_000_000;
+/** The clock `run` hands the command line: 45 s into the job. */
+const NOW_MS = (JOB_START + 45) * 1000;
 
 let dir = "";
 
@@ -104,6 +118,11 @@ function report(
   };
 }
 
+/** A timing record whose job ran `seconds` up to its shard line. */
+function timing(seconds) {
+  return { job_start_epoch: JOB_START, shard_line_epoch: JOB_START + seconds };
+}
+
 /**
  * Write shard `k`'s artifact as download-artifact lays it out, one directory
  * per artifact. `null` leaves a file out; a string is written as it is.
@@ -113,6 +132,7 @@ function writeShard(
   {
     manifest: m = manifest(k, SPLIT[k - 1]),
     report: r = report(SPLIT[k - 1]),
+    timing: t = timing(100),
     lane = "oss",
   } = {}
 ) {
@@ -130,6 +150,12 @@ function writeShard(
       typeof r === "string" ? r : JSON.stringify(r)
     );
   }
+  if (t !== null) {
+    writeFileSync(
+      join(shardDir, "unit-timing.json"),
+      typeof t === "string" ? t : JSON.stringify(t)
+    );
+  }
   return shardDir;
 }
 
@@ -143,14 +169,16 @@ function verify(options = {}) {
   });
 }
 
-/** Run `main` with captured output. */
-function run(argv) {
+/** Run `main` with captured output, `env` and a fixed clock. */
+function run(argv, env = {}) {
   const out = [];
   const err = [];
   const code = main(argv, {
     out: (line) => out.push(line),
     err: (line) => err.push(line),
     cwd: dir,
+    env,
+    now: () => NOW_MS,
   });
   return { code, out, err };
 }
@@ -162,7 +190,7 @@ describe("verifyLane, one case per verdict", () => {
     const result = verify();
     expect(result.problems).toEqual([]);
     expect(formatLaneLine(result)).toBe(
-      "unit-lane: verdict=ok lane=oss shards=2 order=longest files=4 tests=8 max_shard_seconds=90.0 bound_seconds=1200 headroom_pct=93 exit=0"
+      "unit-lane: verdict=ok lane=oss shards=2 order=longest files=4 tests=8 max_shard_seconds=100.0 max_test_seconds=90.0 bound_seconds=1200 headroom_pct=92 exit=0"
     );
   });
 
@@ -342,6 +370,37 @@ describe("verifyLane, how it reads", () => {
     expect(verify().verdict).toBe("missing_shard");
   });
 
+  it("reads each shard's job time from its timing record, and the lane's only when every shard has one", () => {
+    writeShard(1, { timing: timing(140) });
+    writeShard(2, { report: report(SPLIT[1], { seconds: 90 }) });
+    const timed = verify();
+    expect(timed.maxShardSeconds).toBe(140);
+    expect(timed.maxTestSeconds).toBe(90);
+    expect(timed.untimed).toEqual([]);
+
+    rmSync(join(dir, "unit-oss-1", "unit-timing.json"));
+    const partial = verify();
+    expect(partial.verdict).toBe("ok");
+    expect(partial.maxShardSeconds).toBeNull();
+    expect(partial.headroomPct).toBeNull();
+    expect(partial.maxTestSeconds).toBe(90);
+    expect(partial.untimed).toEqual([join(dir, "unit-oss-1")]);
+  });
+
+  it("reads a timing record that is not one as none, and it never changes the verdict", () => {
+    writeShard(1, { timing: "nope" });
+    writeShard(2, {
+      timing: { job_start_epoch: JOB_START, shard_line_epoch: JOB_START - 1 },
+    });
+    const result = verify();
+    expect(result.verdict).toBe("ok");
+    expect(result.maxShardSeconds).toBeNull();
+    expect(result.untimed).toEqual([
+      join(dir, "unit-oss-1"),
+      join(dir, "unit-oss-2"),
+    ]);
+  });
+
   it("unreadable: the artifacts directory does not exist", () => {
     expect(verify({ dir: join(dir, "absent") }).verdict).toBe("unreadable");
   });
@@ -383,9 +442,12 @@ describe("the command line", () => {
     expect(out.at(-1)).toMatch(/^unit-lane: verdict=gap .* exit=1$/);
   });
 
-  it("warns above 70% of the bound", () => {
+  it("warns when the slowest shard's job time passes 70% of the bound", () => {
     writeShard(1);
-    writeShard(2, { report: report(SPLIT[1], { seconds: 900 }) });
+    writeShard(2, {
+      report: report(SPLIT[1], { seconds: 900 }),
+      timing: timing(960),
+    });
     const { code, out } = run([
       "--lane",
       "composed",
@@ -398,10 +460,57 @@ describe("the command line", () => {
     expect(code).toBe(0);
     // A workflow command carries `%` as `%25`; GitHub shows it decoded.
     expect(out[0]).toMatch(
-      /^::warning title=Unit tests \(composed\) soft budget::.*900\.0 s, 75%25 of the 1200 s/
+      /^::warning title=Unit tests \(composed\) soft budget::the slowest shard's job ran 960\.0 s, 80%25 of the 1200 s job bound/
     );
+    expect(out).toHaveLength(2);
     expect(out.at(-1)).toContain(
-      "max_shard_seconds=900.0 bound_seconds=1200 headroom_pct=25 exit=0"
+      "max_shard_seconds=960.0 max_test_seconds=900.0 bound_seconds=1200 headroom_pct=20 exit=0"
+    );
+  });
+
+  it("does not warn on test time when the job time is known and within the budget", () => {
+    writeShard(1);
+    writeShard(2, {
+      report: report(SPLIT[1], { seconds: 830 }),
+      timing: timing(835),
+    });
+    const { code, out } = run([
+      "--lane",
+      "oss",
+      "--expected",
+      "2",
+      "--bound-seconds",
+      "1200",
+      dir,
+    ]);
+    expect(code).toBe(0);
+    expect(out).toHaveLength(1);
+  });
+
+  it("with no job time, warns on test time, a lower bound, says so, and names the untimed shards", () => {
+    writeShard(1, { timing: null });
+    writeShard(2, {
+      report: report(SPLIT[1], { seconds: 900 }),
+      timing: null,
+    });
+    const { code, out } = run([
+      "--lane",
+      "oss",
+      "--expected",
+      "2",
+      "--bound-seconds",
+      "1200",
+      dir,
+    ]);
+    expect(code).toBe(0);
+    expect(out[0]).toMatch(
+      /^::warning title=Unit tests \(oss\) soft budget::the slowest shard's tests alone ran 900\.0 s, 75%25 of the 1200 s job bound .* is unknown, so the job is further along than this\.$/
+    );
+    expect(out[1]).toBe(
+      `::warning title=Unit tests (oss) job time unknown::no readable unit-timing.json beside ${join(dir, "unit-oss-1")}, ${join(dir, "unit-oss-2")}, so max_shard_seconds and headroom_pct read unknown and the soft budget read test time, a lower bound. Each shard job's first step must be "Record job start time", and its shard line must pass --timing unit-timing.json.`
+    );
+    expect(out.at(-1)).toBe(
+      "unit-lane: verdict=ok lane=oss shards=2 order=longest files=4 tests=8 max_shard_seconds=unknown max_test_seconds=900.0 bound_seconds=1200 headroom_pct=unknown exit=0"
     );
   });
 
@@ -472,7 +581,25 @@ describe("the command line", () => {
     expect(code).toBe(2);
     expect(err.join("\n")).toContain("--lane must be one of oss, composed");
     expect(out.at(-1)).toBe(
-      "unit-lane: verdict=unreadable lane=lint shards=0 order=unknown files=unknown tests=unknown max_shard_seconds=unknown bound_seconds=1200 headroom_pct=unknown exit=2"
+      "unit-lane: verdict=unreadable lane=lint shards=0 order=unknown files=unknown tests=unknown max_shard_seconds=unknown max_test_seconds=unknown bound_seconds=1200 headroom_pct=unknown exit=2"
+    );
+  });
+
+  it("refuses --timing outside --shard-line", () => {
+    const { code, err } = run([
+      "--lane",
+      "oss",
+      "--expected",
+      "2",
+      "--bound-seconds",
+      "1200",
+      "--timing",
+      "unit-timing.json",
+      dir,
+    ]);
+    expect(code).toBe(2);
+    expect(err.join("\n")).toContain(
+      "--manifest, --report and --timing belong to --shard-line"
     );
   });
 
@@ -509,35 +636,68 @@ describe("the command line", () => {
 });
 
 describe("the per-shard line", () => {
-  it("prints the shard's own figures", () => {
+  it("prints the shard's own figures, and writes the timing record the aggregate reads", () => {
     const shardDir = writeShard(2, {
       report: report(SPLIT[1], { seconds: 90, passed: 3, failed: 1 }),
+      timing: null,
     });
+    const timingPath = join(shardDir, "unit-timing.json");
     expect(
       shardLine({
         lane: "oss",
         manifestPath: join(shardDir, "unit-manifest.json"),
         reportPath: join(shardDir, "unit-report.json"),
         boundSeconds: 1200,
+        jobStartEpoch: JOB_START,
+        nowEpoch: JOB_START + 125,
+        timingPath,
       })
     ).toBe(
-      "unit-shard: lane=oss shard=2/2 order=longest files=2 tests=4 seconds=90.0 bound_seconds=1200"
+      "unit-shard: lane=oss shard=2/2 order=longest files=2 tests=4 seconds=125.0 test_seconds=90.0 bound_seconds=1200"
     );
+    expect(JSON.parse(readFileSync(timingPath, "utf8"))).toEqual(timing(125));
+    expect(verify().maxShardSeconds).toBe(125);
   });
 
-  it("names an absent report, keeping what the manifest says", () => {
-    const shardDir = writeShard(1, { report: null });
+  it("names an absent report, keeping what the manifest says, and still records the job time", () => {
+    const shardDir = writeShard(1, { report: null, timing: null });
     const reportPath = join(shardDir, "unit-report.json");
+    const timingPath = join(shardDir, "unit-timing.json");
     expect(
       shardLine({
         lane: "composed",
         manifestPath: join(shardDir, "unit-manifest.json"),
         reportPath,
         boundSeconds: 1200,
+        jobStartEpoch: JOB_START,
+        nowEpoch: JOB_START + 30,
+        timingPath,
       })
     ).toBe(
-      `unit-shard: lane=composed shard=1/2 order=longest files=unknown tests=unknown seconds=unknown bound_seconds=1200 verdict=unreadable input=${reportPath} reason=absent`
+      `unit-shard: lane=composed shard=1/2 order=longest files=unknown tests=unknown seconds=30.0 test_seconds=unknown bound_seconds=1200 verdict=unreadable input=${reportPath} reason=absent`
     );
+    expect(existsSync(timingPath)).toBe(true);
+  });
+
+  it("with no usable job start, reads the job time unknown and writes no timing record", () => {
+    const shardDir = writeShard(1, { timing: null });
+    const timingPath = join(shardDir, "unit-timing.json");
+    const options = {
+      lane: "oss",
+      manifestPath: join(shardDir, "unit-manifest.json"),
+      reportPath: join(shardDir, "unit-report.json"),
+      boundSeconds: 1200,
+      timingPath,
+    };
+    for (const [jobStartEpoch, nowEpoch] of [
+      [null, JOB_START],
+      [JOB_START, JOB_START - 5],
+    ]) {
+      expect(shardLine({ ...options, jobStartEpoch, nowEpoch })).toBe(
+        "unit-shard: lane=oss shard=1/2 order=longest files=2 tests=4 seconds=unknown test_seconds=60.0 bound_seconds=1200"
+      );
+    }
+    expect(existsSync(timingPath)).toBe(false);
   });
 
   it("names an unparseable manifest", () => {
@@ -548,6 +708,8 @@ describe("the per-shard line", () => {
       manifestPath,
       reportPath: join(shardDir, "unit-report.json"),
       boundSeconds: 1200,
+      jobStartEpoch: null,
+      nowEpoch: JOB_START,
     });
     expect(line).toMatch(
       new RegExp(
@@ -557,8 +719,8 @@ describe("the per-shard line", () => {
   });
 
   it("prints exactly one line and exits 0, whatever its inputs", () => {
-    const shardDir = writeShard(1, { report: null });
-    const { code, out } = run([
+    const shardDir = writeShard(1, { report: null, timing: null });
+    const argv = [
       "--shard-line",
       "--lane",
       "oss",
@@ -566,14 +728,25 @@ describe("the per-shard line", () => {
       join(shardDir, "unit-manifest.json"),
       "--report",
       join(shardDir, "unit-report.json"),
+      "--timing",
+      "unit-timing.json",
       "--bound-seconds",
       "1200",
-    ]);
+    ];
+    const { code, out } = run(argv, { JOB_START_EPOCH: String(JOB_START) });
     expect(code).toBe(0);
     expect(out).toHaveLength(1);
     expect(out[0]).toMatch(
-      /^unit-shard: lane=oss shard=1\/2 .* verdict=unreadable /
+      /^unit-shard: lane=oss shard=1\/2 .* seconds=45\.0 test_seconds=unknown .* verdict=unreadable /
     );
+    // --timing resolves against the step's working directory.
+    expect(
+      JSON.parse(readFileSync(join(dir, "unit-timing.json"), "utf8"))
+    ).toEqual(timing(45));
+
+    const unstamped = run(argv, { JOB_START_EPOCH: "08" });
+    expect(unstamped.out).toHaveLength(1);
+    expect(unstamped.out[0]).toContain(" seconds=unknown ");
 
     const usage = run([
       "--shard-line",
@@ -584,8 +757,202 @@ describe("the per-shard line", () => {
     ]);
     expect(usage.code).toBe(0);
     expect(usage.out).toEqual([
-      'unit-shard: lane=oss shard=unknown order=unknown files=unknown tests=unknown seconds=unknown bound_seconds=1200 verdict=unreadable input=arguments reason=usage detail="--manifest is required"',
+      'unit-shard: lane=oss shard=unknown order=unknown files=unknown tests=unknown seconds=unknown test_seconds=unknown bound_seconds=1200 verdict=unreadable input=arguments reason=usage detail="--manifest is required"',
     ]);
+  });
+});
+
+describe("the timing parsers", () => {
+  it("reads JOB_START_EPOCH as the soft-budget tripwire does", () => {
+    expect(parseJobStartEpoch(String(JOB_START))).toBe(JOB_START);
+    for (const text of [
+      undefined,
+      "",
+      "17e8",
+      " 1700000000",
+      "08",
+      "1599999999",
+      "123456789012",
+    ]) {
+      expect(parseJobStartEpoch(text), String(text)).toBeNull();
+    }
+  });
+
+  it("reads a timing record field by field, naming the first bad one", () => {
+    expect(parseTiming(timing(90))).toEqual(timing(90));
+    expect(() => parseTiming([])).toThrow("not a JSON object");
+    expect(() =>
+      parseTiming({
+        job_start_epoch: 1_599_999_999,
+        shard_line_epoch: JOB_START,
+      })
+    ).toThrow("job_start_epoch");
+    expect(() =>
+      parseTiming({ job_start_epoch: JOB_START, shard_line_epoch: "later" })
+    ).toThrow("shard_line_epoch");
+    expect(() =>
+      parseTiming({
+        job_start_epoch: JOB_START,
+        shard_line_epoch: JOB_START - 1,
+      })
+    ).toThrow("shard_line_epoch");
+  });
+});
+
+/** frontend-ci.yml's jobs, as GitHub reads them. */
+const WORKFLOW = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  ".github",
+  "workflows",
+  "frontend-ci.yml"
+);
+let workflowJobs = null;
+function jobs() {
+  workflowJobs ??= parseYaml(readFileSync(WORKFLOW, "utf8")).jobs;
+  return workflowJobs;
+}
+
+/** The one step of `jobId` named `name`. */
+function stepOf(jobId, name) {
+  const found = jobs()[jobId].steps.filter((s) => s.name === name);
+  expect(found, `${jobId}: steps named ${JSON.stringify(name)}`).toHaveLength(
+    1
+  );
+  return found[0];
+}
+
+describe("frontend-ci.yml's unit lanes, against this checker", () => {
+  describe.each([
+    ["oss", "unit-oss", "unit-oss-gate"],
+    ["composed", "unit-composed", "unit-composed-gate"],
+  ])("lane %s", (lane, shardId, gateId) => {
+    it("numbers its shards 1..N, and the test step's --shard and the gate's EXPECTED_SHARDS say N", () => {
+      const shards = jobs()[shardId];
+      const gate = jobs()[gateId];
+      const n = shards.strategy.matrix.shard.length;
+      expect(n).toBeGreaterThan(0);
+      expect(shards.strategy.matrix.shard).toEqual(
+        Array.from({ length: n }, (_, i) => i + 1)
+      );
+      expect(shards.strategy["fail-fast"]).toBe(false);
+      expect(stepOf(shardId, "Unit tests (this shard)").run).toContain(
+        `--shard="\${SHARD}/${n}"`
+      );
+      expect(gate.env.EXPECTED_SHARDS).toBe(String(n));
+      expect([gate.needs].flat()).toEqual([shardId]);
+      expect(gate.if).toBe("always()");
+    });
+
+    it("passes every checker call the shard job's own bound, in seconds", () => {
+      const shards = jobs()[shardId];
+      const bound = shards["timeout-minutes"] * 60;
+      const calls = [...shards.steps, ...jobs()[gateId].steps].flatMap((s) =>
+        [...String(s.run ?? "").matchAll(/--bound-seconds[= ](\d+)/g)].map(
+          (m) => Number(m[1])
+        )
+      );
+      expect(calls).toEqual([bound, bound]);
+    });
+
+    it("stamps the job's start first, and its shard line writes the files the gate reads", () => {
+      const first = jobs()[shardId].steps[0];
+      expect(first.name).toBe("Record job start time");
+      expect(first.run).toContain("JOB_START_EPOCH=");
+      expect(first.run).toContain("$GITHUB_ENV");
+      expect(first["working-directory"]).toBe("${{ github.workspace }}");
+
+      const line = stepOf(shardId, "Unit shard line");
+      expect(line.if).toBe("always()");
+      const words = String(line.run).trim().split(/\s+/);
+      const at = words.findIndex((w) => w.endsWith("verify-unit-shards.mjs"));
+      expect(at).toBeGreaterThan(-1);
+      const { args, error } = parseArgs(words.slice(at + 1));
+      expect(error).toBeNull();
+      expect(args).toMatchObject({
+        shardLine: true,
+        lane,
+        manifest: MANIFEST_FILE,
+        report: REPORT_FILE,
+        timing: TIMING_FILE,
+        positional: [],
+      });
+
+      const test = stepOf(shardId, "Unit tests (this shard)");
+      expect(test.env.VITEST_SHARD_MANIFEST).toBe(MANIFEST_FILE);
+      expect(test.run).toContain(`--outputFile.json=${REPORT_FILE}`);
+
+      const upload = stepOf(
+        shardId,
+        "Upload the shard's manifest, report and timing"
+      );
+      expect(upload.if).toBe("always()");
+      expect(upload.with.name).toBe(`unit-${lane}-\${{ matrix.shard }}`);
+      expect(
+        upload.with.path
+          .trim()
+          .split("\n")
+          .map((p) => p.trim())
+      ).toEqual(
+        [MANIFEST_FILE, REPORT_FILE, TIMING_FILE].map((f) => `frontend/${f}`)
+      );
+      expect(
+        stepOf(gateId, "Download the shards' manifests and reports").with
+          .pattern
+      ).toBe(`unit-${lane}-*`);
+    });
+
+    it("runs the gate's checker with this lane and the gate's shard count", () => {
+      const gate = jobs()[gateId];
+      const prove = stepOf(
+        gateId,
+        "Prove every collected file ran exactly once"
+      );
+      const array = /args=\(([^)]*)\)/.exec(prove.run);
+      expect(array).not.toBeNull();
+      const words = array[1]
+        .trim()
+        .split(/\s+/)
+        .map((w) =>
+          w === '"$EXPECTED_SHARDS"' ? gate.env.EXPECTED_SHARDS : w
+        );
+      const { args, error } = parseArgs(words);
+      expect(error).toBeNull();
+      expect(args).toMatchObject({
+        shardLine: false,
+        lane,
+        expected: gate.env.EXPECTED_SHARDS,
+        positional: [],
+      });
+      expect(prove.run).toContain(
+        'node frontend/scripts/verify-unit-shards.mjs "${args[@]}" unit-artifacts'
+      );
+    });
+  });
+
+  it("checks cloud-control out at the one head read for the run, in every job that checks it out", () => {
+    const users = Object.entries(jobs()).filter(([, job]) =>
+      (job.steps ?? []).some(
+        (s) => s.with?.repository === "qontinui/qontinui-cloud-control"
+      )
+    );
+    expect(users.map(([id]) => id)).toEqual(
+      expect.arrayContaining(["composed-cloud-build", "unit-composed"])
+    );
+    for (const [id, job] of users) {
+      expect([job.needs].flat(), id).toContain("cloud-control-head");
+      for (const s of job.steps.filter(
+        (s) => s.with?.repository === "qontinui/qontinui-cloud-control"
+      )) {
+        expect(s.with.ref, `${id}: ${s.name}`).toBe(
+          "${{ needs.cloud-control-head.outputs.sha }}"
+        );
+      }
+    }
+    expect(jobs()["cloud-control-head"].outputs.sha).toBe(
+      "${{ steps.head.outputs.sha }}"
+    );
   });
 });
 

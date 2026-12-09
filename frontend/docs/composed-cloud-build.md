@@ -304,12 +304,15 @@ What remains is not a gap but a **symmetric coupling**, and it is intended:
 
 | job | checks out | red until |
 |---|---|---|
-| qontinui-web `composed-cloud-build` | cloud-control `main` + this web PR | the cloud-control route lands |
+| qontinui-web `composed-cloud-build` and its `unit-composed` shards | cloud-control `main`, read once per run by `cloud-control-head`, + this web PR | the cloud-control route lands |
 | cloud-control `composed-typecheck` | qontinui-web `main` + this cc PR | the qontinui-web shim lands |
 
 Neither job pins a SHA, deliberately — a pin would make each gate go stale
 silently, and drift against the other repo's `main` is the thing they exist to
-report. The consequence is that a route addition is red on both sides at once
+report. (qontinui-web reads cloud-control's `main` once per run, in the
+`cloud-control-head` job, so its composed build and all four composed unit
+shards test the same commit: one read of the moving branch, not a pin.) The
+consequence is that a route addition is red on both sides at once
 until one lands, which is why *Adding a route* still says to land cloud-control
 first: see the reasoning there for why that is the only arm that can move.
 
