@@ -16,9 +16,10 @@
  *     --expected <n> --bound-seconds <s> [--write-durations <file>] <dir>
  *
  * finds every `unit-manifest.json` under <dir>, at any depth, pairs each with
- * the `unit-report.json` in the same directory, and prints this line LAST:
+ * the `unit-report.json` and, when there is one, the `unit-timing.json` in the
+ * same directory, and prints this line LAST:
  *
- *   unit-lane: verdict=<v> lane=<l> shards=<n> order=<o> files=<f> tests=<t> max_shard_seconds=<s> bound_seconds=<b> headroom_pct=<p> exit=<c>
+ *   unit-lane: verdict=<v> lane=<l> shards=<n> order=<o> files=<f> tests=<t> max_shard_seconds=<s> max_test_seconds=<s> bound_seconds=<b> headroom_pct=<p> exit=<c>
  *
  * The verdict is the first of these checks to fail, in this order:
  *
@@ -54,13 +55,24 @@
  *   tests              the tests the reports executed, numPassedTests +
  *                      numFailedTests summed: the count test-verify.sh reads
  *                      as tests_ran, since a skipped or todo test did not run;
- *   max_shard_seconds  the slowest shard's wall time by its own report
- *                      ({@link reportWallSeconds});
+ *   max_shard_seconds  the slowest shard's JOB time, by its timing record
+ *                      ({@link timingSeconds}): from the job's first step to
+ *                      its shard line, the span the job's `timeout-minutes`
+ *                      bounds (backend-ci's shard headroom reads the same
+ *                      span, as completed_at - started_at). `unknown` unless
+ *                      every shard read has a readable timing record;
+ *   max_test_seconds   the slowest shard's TEST time, by its own report
+ *                      ({@link reportWallSeconds}): a lower bound on its job
+ *                      time, which also counts checkout, install and setup;
  *   headroom_pct       100 x (1 - max_shard_seconds / bound_seconds), rounded.
  * A field reads `unknown` when nothing it needs could be read.
  *
  * When max_shard_seconds exceeds 70% of the bound, a `::warning` comes first:
- * the frontend twin of backend-ci's soft budget. With `--write-durations
+ * the frontend twin of backend-ci's soft budget. When it is unknown the
+ * warning reads max_test_seconds instead, a lower bound, so it fires only when
+ * the tests alone are past the budget, and it says the job time is unknown. An
+ * ok lane whose job time is unknown draws a second warning naming the shards
+ * with no timing record. Timing never decides the verdict. With `--write-durations
  * <file>`, an ok lane also writes the proposed `test-durations.json` from its
  * reports (`./test-durations.mjs`), so a refresh is a copy, not a
  * re-measurement.
@@ -68,15 +80,20 @@
  * ## Shard mode: each shard job's `if: always()` step, from `frontend/`
  *
  *   node scripts/verify-unit-shards.mjs --shard-line --lane <oss|composed> \
- *     --manifest unit-manifest.json --report unit-report.json --bound-seconds <s>
+ *     --manifest unit-manifest.json --report unit-report.json \
+ *     [--timing unit-timing.json] --bound-seconds <s>
  *
  * prints exactly one line and always exits 0:
  *
- *   unit-shard: lane=<l> shard=<k>/<n> order=<o> files=<n> tests=<t> seconds=<s> bound_seconds=<b>
+ *   unit-shard: lane=<l> shard=<k>/<n> order=<o> files=<n> tests=<t> seconds=<s> test_seconds=<s> bound_seconds=<b>
  *
- * with the fields above for one shard (`seconds` is its wall time). When an
- * input is absent or unreadable, the fields that depend on it read `unknown`
- * and the line ends `verdict=unreadable input=<path>
+ * with the fields above for one shard: `seconds` is its job time so far, from
+ * JOB_START_EPOCH (which the job's first step, "Record job start time",
+ * writes to $GITHUB_ENV) to now, and `test_seconds` its test time by its
+ * report. With `--timing <file>` and a usable JOB_START_EPOCH it also writes
+ * the shard's timing record to <file> for the aggregate, whatever else it
+ * could read. When an input is absent or unreadable, the fields that depend
+ * on it read `unknown` and the line ends `verdict=unreadable input=<path>
  * reason=<absent|unreadable|unparseable|malformed|usage>`.
  *
  * Imports only Node built-ins and `./test-durations.mjs`: the aggregate job
@@ -105,6 +122,12 @@ export const MANIFEST_FILE = "unit-manifest.json";
 
 /** vitest's JSON report, beside the manifest. */
 export const REPORT_FILE = "unit-report.json";
+
+/** The shard's timing record, beside the manifest: see {@link parseTiming}. */
+export const TIMING_FILE = "unit-timing.json";
+
+/** No job started before 2020: an earlier epoch is not a measurement. */
+const EARLIEST_EPOCH = 1_600_000_000;
 
 /** The lanes Frontend CI runs the suite in. */
 export const LANES = ["oss", "composed"];
@@ -135,10 +158,19 @@ const LIST_LIMIT = 10;
  */
 
 /**
+ * A shard's timing record: its job's start (JOB_START_EPOCH) and the moment
+ * its shard line ran, in whole seconds since the epoch.
+ * @typedef {object} Timing
+ * @property {number} job_start_epoch
+ * @property {number} shard_line_epoch
+ */
+
+/**
  * @typedef {object} Shard
  * @property {string} manifestPath
  * @property {Manifest} manifest
  * @property {Report | null} report null when its report is absent
+ * @property {Timing | null} timing null when its timing record is absent or unreadable
  */
 
 /**
@@ -151,10 +183,12 @@ const LIST_LIMIT = 10;
  * @property {number | null} files
  * @property {number | null} tests
  * @property {number | null} maxShardSeconds
+ * @property {number | null} maxTestSeconds
  * @property {number | null} headroomPct
  * @property {number} exit
  * @property {string[]} problems
  * @property {{ manifest: Manifest, report: Report }[]} read the shards whose manifest and report were both read
+ * @property {string[]} untimed the directories of the shards with no readable timing record
  */
 
 /**
@@ -292,6 +326,66 @@ export function reportWallSeconds(report) {
 }
 
 /**
+ * JOB_START_EPOCH as the soft-budget tripwire reads it: whole seconds, digits
+ * only and at most 11 of them, and no earlier than 2020. null otherwise.
+ * @param {string | undefined} text
+ * @returns {number | null}
+ */
+export function parseJobStartEpoch(text) {
+  if (text === undefined || !/^\d{1,11}$/.test(text)) return null;
+  const epoch = Number(text);
+  return epoch >= EARLIEST_EPOCH ? epoch : null;
+}
+
+/**
+ * A shard's timing record, checked field by field. Throws, naming the first
+ * bad one.
+ * @param {unknown} value
+ * @returns {Timing}
+ */
+export function parseTiming(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("not a JSON object");
+  }
+  const { job_start_epoch, shard_line_epoch } =
+    /** @type {Record<string, unknown>} */ (value);
+  if (!isCount(job_start_epoch) || job_start_epoch < EARLIEST_EPOCH) {
+    throw new Error("job_start_epoch is not an epoch in seconds");
+  }
+  if (!isCount(shard_line_epoch) || shard_line_epoch < job_start_epoch) {
+    throw new Error(
+      "shard_line_epoch is not an epoch at or after job_start_epoch"
+    );
+  }
+  return { job_start_epoch, shard_line_epoch };
+}
+
+/**
+ * A shard's job time, in seconds: from its job's first step to its shard line.
+ * @param {Timing} timing
+ * @returns {number}
+ */
+export function timingSeconds(timing) {
+  return timing.shard_line_epoch - timing.job_start_epoch;
+}
+
+/**
+ * The timing record beside a manifest, or null when it is absent or
+ * unreadable: it only sizes the headroom, so it never decides a verdict.
+ * @param {string} manifestPath
+ * @returns {Timing | null}
+ */
+function readTiming(manifestPath) {
+  const read = readJson(join(dirname(manifestPath), TIMING_FILE));
+  if (!read.ok) return null;
+  try {
+    return parseTiming(read.value);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The tests a report executed: passed + failed. A skipped or todo test did not.
  * @param {Report} report
  * @returns {number}
@@ -384,7 +478,18 @@ function summarize({ verdict, lane, boundSeconds, problems, shards }) {
     const wall = reportWallSeconds(report);
     if (wall !== null) walls.push(wall);
   }
-  const maxShardSeconds = walls.length === 0 ? null : Math.max(...walls);
+  const maxTestSeconds = walls.length === 0 ? null : Math.max(...walls);
+  /** @type {number[]} */
+  const jobs = [];
+  /** @type {string[]} */
+  const untimed = [];
+  for (const { manifestPath, timing } of shards) {
+    if (timing === null) untimed.push(dirname(manifestPath));
+    else jobs.push(timingSeconds(timing));
+  }
+  // The slowest of SOME shards is not the lane's slowest: all of them, or none.
+  const maxShardSeconds =
+    jobs.length === 0 || untimed.length > 0 ? null : Math.max(...jobs);
   const headroomPct =
     maxShardSeconds === null || boundSeconds === null
       ? null
@@ -398,10 +503,12 @@ function summarize({ verdict, lane, boundSeconds, problems, shards }) {
     files,
     tests,
     maxShardSeconds,
+    maxTestSeconds,
     headroomPct,
     exit: verdict === "ok" ? 0 : 1,
     problems,
     read,
+    untimed,
   };
 }
 
@@ -462,7 +569,12 @@ export function verifyLane({ dir, lane, expected, boundSeconds }) {
       );
       unreadable = true;
     }
-    shards.push({ manifestPath, manifest, report });
+    shards.push({
+      manifestPath,
+      manifest,
+      report,
+      timing: readTiming(manifestPath),
+    });
   }
   if (unreadable) return finish("unreadable");
 
@@ -613,6 +725,7 @@ export function formatLaneLine(result) {
     `files=${shown(result.files)}`,
     `tests=${shown(result.tests)}`,
     `max_shard_seconds=${shownSeconds(result.maxShardSeconds)}`,
+    `max_test_seconds=${shownSeconds(result.maxTestSeconds)}`,
     `bound_seconds=${shown(result.boundSeconds)}`,
     `headroom_pct=${shown(result.headroomPct)}`,
     `exit=${result.exit}`,
@@ -620,19 +733,47 @@ export function formatLaneLine(result) {
 }
 
 /**
- * The soft-budget warning, or null when the slowest shard is within 70% of the bound.
+ * The soft-budget warning, or null when the slowest shard is within 70% of
+ * the bound. It reads the slowest shard's job time; when that is unknown, its
+ * test time, a lower bound on the job time, so it never warns falsely, and it
+ * says which it read.
  * @param {LaneResult} result
  * @returns {string | null}
  */
 export function softBudgetWarning(result) {
-  const { maxShardSeconds, boundSeconds } = result;
-  if (maxShardSeconds === null || boundSeconds === null) return null;
-  if (maxShardSeconds <= SOFT_BUDGET_SHARE * boundSeconds) return null;
-  const share = Math.round((100 * maxShardSeconds) / boundSeconds);
+  const { maxShardSeconds, maxTestSeconds, boundSeconds } = result;
+  if (boundSeconds === null) return null;
+  const jobKnown = maxShardSeconds !== null;
+  const seconds = jobKnown ? maxShardSeconds : maxTestSeconds;
+  if (seconds === null || seconds <= SOFT_BUDGET_SHARE * boundSeconds) {
+    return null;
+  }
+  const share = Math.round((100 * seconds) / boundSeconds);
+  const measured = jobKnown
+    ? "the slowest shard's job ran"
+    : "the slowest shard's tests alone ran";
+  const unknownJob = jobKnown
+    ? ""
+    : " Its job time, which also counts checkout, install and setup, is unknown, so the job is further along than this.";
   return annotation(
     "warning",
     `Unit tests (${result.lane}) soft budget`,
-    `the slowest shard's tests ran ${shownSeconds(maxShardSeconds)} s, ${share}% of the ${boundSeconds} s job bound (soft budget ${Math.round(SOFT_BUDGET_SHARE * 100)}%): add a shard or refresh test-durations.json before the bound cancels one`
+    `${measured} ${shownSeconds(seconds)} s, ${share}% of the ${boundSeconds} s job bound (soft budget ${Math.round(SOFT_BUDGET_SHARE * 100)}%): add a shard or refresh test-durations.json before the bound cancels one.${unknownJob}`
+  );
+}
+
+/**
+ * The warning an ok lane draws when its job time is unknown, naming the shards
+ * with no readable timing record; null otherwise.
+ * @param {LaneResult} result
+ * @returns {string | null}
+ */
+export function jobTimeUnknownWarning(result) {
+  if (result.verdict !== "ok" || result.untimed.length === 0) return null;
+  return annotation(
+    "warning",
+    `Unit tests (${result.lane}) job time unknown`,
+    `no readable ${TIMING_FILE} beside ${listed(result.untimed)}, so max_shard_seconds and headroom_pct read unknown and the soft budget read test time, a lower bound. Each shard job's first step must be "Record job start time", and its shard line must pass --timing ${TIMING_FILE}.`
   );
 }
 
@@ -661,11 +802,21 @@ function token(value) {
 }
 
 /**
- * The one line a shard job prints, from its manifest and report. Never throws.
- * @param {{ lane: string, manifestPath: string, reportPath: string, boundSeconds: number | null }} options
+ * The one line a shard job prints, from its manifest, its report and its job's
+ * start; with `timingPath`, it also writes the shard's timing record there.
+ * Never throws.
+ * @param {{ lane: string, manifestPath: string, reportPath: string, boundSeconds: number | null, jobStartEpoch: number | null, nowEpoch: number, timingPath?: string }} options
  * @returns {string}
  */
-export function shardLine({ lane, manifestPath, reportPath, boundSeconds }) {
+export function shardLine({
+  lane,
+  manifestPath,
+  reportPath,
+  boundSeconds,
+  jobStartEpoch,
+  nowEpoch,
+  timingPath,
+}) {
   const fields = {
     lane,
     shard: "unknown",
@@ -673,8 +824,26 @@ export function shardLine({ lane, manifestPath, reportPath, boundSeconds }) {
     files: "unknown",
     tests: "unknown",
     seconds: "unknown",
+    test_seconds: "unknown",
     bound_seconds: shown(boundSeconds),
   };
+  // The job time first: it does not depend on anything vitest left behind.
+  if (jobStartEpoch !== null && nowEpoch >= jobStartEpoch) {
+    fields.seconds = shownSeconds(nowEpoch - jobStartEpoch);
+    if (timingPath !== undefined) {
+      /** @type {Timing} */
+      const timing = {
+        job_start_epoch: jobStartEpoch,
+        shard_line_epoch: nowEpoch,
+      };
+      try {
+        writeFileSync(timingPath, `${JSON.stringify(timing)}\n`);
+      } catch {
+        // The aggregate names a shard with no timing record, and this line
+        // stays one line.
+      }
+    }
+  }
   const line = (tail = "") =>
     `unit-shard: ${Object.entries(fields)
       .map(([key, value]) => `${key}=${token(value)}`)
@@ -722,7 +891,7 @@ export function shardLine({ lane, manifestPath, reportPath, boundSeconds }) {
   }
   fields.files = String(new Set(executedFiles(report, manifest.root)).size);
   fields.tests = String(executedTests(report));
-  fields.seconds = shownSeconds(reportWallSeconds(report));
+  fields.test_seconds = shownSeconds(reportWallSeconds(report));
   return line();
 }
 
@@ -735,6 +904,7 @@ export function shardLine({ lane, manifestPath, reportPath, boundSeconds }) {
  * @property {string | undefined} writeDurations
  * @property {string | undefined} manifest
  * @property {string | undefined} report
+ * @property {string | undefined} timing
  * @property {string[]} positional
  */
 
@@ -746,6 +916,7 @@ const VALUED_FLAGS = {
   "--write-durations": "writeDurations",
   "--manifest": "manifest",
   "--report": "report",
+  "--timing": "timing",
 };
 
 /**
@@ -763,6 +934,7 @@ export function parseArgs(argv) {
     writeDurations: undefined,
     manifest: undefined,
     report: undefined,
+    timing: undefined,
     positional: [],
   };
   /** @type {string | null} */
@@ -806,6 +978,8 @@ function positiveNumber(text) {
  * @property {(line: string) => void} out
  * @property {(line: string) => void} err
  * @property {string} cwd
+ * @property {Record<string, string | undefined>} env where the shard line reads JOB_START_EPOCH
+ * @property {() => number} now milliseconds since the epoch, as Date.now
  */
 
 /** @type {Io} */
@@ -813,11 +987,13 @@ const PROCESS_IO = {
   out: (line) => process.stdout.write(`${line}\n`),
   err: (line) => process.stderr.write(`${line}\n`),
   cwd: process.cwd(),
+  env: process.env,
+  now: () => Date.now(),
 };
 
 const USAGE = [
   "usage: node scripts/verify-unit-shards.mjs --lane <oss|composed> --expected <n> --bound-seconds <s> [--write-durations <file>] <dir>",
-  "       node scripts/verify-unit-shards.mjs --shard-line --lane <oss|composed> --manifest <file> --report <file> --bound-seconds <s>",
+  "       node scripts/verify-unit-shards.mjs --shard-line --lane <oss|composed> --manifest <file> --report <file> [--timing <file>] --bound-seconds <s>",
 ].join("\n");
 
 /**
@@ -852,7 +1028,7 @@ export function main(argv, io = PROCESS_IO) {
       args.report === undefined
     ) {
       io.out(
-        `unit-shard: lane=${shownLane} shard=unknown order=unknown files=unknown tests=unknown seconds=unknown bound_seconds=${shown(boundSeconds)} verdict=unreadable input=arguments reason=usage detail=${token(problem ?? "")}`
+        `unit-shard: lane=${shownLane} shard=unknown order=unknown files=unknown tests=unknown seconds=unknown test_seconds=unknown bound_seconds=${shown(boundSeconds)} verdict=unreadable input=arguments reason=usage detail=${token(problem ?? "")}`
       );
       return 0;
     }
@@ -862,6 +1038,10 @@ export function main(argv, io = PROCESS_IO) {
         manifestPath: resolve(io.cwd, args.manifest),
         reportPath: resolve(io.cwd, args.report),
         boundSeconds,
+        jobStartEpoch: parseJobStartEpoch(io.env.JOB_START_EPOCH),
+        nowEpoch: Math.floor(io.now() / 1000),
+        timingPath:
+          args.timing === undefined ? undefined : resolve(io.cwd, args.timing),
       })
     );
     return 0;
@@ -880,8 +1060,10 @@ export function main(argv, io = PROCESS_IO) {
     (args.positional.length !== 1
       ? "exactly one artifacts directory is required"
       : null) ??
-    (args.manifest !== undefined || args.report !== undefined
-      ? "--manifest and --report belong to --shard-line"
+    (args.manifest !== undefined ||
+    args.report !== undefined ||
+    args.timing !== undefined
+      ? "--manifest, --report and --timing belong to --shard-line"
       : null);
   const dir = args.positional[0];
   if (
@@ -920,6 +1102,8 @@ export function main(argv, io = PROCESS_IO) {
   }
   const warning = softBudgetWarning(result);
   if (warning !== null) io.out(warning);
+  const untimed = jobTimeUnknownWarning(result);
+  if (untimed !== null) io.out(untimed);
   if (args.writeDurations !== undefined) {
     if (result.verdict === "ok") {
       const target = resolve(io.cwd, args.writeDurations);

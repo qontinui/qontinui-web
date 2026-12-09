@@ -89,10 +89,11 @@ jobs:
     # inside the unit step. That step now runs as the `unit-oss` shards below,
     # so this job's loaded maximum is what remains: the steps before the old
     # unit step took up to 627 s (run 48090247994, job 147561609510; 239 s on
-    # run 48131047426), about 11.5 min with the inventory and the two advisory
-    # steps. 2 x 11.5 = 23, rounded up to 25 because what makes lint and tsc
-    # slow on some runs is not yet attributed (the plan's F1). The plan's
-    # Phase 3 re-sizes it from a week of measured loaded runs.
+    # run 48131047426), and the inventory and the two advisory steps after it
+    # took 7 s (green run 48127359815), so about 10.6 min. 2 x 10.6 = 21.2,
+    # and the bound is 25, not 22, because what makes lint and tsc slow on
+    # some runs is not yet attributed (the plan's F1). The plan's Phase 3
+    # re-sizes it from a week of measured loaded runs.
     #
     # The soft budget in this job's last step is 17 of these 25 minutes: the
     # two numbers move together, and that step's JOB_TIMEOUT_MINUTES must equal
@@ -316,6 +317,8 @@ jobs:
   #
   # The shard count is 4 in three places that move together: this matrix, the
   # `/4` of the test step's `--shard`, and `unit-oss-gate`'s EXPECTED_SHARDS.
+  # frontend/scripts/verify-unit-shards.test.mjs asserts they agree, and that
+  # every `--bound-seconds` here is this job's `timeout-minutes` in seconds.
   unit-oss:
     name: Unit tests (OSS) (shard ${{ matrix.shard }}/4)
     # Per shard, sized against the loaded mode (the plan's D4): about 44-54 s
@@ -325,7 +328,7 @@ jobs:
     # group on one shard. max(5, 2 x 8) = 16, rounded up to 20 because no
     # shard had run when it was set. The `--bound-seconds 1200` of the
     # unit-shard and unit-lane lines is this bound in seconds: change them
-    # together.
+    # together (the test named above the job asserts it).
     timeout-minutes: 20
     # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-4g] | [ubuntu-latest]
     runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
@@ -342,6 +345,14 @@ jobs:
       VITEST_MAX_WORKERS: 3
 
     steps:
+      # The clock for this shard's job time (`seconds=` in its unit-shard
+      # line, `max_shard_seconds` in the lane's), as in `lint-and-typecheck`:
+      # FIRST, so it counts checkout and install too, and anchored to the
+      # workspace root because it runs before checkout.
+      - name: Record job start time
+        working-directory: ${{ github.workspace }}
+        run: echo "JOB_START_EPOCH=$(date -u +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout qontinui-web
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -387,19 +398,21 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: npx vitest run --shard="${SHARD}/4" --reporter=default --reporter=json --outputFile.json=unit-report.json
 
-      # One `unit-shard:` line: order, files, tests, seconds and the bound.
-      # `always()`, so a red or bound-cancelled shard prints it too; a missing
-      # or unreadable input reads `verdict=unreadable` and is named. The script
-      # always exits 0.
+      # One `unit-shard:` line: order, files, tests, the job's seconds so far
+      # (from JOB_START_EPOCH), the tests' seconds, and the bound. It also
+      # writes the shard's timing record, the job's start and this moment, for
+      # `unit-oss-gate`'s max_shard_seconds. `always()`, so a red or
+      # bound-cancelled shard prints it too; a missing or unreadable input
+      # reads `verdict=unreadable` and is named. The script always exits 0.
       - name: Unit shard line
         if: always()
         working-directory: ./frontend
-        run: node scripts/verify-unit-shards.mjs --shard-line --lane oss --manifest unit-manifest.json --report unit-report.json --bound-seconds 1200
+        run: node scripts/verify-unit-shards.mjs --shard-line --lane oss --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --bound-seconds 1200
 
       # `unit-oss-gate`'s input, kept for a red shard too: the plan's Phase 3
       # reads a red shard's timeouts from its report up to 7 days after its
       # 7-day window, hence 14 days.
-      - name: Upload the shard's manifest and report
+      - name: Upload the shard's manifest, report and timing
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
@@ -407,6 +420,7 @@ jobs:
           path: |
             frontend/unit-manifest.json
             frontend/unit-report.json
+            frontend/unit-timing.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -481,7 +495,7 @@ jobs:
 
       # merge-multiple unset: each shard's artifact lands in its own
       # unit-artifacts/unit-oss-<k>/ directory, where the checker pairs its
-      # manifest with the report beside it.
+      # manifest with the report and the timing record beside it.
       - name: Download the shards' manifests and reports
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
@@ -493,7 +507,8 @@ jobs:
       # across them, the assigned lists disjoint with that set as their union,
       # each report's executed files equal to its shard's assignment, and more
       # than zero tests. It prints the `unit-lane:` line last and exits 0 only
-      # on `verdict=ok`. On a push to main it also writes the proposed
+      # on `verdict=ok`; its max_shard_seconds is the slowest shard's job time,
+      # from the timing records. On a push to main it also writes the proposed
       # durations file; WRITE_DURATIONS is empty on every other run, and it
       # reaches the command through `env:` only.
       - name: Prove every collected file ran exactly once
@@ -623,6 +638,49 @@ jobs:
           fi
           echo "refusal path OK (exit $rc, no marker written)"
 
+  # cloud-control's default-branch head, read ONCE per run, so the composed
+  # lane's five checkouts of it (`composed-cloud-build` and the four
+  # `unit-composed` shards) all get the same commit. Were each to check out
+  # the branch itself, a cloud-control merge between two of those checkouts
+  # would let one `Unit tests (composed)` verdict combine shards run against
+  # different commits, and the lane's checker could not see it: the collected
+  # files do not depend on cloud-control, so their digests would still agree.
+  # The branch still floats from run to run, deliberately
+  # (frontend/docs/composed-cloud-build.md): this is one read of it, not a
+  # pin. Plan
+  # 2026-12-06-web-backend-ci-clones-its-sibling-repos-unpinned-so-a-sibling-break-reds-web-pull-requests
+  # converts the composed checkout to frontend/cloud-control.pin; whichever of
+  # the two plans lands second makes that change here, and the five checkouts
+  # follow. cloud-control is public, so the read needs no token.
+  cloud-control-head:
+    name: Resolve cloud-control's head
+    # One network read of one ref. 5 is the job-cap formula's floor,
+    # max(5, 2 x the loaded maximum).
+    timeout-minutes: 5
+    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    outputs:
+      sha: ${{ steps.head.outputs.sha }}
+
+    steps:
+      # `HEAD` is the default branch, which is what a checkout with no `ref:`
+      # reads. Only a validated sha is echoed back.
+      - name: Read the head of cloud-control's default branch
+        id: head
+        run: |
+          set -uo pipefail
+          if ! line="$(timeout 60 git ls-remote https://github.com/qontinui/qontinui-cloud-control HEAD)"; then
+            echo "::error title=cloud-control's head is unknown::git ls-remote of qontinui/qontinui-cloud-control failed or timed out, so the composed lane has no cloud-control commit to check out."
+            exit 1
+          fi
+          sha="${line%%[[:space:]]*}"
+          if ! printf '%s' "$sha" | grep -Eqx '[0-9a-f]{40}'; then
+            echo "::error title=cloud-control's head is unknown::git ls-remote of qontinui/qontinui-cloud-control named no commit for HEAD, so the composed lane has no cloud-control commit to check out."
+            exit 1
+          fi
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "qontinui-cloud-control HEAD: ${sha}"
+
   composed-cloud-build:
     # Job cap, re-read against the LOADED mode (plan
     # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
@@ -666,6 +724,9 @@ jobs:
     #
     # See frontend/docs/composed-cloud-build.md.
     name: Composed cloud build (with @qontinui/cloud-control)
+    # One cloud-control commit for the whole composed lane: see
+    # `cloud-control-head`.
+    needs: [cloud-control-head]
     # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-16g] | [ubuntu-latest]
     runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
     # No VITEST_MAX_WORKERS pin, and no "Fleet-noun vocabulary (pinned)" or
@@ -687,11 +748,14 @@ jobs:
 
       # actions/checkout cannot write outside $GITHUB_WORKSPACE, so the
       # sibling lands inside it. The overlay script takes the path explicitly,
-      # so it does not have to be the usual `../qontinui-cloud-control`.
+      # so it does not have to be the usual `../qontinui-cloud-control`. It is
+      # the commit `cloud-control-head` read for this run, which the
+      # `unit-composed` shards check out too.
       - name: Checkout qontinui-cloud-control
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: qontinui/qontinui-cloud-control
+          ref: ${{ needs.cloud-control-head.outputs.sha }}
           path: .sibling/qontinui-cloud-control
           persist-credentials: false
 
@@ -808,9 +872,14 @@ jobs:
   #
   # The shard count is 4 in three places that move together: this matrix, the
   # `/4` of the test step's `--shard`, and `unit-composed-gate`'s
-  # EXPECTED_SHARDS.
+  # EXPECTED_SHARDS. frontend/scripts/verify-unit-shards.test.mjs asserts they
+  # agree, and that every `--bound-seconds` here is this job's
+  # `timeout-minutes` in seconds.
   unit-composed:
     name: Unit tests (composed) (shard ${{ matrix.shard }}/4)
+    # One cloud-control commit for the whole composed lane: see
+    # `cloud-control-head`.
+    needs: [cloud-control-head]
     # Per shard, as `unit-oss` (the plan's D4); the 1320 s that bound divides
     # by four is this lane's own largest unit step.
     timeout-minutes: 20
@@ -829,23 +898,31 @@ jobs:
       VITEST_MAX_WORKERS: 3
 
     steps:
+      # As in `unit-oss`.
+      - name: Record job start time
+        working-directory: ${{ github.workspace }}
+        run: echo "JOB_START_EPOCH=$(date -u +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout qontinui-web
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
-      # Copied as `composed-cloud-build` has it: cloud-control's DEFAULT
-      # branch, UNPINNED. Plan
+      # As `composed-cloud-build` has it: cloud-control's default branch at
+      # the one commit `cloud-control-head` read for this run, so the four
+      # shards and that job test the same cloud-control. It floats from run to
+      # run, deliberately; plan
       # 2026-12-06-web-backend-ci-clones-its-sibling-repos-unpinned-so-a-sibling-break-reds-web-pull-requests
-      # converts that job's checkout to resolve frontend/cloud-control.pin and
-      # adds a check for new unpinned sibling checkouts; this one (once per
-      # shard) joins its census, and whichever of the two plans lands second
-      # converts or allowlists it. actions/checkout cannot write outside
+      # converts the composed checkout to frontend/cloud-control.pin and adds a
+      # check for new unpinned sibling checkouts, and whichever of the two
+      # plans lands second points `cloud-control-head` at the pin or
+      # allowlists it. actions/checkout cannot write outside
       # $GITHUB_WORKSPACE, so the sibling lands inside it.
       - name: Checkout qontinui-cloud-control
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: qontinui/qontinui-cloud-control
+          ref: ${{ needs.cloud-control-head.outputs.sha }}
           path: .sibling/qontinui-cloud-control
           persist-credentials: false
 
@@ -892,10 +969,10 @@ jobs:
       - name: Unit shard line
         if: always()
         working-directory: ./frontend
-        run: node scripts/verify-unit-shards.mjs --shard-line --lane composed --manifest unit-manifest.json --report unit-report.json --bound-seconds 1200
+        run: node scripts/verify-unit-shards.mjs --shard-line --lane composed --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --bound-seconds 1200
 
       # `unit-composed-gate`'s input; kept 14 days, as in `unit-oss`.
-      - name: Upload the shard's manifest and report
+      - name: Upload the shard's manifest, report and timing
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
@@ -903,6 +980,7 @@ jobs:
           path: |
             frontend/unit-manifest.json
             frontend/unit-report.json
+            frontend/unit-timing.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -936,7 +1014,7 @@ jobs:
             skipped)
               # A skipped matrix with a green aggregate would be a vacuous
               # green: the gate would report success having tested nothing.
-              echo "::error title=Unit tests (composed) did not run::The shard matrix was SKIPPED, so no composed unit test ran. This is reported as a FAILURE rather than a pass, because a gate that tested nothing must never read green."
+              echo "::error title=Unit tests (composed) did not run::The shard matrix was SKIPPED, so no composed unit test ran. This is reported as a FAILURE rather than a pass, because a gate that tested nothing must never read green. The shards need the 'Resolve cloud-control's head' job: if it failed, its own check says why."
               exit 1
               ;;
             *)
