@@ -25,9 +25,15 @@
  * look up.
  *
  * The file is a JSON object, keys sorted, seconds rounded to the millisecond,
- * pretty-printed, so a refresh diff stays readable. A refresh is a copy of the
- * `test-durations.proposed.json` Frontend CI's unit aggregates write on a push
- * to main.
+ * pretty-printed, so a refresh diff stays readable. On a push to main, each of
+ * Frontend CI's two unit aggregates writes a `test-durations.proposed.json`,
+ * and a refresh is a copy of the OSS lane's: artifact
+ * `test-durations-proposed-oss`. Both lanes collect the same files, under the
+ * same bound, and pack by this one table. The OSS shape is the one the
+ * committed table was first measured in, and the one a checkout without the
+ * `@qontinui/cloud-control` overlay runs. The composed lane's table,
+ * `test-durations-proposed-composed`, measures the same files in the composed
+ * shape.
  *
  * This module also holds what the sequencer and the shard checker must agree
  * on byte for byte: the path basis ({@link rootRelative}), the sort

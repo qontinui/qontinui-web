@@ -410,7 +410,8 @@ describe("verifyLane, how it reads", () => {
     expect(missing.maxShardSeconds).toBeNull();
     expect(missing.headroomPct).toBeNull();
     expect(missing.maxTestSeconds).toBeNull();
-    expect(missing.slowestReadTestSeconds).toBe(60);
+    expect(missing.slowestTimedJobSeconds).toBe(950);
+    expect(missing.slowestUntimedTestSeconds).toBeNull();
 
     // Both arrived and are timed, but they come from a three-shard run.
     writeShard(1, {
@@ -444,7 +445,8 @@ describe("verifyLane, how it reads", () => {
     expect(result.maxShardSeconds).toBeNull();
     expect(result.headroomPct).toBeNull();
     expect(result.maxTestSeconds).toBeNull();
-    expect(result.slowestReadTestSeconds).toBe(70);
+    expect(result.slowestTimedJobSeconds).toBe(950);
+    expect(result.slowestUntimedTestSeconds).toBeNull();
   });
 
   it("reads no lane test time when a shard's report is absent, though its job time is whole", () => {
@@ -454,7 +456,7 @@ describe("verifyLane, how it reads", () => {
     const result = verify();
     expect(result.verdict).toBe("missing_shard");
     expect(result.maxTestSeconds).toBeNull();
-    expect(result.slowestReadTestSeconds).toBe(90);
+    expect(result.slowestTimedJobSeconds).toBe(100);
     expect(result.maxShardSeconds).toBe(100);
   });
 
@@ -584,17 +586,17 @@ describe("the command line", () => {
     ]);
     expect(code).toBe(0);
     expect(out[0]).toMatch(
-      /^::warning title=Unit tests \(oss\) soft budget::the slowest shard's tests alone ran 900\.0 s, 75%25 of the 1200 s job bound .* is unknown, so the job is further along than this\.$/
+      /^::warning title=Unit tests \(oss\) soft budget::the slowest untimed shard's tests alone ran 900\.0 s, 75%25 of the 1200 s job bound .* That shard has no timing record, and its job also counts checkout, install and setup, so the lane's slowest job ran longer than this\.$/
     );
     expect(out[1]).toBe(
-      `::warning title=Unit tests (oss) job time unknown::no readable unit-timing.json beside ${join(dir, "unit-oss-1")}, ${join(dir, "unit-oss-2")}, so max_shard_seconds and headroom_pct read unknown and the soft budget read test time, a lower bound. Each shard job's first step must be "Record job start time", and its shard line must pass --timing unit-timing.json.`
+      `::warning title=Unit tests (oss) job time unknown::no readable unit-timing.json beside ${join(dir, "unit-oss-1")}, ${join(dir, "unit-oss-2")}, so max_shard_seconds and headroom_pct read unknown, and the soft budget read those shards' test time, a lower bound on their job time. Each shard job's first step must be "Record job start time", and its shard line must pass --timing unit-timing.json.`
     );
     expect(out.at(-1)).toBe(
       "unit-lane: verdict=ok lane=oss shards=2 order=longest files=4 tests=8 max_shard_seconds=unknown max_test_seconds=900.0 bound_seconds=1200 headroom_pct=unknown exit=0"
     );
   });
 
-  it("with a shard missing, warns on the test time of the shards read, says a slower one may be missing, and prints no lane maximum", () => {
+  it("with a shard missing, warns on the job time of the timed shard read, says the lane's slowest ran at least that long, and prints no lane maximum", () => {
     writeShard(1, {
       report: report(SPLIT[0], { seconds: 900 }),
       timing: timing(950),
@@ -612,10 +614,92 @@ describe("the command line", () => {
     const warnings = out.filter((l) => l.startsWith("::warning "));
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(
-      /^::warning title=Unit tests \(oss\) soft budget::the slowest shard read ran its tests alone in 900\.0 s, 75%25 of the 1200 s job bound .* is unknown, so the job is further along than this\. Not every expected shard's test time was read, so a slower shard may be among the rest\.$/
+      /^::warning title=Unit tests \(oss\) soft budget::the slowest timed shard's job ran 950\.0 s, 79%25 of the 1200 s job bound .* The lane line's max_shard_seconds is unknown, so the lane's slowest job ran at least this long\.$/
     );
     expect(out.at(-1)).toMatch(
       /^unit-lane: verdict=missing_shard .* max_shard_seconds=unknown max_test_seconds=unknown bound_seconds=1200 headroom_pct=unknown exit=1$/
+    );
+  });
+
+  it("with one shard untimed, warns on a timed shard's job time when it is the larger figure, and names the untimed shard", () => {
+    writeShard(1, {
+      report: report(SPLIT[0], { seconds: 800 }),
+      timing: timing(1000),
+    });
+    writeShard(2, { timing: null });
+    const result = verify();
+    expect(result.verdict).toBe("ok");
+    expect(result.slowestTimedJobSeconds).toBe(1000);
+    // Only the untimed shard's test time: shard 1's 800 s is not among them.
+    expect(result.slowestUntimedTestSeconds).toBe(60);
+    const { code, out } = run([
+      "--lane",
+      "oss",
+      "--expected",
+      "2",
+      "--bound-seconds",
+      "1200",
+      dir,
+    ]);
+    expect(code).toBe(0);
+    expect(out[0]).toBe(
+      "::warning title=Unit tests (oss) soft budget::the slowest timed shard's job ran 1000.0 s, 83%25 of the 1200 s job bound (soft budget 70%25): add a shard or refresh test-durations.json before the bound cancels one. The lane line's max_shard_seconds is unknown, so the lane's slowest job ran at least this long."
+    );
+    expect(out[1]).toContain(
+      `job time unknown::no readable unit-timing.json beside ${join(dir, "unit-oss-2")}, so `
+    );
+    expect(out).toHaveLength(3);
+    expect(out.at(-1)).toBe(
+      "unit-lane: verdict=ok lane=oss shards=2 order=longest files=4 tests=8 max_shard_seconds=unknown max_test_seconds=800.0 bound_seconds=1200 headroom_pct=unknown exit=0"
+    );
+  });
+
+  it("with one shard untimed, warns on its test time when that is the larger figure, and says its job time is unknown", () => {
+    writeShard(1, {
+      report: report(SPLIT[0], { seconds: 690 }),
+      timing: timing(700),
+    });
+    writeShard(2, {
+      report: report(SPLIT[1], { seconds: 900 }),
+      timing: null,
+    });
+    const { code, out } = run([
+      "--lane",
+      "oss",
+      "--expected",
+      "2",
+      "--bound-seconds",
+      "1200",
+      dir,
+    ]);
+    expect(code).toBe(0);
+    expect(out[0]).toBe(
+      "::warning title=Unit tests (oss) soft budget::the slowest untimed shard's tests alone ran 900.0 s, 75%25 of the 1200 s job bound (soft budget 70%25): add a shard or refresh test-durations.json before the bound cancels one. That shard has no timing record, and its job also counts checkout, install and setup, so the lane's slowest job ran longer than this."
+    );
+    expect(out).toHaveLength(3);
+  });
+
+  it("reads a timed shard by its job time, not its test time, when another shard is untimed", () => {
+    // As at "reads the job time, not the test time" above, not a run that can
+    // happen: it pins that a timed shard's test time is never the figure.
+    writeShard(1, {
+      report: report(SPLIT[0], { seconds: 900 }),
+      timing: timing(835),
+    });
+    writeShard(2, { timing: null });
+    const { code, out } = run([
+      "--lane",
+      "oss",
+      "--expected",
+      "2",
+      "--bound-seconds",
+      "1200",
+      dir,
+    ]);
+    expect(code).toBe(0);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatch(
+      /^::warning title=Unit tests \(oss\) job time unknown::/
     );
   });
 
@@ -997,6 +1081,15 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
       const test = stepOf(shardId, "Unit tests (this shard)");
       expect(test.env.VITEST_SHARD_MANIFEST).toBe(MANIFEST_FILE);
       expect(test.run).toContain(`--outputFile.json=${REPORT_FILE}`);
+      // Naming any reporter drops vitest's defaults, and under GitHub Actions
+      // those add github-actions, which puts a failing test's error on its
+      // file and line in the pull request.
+      const reporters = [
+        ...String(test.run).matchAll(/--reporter[= ](\S+)/g),
+      ].map((m) => m[1]);
+      expect(reporters).toEqual(
+        expect.arrayContaining(["default", "github-actions", "json"])
+      );
 
       const upload = stepOf(
         shardId,
