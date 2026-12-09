@@ -75,16 +75,18 @@
  * A field reads `unknown` when nothing it needs could be read.
  *
  * When max_shard_seconds exceeds 70% of the bound, a `::warning` comes first:
- * the frontend twin of backend-ci's soft budget. When it is unknown the
- * warning reads the slowest test time among the shards read instead, a lower
- * bound, so it fires only when the tests alone are past the budget; it says
- * the job time is unknown and, when not every shard's test time was read, that
- * a slower shard may be among the rest. An
- * ok lane whose job time is unknown draws a second warning naming the shards
- * with no timing record. Timing never decides the verdict. With `--write-durations
- * <file>`, an ok lane also writes the proposed `test-durations.json` from its
- * reports (`./test-durations.mjs`), so a refresh is a copy, not a
- * re-measurement.
+ * the frontend twin of backend-ci's soft budget. When it is unknown, the
+ * warning reads each shard it found by the best figure that shard has: its
+ * job time where it was timed, otherwise its test time, a lower bound on its
+ * job time. It fires on the largest, and each of those is a lower bound on the
+ * lane's slowest job, so it never fires falsely. It says which kind of figure
+ * it read, and calls a shard's job time unknown only when that shard has no
+ * timing record. An ok lane whose job time is unknown draws a second warning
+ * naming the shards with no timing record. Timing never decides the verdict.
+ * With `--write-durations <file>`, an ok lane also writes the proposed
+ * `test-durations.json` from its reports (`./test-durations.mjs`), so a
+ * refresh is a copy, not a re-measurement. A refresh copies the OSS lane's
+ * table; `./test-durations.mjs` says why.
  *
  * ## Shard mode: each shard job's `if: always()` step, from `frontend/`
  *
@@ -193,7 +195,8 @@ const LIST_LIMIT = 10;
  * @property {number | null} tests
  * @property {number | null} maxShardSeconds
  * @property {number | null} maxTestSeconds
- * @property {number | null} slowestReadTestSeconds the slowest test time among the shards read: maxTestSeconds on a whole set, otherwise a lower bound on it
+ * @property {number | null} slowestTimedJobSeconds the slowest job time among the shards with a timing record: maxShardSeconds on a whole, timed set, otherwise a lower bound on the lane's slowest job
+ * @property {number | null} slowestUntimedTestSeconds the slowest test time among the shards with no timing record whose report gives one: a lower bound on those shards' job time
  * @property {number | null} headroomPct
  * @property {number} exit
  * @property {string[]} problems
@@ -497,14 +500,26 @@ function summarize({
     if (wall !== null) walls.push(wall);
   }
   const slowestReadTestSeconds = walls.length === 0 ? null : Math.max(...walls);
+  // Each shard's best figure for its job time: the job time itself where it
+  // was timed, otherwise its test time, a lower bound on it.
   /** @type {number[]} */
   const jobs = [];
+  /** @type {number[]} */
+  const untimedWalls = [];
   /** @type {string[]} */
   const untimed = [];
-  for (const { manifestPath, timing } of shards) {
-    if (timing === null) untimed.push(dirname(manifestPath));
-    else jobs.push(timingSeconds(timing));
+  for (const { manifestPath, report, timing } of shards) {
+    if (timing !== null) {
+      jobs.push(timingSeconds(timing));
+      continue;
+    }
+    untimed.push(dirname(manifestPath));
+    const wall = report === null ? null : reportWallSeconds(report);
+    if (wall !== null) untimedWalls.push(wall);
   }
+  const slowestTimedJobSeconds = jobs.length === 0 ? null : Math.max(...jobs);
+  const slowestUntimedTestSeconds =
+    untimedWalls.length === 0 ? null : Math.max(...untimedWalls);
   // The slowest of SOME shards is not the lane's slowest, in job time or in
   // test time: every expected shard, each read once and measured, or none. A
   // shard that never arrived is not in `untimed`, so the shards found cannot
@@ -539,7 +554,8 @@ function summarize({
     tests,
     maxShardSeconds,
     maxTestSeconds,
-    slowestReadTestSeconds,
+    slowestTimedJobSeconds,
+    slowestUntimedTestSeconds,
     headroomPct,
     exit: verdict === "ok" ? 0 : 1,
     problems,
@@ -770,43 +786,52 @@ export function formatLaneLine(result) {
 
 /**
  * The soft-budget warning, or null when the slowest shard is within 70% of
- * the bound. It reads the slowest shard's job time; when that is unknown, the
- * slowest test time among the shards read, a lower bound on the job time of
- * the slowest shard, so it never warns falsely. It says which it read, and
- * whether every shard's test time was among them.
+ * the bound. It reads the slowest shard's job time. When the lane's is
+ * unknown, it reads each shard by the best figure that shard has: its job
+ * time where it was timed, otherwise its test time, a lower bound on its job
+ * time. It warns on the largest, a lower bound on the lane's slowest job, so
+ * it never warns falsely. It says which kind of figure it read, and calls a
+ * shard's job time unknown only when that shard has no timing record.
  * @param {LaneResult} result
  * @returns {string | null}
  */
 export function softBudgetWarning(result) {
   const {
     maxShardSeconds,
-    maxTestSeconds,
-    slowestReadTestSeconds,
+    slowestTimedJobSeconds,
+    slowestUntimedTestSeconds,
     boundSeconds,
   } = result;
   if (boundSeconds === null) return null;
   const jobKnown = maxShardSeconds !== null;
-  const whole = jobKnown || maxTestSeconds !== null;
-  const seconds = jobKnown ? maxShardSeconds : slowestReadTestSeconds;
+  const byTest =
+    !jobKnown &&
+    slowestUntimedTestSeconds !== null &&
+    (slowestTimedJobSeconds === null ||
+      slowestUntimedTestSeconds > slowestTimedJobSeconds);
+  const seconds = jobKnown
+    ? maxShardSeconds
+    : byTest
+      ? slowestUntimedTestSeconds
+      : slowestTimedJobSeconds;
   if (seconds === null || seconds <= SOFT_BUDGET_SHARE * boundSeconds) {
     return null;
   }
   const share = Math.round((100 * seconds) / boundSeconds);
   const measured = jobKnown
     ? "the slowest shard's job ran"
-    : whole
-      ? "the slowest shard's tests alone ran"
-      : "the slowest shard read ran its tests alone in";
-  const unknownJob = jobKnown
+    : byTest
+      ? "the slowest untimed shard's tests alone ran"
+      : "the slowest timed shard's job ran";
+  const lowerBound = jobKnown
     ? ""
-    : " Its job time, which also counts checkout, install and setup, is unknown, so the job is further along than this.";
-  const partial = whole
-    ? ""
-    : " Not every expected shard's test time was read, so a slower shard may be among the rest.";
+    : byTest
+      ? " That shard has no timing record, and its job also counts checkout, install and setup, so the lane's slowest job ran longer than this."
+      : " The lane line's max_shard_seconds is unknown, so the lane's slowest job ran at least this long.";
   return annotation(
     "warning",
     `Unit tests (${result.lane}) soft budget`,
-    `${measured} ${shownSeconds(seconds)} s, ${share}% of the ${boundSeconds} s job bound (soft budget ${Math.round(SOFT_BUDGET_SHARE * 100)}%): add a shard or refresh test-durations.json before the bound cancels one.${unknownJob}${partial}`
+    `${measured} ${shownSeconds(seconds)} s, ${share}% of the ${boundSeconds} s job bound (soft budget ${Math.round(SOFT_BUDGET_SHARE * 100)}%): add a shard or refresh test-durations.json before the bound cancels one.${lowerBound}`
   );
 }
 
@@ -821,7 +846,7 @@ export function jobTimeUnknownWarning(result) {
   return annotation(
     "warning",
     `Unit tests (${result.lane}) job time unknown`,
-    `no readable ${TIMING_FILE} beside ${listed(result.untimed)}, so max_shard_seconds and headroom_pct read unknown and the soft budget read test time, a lower bound. Each shard job's first step must be "Record job start time", and its shard line must pass --timing ${TIMING_FILE}.`
+    `no readable ${TIMING_FILE} beside ${listed(result.untimed)}, so max_shard_seconds and headroom_pct read unknown, and the soft budget read those shards' test time, a lower bound on their job time. Each shard job's first step must be "Record job start time", and its shard line must pass --timing ${TIMING_FILE}.`
   );
 }
 
