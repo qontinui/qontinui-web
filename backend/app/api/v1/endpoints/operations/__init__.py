@@ -5383,11 +5383,13 @@ async def get_coord_alerts(
     Exposes ALL alert kinds. Its operator PAGE is gone (plan
     ``2026-09-18-notifications-are-agent-actions-and-alerts-are-agent-work``
     D7), but the read API stays for its consumers: the console's
-    ``RedMainBanner`` (``?kind=red_main``, reading each row's ``claimed`` /
-    ``claim`` fields) and agent tooling. The kind vocabulary is **served by
-    the API** — coord returns the distinct kind list in the response, so
-    neither this proxy nor a caller hardcodes it (an enumeration here went
-    stale the moment a new watcher shipped).
+    ``RedMainBanner`` (``?kind=red_main&kind=deploy_red``, reading each
+    row's ``claimed`` / ``claim`` fields, and on a ``deploy_red`` row coord's
+    live ``detail.blocks_merging`` plus ``detail.blocking_workflows`` — the
+    workflow(s) a blocking row is on) and agent tooling. The kind
+    vocabulary is **served by the API** — coord returns the distinct kind
+    list in the response, so neither this proxy nor a caller hardcodes it
+    (an enumeration here went stale the moment a new watcher shipped).
 
     ``severity`` and ``kind`` are REPEATABLE
     (``?kind=stale_wip&kind=red_main``) so the UI can multi-select; they
@@ -5937,18 +5939,24 @@ async def get_domain_cost(
     named in the response's ``roster_source``) and for ``shared``, coord
     reports work units by
     status class, wall-clock, PRs, sessions, operator touches and tokens, each
-    in the ``{value, coverage_n, population_n, basis}`` shape; the marginal
-    cost ratio ``R`` per dimension with its coverage floor; and a ``verdict``
-    by fixed comparison. Beside them: ``unmapped_areas``,
-    ``unattributed_units_n``, ``roster_source`` and ``computed_at``.
+    in the ``{value, coverage_n, population_n, basis}`` shape. Then
+    ``comparisons``: one entry per ordered pair the roster's ``compare``
+    declares, in that order, each with the marginal cost ratio ``R`` per
+    dimension, its coverage floor and a ``verdict`` (``[]`` with
+    ``comparisons_reason: "no_compare_declared"`` when the roster declares no
+    pair). Beside them: ``unmapped_areas``, ``unattributed_units_n``,
+    ``roster_source`` and ``computed_at``.
 
     Unknown is first-class on this wire and the proxy preserves it: a
     dimension with no producer arrives as ``value: null`` with a ``reason``
-    (``tokens`` and the session-trailer arm ship ``"no_producer"``), a
-    dimension below its coverage floor arrives with ``R: null``, and an
-    unreadable roster arrives as HTTP 200 with ``roster: null`` plus
-    ``roster_error`` and every ratio ``null`` — never an empty domain list. A
-    database failure is coord's typed error, raised here, never zeros.
+    (``tokens`` and the session-trailer arm ship ``"no_producer"``, and
+    ``sessions`` ships ``"allocations_pruned"`` because coord prunes the
+    allocation rows it would count), a ratio below its coverage floor arrives
+    as ``R: null``, and an unreadable roster arrives as HTTP 200 with
+    ``roster: null`` plus ``roster_error``, ``domains`` and ``comparisons``
+    null and ``comparisons_reason: "roster_unavailable"`` — never an empty
+    domain list. A database failure is coord's typed error, raised here,
+    never zeros.
 
     ``as_of`` is forwarded verbatim when set; coord owns its grammar. The body
     is passed through untouched — no ``response_model`` — so a field coord
@@ -6392,6 +6400,129 @@ class DispatchRoleRequestBody(BaseModel):
         return self
 
 
+#: Roles that OPEN the ``ci`` lane (plan ``2026-10-02-fleet-machine-roles-
+#: workhorse-bench-ci-node`` §D1, Amendments A2/A6): only ``workhorse`` and
+#: ``ci_node``. An ALLOW-list on purpose: ``bench`` is being renamed
+#: ``testbed`` and any other role name coord may add closes the lane until it
+#: is listed here. An unassigned machine (no role row) stays open — it
+#: behaves as it did before roles.
+_CI_OPENING_ROLES = frozenset({"workhorse", "ci_node"})
+
+
+class DispatchRoleUnreadable(Exception):
+    """The machine's dispatch role could not be established.
+
+    Callers deciding whether to ALLOW something (``enabled: true``) fail
+    closed on this, never read it as "role open".
+    """
+
+
+class DispatchRoleNotInRoster(DispatchRoleUnreadable):
+    """Coord answered, and the device is not in its dispatch-roles roster."""
+
+
+def _device_ids_of(machine: dict[str, Any]) -> set[str]:
+    out: set[str] = set()
+    if isinstance(machine.get("device_id"), str):
+        out.add(machine["device_id"].lower())
+    listed = machine.get("device_ids")
+    if isinstance(listed, list):
+        for item in listed:
+            if isinstance(item, str):
+                out.add(item.lower())
+            elif isinstance(item, dict) and isinstance(item.get("device_id"), str):
+                out.add(item["device_id"].lower())
+    return out
+
+
+def dispatch_role_closes_ci(role_name: str | None) -> bool:
+    """True when a role NAME closes the ``ci`` lane (``None`` = unassigned)."""
+    return role_name is not None and role_name not in _CI_OPENING_ROLES
+
+
+async def read_ci_lane_closed_by_role(
+    device_id: UUID, *, bearer: str | None, request: Request
+) -> bool:
+    """Does this device's dispatch role close the ``ci`` lane?
+
+    Reads coord's ``GET /coord/fleet/dispatch-roles`` through
+    :func:`_proxy_coord_get` — the same read the console's Roles panel uses —
+    and raises :class:`DispatchRoleUnreadable` for every shape that does not
+    prove an answer (coord down, a non-``known`` body, the device absent from
+    a roster that may be incomplete). ``bearer`` is the caller's token, passed
+    explicitly because the devenv routes do not run ``get_tenant_id``.
+
+    The tenant-switcher selection is read off ``request`` HERE, beside the hop
+    that forwards it, as ``_tenant_headers`` does for every other proxy: coord
+    re-scopes an OPERATOR to it only when they are a member of that tenant
+    (``auth::apply_active_tenant_override``), and ignores it for a device
+    token, whose tenant is its own claim.
+    """
+    headers: dict[str, str] = {}
+    if bearer:
+        headers["Authorization"] = f"Bearer {bearer}"
+    active = request.headers.get(ACTIVE_TENANT_HEADER)
+    if active:
+        headers[ACTIVE_TENANT_HEADER] = active
+    try:
+        body = await _proxy_coord_get(
+            "/coord/fleet/dispatch-roles", headers=headers or None
+        )
+    except HTTPException as exc:
+        raise DispatchRoleUnreadable(
+            f"coord answered {exc.status_code} to the dispatch-roles read"
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - any failure is UNKNOWN, not "open"
+        raise DispatchRoleUnreadable(f"dispatch-roles read failed: {exc}") from exc
+    if not isinstance(body, dict) or body.get("state") != "known":
+        raise DispatchRoleUnreadable("coord did not serve a known dispatch-roles read")
+    machines = body.get("machines")
+    if not isinstance(machines, list):
+        raise DispatchRoleUnreadable("dispatch-roles read carried no machine roster")
+    wanted = str(device_id).lower()
+    matched = False
+    for m in machines:
+        if not isinstance(m, dict) or wanted not in _device_ids_of(m):
+            continue
+        matched = True
+        role = m.get("role")
+        name = role.get("dispatch_role") if isinstance(role, dict) else None
+        if dispatch_role_closes_ci(name):
+            return True
+    if not matched:
+        if _roster_is_complete(body):
+            raise DispatchRoleNotInRoster(
+                "device is not in coord's dispatch-roles roster for this project"
+            )
+        # Coord leaves out a machine that has no role and has not been seen
+        # for 30 days (``ROSTER_WINDOW_DAYS``), and cuts the device read at a
+        # row cap. Either may be why this device is absent, so its absence
+        # proves nothing about which project it is in.
+        raise DispatchRoleUnreadable(
+            "this machine is absent from coord's dispatch-roles roster, which "
+            "leaves out a machine that has no role and has not been seen for "
+            "30 days; bring the machine online so the coordinator sees it, "
+            "then try again"
+        )
+    return False
+
+
+def _roster_is_complete(body: dict[str, Any]) -> bool:
+    """True only when coord says its roster left NO machine out.
+
+    ``older_machines_omitted`` and ``roster_truncated`` are how coord says it
+    did. A field that is absent or not of its type (a coord predating it) is
+    UNKNOWN, never "complete".
+    """
+    omitted = body.get("older_machines_omitted")
+    return (
+        isinstance(omitted, int)
+        and not isinstance(omitted, bool)
+        and omitted == 0
+        and body.get("roster_truncated") is False
+    )
+
+
 @router.get("/fleet/dispatch-roles")
 async def get_fleet_dispatch_roles(
     tenant_id: UUID = Depends(get_tenant_id),
@@ -6415,13 +6546,21 @@ async def get_fleet_dispatch_roles(
 async def put_fleet_dispatch_role(
     body: DispatchRoleRequestBody,
     tenant_id: UUID = Depends(require_coord_tenant_admin),
+    db: AsyncSession = Depends(get_async_db),
 ) -> Any:
     """Set one machine's dispatch role (operator-only).
 
     Affects NEW dispatch only: sessions and CI jobs already placed on the
-    machine run to their end (§D9). The GitHub-label (Phase 4) and CI-node
-    switch (Phase 5) effects are coord's and web's later phases — nothing on
-    this path claims them.
+    machine run to their end (§D9). The GitHub-label effect is coord's.
+
+    The CI-node switch is derived from the role (§D8): coord holds no copy of
+    the desired CI-node config, so after coord's PUT succeeds THIS hop
+    re-publishes the STORED ``ci_node_config`` through the existing
+    ``/devenv/ci-node-dispatch`` path — ``enabled`` forced false when the new
+    role closes ``ci``, unchanged when it opens it. The stored row is never
+    modified, so the operator's allowlist survives any number of role changes.
+    A failed re-publish never hides the successful role write: it is returned
+    as ``ci_node_republish`` on the (200) response.
     """
     wire: dict[str, Any] = {
         "dispatch_role": body.dispatch_role,
@@ -6432,12 +6571,54 @@ async def put_fleet_dispatch_role(
         wire["device_id"] = str(body.device_id)
     else:
         wire["ci_host_name"] = body.ci_host_name
-    return await _proxy_coord_put(
+    result = await _proxy_coord_put(
         "/coord/fleet/dispatch-role",
         wire,
         tenant_id=tenant_id,
         structured_errors=True,
     )
+    republish = await _republish_ci_node_config_for_role(body, db)
+    if isinstance(result, dict):
+        return {**result, "ci_node_republish": republish}
+    return {"coord": result, "ci_node_republish": republish}
+
+
+async def _republish_ci_node_config_for_role(
+    body: DispatchRoleRequestBody, db: AsyncSession
+) -> dict[str, Any]:
+    """Re-publish the stored CI-node config after a role write; never raises."""
+    # Lazy: ``devenv`` is a sibling endpoint module and must not be imported at
+    # this module's load.
+    from app.api.v1.endpoints import devenv as devenv_endpoint
+
+    if body.device_id is None:
+        # A CI-host role is keyed on a runner host name, not a device; the
+        # devenv machine row is keyed on the device, so there is no stored
+        # config to find from here. Said, not silently skipped.
+        return {"status": "skipped", "reason": "ci_host_role_not_device_keyed"}
+    try:
+        machine = await db.scalar(
+            select(devenv_endpoint.Machine).where(
+                devenv_endpoint.Machine.coord_device_id == body.device_id,
+                devenv_endpoint.Machine.revoked_at.is_(None),
+            )
+        )
+        if machine is None:
+            return {"status": "skipped", "reason": "no_machine_for_device"}
+        return await devenv_endpoint.republish_stored_ci_node_config(
+            machine,
+            # The same headers the role write was forwarded with: the bearer
+            # and the tenant-switcher selection it was written in.
+            coord_headers=_tenant_headers(None),
+            force_disabled=dispatch_role_closes_ci(body.dispatch_role),
+        )
+    except Exception as exc:  # noqa: BLE001 - must not mask the role write
+        logger.warning(
+            "ci_node_republish_failed",
+            device_id=str(body.device_id),
+            exc_type=type(exc).__name__,
+        )
+        return {"status": "failed", "reason": "republish_error"}
 
 
 # ---- Machines, CI-host joins and maintenance windows ---------------------
@@ -10340,8 +10521,11 @@ class RepoCiRow(BaseModel):
     """One repo's CI status, mirroring coord's ``RepoCiRow`` wire shape.
 
     ``main_verdict`` is coord's ``MainCiStatus`` rendering (``green`` /
-    ``red`` / ``unknown`` / ``vacuously_green``); any amber tone is a frontend
-    derivation from ``open_pr_checks`` counts, not a backend value.
+    ``red`` / ``unknown`` / ``vacuously_green`` / ``deploy_red``); any amber
+    tone is a frontend derivation from ``open_pr_checks`` counts, not a backend
+    value. ``deploy_red`` means main is green FOR MERGING while a push-only
+    deploy workflow is red, so it does NOT block merges; the field stays a
+    plain string so a token coord adds later is not refused here.
     ``vacuously_green`` is coord's zero-baseline arm — no required check has
     ever reported on main, so "green" is an absence of evidence, not a pass.
 
@@ -10365,7 +10549,8 @@ class RepoCiRow(BaseModel):
 
     repo: str
     main_verdict: str = Field(
-        ..., description='"green" | "red" | "unknown" | "vacuously_green"'
+        ...,
+        description='"green" | "red" | "unknown" | "vacuously_green" | "deploy_red"',
     )
     open_pr_checks: dict[str, int] = Field(
         ..., description="counts keyed by 'success' | 'failure' | 'pending'"

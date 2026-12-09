@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { fetchPlans, planRowsOf } from "@/lib/api/operations/coordPlans";
-import { fetchGatesList } from "@/lib/api/operations/coordGates";
+import {
+  fetchGatesList,
+  gatesListEnvelope,
+} from "@/lib/api/operations/coordGates";
 import {
   applySchedule,
   blankMilestone,
@@ -74,6 +77,13 @@ export function InitiativeSchedulePanel({
 
   const [workUnits, setWorkUnits] = useState<string[]>([]);
   const [gates, setGates] = useState<string[]>([]);
+  // What the gate suggestions are: coord's default page is the newest 100 of
+  // any verdict, so the label says how many of how many (plan
+  // 2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200
+  // Phase 3). `null` until the read answers.
+  const [gateSuggestionNote, setGateSuggestionNote] = useState<string | null>(
+    null
+  );
   const [pickersFailed, setPickersFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -86,10 +96,13 @@ export function InitiativeSchedulePanel({
         ]);
         if (cancelled) return;
         setWorkUnits(planRowsOf(plans).map((row) => row.slug));
-        const rows = Array.isArray(gateList)
-          ? gateList
-          : (gateList.gates ?? []);
-        setGates(rows.map((g) => g.gate_id));
+        const envelope = gatesListEnvelope(gateList);
+        setGates(envelope.rows.map((g) => g.gate_id));
+        setGateSuggestionNote(
+          envelope.total !== null
+            ? `Gate suggestions: newest ${envelope.shown} of ${envelope.total} gates; any id can be typed.`
+            : `Gate suggestions: newest ${envelope.shown} gates; any id can be typed.`
+        );
       } catch {
         // Suggestions only: the fields stay typeable, nothing is guessed.
         if (!cancelled) setPickersFailed(true);
@@ -291,6 +304,14 @@ export function InitiativeSchedulePanel({
             <option key={id} value={id} />
           ))}
         </datalist>
+        {gateSuggestionNote && !pickersFailed ? (
+          <p
+            className="text-xs text-muted-foreground"
+            data-testid="schedule-gate-suggestions-note"
+          >
+            {gateSuggestionNote}
+          </p>
+        ) : null}
         {pickersFailed ? (
           <p
             className="text-xs text-muted-foreground"
