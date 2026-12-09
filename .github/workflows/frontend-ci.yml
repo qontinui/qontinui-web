@@ -312,8 +312,9 @@ jobs:
   # (frontend/src/test/shardSequencer.ts) assigns it: a duration-weighted
   # split over frontend/test-durations.json that keeps the
   # presentation-readiness group (the arming test and every proof file, which
-  # must run in ONE vitest run) on a single shard. `unit-oss-gate` proves on
-  # every run that the shards' union is the whole collected suite.
+  # must run in ONE vitest run) on a single shard. When every shard passes,
+  # `unit-oss-gate` proves that the shards' union is the whole collected
+  # suite; a shard that did not pass reds the lane before that check runs.
   #
   # The shard count is 4 in three places that move together: this matrix, the
   # `/4` of the test step's `--shard`, and `unit-oss-gate`'s EXPECTED_SHARDS.
