@@ -668,16 +668,23 @@ requires_bash = pytest.mark.skipif(
 def _exec(script: str, env: dict[str, str], tmp_path: Path) -> str:
     """Run a workflow `run:` body under GitHub's ACTUAL shell flags.
 
-    GitHub invokes `run:` as `bash --noprofile --norc -eo pipefail {0}`. The
-    `-e` matters: the bodies only `set -uo pipefail` themselves, so a harness
-    without `-e` runs them under strictly WEAKER semantics than production and
-    cannot see an abort. That is the exact axis the leading-zero arithmetic bug
-    fails on -- `08` exits 1 under `-e` and 0 without it -- so a harness missing
-    the flag would pass a body that reds the lane.
+    Every marker and tripwire step names no shell, under no
+    `defaults.run.shell` (`test_every_executed_step_names_no_shell` pins it),
+    and GitHub runs such a step as `bash -e {0}`: the body written to a file,
+    under `-e` and nothing else. (`bash --noprofile --norc -eo pipefail {0}`
+    is its command for `shell: bash`.) The `-e` matters: the bodies only
+    `set -uo pipefail` themselves, so a harness without `-e` runs them under
+    strictly WEAKER semantics than production and cannot see an abort. That
+    is the exact axis the leading-zero arithmetic bug fails on -- `08` exits
+    1 under `-e` and 0 without it -- so a harness missing the flag would pass
+    a body that reds the lane. Nothing is added to it either: a harness that
+    set pipefail itself would hide a body that stopped setting it, and a
+    pipeline's status decides which arm a condition takes.
     """
+    step_file = tmp_path / "step.sh"
+    step_file.write_text(script, encoding="utf-8", newline="\n")
     proc = subprocess.run(
-        [bash, "--noprofile", "--norc", "-eo", "pipefail", "-s"],
-        input=script,
+        [bash, "-e", str(step_file)],
         env=env,
         capture_output=True,
         text=True,
@@ -688,6 +695,33 @@ def _exec(script: str, env: dict[str, str], tmp_path: Path) -> str:
         f"{proc.returncode}\nstderr:\n{proc.stderr}"
     )
     return proc.stdout
+
+
+def test_every_executed_step_names_no_shell():
+    """`_exec` runs every marker and tripwire body as `bash -e {0}`, GitHub's
+    command for a step that names no shell under no `defaults.run.shell`.
+
+    A carrier that named one (`shell: bash` adds `--noprofile --norc -o
+    pipefail`) would run in production under flags the harness does not use,
+    so the premise is pinned per STEP, like the identity tests above.
+    """
+    checked = 0
+    for workflow, job_id, job, step in [*_marker_steps(), *_tripwire_steps()]:
+        doc = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))
+        shell = (
+            step.get("shell")
+            or ((job.get("defaults") or {}).get("run") or {}).get("shell")
+            or ((doc.get("defaults") or {}).get("run") or {}).get("shell")
+        )
+        assert shell is None, (
+            f"{workflow}:{job_id} runs {step['name']!r} under shell {shell!r}, "
+            "but `_exec` runs it as `bash -e`; run it under that shell's flags"
+        )
+        checked += 1
+    assert checked >= len(MARKER_SITES) + len(TRIPWIRE_SITES), (
+        f"only {checked} marker and tripwire steps checked across "
+        f"{len(MARKER_SITES) + len(TRIPWIRE_SITES)} sites; the scan missed some"
+    )
 
 
 def _run_marker(
