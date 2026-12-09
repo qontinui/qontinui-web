@@ -26,7 +26,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 TEST_TENANT_ID = uuid4()
@@ -59,6 +59,14 @@ def _build_test_app() -> FastAPI:
         operations_module._caller_bearer.set(TEST_BEARER)
         return TEST_TENANT_ID
 
+    from app.api.deps import get_async_db
+
+    async def _db_override():
+        db = MagicMock()
+        db.scalar = AsyncMock(return_value=getattr(test_app, "fake_machine", None))
+        yield db
+
+    test_app.dependency_overrides[get_async_db] = _db_override
     test_app.dependency_overrides[get_tenant_id] = _tenant_override
     test_app.dependency_overrides[require_coord_tenant_admin] = _tenant_override
     test_app.include_router(operations_router, prefix="/api/v1/operations")
@@ -321,7 +329,11 @@ class TestWriteAnswerPassesThrough:
             coord_resp=_mock_response(200, answer),
         )
         assert resp.status_code == 200
-        assert resp.json() == answer
+        # Coord's body is untouched; the only addition is the web-side
+        # `ci_node_republish` outcome (a CI-host role has nothing to republish).
+        extra = resp.json()
+        assert extra.pop("ci_node_republish")["status"] == "skipped"
+        assert extra == answer
         assert resp.json()["live_sessions_on_machine"] is None
 
 
@@ -396,3 +408,434 @@ def test_the_write_is_admin_gated_before_any_coord_call() -> None:
     assert mock_instance.put.await_count == 0
     assert resp.status_code == 403
     assert "not_coord_tenant_admin" in resp.text
+
+
+# ---------------------------------------------------------------------------
+# CI-node switch derived from the role (plan fleet-machine-roles D8, Phase 5)
+# ---------------------------------------------------------------------------
+
+
+class TestRepublishCiNodeConfig:
+    """After coord's PUT succeeds the STORED ci_node_config is re-published:
+    ``enabled`` forced false when the role closes ci, unchanged when it opens
+    it. Failures ride the response as a typed field, never a 5xx."""
+
+    def _write(self, role: str, republish):
+        app = _build_app_with_machine()
+        client = TestClient(app)
+        with patch(
+            "app.api.v1.endpoints.devenv.republish_stored_ci_node_config",
+            republish,
+        ):
+            return _put(
+                client,
+                {"device_id": DEVICE_ID, "dispatch_role": role, "reason": "r"},
+            )
+
+    @pytest.mark.parametrize(
+        "role,force_disabled",
+        [
+            ("bench", True),
+            ("workhorse", False),
+            ("ci_node", False),
+        ],
+    )
+    def test_force_disabled_follows_the_role(self, role, force_disabled):
+        calls = []
+
+        async def _republish(machine, *, coord_headers, force_disabled):
+            calls.append((machine, coord_headers, force_disabled))
+            return {"status": "published", "enabled_published": not force_disabled}
+
+        resp, _ = self._write(role, _republish)
+        assert resp.status_code == 200, resp.text
+        assert len(calls) == 1
+        assert calls[0][1] == {"Authorization": f"Bearer {TEST_BEARER}"}
+        assert calls[0][2] is force_disabled
+        assert resp.json()["ci_node_republish"]["status"] == "published"
+
+    def test_a_failed_republish_is_a_typed_warning_not_a_failed_write(self):
+        async def _republish(machine, *, coord_headers, force_disabled):
+            raise RuntimeError("boom")
+
+        resp, _ = self._write("bench", _republish)
+        assert resp.status_code == 200
+        assert resp.json()["dispatch_role"] == "bench"
+        assert resp.json()["ci_node_republish"] == {
+            "status": "failed",
+            "reason": "republish_error",
+        }
+
+    def test_a_ci_host_keyed_write_says_it_did_not_republish(self):
+        resp, _ = _put(
+            TestClient(_build_app_with_machine()),
+            {"ci_host_name": "dell-2020", "dispatch_role": "bench", "reason": "r"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["ci_node_republish"] == {
+            "status": "skipped",
+            "reason": "ci_host_role_not_device_keyed",
+        }
+
+    @pytest.mark.parametrize("status", [403, 409, 422])
+    def test_a_refused_role_write_republishes_nothing(self, status):
+        calls = []
+
+        async def _republish(machine, **kwargs):
+            calls.append(kwargs)
+            return {"status": "published"}
+
+        app = _build_app_with_machine()
+        with patch(
+            "app.api.v1.endpoints.devenv.republish_stored_ci_node_config",
+            _republish,
+        ):
+            resp, _ = _put(
+                TestClient(app),
+                {"device_id": DEVICE_ID, "dispatch_role": "bench", "reason": "r"},
+                coord_resp=_mock_response(status, {"error": "refused"}),
+            )
+        assert resp.status_code == status
+        assert calls == []
+
+    def test_a_timed_out_role_write_republishes_nothing(self):
+        calls = []
+
+        async def _republish(machine, **kwargs):
+            calls.append(kwargs)
+            return {"status": "published"}
+
+        app = _build_app_with_machine()
+        with (
+            patch(
+                "app.api.v1.endpoints.devenv.republish_stored_ci_node_config",
+                _republish,
+            ),
+            _patch_httpx() as MockClient,
+        ):
+            mock_instance = MagicMock()
+            mock_instance.put = AsyncMock(side_effect=httpx.ReadTimeout("slow"))
+            _configure_mock_client(MockClient, mock_instance)
+            resp = TestClient(app).put(
+                WRITE_ROUTE,
+                json={"device_id": DEVICE_ID, "dispatch_role": "bench", "reason": "r"},
+            )
+        assert resp.status_code >= 500
+        assert calls == []
+
+    def test_the_republish_is_sent_in_the_tenant_the_role_was_written_in(self):
+        from app.api.v1.endpoints import operations as operations_module
+        from app.api.v1.endpoints.operations import require_coord_tenant_admin
+
+        selected = str(uuid4())
+        app = _build_app_with_machine()
+
+        async def _admin_in_selected_tenant() -> UUID:
+            operations_module._caller_bearer.set(TEST_BEARER)
+            operations_module._caller_active_tenant.set(selected)
+            return TEST_TENANT_ID
+
+        app.dependency_overrides[require_coord_tenant_admin] = _admin_in_selected_tenant
+        calls = []
+
+        async def _republish(machine, **kwargs):
+            calls.append(kwargs)
+            return {"status": "published"}
+
+        with patch(
+            "app.api.v1.endpoints.devenv.republish_stored_ci_node_config",
+            _republish,
+        ):
+            resp, coord = _put(
+                TestClient(app),
+                {"device_id": DEVICE_ID, "dispatch_role": "bench", "reason": "r"},
+            )
+        assert resp.status_code == 200, resp.text
+        # The role PUT and the re-publish both carry the selection.
+        assert coord.put.await_args.kwargs["headers"]["X-Qontinui-Active-Tenant"] == (
+            selected
+        )
+        assert calls[0]["coord_headers"] == {
+            "Authorization": f"Bearer {TEST_BEARER}",
+            "X-Qontinui-Active-Tenant": selected,
+        }
+
+    def test_testbed_closes_ci_like_bench(self):
+        from app.api.v1.endpoints.operations import dispatch_role_closes_ci
+
+        assert dispatch_role_closes_ci("bench")
+        assert dispatch_role_closes_ci("testbed")
+        # Allow-list: any role name not known to open the lane closes it.
+        assert dispatch_role_closes_ci("some_future_role")
+        assert not dispatch_role_closes_ci("workhorse")
+        assert not dispatch_role_closes_ci("ci_node")
+        assert not dispatch_role_closes_ci(None)
+
+
+def _build_app_with_machine() -> FastAPI:
+    app = _build_test_app()
+    app.fake_machine = MagicMock(name="machine")  # type: ignore[attr-defined]
+    return app
+
+
+def _request(**headers: str) -> Request:
+    """A bare ``Request`` carrying ``headers`` — all the role read looks at.
+
+    ASGI carries header names lowercased, and Starlette's lookup relies on
+    that, so the names are lowercased here as a server would.
+    """
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+        }
+    )
+
+
+#: The fields coord's dispatch-roles body uses to say its roster left no
+#: machine out (``older_machines_omitted``, ``roster_truncated``).
+_COMPLETE = {"older_machines_omitted": 0, "roster_truncated": False}
+
+
+class TestReadCiLaneClosedByRole:
+    async def _read(self, body, status=200):
+        from app.api.v1.endpoints.operations import read_ci_lane_closed_by_role
+
+        with _patch_httpx() as MockClient:
+            mock_instance = MagicMock()
+            mock_instance.get = AsyncMock(return_value=_mock_response(status, body))
+            _configure_mock_client(MockClient, mock_instance)
+            return await read_ci_lane_closed_by_role(
+                UUID(DEVICE_ID), bearer="b", request=_request()
+            )
+
+    @staticmethod
+    def _machine(role):
+        return {
+            "kind": "workstation",
+            "device_id": DEVICE_ID,
+            "role": None if role is None else {"dispatch_role": role},
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "role,closed",
+        [
+            ("bench", True),
+            ("testbed", True),
+            ("mystery", True),
+            ("workhorse", False),
+            ("ci_node", False),
+            (None, False),
+        ],
+    )
+    async def test_role_names(self, role, closed):
+        body = {"state": "known", "machines": [self._machine(role)], **_COMPLETE}
+        assert await self._read(body) is closed
+
+    @pytest.mark.asyncio
+    async def test_forwards_bearer_and_active_tenant(self):
+        from app.api.v1.endpoints.operations import read_ci_lane_closed_by_role
+
+        body = {"state": "known", "machines": [self._machine("workhorse")]}
+        with _patch_httpx() as MockClient:
+            mock_instance = MagicMock()
+            mock_instance.get = AsyncMock(return_value=_mock_response(200, body))
+            _configure_mock_client(MockClient, mock_instance)
+            await read_ci_lane_closed_by_role(
+                UUID(DEVICE_ID),
+                bearer="b",
+                request=_request(**{"X-Qontinui-Active-Tenant": "tenant-x"}),
+            )
+        headers = mock_instance.get.call_args.kwargs["headers"]
+        assert headers == {
+            "Authorization": "Bearer b",
+            "X-Qontinui-Active-Tenant": "tenant-x",
+        }
+
+    @pytest.mark.asyncio
+    async def test_no_selection_forwards_the_bearer_alone(self):
+        from app.api.v1.endpoints.operations import read_ci_lane_closed_by_role
+
+        body = {"state": "known", "machines": [self._machine("workhorse")]}
+        with _patch_httpx() as MockClient:
+            mock_instance = MagicMock()
+            mock_instance.get = AsyncMock(return_value=_mock_response(200, body))
+            _configure_mock_client(MockClient, mock_instance)
+            await read_ci_lane_closed_by_role(
+                UUID(DEVICE_ID), bearer="b", request=_request()
+            )
+        assert mock_instance.get.call_args.kwargs["headers"] == {
+            "Authorization": "Bearer b"
+        }
+
+    @pytest.mark.asyncio
+    async def test_absent_from_a_complete_roster_is_the_not_in_roster_kind(self):
+        from app.api.v1.endpoints.operations import DispatchRoleNotInRoster
+
+        with pytest.raises(DispatchRoleNotInRoster):
+            await self._read({"state": "known", "machines": [], **_COMPLETE})
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "completeness",
+        [
+            # Coord left out a stale, role-less machine: this may be it.
+            {"older_machines_omitted": 2, "roster_truncated": False},
+            # The device read hit its row cap.
+            {"older_machines_omitted": 0, "roster_truncated": True},
+            # A coord that does not say: UNKNOWN, never "complete".
+            {},
+            {"older_machines_omitted": None, "roster_truncated": False},
+            {"older_machines_omitted": False, "roster_truncated": False},
+        ],
+    )
+    async def test_absent_from_a_roster_that_may_be_incomplete_is_unknown(
+        self, completeness
+    ):
+        from app.api.v1.endpoints.operations import (
+            DispatchRoleNotInRoster,
+            DispatchRoleUnreadable,
+        )
+
+        with pytest.raises(DispatchRoleUnreadable) as caught:
+            await self._read({"state": "known", "machines": [], **completeness})
+        # Not the "wrong project" kind: absence from an incomplete roster says
+        # nothing about which project the machine is in.
+        assert not isinstance(caught.value, DispatchRoleNotInRoster)
+        assert "30 days" in str(caught.value)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body,status",
+        [
+            ({"state": "unknown", "machines": None, **_COMPLETE}, 200),
+            ({"state": "known", "machines": None, **_COMPLETE}, 200),
+            ({"state": "known", "machines": [], **_COMPLETE}, 200),
+            (None, 500),
+        ],
+    )
+    async def test_everything_else_is_unreadable(self, body, status):
+        from app.api.v1.endpoints.operations import DispatchRoleUnreadable
+
+        with pytest.raises(DispatchRoleUnreadable):
+            await self._read(body, status)
+
+
+# ---------------------------------------------------------------------------
+# republish_stored_ci_node_config — each coord answer is a distinct outcome
+# ---------------------------------------------------------------------------
+
+
+class TestRepublishOutcomes:
+    """The re-publish never reports a delivery coord did not make."""
+
+    @staticmethod
+    def _machine(enabled: bool = True) -> MagicMock:
+        m = MagicMock(name="machine")
+        m.id = uuid4()
+        m.coord_device_id = UUID(DEVICE_ID)
+        m.ci_node_config = {"enabled": enabled, "repo_allowlist": ["o/r"]}
+        return m
+
+    async def _run(self, post, *, headers=None, force_disabled=True):
+        from app.api.v1.endpoints import devenv
+
+        with patch.object(devenv, "post_to_coord", post):
+            return await devenv.republish_stored_ci_node_config(
+                self._machine(),
+                coord_headers=headers or {"Authorization": "Bearer tok"},
+                force_disabled=force_disabled,
+            )
+
+    @pytest.mark.asyncio
+    async def test_published_forces_enabled_off_and_carries_the_headers(self):
+        post = AsyncMock(return_value=_mock_response(200, {"dispatched": True}))
+        out = await self._run(
+            post,
+            headers={
+                "Authorization": "Bearer tok",
+                "X-Qontinui-Active-Tenant": "t-sel",
+            },
+        )
+        assert out == {"enabled_published": False, "status": "published"}
+        kwargs = post.await_args.kwargs
+        assert kwargs["headers"] == {
+            "Authorization": "Bearer tok",
+            "X-Qontinui-Active-Tenant": "t-sel",
+        }
+        assert kwargs["json_body"]["ci_node"]["enabled"] is False
+        # Allowlist rides through unchanged.
+        assert kwargs["json_body"]["ci_node"]["repo_allowlist"] == ["o/r"]
+
+    @pytest.mark.asyncio
+    async def test_an_opening_role_publishes_the_stored_switch(self):
+        post = AsyncMock(return_value=_mock_response(200, {}))
+        out = await self._run(post, force_disabled=False)
+        assert out["status"] == "published"
+        assert out["enabled_published"] is True
+
+    @pytest.mark.parametrize(
+        ("body", "code"),
+        [
+            (
+                {"dispatched": False, "superseded_by_newer": True},
+                "CI_NODE_SUPERSEDED_BY_NEWER",
+            ),
+            ({"dispatched": False}, "CI_NODE_NOT_DISPATCHED"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_2xx_that_dispatched_nothing_is_declined(self, body, code):
+        from app.api.v1.endpoints import devenv
+
+        post = AsyncMock(return_value=_mock_response(200, body))
+        out = await self._run(post)
+        assert out["status"] == "declined"
+        assert out["reason"] == getattr(devenv, code)
+
+    @pytest.mark.asyncio
+    async def test_a_stored_502_is_stored_unpublished(self):
+        post = AsyncMock(
+            return_value=_mock_response(
+                502, {"error": "directive_publish_failed", "stored": True}
+            )
+        )
+        out = await self._run(post)
+        assert out["status"] == "stored_unpublished"
+
+    @pytest.mark.asyncio
+    async def test_a_refusal_is_failed_with_coords_status(self):
+        post = AsyncMock(
+            return_value=_mock_response(
+                404, {"error": "device_not_found", "message": "no such device"}
+            )
+        )
+        out = await self._run(post)
+        assert out["status"] == "failed"
+        assert out["coord_status"] == 404
+
+    @pytest.mark.asyncio
+    async def test_a_transport_failure_is_failed_unreachable(self):
+        from fastapi import HTTPException
+
+        post = AsyncMock(side_effect=HTTPException(status_code=504, detail="timeout"))
+        out = await self._run(post)
+        assert out["status"] == "failed"
+        assert out["reason"] == "coord_unreachable"
+
+    @pytest.mark.asyncio
+    async def test_nothing_stored_publishes_nothing(self):
+        from app.api.v1.endpoints import devenv
+
+        post = AsyncMock()
+        m = self._machine()
+        m.ci_node_config = None
+        with patch.object(devenv, "post_to_coord", post):
+            out = await devenv.republish_stored_ci_node_config(
+                m, coord_headers={}, force_disabled=True
+            )
+        assert out == {"status": "skipped", "reason": "no_stored_config"}
+        post.assert_not_awaited()

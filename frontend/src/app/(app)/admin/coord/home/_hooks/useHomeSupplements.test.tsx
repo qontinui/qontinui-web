@@ -64,6 +64,14 @@ describe("useHomeSupplements — joining a read already out", () => {
     // The mount poll is out, its roster read held open.
     await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(1));
     expect(getOverview.mock.calls[0]?.[0]).not.toHaveProperty("refresh");
+    // The read selects coord's needs_me set, so its matching_total is exact
+    // (plan 2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200).
+    expect(getOverview.mock.calls[0]?.[0]).toMatchObject({
+      verdict: "open",
+      audience: "operator",
+      predicateKind: "operator_approval",
+      muted: false,
+    });
     let done!: Promise<void>;
     act(() => {
       done = result.current.refresh();
