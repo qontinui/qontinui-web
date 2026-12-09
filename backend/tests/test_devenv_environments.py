@@ -43,6 +43,7 @@ from app.models.organization import Organization
 from app.schemas.devenv import ConfigEnvelope
 from app.services import devenv_drift
 from tests._coord_proxy_sleep import patch_coord_proxy_sleep
+from tests._ops_patch import setattr_ops
 
 API_PREFIX = "/api/v1/devenv"
 
@@ -4471,9 +4472,7 @@ class TestCiNodeDeviceArm:
             bearers.append(bearer)
             return False
 
-        monkeypatch.setattr(
-            "app.api.v1.endpoints.operations.read_ci_lane_closed_by_role", _read
-        )
+        setattr_ops(monkeypatch, "read_ci_lane_closed_by_role", _read)
 
         _verified_device(monkeypatch, test_user)
         device_app = _device_app(db_session=async_db_session)
