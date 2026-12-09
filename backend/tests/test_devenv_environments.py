@@ -43,6 +43,7 @@ from app.models.organization import Organization
 from app.schemas.devenv import ConfigEnvelope
 from app.services import devenv_drift
 from tests._coord_proxy_sleep import patch_coord_proxy_sleep
+from tests._ops_patch import setattr_ops
 
 API_PREFIX = "/api/v1/devenv"
 
@@ -3576,6 +3577,35 @@ def _stub_ci_node_reachability(monkeypatch) -> None:
         return None
 
     monkeypatch.setattr("app.services.coord_device.get_device_routing", _no_routing)
+    _stub_role(monkeypatch, closed=False)
+
+
+def _stub_role(monkeypatch, *, closed: bool | None) -> None:
+    """Stub the dispatch-role read: open (False), closed (True) or unreadable (None)."""
+    from app.api.v1.endpoints.operations import DispatchRoleUnreadable
+
+    async def _role(machine, request, principal):
+        if closed is None:
+            raise DispatchRoleUnreadable("coord down")
+        return closed
+
+    monkeypatch.setattr("app.api.v1.endpoints.devenv._ci_lane_closed_by_role", _role)
+
+
+def _with_served_error_envelope(app: FastAPI) -> FastAPI:
+    """Install the PRODUCTION HTTP error handler, so a refusal reads as served.
+
+    ``_build_app`` keeps FastAPI's default handler, which renders a refusal as
+    ``{"detail": "<sentence>"}`` and drops its typed envelope. What the panel
+    and an agent actually receive is ``app.middleware.error_handler``'s body:
+    ``message`` beside ``refusal``.
+    """
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    from app.middleware.error_handler import http_exception_handler
+
+    app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+    return app
 
 
 class TestCallerTokenForwarding:
@@ -4080,6 +4110,7 @@ class TestCiNodeDeviceArm:
             raise HTTPException(status_code=status_code, detail="Coord unreachable.")
 
         monkeypatch.setattr("app.api.v1.endpoints.devenv.post_to_coord", _down)
+        _stub_role(monkeypatch, closed=False)
         _verified_device(monkeypatch, test_user)
 
         app = _device_app(db_session=async_db_session)
@@ -4280,6 +4311,7 @@ class TestCiNodeDeviceArm:
         monkeypatch.setattr(
             "app.api.v1.endpoints.devenv.post_to_coord", _capturing_post({})
         )
+        _stub_role(monkeypatch, closed=False)
         _verified_device(monkeypatch, test_user)
 
         app = _device_app(db_session=async_db_session)
@@ -4387,6 +4419,82 @@ class TestCiNodeDeviceArm:
         assert body["dispatch_error"] is None
         assert body["dispatch_status"] is None
         assert body["requested_at"] == first.json()["requested_at"]
+
+    @pytest.mark.asyncio
+    async def test_a_closing_role_refuses_the_device_arm_before_it_sends_or_saves(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """Plan fleet-machine-roles D8: the role gate runs before EITHER arm
+        dispatches or saves, so an agent cannot switch CI on for a machine
+        whose role closes the lane — and its refused write changes nothing."""
+        machine_id = await self._owned_machine(async_db_session, test_user, "rl-box")
+        captured: dict = {}
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv.post_to_coord", _capturing_post(captured)
+        )
+        _stub_ci_node_reachability(monkeypatch)
+        _stub_role(monkeypatch, closed=True)
+        _verified_device(monkeypatch, test_user)
+
+        app = _with_served_error_envelope(_device_app(db_session=async_db_session))
+        async with _bearer_client(app, token=_DEVICE_TOKEN) as client:
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node", json=self._CONFIG
+            )
+            assert r.status_code == 409, r.text
+            assert r.json()["refusal"]["discriminator"] == "role_closes_ci_lane"
+            got = await client.get(f"{API_PREFIX}/machines/{machine_id}/ci-node")
+        assert captured == {}
+        assert got.json()["configured"] is False
+        assert got.json()["role_closes_ci_lane"] is True
+
+    @pytest.mark.asyncio
+    async def test_the_role_is_read_with_the_bearer_that_proved_each_arm(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        """The role read goes out AS THE CALLER: the device arm forwards its
+        verified ``Authorization`` bearer, never a stray ``access_token``
+        cookie; the operator arm forwards the browser's cookie session, the
+        only credential a browser sends."""
+        from app.api.v1.endpoints import devenv as devenv_endpoint
+
+        real_role_read = devenv_endpoint._ci_lane_closed_by_role
+        machine_id = await self._owned_machine(async_db_session, test_user, "rb-box")
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv.post_to_coord", _capturing_post({})
+        )
+        _stub_ci_node_reachability(monkeypatch)
+        # Undo that helper's role stub: this test stubs the coord read beneath.
+        monkeypatch.setattr(devenv_endpoint, "_ci_lane_closed_by_role", real_role_read)
+        bearers: list[str | None] = []
+
+        async def _read(device_id, *, bearer, request):
+            bearers.append(bearer)
+            return False
+
+        setattr_ops(monkeypatch, "read_ci_lane_closed_by_role", _read)
+
+        _verified_device(monkeypatch, test_user)
+        device_app = _device_app(db_session=async_db_session)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=device_app),
+            base_url="http://test",
+            headers={"Authorization": f"Bearer {_DEVICE_TOKEN}"},
+            cookies={"access_token": "stale-browser-session"},
+        ) as client:
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node", json=self._CONFIG
+            )
+        assert r.status_code == 200, r.text
+        assert bearers == [_DEVICE_TOKEN]
+
+        bearers.clear()
+        operator_app = _build_app(db_session=async_db_session, user=test_user)
+        async with _cookie_client(operator_app) as client:
+            r = await client.get(f"{API_PREFIX}/machines/{machine_id}/ci-node")
+        assert r.status_code == 200, r.text
+        assert r.json()["role_closes_ci_lane"] is False
+        assert bearers == [_CALLER_TOKEN]
 
 
 class TestCiNodeModelAccessRoundTrip:
@@ -7428,3 +7536,240 @@ class TestAutoEnrollPolicyApi:
             assert r.status_code == 200, r.text
             assert r.json()["enabled"] is True
             assert r.json()["configured"] is False
+
+
+class TestCiNodeDerivedFromRole:
+    """Plan fleet-machine-roles D8: the dispatch role decides whether a machine
+    runs CI; ``ci_node_config`` keeps the per-machine consent (allowlist...)."""
+
+    async def _machine(self, client, device_id: str, name: str) -> str:
+        r = await client.post(
+            f"{API_PREFIX}/machines/dispatch-enroll",
+            json={"name": name, "target_device_id": device_id},
+        )
+        assert r.status_code == 201, r.text
+        return r.json()["machine"]["id"]
+
+    @pytest.mark.asyncio
+    async def test_enabled_true_is_refused_409_when_the_role_closes_ci(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        app = _with_served_error_envelope(
+            _build_app(db_session=async_db_session, user=test_user)
+        )
+        captured: dict = {}
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv.post_to_coord", _capturing_post(captured)
+        )
+        _stub_ci_node_reachability(monkeypatch)
+        _stub_role(monkeypatch, closed=True)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "closed-box")
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                json={"enabled": True, "repo_allowlist": ["qontinui/a"]},
+            )
+            assert r.status_code == 409, r.text
+            body = r.json()
+            assert body["refusal"]["discriminator"] == "role_closes_ci_lane"
+            assert body["refusal"]["code"] == "conflict"
+            # The typed next step: open the page where the role is changed.
+            assert body["refusal"]["next_action"] == {
+                "kind": "open_page",
+                "target": "/admin/coord/devops",
+            }
+            assert "does not run CI" in body["message"]
+            # Nothing stored, nothing sent.
+            assert "/devenv/ci-node-dispatch" not in captured
+            g = await client.get(f"{API_PREFIX}/machines/{machine_id}/ci-node")
+            assert g.json()["configured"] is False
+            assert g.json()["role_closes_ci_lane"] is True
+            # Allowlist curation with the switch OFF is still allowed.
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                json={"enabled": False, "repo_allowlist": ["qontinui/a"]},
+            )
+            assert r.status_code == 200, r.text
+
+    @pytest.mark.asyncio
+    async def test_enabled_true_fails_closed_when_the_role_is_unreadable(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        app = _with_served_error_envelope(
+            _build_app(db_session=async_db_session, user=test_user)
+        )
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv.post_to_coord", _capturing_post({})
+        )
+        _stub_ci_node_reachability(monkeypatch)
+        _stub_role(monkeypatch, closed=None)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "unread-box")
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                json={"enabled": True},
+            )
+            assert r.status_code == 503, r.text
+            body = r.json()
+            assert body["refusal"]["discriminator"] == "role_unreadable"
+            assert body["refusal"]["next_action"]["kind"] == "retry_later"
+            # The reason the role could not be established is in the sentence.
+            assert "coord down" in body["message"]
+            # An unreadable role is UNKNOWN on read, never "open".
+            g = await client.get(f"{API_PREFIX}/machines/{machine_id}/ci-node")
+            assert g.json()["role_closes_ci_lane"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_closed_role_keeps_a_stored_true_and_never_publishes_it(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        app = _build_app(db_session=async_db_session, user=test_user)
+        captured: dict = {}
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv.post_to_coord", _capturing_post(captured)
+        )
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "keep-box")
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                json={"enabled": True, "repo_allowlist": ["qontinui/a"]},
+            )
+            assert r.status_code == 200, r.text
+            _stub_role(monkeypatch, closed=True)
+            # The panel edits the allowlist and preserves the stored `true`.
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                json={"enabled": True, "repo_allowlist": ["qontinui/a", "qontinui/b"]},
+            )
+            assert r.status_code == 200, r.text
+            assert r.json()["requested"]["enabled"] is True
+            assert r.json()["requested"]["repo_allowlist"] == [
+                "qontinui/a",
+                "qontinui/b",
+            ]
+            # ...but what reaches the runner is off.
+            sent = captured["/devenv/ci-node-dispatch"]["body"]["ci_node"]
+            assert sent["enabled"] is False
+            assert sent["repo_allowlist"] == ["qontinui/a", "qontinui/b"]
+
+    @pytest.mark.asyncio
+    async def test_a_device_missing_from_the_roster_says_so(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        from app.api.v1.endpoints.operations import DispatchRoleNotInRoster
+
+        app = _with_served_error_envelope(
+            _build_app(db_session=async_db_session, user=test_user)
+        )
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv.post_to_coord", _capturing_post({})
+        )
+        _stub_ci_node_reachability(monkeypatch)
+
+        async def _missing(machine, request, principal):
+            raise DispatchRoleNotInRoster("absent")
+
+        monkeypatch.setattr(
+            "app.api.v1.endpoints.devenv._ci_lane_closed_by_role", _missing
+        )
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "absent-box")
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                json={"enabled": True},
+            )
+        assert r.status_code == 409, r.text
+        body = r.json()
+        assert body["refusal"]["discriminator"] == "role_not_in_roster"
+        assert body["refusal"]["next_action"] == {
+            "kind": "set_setting",
+            "target": "the project selector",
+        }
+        # Not a transient: retrying in the same project cannot help.
+        assert "roster" in body["message"] and "project" in body["message"]
+        assert "Try again" not in body["message"]
+
+    @pytest.mark.asyncio
+    async def test_republish_round_trip_never_touches_the_stored_row(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        from app.api.v1.endpoints.devenv import republish_stored_ci_node_config
+        from app.models.devenv import Machine
+
+        app = _build_app(db_session=async_db_session, user=test_user)
+        _stub_ci_node_reachability(monkeypatch)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "rt-box")
+            r = await client.put(
+                f"{API_PREFIX}/machines/{machine_id}/ci-node",
+                json={
+                    "enabled": True,
+                    "max_concurrent_builds": 3,
+                    "repo_allowlist": ["qontinui/qontinui-web", "qontinui/coord"],
+                    "min_free_disk_gb": 25,
+                },
+            )
+            assert r.status_code == 200, r.text
+
+        machine = await async_db_session.get(Machine, UUID(machine_id))
+        await async_db_session.refresh(machine)
+
+        def snapshot() -> tuple:
+            return (
+                repr(machine.ci_node_config),
+                machine.ci_node_requested_at,
+                machine.ci_node_dispatched_at,
+            )
+
+        before = snapshot()
+        sent: list[dict] = []
+
+        async def _post(path, *, headers, json_body, log_event, **kw):
+            assert path == "/devenv/ci-node-dispatch"
+            sent.append(json_body)
+            return httpx.Response(200, json={"dispatched": True})
+
+        monkeypatch.setattr("app.api.v1.endpoints.devenv.post_to_coord", _post)
+
+        # testbed -> workhorse -> testbed
+        for force_disabled in (True, False, True):
+            out = await republish_stored_ci_node_config(
+                machine,
+                coord_headers={"Authorization": "Bearer tok"},
+                force_disabled=force_disabled,
+            )
+            assert out["status"] == "published"
+            await async_db_session.refresh(machine)
+            assert snapshot() == before  # byte-identical stored row
+
+        assert [b["ci_node"]["enabled"] for b in sent] == [False, True, False]
+        for b in sent:
+            assert b["ci_node"]["repo_allowlist"] == [
+                "qontinui/qontinui-web",
+                "qontinui/coord",
+            ]
+            assert b["ci_node"]["max_concurrent_builds"] == 3
+            assert b["target_device_id"] == device_id
+
+    @pytest.mark.asyncio
+    async def test_republish_with_no_stored_config_is_skipped_not_invented(
+        self, async_db_session: AsyncSession, test_user, monkeypatch
+    ) -> None:
+        from app.api.v1.endpoints.devenv import republish_stored_ci_node_config
+        from app.models.devenv import Machine
+
+        app = _build_app(db_session=async_db_session, user=test_user)
+        device_id = await _mk_coord_device(async_db_session, user_id=test_user.id)
+        async with _bearer_client(app) as client:
+            machine_id = await self._machine(client, device_id, "fresh-box")
+        machine = await async_db_session.get(Machine, UUID(machine_id))
+        out = await republish_stored_ci_node_config(
+            machine, coord_headers={"Authorization": "Bearer tok"}, force_disabled=True
+        )
+        assert out == {"status": "skipped", "reason": "no_stored_config"}
