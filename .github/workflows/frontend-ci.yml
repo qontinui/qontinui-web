@@ -40,10 +40,12 @@ on:
       # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
       # D2): a non-empty seed makes the shard sequencer
       # (frontend/src/test/shardSequencer.ts) shuffle each unit shard's files
-      # with it, and the aggregates' unit-lane line then reads
-      # `order=shuffle:<seed>`. Empty, and on every push and pull_request run,
-      # each shard runs its files longest first. The shard jobs read it through
-      # `env:` only, never inline in `run:` (zizmor template-injection).
+      # with it. Each shard's unit-shard line then reads
+      # `order=shuffle:<seed>`, and so does the aggregate's unit-lane line in
+      # a lane whose shards all pass; a lane with a shard that did not pass
+      # prints no unit-lane line. Empty, and on every push and pull_request
+      # run, each shard runs its files longest first. The shard jobs read it
+      # through `env:` only, never inline in `run:` (zizmor template-injection).
       shuffle_seed:
         description: "Shuffle each unit shard's test files with this seed (empty: longest first). The order-residue run of D2 in the sharding plan."
         required: false
@@ -314,7 +316,8 @@ jobs:
   # presentation-readiness group (the arming test and every proof file, which
   # must run in ONE vitest run) on a single shard. When every shard passes,
   # `unit-oss-gate` proves that the shards' union is the whole collected
-  # suite; a shard that did not pass reds the lane before that check runs.
+  # suite; a shard that did not pass reds the lane at the gate's first
+  # step, and that check is skipped.
   #
   # The shard count is 4 in three places that move together: this matrix, the
   # `/4` of the test step's `--shard`, and `unit-oss-gate`'s EXPECTED_SHARDS.
@@ -438,7 +441,9 @@ jobs:
   # Beyond the matrix result it checks every shard's manifest and report
   # against the others, so green means the union of the files the shards
   # executed equals the collected set, with nothing run twice and nothing
-  # missed. Its `unit-lane:` line is the lane's verdict.
+  # missed. When every shard passed, its `unit-lane:` line is the lane's
+  # verdict; otherwise the first step's error is, and the steps after it,
+  # the check included, are skipped, so no `unit-lane:` line is printed.
   #
   # It deliberately does NOT carry `test-gate`'s setup-death declarer steps:
   # backend/tests/test_aggregate_setup_death.py pins that declarer's carrier
@@ -509,7 +514,10 @@ jobs:
           pattern: unit-oss-*
           path: unit-artifacts
 
-      # The lane's verdict (frontend/scripts/verify-unit-shards.mjs): every
+      # The lane's verdict when every shard passed: like the steps between it
+      # and the first, it has no `if:`, so it is skipped once the first step
+      # fails.
+      # The checker (frontend/scripts/verify-unit-shards.mjs) requires every
       # expected manifest and report present and parseable, one collected set
       # across them, the assigned lists disjoint with that set as their union,
       # each report's executed files equal to its shard's assignment, and more
@@ -1073,7 +1081,7 @@ jobs:
           pattern: unit-composed-*
           path: unit-artifacts
 
-      # The lane's verdict, as in `unit-oss-gate`.
+      # The lane's verdict when every shard passed, as in `unit-oss-gate`.
       - name: Prove every collected file ran exactly once
         env:
           WRITE_DURATIONS: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'test-durations.proposed.json' || '' }}
