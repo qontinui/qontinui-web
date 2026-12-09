@@ -390,8 +390,8 @@ The two conditions are pinned separately, and by different things:
   `<CloudProviders>` is rendered at all, it sits _inside_ `<AppAuthGate>`,
   and that gate's early return is still keyed on `loading`. Source rather
   than a render, because importing the real client shell would mean mocking a
-  dozen providers and asserting the mocks. This runs in the ordinary
-  unit-test job, in both build shapes.
+  dozen providers and asserting the mocks. This runs in both lanes' unit
+  shards, `unit-oss` and `unit-composed`.
 
 Neither of those covers the hook's own half, so `extension-slots.test.tsx`
 asserts it directly: `useSlotProviders`' server snapshot stays empty even
