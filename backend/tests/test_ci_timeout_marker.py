@@ -700,9 +700,11 @@ def _run_marker(
     job_timeout_minutes: str = "90",
     workflow: str = "backend-coverage-producer.yml",
     job_start_override: str | None = None,
+    body: str | None = None,
 ) -> str:
     """Execute the shipped marker body.
 
+    `body` is one site's own marker body; without it, `workflow`'s first.
     `basis="job"` drives elapsed through `JOB_START_EPOCH` (the normal path);
     `basis="run"` leaves it unset so the `gh api` fallback is exercised.
     `elapsed_minutes=None` makes BOTH sources fail, driving the UNKNOWN path.
@@ -736,7 +738,7 @@ def _run_marker(
     elif basis == "job" and elapsed_minutes is not None:
         env["JOB_START_EPOCH"] = str(int(time.time()) - elapsed_minutes * 60)
 
-    return _exec(_marker_body(workflow), env, tmp_path)
+    return _exec(body if body is not None else _marker_body(workflow), env, tmp_path)
 
 
 APT_CLEAN = "Install postgresql-client|success|success\n"
@@ -994,16 +996,24 @@ def test_a_real_failure_is_left_alone(tmp_path):
 
 @requires_bash
 def test_every_carrier_routes_identically_against_its_own_budget(tmp_path):
-    """The eight copies must behave the same, each against its own budget.
+    """Every marker site must behave the same, each against its own budget.
 
-    Textual identity is necessary but not sufficient -- each carrier supplies
+    Textual identity is necessary but not sufficient -- each site supplies
     its own `JOB_TIMEOUT_MINUTES`, and that value is what the arms compare
-    against.
+    against. Walked per site, with each site's own body: a first match per
+    file left `migration-reversal.yml`'s second site, `tested`, unrouted, so
+    its declaration could go missing, or its budget shrink until an early
+    cancel read as a timeout, with every test here still passing.
     """
-    for workflow in MARKER_WORKFLOWS:
-        _, job, step = _find_step(workflow, MARKER_STEP_NAME)
+    checked = 0
+    for workflow, job_id, job, step in _marker_steps():
+        site = f"{workflow}:{job_id}"
         budget = str(job["timeout-minutes"])
-        assert step["env"]["JOB_TIMEOUT_MINUTES"] == budget
+        declared = (step.get("env") or {}).get("JOB_TIMEOUT_MINUTES")
+        assert declared == budget, (
+            f"{site}: the marker declares JOB_TIMEOUT_MINUTES={declared!r}, "
+            f"and its job's timeout-minutes is {budget!r}"
+        )
 
         at_budget = _run_marker(
             tmp_path,
@@ -1012,6 +1022,7 @@ def test_every_carrier_routes_identically_against_its_own_budget(tmp_path):
             elapsed_minutes=int(budget),
             job_timeout_minutes=budget,
             workflow=workflow,
+            body=step["run"],
         )
         short = _run_marker(
             tmp_path,
@@ -1020,9 +1031,16 @@ def test_every_carrier_routes_identically_against_its_own_budget(tmp_path):
             elapsed_minutes=1,
             job_timeout_minutes=budget,
             workflow=workflow,
+            body=step["run"],
         )
-        assert TITLE_JOB_TIMEOUT in at_budget, workflow
-        assert TITLE_EXTERNAL_CANCEL in short, workflow
+        assert TITLE_JOB_TIMEOUT in at_budget, site
+        assert TITLE_EXTERNAL_CANCEL in short, site
+        checked += 1
+
+    assert checked >= len(MARKER_SITES), (
+        f"only {checked} marker steps routed across "
+        f"{len(MARKER_SITES)} sites; the scan would have passed vacuously"
+    )
 
 
 # --- the budget tripwire ----------------------------------------------------
