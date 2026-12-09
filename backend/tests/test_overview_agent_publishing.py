@@ -1813,3 +1813,154 @@ class TestCostLedgerDeviceWrites:
             assert all(r.via_device is None for r in rows), name
         assert coord.calls_to("/coord/devices/me/memberships") == []
         assert verified_devices.calls == []  # type: ignore[attr-defined]
+
+
+# ===========================================================================
+# The spend agent door — ``spend_admin`` admits an admin's paired device
+# (plan 2026-10-03-provider-reported-spend-collection-alerts-and-mobile;
+# coord finding 548c4034-ec90-46a1-8378-4de2be102487)
+# ===========================================================================
+
+SPEND = f"{API}/spend"
+
+
+class TestSpendAgentDoor:
+    """Vendors, spend rules and import tokens are ``spend_admin``: an admin's
+    device writes them, every write names the device, an operator's device
+    is refused, and the settings stay person-only."""
+
+    async def test_an_admin_device_configures_spend_end_to_end(
+        self, agent: httpx.AsyncClient, async_db_session
+    ) -> None:
+        vendor = await agent.post(
+            f"{SPEND}/vendors",
+            json={
+                "name": "GitHub",
+                "category": "source_hosting",
+                "connector": "github_billing",
+                "connector_config": {"org": "example-org"},
+            },
+        )
+        assert vendor.status_code == 201, vendor.text
+        vendor_id = vendor.json()["item"]["id"]
+
+        rule = await agent.post(
+            f"{SPEND}/rules",
+            json={
+                "vendor_id": vendor_id,
+                "monthly_ceiling_micros": 750_000_000,
+                "mtd_thresholds_pct": [50, 75, 90, 100],
+                "daily_abs_micros": 50_000_000,
+            },
+        )
+        assert rule.status_code == 201, rule.text
+
+        minted = await agent.post(
+            f"{SPEND}/import-tokens", json={"name": "fleet importer"}
+        )
+        assert minted.status_code == 201, minted.text
+        token, token_id = minted.json()["token"], minted.json()["id"]
+        assert (await agent.get(f"{SPEND}/import-tokens")).status_code == 200
+        revoked = await agent.delete(f"{SPEND}/import-tokens/{token_id}")
+        assert revoked.status_code == 204, revoked.text
+
+        for resource, actions in (
+            ("vendors", ["create"]),
+            ("spend_rules", ["create"]),
+            ("spend_import_tokens", ["create", "delete"]),
+        ):
+            rows = await _rows(async_db_session, resource)
+            assert [r.action for r in rows] == actions, resource
+            assert all(r.via_device == DEVICE for r in rows), resource
+            assert all(r.via_session == SESSION for r in rows), resource
+            # The token's value is never audited, only its read shape.
+            assert all(token not in repr((r.before, r.after)) for r in rows)
+
+    async def test_the_catalog_offers_spend_edits_to_an_admin_device(
+        self, agent: httpx.AsyncClient
+    ) -> None:
+        catalog = (await agent.get(f"{API}/resources")).json()
+        by_name = {r["name"]: r for r in catalog["resources"]}
+        assert by_name["vendors"]["can_edit"] is True
+        assert by_name["spend_rules"]["can_edit"] is True
+        assert by_name["settings"]["can_edit"] is False
+
+    async def test_an_operator_device_is_refused_every_spend_write(
+        self, async_db_session, coord: FakeCoord, verified_devices
+    ) -> None:
+        async with _client(_app(async_db_session), token=OPERATOR_TOKEN) as device:
+            vendor = await device.post(
+                f"{SPEND}/vendors", json={"name": "X", "category": "other"}
+            )
+            token = await device.post(f"{SPEND}/import-tokens", json={"name": "t"})
+            listed = await device.get(f"{SPEND}/import-tokens")
+        for response in (vendor, token, listed):
+            assert response.status_code == 403, response.text
+            assert _code(response) == "not_permitted"
+        assert await _rows(async_db_session, "vendors") == []
+        assert await _rows(async_db_session, "spend_import_tokens") == []
+
+    async def test_editing_roles_does_not_widen_spend_admin(
+        self, async_db_session, coord: FakeCoord, verified_devices
+    ) -> None:
+        """A project whose editing_roles admits ``operator`` still keeps spend
+        configuration admin-only."""
+        from app.models.overview import OverviewSettings
+
+        async_db_session.add(
+            OverviewSettings(tenant_id=TENANT_T, editing_roles=["admin", "operator"])
+        )
+        await async_db_session.commit()
+        async with _client(_app(async_db_session), token=OPERATOR_TOKEN) as device:
+            vendor = await device.post(
+                f"{SPEND}/vendors", json={"name": "X", "category": "other"}
+            )
+        assert vendor.status_code == 403, vendor.text
+        assert _code(vendor) == "not_permitted"
+
+    async def test_an_admin_device_still_cannot_touch_the_settings(
+        self, agent: httpx.AsyncClient
+    ) -> None:
+        response = await agent.put(
+            f"{API}/settings", json={"editing_roles": ["admin", "operator"]}
+        )
+        assert response.status_code == 403, response.text
+        assert _code(response) == "device_not_supported_for_project_admin"
+
+    async def test_a_superuser_device_without_admin_gets_no_staff_bypass(
+        self, async_db_session, coord: FakeCoord, verified_devices, owner
+    ) -> None:
+        owner.is_superuser = True
+        await async_db_session.commit()
+        async with _client(_app(async_db_session), token=OPERATOR_TOKEN) as device:
+            vendor = await device.post(
+                f"{SPEND}/vendors", json={"name": "X", "category": "other"}
+            )
+            token = await device.post(f"{SPEND}/import-tokens", json={"name": "t"})
+        for response in (vendor, token):
+            assert response.status_code == 403, response.text
+            assert _code(response) == "not_permitted"
+
+    async def test_an_unbound_tenant_is_refused_on_the_spend_doors(
+        self, async_db_session, coord: FakeCoord, verified_devices
+    ) -> None:
+        async with _client(_app(async_db_session), tenant=TENANT_T2) as device:
+            vendor = await device.post(
+                f"{SPEND}/vendors", json={"name": "X", "category": "other"}
+            )
+            token = await device.post(f"{SPEND}/import-tokens", json={"name": "t"})
+        for response in (vendor, token):
+            assert response.status_code == 403, response.text
+            assert _code(response) == "tenant_not_bound"
+
+    async def test_a_team_members_device_reads_spend_configuration(
+        self, async_db_session, coord: FakeCoord, verified_devices
+    ) -> None:
+        """A device is its user: a team member who reads spend configuration
+        in a browser reads it through their device too (no longer refused
+        outright as it was under ``project_admin``)."""
+        async with _client(_app(async_db_session), token=OPERATOR_TOKEN) as device:
+            vendors = await device.get(f"{SPEND}/vendors")
+            rules = await device.get(f"{SPEND}/rules")
+        assert vendors.status_code == 200, vendors.text
+        assert rules.status_code == 200, rules.text

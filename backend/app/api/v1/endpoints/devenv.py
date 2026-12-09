@@ -1011,6 +1011,10 @@ _COORD_CI_NODE_DISPATCH_PATH = "/devenv/ci-node-dispatch"
 # body below must stay that exact shape for both doors.
 _COORD_AGENT_CI_NODE_DISPATCH_PATH = "/devenv/agent-ci-node-dispatch"
 
+#: Where an operator changes a machine's dispatch role (the console's Roles
+#: panel), named by the refusal that sends them there.
+_ROLES_PANEL_PATH = "/admin/coord/devops"
+
 
 def _ci_node_dispatch_path(principal: ActorPrincipal) -> str:
     """The coord door for ``principal``'s credential — never sniffed from the
@@ -1540,6 +1544,167 @@ def _coord_dispatch_refusal(
     return code, message
 
 
+async def _ci_lane_closed_by_role(
+    machine: Machine, request: Request, principal: ActorPrincipal
+) -> bool:
+    """Does the machine's dispatch role close the ``ci`` lane?
+
+    ``False`` for a machine with no paired device (no role can apply yet).
+    Raises ``DispatchRoleUnreadable`` when the role cannot be established —
+    callers allowing something fail closed on it.
+
+    The role is read AS THE CALLER: the forwarded bearer is the one that
+    proved ``principal`` (:func:`_ci_node_forward_token`), so an operator
+    reads their project's roster and a device its own token's.
+    """
+    if machine.coord_device_id is None:
+        return False
+    # Lazy: the operations package is a sibling endpoint module.
+    from app.api.v1.endpoints.operations import read_ci_lane_closed_by_role
+
+    return await read_ci_lane_closed_by_role(
+        machine.coord_device_id,
+        bearer=_ci_node_forward_token(request, principal),
+        request=request,
+    )
+
+
+async def _ci_role_gate(
+    machine: Machine, request: Request, principal: ActorPrincipal
+) -> bool:
+    """The role check a PUT asking for ``enabled: true`` must pass.
+
+    Returns whether the machine's role closes the ``ci`` lane; the caller then
+    publishes ``enabled: false`` whatever it stores. Raises a refusal, before
+    anything is saved or sent, when:
+
+    * the role cannot be established — fail CLOSED: a role that is not known
+      must not let ``enabled: true`` through;
+    * the role closes the lane and the stored config is not already on.
+      Keeping a stored ``true`` unchanged is not a new enabling (the panel
+      preserves it while the role is closed, so reopening the role restores
+      the owner's choice); turning CI ON under a closing role is.
+    """
+    # Lazy: the operations package is a sibling endpoint module.
+    from app.api.v1.endpoints.operations import (
+        DispatchRoleNotInRoster,
+        DispatchRoleUnreadable,
+    )
+
+    try:
+        closed = await _ci_lane_closed_by_role(machine, request, principal)
+    except DispatchRoleNotInRoster as exc:
+        raise refusal_error(
+            status.HTTP_409_CONFLICT,
+            RefusalCode.conflict,
+            NextActionKind.set_setting,
+            "This machine is not in the coordinator's machine roster for the "
+            "project this request was made in, so its dispatch role cannot be "
+            "read and CI cannot be switched on. Make the request in the "
+            "project this machine belongs to.",
+            discriminator="role_not_in_roster",
+            target="the project selector",
+        ) from exc
+    except DispatchRoleUnreadable as exc:
+        raise refusal_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            RefusalCode.upstream_unavailable,
+            NextActionKind.retry_later,
+            f"This machine's dispatch role could not be established ({exc}), "
+            "so CI cannot be switched on: a role that is not known is treated "
+            "as one that does not run CI.",
+            discriminator="role_unreadable",
+        ) from exc
+    already_on = bool((machine.ci_node_config or {}).get("enabled"))
+    if closed and not already_on:
+        raise refusal_error(
+            status.HTTP_409_CONFLICT,
+            RefusalCode.conflict,
+            NextActionKind.open_page,
+            "This machine's dispatch role does not run CI, so the CI-node "
+            "switch cannot be turned on here. Change the machine's role in "
+            "the dev-ops Roles panel first.",
+            discriminator="role_closes_ci_lane",
+            target=_ROLES_PANEL_PATH,
+        )
+    return closed
+
+
+async def republish_stored_ci_node_config(
+    machine: Machine,
+    *,
+    coord_headers: dict[str, str],
+    force_disabled: bool,
+) -> dict[str, object]:
+    """Re-publish the STORED CI-node config (plan fleet-machine-roles D8).
+
+    Used by the role-write proxy after a dispatch role changes. Publishes the
+    stored row through the same ``/devenv/ci-node-dispatch`` path as
+    :func:`set_ci_node_config`, with ``enabled`` forced false when
+    ``force_disabled`` (the new role closes ``ci``) and as stored otherwise.
+    NEVER writes the row (no ``ci_node_config`` / ``ci_node_dispatched_at``
+    update), so the operator's allowlist survives any number of role changes.
+    Returns a typed outcome rather than raising: ``published``,
+    ``stored_unpublished`` (coord stored it for the device's next connect),
+    ``declined`` (coord answered 2xx with ``dispatched: false``), ``failed`` or
+    ``skipped``.
+
+    ``coord_headers`` are the headers the role write itself was forwarded
+    with (operations' ``_tenant_headers``: the caller's bearer and its
+    tenant-switcher selection). The role was written in that tenant (coord
+    re-scopes an operator to a tenant they are a member of), so the re-publish
+    is sent in it too; without the selection coord would prove the device
+    against the operator's HOME tenant instead.
+    """
+    stored = machine.ci_node_config
+    if not stored:
+        return {"status": "skipped", "reason": "no_stored_config"}
+    if machine.coord_device_id is None:
+        return {"status": "skipped", "reason": "machine_not_paired"}
+    cfg = CiNodeConfig.model_validate(stored)
+    if force_disabled:
+        cfg = cfg.model_copy(update={"enabled": False})
+    coord_body: dict[str, object] = {
+        "target_device_id": str(machine.coord_device_id),
+        "machine_id": str(machine.id),
+        "ci_node": cfg.coord_payload(),
+    }
+    outcome: dict[str, object] = {"enabled_published": cfg.enabled}
+    try:
+        resp = await post_to_coord(
+            _COORD_CI_NODE_DISPATCH_PATH,
+            headers=dict(coord_headers),
+            json_body=coord_body,
+            log_event="devenv_ci_node_role_republish",
+            accept_gateway_status=_coord_stored_directive,
+            machine_id=str(machine.id),
+            target_device_id=str(machine.coord_device_id),
+        )
+    except HTTPException as exc:
+        return {
+            **outcome,
+            "status": "failed",
+            "reason": "coord_unreachable",
+            "detail": _coord_transport_detail(exc),
+        }
+    if resp.status_code >= 400:
+        if _coord_stored_directive(resp):
+            return {**outcome, "status": "stored_unpublished"}
+        code, message = _coord_dispatch_refusal(resp)
+        return {
+            **outcome,
+            "status": "failed",
+            "reason": code or "coord_refused",
+            "coord_status": resp.status_code,
+            "detail": message,
+        }
+    declined = _coord_declined_dispatch(resp)
+    if declined is not None:
+        # A 2xx with ``dispatched: false`` published nothing for THIS request.
+        return {**outcome, "status": "declined", "reason": declined}
+    return {**outcome, "status": "published"}
+
+
 def _ci_node_response(
     machine: Machine,
     reachability: CiNodeReachabilityT,
@@ -1610,7 +1775,21 @@ async def get_ci_node_config(
     reachability = await _ci_node_reachability(
         request, principal, machine.coord_device_id
     )
-    return _ci_node_response(machine, reachability)
+    response = _ci_node_response(machine, reachability)
+    # ``None`` = UNKNOWN (coord could not say), never "open": the panel must
+    # not render a role-closed machine as freely switchable by guessing.
+    closed: bool | None
+    try:
+        closed = await _ci_lane_closed_by_role(machine, request, principal)
+    except Exception as exc:  # noqa: BLE001 - any failure to read is UNKNOWN
+        logger.warning(
+            "devenv_ci_node_role_read_failed",
+            machine_id=str(machine.id),
+            exc_type=type(exc).__name__,
+            error=str(exc),
+        )
+        closed = None
+    return response.model_copy(update={"role_closes_ci_lane": closed})
 
 
 @router.put("/machines/{machine_id}/ci-node", response_model=CiNodeConfigResponse)
@@ -1669,6 +1848,15 @@ async def set_ci_node_config(
     # What the device arm's conditional save compares against: the save that
     # was current when this request read the row, before its dispatch.
     read_requested_at = machine.ci_node_requested_at
+
+    # The dispatch role is the authority for whether a machine runs CI (plan
+    # 2026-10-02-fleet-machine-roles-workhorse-bench-ci-node, D8), so it is
+    # read BEFORE either arm saves or dispatches anything; a refusal here
+    # leaves the row exactly as it was. Only a request that asks for CI on can
+    # be refused by the role: switching it off is always allowed.
+    role_closed = (
+        await _ci_role_gate(machine, request, principal) if payload.enabled else False
+    )
 
     async def _save() -> bool:
         """Save this request's config; False when a newer save won the row.
@@ -1808,7 +1996,10 @@ async def set_ci_node_config(
         "machine_id": str(machine.id),
         # NOT ``model_dump``: an unset capacity is omitted rather than sent as
         # ``null``, which a coord predating the Option-typed relay would refuse.
-        "ci_node": payload.coord_payload(),
+        # A closed role is never published as enabled, whatever is stored.
+        "ci_node": (
+            payload.model_copy(update={"enabled": False}) if role_closed else payload
+        ).coord_payload(),
     }
     try:
         resp = await post_to_coord(

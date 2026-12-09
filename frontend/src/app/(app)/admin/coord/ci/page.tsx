@@ -406,7 +406,10 @@ function RepoRow({
       }
       label={
         <span className="inline-flex items-center gap-3 text-xs">
-          <CellText reading={row.mainVerdict} label="main" />
+          <CellText
+            reading={row.mainVerdict}
+            label={row.mainVerdictSubject ?? undefined}
+          />
           <CellText reading={row.prChecks} label="PRs" />
           <CellText reading={row.candidateP90} label="cand. p90" />
           <CellText reading={outcomes.content_fail} label="content fail" />
@@ -640,6 +643,11 @@ export default function CoordCiPage() {
     (g) => g.state !== "measured"
   ).length;
   const reposAttention = ciRows.filter((r) => r.main_verdict === "red").length;
+  // Counted apart from `reposAttention`: a red deploy does not count toward
+  // merging, and folding it into "main red" would say it does.
+  const reposDeployRed = ciRows.filter(
+    (r) => r.main_verdict === "deploy_red"
+  ).length;
   const unattached = useMemo(
     () => unattachedAlerts(overview.data),
     [overview.data]
@@ -721,7 +729,12 @@ export default function CoordCiPage() {
               {overview.data ? health.pools.length : DASH} pools
             </span>
             {stuckPools > 0 ? (
-              <span className="text-red-200">stuck {stuckPools}</span>
+              <span
+                className="text-red-200"
+                data-testid="ci-pools-summary-stuck"
+              >
+                ✕ stuck {stuckPools}
+              </span>
             ) : null}
             {unmeasuredPools > 0 ? (
               <span className="text-amber-200">
@@ -774,7 +787,20 @@ export default function CoordCiPage() {
               {repoCount === null ? DASH : repoCount} repos
             </span>
             {reposAttention > 0 ? (
-              <span className="text-red-200">main red {reposAttention}</span>
+              <span
+                className="text-red-200"
+                data-testid="ci-repos-summary-main-red"
+              >
+                ✕ main red {reposAttention}
+              </span>
+            ) : null}
+            {reposDeployRed > 0 ? (
+              <span
+                className="text-red-200"
+                data-testid="ci-repos-summary-deploy-red"
+              >
+                ✕ deploy red {reposDeployRed}
+              </span>
             ) : null}
           </span>
         }
