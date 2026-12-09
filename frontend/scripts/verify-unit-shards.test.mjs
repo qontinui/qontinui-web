@@ -1014,6 +1014,18 @@ function stepOf(jobId, name) {
   return found[0];
 }
 
+/**
+ * Whether `bash` runs here and receives the environment it is given, as it
+ * must to run a gate step the way GitHub runs one. A box with no bash, or
+ * whose only `bash` is WSL's launcher, which does not pass the environment
+ * on, skips the tests that execute a step; every Linux CI runner has one.
+ */
+const BASH_RUNS_STEPS =
+  spawnSync("bash", ["--noprofile", "--norc", "-s"], {
+    input: 'test "$PROBE" = ok\n',
+    env: { PATH: process.env.PATH, PROBE: "ok" },
+  }).status === 0;
+
 describe("frontend-ci.yml's unit lanes, against this checker", () => {
   describe.each([
     ["oss", "unit-oss", "unit-oss-gate"],
@@ -1044,23 +1056,66 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
       expect(assert).not.toMatch(/shard N\/\d|\d+-minute/);
     });
 
-    it("runs the union proof only after every shard passed: the assert step first, and no `if:` up to the proof", () => {
+    it("runs the union proof only after every shard passed, and fails the job when either step fails: the assert step first, no `if:` up to the proof, and no continue-on-error on either", () => {
       const steps = jobs()[gateId].steps;
       expect(steps[0].name).toBe("Assert every shard succeeded");
-      expect(steps[0]["continue-on-error"]).toBeUndefined();
       const prove = steps.findIndex(
         (s) => s.name === "Prove every collected file ran exactly once"
       );
       expect(prove).toBeGreaterThan(0);
       // A step with no `if:` takes GitHub's default `success()`, so once the
-      // assert step fails every step up to the proof is skipped and the run
-      // prints no `unit-lane:` line, as the workflow's comments say. An `if:`
-      // on any of them could run the proof over a lane whose shards did not
-      // all pass.
+      // assert step fails, every step after it up to the proof is skipped and
+      // the run prints no `unit-lane:` line, as the workflow's comments say.
+      // An `if:` on the assert step or on the proof could run the proof over
+      // a lane whose shards did not all pass; on a step between them, it
+      // would make the comments' "the steps after it ... are skipped" false.
       for (const step of steps.slice(0, prove + 1)) {
         expect(step.if, `${gateId}: ${step.name}`).toBeUndefined();
       }
+      // continue-on-error on the assert step would let the proof run after
+      // it failed; on the proof, a failed proof would leave the gate green.
+      for (const step of [steps[0], steps[prove]]) {
+        expect(
+          step["continue-on-error"],
+          `${gateId}: ${step.name}`
+        ).toBeUndefined();
+      }
     });
+
+    it.skipIf(!BASH_RUNS_STEPS)(
+      "fails the assert step on every result of its own shard matrix but success, and on any other value",
+      () => {
+        const step = stepOf(gateId, "Assert every shard succeeded");
+        expect(step.env.SHARDS_RESULT).toBe(`\${{ needs.${shardId}.result }}`);
+        // The four results GitHub gives a job, then an empty value for any
+        // other. GitHub runs a `run:` step on Linux as
+        // `bash --noprofile --norc -eo pipefail {0}`.
+        for (const [result, code] of [
+          ["success", 0],
+          ["failure", 1],
+          ["cancelled", 1],
+          ["skipped", 1],
+          ["", 1],
+        ]) {
+          const run = spawnSync(
+            "bash",
+            ["--noprofile", "--norc", "-eo", "pipefail", "-s"],
+            {
+              input: step.run,
+              env: {
+                PATH: process.env.PATH,
+                SHARDS_RESULT: result,
+                EXPECTED_SHARDS: jobs()[gateId].env.EXPECTED_SHARDS,
+              },
+              encoding: "utf8",
+            }
+          );
+          const label = `${gateId}: SHARDS_RESULT=${JSON.stringify(result)}`;
+          expect(run.error, label).toBeUndefined();
+          expect(run.status, label).toBe(code);
+        }
+      }
+    );
 
     it("passes every checker call the shard job's own bound, in seconds", () => {
       const shards = jobs()[shardId];
