@@ -14155,9 +14155,16 @@ export interface paths {
          * @description Set one machine's dispatch role (operator-only).
          *
          *     Affects NEW dispatch only: sessions and CI jobs already placed on the
-         *     machine run to their end (§D9). The GitHub-label (Phase 4) and CI-node
-         *     switch (Phase 5) effects are coord's and web's later phases — nothing on
-         *     this path claims them.
+         *     machine run to their end (§D9). The GitHub-label effect is coord's.
+         *
+         *     The CI-node switch is derived from the role (§D8): coord holds no copy of
+         *     the desired CI-node config, so after coord's PUT succeeds THIS hop
+         *     re-publishes the STORED ``ci_node_config`` through the existing
+         *     ``/devenv/ci-node-dispatch`` path — ``enabled`` forced false when the new
+         *     role closes ``ci``, unchanged when it opens it. The stored row is never
+         *     modified, so the operator's allowlist survives any number of role changes.
+         *     A failed re-publish never hides the successful role write: it is returned
+         *     as ``ci_node_republish`` on the (200) response.
          */
         put: operations["api_v1_operations_fleet_dispatch_role_put"];
         post?: never;
@@ -33127,6 +33134,8 @@ export interface components {
             requested: components["schemas"]["CiNodeConfig"];
             /** Requested At */
             requested_at?: string | null;
+            /** Role Closes Ci Lane */
+            role_closes_ci_lane?: boolean | null;
         };
         /**
          * CiStatusResponse
@@ -64414,12 +64423,24 @@ export interface operations {
                 refresh?: boolean;
                 /** @description Max gates in the page (coord orders OPEN-first, so the actionable + ETA-bearing gates surface within the cap). */
                 limit?: number;
-                /** @description Optional verdict filter; omit for all (still open-first). */
+                /** @description Optional verdict filter; omit for all (still open-first, and not pageable). With a verdict, coord pages newest first by keyset cursor. */
                 verdict?: string | null;
                 /** @description Include reaper-archived (archived_at IS NOT NULL) gates in the page. Omitted/false ⇒ live gates only (the default hot path). */
                 include_archived?: boolean;
                 /** @description Restrict to the Tier-4 SHADOW would-reap set (shadow_reap_signal IS NOT NULL) — the gates the reaper would reap if armed live, each carrying its cited abandonment signal. Omitted/false ⇒ no shadow filter. */
                 would_reap?: boolean;
+                /** @description Keyset cursor: the `next_cursor` of a previous answer of the SAME query (coord's CURSOR_MAX_TOKEN_LEN is 1024). Coord refuses a cursor minted under other filters with 400 `cursor_malformed`. */
+                cursor?: string | null;
+                /** @description Read one gate by full id, or the gates whose id starts with a hex prefix. This pattern admits 8 to 36 characters, each a hex digit or a hyphen; coord validates the shape and refuses fewer than 8 hex digits with 400 `gate_id_malformed`. Ignores every other filter, so a cleared or archived gate is returned. */
+                gate_id?: string | null;
+                /** @description Server-side search: id prefix, plan, phase, resource, claim kind, work unit id, an approval's question and continuation text. */
+                q?: string | null;
+                /** @description Filter on the gate's clearance audience. */
+                audience?: string | null;
+                /** @description Filter on the gate predicate's kind tag (coord validates membership). */
+                predicate_kind?: string | null;
+                /** @description true = only muted gates, false = only unmuted; omit for both. */
+                muted?: boolean | null;
             };
             header?: never;
             path?: never;
