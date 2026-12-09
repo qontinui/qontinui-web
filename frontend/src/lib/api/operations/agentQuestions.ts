@@ -159,3 +159,45 @@ export async function respondToAgentQuestion(
   });
   return readJson<unknown>(res, `POST ${url}`, { unparseable: "null" });
 }
+
+/**
+ * `POST /agent-questions/{question_id}/policy-void/respond` body — handler
+ * `post_agent_question_policy_void_response`.
+ *
+ * `choice` is `"none"` (do nothing with policy — the default) or a
+ * suggestion's index as a string. No `responded_by_operator`: the web backend
+ * stamps it from the authenticated user and drops any client value.
+ */
+export interface PolicyVoidResponseBody {
+  choice: string;
+  note?: string;
+}
+
+/**
+ * `POST /agent-questions/{question_id}/policy-void/respond` (handler
+ * `post_agent_question_policy_void_response`, tenant admin only) — answer a
+ * question's POLICY VOID (plan
+ * `2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it`).
+ *
+ * A non-`"none"` choice makes coord open a PENDING policy proposal; it never
+ * edits policy. Never re-sent on a 5xx (`idempotent: false`): coord 409s a
+ * second answer, and a retried suggestion could open a second proposal.
+ * Resolves the updated row (`unknown` — the caller re-reads the question
+ * rather than trusting the shape), or `null` on an unparseable 2xx.
+ */
+export async function respondToPolicyVoid(
+  questionId: string,
+  body: PolicyVoidResponseBody
+): Promise<unknown> {
+  const url = `${OPERATIONS_BASE}/agent-questions/${encodeURIComponent(questionId)}/policy-void/respond`;
+  const payload: PolicyVoidResponseBody = { choice: body.choice };
+  if (body.note !== undefined && body.note.trim()) {
+    payload.note = body.note.trim();
+  }
+  const res = await httpClient.fetch(url, {
+    method: "POST",
+    body: JSON.stringify(payload),
+    idempotent: false,
+  });
+  return readJson<unknown>(res, `POST ${url}`, { unparseable: "null" });
+}

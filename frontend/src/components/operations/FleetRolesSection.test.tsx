@@ -464,6 +464,82 @@ describe("FleetRolesSection", () => {
     expect(opts).toMatchObject({ duration: Infinity });
   });
 
+  it("a host write's skipped CI-node re-send keeps coord's switch entry and adds no note", async () => {
+    // The backend answers every CI-host write `skipped` (a host role is not
+    // keyed on a device, so there is no stored config to re-send).
+    putAnswers = [
+      json(200, {
+        changed: true,
+        dispatch_role: "bench",
+        live_sessions_on_machine: null,
+        effects_not_applied: [
+          { effect: "ci_node_config_enabled", plan_phase: 5, detail: "y" },
+        ],
+        ci_node_republish: {
+          status: "skipped",
+          reason: "ci_host_role_not_device_keyed",
+        },
+      }),
+    ];
+    const { toast } = await import("sonner");
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.warning).mockClear();
+    render(<FleetRolesSection />);
+    await screen.findByText("monster");
+    fireEvent.change(screen.getByTestId("fleet-roles-host-input"), {
+      target: { value: "dell-2020" },
+    });
+    fireEvent.click(screen.getByTestId("fleet-roles-host-open"));
+    fireEvent.change(screen.getByTestId("fleet-roles-reason"), {
+      target: { value: "remote CI box" },
+    });
+    fireEvent.click(screen.getByTestId("fleet-roles-submit"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    const warnings = vi
+      .mocked(toast.warning)
+      .mock.calls.map(([m]) => String(m));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("CI-node switch was not changed");
+  });
+
+  it("a device write whose CI-node re-send failed shows a standing warning", async () => {
+    putAnswers = [
+      json(200, {
+        changed: true,
+        dispatch_role: "bench",
+        live_sessions_on_machine: 0,
+        effects_not_applied: [
+          { effect: "ci_node_config_enabled", plan_phase: 5, detail: "y" },
+        ],
+        ci_node_republish: { status: "failed", reason: "coord_unreachable" },
+      }),
+    ];
+    const { toast } = await import("sonner");
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.warning).mockClear();
+    render(<FleetRolesSection />);
+    fireEvent.click(await screen.findByText("monster"));
+    fireEvent.click(screen.getByTestId("fleet-roles-set-bench"));
+    fireEvent.change(screen.getByTestId("fleet-roles-reason"), {
+      target: { value: "rebuild" },
+    });
+    fireEvent.click(screen.getByTestId("fleet-roles-submit"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    const calls = vi.mocked(toast.warning).mock.calls as [
+      string,
+      { duration?: number } | undefined,
+    ][];
+    const note = calls.find(([m]) =>
+      String(m).includes("was not re-sent (coord_unreachable)")
+    );
+    expect(note).toBeDefined();
+    expect(note![1]).toMatchObject({ duration: Infinity });
+    // Coord's own "not changed" entry stands beside it.
+    expect(
+      calls.some(([m]) => String(m).includes("CI-node switch was not changed"))
+    ).toBe(true);
+  });
+
   it("a host write never shows a count, even if coord sends 0", async () => {
     putAnswers = [
       json(200, {
