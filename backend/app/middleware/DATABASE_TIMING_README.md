@@ -183,9 +183,7 @@ for project in projects:
 # Good: Eager loading
 from sqlalchemy.orm import joinedload
 
-projects = session.query(Project).options(
-    joinedload(Project.owner)
-).all()
+projects = session.query(Project).options(joinedload(Project.owner)).all()
 for project in projects:
     print(project.owner.name)  # No additional queries
 ```

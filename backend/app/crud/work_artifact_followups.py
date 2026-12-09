@@ -7,8 +7,9 @@ A sibling of :mod:`app.crud.work_artifact` rather than a section of it: that
 module is the library's hub and is past the size where a new family belongs in
 it [policy: modular-code-and-file-size]. The dependency runs ONE way — this
 module reuses the hub's org scope and keyset cut; the hub never imports this.
-The two follow-up reads that already lived in the hub stay there
-(``list_open_followups``, ``claim_followup``), now aware of the closure state.
+``list_open_followups`` stays in the hub, now aware of the closure state;
+``claim_followup`` and the follow-up identity machinery live in
+``work_artifact_followup_identity``.
 
 What lives here
 ---------------

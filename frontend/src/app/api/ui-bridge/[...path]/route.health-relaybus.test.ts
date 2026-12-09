@@ -3,9 +3,11 @@
  *
  * The SDK's `/health` returns transport diagnostics but has no notion of the
  * cross-instance relay BUS mode. The route handler merges
- * `relayBus: "redis" | "in-memory" | "in-memory-degraded"` from
- * `@/lib/ui-bridge/relay::getRelayBusStatus()` so a single probe reveals
- * whether cross-instance routing is live (the "navigate 200 but page never
+ * `relayBus: "redis" | "redis-not-ready" | "in-memory" | "in-memory-degraded"`
+ * from `@/lib/ui-bridge/relay::getRelayBusStatus()`, and ALWAYS a
+ * `relayBusDetail` (`{ pub, sub, lastError }`, or `null` when no bus exists)
+ * from `getRelayBusDetail()`, so a single probe reveals whether cross-instance
+ * routing is live and, when it is not, why (the "navigate 200 but page never
  * moves" alerting signal on serverless).
  *
  * The relay module is mocked so the SDK `/health` handler returns a fixed
@@ -17,7 +19,16 @@ import { NextRequest } from "next/server";
 
 import { __resetAuthCache } from "./_auth";
 
-let relayBusStatus: "redis" | "in-memory" | "in-memory-degraded" = "in-memory";
+let relayBusStatus:
+  | "redis"
+  | "redis-not-ready"
+  | "in-memory"
+  | "in-memory-degraded" = "in-memory";
+let relayBusDetail: {
+  pub: string;
+  sub: string;
+  lastError: string | null;
+} | null = null;
 
 vi.mock("@/lib/ui-bridge/relay", () => {
   const healthHandler = async () =>
@@ -37,6 +48,7 @@ vi.mock("@/lib/ui-bridge/relay", () => {
       DELETE: healthHandler,
     },
     getRelayBusStatus: () => relayBusStatus,
+    getRelayBusDetail: () => relayBusDetail,
   };
 });
 
@@ -86,6 +98,7 @@ describe("GET /health relay-bus merge", () => {
     __resetAuthCache();
     // Auth gate off (default) so /health is reachable anonymously.
     vi.stubEnv("UI_BRIDGE_REQUIRE_AUTH", "");
+    relayBusDetail = null;
   });
 
   afterEach(() => {
@@ -115,5 +128,38 @@ describe("GET /health relay-bus merge", () => {
     const res = await route.GET(healthRequest(), healthContext());
     const body = await res.json();
     expect(body.relayBus).toBe("in-memory-degraded");
+  });
+
+  it("reports 'redis-not-ready' when a bus exists but is not ready", async () => {
+    relayBusStatus = "redis-not-ready";
+    relayBusDetail = { pub: "connecting", sub: "connecting", lastError: null };
+    const res = await route.GET(healthRequest(), healthContext());
+    const body = await res.json();
+    expect(body.relayBus).toBe("redis-not-ready");
+  });
+
+  it("merges relayBusDetail from the bus, naming why it is not ready", async () => {
+    relayBusStatus = "redis-not-ready";
+    relayBusDetail = {
+      pub: "reconnecting",
+      sub: "reconnecting",
+      lastError: "ERR Your database has been temporarily rate-limited",
+    };
+    const res = await route.GET(healthRequest(), healthContext());
+    const body = await res.json();
+    expect(body.relayBusDetail).toEqual({
+      pub: "reconnecting",
+      sub: "reconnecting",
+      lastError: "ERR Your database has been temporarily rate-limited",
+    });
+    expect(body.buildId).toBe("test");
+  });
+
+  it("always carries relayBusDetail, as null when no bus exists", async () => {
+    relayBusStatus = "in-memory-degraded";
+    relayBusDetail = null;
+    const res = await route.GET(healthRequest(), healthContext());
+    const body = await res.json();
+    expect(body).toHaveProperty("relayBusDetail", null);
   });
 });

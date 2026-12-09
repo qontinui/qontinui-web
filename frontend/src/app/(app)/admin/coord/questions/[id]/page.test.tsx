@@ -47,9 +47,10 @@ vi.mock("@/services/service-factory", () => ({
 }));
 
 let routeId: string | undefined = "q-1";
+const push = vi.fn();
 vi.mock("next/navigation", () => ({
   useParams: () => (routeId === undefined ? {} : { id: routeId }),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }));
 
 let isCoordAdmin = true;
@@ -93,6 +94,7 @@ beforeEach(() => {
   isCoordAdmin = true;
   get.mockReset();
   post.mockReset();
+  push.mockReset();
 });
 
 describe("a read that never landed is UNKNOWN, not 'not found'", () => {
@@ -1165,6 +1167,538 @@ describe("a decision-effect row is answered with the effect's own values", () =>
     );
     expect(
       screen.queryByTestId("coord-question-effect-admin-only")
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("the policy void is a second question, answered on the same page", () => {
+  const VOID = {
+    why_policy_cannot_answer: "No clause decides dependency pinning.",
+    clauses_consulted: [
+      { doc: "escalation-bar", clause: "escalation-closed-list", version: 11 },
+      { doc: "engineering-priorities", clause: "design-tradeoff-ranking" },
+    ],
+    suggestions: [
+      {
+        label: "Pin by default",
+        doc: "engineering-priorities",
+        clause_name: "pin-dependencies-by-default",
+        clause_text: "Pin every dependency.",
+        rationale: "Reproducible builds.",
+      },
+    ],
+  };
+  const VOID_ROW = { ...QUESTION, policy_void: VOID };
+  const VOID_URL = "/api/v1/operations/agent-questions/q-1/policy-void/respond";
+  const voidOptions = () =>
+    screen.queryAllByTestId("coord-question-policy-void-option");
+
+  it("keeps the question block and adds the void block below it", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    render(<CoordQuestionDetailPage />);
+    const block = await screen.findByTestId("coord-question-policy-void");
+    expect(screen.getByTestId("coord-question-respond")).toBeInTheDocument();
+    expect(block).toHaveTextContent("Why fleet policy could not answer this");
+    expect(block).toHaveTextContent("No clause decides dependency pinning.");
+    const clauses = screen.getAllByTestId("coord-question-policy-void-clause");
+    expect(clauses[0]).toHaveTextContent(
+      "escalation-bar · escalation-closed-list · v11"
+    );
+    expect(clauses[1]).toHaveTextContent(
+      "engineering-priorities · design-tradeoff-ranking"
+    );
+    expect(clauses[1]).not.toHaveTextContent(/· v/);
+    // Document order: the question's respond section precedes the void.
+    expect(
+      screen
+        .getByTestId("coord-question-respond")
+        .compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("offers 'Do nothing with policy' first, selected by default", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    const [none, suggestion] = voidOptions();
+    expect(none).toHaveTextContent("Do nothing with policy");
+    expect(none.getAttribute("data-option-value")).toBe("none");
+    expect(none.getAttribute("data-selected")).toBe("true");
+    expect(suggestion.getAttribute("data-selected")).toBe("false");
+    expect(suggestion).toHaveTextContent("Pin by default");
+    expect(suggestion).toHaveTextContent("policy/engineering-priorities");
+    expect(suggestion).toHaveTextContent("pin-dependencies-by-default");
+    expect(suggestion).toHaveTextContent("Reproducible builds.");
+  });
+
+  it("submits choice 'none' without a confirm, then re-reads the row", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(VOID_URL, { choice: "none" })
+    );
+    expect(
+      screen.queryByTestId("coord-question-policy-void-confirm")
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  });
+
+  it("requires a confirm for a suggestion, and the copy says it opens a pending proposal", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    fireEvent.click(
+      voidOptions()[1].querySelector("input[type=radio]") as HTMLElement
+    );
+    expect(voidOptions()[1].getAttribute("data-selected")).toBe("true");
+    fireEvent.change(screen.getByTestId("coord-question-policy-void-note"), {
+      target: { value: "worth a rule" },
+    });
+    fireEvent.click(screen.getByTestId("coord-question-policy-void-submit"));
+    const dialog = await screen.findByTestId(
+      "coord-question-policy-void-confirm"
+    );
+    expect(post).not.toHaveBeenCalled();
+    expect(dialog).toHaveTextContent(/PENDING proposal/);
+    expect(dialog).toHaveTextContent(/does not change policy/);
+
+    fireEvent.click(
+      screen.getByTestId("coord-question-policy-void-confirm-confirm")
+    );
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(VOID_URL, {
+        choice: "0",
+        note: "worth a rule",
+      })
+    );
+  });
+
+  it("cancelling the suggestion confirm posts nothing", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    fireEvent.click(
+      voidOptions()[1].querySelector("input[type=radio]") as HTMLElement
+    );
+    fireEvent.click(screen.getByTestId("coord-question-policy-void-submit"));
+    await screen.findByTestId("coord-question-policy-void-confirm");
+    fireEvent.click(
+      screen.getByTestId("coord-question-policy-void-confirm-cancel")
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("coord-question-policy-void-confirm")
+      ).not.toBeInTheDocument()
+    );
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("hides the submit from a non-admin, with a notice", async () => {
+    isCoordAdmin = false;
+    get.mockResolvedValue(VOID_ROW);
+    render(<CoordQuestionDetailPage />);
+    await screen.findByTestId("coord-question-policy-void-admin-only");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-submit")
+    ).not.toBeInTheDocument();
+  });
+
+  it("says the record is absent — unknown, not 'policy was applied'", async () => {
+    get.mockResolvedValue(QUESTION);
+    render(<CoordQuestionDetailPage />);
+    const notice = await screen.findByTestId("coord-question-policy-void-absent");
+    expect(notice).toHaveTextContent(
+      "This question reached you without a policy-void record: the asker did not state why fleet policy could not answer it."
+    );
+    expect(
+      screen.queryByTestId("coord-question-policy-void")
+    ).not.toBeInTheDocument();
+  });
+
+  it("says how many suggestions it could not read, rather than showing none", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: {
+        ...VOID,
+        suggestions: [{ label: "broken" }, VOID.suggestions[0], 7],
+      },
+    });
+    render(<CoordQuestionDetailPage />);
+    const note = await screen.findByTestId(
+      "coord-question-policy-void-skipped-suggestions"
+    );
+    expect(note).toHaveTextContent(
+      "2 suggestions in this record could not be read."
+    );
+    // The readable one is still offered, beside "Do nothing with policy".
+    expect(voidOptions()).toHaveLength(2);
+    expect(voidOptions()[1].getAttribute("data-option-value")).toBe("1");
+  });
+
+  it("uses the singular for one unreadable suggestion", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, suggestions: [VOID.suggestions[0], null] },
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId(
+        "coord-question-policy-void-skipped-suggestions"
+      )
+    ).toHaveTextContent("1 suggestion in this record could not be read.");
+  });
+
+  it("says a recorded choice of an unreadable suggestion could not be read", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, suggestions: [{ label: "broken" }] },
+      policy_void_response: "suggestion:0",
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId("coord-question-policy-void-record")
+    ).toHaveTextContent(
+      "Propose suggestion 1 (this console could not read it)"
+    );
+  });
+
+  it("says how many consulted clauses it could not read", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: {
+        ...VOID,
+        clauses_consulted: [...VOID.clauses_consulted, { doc: "x" }],
+      },
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId("coord-question-policy-void-skipped-clauses")
+    ).toHaveTextContent("1 consulted clause in this record could not be read.");
+  });
+
+  it("does not blame an unreadable suggestion for an out-of-range choice", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, suggestions: [{ label: "broken" }] },
+      policy_void_response: "suggestion:5",
+    });
+    render(<CoordQuestionDetailPage />);
+    const record = await screen.findByTestId(
+      "coord-question-policy-void-record"
+    );
+    expect(record).toHaveTextContent("Propose suggestion 6");
+    expect(record).not.toHaveTextContent("could not read it");
+  });
+
+  it("counts consulted clauses even when none of them reads", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, clauses_consulted: [{ doc: "x" }] },
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId("coord-question-policy-void-skipped-clauses")
+    ).toHaveTextContent("1 consulted clause in this record could not be read.");
+    expect(
+      screen.getByTestId("coord-question-policy-void-context")
+    ).not.toHaveTextContent("listed no readable clause");
+  });
+
+  it("names a non-array clause list unreadable in one sentence", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, clauses_consulted: "escalation-bar" },
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId("coord-question-policy-void-skipped-clauses")
+    ).toHaveTextContent("consulted-clause list could not be read");
+    expect(
+      screen.getByTestId("coord-question-policy-void-context")
+    ).not.toHaveTextContent("listed no readable clause");
+  });
+
+  it("names a non-array suggestions field unreadable, not empty", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, suggestions: "pin it" },
+    });
+    render(<CoordQuestionDetailPage />);
+    const note = await screen.findByTestId(
+      "coord-question-policy-void-skipped-suggestions"
+    );
+    expect(note).toHaveTextContent(
+      "This record's suggestions could not be read"
+    );
+    expect(voidOptions()).toHaveLength(1);
+  });
+
+  it("shows no skipped-suggestions note when every suggestion reads", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    render(<CoordQuestionDetailPage />);
+    await screen.findByTestId("coord-question-policy-void");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-skipped-suggestions")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("coord-question-policy-void-skipped-clauses")
+    ).not.toBeInTheDocument();
+  });
+
+  it("names a malformed record unreadable and offers only 'Do nothing with policy'", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { suggestions: [VOID.suggestions[0]] },
+    });
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    await screen.findByTestId("coord-question-policy-void-unreadable");
+    expect(voidOptions()).toHaveLength(1);
+    expect(voidOptions()[0].getAttribute("data-option-value")).toBe("none");
+    expect(voidOptions()[0].getAttribute("data-selected")).toBe("true");
+    fireEvent.click(screen.getByTestId("coord-question-policy-void-submit"));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(VOID_URL, { choice: "none" })
+    );
+  });
+
+  it("offers no void control on an ABSENT record — nothing to answer", async () => {
+    get.mockResolvedValue(QUESTION);
+    render(<CoordQuestionDetailPage />);
+    await screen.findByTestId("coord-question-policy-void-absent");
+    expect(voidOptions()).toHaveLength(0);
+    expect(
+      screen.queryByTestId("coord-question-policy-void-submit")
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the record at once after a 2xx and leaves no live submit, even if the re-read fails", async () => {
+    get.mockResolvedValueOnce(VOID_ROW);
+    get.mockRejectedValue(new Error("Failed to fetch"));
+    post.mockResolvedValue({
+      ...VOID_ROW,
+      policy_void_response: "none",
+      policy_void_responded_by: "op@example.com",
+    });
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    const record = await screen.findByTestId(
+      "coord-question-policy-void-record"
+    );
+    expect(record).toHaveTextContent("Do nothing with policy");
+    expect(record).toHaveTextContent("by op@example.com");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-submit")
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    // The failed re-read leaves the record up, not the controls.
+    expect(
+      screen.getByTestId("coord-question-policy-void-record")
+    ).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the choice just sent when the 2xx body is not a row", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    post.mockResolvedValue(null);
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    fireEvent.click(
+      voidOptions()[1].querySelector("input[type=radio]") as HTMLElement
+    );
+    fireEvent.click(screen.getByTestId("coord-question-policy-void-submit"));
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-confirm-confirm")
+    );
+    const record = await screen.findByTestId(
+      "coord-question-policy-void-record"
+    );
+    expect(record).toHaveTextContent("Pin by default");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-submit")
+    ).not.toBeInTheDocument();
+  });
+
+  it("stays on the page after answering the QUESTION while the void is open", async () => {
+    get.mockResolvedValue({ ...VOID_ROW, options: ["pin"] });
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    fireEvent.change(
+      await screen.findByTestId("coord-question-response-textarea"),
+      { target: { value: "pin it" } }
+    );
+    fireEvent.click(screen.getByTestId("coord-question-submit"));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        "/api/v1/operations/agent-questions/q-1/respond",
+        { response: "pin it", responded_by_operator: "op@example.com" }
+      )
+    );
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("locks the composer on the 2xx so the sent text cannot be posted twice, even if the re-read fails", async () => {
+    get.mockResolvedValueOnce({ ...VOID_ROW, options: ["pin"] });
+    get.mockRejectedValue(new Error("Failed to fetch"));
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    fireEvent.change(
+      await screen.findByTestId("coord-question-response-textarea"),
+      { target: { value: "pin it" } }
+    );
+    const submit = screen.getByTestId("coord-question-submit");
+    fireEvent.click(submit);
+    const sent = await screen.findByTestId("coord-question-sent-answer");
+    expect(sent).toHaveTextContent("pin it");
+    // A second click on the (now detached) button posts nothing.
+    fireEvent.click(submit);
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByTestId("coord-question-response-textarea")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("coord-question-submit")
+    ).not.toBeInTheDocument();
+    for (const card of screen.getAllByTestId("coord-question-option-card")) {
+      expect(card).toBeDisabled();
+    }
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("locks the effect decision buttons the same way", async () => {
+    get.mockResolvedValueOnce({
+      ...VOID_ROW,
+      options: ["met", "not_met"],
+      effect_kind: "gate",
+      effect_ref: { id: "gate-7", gate_id: "gate-7" },
+    });
+    get.mockRejectedValue(new Error("Failed to fetch"));
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId("coord-question-effect-decision")
+      ).toHaveLength(2)
+    );
+    const notMet = screen.getAllByTestId("coord-question-effect-decision")[1];
+    fireEvent.click(notMet);
+    await screen.findByTestId("coord-question-sent-answer");
+    fireEvent.click(notMet);
+    expect(
+      screen.queryAllByTestId("coord-question-effect-decision")
+    ).toHaveLength(0);
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns to the list after the question when the void was answered first, even if its re-read failed", async () => {
+    get.mockResolvedValueOnce({ ...VOID_ROW, options: ["pin"] });
+    get.mockRejectedValue(new Error("Failed to fetch"));
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    await screen.findByTestId("coord-question-policy-void-record");
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    fireEvent.change(screen.getByTestId("coord-question-response-textarea"), {
+      target: { value: "pin it" },
+    });
+    fireEvent.click(screen.getByTestId("coord-question-submit"));
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/admin/coord/questions")
+    );
+  });
+
+  it("says the proposal link waits for the re-read when the 2xx carried no proposal id", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    post.mockResolvedValue(null);
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    fireEvent.click(
+      voidOptions()[1].querySelector("input[type=radio]") as HTMLElement
+    );
+    fireEvent.click(screen.getByTestId("coord-question-policy-void-submit"));
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-confirm-confirm")
+    );
+    expect(
+      await screen.findByTestId(
+        "coord-question-policy-void-proposal-pending-link"
+      )
+    ).toHaveTextContent("The proposal link appears once the question is re-read.");
+  });
+
+  it("[over-correction] still returns to the list when the void is answered or absent", async () => {
+    for (const row of [
+      QUESTION,
+      { ...VOID_ROW, policy_void_response: "none" },
+    ]) {
+      push.mockReset();
+      get.mockReset();
+      post.mockReset();
+      get.mockResolvedValue(row);
+      post.mockResolvedValue({});
+      const { unmount } = render(<CoordQuestionDetailPage />);
+      fireEvent.change(
+        await screen.findByTestId("coord-question-response-textarea"),
+        { target: { value: "pin it" } }
+      );
+      fireEvent.click(screen.getByTestId("coord-question-submit"));
+      await waitFor(() =>
+        expect(push).toHaveBeenCalledWith("/admin/coord/questions")
+      );
+      unmount();
+    }
+  });
+
+  it("renders an answered void read-only, with who, and the proposal link", async () => {
+    get.mockResolvedValue({
+      ...VOID_ROW,
+      policy_void_response: "suggestion:0",
+      policy_void_responded_at: "2026-12-02T10:00:00Z",
+      policy_void_responded_by: "op@example.com",
+      policy_void_proposal_id: "p-9",
+    });
+    render(<CoordQuestionDetailPage />);
+    const record = await screen.findByTestId(
+      "coord-question-policy-void-record"
+    );
+    expect(record).toHaveTextContent("Pin by default");
+    expect(record).toHaveTextContent("by op@example.com");
+    expect(
+      screen
+        .getByTestId("coord-question-policy-void-proposal-link")
+        .getAttribute("href")
+    ).toBe("/admin/coord/prompt-document-proposals?proposal=p-9");
+    expect(voidOptions()).toHaveLength(0);
+    expect(
+      screen.queryByTestId("coord-question-policy-void-submit")
+    ).not.toBeInTheDocument();
+  });
+
+  it("records 'none' without a proposal link", async () => {
+    get.mockResolvedValue({
+      ...VOID_ROW,
+      policy_void_response: "none",
+      policy_void_responded_by: "op@example.com",
+    });
+    render(<CoordQuestionDetailPage />);
+    const record = await screen.findByTestId(
+      "coord-question-policy-void-record"
+    );
+    expect(record).toHaveTextContent("Do nothing with policy");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-proposal-link")
     ).not.toBeInTheDocument();
   });
 });

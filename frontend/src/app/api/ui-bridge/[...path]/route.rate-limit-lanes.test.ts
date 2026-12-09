@@ -55,6 +55,7 @@ vi.mock("@/lib/ui-bridge/relay", () => {
       DELETE: fakeHandler,
     },
     getRelayBusStatus: () => "in-memory",
+    getRelayBusDetail: () => null,
   };
 });
 
@@ -548,7 +549,10 @@ describe("route.ts rate-limit lanes: SDK transport has per-principal sub-lanes o
     await withFrozenWindow(async () => {
       const res = await send("GET", "/health");
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ relayBus: "in-memory" });
+      expect(await res.json()).toMatchObject({
+        relayBus: "in-memory",
+        relayBusDetail: null,
+      });
       expect(budget(res)).toEqual({
         lane: "read",
         limit: "60",
