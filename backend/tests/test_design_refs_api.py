@@ -49,7 +49,6 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,10 +61,6 @@ from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant
 from app.middleware.error_handler import (
     http_exception_handler,
     validation_exception_handler,
-)
-from app.middleware.private_uploads import (
-    UPLOADS_DENIED_PREFIXES,
-    PrefixDenyingStaticFiles,
 )
 from app.models import design_refs as models
 from app.models.design_refs import (
@@ -460,40 +455,19 @@ class TestTenancy:
         assert (await a.page(site.id))["tier"] == "public"
 
 
-def test_the_uploads_mount_404s_the_tenant_scoped_prefixes(tmp_path: Path) -> None:
-    for rel in (
-        "design-refs/private/x.png",
-        "image-assets/t/sha256/ab/y.png",
-        "avatars/me.png",
-    ):
-        target = tmp_path / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(b"bytes")
-    app = FastAPI()
-    app.mount(
-        "/uploads",
-        PrefixDenyingStaticFiles(
-            directory=str(tmp_path), denied_prefixes=UPLOADS_DENIED_PREFIXES
-        ),
-    )
-    client = TestClient(app)
-    assert client.get("/uploads/avatars/me.png").status_code == 200
-    for path in (
-        "/uploads/design-refs/private/x.png",
-        "/uploads/image-assets/t/sha256/ab/y.png",
-        "/uploads/DESIGN-REFS/private/x.png",
-        "/uploads/avatars/../design-refs/private/x.png",
-        "/uploads/./design-refs/private/x.png",
-    ):
-        assert client.get(path).status_code == 404, path
-
-
-def test_the_real_app_mounts_the_denying_uploads() -> None:
+def test_the_real_app_serves_no_design_refs_bytes_anonymously() -> None:
+    """The anonymous ``/uploads`` static mount is gone (``app/api/local_storage.py``
+    replaced it): the only unauthenticated ``/uploads`` path is the avatar route,
+    so a design-refs or image-assets object is never one URL away."""
     from app.main import app
 
-    mount = next(r for r in app.routes if getattr(r, "path", None) == "/uploads")
-    assert isinstance(mount.app, PrefixDenyingStaticFiles)  # type: ignore[attr-defined]
-    assert set(UPLOADS_DENIED_PREFIXES) == {"design-refs", "image-assets"}
+    assert not any(getattr(r, "path", None) == "/uploads" for r in app.routes)
+    uploads = {
+        getattr(r, "path", "")
+        for r in app.routes
+        if getattr(r, "path", "").startswith("/uploads")
+    }
+    assert uploads == {"/uploads/avatars/{filename}"}
     paths = {getattr(r, "path", "") for r in app.routes}
     assert f"{API}/search" in paths and f"{API}/takedown" in paths
     # Public serving is Phase 6: nothing under design-refs is unauthenticated.

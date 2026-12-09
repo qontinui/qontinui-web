@@ -45,6 +45,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationError,
     field_validator,
     model_validator,
 )
@@ -1810,11 +1811,26 @@ async def post_github_clone_credential(
 # credentials and performs the actual GitHub API calls; these routes only
 # authenticate the operator (``get_tenant_id`` → bearer forwarded via
 # ``_tenant_headers``) and pass coord's status code + JSON body through
-# VERBATIM — like the clone-credential proxy above — because the runner
-# branches on coord's ``error`` strings (``name_taken``, ``owner_unbound``,
-# ``user_authorization_required`` with its ``authorize_url``,
-# ``app_unconfigured``). Collapsing a coord 4xx into an ``HTTPException``
-# ``detail`` string would break that dispatch.
+# VERBATIM — like the clone-credential proxy above. What the runner reads
+# (qontinui-runner ``src-tauri/src/commands/new_project.rs``):
+#
+# - ``create_remote_repo`` substring-matches the forwarded error body for
+#   exactly two codes: ``user_authorization_required`` (reading its
+#   ``authorize_url``) and ``name_taken``.
+# - ``check_name_remote`` relays the check-name ``status`` as a plain string,
+#   so ``owner_unbound`` and ``repo_bound_to_another_tenant`` reach it as the
+#   200 body's ``status``, not as an ``error``.
+# - Any other coord refusal reaches the runner through ``backend_error``,
+#   which shows the first of ``message``, ``detail``, ``error`` it finds (for
+#   a body with no ``message`` that is ``error``, sometimes the code itself),
+#   so the runner never branches on those codes. The repo-provisioning codes are
+#   ``provision_error_response`` in qontinui-coord ``repo_provision.rs``;
+#   tenant and principal refusals and the oauth-status route answer from
+#   elsewhere in coord.
+#
+# Collapsing a coord 4xx into an ``HTTPException`` ``detail`` string would
+# drop ``authorize_url``, and would keep the two matched codes matching only
+# if the detail text happened to contain them.
 
 
 async def _proxy_coord_verbatim(
@@ -1911,7 +1927,10 @@ class RepoNameCheckResponse(BaseModel):
         "available", "taken", "invalid", "owner_unbound", "repo_bound_to_another_tenant"
     ]
     reason: str | None = None
-    normalized_name: str
+    # Null when coord rejects the owner or the name before normalizing it.
+    normalized_name: str | None = None
+    # True when normalizing changed the requested name (coord always sends it).
+    normalized_changed: bool = False
 
 
 class RepoCreateRequest(BaseModel):
@@ -1965,7 +1984,10 @@ async def post_github_check_name(
 
     Proxies coord ``GET /coord/repos/availability?owner=&name=`` and forwards
     the JSON verbatim: ``{status: "available"|"taken"|"invalid"|
-    "owner_unbound"|"repo_bound_to_another_tenant", reason?, normalized_name}``.
+    "owner_unbound"|"repo_bound_to_another_tenant", reason, normalized_name,
+    normalized_changed}``. ``reason`` is set only for ``invalid``;
+    ``normalized_name`` is null when the owner or the name is invalid, and
+    ``normalized_changed`` says whether normalizing changed the requested name.
     ``repo_bound_to_another_tenant`` answers the tenant that owns the org when a
     per-repo binding hands this name to another tenant. A failed governing read
     is ``500 governing_tenant_unknown``. POST (despite the read
@@ -4457,6 +4479,9 @@ async def get_dev_action_detail(
 # - GET    /operations/fleet/worktree-cap                — per-device worktree caps
 # - POST   /operations/fleet/worktree-cap                — set one (admin)
 # - POST   /operations/fleet/worktree-cap/clear          — remove one (admin)
+# - GET    /operations/fleet/machines                    — machines + CI-host joins
+# - *      /operations/fleet/machines/{id}/ci-hosts      — link/unlink a CI host
+# - *      /operations/fleet/maintenance-window[/{id}…]  — maintenance windows
 # - GET    /operations/claude-accounts                   — per-device Claude
 #                                                          account roster
 # - GET    /operations/fleet/volumes                     — free space, all devices
@@ -4465,6 +4490,8 @@ async def get_dev_action_detail(
 # - GET    /operations/agent-questions/{id}              — Wave-3a single lookup
 # - GET    /operations/agent-questions/by-session/{sid}  — Wave-3a by-session
 # - POST   /operations/agent-questions/{id}/respond      — Wave-3 prep
+# - POST   /operations/agent-questions/{id}/policy-void/respond
+#                                                        — answer the policy void (admin)
 # - GET    /operations/agent-logs/by-agent/{agent_id}    — Wave-3 prep
 # - GET    /operations/agent-logs/by-session/{session_id} — Wave 3b
 # - GET    /operations/agent-logs/recent                 — Wave 3b
@@ -5356,11 +5383,13 @@ async def get_coord_alerts(
     Exposes ALL alert kinds. Its operator PAGE is gone (plan
     ``2026-09-18-notifications-are-agent-actions-and-alerts-are-agent-work``
     D7), but the read API stays for its consumers: the console's
-    ``RedMainBanner`` (``?kind=red_main``, reading each row's ``claimed`` /
-    ``claim`` fields) and agent tooling. The kind vocabulary is **served by
-    the API** — coord returns the distinct kind list in the response, so
-    neither this proxy nor a caller hardcodes it (an enumeration here went
-    stale the moment a new watcher shipped).
+    ``RedMainBanner`` (``?kind=red_main&kind=deploy_red``, reading each
+    row's ``claimed`` / ``claim`` fields, and on a ``deploy_red`` row coord's
+    live ``detail.blocks_merging`` plus ``detail.blocking_workflows`` — the
+    workflow(s) a blocking row is on) and agent tooling. The kind
+    vocabulary is **served by the API** — coord returns the distinct kind
+    list in the response, so neither this proxy nor a caller hardcodes it
+    (an enumeration here went stale the moment a new watcher shipped).
 
     ``severity`` and ``kind`` are REPEATABLE
     (``?kind=stale_wip&kind=red_main``) so the UI can multi-select; they
@@ -5829,9 +5858,26 @@ async def get_fleet_health(
       the row actually said. Omitted entirely in the common case, so its
       presence is the anomaly marker — do not default it in.
     * ``devices[].newest_sample_age_secs`` is seconds since that
-      device's newest resource sample, and
-      ``devices[].sample_stale_after_secs`` is the threshold it was
-      graded against. **It is NOT the configured cadence**: coord
+      device's newest resource sample on ANY lane, and
+      ``devices[].sample_stale_after_secs`` is the freshness threshold.
+      **Freshness is graded on the STALEST expected lane, not the newest
+      one** (plan
+      ``2026-11-04-devops-a-silent-wsl-lane-reads-healthy-because-freshness-is-graded-on-the-newest-lane``):
+      a lane is expected iff it published inside coord's lookback, and
+      ``devices[].stalest_sample_age_secs`` is the age ``state`` was
+      graded on. So a heartbeat-healthy device with a fresh ``host``
+      lane and a silent ``wsl`` lane reads ``stale`` while
+      ``newest_sample_age_secs`` sits well inside the threshold, which is
+      exactly the box the old newest-lane grade called ``healthy`` on
+      2026-11-04. (The ``stale`` overlay applies only to a device whose
+      heartbeat state is ``healthy``. ``stale_lanes`` is filled whatever
+      the heartbeat state.)
+      ``devices[].stale_lanes`` names the lane(s) that crossed it, each
+      ``{lane, lane_instance, age_secs}``. ``[]`` means the freshness
+      read succeeded and nothing is stale. ``null`` means the read
+      FAILED, and coord never sends ``[]`` then. Absent means a coord
+      predating the field. Both of the last two are UNKNOWN, never "no
+      stale lanes". **The threshold is NOT the configured cadence**: coord
       computes ``sample_interval_secs × SAMPLE_STALE_INTERVALS`` with
       that multiplier pinned at 4, falling back to a 30s interval where
       the tenant set none — so the default threshold is 120s, not 30s.
@@ -5839,10 +5885,10 @@ async def get_fleet_health(
       strip's floors do** — so the client keeps no constant of its own
       and cannot disagree with coord about where stale begins, which is
       exactly the disagreement a client re-deriving "4 × the interval"
-      would eventually ship. ``null`` on either is UNKNOWN: not zero,
-      and not "fresh". They are also independently nullable: a device
-      with no sample in the lookback arrives with a null age and a
-      POPULATED threshold.
+      would eventually ship. ``null`` on any of the two ages or the
+      threshold is UNKNOWN: not zero, and not "fresh". They are also
+      independently nullable: a device with no sample in the lookback
+      arrives with null ages and a POPULATED threshold.
     * ``devices[].within_dispatch_window`` says whether coord would
       actually expect this machine to answer. The roster stopped
       dropping out-of-window devices and ships the answer instead, so
@@ -5893,18 +5939,24 @@ async def get_domain_cost(
     named in the response's ``roster_source``) and for ``shared``, coord
     reports work units by
     status class, wall-clock, PRs, sessions, operator touches and tokens, each
-    in the ``{value, coverage_n, population_n, basis}`` shape; the marginal
-    cost ratio ``R`` per dimension with its coverage floor; and a ``verdict``
-    by fixed comparison. Beside them: ``unmapped_areas``,
-    ``unattributed_units_n``, ``roster_source`` and ``computed_at``.
+    in the ``{value, coverage_n, population_n, basis}`` shape. Then
+    ``comparisons``: one entry per ordered pair the roster's ``compare``
+    declares, in that order, each with the marginal cost ratio ``R`` per
+    dimension, its coverage floor and a ``verdict`` (``[]`` with
+    ``comparisons_reason: "no_compare_declared"`` when the roster declares no
+    pair). Beside them: ``unmapped_areas``, ``unattributed_units_n``,
+    ``roster_source`` and ``computed_at``.
 
     Unknown is first-class on this wire and the proxy preserves it: a
     dimension with no producer arrives as ``value: null`` with a ``reason``
-    (``tokens`` and the session-trailer arm ship ``"no_producer"``), a
-    dimension below its coverage floor arrives with ``R: null``, and an
-    unreadable roster arrives as HTTP 200 with ``roster: null`` plus
-    ``roster_error`` and every ratio ``null`` — never an empty domain list. A
-    database failure is coord's typed error, raised here, never zeros.
+    (``tokens`` and the session-trailer arm ship ``"no_producer"``, and
+    ``sessions`` ships ``"allocations_pruned"`` because coord prunes the
+    allocation rows it would count), a ratio below its coverage floor arrives
+    as ``R: null``, and an unreadable roster arrives as HTTP 200 with
+    ``roster: null`` plus ``roster_error``, ``domains`` and ``comparisons``
+    null and ``comparisons_reason: "roster_unavailable"`` — never an empty
+    domain list. A database failure is coord's typed error, raised here,
+    never zeros.
 
     ``as_of`` is forwarded verbatim when set; coord owns its grammar. The body
     is passed through untouched — no ``response_model`` — so a field coord
@@ -6018,8 +6070,56 @@ async def get_project_state(
 
 #: Coord's ceiling on a drain deadline (``fleet_drain::MAX_DRAIN_DAYS``).
 #: Pinned here so a too-far-out deadline is a local 422 rather than a round
-#: trip that comes back as a Rust string.
+#: trip that comes back as a Rust string. A maintenance window reuses it —
+#: coord caps ``until`` on both with the same constant.
 _MAX_DRAIN_DAYS = 30
+
+#: A drain LANE (``fleet_drain::DrainLane``, plan
+#: ``2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place`` §D3).
+#: ``agent`` holds agent-session spawns and gate continuations; ``ci`` holds
+#: coord's CI-node dispatch, build dispatch and the merge-capacity count.
+DrainLane = Literal["agent", "ci"]
+
+
+def _validate_future_deadline(v: datetime, *, what: str) -> datetime:
+    """The two bounds coord's ``validate_drain`` puts on every fleet hold.
+
+    Shared by the drain and the maintenance window because coord applies the
+    same check to both: a deadline in the past would be a no-op reported as a
+    success, and one further out than ``_MAX_DRAIN_DAYS`` is a permanent
+    removal wearing an expiry's clothes. A naive datetime is read as UTC — the
+    browser sends an offset-bearing RFC 3339 string, and a client that does
+    not is far likelier to mean UTC than the server's local zone.
+    """
+    if v.tzinfo is None:
+        v = v.replace(tzinfo=UTC)
+    now = datetime.now(UTC)
+    if v <= now:
+        raise ValueError(
+            f"until must be in the future (a {what} that has already "
+            "expired would be a no-op reported as a success)"
+        )
+    if v > now + timedelta(days=_MAX_DRAIN_DAYS):
+        raise ValueError(
+            f"until must be within {_MAX_DRAIN_DAYS} days — a longer "
+            "deadline is a permanent removal wearing an expiry's clothes; "
+            f"re-open the {what} instead"
+        )
+    return v
+
+
+def _validate_lanes(v: list[DrainLane] | None) -> list[DrainLane] | None:
+    """An explicit lane set is non-empty and de-duplicated, order kept.
+
+    ``None`` (absent) means BOTH lanes on coord's side, so an empty list is
+    not a spelling of "both" — it would be a drain that holds nothing, which
+    coord refuses. Naming it here keeps that refusal local and legible.
+    """
+    if v is None:
+        return None
+    if not v:
+        raise ValueError("lanes must name at least one lane; omit it to hold both")
+    return list(dict.fromkeys(v))
 
 
 class DrainRequestBody(BaseModel):
@@ -6043,6 +6143,15 @@ class DrainRequestBody(BaseModel):
     #: need a round trip to be named.
     until: datetime
     reason: str = Field(..., min_length=1, max_length=2000)
+    #: Which lanes to hold (§D3). Absent means both — every existing caller
+    #: keeps its meaning — and is left OFF the wire rather than sent as a
+    #: default, so a coord that predates lanes still accepts the body.
+    lanes: list[DrainLane] | None = None
+
+    @field_validator("lanes")
+    @classmethod
+    def _lanes_non_empty(cls, v: list[DrainLane] | None) -> list[DrainLane] | None:
+        return _validate_lanes(v)
 
     @field_validator("reason")
     @classmethod
@@ -6073,21 +6182,7 @@ class DrainRequestBody(BaseModel):
         sends an offset-bearing RFC 3339 string, and a client that does not is
         far likelier to mean UTC than to mean the server's local zone.
         """
-        if v.tzinfo is None:
-            v = v.replace(tzinfo=UTC)
-        now = datetime.now(UTC)
-        if v <= now:
-            raise ValueError(
-                "until must be in the future (a drain that has already "
-                "expired would be a no-op reported as a success)"
-            )
-        if v > now + timedelta(days=_MAX_DRAIN_DAYS):
-            raise ValueError(
-                f"until must be within {_MAX_DRAIN_DAYS} days — a longer "
-                "deadline is a permanent removal wearing an expiry's clothes; "
-                "re-drain instead"
-            )
-        return v
+        return _validate_future_deadline(v, what="drain")
 
 
 class UndrainRequestBody(BaseModel):
@@ -6102,6 +6197,14 @@ class UndrainRequestBody(BaseModel):
 
     device_id: UUID
     reason: str = Field(..., min_length=1, max_length=2000)
+    #: Release only these lanes (§D3); absent releases the whole drain. Left
+    #: off the wire when absent, for the same reason as on the drain body.
+    lanes: list[DrainLane] | None = None
+
+    @field_validator("lanes")
+    @classmethod
+    def _lanes_non_empty(cls, v: list[DrainLane] | None) -> list[DrainLane] | None:
+        return _validate_lanes(v)
 
     @field_validator("reason")
     @classmethod
@@ -6167,13 +6270,16 @@ async def post_fleet_drain(
     This does NOT stop work already running on the machine, and nothing on
     this path may imply that it does.
     """
+    wire: dict[str, Any] = {
+        "device_id": str(body.device_id),
+        "until": body.until.isoformat(),
+        "reason": body.reason,
+    }
+    if body.lanes is not None:
+        wire["lanes"] = body.lanes
     return await _proxy_coord_post(
         "/coord/fleet/drain",
-        {
-            "device_id": str(body.device_id),
-            "until": body.until.isoformat(),
-            "reason": body.reason,
-        },
+        wire,
         tenant_id=tenant_id,
         structured_errors=True,
     )
@@ -6192,9 +6298,12 @@ async def post_fleet_undrain(
     held" are different outcomes and the operator is entitled to tell them
     apart.
     """
+    wire: dict[str, Any] = {"device_id": str(body.device_id), "reason": body.reason}
+    if body.lanes is not None:
+        wire["lanes"] = body.lanes
     return await _proxy_coord_post(
         "/coord/fleet/undrain",
-        {"device_id": str(body.device_id), "reason": body.reason},
+        wire,
         tenant_id=tenant_id,
         structured_errors=True,
     )
@@ -6291,6 +6400,129 @@ class DispatchRoleRequestBody(BaseModel):
         return self
 
 
+#: Roles that OPEN the ``ci`` lane (plan ``2026-10-02-fleet-machine-roles-
+#: workhorse-bench-ci-node`` §D1, Amendments A2/A6): only ``workhorse`` and
+#: ``ci_node``. An ALLOW-list on purpose: ``bench`` is being renamed
+#: ``testbed`` and any other role name coord may add closes the lane until it
+#: is listed here. An unassigned machine (no role row) stays open — it
+#: behaves as it did before roles.
+_CI_OPENING_ROLES = frozenset({"workhorse", "ci_node"})
+
+
+class DispatchRoleUnreadable(Exception):
+    """The machine's dispatch role could not be established.
+
+    Callers deciding whether to ALLOW something (``enabled: true``) fail
+    closed on this, never read it as "role open".
+    """
+
+
+class DispatchRoleNotInRoster(DispatchRoleUnreadable):
+    """Coord answered, and the device is not in its dispatch-roles roster."""
+
+
+def _device_ids_of(machine: dict[str, Any]) -> set[str]:
+    out: set[str] = set()
+    if isinstance(machine.get("device_id"), str):
+        out.add(machine["device_id"].lower())
+    listed = machine.get("device_ids")
+    if isinstance(listed, list):
+        for item in listed:
+            if isinstance(item, str):
+                out.add(item.lower())
+            elif isinstance(item, dict) and isinstance(item.get("device_id"), str):
+                out.add(item["device_id"].lower())
+    return out
+
+
+def dispatch_role_closes_ci(role_name: str | None) -> bool:
+    """True when a role NAME closes the ``ci`` lane (``None`` = unassigned)."""
+    return role_name is not None and role_name not in _CI_OPENING_ROLES
+
+
+async def read_ci_lane_closed_by_role(
+    device_id: UUID, *, bearer: str | None, request: Request
+) -> bool:
+    """Does this device's dispatch role close the ``ci`` lane?
+
+    Reads coord's ``GET /coord/fleet/dispatch-roles`` through
+    :func:`_proxy_coord_get` — the same read the console's Roles panel uses —
+    and raises :class:`DispatchRoleUnreadable` for every shape that does not
+    prove an answer (coord down, a non-``known`` body, the device absent from
+    a roster that may be incomplete). ``bearer`` is the caller's token, passed
+    explicitly because the devenv routes do not run ``get_tenant_id``.
+
+    The tenant-switcher selection is read off ``request`` HERE, beside the hop
+    that forwards it, as ``_tenant_headers`` does for every other proxy: coord
+    re-scopes an OPERATOR to it only when they are a member of that tenant
+    (``auth::apply_active_tenant_override``), and ignores it for a device
+    token, whose tenant is its own claim.
+    """
+    headers: dict[str, str] = {}
+    if bearer:
+        headers["Authorization"] = f"Bearer {bearer}"
+    active = request.headers.get(ACTIVE_TENANT_HEADER)
+    if active:
+        headers[ACTIVE_TENANT_HEADER] = active
+    try:
+        body = await _proxy_coord_get(
+            "/coord/fleet/dispatch-roles", headers=headers or None
+        )
+    except HTTPException as exc:
+        raise DispatchRoleUnreadable(
+            f"coord answered {exc.status_code} to the dispatch-roles read"
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - any failure is UNKNOWN, not "open"
+        raise DispatchRoleUnreadable(f"dispatch-roles read failed: {exc}") from exc
+    if not isinstance(body, dict) or body.get("state") != "known":
+        raise DispatchRoleUnreadable("coord did not serve a known dispatch-roles read")
+    machines = body.get("machines")
+    if not isinstance(machines, list):
+        raise DispatchRoleUnreadable("dispatch-roles read carried no machine roster")
+    wanted = str(device_id).lower()
+    matched = False
+    for m in machines:
+        if not isinstance(m, dict) or wanted not in _device_ids_of(m):
+            continue
+        matched = True
+        role = m.get("role")
+        name = role.get("dispatch_role") if isinstance(role, dict) else None
+        if dispatch_role_closes_ci(name):
+            return True
+    if not matched:
+        if _roster_is_complete(body):
+            raise DispatchRoleNotInRoster(
+                "device is not in coord's dispatch-roles roster for this project"
+            )
+        # Coord leaves out a machine that has no role and has not been seen
+        # for 30 days (``ROSTER_WINDOW_DAYS``), and cuts the device read at a
+        # row cap. Either may be why this device is absent, so its absence
+        # proves nothing about which project it is in.
+        raise DispatchRoleUnreadable(
+            "this machine is absent from coord's dispatch-roles roster, which "
+            "leaves out a machine that has no role and has not been seen for "
+            "30 days; bring the machine online so the coordinator sees it, "
+            "then try again"
+        )
+    return False
+
+
+def _roster_is_complete(body: dict[str, Any]) -> bool:
+    """True only when coord says its roster left NO machine out.
+
+    ``older_machines_omitted`` and ``roster_truncated`` are how coord says it
+    did. A field that is absent or not of its type (a coord predating it) is
+    UNKNOWN, never "complete".
+    """
+    omitted = body.get("older_machines_omitted")
+    return (
+        isinstance(omitted, int)
+        and not isinstance(omitted, bool)
+        and omitted == 0
+        and body.get("roster_truncated") is False
+    )
+
+
 @router.get("/fleet/dispatch-roles")
 async def get_fleet_dispatch_roles(
     tenant_id: UUID = Depends(get_tenant_id),
@@ -6314,13 +6546,21 @@ async def get_fleet_dispatch_roles(
 async def put_fleet_dispatch_role(
     body: DispatchRoleRequestBody,
     tenant_id: UUID = Depends(require_coord_tenant_admin),
+    db: AsyncSession = Depends(get_async_db),
 ) -> Any:
     """Set one machine's dispatch role (operator-only).
 
     Affects NEW dispatch only: sessions and CI jobs already placed on the
-    machine run to their end (§D9). The GitHub-label (Phase 4) and CI-node
-    switch (Phase 5) effects are coord's and web's later phases — nothing on
-    this path claims them.
+    machine run to their end (§D9). The GitHub-label effect is coord's.
+
+    The CI-node switch is derived from the role (§D8): coord holds no copy of
+    the desired CI-node config, so after coord's PUT succeeds THIS hop
+    re-publishes the STORED ``ci_node_config`` through the existing
+    ``/devenv/ci-node-dispatch`` path — ``enabled`` forced false when the new
+    role closes ``ci``, unchanged when it opens it. The stored row is never
+    modified, so the operator's allowlist survives any number of role changes.
+    A failed re-publish never hides the successful role write: it is returned
+    as ``ci_node_republish`` on the (200) response.
     """
     wire: dict[str, Any] = {
         "dispatch_role": body.dispatch_role,
@@ -6331,9 +6571,468 @@ async def put_fleet_dispatch_role(
         wire["device_id"] = str(body.device_id)
     else:
         wire["ci_host_name"] = body.ci_host_name
-    return await _proxy_coord_put(
+    result = await _proxy_coord_put(
         "/coord/fleet/dispatch-role",
         wire,
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+    republish = await _republish_ci_node_config_for_role(body, db)
+    if isinstance(result, dict):
+        return {**result, "ci_node_republish": republish}
+    return {"coord": result, "ci_node_republish": republish}
+
+
+async def _republish_ci_node_config_for_role(
+    body: DispatchRoleRequestBody, db: AsyncSession
+) -> dict[str, Any]:
+    """Re-publish the stored CI-node config after a role write; never raises."""
+    # Lazy: ``devenv`` is a sibling endpoint module and must not be imported at
+    # this module's load.
+    from app.api.v1.endpoints import devenv as devenv_endpoint
+
+    if body.device_id is None:
+        # A CI-host role is keyed on a runner host name, not a device; the
+        # devenv machine row is keyed on the device, so there is no stored
+        # config to find from here. Said, not silently skipped.
+        return {"status": "skipped", "reason": "ci_host_role_not_device_keyed"}
+    try:
+        machine = await db.scalar(
+            select(devenv_endpoint.Machine).where(
+                devenv_endpoint.Machine.coord_device_id == body.device_id,
+                devenv_endpoint.Machine.revoked_at.is_(None),
+            )
+        )
+        if machine is None:
+            return {"status": "skipped", "reason": "no_machine_for_device"}
+        return await devenv_endpoint.republish_stored_ci_node_config(
+            machine,
+            # The same headers the role write was forwarded with: the bearer
+            # and the tenant-switcher selection it was written in.
+            coord_headers=_tenant_headers(None),
+            force_disabled=dispatch_role_closes_ci(body.dispatch_role),
+        )
+    except Exception as exc:  # noqa: BLE001 - must not mask the role write
+        logger.warning(
+            "ci_node_republish_failed",
+            device_id=str(body.device_id),
+            exc_type=type(exc).__name__,
+        )
+        return {"status": "failed", "reason": "republish_error"}
+
+
+# ---- Machines, CI-host joins and maintenance windows ---------------------
+#
+# Plan ``2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place``
+# Phase 6. Proxies for coord's machine / maintenance-window surface (§D1-§D6),
+# which backs ``/admin/coord/machine-maintenance``:
+#
+# - GET    /operations/fleet/machines                          — machines + un-linked CI hosts
+# - GET    /operations/fleet/machines/{device_id}/ci-hosts     — one machine's declared hosts
+# - POST   /operations/fleet/machines/{device_id}/ci-hosts     — link a host (admin)
+# - DELETE /operations/fleet/machines/{device_id}/ci-hosts/{h} — unlink it (admin)
+# - GET    /operations/fleet/maintenance-window                — list windows
+# - POST   /operations/fleet/maintenance-window                — open one (admin)
+# - PATCH  /operations/fleet/maintenance-window/{id}           — hold/release one lever (admin)
+# - POST   /operations/fleet/maintenance-window/{id}/close     — return to service (admin)
+# - GET    /operations/fleet/maintenance-window/{id}/readiness — the restart verdict
+#
+# ## What a maintenance window is, in one paragraph
+#
+# One expiring record on a MACHINE (a workstation runner device and the
+# GitHub runner names declared to be the same box) saying which of two levers
+# are held: ``agent_work`` (a drain on the workstation device's ``agent``
+# lane) and ``ci`` (the device's ``ci`` lane, a ``drain-host`` on the host's
+# registrations, AND the host's routing labels removed at GitHub). Coord owns
+# the composite, so the page and agents get identical semantics; this module
+# only carries it.
+#
+# ## Auth — admin on every route, because that is what coord enforces
+#
+# Coord authorizes every one of these exactly like
+# ``POST /coord/fleet/ci-runner/label``: ``OperatorContext`` plus
+# ``require_tenant_admin``, reads included. Gating here with
+# ``require_coord_tenant_admin`` keeps each door's posture equal to the route
+# it fronts (the same reasoning as ``/fleet/ci-runners``). A non-admin
+# console viewer therefore reads the machines list as UNAVAILABLE, and the
+# page renders that as UNKNOWN — never as "no machine is in maintenance".
+#
+# ## Wire facts encoded once here
+#
+# 1. Every coord request body is ``deny_unknown_fields``, so each write is
+#    assembled from a CLOSED model, never forwarded from the browser.
+#    ``opened_by`` / ``closed_by`` do not exist on any request: coord stamps
+#    the author from its authenticated operator, and an audit trail with a
+#    client-asserted author is not one.
+# 2. Coord's refusals are typed ``{"error": "<code>", "message": "<prose>"}``
+#    objects (``window_already_open``, ``last_matching_host``,
+#    ``ci_host_linked_elsewhere``, ``device_not_in_tenant`` …). Every write
+#    passes them through STRUCTURED with coord's own status, because the page
+#    branches on the code: a ``last_matching_host`` 409 is not a failure, it
+#    is the question "pause anyway, and let CI queue at GitHub?".
+# 3. ``ci_host`` is the BARE GitHub self-hosted runner name — what
+#    ``drain-host`` and the label route take — never a synthetic
+#    ``gh-runner-*@repo`` hostname. The validator below refuses the two
+#    characters that give the synthetic form away.
+# 4. Every read is passed through untouched (no ``response_model``), so a
+#    coord that grows a field serves it without a change here — and a 404
+#    from a coord that predates the surface arrives as a 404, which the page
+#    renders as UNKNOWN rather than as an empty fleet.
+
+#: A maintenance-window lever (§D3).
+MaintenanceLever = Literal["agent_work", "ci"]
+
+#: The longest GitHub runner name coord will be asked about. GitHub's own
+#: limit is well under this; the bound exists so an absurd value is a local
+#: 422 rather than a round trip.
+_CI_HOST_MAX_LENGTH = 255
+
+
+def _validate_ci_host(v: str) -> str:
+    """A bare GitHub runner name: non-blank, one token, not the synthetic form.
+
+    ``@`` and ``/`` are refused because they appear only in coord's synthetic
+    ``gh-runner-<name>@<owner>/<repo>`` hostnames — the one mistake that would
+    silently name a registration rather than a host. Coord checks ownership
+    and existence itself; this only keeps an obviously wrong key off the wire.
+    """
+    v = v.strip()
+    if not v:
+        raise ValueError("ci_host must not be blank")
+    if any(ch.isspace() for ch in v):
+        raise ValueError("ci_host is one GitHub runner name and has no whitespace")
+    if "@" in v or "/" in v:
+        raise ValueError(
+            "ci_host is the bare GitHub runner name (e.g. `my-runner`), not a "
+            "synthetic `gh-runner-*@owner/repo` hostname"
+        )
+    return v
+
+
+def _reason_required(v: str) -> str:
+    """A reason is what the audit row and the other operators' alert say."""
+    if not v.strip():
+        raise ValueError("reason must not be blank")
+    return v.strip()
+
+
+class MachineCiHostLinkBody(BaseModel):
+    """Closed body for ``POST /operations/fleet/machines/{device_id}/ci-hosts``.
+
+    The link is a DECLARATION that a GitHub runner name is this machine
+    (§D2) — never inferred from names, because a wrong guess pauses the wrong
+    box.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    ci_host: str = Field(..., min_length=1, max_length=_CI_HOST_MAX_LENGTH)
+
+    @field_validator("ci_host")
+    @classmethod
+    def _ci_host_is_bare(cls, v: str) -> str:
+        return _validate_ci_host(v)
+
+
+class MaintenanceWindowOpenBody(BaseModel):
+    """Closed body for ``POST /operations/fleet/maintenance-window``.
+
+    ``until`` and ``reason`` are REQUIRED for the same reason a drain's are: a
+    window is a fleet hold, and a hold with no deadline is how a machine — or,
+    here, a GitHub label — silently leaves the fleet forever (§D5).
+
+    ``accept_ci_queueing`` is always sent. It is the operator's explicit
+    answer to coord's ``last_matching_host`` refusal (§D4): pausing CI on the
+    last host that matches ``[self-hosted, qontinui]`` makes CI jobs queue at
+    GitHub until the window ends. It defaults to ``False`` so that question is
+    only ever answered by a deliberate second request.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    machine_device_id: UUID | None = None
+    #: Omitted with a machine given → coord uses the machine's linked host(s).
+    ci_host: str | None = Field(default=None, max_length=_CI_HOST_MAX_LENGTH)
+    levers: list[MaintenanceLever] = Field(..., min_length=1)
+    until: datetime
+    reason: str = Field(..., min_length=1, max_length=2000)
+    accept_ci_queueing: bool = False
+
+    @field_validator("ci_host")
+    @classmethod
+    def _ci_host_is_bare(cls, v: str | None) -> str | None:
+        return None if v is None else _validate_ci_host(v)
+
+    @field_validator("levers")
+    @classmethod
+    def _levers_deduplicated(cls, v: list[MaintenanceLever]) -> list[MaintenanceLever]:
+        return list(dict.fromkeys(v))
+
+    @field_validator("until")
+    @classmethod
+    def _until_is_a_near_future_deadline(cls, v: datetime) -> datetime:
+        return _validate_future_deadline(v, what="maintenance window")
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_not_blank(cls, v: str) -> str:
+        return _reason_required(v)
+
+    @model_validator(mode="after")
+    def _names_a_target(self) -> "MaintenanceWindowOpenBody":
+        """At least one of the machine and the host — coord's CHECK says so too."""
+        if self.machine_device_id is None and self.ci_host is None:
+            raise ValueError(
+                "a maintenance window needs a machine_device_id, a ci_host, or both"
+            )
+        return self
+
+
+class MaintenanceWindowLeverBody(BaseModel):
+    """Closed body for ``PATCH /operations/fleet/maintenance-window/{id}``.
+
+    One lever, held or released. ``accept_ci_queueing`` is sent only when the
+    caller set it: it answers a ``last_matching_host`` refusal on re-holding
+    the ``ci`` lever, and an absent answer must stay absent rather than become
+    an explicit "no".
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    lever: MaintenanceLever
+    held: bool
+    accept_ci_queueing: bool | None = None
+
+
+class MaintenanceWindowCloseBody(BaseModel):
+    """Closed body for ``POST /operations/fleet/maintenance-window/{id}/close``.
+
+    Returning a machine to service early is as much an operator decision as
+    taking it out, and coord records both.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_not_blank(cls, v: str) -> str:
+        return _reason_required(v)
+
+
+@router.get("/fleet/machines")
+async def get_fleet_machines(
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> Any:
+    """Return coord's machines and the CI hosts no machine has claimed.
+
+    Coord answers ``{"machines": [...], "unlinked_ci_hosts": [...]}``: each
+    machine is a workstation runner device (``device_id``, coord's own
+    ``hostname`` — never the display alias — ``state``, its declared
+    ``ci_hosts`` and its ``open_window``), and each un-linked host is a GitHub
+    runner name with ``ci_runner`` rows in this tenant and no declared join,
+    listed as a machine of its own so it can still be paused (§D2).
+
+    Passed through untouched. An empty ``ci_hosts`` means "no CI host linked",
+    which the page renders as exactly that and never as "CI not paused".
+    """
+    return await _proxy_coord_get(
+        "/coord/fleet/machines", tenant_id=tenant_id, structured_errors=True
+    )
+
+
+@router.get("/fleet/machines/{device_id}/ci-hosts")
+async def get_machine_ci_hosts(
+    device_id: UUID,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> Any:
+    """Return the GitHub runner names declared to be this machine."""
+    return await _proxy_coord_get(
+        f"/coord/fleet/machines/{device_id}/ci-hosts",
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+
+
+@router.post("/fleet/machines/{device_id}/ci-hosts")
+async def post_machine_ci_host(
+    device_id: UUID,
+    body: MachineCiHostLinkBody,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> Any:
+    """Declare that a GitHub runner name is this machine.
+
+    Coord's status is echoed: ``201`` for a new link, ``200`` when it was
+    already linked (the write is idempotent), and a structured ``409
+    ci_host_linked_elsewhere`` when another machine holds the host — which the
+    page must show by name, because the fix is to unlink it THERE.
+    """
+    coord_body, status_code = await _proxy_coord_post(
+        f"/coord/fleet/machines/{device_id}/ci-hosts",
+        {"ci_host": body.ci_host},
+        tenant_id=tenant_id,
+        return_status=True,
+        structured_errors=True,
+    )
+    return JSONResponse(content=coord_body, status_code=status_code)
+
+
+@router.delete("/fleet/machines/{device_id}/ci-hosts/{ci_host}")
+async def delete_machine_ci_host(
+    device_id: UUID,
+    ci_host: str = Path(..., min_length=1, max_length=_CI_HOST_MAX_LENGTH),
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> Any:
+    """Remove one declared machine ↔ host join.
+
+    ``ci_host`` is validated like the link body and percent-encoded onto
+    coord's path, so a runner name can never be read as a second path segment.
+    """
+    try:
+        host = _validate_ci_host(ci_host)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return await _proxy_coord_delete(
+        f"/coord/fleet/machines/{device_id}/ci-hosts/{quote(host, safe='')}",
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+
+
+@router.get("/fleet/maintenance-window")
+async def get_maintenance_windows(
+    machine: UUID | None = Query(
+        default=None, description="Only windows on this workstation device."
+    ),
+    ci_host: str | None = Query(
+        default=None,
+        max_length=_CI_HOST_MAX_LENGTH,
+        description="Only windows on this bare GitHub runner name.",
+    ),
+    include_closed: bool = Query(
+        default=False,
+        description="Include closed and expired windows (newest first).",
+    ),
+    limit: int = Query(default=20, ge=1, le=200),
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> Any:
+    """List maintenance windows, open ones only unless ``include_closed``.
+
+    Coord answers ``{"windows": [MaintenanceWindow]}``, passed through. Only
+    the filters the caller set go on the wire, so coord's defaults stay
+    coord's.
+    """
+    params: dict[str, Any] = {
+        "include_closed": "true" if include_closed else "false",
+        "limit": limit,
+    }
+    if machine is not None:
+        params["machine"] = str(machine)
+    if ci_host is not None:
+        try:
+            params["ci_host"] = _validate_ci_host(ci_host)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return await _proxy_coord_get(
+        "/coord/fleet/maintenance-window",
+        params=params,
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+
+
+@router.post("/fleet/maintenance-window")
+async def post_maintenance_window(
+    body: MaintenanceWindowOpenBody,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> Any:
+    """Open a maintenance window: hold the named levers until ``until``.
+
+    Coord's ``201`` is echoed with the created ``MaintenanceWindow``, whose
+    per-lever and per-``(label, repo)`` outcomes are the truth about what was
+    held — a window can open with the CI lever ``partial`` or ``failed``, and
+    the page renders each outcome rather than one "opened".
+
+    Two refusals the page branches on, passed through structured:
+    ``window_already_open`` (409 — the machine already has one; act on that
+    window), and ``last_matching_host`` (409 — resend with
+    ``accept_ci_queueing: true`` only after the operator confirms CI will queue
+    at GitHub until ``until``).
+    """
+    wire: dict[str, Any] = {
+        "machine_device_id": (
+            str(body.machine_device_id) if body.machine_device_id is not None else None
+        ),
+        "ci_host": body.ci_host,
+        "levers": body.levers,
+        "until": body.until.isoformat(),
+        "reason": body.reason,
+        "accept_ci_queueing": body.accept_ci_queueing,
+    }
+    coord_body, status_code = await _proxy_coord_post(
+        "/coord/fleet/maintenance-window",
+        wire,
+        tenant_id=tenant_id,
+        return_status=True,
+        structured_errors=True,
+    )
+    return JSONResponse(content=coord_body, status_code=status_code)
+
+
+@router.patch("/fleet/maintenance-window/{window_id}")
+async def patch_maintenance_window(
+    window_id: UUID,
+    body: MaintenanceWindowLeverBody,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> Any:
+    """Hold or release ONE lever of an open window; returns the window."""
+    wire: dict[str, Any] = {"lever": body.lever, "held": body.held}
+    if body.accept_ci_queueing is not None:
+        wire["accept_ci_queueing"] = body.accept_ci_queueing
+    return await _proxy_coord_patch(
+        f"/coord/fleet/maintenance-window/{window_id}",
+        wire,
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+
+
+@router.post("/fleet/maintenance-window/{window_id}/close")
+async def post_maintenance_window_close(
+    window_id: UUID,
+    body: MaintenanceWindowCloseBody,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> Any:
+    """Return the machine to service: release every held lever of the window.
+
+    The returned window carries the per-lever release outcome. A release that
+    could not restore a label reads ``restore_failed`` on that ``(label,
+    repo)`` and coord's reconciler keeps retrying — the page shows it rather
+    than reporting the machine back in service.
+    """
+    return await _proxy_coord_post(
+        f"/coord/fleet/maintenance-window/{window_id}/close",
+        {"reason": body.reason},
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+
+
+@router.get("/fleet/maintenance-window/{window_id}/readiness")
+async def get_maintenance_window_readiness(
+    window_id: UUID,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> Any:
+    """Return the window's restart verdict: ``safe | not_yet | unknown``.
+
+    Built by coord from three planes (agent, GitHub CI, coord CI-node), each
+    with its own age (§D6). Passed through untouched — the verdict is coord's,
+    and a 404 or transport failure here is UNKNOWN for the caller, never a
+    verdict of its own.
+    """
+    return await _proxy_coord_get(
+        f"/coord/fleet/maintenance-window/{window_id}/readiness",
         tenant_id=tenant_id,
         structured_errors=True,
     )
@@ -7261,8 +7960,8 @@ async def get_fleet_resource_samples(
       ``readiness_state`` (``fresh | stale | absent``). This is the device's
       restart-readiness verdict, pushed by the runner on the same 30 s sample
       rather than read through a relay into the runner. There is deliberately
-      no separate readiness route: ``/admin/coord/runners`` reads it here with
-      ``device_id`` and ``history=false``. Passed through untouched, with the
+      no separate readiness route: ``/admin/coord/machine-maintenance`` reads
+      it here with ``device_id`` and ``history=false``. Passed through untouched, with the
       NULL rule once more doing real work — ``readiness_safe: null`` is "the
       runner could not decide", and ``readiness_state`` is coord's freshness
       verdict so no browser subtracts its own clock from ``sampled_at``. A
@@ -7961,6 +8660,80 @@ async def post_agent_question_response(
 
     return await _proxy_coord_post(
         f"/coord/agent-questions/{path_id}/respond",
+        forwarded,
+        tenant_id=tenant_id,
+    )
+
+
+class PolicyVoidResponseRequest(BaseModel):
+    """Body of ``POST /agent-questions/{id}/policy-void/respond``.
+
+    ``choice`` is ``"none"`` (do nothing with policy) or a suggestion's index
+    as a string; coord decides whether the index exists (422 otherwise).
+    ``extra="forbid"``: ``responded_by_operator`` is stamped from the
+    authenticated user, so a body carrying it — or any other key — is a 422
+    here rather than a value silently dropped.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    choice: str = Field(min_length=1, description='"none" or a suggestion index')
+    note: str | None = None
+
+    @field_validator("choice")
+    @classmethod
+    def _choice_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("choice must not be blank")
+        return value
+
+
+@router.post("/agent-questions/{question_id}/policy-void/respond")
+async def post_agent_question_policy_void_response(
+    question_id: UUID,
+    body: PolicyVoidResponseRequest,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+    current_user: UserModel = Depends(get_current_active_user_async),
+) -> Any:
+    """The operator answers a question's POLICY VOID. Tenant-admin only.
+
+    Plan ``2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it``
+    (D4). A question that reaches the operator carries the asker's statement of
+    why served fleet policy could not answer it, plus 0..N suggested clauses
+    that would fill the void. Answering the void is independent of answering
+    the question:
+
+    * ``choice: "none"`` (the default) records that nothing changes in policy;
+    * ``choice: "<index>"`` makes coord open a PENDING
+      ``coord.prompt_document_proposals`` row for that suggestion. Policy is
+      NOT edited until the operator approves the proposal on its own page.
+
+    Gated on tenant admin unconditionally — unlike the question ``/respond``
+    door, every non-``none`` answer here authors a policy proposal, and the
+    proposal doors already require :func:`require_coord_tenant_admin`. Gating
+    by choice would make the gate depend on a client-supplied field.
+
+    The body is :class:`PolicyVoidResponseRequest` (``choice`` + optional
+    ``note``, nothing else — an unknown key is a 422 before coord is reached);
+    ``responded_by_operator`` is ALWAYS the authenticated web user
+    (:func:`_editor_identity`) — the record is an audit trail.
+    ``question_id`` is a ``UUID`` path parameter, so a malformed id is
+    FastAPI's 422 and never reaches coord.
+
+    The coord side is the qontinui-coord change's DESIGN (in flight, not
+    landed): ``choice: "none"`` is accepted on any row; a NON-``"none"`` choice
+    on a row without a ``policy_void`` is a 422, as is an index with no such
+    suggestion; an unknown id is a 404 and a second answer a 409. Each of
+    those passes through verbatim.
+    """
+    forwarded: dict[str, Any] = {
+        "choice": body.choice,
+        "responded_by_operator": _editor_identity(current_user),
+    }
+    if body.note is not None:
+        forwarded["note"] = body.note
+    return await _proxy_coord_post(
+        f"/coord/agent-questions/{question_id}/policy-void/respond",
         forwarded,
         tenant_id=tenant_id,
     )
@@ -9754,8 +10527,11 @@ class RepoCiRow(BaseModel):
     """One repo's CI status, mirroring coord's ``RepoCiRow`` wire shape.
 
     ``main_verdict`` is coord's ``MainCiStatus`` rendering (``green`` /
-    ``red`` / ``unknown`` / ``vacuously_green``); any amber tone is a frontend
-    derivation from ``open_pr_checks`` counts, not a backend value.
+    ``red`` / ``unknown`` / ``vacuously_green`` / ``deploy_red``); any amber
+    tone is a frontend derivation from ``open_pr_checks`` counts, not a backend
+    value. ``deploy_red`` means main is green FOR MERGING while a push-only
+    deploy workflow is red, so it does NOT block merges; the field stays a
+    plain string so a token coord adds later is not refused here.
     ``vacuously_green`` is coord's zero-baseline arm — no required check has
     ever reported on main, so "green" is an absence of evidence, not a pass.
 
@@ -9779,7 +10555,8 @@ class RepoCiRow(BaseModel):
 
     repo: str
     main_verdict: str = Field(
-        ..., description='"green" | "red" | "unknown" | "vacuously_green"'
+        ...,
+        description='"green" | "red" | "unknown" | "vacuously_green" | "deploy_red"',
     )
     open_pr_checks: dict[str, int] = Field(
         ..., description="counts keyed by 'success' | 'failure' | 'pending'"
@@ -10973,8 +11750,9 @@ async def list_coord_sessions(
 # ---- Per-device session census + operator session control ----------------
 #
 # Plan `2026-09-13-drained-runner-never-reaches-idle` Phase 8 (D9, D10). Both
-# routes back `/admin/coord/runners`, the device-maintenance surface: drain a
-# runner, watch its readiness, and wind down the sessions that keep it from
+# routes back the session wind-down on `/admin/coord/machine-maintenance` (plan
+# `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place`): pause a
+# machine, watch its readiness, and wind down the sessions that keep it from
 # being restartable.
 #
 # **Declared ABOVE ``/sessions/{session_id}`` on purpose.** FastAPI matches in
@@ -12436,6 +13214,215 @@ async def put_fleet_policy(
         versioned=versioned if isinstance(versioned, bool) else None,
         version=version if isinstance(version, int) else None,
         updated_by=updated_by if isinstance(updated_by, str) else None,
+        effective=effective,
+        readback_error=readback_error,
+    )
+
+
+# ---- Fleet capacity model (read + D9 dial) ---------------------------------
+#
+# Plan ``2026-11-05-one-free-resource-model-places-sessions-builds-and-ci``
+# Phase 11: the Dev Ops page's Capacity panel.
+#
+# * ``GET /fleet/capacity`` passes coord's per-device capacity read through
+#   verbatim. Coord serves it to operators on ``/coord/fleet/capacity/operator``
+#   (its ``/coord/fleet/capacity`` twin is a device/agent ``require_jwt`` door
+#   that refuses this proxy's Cognito bearer). Every UNKNOWN in it is a typed
+#   ``{"state": "unknown", "reason": …}`` and stays one: nothing here reads,
+#   floors or defaults a value.
+# * ``GET`` / ``PUT /fleet/capacity-model`` read and write the D9 dial,
+#   ``capacity_model_mode`` and ``capacity_model_off_consumers``. Both columns
+#   live on the tenant's ``fleet_resources`` controls row, which the generic
+#   ``PUT /fleet-policy`` above refuses because its body cannot express the
+#   row's other controls. This door can be narrower than that: coord merges a
+#   controls PUT field by field (``apply_policy_edit_tx``: an absent field
+#   keeps its stored value), so a body naming ONLY the two dial fields leaves
+#   the memory floors, CI caps, session bounds and drain map exactly as stored.
+
+#: ``level`` / ``master_enabled`` of the controls row. The level/master axis is
+#: meaningless for that domain; coord writes the same pair (``CONTROLS_LEVEL``)
+#: when it creates the row.
+_CONTROLS_ROW_LEVEL = "controls"
+
+#: The dial's two modes (coord ``CapacityModelMode``; web ``capmodel_01``'s CHECK).
+CapacityModelMode = Literal["off", "enforce"]
+
+
+class CapacityModelDial(BaseModel):
+    """The D9 dial as coord resolves it (``CapacityModelDial::view``).
+
+    ``mode_source`` is ``"default"`` when the row stores NULL, which D9 reads
+    as ``enforce``; ``"stored"`` otherwise. ``consumers`` is every consumer
+    this coord build knows — the vocabulary the off list may name.
+    """
+
+    mode: CapacityModelMode
+    mode_source: Literal["default", "stored"]
+    off_consumers: list[str]
+    ignored_off_consumers: list[str]
+    permitted_consumers: list[str]
+    consumers: list[str]
+
+
+class CapacityModelView(BaseModel):
+    """The dial, or why it is UNKNOWN.
+
+    ``dial is None`` is UNKNOWN, never ``enforce``: D9 forbids resolving an
+    unread dial to NULL's default. ``unknown_reason`` names which read failed
+    to produce it.
+    """
+
+    dial: CapacityModelDial | None
+    unknown_reason: str | None = None
+    #: The tenant-admin rule ``require_coord_tenant_admin`` applies to the PUT.
+    can_edit: bool
+
+
+class CapacityModelPut(BaseModel):
+    """Closed body for the dial write. ``extra="forbid"``: coord's PUT is
+    ``deny_unknown_fields``, so a stray key is refused here, legibly."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: CapacityModelMode
+    #: Coord refuses a name outside its consumer vocabulary, or a duplicate,
+    #: with a typed 400 that passes through as structured ``detail``.
+    off_consumers: list[str] = Field(..., max_length=64)
+    change_note: str | None = Field(None, max_length=2000)
+
+
+class CapacityModelWriteResult(BaseModel):
+    """What the write did, and the dial as a SEPARATE read now resolves it.
+
+    ``effective is None`` with ``readback_error`` set is UNKNOWN — the write
+    may well have landed, and the written values are not what devices read
+    until a read says so.
+    """
+
+    ok: bool
+    version: int | None = None
+    versioned: bool | None = None
+    effective: CapacityModelView | None = None
+    readback_error: str | None = None
+
+
+def _capacity_model_view(payload: Any, *, can_edit: bool) -> CapacityModelView:
+    """Project coord's ``GET /coord/fleet-policy?domain=fleet_resources`` onto
+    the dial. A block coord did not send, or sent in a shape this proxy cannot
+    read whole, is UNKNOWN with its reason — never a default."""
+    body = payload if isinstance(payload, dict) else {}
+    if body.get("controls_available") is False:
+        reason = "coord cannot read the fleet-resource controls row"
+    elif body.get("capacity_controls_available") is False:
+        reason = "coord's controls read did not project the capacity-model columns"
+    elif "capacity_model" not in body:
+        reason = "this coord build serves no capacity-model dial"
+    elif body.get("capacity_model") is None:
+        reason = "coord read the row but could not resolve the dial (a stored mode outside the vocabulary)"
+    else:
+        try:
+            dial = CapacityModelDial.model_validate(body["capacity_model"])
+        except ValidationError as exc:
+            return CapacityModelView(
+                dial=None,
+                unknown_reason=f"coord's capacity_model block did not parse: {exc.error_count()} error(s)",
+                can_edit=can_edit,
+            )
+        return CapacityModelView(dial=dial, can_edit=can_edit)
+    return CapacityModelView(dial=None, unknown_reason=reason, can_edit=can_edit)
+
+
+@router.get("/fleet/capacity")
+async def get_fleet_capacity(
+    device_id: UUID | None = Query(None, description="Only this device"),
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> JSONResponse:
+    """Coord's per-device capacity read, status and body verbatim."""
+    params = {"device_id": str(device_id)} if device_id is not None else None
+    return await _proxy_coord_passthrough(
+        "GET",
+        "/coord/fleet/capacity/operator",
+        tenant_id=tenant_id,
+        params=params,
+    )
+
+
+@router.get("/fleet/capacity-model", response_model=CapacityModelView)
+async def get_fleet_capacity_model(
+    request: Request,
+    tenant_id: UUID = Depends(get_tenant_id),
+    current_user: UserModel = Depends(get_current_active_user_async),
+) -> CapacityModelView:
+    """The D9 dial as coord resolves it, plus whether the caller may edit it
+    (the same effective-tenant rule :func:`get_fleet_policy` uses)."""
+    payload = await _proxy_coord_get(
+        "/coord/fleet-policy",
+        params={"domain": _FLEET_POLICY_CONTROLS_DOMAIN},
+        tenant_id=tenant_id,
+    )
+    identity = await get_coord_identity(request)
+    active = request.headers.get(ACTIVE_TENANT_HEADER)
+    can_edit = (
+        "admin" in _effective_tenant_roles(identity, active)
+        or current_user.is_superuser
+    )
+    return _capacity_model_view(payload, can_edit=can_edit)
+
+
+@router.put("/fleet/capacity-model", response_model=CapacityModelWriteResult)
+async def put_fleet_capacity_model(
+    body: CapacityModelPut,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> CapacityModelWriteResult:
+    """Write the D9 dial, then READ BACK what coord resolves.
+
+    Tenant-admin gated here; coord re-checks with ``rbac::is_tenant_admin``.
+    Coord's typed vocabulary refusal (``invalid_capacity_model_mode``,
+    ``unknown_capacity_model_consumer``, ``duplicate_capacity_model_consumer``)
+    reaches the browser as a structured ``detail``.
+    """
+    written = await _proxy_coord_put(
+        "/coord/fleet-policy",
+        {
+            "domain": _FLEET_POLICY_CONTROLS_DOMAIN,
+            "scope_band": "tenant",
+            "scope_key": None,
+            "level": _CONTROLS_ROW_LEVEL,
+            "master_enabled": True,
+            "controls": {
+                "capacity_model_mode": body.mode,
+                "capacity_model_off_consumers": body.off_consumers,
+            },
+            "change_note": body.change_note
+            or "Dev Ops capacity panel: capacity-model dial",
+        },
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+    echo = written if isinstance(written, dict) else {}
+
+    effective: CapacityModelView | None = None
+    readback_error: str | None = None
+    try:
+        payload = await _proxy_coord_get(
+            "/coord/fleet-policy",
+            params={"domain": _FLEET_POLICY_CONTROLS_DOMAIN},
+            tenant_id=tenant_id,
+        )
+        effective = _capacity_model_view(payload, can_edit=True)
+    except HTTPException as exc:
+        readback_error = f"read-back failed: coord returned {exc.status_code}"
+    except Exception as exc:  # noqa: BLE001 — the WRITE succeeded; don't lose it
+        readback_error = f"read-back failed: {exc}"
+    if readback_error is not None:
+        logger.warning("capacity_model.readback_failed", detail=readback_error)
+
+    version = echo.get("version")
+    versioned = echo.get("versioned")
+    return CapacityModelWriteResult(
+        ok=bool(echo.get("ok", True)),
+        version=version if isinstance(version, int) else None,
+        versioned=versioned if isinstance(versioned, bool) else None,
         effective=effective,
         readback_error=readback_error,
     )

@@ -24,6 +24,37 @@ afterEach(() => {
   cleanup();
 });
 
+// Pin the DEFAULT locale of number formatting to en-US: Intl.NumberFormat and
+// Number/BigInt.prototype.toLocaleString. Production formats with the reader's
+// locale (`Intl.NumberFormat(undefined, …)`, `n.toLocaleString()`), and the
+// tests assert en-US output ("$19.28", "1.5"). Node takes its default from the
+// host's ICU locale, which on Windows ignores LANG/LC_ALL, so on a non-en-US
+// box (measured: en-DE, "US$19.28", "1,5") those assertions failed for no code
+// reason. Only the "runtime default" spellings are pinned -- an omitted locale
+// or `[]`; an explicit locale passes through, and `null` still throws as it
+// does natively. A Proxy keeps the constructor faithful (new.target,
+// subclassing, `name`, `length`, statics).
+const TEST_NUMBER_LOCALE = "en-US";
+const pinLocale = (locales: unknown) =>
+  locales === undefined || (Array.isArray(locales) && locales.length === 0)
+    ? TEST_NUMBER_LOCALE
+    : locales;
+Intl.NumberFormat = new Proxy(Intl.NumberFormat, {
+  construct: (target, [locales, options], newTarget) =>
+    Reflect.construct(target, [pinLocale(locales), options], newTarget),
+  apply: (target, self, [locales, options]) =>
+    Reflect.apply(target, self, [pinLocale(locales), options]),
+});
+for (const proto of [Number.prototype, BigInt.prototype] as const) {
+  const native = proto.toLocaleString;
+  Object.defineProperty(proto, "toLocaleString", {
+    ...Object.getOwnPropertyDescriptor(proto, "toLocaleString"),
+    value: function (this: unknown, locales?: unknown, options?: unknown) {
+      return Reflect.apply(native, this, [pinLocale(locales), options]);
+    },
+  });
+}
+
 // Mock window.matchMedia (required by many UI components)
 Object.defineProperty(window, "matchMedia", {
   writable: true,

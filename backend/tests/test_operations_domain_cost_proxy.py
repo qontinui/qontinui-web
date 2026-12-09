@@ -112,41 +112,76 @@ def _assert_forwarded(get: MagicMock, coord_path: str) -> dict[str, Any] | None:
 
 # ---- /domain-cost ----------------------------------------------------------
 
-# A ledger shaped the way Phase 2 specifies it: every dimension in the
-# {value, coverage_n, population_n, basis} shape, a producer-less dimension as
-# value null + reason, and a below-floor ratio as R null.
+# A trimmed body in coord's served shape (`domain_cost.rs` `assemble_body`; the
+# full bodies are frontend/test-fixtures/domain-cost/*.json): each dimension in
+# the {value, coverage_n, population_n, basis} shape, a producer-less one as
+# value null + reason, and a pair's below-floor ratio as R null + reason.
+_WORK_UNITS = {
+    "value": 12,
+    "coverage_n": 20,
+    "population_n": 35,
+    "basis": "units charged to this bucket by metadata.area",
+}
+_TOKENS = {
+    "value": None,
+    "coverage_n": 0,
+    "population_n": 12,
+    "basis": "no producer records tokens per unit",
+    "reason": "no_producer",
+}
 LEDGER = {
     "computed_at": "2026-09-30T12:00:00Z",
-    "roster": {"domains": ["ui-bridge", "operations"]},
+    "as_of": None,
     "roster_source": {
-        "repo": "qontinui-dev-notes",
+        "repo": "qontinui/qontinui-dev-notes",
+        "path": "steering/autonomy-domains.toml",
         "sha": "01b39792",
+        "registry_scope": "tenant",
         "read_at": "2026-09-30T11:59:58Z",
     },
+    "roster": {
+        "domains": [
+            {"name": "ux", "areas": ["ui-bridge"], "spec": None},
+            {"name": "operations", "areas": ["fleet-health"], "spec": None},
+        ],
+        "shared_areas": [],
+        "compare": [{"numerator": "operations", "denominator": "ux"}],
+    },
+    "roster_error": None,
     "domains": [
         {
-            "domain": "operations",
-            "dimensions": {
-                "work_units": {
-                    "value": 12,
-                    "coverage_n": 12,
-                    "population_n": 40,
-                    "basis": "area",
-                },
-                "tokens": {
-                    "value": None,
-                    "coverage_n": 0,
-                    "population_n": 40,
-                    "basis": None,
-                    "reason": "no_producer",
-                },
-            },
-            "R": {"work_units": None, "tokens": None},
-            "verdict": "unfalsifiable",
+            "name": "operations",
+            "areas": ["fleet-health"],
+            "spec": None,
+            "stage_reached": None,
+            "stage_reason": "no_attainment_claims",
+            "cost": {"work_units": _WORK_UNITS, "tokens": _TOKENS},
         }
     ],
-    "unmapped_areas": ["not-a-domain"],
-    "unattributed_units_n": 28,
+    "unmapped_areas": [{"area": "not-a-domain", "count": 3}],
+    "unattributed_units_n": 12,
+    "comparisons": [
+        {
+            "numerator": "operations",
+            "denominator": "ux",
+            "coverage_floor": 0.6,
+            "dimensions": {
+                "work_units": {
+                    "R": None,
+                    "reason": "coverage",
+                    "numerator_value": 12,
+                    "denominator_value": 8,
+                    "numerator_coverage": 20 / 35,
+                    "denominator_coverage": 20 / 35,
+                }
+            },
+            "agreement": None,
+            "agreement_reason": "no_attribution_agreement_record",
+            "verdict": "UNFALSIFIABLE_AS_MEASURED",
+            "verdict_reason": "no_common_attained_stage",
+        }
+    ],
+    "comparisons_reason": None,
 }
 
 
@@ -174,9 +209,10 @@ def test_domain_cost_body_passes_through_with_unknowns_intact(
     resp, _ = _get(auth_client, DOMAIN_COST_ROUTE, _mock_response(200, LEDGER))
     body = resp.json()
     assert body == LEDGER
-    tokens = body["domains"][0]["dimensions"]["tokens"]
+    tokens = body["domains"][0]["cost"]["tokens"]
     assert tokens["value"] is None and tokens["reason"] == "no_producer"
-    assert body["domains"][0]["R"]["work_units"] is None
+    ratio = body["comparisons"][0]["dimensions"]["work_units"]
+    assert ratio["R"] is None and ratio["reason"] == "coverage"
 
 
 def test_domain_cost_unreadable_roster_is_not_an_empty_ledger(
@@ -185,14 +221,16 @@ def test_domain_cost_unreadable_roster_is_not_an_empty_ledger(
     payload = {
         "computed_at": "2026-09-30T12:00:00Z",
         "roster": None,
-        "roster_error": "mirror read failed: no such path",
+        "roster_error": "path_absent_at_sha",
         "domains": None,
+        "comparisons": None,
+        "comparisons_reason": "roster_unavailable",
     }
     resp, _ = _get(auth_client, DOMAIN_COST_ROUTE, _mock_response(200, payload))
     assert resp.status_code == 200
     body = resp.json()
     assert body["roster"] is None
-    assert body["roster_error"] == "mirror read failed: no such path"
+    assert body["roster_error"] == "path_absent_at_sha"
     assert body["domains"] is None, "a null domain list must not become []"
 
 
