@@ -10,18 +10,20 @@
  * lane turns red. Both arrive from coord: `pressure` from
  * `device_resource_samples::lane_pressure` (the same function §B1's CI ranker
  * reads), and `headroom` from the floor coord's admission actually enforces.
- * The plan's thesis is *"if the dashboard says a machine is red, the
- * dispatcher must already have stopped sending it work"*, which is only true
- * while both consumers read ONE definition of **both** the number and the
- * verdict.
+ * Both consumers must read ONE definition of **both** the number and that
+ * grade. The plan's thesis went further, *"if the dashboard says a machine is
+ * red, the dispatcher must already have stopped sending it work"*, and coord
+ * does not do that: its dispatchers rank on the number and only prefer
+ * (`ci_dispatch.rs`, "Resource headroom is a RANKING input, never a filter"), so
+ * a red row means a guard on that machine refuses what reaches it.
  *
  * ## Why there is no threshold constant here any more
  *
  * §C1 first shipped with `SATURATED_AT = 0.85` / `WARN_AT = 0.6` decided in
  * TypeScript while coord's real admission behaviour was **byte floors**. The
  * ratio was shared; the verdict was not — so the strip could render amber
- * while the ranker had already stopped electing the machine. Sharing the
- * number without the threshold is not sharing the decision.
+ * on a threshold no guard applied. Sharing the number without the threshold is
+ * not sharing the decision.
  *
  * The floors cannot be re-expressed as a pressure threshold either: they are
  * on **different columns** (`commit_available` on host, `mem_available` on
@@ -174,7 +176,7 @@ export type PressureFloorBasis = "swap_ratio" | "thread_ratio";
  * `ci_node` reads free commit, and nothing in the fleet floors
  * `mem_available_bytes`. They are NOT unguarded, though — `ci_node` defers on
  * `swap_used / swap_total >= 0.5`. A WSL row at swap 0.6 rendering "no guard
- * acting" while the dispatcher steps back is the exact inversion this surface
+ * acting" while `ci_node` defers is the exact inversion this surface
  * exists to remove, so the ratio guard is reported too.
  *
  * This is not the thing we refused to do. Projecting a *byte* floor onto a
@@ -211,13 +213,13 @@ export type Headroom = "ok" | "warn" | "breach" | "unknown";
  *
  * `breach` and `warn` are materially different events, not two shades of one:
  * a breached lane **refuses** the work (the build fails now) while a warned
- * lane **waits** for headroom (the build is late). Colour alone cannot carry
+ * lane can make it **wait** for headroom (the build is late). Colour alone cannot carry
  * that, and §C3 requires the operator to see whether the lane defers or
  * rejects at its floor — so the strip says it.
  */
 export const HEADROOM_MEANING: Record<Headroom, string> = {
   ok: "above every floor coord could evaluate — memory, disk and task saturation — so work is being accepted",
-  warn: "at or below the deferring floor (or within the server's amber margin above it) — work waits for headroom rather than failing",
+  warn: "at or below the deferring floor, or within the server's amber margin above it — work is waiting for headroom or about to, rather than failing",
   breach:
     "at or below the rejecting floor — a guard is refusing work right now, so builds fail here",
   unknown:
@@ -701,6 +703,22 @@ export interface HistoryPoint {
   sampled_at: string;
   /** The server's pressure ratio at this instant; null = no opinion. */
   pressure: number | null;
+  /**
+   * **SERVER-computed**: coord's `served_swap_ratio` at this instant. It is
+   * the same function, and the same `null` cases, as the latest row's
+   * `ResourceSampleRow.swap_ratio` (a Windows host, a swapless box, a missing
+   * reading).
+   *
+   * It is here so a Linux host's swap TRAJECTORY can be drawn. `pressure`
+   * cannot carry it: on every host `pressure` is the commit basis
+   * (`MemAvailable / MemTotal` on Linux), never swap. On 2026-11-09 nilan
+   * climbed to swap 0.9999 while the only line on its sparkline read commit
+   * 0.815.
+   *
+   * `null` and absent (a coord that predates the field) both draw NO swap
+   * point, never a 0. See `historySwapRatio`.
+   */
+  swap_ratio?: number | null;
   disk_free_bytes: number | null;
   disk_total_bytes: number | null;
   build_slots_busy: number | null;
@@ -847,6 +865,21 @@ export function pressureLabel(basis: PressureBasis): string {
 }
 
 /**
+ * The lead sparkline line's tooltip name ("commit used"), or `undefined` for a
+ * basis this build does not know, so the sparkline keeps its neutral default.
+ *
+ * It is separate from `pressureLabel`, which falls through to "commit used"
+ * for any basis it does not recognise. Under a newer coord, that fallthrough
+ * would give a line coord measured on something else a confident wrong name.
+ * Both pages that draw the sparkline use this function.
+ */
+export function pressureLineName(basis: unknown): string | undefined {
+  return basis === "commit" || basis === "swap" || basis === "threads"
+    ? pressureLabel(basis)
+    : undefined;
+}
+
+/**
  * The formula, spelled out. §C1 requires the row to say WHICH metric it is
  * showing: the lead column means `swap_used/swap_total` on `wsl`/`container`
  * and `1 − commit_available/commit_total` on `host`, and a strip that hides
@@ -940,6 +973,70 @@ export function rowShowsSwapAxis(
 ): boolean {
   if (!row) return false;
   return row.lane !== "host" || swapReading(row).kind === "value";
+}
+
+/**
+ * One history point's swap ratio as a value to PLOT, or `null` for no point.
+ *
+ * Only `swapReading`'s `value` state plots. `none` (coord served `null`),
+ * `unreported` (the key is absent: a coord older than the history field) and
+ * `unreadable` all give `null`, which the sparkline draws as a gap. None of
+ * them may become a 0: a 0 would draw a swap device nobody measured as an idle
+ * one.
+ */
+export function historySwapRatio(
+  point: Pick<HistoryPoint, "swap_ratio"> | null | undefined
+): number | null {
+  const r = swapReading(point);
+  return r.kind === "value" ? r.ratio : null;
+}
+
+/**
+ * A sparkline point: the lead `pressure` line and the second `swap` line.
+ * It matches `PressureSparkline`'s `PressurePoint` structurally.
+ */
+export interface SparklinePoint {
+  sampled_at: string;
+  pressure: number | null;
+  /** `null` = no swap point at this instant. */
+  swap: number | null;
+}
+
+/**
+ * The points a lane's sparkline draws. The second line is the served swap
+ * ratio, and only on a `host` lane:
+ *
+ * * `host`: `pressure` is the commit basis on every OS. On a Linux host the
+ *   swap device is a second, independent instrument, so it gets its own line.
+ *   A Windows host is served `swap_ratio: null` on every point and gets none,
+ *   because its swap is derived from the commit counters, so a swap line would
+ *   show the same instrument twice.
+ * * `wsl` / `container`: no second line. Their `pressure` already IS swap
+ *   (coord ranks them on it), so a swap line would duplicate the lead line.
+ *
+ * This is the same rule `rowShowsSwapAxis` applies to the row's figures, but
+ * per point.
+ */
+export function sparklinePoints(
+  series:
+    | (Pick<HistorySeries, "lane"> & {
+        points: readonly Pick<
+          HistoryPoint,
+          "sampled_at" | "pressure" | "swap_ratio"
+        >[];
+      })
+    | null
+    | undefined
+): SparklinePoint[] | undefined {
+  if (!series) return undefined;
+  const isHost = series.lane === "host";
+  // `?? []`: coord always serializes `points`, but one malformed series must
+  // not throw inside the strip's memo and take every machine's row with it.
+  return (series.points ?? []).map((p) => ({
+    sampled_at: p.sampled_at,
+    pressure: p.pressure,
+    swap: isHost ? historySwapRatio(p) : null,
+  }));
 }
 
 /**
@@ -1228,7 +1325,7 @@ export function headroomTone(
  */
 export const HEADROOM_LABEL: Record<Headroom, string> = {
   ok: "accepting work",
-  warn: "work waits",
+  warn: "work may wait",
   breach: "work refused",
   unknown: "unknown",
 };
@@ -1639,9 +1736,8 @@ export interface FleetAdmissionSummary {
  * accepting work is a red fleet state — it is the one this plan was written
  * after.
  *
- * Counted from `headroom`, the same verdict the row is coloured from and the
- * same one the dispatcher acts on, so the header and the table can never
- * disagree — and neither can disagree with coord.
+ * Counted from `headroom`, the same verdict the row is coloured from, so the
+ * header and the table can never disagree.
  *
  * `unknown` is reported alongside rather than folded into either bucket. It
  * is neither "fine" nor "breaching", and collapsing it into the first is

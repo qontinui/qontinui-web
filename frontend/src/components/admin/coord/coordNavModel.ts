@@ -12,7 +12,8 @@
  *
  *   Home · Pipeline · Pull Requests · Gates · Notifications · Action items ·
  *   Tour                                                               ← direct
- *   Work ▸    Plans / Work Units / Plan Library / Plan Candidates /
+ *   Work ▸    Plans / Work Units / Subprojects / Topics / Plan Library /
+ *             Plan Candidates /
  *             Plan Forks / Plan Follow-ups / Questions / Findings /
  *             Operator Touches /
  *             Verification /
@@ -23,7 +24,7 @@
  *   Intent ▸  Prompt Documents / Policies / Decision Policies /
  *             Policy Edit Review / Taste Inbox
  *   Dev Ops ▸ Overview / CI / UI Bridge‡ / Computers† / Spawns† /
- *             Session load† / Trees° / Launch session° / Runner Drain° /
+ *             Session load† / Trees° / Launch session° / Maintenance° /
  *             Test Targets° / Migrations° / Deploys° / Releases° / Git Ops° /
  *             Federation° / Memory° / Onboarding° / Onboarding Status°
  *   Access ▸  Members / Agent Registry
@@ -66,6 +67,7 @@ import {
   Cpu,
   FileText,
   Files,
+  FolderKanban,
   FolderOpen,
   Gauge,
   Gavel,
@@ -283,6 +285,29 @@ export const GROUPS: NavGroup[] = [
         label: "Work Units",
         icon: ListTodo,
         testId: "coord-nav-work-units",
+      },
+      {
+        // Beside Work Units because a subproject GROUPS them: the sessions,
+        // gates, work units and PRs of one piece of work, with coord's verdict
+        // on whether anything is still moving it (plan
+        // `2026-11-08-subprojects-group-sessions-gates-and-plans-and-say-why-one-stalled`).
+        // Member-visible like Work Units — its reads are tenant-member reads;
+        // its writes are admin-gated on the page and in the proxies. Its own
+        // path, so no other leaf's startsWith active-match claims it.
+        href: "/admin/coord/subprojects",
+        label: "Subprojects",
+        icon: FolderKanban,
+        testId: "coord-nav-subprojects",
+      },
+      {
+        // Beside Subprojects because a topic GROUPS them: the subprojects that
+        // serve one goal, with a headline rolled up from theirs (plan
+        // `2026-11-16-subproject-topics-agents-and-coord-group-subprojects-into-topics-without-the-operator`).
+        // Member-visible like Subprojects — both reads are tenant-member reads.
+        href: "/admin/coord/topics",
+        label: "Topics",
+        icon: Layers,
+        testId: "coord-nav-topics",
       },
       {
         // The plan library's two policy dials (`plan_capture`,
@@ -728,20 +753,23 @@ export const GROUPS: NavGroup[] = [
         operatorOnly: true,
       },
       {
-        // A DEVICE MAINTENANCE surface (plan
-        // `2026-09-13-drained-runner-never-reaches-idle` D10): drain one
-        // runner, watch its restart readiness, and wind down the sessions in
-        // the way. Dev Ops rather than a sixth session console — it links to
+        // The MACHINE MAINTENANCE surface (plan
+        // `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place`
+        // §D7): one machine, one "safe to restart?" verdict, two levers —
+        // pause agent work and pause CI (coord's CI-node lane AND the GitHub
+        // routing labels) — and one list of what is still running. It
+        // replaced "Runner Drain" (`/admin/coord/runners`, now a 308 here),
+        // whose drain did not stop GitHub routing CI jobs to the box. Dev Ops
+        // rather than a sixth session console — it links to
         // `/sessions?device=` for history instead of reimplementing it. Beside
         // Launch session because the two are the operator's two levers on a
-        // runner: put work on it, and get it quiet enough to rebuild.
-        href: "/admin/coord/runners",
-        // Not "Runners": the app sidebar's top-level Runners entry is
-        // `/runners` (online devices, history, tokens). This page is the
-        // drain-and-rebuild lever, and one word cannot name both in one menu.
-        label: "Runner Drain",
+        // machine: put work on it, and get it quiet enough to restart.
+        href: "/admin/coord/machine-maintenance",
+        // "Maintenance" is unused elsewhere in console nav, and "Runners"
+        // would collide with the app sidebar's top-level `/runners` entry.
+        label: "Maintenance",
         icon: Cpu,
-        testId: "coord-nav-runners",
+        testId: "coord-nav-machine-maintenance",
         operatorOnly: true,
       },
       {
@@ -834,8 +862,11 @@ export const GROUPS: NavGroup[] = [
         testId: "coord-nav-members",
       },
       {
-        // The tenant DEFAULT for each agent — what a member with no recorded
-        // preference gets. A member's own preference lives at
+        // Every agent type a spawn is authorized under (coord's catalog), its
+        // tenant DEFAULT — what a member with no recorded preference gets —
+        // and the tenant-admin "Spawns: On / Off" ceiling. Deliberately not
+        // `coordAdminOnly`: a member reads it read-only, to see what is
+        // switched off and why. A member's own preference lives at
         // /settings/agents, which is not a console surface.
         href: "/admin/coord/agent-registry",
         label: "Agent Registry",

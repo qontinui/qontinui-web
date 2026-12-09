@@ -74,7 +74,14 @@ COPY --from=sibling-deps /src/qontinui-schemas /qontinui-schemas
 COPY --from=sibling-deps /src/qontinui-cloud-control /qontinui-cloud-control
 
 COPY pyproject.toml poetry.lock ./
-RUN poetry install --only main --no-root --no-interaction --no-ansi \
+# POETRY_INSTALLER_MAX_WORKERS=8: poetry 2.3.2 defaults to ncpu + 4 workers
+# with no upper cap, and with VIRTUALENVS_CREATE=false those workers rewrite
+# the same site-packages poetry itself runs from. On a 128-CPU builder (~132
+# workers) 1 of 3 clean builds died here with "module 'attr.setters' has no
+# attribute 'pipe'", most likely that race; capped at 8 (what a 4-vCPU hosted
+# runner gets) 6 of 6 passed. Scoped to this step so the runtime image does
+# not carry it.
+RUN POETRY_INSTALLER_MAX_WORKERS=8 poetry install --only main --no-root --no-interaction --no-ansi \
     && rm -rf /tmp/poetry-cache
 
 # Install cloud-control AFTER poetry so the lock resolves first, exactly as
@@ -116,4 +123,12 @@ ENV QONTINUI_BUILD_SHA=$BUILD_SHA
 EXPOSE 8000
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
+# uvicorn trusts X-Forwarded-For (rewriting request.client.host) only from the
+# peers listed in FORWARDED_ALLOW_IPS, and unset that is 127.0.0.1 alone, so
+# behind the ALB client.host is the ALB node's address. Nothing sets it yet:
+# it must be set to the CIDR of the VPC the ALB lives in, in the deployed ECS
+# task definition (infra, not in this repo). Never "*": any caller reaching
+# the task directly could then choose its own client.host. The rate-limit
+# keys do not wait on it; they read the rightmost X-Forwarded-For themselves
+# (app/middleware/rate_limit.py `_peer_key`).
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -250,6 +250,13 @@ def _is_coord_verify_token(call: ast.Call, aliases: dict[str, str]) -> bool:
     return name == "coord_jwks_client"
 
 
+def _is_overload(decorator: ast.expr) -> bool:
+    """``@overload`` or ``@typing.overload`` (either import spelling)."""
+    if isinstance(decorator, ast.Name):
+        return decorator.id == "overload"
+    return isinstance(decorator, ast.Attribute) and decorator.attr == "overload"
+
+
 class _QualifiedFunctions(ast.NodeVisitor):
     """Every function in a module, keyed by its ``__qualname__`` spelling
     (``Class.method``, ``outer.<locals>.inner``) — NOT by its bare name,
@@ -267,6 +274,12 @@ class _QualifiedFunctions(ast.NodeVisitor):
         self.stack.pop()
 
     def _function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        # A ``@typing.overload`` stub is a type signature, not a function: it
+        # never runs, its body is ``...``, and it shares its qualname with the
+        # implementation that follows it. Skip it so the implementation is the
+        # one function recorded under that name.
+        if any(_is_overload(d) for d in node.decorator_list):
+            return
         self.found.append((".".join([*self.stack, node.name]), node))
         self.stack += [node.name, "<locals>"]
         self.generic_visit(node)

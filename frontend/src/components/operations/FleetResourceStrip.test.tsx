@@ -11,13 +11,20 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { FleetResourceStrip } from "./FleetResourceStrip";
-import { commitEtaReading } from "./fleetResources";
+import { commitEtaReading, HEADROOM_LABEL } from "./fleetResources";
 import { renderInPresentationMode } from "@/test/presentation";
 import type {
+  HistorySeries,
   ResourceSampleRow,
   ResourceSamplesResponse,
 } from "./fleetResources";
@@ -312,7 +319,7 @@ describe("§C1 — a host row's swap figure is coord's served `swap_ratio`", () 
     ).toHaveTextContent("set by swap");
     expect(
       within(row).getByTestId("fleet-resource-admission-verb")
-    ).toHaveTextContent("builds wait");
+    ).toHaveTextContent("builds may wait");
     // The swap ceiling it was graded against is now on this row's own axis.
     expect(
       within(row).queryByTestId("fleet-resource-floor-off-axis")
@@ -460,7 +467,7 @@ describe("§C3 — the Admission column names WHICH reading set a warn or breach
     renderStrip({ latest: [old], history: [] });
     expect(
       screen.getByTestId("fleet-resource-admission-verb")
-    ).toHaveTextContent("builds wait");
+    ).toHaveTextContent("builds may wait");
     expect(screen.queryByTestId("fleet-resource-headroom-source")).toBeNull();
   });
 
@@ -542,6 +549,17 @@ describe("§C3 — the WSL lane's headroom is shown coupled to the host", () => 
   });
 });
 
+describe("the admission verdict's hover card", () => {
+  it("does not say a red lane has stopped receiving work: coord ranks and only prefers", async () => {
+    renderStrip({ latest: [sample()], history: [] });
+    const verb = screen.getByTestId("fleet-resource-admission-verb");
+    fireEvent.focus(verb.parentElement as HTMLElement);
+    const card = await screen.findByRole("tooltip");
+    expect(card).toHaveTextContent(/coord ranks machines by load/);
+    expect(card.textContent).not.toMatch(/stopped sending/);
+  });
+});
+
 describe("§C3 — the effective floor, as coord reports it", () => {
   it("shows the floor's value, its provenance, and whether the lane defers or rejects", () => {
     renderStrip({ latest: [sample()], history: [] });
@@ -560,7 +578,7 @@ describe("§C3 — the effective floor, as coord reports it", () => {
 
   it("shows BOTH enforcers on a doubly-guarded column, with their verbs", () => {
     // §C3 is only really satisfied once both thresholds are on screen: the
-    // deferring one (work waits) and the rejecting one below it (work fails).
+    // deferring one (work may wait) and the rejecting one below it (work fails).
     renderStrip({ latest: [sample()], history: [] });
     const admission = screen.getByTestId("fleet-resource-admission");
     expect(admission.textContent).toMatch(/defers/);
@@ -941,6 +959,7 @@ describe("§C3 — the effective floor, as coord reports it", () => {
     const margin =
       screen.getByTestId("fleet-resource-warn-margin").textContent ?? "";
     expect(margin).toMatch(/byte floor/i);
+    expect(margin).toContain(HEADROOM_LABEL.warn);
     expect(margin).toMatch(/x1\.5/);
     expect(margin).toMatch(/pressure ceiling/i);
     expect(margin).toMatch(/no early band/i);
@@ -1024,8 +1043,8 @@ describe("§C3 — the pressure axis is rendered where the byte floor is null", 
 
   it("still prints a host-lane ceiling coord actually asserts", () => {
     // A host row that prints no swap figure (served `swap_ratio: null`) can
-    // still carry a swap ceiling coord reports. Withholding a rule the
-    // dispatcher enforces would be the inversion this column exists to stop,
+    // still carry a swap ceiling coord reports. Withholding a rule a
+    // guard enforces would be the inversion this column exists to stop,
     // so a REPORTED threshold prints even where the figure does not.
     renderStrip({
       latest: [
@@ -1137,7 +1156,7 @@ describe("§C3 — the row is coloured from `headroom`, never from the ratio", (
     expect(row.getAttribute("data-tone")).toBe("warn");
     expect(
       within(row).getByTestId("fleet-resource-admission").textContent
-    ).toMatch(/work waits/);
+    ).toMatch(/work may wait/);
   });
 
   it("renders ok as normal", () => {
@@ -1247,7 +1266,7 @@ describe("§C3 — the row is coloured from `headroom`, never from the ratio", (
     renderStrip({ latest: [sample({ headroom: "warn" })], history: [] });
     expect(
       screen.getByTestId("fleet-resource-admission-verb").textContent
-    ).toBe("builds wait");
+    ).toBe("builds may wait");
   });
 
   it("forces a stale row's verdict to unknown, whatever coord last said", () => {
@@ -1308,6 +1327,99 @@ describe("sparklines", () => {
   it("says 'no history' rather than drawing a chart from one point", () => {
     renderStrip({ latest: [sample()], history: [] });
     expect(screen.getByTestId("fleet-resource-sparkline-empty")).toBeTruthy();
+  });
+
+  // Plan 2026-11-09-devops-swap-axis-did-not-surface-tmpfs-exhaustion-on-nilan
+  // Phase 2 follow-up: coord serves `swap_ratio` on every history point, and a
+  // host row draws it as a second, dashed line beside the commit line.
+  const swapSeries = (
+    lane: string,
+    swaps: (number | null | undefined)[],
+    pressures: (number | null)[] = swaps.map(() => 0.815)
+  ) => ({
+    device_id: DEV,
+    lane,
+    lane_instance: null,
+    pressure_basis: (lane === "host" ? "commit" : "swap") as "commit" | "swap",
+    points: swaps.map((swap_ratio, i) => {
+      const p: HistorySeries["points"][number] = {
+        sampled_at: `2026-11-09T18:${String(i * 10).padStart(2, "0")}:00Z`,
+        pressure: pressures[i],
+        disk_free_bytes: null,
+        disk_total_bytes: null,
+        build_slots_busy: null,
+        build_slots_total: null,
+        ci_jobs_running: null,
+      };
+      // `undefined` = the key is absent, as a coord older than the field sends.
+      if (swap_ratio !== undefined) p.swap_ratio = swap_ratio;
+      return p;
+    }),
+  });
+  const swapLine = () =>
+    screen
+      .getByTestId("fleet-resource-sparkline")
+      .getAttribute("data-swap-line");
+  const dashedCurves = (container: HTMLElement) =>
+    Array.from(
+      container.querySelectorAll("path.recharts-line-curve[stroke-dasharray]")
+    );
+
+  it("draws a Linux host's swap climb as a second line (nilan: swap 0.9999, commit 0.815)", () => {
+    const { container } = renderStrip({
+      latest: [
+        sample({
+          swap_total_bytes: 51_565_817_856,
+          swap_used_bytes: 51_561_738_240,
+          swap_ratio: 0.9999,
+          pressure: { ratio: 0.815, basis: "commit" },
+        }),
+      ],
+      history: [swapSeries("host", [0.62, 0.91, 0.9999])],
+    });
+    expect(swapLine()).toBe("drawn");
+    expect(dashedCurves(container)).toHaveLength(1);
+    // Two lines need two names: the lead is named from the series' basis.
+    expect(
+      screen
+        .getByTestId("fleet-resource-sparkline")
+        .getAttribute("data-pressure-name")
+    ).toBe("commit used");
+  });
+
+  it("draws no swap line on a Windows host, which coord serves swap_ratio: null", () => {
+    const { container } = renderStrip({
+      latest: [sample()],
+      history: [swapSeries("host", [null, null, null])],
+    });
+    expect(swapLine()).toBe("absent");
+    expect(dashedCurves(container)).toHaveLength(0);
+  });
+
+  it("draws no swap line when coord's history predates the field (key absent), never a 0", () => {
+    const { container } = renderStrip({
+      latest: [sample()],
+      history: [swapSeries("host", [undefined, undefined])],
+    });
+    expect(swapLine()).toBe("absent");
+    expect(dashedCurves(container)).toHaveLength(0);
+  });
+
+  it("draws no second line on a wsl row: its lead line already IS swap", () => {
+    const { container } = renderStrip({
+      latest: [
+        sample({
+          lane: "wsl",
+          swap_total_bytes: 8 * GIB,
+          swap_used_bytes: 6 * GIB,
+          swap_ratio: 0.75,
+          pressure: { ratio: 0.75, basis: "swap" },
+        }),
+      ],
+      history: [swapSeries("wsl", [0.7, 0.75], [0.7, 0.75])],
+    });
+    expect(swapLine()).toBe("absent");
+    expect(dashedCurves(container)).toHaveLength(0);
   });
 });
 

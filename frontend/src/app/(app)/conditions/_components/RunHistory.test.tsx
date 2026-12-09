@@ -45,6 +45,22 @@ function wireRun(fields: Record<string, unknown>): ConditionRun {
   } as ConditionRun;
 }
 
+/**
+ * A run whose verdicts a program printed (an ingested CI run): its pass and
+ * fail draw the check and the cross. A dispatched run's verdicts are a
+ * model's, and render as attention instead (plan
+ * `2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci`
+ * Phase 14).
+ */
+function deterministicRun(fields: Record<string, unknown>): ConditionRun {
+  return wireRun({
+    trigger: "ingest",
+    oracle: "deterministic",
+    kind: "ingested-spec",
+    ...fields,
+  });
+}
+
 /** Render the history with these runs, expand every row, and return it. */
 async function showRuns(...runs: ConditionRun[]): Promise<HTMLElement> {
   const { container } = render(
@@ -75,7 +91,7 @@ function rowOf(text: string): HTMLElement {
 describe("RunHistory", () => {
   it("draws an unknown verdict with a neutral mark, never XCircle", async () => {
     await showRuns(
-      wireRun({
+      deterministicRun({
         results: [
           { condition_id: "c1", verdict: "unknown", evidence: "no menu" },
           { condition_id: "c2", verdict: "fail", evidence: "no price" },
@@ -135,7 +151,7 @@ describe("RunHistory", () => {
 
   it("shows the coverage line and lists each condition that got no verdict", async () => {
     await showRuns(
-      wireRun({
+      deterministicRun({
         coverage: { expected: 5, reported: 4, unknown: 1, missing: ["c5"] },
         results: [
           { condition_id: "c1", verdict: "pass", evidence: "ok" },
@@ -365,7 +381,7 @@ describe("RunHistory: only the newest read settles the list", () => {
     const listRuns = (): Promise<ConditionRun[] | null> =>
       ++calls === 1
         ? new Promise((resolve) => (failSlow = resolve))
-        : Promise.resolve([wireRun({ status: "pass" })]);
+        : Promise.resolve([deterministicRun({ status: "pass" })]);
     const { rerender } = render(
       <RunHistory
         groupId="g1"
@@ -430,5 +446,131 @@ describe("RunHistory: only the newest read settles the list", () => {
     );
     expect(await screen.findByText(TEXTS[0])).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("RunHistory: kinds, oracles and builds", () => {
+  it("a model verdict never renders the pass badge", async () => {
+    await showRuns(
+      wireRun({
+        status: "pass",
+        trigger: "manual",
+        oracle: "model",
+        calibrated: false,
+        kind: "judged",
+        results: [{ condition_id: "c1", verdict: "pass", evidence: "ok" }],
+      })
+    );
+    // Neither the run's badge nor the condition's mark reads as a pass.
+    expect(screen.queryByText("Pass")).toBeNull();
+    expect(screen.getAllByTestId("uncalibrated-badge")).toHaveLength(1);
+    const row = rowOf(TEXTS[0]!);
+    expect(row.querySelector(".lucide-circle-check")).toBeNull();
+    expect(within(row).getByText("model said pass")).toBeTruthy();
+    expect(screen.getByTestId("run-oracle").textContent).toContain(
+      "Model-judged (uncalibrated)"
+    );
+  });
+
+  it("treats a dispatched run served without an oracle as model-judged", async () => {
+    await showRuns(wireRun({ status: "fail", trigger: "scheduled" }));
+    expect(screen.queryByText("Fail")).toBeNull();
+    expect(screen.getByTestId("uncalibrated-badge")).toBeTruthy();
+  });
+
+  it("a run shows its build with its basis and branch, and its kind", async () => {
+    await showRuns(
+      deterministicRun({
+        status: "pass",
+        build_sha: "0123456789abcdef",
+        build_sha_basis: "ci_head_sha",
+        source_git_ref: "main",
+      })
+    );
+    const builds = screen.getAllByTestId("run-build");
+    const text = builds[builds.length - 1]!.textContent ?? "";
+    expect(text).toContain("0123456");
+    expect(text).not.toContain("0123456789");
+    expect(text).toContain("(ci head sha)");
+    expect(text).toContain("on main");
+    expect(screen.getByTestId("run-kind").textContent).toBe(
+      "Kind: CI acceptance"
+    );
+    expect(screen.getByTestId("run-oracle").textContent).toBe(
+      "Oracle: Deterministic"
+    );
+  });
+
+  it("says the build is unknown when coord could not read the run's facets", async () => {
+    await showRuns(
+      wireRun({
+        status: "unknown",
+        facets_unavailable: "store_columns_unavailable",
+      })
+    );
+    for (const el of screen.getAllByTestId("run-build")) {
+      expect(el.textContent).toContain("Build unknown");
+      expect(el.textContent).not.toContain("not recorded");
+    }
+    expect(screen.queryByTestId("run-kind")).toBeNull();
+    expect(screen.getByTestId("run-facets-unavailable")).toBeTruthy();
+  });
+
+  it("an ingested run whose facets were unreadable is attention, not a pass", async () => {
+    await showRuns(
+      wireRun({
+        status: "pass",
+        trigger: "ingest",
+        facets_unavailable: "facets_read_failed",
+      })
+    );
+    expect(screen.queryByText("Pass")).toBeNull();
+    expect(screen.getByTestId("uncalibrated-badge")).toBeTruthy();
+  });
+
+  it("says a run recorded no build, rather than showing nothing", async () => {
+    await showRuns(deterministicRun({ status: "pass" }));
+    const builds = screen.getAllByTestId("run-build");
+    expect(builds[builds.length - 1]!.textContent).toContain(
+      "Build not recorded"
+    );
+  });
+
+  it("labels a check with the text it had in the run, marked where it changed since", async () => {
+    await showRuns(
+      deterministicRun({
+        status: "fail",
+        checked: [
+          { condition_id: "c1", text: "The menu lists each item once" },
+          { condition_id: "c2", text: TEXTS[1] },
+        ],
+        results: [
+          { condition_id: "c1", verdict: "fail" },
+          { condition_id: "c2", verdict: "pass" },
+        ],
+      })
+    );
+    const changed = rowOf("The menu lists each item once");
+    expect(within(changed).getByTestId("criterion-changed")).toBeTruthy();
+    // The control: an unchanged text carries no marker.
+    const same = rowOf(TEXTS[1]!);
+    expect(within(same).queryByTestId("criterion-changed")).toBeNull();
+  });
+
+  it("an ingested group's empty history does not point at Run now", async () => {
+    render(
+      <RunHistory
+        groupId="g1"
+        conditions={CONDITIONS}
+        listRuns={async () => []}
+        getRun={async () => null}
+        refreshKey={0}
+        ingested
+      />
+    );
+    expect(
+      await screen.findByText(/No run yet: coord has not read a result/)
+    ).toBeTruthy();
+    expect(screen.queryByText(/Run now/)).toBeNull();
   });
 });

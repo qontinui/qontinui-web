@@ -72,7 +72,8 @@ const LABEL = "GitHub-hosted CI";
  * - **Writes** — `On` / `Off` through that dial. Turning
  *   it OFF asks for a reason first, because off is the change that can stop a
  *   tenant's CI when it has no self-hosted runners; the reason becomes the
- *   write's `change_note` (the `DeviceDrainControl` precedent).
+ *   write's `change_note` (the precedent the Machine Maintenance levers set:
+ *   no pause without a reason).
  * - **Repo rows** — the effective value and where it comes from, and an
  *   `Inherit` / `On` / `Off` control that writes the repo band (`inherit`
  *   clears the override).
@@ -86,7 +87,7 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
   const tenant = useTenantFleetPolicyDial<HostedCiLevel>(
     GITHUB_HOSTED_CI_DOMAIN,
     LABEL,
-    "coord"
+    "coord resolves"
   );
   const { reload: reloadCi, appliedTicket, issuedTicket } = ci;
   const { reload: reloadTenant, setLevel, lastWrite } = tenant;

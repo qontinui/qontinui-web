@@ -38,6 +38,20 @@ regexes = [
   # CHECK grammars are tested against. Matches only that literal. Same
   # range-scan rationale as above.
   '''kq3zt7mvx9wbn2plr8yhj4cswg6u''',
+  # Planted fake fixtures in backend/tests/test_spend_collection.py (the
+  # spend connector config credential-refusal test): a fabricated GitHub
+  # fine-grained PAT and a fabricated Anthropic key, and a 22-char plain-key token. Each matches only its
+  # literal. Same range-scan rationale as above: the introducing commit stays
+  # in every scanned range of the PR.
+  '''github_pat_11ABCDEFG0123456789_abcdefghijklmnop''',
+  '''sk-ant-api03-abcdefghijklmnopqrstuvwxyz''',
+  '''x7Gq2LmP9vR4tY8wZ1kN3b''',
+  # backend/tests/test_local_storage_serving.py passes
+  # `generate_presigned_url(stored_key, expiration=30 * 86400)`: generic-api-key
+  # reads `stored_key, expiration=30` as a key assignment and extracts
+  # `expiration=30` as the "secret". It is a lifetime in days. Anchored so it
+  # matches that extracted value only. Same range-scan rationale as above.
+  '''^expiration=30$''',
   # Fabricated session-key UUIDs in the overlord flow page fixture
   # (frontend/src/app/(app)/admin/coord/overlord/flow/__fixtures__/flow.ts):
   # coord's closed-session rows carry their session id in a field named

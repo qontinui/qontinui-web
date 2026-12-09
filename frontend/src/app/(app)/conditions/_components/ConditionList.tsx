@@ -16,13 +16,17 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  History,
   Loader2,
   Pencil,
   Plus,
   Trash2,
   X,
 } from "lucide-react";
+import { CheckHistory } from "./CheckHistory";
+import { groupIsIngested } from "./facets";
 import type {
+  CheckHistoryResponse,
   Condition,
   ConditionCreate,
   ConditionGroup,
@@ -40,6 +44,8 @@ interface ConditionListProps {
   onDelete: (conditionId: string) => Promise<boolean>;
   /** Renumber the group's conditions to the given top-to-bottom order. */
   onReorder: (groupId: string, orderedIds: string[]) => Promise<boolean>;
+  /** One check's history; `null` is a failed read. */
+  loadHistory: (conditionId: string) => Promise<CheckHistoryResponse | null>;
 }
 
 /**
@@ -60,9 +66,14 @@ export function ConditionList({
   onUpdate,
   onDelete,
   onReorder,
+  loadHistory,
 }: ConditionListProps) {
   const [newText, setNewText] = useState("");
-  const otherGroups = allGroups.filter((g) => g.group_id !== groupId);
+  // An ingested group's checks are its source's definitions: coord refuses a
+  // move into one (409 group_is_ingested), so it is not offered as a target.
+  const otherGroups = allGroups.filter(
+    (g) => g.group_id !== groupId && !groupIsIngested(g)
+  );
 
   // Swap the condition at `index` with its neighbor in `direction` (-1 up,
   // +1 down) and persist the full new order; the backend renumbers positions.
@@ -109,6 +120,7 @@ export function ConditionList({
               saving={saving}
               onUpdate={onUpdate}
               onDelete={onDelete}
+              loadHistory={loadHistory}
             />
           ))}
         </ul>
@@ -149,6 +161,44 @@ interface ConditionRowProps {
   saving: boolean;
   onUpdate: (conditionId: string, data: ConditionUpdate) => Promise<boolean>;
   onDelete: (conditionId: string) => Promise<boolean>;
+  loadHistory: (conditionId: string) => Promise<CheckHistoryResponse | null>;
+}
+
+/**
+ * A judged check's intake (plan D12): `resolved: criterion AC-…` once a
+ * product criterion names it, `open intake` until then. Coord serves
+ * `unknown` when no ingested registry has been read, and that is shown as
+ * unknown, never as open.
+ */
+export function IntakeLabel({
+  resolution,
+}: {
+  resolution: Condition["resolution"];
+}) {
+  if (!resolution || typeof resolution.state !== "string") return null;
+  const text =
+    resolution.state === "resolved"
+      ? `resolved: criterion ${resolution.criterion ?? "(id not served)"}`
+      : resolution.state === "open_intake"
+        ? "open intake"
+        : resolution.state === "unknown"
+          ? "intake unknown"
+          : `intake ${resolution.state}`;
+  const title =
+    resolution.state === "resolved"
+      ? "A product acceptance criterion now covers this check."
+      : resolution.state === "open_intake"
+        ? "No product acceptance criterion covers this check yet."
+        : "No product acceptance registry has been read, so whether a criterion covers this check is unknown.";
+  return (
+    <span
+      className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+      title={title}
+      data-testid="intake-label"
+    >
+      {text}
+    </span>
+  );
 }
 
 function ConditionRow({
@@ -161,8 +211,10 @@ function ConditionRow({
   saving,
   onUpdate,
   onDelete,
+  loadHistory,
 }: ConditionRowProps) {
   const [editing, setEditing] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [draft, setDraft] = useState(condition.text);
 
   const beginEdit = () => {
@@ -181,145 +233,173 @@ function ConditionRow({
   };
 
   return (
-    <li className="group flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
-      {/* Reorder controls */}
-      <div className="flex shrink-0 flex-col">
-        <button
-          type="button"
-          className="text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
-          disabled={isFirst || saving}
-          onClick={onMoveUp}
-          aria-label="Move up"
-          title="Move up"
-        >
-          <ChevronUp className="size-4" />
-        </button>
-        <button
-          type="button"
-          className="text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
-          disabled={isLast || saving}
-          onClick={onMoveDown}
-          aria-label="Move down"
-          title="Move down"
-        >
-          <ChevronDown className="size-4" />
-        </button>
-      </div>
-
-      {/* Text (inline-editable) */}
-      <div className="min-w-0 flex-1">
-        {editing ? (
-          <div className="flex items-center gap-2">
-            <Input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void saveEdit();
-                } else if (e.key === "Escape") {
-                  setEditing(false);
-                }
-              }}
-              autoFocus
-              aria-label="Condition text"
-            />
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 w-8 shrink-0 p-0"
-              onClick={() => void saveEdit()}
-              disabled={saving}
-              title="Save"
-            >
-              <Check className="size-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 w-8 shrink-0 p-0"
-              onClick={() => setEditing(false)}
-              title="Cancel"
-            >
-              <X className="size-4" />
-            </Button>
-          </div>
-        ) : (
+    <li className="rounded-lg border border-border bg-card px-3 py-2">
+      <div className="group flex items-center gap-2">
+        {/* Reorder controls */}
+        <div className="flex shrink-0 flex-col">
           <button
             type="button"
-            onClick={beginEdit}
-            className="flex w-full items-center gap-2 text-left"
-            title="Click to edit"
+            className="text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
+            disabled={isFirst || saving}
+            onClick={onMoveUp}
+            aria-label="Move up"
+            title="Move up"
           >
-            <span
-              className={
-                condition.enabled
-                  ? "truncate text-sm"
-                  : "truncate text-sm text-muted-foreground line-through"
+            <ChevronUp className="size-4" />
+          </button>
+          <button
+            type="button"
+            className="text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
+            disabled={isLast || saving}
+            onClick={onMoveDown}
+            aria-label="Move down"
+            title="Move down"
+          >
+            <ChevronDown className="size-4" />
+          </button>
+        </div>
+
+        {/* Text (inline-editable) */}
+        <div className="min-w-0 flex-1">
+          {editing ? (
+            <div className="flex items-center gap-2">
+              <Input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void saveEdit();
+                  } else if (e.key === "Escape") {
+                    setEditing(false);
+                  }
+                }}
+                autoFocus
+                aria-label="Condition text"
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 shrink-0 p-0"
+                onClick={() => void saveEdit()}
+                disabled={saving}
+                title="Save"
+              >
+                <Check className="size-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 shrink-0 p-0"
+                onClick={() => setEditing(false)}
+                title="Cancel"
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={beginEdit}
+              className="flex w-full items-center gap-2 text-left"
+              title="Click to edit"
+            >
+              <span
+                className={
+                  condition.enabled
+                    ? "truncate text-sm"
+                    : "truncate text-sm text-muted-foreground line-through"
+                }
+              >
+                {condition.text}
+              </span>
+              <Pencil className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+            </button>
+          )}
+        </div>
+
+        {!editing && (
+          <>
+            <IntakeLabel resolution={condition.resolution} />
+
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 shrink-0 p-0"
+              onClick={() => setHistoryOpen((o) => !o)}
+              aria-expanded={historyOpen}
+              aria-label="Check history"
+              title={
+                historyOpen
+                  ? "Hide this check's history"
+                  : "Show this check's history"
               }
             >
-              {condition.text}
-            </span>
-            <Pencil className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-          </button>
+              <History className="size-4" />
+            </Button>
+
+            {/* Enable toggle */}
+            <Switch
+              checked={condition.enabled}
+              disabled={saving}
+              onCheckedChange={(enabled) =>
+                void onUpdate(condition.condition_id, { enabled })
+              }
+              aria-label="Enabled"
+            />
+
+            {/* Move to another group */}
+            {otherGroups.length > 0 && (
+              <Select
+                value=""
+                onValueChange={(targetGroupId) =>
+                  void onUpdate(condition.condition_id, {
+                    group_id: targetGroupId,
+                  })
+                }
+                disabled={saving}
+              >
+                <SelectTrigger
+                  className="h-8 w-8 justify-center p-0 [&>svg:last-child]:hidden"
+                  aria-label="Move to another group"
+                  title="Move to another group"
+                >
+                  <ArrowRightLeft className="size-4 text-muted-foreground" />
+                </SelectTrigger>
+                <SelectContent>
+                  {otherGroups.map((g) => (
+                    <SelectItem key={g.group_id} value={g.group_id}>
+                      {g.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+
+            {/* Delete */}
+            <DestructiveButton
+              size="sm"
+              className="h-8 w-8 shrink-0 p-0"
+              onClick={() => void onDelete(condition.condition_id)}
+              disabled={saving}
+              title="Delete condition"
+            >
+              {saving ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Trash2 className="size-4" />
+              )}
+            </DestructiveButton>
+          </>
         )}
       </div>
-
-      {!editing && (
-        <>
-          {/* Enable toggle */}
-          <Switch
-            checked={condition.enabled}
-            disabled={saving}
-            onCheckedChange={(enabled) =>
-              void onUpdate(condition.condition_id, { enabled })
-            }
-            aria-label="Enabled"
+      {historyOpen && (
+        <div className="mt-2 pl-6">
+          <CheckHistory
+            conditionId={condition.condition_id}
+            loadHistory={loadHistory}
           />
-
-          {/* Move to another group */}
-          {otherGroups.length > 0 && (
-            <Select
-              value=""
-              onValueChange={(targetGroupId) =>
-                void onUpdate(condition.condition_id, {
-                  group_id: targetGroupId,
-                })
-              }
-              disabled={saving}
-            >
-              <SelectTrigger
-                className="h-8 w-8 justify-center p-0 [&>svg:last-child]:hidden"
-                aria-label="Move to another group"
-                title="Move to another group"
-              >
-                <ArrowRightLeft className="size-4 text-muted-foreground" />
-              </SelectTrigger>
-              <SelectContent>
-                {otherGroups.map((g) => (
-                  <SelectItem key={g.group_id} value={g.group_id}>
-                    {g.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-
-          {/* Delete */}
-          <DestructiveButton
-            size="sm"
-            className="h-8 w-8 shrink-0 p-0"
-            onClick={() => void onDelete(condition.condition_id)}
-            disabled={saving}
-            title="Delete condition"
-          >
-            {saving ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Trash2 className="size-4" />
-            )}
-          </DestructiveButton>
-        </>
+        </div>
       )}
     </li>
   );

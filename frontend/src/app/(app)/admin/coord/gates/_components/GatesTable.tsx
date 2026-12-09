@@ -53,7 +53,8 @@
  * there must not toggle the row underneath.
  */
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { ChevronDown, ChevronRight, Copy } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -82,6 +83,7 @@ import {
 } from "../../_shared/clearanceRuleBand";
 import { ShadowReapEvidence } from "./ShadowReap";
 import { GateActions } from "./GateActions";
+import { SEARCH_MAX_LEN } from "../gatesList";
 import {
   GlossaryTerm,
   RecordDetail,
@@ -93,6 +95,7 @@ import {
 import {
   deriveGateStatus,
   GATE_STATUS_PALETTE,
+  gateVerdictGroupOf,
   isSweepOverdue,
   isTerminalGateVerdict,
   snoozeState,
@@ -202,9 +205,7 @@ function SnoozeBadge({ gate }: { gate: GateOverviewRow }) {
 function progressVariant(
   g: GateOverviewRow
 ): "default" | "success" | "warning" | "error" {
-  const v = g.verdict.toLowerCase();
-  if (v === "fail" || v === "failed" || v === "error" || v === "veto")
-    return "error";
+  if (gateVerdictGroupOf(g.verdict) === "failed") return "error";
   const f = g.progress.fraction;
   if (f !== null && f >= 1) return "success";
   if (isSweepOverdue(g)) return "warning";
@@ -232,7 +233,7 @@ function ProgressCell({ gate }: { gate: GateOverviewRow }) {
       <div className="min-w-[8rem]">
         <div className="text-sm text-muted-foreground">—</div>
         <div className="text-[11px] text-muted-foreground/70">
-          {basis === "indeterminate" ? "indeterminate" : detail ?? basis}
+          {basis === "indeterminate" ? "indeterminate" : (detail ?? basis)}
         </div>
       </div>
     );
@@ -397,7 +398,10 @@ function ContinuationCell({ status }: { status: ContinuationStatus | null }) {
       data-testid="gates-continuation"
       data-continuation-kind={status.status.kind}
     >
-      <StatusBadge status={status.status} palette={CONTINUATION_STATUS_PALETTE} />
+      <StatusBadge
+        status={status.status}
+        palette={CONTINUATION_STATUS_PALETTE}
+      />
       {historic && deferral && (
         <span
           // Muted, deliberately: a deferral the row has already moved past is
@@ -421,7 +425,11 @@ function ContinuationCell({ status }: { status: ContinuationStatus | null }) {
  * A `work_completed` / `armed` / `dispatched` continuation is not a problem and
  * contributes nothing here — the timeline in `history` still records it.
  */
-function ContinuationProblem({ status }: { status: ContinuationStatus | null }) {
+function ContinuationProblem({
+  status,
+}: {
+  status: ContinuationStatus | null;
+}) {
   if (!status || status.status.attention === "none") return null;
   const { status: s, deferral, outcomeDetail } = status;
   const deferralNote = deferralProblemNote(
@@ -487,7 +495,7 @@ function ContinuationTimeline({ gate }: { gate: GateOverviewRow }) {
 
 // ---- table ---------------------------------------------------------------
 
-type SortKey = "age" | "fraction" | "eta";
+type SortKey = "newest" | "age" | "fraction" | "eta";
 
 const ALL = "__all__";
 
@@ -537,15 +545,46 @@ function matchesContinuationFilter(
   }
 }
 
+/**
+ * The fixed verdict choices. Never derived from the loaded rows: under the
+ * page's `open` default the loaded rows are all open, and a select built from
+ * them would offer no way to the others.
+ */
+const VERDICT_SELECT_CHOICES = [
+  "open",
+  "cleared",
+  "failed",
+  "misconfigured",
+  "withdrawn",
+] as const;
+
 export function GatesTable({
   gates,
   onActed,
   clearanceRules = null,
+  search: searchProp,
+  onSearchChange,
+  verdict: verdictProp,
+  onVerdictChange,
+  serverFiltered = false,
+  serverSearched,
+  clientSearch = false,
+  oldestFirstComplete = true,
+  view = "all",
+  mode = "list",
+  countNote,
+  notices,
+  emptyMessage,
+  footer,
+  loadedLabel,
+  actionsDisabledReason,
+  rowActionsDisabledReason,
+  hideTableWhenEmpty = false,
 }: {
   gates: GateOverviewRow[];
-  /** Refetch the overview after a successful gate action (coord is the source
-   *  of truth — the page re-fetches rather than optimistically mutating). */
-  onActed: () => void;
+  /** Re-read after a successful gate action (coord is the source of truth —
+   *  the page re-reads the acted gate rather than optimistically mutating). */
+  onActed: (gateId: string) => void;
   /**
    * The workspace's `gate_clearance` rules, used ONLY to name the band of a
    * gate's deciding rule. `null` — the default — means "not loaded", and the
@@ -553,28 +592,113 @@ export function GatesTable({
    * existed.
    */
   clearanceRules?: readonly CoordPolicyRow[] | null;
+  /** Controlled search text (the page sends it to the server). Uncontrolled
+   *  when absent. */
+  search?: string;
+  onSearchChange?: (text: string) => void;
+  /** Controlled verdict choice (`all` or a verdict); uncontrolled when absent. */
+  verdict?: string;
+  onVerdictChange?: (verdict: string) => void;
+  /**
+   * True when the server applied the search text and the verdict: the table
+   * then narrows NOTHING by them (re-applying a client haystack to a server
+   * answer would drop, e.g., a resource-key match). False — the default, and
+   * the skew fallback against an older coord — narrows the loaded rows here.
+   */
+  serverFiltered?: boolean;
+  /**
+   * Whether the server applied the search text, when that differs from
+   * `serverFiltered`: under version skew that left another filter unconfirmed
+   * coord may still have applied `q`, and its answer then stands (no client
+   * haystack on top of it). Defaults to `serverFiltered`.
+   */
+  serverSearched?: boolean;
+  /**
+   * True when the search text was NOT sent to the server and this table
+   * searches the loaded rows itself, with its full haystack (title and
+   * `measures` included), even though the server applied the other filters.
+   * The chip views load their whole set, so searching it here sees every row
+   * the view holds and costs no read per keystroke.
+   */
+  clientSearch?: boolean;
+  /**
+   * In the decision view, whether the loaded rows are the WHOLE set, so its
+   * oldest-first order puts the oldest waiting gate on top. False in the skew
+   * fallback (the newest page only) or when the walk stopped or was capped:
+   * the sort then says "oldest loaded".
+   */
+  oldestFirstComplete?: boolean;
+  /** `needs-operator`: the decision view — what it blocks and how long it has
+   *  waited lead, the automation columns are dropped, oldest first. */
+  view?: "all" | "needs-operator" | "muted-approvals";
+  /** `pinned`: the Linked gate above the page — no filter bar, every row's
+   *  detail open. */
+  mode?: "list" | "pinned";
+  /** Replaces the "N of M gates" line (the page's "shown of matching" note).
+   *  A function receives the rows left after this table's own narrowing. */
+  countNote?: ReactNode | ((shown: number) => ReactNode);
+  /** Rendered between the filter bar and the table (skew notices). */
+  notices?: ReactNode;
+  /** Replaces the "No gates match the current filters." row. */
+  emptyMessage?: ReactNode;
+  /** Rendered under the table ("Load more"). */
+  footer?: ReactNode;
+  /** How the page-derived continuation counts name their population. */
+  loadedLabel?: string;
+  /** When set, decisions are withheld and this says why. */
+  actionsDisabledReason?: string;
+  /** Per row: when it returns a reason, that row's decisions are withheld
+   *  and the reason says why (a gate acted on whose re-read is not fresh). */
+  rowActionsDisabledReason?: (gateId: string) => string | undefined;
+  /** The server answered no rows: the page renders its own empty state, so
+   *  the table (and its "No gates match" row) is not drawn at all. */
+  hideTableWhenEmpty?: boolean;
 }) {
-  const [search, setSearch] = useState("");
+  const withheldReason = (gateId: string): string | undefined =>
+    actionsDisabledReason ?? rowActionsDisabledReason?.(gateId);
+  const [searchState, setSearchState] = useState("");
+  const search = searchProp ?? searchState;
+  const setSearch = onSearchChange ?? setSearchState;
+  const pinned = mode === "pinned";
+  const decisionView = view === "needs-operator" || view === "muted-approvals";
   // R5 — one row open at a time, the same model `<RecordList>` holds for a row
   // list, spelled out here because a `<TableBody>` cannot host that primitive.
-  const [openGate, setOpenGate] = useState<string | null>(null);
-  const [verdictFilter, setVerdictFilter] = useState<string>(ALL);
+  // A pinned (Linked) gate opens with its detail showing.
+  const [openGate, setOpenGate] = useState<string | null>(
+    pinned && gates.length === 1 ? (gates[0]?.gate_id ?? null) : null
+  );
+  const [verdictState, setVerdictState] = useState<string>(ALL);
+  const verdictFilter =
+    verdictProp === undefined
+      ? verdictState
+      : verdictProp === "all"
+        ? ALL
+        : verdictProp;
+  const setVerdictFilter = (v: string) => {
+    if (onVerdictChange) onVerdictChange(v === ALL ? "all" : v);
+    else setVerdictState(v);
+  };
   const [basisFilter, setBasisFilter] = useState<string>(ALL);
   const [continuationFilter, setContinuationFilter] = useState<string>(ALL);
-  const [sortKey, setSortKey] = useState<SortKey>("age");
+  // The default keeps the order the rows were loaded in: newest first, as coord
+  // pages them, so a "Load more" page lands BELOW the rows already shown. An
+  // oldest-first default over a partial set would jump each new page to the
+  // top and present the oldest LOADED row as the oldest gate.
+  const [sortKey, setSortKey] = useState<SortKey>("newest");
+  // The decision view is always oldest first: it is the whole set, loaded, so
+  // that order is complete.
+  const effectiveSort: SortKey = decisionView ? "age" : sortKey;
 
-  // Deep link: `/admin/coord/gates?gate=<id>` arrives with the search box
-  // pre-filled with that id, so a link from elsewhere in the console (the
-  // outstanding-work ledger under /admin/coord/prompt-documents links gated
-  // items this way) lands on the gate rather than on an unfiltered list.
-  // Read once on mount from `window.location` rather than `useSearchParams`,
-  // which would force this client subtree behind a Suspense boundary for a
-  // one-shot read. The box stays editable — this only seeds it.
+  // A pinned gate takes focus when it arrives, so a followed link lands on it.
+  const pinnedRef = useRef<HTMLDivElement | null>(null);
+  const pinnedFirstId = pinned ? (gates[0]?.gate_id ?? null) : null;
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const gate = new URLSearchParams(window.location.search).get("gate");
-    if (gate) setSearch(gate);
-  }, []);
+    if (!pinned || pinnedFirstId === null) return;
+    if (gates.length === 1) setOpenGate(pinnedFirstId);
+    pinnedRef.current?.focus();
+    // Re-run only when a different gate is pinned.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinned, pinnedFirstId]);
 
   // `policy_id -> band` for the provenance sub-line. Stays `null` (= no band
   // claim) when the caller did not supply a rule set.
@@ -599,10 +723,7 @@ export function GatesTable({
     );
   }, [gates]);
 
-  const verdictOptions = useMemo(
-    () => Array.from(new Set(gates.map((g) => g.verdict))).sort(),
-    [gates]
-  );
+  const verdictOptions: readonly string[] = VERDICT_SELECT_CHOICES;
 
   /** The continuation kinds actually present, so the filter offers no dead options. */
   const continuationKindOptions = useMemo(() => {
@@ -673,15 +794,19 @@ export function GatesTable({
     [gates]
   );
 
+  const searchOnServer = serverSearched ?? serverFiltered;
   const rows = useMemo(() => {
     let r = gates;
+    if (pinned) return r;
 
     // Free-text search — first narrowing step so it composes with the
     // verdict/basis dropdowns and the sort below. Case-insensitive substring
     // match across the gate's identifying fields; `gate_id` matches on both its
     // full value and its 8-char short form (what the table renders), so pasting
     // a short id lands on its row. Each field is guarded for null/undefined.
-    const q = search.trim().toLowerCase();
+    // Skipped when the server applied the search: its answer IS the result.
+    const q =
+      searchOnServer && !clientSearch ? "" : search.trim().toLowerCase();
     if (q) {
       r = r.filter((g) => {
         const haystacks = [
@@ -692,6 +817,9 @@ export function GatesTable({
           g.work_unit_slug,
           g.work_unit_id,
           g.phase_name,
+          g.resource_key,
+          // The Blocks cell shows a claim-anchored gate's claim kind.
+          g.claim_kind,
           g.measures,
           g.verdict,
           // The continuation's recorded outcome and deferral reason, verbatim:
@@ -702,13 +830,11 @@ export function GatesTable({
           g.continuation_deferred_reason,
           g.continuation_expired_reason,
         ];
-        return haystacks.some(
-          (h) => h != null && h.toLowerCase().includes(q)
-        );
+        return haystacks.some((h) => h != null && h.toLowerCase().includes(q));
       });
     }
 
-    if (verdictFilter !== ALL)
+    if (verdictFilter !== ALL && !serverFiltered)
       r = r.filter((g) => g.verdict === verdictFilter);
     if (basisFilter !== ALL)
       r = r.filter((g) => g.progress.basis === (basisFilter as ProgressBasis));
@@ -722,8 +848,10 @@ export function GatesTable({
 
     const sorted = [...r];
     sorted.sort((a, b) => {
-      if (sortKey === "age") return b.age_secs - a.age_secs;
-      if (sortKey === "fraction") {
+      // Stable sort: "newest" keeps the loaded (server) order.
+      if (effectiveSort === "newest") return 0;
+      if (effectiveSort === "age") return b.age_secs - a.age_secs;
+      if (effectiveSort === "fraction") {
         const fa = a.progress.fraction ?? -1;
         const fb = b.progress.fraction ?? -1;
         return fb - fa;
@@ -741,300 +869,421 @@ export function GatesTable({
     basisFilter,
     continuationFilter,
     continuationByGate,
-    sortKey,
+    effectiveSort,
+    pinned,
+    serverFiltered,
+    searchOnServer,
+    clientSearch,
   ]);
 
+  const colCount = decisionView ? 6 : 10;
   return (
-    <div className="space-y-3" data-testid="gates-table">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Search
-          <input
-            type="text"
-            className="h-8 w-56 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-            placeholder="title, gate id, anchor…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            data-testid="gates-search"
-          />
-        </label>
+    <div
+      className="space-y-3"
+      data-testid={pinned ? "gates-linked-table" : "gates-table"}
+      data-view={view}
+    >
+      {!pinned && (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Search
+            <input
+              type="text"
+              className="h-8 w-72 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              placeholder={
+                searchOnServer && !clientSearch
+                  ? "Search id, plan, phase, resource, claim, approval question, continuation text"
+                  : "title, prompt, gate id, anchor…"
+              }
+              // The web backend refuses a longer search with a 422.
+              maxLength={SEARCH_MAX_LEN}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              data-testid="gates-search"
+            />
+          </label>
 
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Verdict
-          <select
-            className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-            value={verdictFilter}
-            onChange={(e) => setVerdictFilter(e.target.value)}
-            data-testid="gates-filter-verdict"
-          >
-            <option value={ALL}>All</option>
-            {verdictOptions.map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Kind (basis)
-          <select
-            className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-            value={basisFilter}
-            onChange={(e) => setBasisFilter(e.target.value)}
-            data-testid="gates-filter-basis"
-          >
-            <option value={ALL}>All</option>
-            {basisOptions.map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Continuation
-          <select
-            className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-            value={continuationFilter}
-            onChange={(e) => setContinuationFilter(e.target.value)}
-            data-testid="gates-filter-continuation"
-          >
-            <option value={ALL}>All</option>
-            <optgroup label="Groups">
-              {(
-                Object.entries(CONTINUATION_GROUPS) as [
-                  ContinuationGroup,
-                  string,
-                ][]
-              ).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Verdict
+            <select
+              className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              value={verdictFilter}
+              onChange={(e) => setVerdictFilter(e.target.value)}
+              data-testid="gates-filter-verdict"
+              disabled={decisionView}
+              title={
+                decisionView
+                  ? "This view is open gates only"
+                  : "All verdicts is a single ranked read, open first; it does not page"
+              }
+            >
+              <option value={ALL}>All</option>
+              {verdictOptions.map((v) => (
+                <option key={v} value={v}>
+                  {v}
                 </option>
               ))}
-            </optgroup>
-            {continuationKindOptions.length > 0 && (
-              <optgroup label="State">
-                {continuationKindOptions.map((k) => (
-                  <option key={k} value={k}>
-                    {k}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Kind (basis)
+            <select
+              className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              value={basisFilter}
+              onChange={(e) => setBasisFilter(e.target.value)}
+              data-testid="gates-filter-basis"
+            >
+              <option value={ALL}>All</option>
+              {basisOptions.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Continuation
+            <select
+              className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              value={continuationFilter}
+              onChange={(e) => setContinuationFilter(e.target.value)}
+              data-testid="gates-filter-continuation"
+            >
+              <option value={ALL}>All</option>
+              <optgroup label="Groups">
+                {(
+                  Object.entries(CONTINUATION_GROUPS) as [
+                    ContinuationGroup,
+                    string,
+                  ][]
+                ).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
                   </option>
                 ))}
               </optgroup>
-            )}
-          </select>
-        </label>
+              {continuationKindOptions.length > 0 && (
+                <optgroup label="State">
+                  {continuationKindOptions.map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </label>
 
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Sort by
-          <select
-            className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-            value={sortKey}
-            onChange={(e) => setSortKey(e.target.value as SortKey)}
-            data-testid="gates-sort"
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Sort by
+            <select
+              className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              disabled={decisionView}
+              value={effectiveSort}
+              onChange={(e) => setSortKey(e.target.value as SortKey)}
+              data-testid="gates-sort"
+            >
+              <option value="newest">Newest first (as loaded)</option>
+              <option value="age">
+                {decisionView && oldestFirstComplete
+                  ? "Age (oldest first)"
+                  : "Age (oldest loaded first)"}
+              </option>
+              <option value="fraction">Progress (most first)</option>
+              <option value="eta">Expected finish (soonest first)</option>
+            </select>
+          </label>
+
+          <div
+            className="ml-auto text-xs text-muted-foreground self-center"
+            data-testid="gates-count-note"
           >
-            <option value="age">Age (oldest first)</option>
-            <option value="fraction">Progress (most first)</option>
-            <option value="eta">Expected finish (soonest first)</option>
-          </select>
-        </label>
-
-        <div className="ml-auto text-xs text-muted-foreground self-center">
-          {rows.length} of {gates.length} gates
+            {typeof countNote === "function"
+              ? countNote(rows.length)
+              : (countNote ?? (
+                  <>
+                    {rows.length} of {gates.length} gates
+                  </>
+                ))}
+          </div>
         </div>
-      </div>
+      )}
+
+      {notices}
 
       {/* R1, scoped: the continuation signal, derived from the rows already
           fetched, and rendered ONLY when there is something to say — a strip of
           three zeroes is clutter, and this page already opens with
           `<SummaryCards>`. Each count sets the Continuation filter. */}
-      {continuationStats.length > 0 && (
+      {!pinned && !decisionView && continuationStats.length > 0 && (
         <div
           className="flex flex-wrap items-center gap-2"
           data-testid="gates-continuation-summary"
         >
           <StatCluster stats={continuationStats} />
           <span className="text-[11px] text-muted-foreground/70">
-            across the {gates.length} gates on this page — the overview is
-            open-first and capped, so this is not a tenant total
+            {loadedLabel ??
+              `across the ${gates.length} gates on this page — the overview is open-first and capped, so this is not a tenant total`}
           </span>
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-md border border-border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>
-                <GlossaryTerm id="gate">Gate</GlossaryTerm>
-              </TableHead>
-              <TableHead>Measures</TableHead>
-              <TableHead>Progress</TableHead>
-              <TableHead>Expected finish</TableHead>
-              <TableHead>Verdict</TableHead>
-              <TableHead>
-                <GlossaryTerm id="continuation">Continuation</GlossaryTerm>
-              </TableHead>
-              <TableHead>Age</TableHead>
-              <TableHead>Last evaluated</TableHead>
-              <TableHead>Flags</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={10}
-                  className="text-center text-sm text-muted-foreground italic py-6"
-                >
-                  No <GlossaryTerm id="gate">gates</GlossaryTerm> match the
-                  current filters.
-                </TableCell>
-              </TableRow>
-            ) : (
-              rows.map((g) => {
-                const expanded = openGate === g.gate_id;
-                const status = deriveGateStatus(g);
-                const continuation = continuationByGate.get(g.gate_id) ?? null;
-                const Chevron = expanded ? ChevronDown : ChevronRight;
-                return (
-                  <Fragment key={g.gate_id}>
-                    <TableRow
-                      data-testid="gates-table-row"
-                      data-expanded={expanded ? "true" : "false"}
-                      onClick={() =>
-                        setOpenGate(expanded ? null : g.gate_id)
-                      }
-                      // R4 — a 2px left border, not a coloured row: the body
-                      // stays neutral so 40 rows read when 6 are red.
-                      {...rowAccentProps(status, "cursor-pointer")}
-                    >
-                      <TableCell className="max-w-[18rem]">
-                        <div className="flex items-center gap-1.5">
-                          <Chevron
-                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                            aria-hidden
-                          />
-                          <span
-                            className="truncate text-sm font-medium"
-                            title={g.title}
-                          >
-                            {g.title}
-                          </span>
-                          {/* The short gate id stays on the COLLAPSED row: it
-                              is the handle the search box prefix-matches on,
-                              so folding it away would hide the thing a
-                              deep-linked operator pastes. It rides inline
-                              rather than on a line of its own. */}
-                          <GateIdCell gate={g} />
-                        </div>
-                      </TableCell>
-                      <TableCell className="max-w-[16rem]">
-                        <div
-                          className="truncate text-xs text-muted-foreground"
-                          title={g.measures}
-                        >
-                          {g.measures}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <ProgressCell gate={g} />
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-sm">
-                        {formatEta(g)}
-                      </TableCell>
-                      <TableCell>
-                        {/* R3 — one audited badge where there used to be a
-                            verdict badge PLUS a separate red "stale" word in
-                            the next column. */}
-                        <StatusBadge
-                          status={status}
-                          palette={GATE_STATUS_PALETTE}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <ContinuationCell status={continuation} />
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-sm tabular-nums">
-                        {formatAge(g.age_secs)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {g.evaluated_at ? (
-                          <span
-                            className="text-sm text-muted-foreground"
-                            title={formatAbsolute(g.evaluated_at)}
-                          >
-                            {formatRelative(g.evaluated_at)}
-                          </span>
-                        ) : (
-                          <span className="text-sm text-muted-foreground">
-                            never
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {/* Archived chip — with "Show archived gates" on,
-                              the page mixes live gates with retention-archived
-                              history; this says which row is which. */}
-                          {g.archived_at && (
-                            <Badge
-                              variant="outline"
-                              title={`archived ${formatAbsolute(g.archived_at)}`}
-                              data-testid="gates-archived"
-                            >
-                              archived
-                            </Badge>
-                          )}
-                          {g.muted && <Badge variant="secondary">muted</Badge>}
-                          <SnoozeBadge gate={g} />
-                          {/* Gate-class chip — registrant self-classification
-                              (free vocabulary; NULL/absent = unclassified → no
-                              chip, identical to today). */}
-                          {g.gate_class && (
-                            <Badge
-                              variant="outline"
-                              className="font-mono"
-                              data-testid="gates-gate-class"
-                            >
-                              {g.gate_class}
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell
-                        className="text-right"
-                        // The action buttons open dialogs; a click here must
-                        // not toggle the row underneath them.
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <GateActions gate={g} onActed={onActed} />
-                      </TableCell>
-                    </TableRow>
-                    {expanded && (
-                      // D2 — a full-width cell spanning all nine columns.
-                      <TableRow
-                        data-testid="gates-table-row-detail"
-                        className="hover:bg-transparent"
-                      >
-                        <TableCell colSpan={10} className="p-0">
-                          <GateDetail
-                            gate={g}
-                            bandIndex={bandIndex}
-                            continuation={continuation}
-                          />
-                        </TableCell>
-                      </TableRow>
+      {!(hideTableWhenEmpty && gates.length === 0) && (
+        <div
+          className="overflow-x-auto rounded-md border border-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          ref={pinned ? pinnedRef : undefined}
+          tabIndex={pinned ? -1 : undefined}
+        >
+          <Table>
+            <TableHeader>
+              {decisionView ? (
+                <TableRow>
+                  <TableHead>Blocks</TableHead>
+                  <TableHead>Waiting</TableHead>
+                  <TableHead>
+                    <GlossaryTerm id="gate">Gate</GlossaryTerm>
+                  </TableHead>
+                  <TableHead>Verdict</TableHead>
+                  <TableHead>Flags</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              ) : (
+                <TableRow>
+                  <TableHead>
+                    <GlossaryTerm id="gate">Gate</GlossaryTerm>
+                  </TableHead>
+                  <TableHead>Measures</TableHead>
+                  <TableHead>Progress</TableHead>
+                  <TableHead>Expected finish</TableHead>
+                  <TableHead>Verdict</TableHead>
+                  <TableHead>
+                    <GlossaryTerm id="continuation">Continuation</GlossaryTerm>
+                  </TableHead>
+                  <TableHead>Age</TableHead>
+                  <TableHead>Last evaluated</TableHead>
+                  <TableHead>Flags</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              )}
+            </TableHeader>
+            <TableBody>
+              {rows.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={colCount}
+                    className="text-center text-sm text-muted-foreground italic py-6"
+                    data-testid="gates-table-empty-row"
+                  >
+                    {emptyMessage ?? (
+                      <>
+                        No <GlossaryTerm id="gate">gates</GlossaryTerm> match
+                        the current filters.
+                      </>
                     )}
-                  </Fragment>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
-      </div>
+                  </TableCell>
+                </TableRow>
+              ) : (
+                rows.map((g) => {
+                  const expanded = openGate === g.gate_id;
+                  const status = deriveGateStatus(g);
+                  const continuation =
+                    continuationByGate.get(g.gate_id) ?? null;
+                  const Chevron = expanded ? ChevronDown : ChevronRight;
+                  // The cells both row layouts share, written once.
+                  const gateCell = (
+                    <TableCell className="max-w-[18rem]">
+                      <div className="flex items-center gap-1.5">
+                        <Chevron
+                          className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden
+                        />
+                        <span
+                          className="truncate text-sm font-medium"
+                          title={g.title}
+                        >
+                          {g.title}
+                        </span>
+                        {/* The short gate id stays on the COLLAPSED row: it
+                      is the handle the search box prefix-matches on,
+                      so folding it away would hide the thing a
+                      deep-linked operator pastes. It rides inline
+                      rather than on a line of its own. */}
+                        <GateIdCell gate={g} />
+                      </div>
+                    </TableCell>
+                  );
+                  const verdictCell = (
+                    <TableCell>
+                      {/* R3 — one audited badge where there used to be a
+                    verdict badge PLUS a separate red "stale" word in
+                    the next column. */}
+                      <StatusBadge
+                        status={status}
+                        palette={GATE_STATUS_PALETTE}
+                      />
+                    </TableCell>
+                  );
+                  const flagsCell = (
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {/* Archived chip — with "Show archived gates" on,
+                      the page mixes live gates with retention-archived
+                      history; this says which row is which. */}
+                        {g.archived_at && (
+                          <Badge
+                            variant="outline"
+                            title={`archived ${formatAbsolute(g.archived_at)}`}
+                            data-testid="gates-archived"
+                          >
+                            archived
+                          </Badge>
+                        )}
+                        {g.muted && <Badge variant="secondary">muted</Badge>}
+                        <SnoozeBadge gate={g} />
+                        {/* Gate-class chip — registrant self-classification
+                      (free vocabulary; NULL/absent = unclassified → no
+                      chip, identical to today). */}
+                        {g.gate_class && (
+                          <Badge
+                            variant="outline"
+                            className="font-mono"
+                            data-testid="gates-gate-class"
+                          >
+                            {g.gate_class}
+                          </Badge>
+                        )}
+                      </div>
+                    </TableCell>
+                  );
+                  const actionsCell = (
+                    <TableCell
+                      className="text-right"
+                      // The action buttons open dialogs; a click here must
+                      // not toggle the row underneath them.
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {withheldReason(g.gate_id) ? (
+                        <span
+                          className="text-xs text-muted-foreground"
+                          data-testid="gates-actions-withheld"
+                        >
+                          {withheldReason(g.gate_id)}
+                        </span>
+                      ) : (
+                        <GateActions
+                          gate={g}
+                          onActed={() => onActed(g.gate_id)}
+                        />
+                      )}
+                    </TableCell>
+                  );
+                  return (
+                    <Fragment key={g.gate_id}>
+                      <TableRow
+                        data-testid="gates-table-row"
+                        data-expanded={expanded ? "true" : "false"}
+                        onClick={() => setOpenGate(expanded ? null : g.gate_id)}
+                        // R4 — a 2px left border, not a coloured row: the body
+                        // stays neutral so 40 rows read when 6 are red.
+                        {...rowAccentProps(status, "cursor-pointer")}
+                      >
+                        {decisionView ? (
+                          <>
+                            <TableCell
+                              className="max-w-[16rem]"
+                              data-testid="gates-cell-blocks"
+                            >
+                              <div className="truncate text-sm font-medium">
+                                {g.plan_slug ??
+                                  g.work_unit_slug ??
+                                  g.work_unit_id ??
+                                  g.resource_key ??
+                                  "—"}
+                              </div>
+                              <div className="truncate text-xs text-muted-foreground">
+                                {g.phase_name ?? g.claim_kind ?? ""}
+                              </div>
+                            </TableCell>
+                            <TableCell
+                              className="whitespace-nowrap text-sm tabular-nums"
+                              data-testid="gates-cell-waiting"
+                            >
+                              {formatAge(g.age_secs)}
+                            </TableCell>
+                            {gateCell}
+                            {verdictCell}
+                            {flagsCell}
+                            {actionsCell}
+                          </>
+                        ) : (
+                          <>
+                            {gateCell}
+                            <TableCell className="max-w-[16rem]">
+                              <div
+                                className="truncate text-xs text-muted-foreground"
+                                title={g.measures}
+                              >
+                                {g.measures}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <ProgressCell gate={g} />
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap text-sm">
+                              {formatEta(g)}
+                            </TableCell>
+                            {verdictCell}
+                            <TableCell>
+                              <ContinuationCell status={continuation} />
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap text-sm tabular-nums">
+                              {formatAge(g.age_secs)}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              {g.evaluated_at ? (
+                                <span
+                                  className="text-sm text-muted-foreground"
+                                  title={formatAbsolute(g.evaluated_at)}
+                                >
+                                  {formatRelative(g.evaluated_at)}
+                                </span>
+                              ) : (
+                                <span className="text-sm text-muted-foreground">
+                                  never
+                                </span>
+                              )}
+                            </TableCell>
+                            {flagsCell}
+                            {actionsCell}
+                          </>
+                        )}
+                      </TableRow>
+                      {expanded && (
+                        // D2 — a full-width cell spanning all nine columns.
+                        <TableRow
+                          data-testid="gates-table-row-detail"
+                          className="hover:bg-transparent"
+                        >
+                          <TableCell colSpan={colCount} className="p-0">
+                            <GateDetail
+                              gate={g}
+                              bandIndex={bandIndex}
+                              continuation={continuation}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </Fragment>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {footer}
     </div>
   );
 }

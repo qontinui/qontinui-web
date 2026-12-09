@@ -7,6 +7,7 @@ import { ApiConfig } from "./api-config";
 import { csrfService } from "./csrf-service";
 import { RetryStrategy } from "./retry-strategy";
 import { createLogger } from "@/lib/logger";
+import { isAbortOrTimeout, timeoutAbortReason } from "@/lib/abort-reasons";
 
 const log = createLogger("HttpClient");
 
@@ -70,6 +71,11 @@ const ACTIVE_TENANT_URL_PREFIXES = [
   // so a multi-tenant operator edits agent prefs in the tenant they've
   // switched to (membership-validated coord-side), matching /operations/*.
   "/api/v1/agent-registry",
+  // Spawn launch settings (model + effort per spawn type) — coord-scoped; the
+  // backend forwards the override so the operator edits the settings of the
+  // tenant they switched to (membership-validated coord-side). Plan
+  // `2026-11-15-operator-sets-spawn-model-and-effort-per-spawn-type` Phase 5.
+  "/api/v1/spawn-launch-settings",
   // Project Overview — the ONE thing that scopes it. Every `overview.*` row
   // is keyed on the active coord tenant, which the backend resolves from this
   // header alone (`get_overview_tenant_id` /
@@ -129,6 +135,13 @@ const ACTIVE_TENANT_URL_PREFIXES = [
   // project's queue under another project's name. Plan
   // 2026-10-13-image-generation-and-visual-judgment, Phase 23.
   "/api/v1/taste/",
+  // The design reference library — `get_memory_tenant`'s operator arm for
+  // every read and write, and `require_coord_tenant_admin_target` for
+  // principle approval: every `design_refs.*` row is the selected project's,
+  // so without the header a multi-tenant operator would review (and confirm)
+  // the home project's corpus under another project's name. Plan
+  // 2026-11-13-design-reference-library-stores-described-web-examples-for-any-project-to-query.
+  "/api/v1/design-refs/",
   // Plan library — the coord work-unit overlay resolves through
   // `_soft_tenant_id` and forwards the header, so without it the overlay is
   // the home project's while the page claims the selected one.
@@ -163,6 +176,17 @@ const ACTIVE_TENANT_URL_PREFIXES = [
   // HOME project's first-party owners and confidential terms. Plan
   // 2026-10-23-console-presentation-spaces, Phase 1.
   "/api/v1/presentation/",
+  // The CI-node switch (`/api/v1/devenv/machines/{id}/ci-node`) reads the
+  // machine's dispatch role, which decides whether it may run CI (plan
+  // 2026-10-02-fleet-machine-roles-workhorse-bench-ci-node, D8):
+  // `operations.read_ci_lane_closed_by_role` forwards the header to coord's
+  // `/coord/fleet/dispatch-roles`, which re-scopes an operator to it only on
+  // membership. Without it a multi-tenant operator's role read is the HOME
+  // project's roster, where the machine may be absent. The other machine
+  // routes are owner-scoped web-DB rows that ignore the header. The entry
+  // cannot be narrower: the drift guard requires every entry to be a
+  // `/api/v1/` prefix, and the route's id sits before `/ci-node`.
+  "/api/v1/devenv/machines/",
 ];
 
 /**
@@ -884,7 +908,14 @@ export class HttpClient {
     // outlasts the backend's own timeout (otherwise the AbortController fires
     // first and surfaces the misleading "backend may be starting up" text in
     // place of the real backend error body).
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    //
+    // The abort carries a typed `TimeoutError` reason so an observer of the
+    // rejection (the telemetry beacon) can tell this timeout, which is an
+    // incident, from a caller's or a navigation's `AbortError`, which is not.
+    const timeoutId = setTimeout(
+      () => controller.abort(timeoutAbortReason()),
+      timeoutMs
+    );
 
     // Honour a caller `signal`. The request below must run on `controller`'s
     // signal (the header timeout aborts through it), so the caller's is LINKED
@@ -944,7 +975,9 @@ export class HttpClient {
         throw error;
       }
 
-      if ((error as Error).name === "AbortError") {
+      // The header timeout: the platform rejects with the abort's
+      // `TimeoutError` reason (an older runtime may still say `AbortError`).
+      if (isAbortOrTimeout(error)) {
         throw new Error(REQUEST_TIMEOUT_MESSAGE);
       }
 

@@ -388,7 +388,12 @@ export function NavigationTestGenerator() {
                   />
                 </div>
               </div>
+              {/* data-testid pins the ui-bridge id: without it the id is derived
+                  from the accessible label, and `title` (the transient refusal,
+                  e.g. "Loading runners…") outranks the text, so the button's
+                  identity would change while the runner list loads. */}
               <button
+                data-testid="button-start-exploration"
                 onClick={handleStartExploration}
                 disabled={isExploring || !targetUrl || newWorkRefusal !== null}
                 title={newWorkRefusal ?? undefined}

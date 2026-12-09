@@ -90,6 +90,8 @@ describe("coordNavModel", () => {
     expect(labels("work")).toEqual([
       "Plans",
       "Work Units",
+      "Subprojects",
+      "Topics",
       "Plan Library Settings",
       "Artifact Library",
       "Plan Candidates",
@@ -142,7 +144,7 @@ describe("coordNavModel", () => {
       "Session load",
       "Trees",
       "Launch session",
-      "Runner Drain",
+      "Maintenance",
       "Test Targets",
       "Migrations",
       "Deploys",

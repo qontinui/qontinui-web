@@ -31,7 +31,7 @@
  * `headroom` verdict and the floor beside it, and the pressure percentage is
  * rendered in neutral type. The band constants that used to colour this table
  * (`SATURATED_AT` / `WARN_AT`, decided in TypeScript) are deleted: they could
- * paint a row amber that the ranker had already stopped electing.
+ * paint a row amber on a threshold no guard applies.
  *
  * ## The §C3 honesty rules this file implements
  *
@@ -62,7 +62,7 @@
  *   `container` leads ARE the swap figure, so they get no second one.
  *   A swap-ratio THRESHOLD coord reports for a row that prints no swap figure
  *   is still shown, with a note that the row's pressure figure is a different
- *   instrument, because withholding a rule the dispatcher enforces is the
+ *   instrument, because withholding a rule a guard enforces is the
  *   worse error. A threshold is not a measurement.
  * - **The SATURATION axis renders `unknown`, never green, until each machine's
  *   runner is rebuilt.** Added by plan
@@ -141,6 +141,7 @@ import {
   pressureAxisLabel,
   pressureFormula,
   pressureLabel,
+  pressureLineName,
   rowAnchor,
   rowHeadroom,
   rowShowsSwapAxis,
@@ -148,6 +149,7 @@ import {
   SATURATION_REPORT_MEANING,
   saturationSourceLabel,
   showsTopConsumer,
+  sparklinePoints,
   STALE_AFTER_SECS,
   swapReading,
   threadHeadroom,
@@ -157,10 +159,10 @@ import type {
   FleetDeviceRef,
   FloorDetail,
   Headroom,
-  HistorySeries,
   PsiFigures,
   ResourceSampleRow,
   RowTone,
+  SparklinePoint,
   StripRow,
   SwapReading,
 } from "./fleetResources";
@@ -891,8 +893,11 @@ function RejectClause({ detail }: { detail: FloorDetail }) {
  *
  * `headroom` is coord's own admission state for the lane, computed against
  * the floor coord enforces, on the column that floor governs. The strip does
- * not re-derive it and holds no threshold of its own, so "the dashboard says
- * red" and "the dispatcher stopped sending work" cannot come apart.
+ * not re-derive it and holds no threshold of its own, so a red row always means
+ * a guard refuses work, though a guard can also hold work on an amber row. A red
+ * row says nothing about placement: coord's dispatchers rank machines by load
+ * and only prefer (qontinui-coord `ci_dispatch.rs`, "Resource headroom is a
+ * RANKING input, never a filter"), so work can still be sent there and refused.
  *
  * `unknown` — the field absent (a coord without the floor fields), null, or a
  * stale/absent sample — renders in the same muted tone as a dead row. Absence
@@ -938,7 +943,7 @@ function AdmissionCell({ row, tone }: { row: StripRow; tone: RowTone }) {
               {HEADROOM_LABEL[headroom]}
             </Badge>
             {/* The verb, on screen rather than only in the colour: a breached
-                lane FAILS the work and a warned one DELAYS it, and an
+                lane FAILS the work and a warned one can DELAY it, and an
                 operator deciding whether to drain a machine needs the
                 difference without hovering. */}
             {headroom !== "unknown" && (
@@ -949,7 +954,7 @@ function AdmissionCell({ row, tone }: { row: StripRow; tone: RowTone }) {
                 {headroom === "breach"
                   ? "builds fail here"
                   : headroom === "warn"
-                    ? "builds wait"
+                    ? "builds may wait"
                     : "no guard acting"}
               </span>
             )}
@@ -966,9 +971,9 @@ function AdmissionCell({ row, tone }: { row: StripRow; tone: RowTone }) {
         <TooltipContent className="max-w-[22rem] text-[11px] space-y-1">
           <div>
             coord&apos;s own admission verdict for this lane, computed against
-            the floors below. This page holds no threshold of its own — if it
-            says the machine is refusing work, the dispatcher already stopped
-            sending it.
+            the floors below. This page holds no threshold of its own. A verdict
+            is not a routing decision: coord ranks machines by load and only
+            prefers, so work can still be sent to a machine that refuses it.
           </div>
           <div className="text-muted-foreground">
             {HEADROOM_MEANING[headroom]}
@@ -1020,14 +1025,14 @@ function AdmissionCell({ row, tone }: { row: StripRow; tone: RowTone }) {
           {/* The pressure axis. On the Linux lanes this is the ONLY guard —
               `ci_node` reads free commit and nothing floors mem_available —
               so omitting it would render a WSL row at swap 0.6 as "no guard
-              acting" while the dispatcher had already stepped back.
+              acting" while `ci_node` was already deferring.
 
               Suppressed on a row that carries no swap figure UNLESS coord
               actually asserts a threshold there. A Windows host is served
               `swap_ratio: null` and no swap floor, because its swap is the
               commit counters printed twice, and "no swap threshold" on a row
               with no swap axis is noise, not disclosure. A real reported
-              ceiling still prints: withholding a rule the dispatcher enforces
+              ceiling still prints: withholding a rule a guard enforces
               is the inversion this column exists to prevent, and it outranks
               the tidiness rule. */}
           {showsPressureAxis && (
@@ -1626,7 +1631,7 @@ function FloorsLegend({
         </li>
         <li data-testid="fleet-resource-warn-margin">
           On a <strong>byte floor</strong>, a lane reads{" "}
-          <strong>work waits</strong> from{" "}
+          <strong>{HEADROOM_LABEL.warn}</strong> from{" "}
           <span className="tabular-nums">{formatWarnMargin(warnMargin)}</span>{" "}
           the deferring floor <em>downwards</em> — the margin is coord&apos;s,
           read off this response, never assumed here. On a{" "}
@@ -1711,10 +1716,19 @@ export function FleetResourceStrip({
     () => buildMachineGroups(devices, latest, sinceFetchSecs),
     [devices, latest, sinceFetchSecs]
   );
-  const historyByAnchor = useMemo(() => {
-    const m = new Map<string, HistorySeries>();
+  // Built once per response, not per render: the sparkline memoizes on its
+  // `points` identity. The second (swap) line is `sparklinePoints`' decision:
+  // a host lane only, from coord's served `swap_ratio`.
+  const sparklineByAnchor = useMemo(() => {
+    const m = new Map<
+      string,
+      { points: SparklinePoint[] | undefined; pressureName: string | undefined }
+    >();
     for (const s of data?.history ?? []) {
-      m.set(rowAnchor(s), s);
+      m.set(rowAnchor(s), {
+        points: sparklinePoints(s),
+        pressureName: pressureLineName(s.pressure_basis),
+      });
     }
     return m;
   }, [data?.history]);
@@ -1991,8 +2005,8 @@ export function FleetResourceStrip({
                     const position = positions?.get(row.key);
                     // The row's tone is the SERVER's admission verdict. There
                     // is no client-side band left to derive it from, and that
-                    // is the point: the strip cannot show amber for a machine
-                    // coord has already stopped electing.
+                    // is the point: the strip cannot show amber on a threshold
+                    // of this page's own.
                     const headroom = rowHeadroom(s);
                     const tone = headroomTone(row.freshness, headroom);
                     const diskRatio = safeRatio(
@@ -2065,7 +2079,10 @@ export function FleetResourceStrip({
                             </span>
                           ) : (
                             <PressureSparkline
-                              points={historyByAnchor.get(row.key)?.points}
+                              points={sparklineByAnchor.get(row.key)?.points}
+                              pressureName={
+                                sparklineByAnchor.get(row.key)?.pressureName
+                              }
                               tone={tone}
                             />
                           )}

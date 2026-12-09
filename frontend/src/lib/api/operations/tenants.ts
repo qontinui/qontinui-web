@@ -32,20 +32,57 @@ import type {
 } from "@/components/sessions/types";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE } from "./base";
+import { tenantsListFailureMessage } from "./tenantsListFailure";
 import {
   NON_IDEMPOTENT_POST_NO_RETRY_STATUSES,
   SessionsApiError,
 } from "./sessions";
 
+/**
+ * The caller's tenants. A refusal throws {@link SessionsApiError} whose
+ * message names the status and, when the body names one, the backend's own
+ * reason (`GET … failed: 403 (tenant_not_resolved)`): the layout's tenant
+ * provider keeps only the message, and a page showing it can then tell
+ * coord's refusal to list the caller's projects (`isTenantsListUnauthorized`
+ * in `./tenantsListFailure`) from a failure a reload may clear.
+ */
 export async function listTenants(
   signal?: AbortSignal
 ): Promise<TenantListResponse> {
   const url = `${OPERATIONS_BASE}/tenants`;
   const res = await httpClient.fetch(url, { signal, idempotent: true });
   if (!res.ok) {
-    throw new SessionsApiError(`GET ${url} failed: ${res.status}`, res.status);
+    const reason = tenantsListRefusal(await res.text().catch(() => ""));
+    throw new SessionsApiError(
+      tenantsListFailureMessage(url, res.status, reason),
+      res.status
+    );
   }
   return (await res.json()) as TenantListResponse;
+}
+
+/**
+ * The backend's reason for refusing the tenants list, as one short line —
+ * its token or message (`tenant_not_resolved`, `coord is not reachable`) —
+ * from either envelope the web backend answers with (FastAPI's `{detail}` or
+ * the app's `{error, message, timestamp, path}`), or from coord's own body
+ * relayed inside it. `null` for a body that is not JSON or names none.
+ */
+export function tenantsListRefusal(rawBody: string): string | null {
+  try {
+    JSON.parse(rawBody);
+  } catch {
+    return null;
+  }
+  const unwrapped = unwrapProxiedCoordError(rawBody);
+  if (unwrapped.kind === "non_string") return null;
+  const coord = unwrapped.inner;
+  const named = coord
+    ? (coord.error ?? coord.code ?? coord.message ?? coord.detail)
+    : unwrapped.text;
+  if (typeof named !== "string") return null;
+  const line = named.replace(/\s+/g, " ").trim();
+  return line === "" ? null : line.slice(0, 160);
 }
 
 /**
@@ -60,7 +97,7 @@ export async function listTenants(
  * most specific human-readable text we could recover, so an unrecognized
  * failure is surfaced verbatim rather than as "something went wrong".
  *
- * `cap`/`created`/`slug` are coord's STRUCTURED operands (see
+ * `slug` is coord's STRUCTURED operand (see
  * `TenantCreateErrorFields`). Each is `undefined` when coord did not send it
  * or sent a value of the wrong type, so every renderer must have a sentence
  * that works without them — they enrich a message, they never gate one.
@@ -69,10 +106,6 @@ export class TenantCreateError extends Error {
   status: number;
   code: string | null;
   detail: string;
-  /** Coord's per-operator creation cap (`tenant_cap_reached`). */
-  cap?: number;
-  /** How many projects the operator has created (`tenant_cap_reached`). */
-  created?: number;
   /** The derived slug coord rejected (`slug_taken` / `reserved_name`). */
   slug?: string;
   constructor(
@@ -85,8 +118,6 @@ export class TenantCreateError extends Error {
     this.status = status;
     this.code = code;
     this.detail = detail;
-    this.cap = fields.cap;
-    this.created = fields.created;
     this.slug = fields.slug;
     this.name = "TenantCreateError";
   }
@@ -98,20 +129,16 @@ export class TenantCreateError extends Error {
  * Coord's bodies are not `{error, message}` pairs — they carry the numbers and
  * ids the message is about:
  *
- *     {"error":"tenant_cap_reached","cap":5,"created":5}
  *     {"error":"slug_taken","slug":"my-pizzeria"}
  *     {"error":"reserved_name","reason":"group_mapped","slug":"acme"}
  *
  * `parseTenantCreateError` used to read only `error`/`code` and
- * `message`/`detail`/`reason` and threw the rest away, so the cap message
- * could only say "you've reached the limit" — never *what* the limit is, which
- * is the one fact that makes it actionable. Every field is optional and
+ * `message`/`detail`/`reason` and threw the rest away, so the collision message
+ * could not name the colliding id. Every field is optional and
  * type-checked at the parse boundary: coord owns these bodies, so a missing or
  * renamed field must degrade the sentence, not break the dialog.
  */
 export interface TenantCreateErrorFields {
-  cap?: number;
-  created?: number;
   slug?: string;
 }
 
@@ -129,7 +156,7 @@ export interface TenantCreateErrorFields {
  *
  * Alongside the code and the text it returns coord's structured operands
  * (`TenantCreateErrorFields`) when they are present AND of the right type, so
- * the cap message can name the cap and the collision message can name the id.
+ * the collision message can name the id.
  */
 export function parseTenantCreateError(rawBody: string): {
   code: string | null;
@@ -153,16 +180,8 @@ export function parseTenantCreateError(rawBody: string): {
     const rawMessage = obj.message ?? obj.detail ?? obj.reason;
     if (typeof rawMessage === "string") text = rawMessage;
     else if (code) text = code;
-    // The structured operands. Type-checked one at a time and dropped
-    // individually — coord sending `cap` but not `created` (or a future
-    // coord sending a string where a number was) must cost the numbers in
-    // one sentence, never the whole parse.
-    if (typeof obj.cap === "number" && Number.isFinite(obj.cap)) {
-      fields.cap = obj.cap;
-    }
-    if (typeof obj.created === "number" && Number.isFinite(obj.created)) {
-      fields.created = obj.created;
-    }
+    // The structured operand, type-checked: a missing or retyped field must
+    // cost the id in one sentence, never the whole parse.
     if (typeof obj.slug === "string" && obj.slug !== "") {
       fields.slug = obj.slug;
     }

@@ -193,7 +193,8 @@ function ciSample(deviceId: string) {
   };
 }
 
-function rolesMachine(
+/** One `MachineView` row of coord's dispatch-roles read (a workstation by default). */
+export function rolesMachine(
   deviceId: string,
   name: string,
   over: Record<string, unknown> = {}
@@ -273,6 +274,42 @@ export function mockDevOpsRoutes(
       return Promise.resolve({
         latest: [hostSample(DEV_A), ciSample(DEV_B)],
         history: [],
+      });
+    }
+    if (u.includes("resource-stops")) {
+      return Promise.resolve({
+        table_present: true,
+        count: 1,
+        stops: [
+          {
+            event_id: "e5e5e5e5-0000-4000-8000-0000000000e1",
+            device_id: DEV_A,
+            client_event_id: "stop-1",
+            observed_at: NOW_ISO(),
+            recorded_at: NOW_ISO(),
+            stop_kind: "refused_spawn",
+            lane: "memory_free_commit",
+            guard_lane: "host",
+            severity: "critical",
+            what_class: "terminal_spawn",
+            observed: 3_221_225_472,
+            limit_value: 4_294_967_296,
+            reason: null,
+            session_count_terminal: 4,
+            session_count_live_claude: null,
+            active_ci_runners: 1,
+            ci_jobs_queued: null,
+            calibration: {},
+            fleet_calibration: null,
+            suppressed_count: 0,
+            dropped_before: 0,
+            box_stats: {},
+          },
+        ],
+        bounded: false,
+        limit: 50,
+        limit_clamped: false,
+        summary: null,
       });
     }
     if (u.includes("worktree-slots")) {
@@ -469,6 +506,9 @@ export function mockDevOpsRoutes(
         total: 3,
         degradable_dropped: 0,
         row_cap: { soft: 1000, hard: 10_000 },
+        // Coord's runner-database tally, carrying a verdict newer than this
+        // build: its snake_case key must reach the strip only as "other".
+        by_runner_database: { ok: 1, breaker_flapping: 1 },
         ...fixture.healthExtras,
         devices: [
           {
@@ -585,6 +625,25 @@ export function mockDevOpsRoutes(
             drained_at: NOW_ISO(),
           },
         },
+      });
+    }
+    if (u.includes("/fleet/machines")) {
+      // Coord's machines read (plan
+      // `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place`):
+      // HOST_A's device has no open window, so its raw drain above reads as
+      // "Drained (outside a window)" on the card. The CI host carries the
+      // identifying hostname so a presented card that named it would fail.
+      return ok({
+        machines: [
+          {
+            device_id: DEV_A,
+            hostname: HOST_A,
+            state: "online",
+            ci_hosts: [`${HOST_A}-wsl`],
+            open_window: null,
+          },
+        ],
+        unlinked_ci_hosts: [],
       });
     }
     if (u.includes("/devenv/machines")) {

@@ -116,10 +116,48 @@ export interface RoleSuggestion {
   sampleAgeSecs: number | null;
 }
 
+/**
+ * Whether GitHub still lists one CI-runner registration, as coord's registrar
+ * last saw it (plan
+ * `2026-11-15-stale-ci-hosts-and-devices-are-removable-from-the-web-console`
+ * Phase 2). `unknown` covers no stored listing, an absent relation, a read
+ * error — and a coord build that serves no `device_listings` at all. It is
+ * never defaulted to either arm.
+ */
+export type RegistrarListing = "listed" | "not_listed" | "unknown";
+
+/** One `coord.devices` row of a CI host, with its own age and listing. */
+export interface DeviceListing {
+  deviceId: string;
+  /** The registrar's scope (`owner/repo` or an org), `null` when not served. */
+  scope: string | null;
+  lastSeenAt: string | null;
+  registrarListing: RegistrarListing;
+  /** Coord's words for WHY the listing reads as it does. */
+  detail: string | null;
+}
+
 export interface RoleMachine {
   /** Coord's `machine_key` — the row's stable identity. */
   key: string;
   deviceId: string | null;
+  /**
+   * Every `coord.devices` row this roster entry groups (`MachineView.device_ids`
+   * — a CI host registered on N repos is N rows, D3). Empty for a machine
+   * that is assigned but not registered. A coord that serves no
+   * `device_ids` leaves the workstation's own `device_id`, else nothing: a
+   * CI host's lone `device_id` names one of its N rows, so falling back to it
+   * would remove one binding and report the machine removed.
+   */
+  deviceIds: string[];
+  /** Coord's machine-level `last_seen_at` (the freshest of its rows). */
+  lastSeenAt: string | null;
+  /**
+   * Per registration (`device_listings`), for a CI host. `null` when coord
+   * did not serve it — a workstation, or a coord predating the field; every
+   * row is then UNKNOWN, never `listed`.
+   */
+  deviceListings: DeviceListing[] | null;
   ciHostName: string | null;
   name: string;
   /** `null` = no row (unassigned). */
@@ -229,6 +267,49 @@ export function parseLane(v: unknown): LaneView {
   return { effective: str(v.effective), role, drain: parseDrainLayer(v.drain) };
 }
 
+function parseRegistrarListing(v: unknown): RegistrarListing {
+  return v === "listed" || v === "not_listed" ? v : "unknown";
+}
+
+/** `device_listings`, tolerantly: a non-array is "not served" (`null`). */
+export function parseDeviceListings(v: unknown): DeviceListing[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: DeviceListing[] = [];
+  for (const row of v) {
+    if (!isRecord(row)) continue;
+    const deviceId = str(row.device_id);
+    if (deviceId === null) continue;
+    out.push({
+      deviceId,
+      scope: str(row.scope),
+      lastSeenAt: str(row.last_seen_at),
+      registrarListing: parseRegistrarListing(row.registrar_listing),
+      detail: str(row.registrar_listing_detail),
+    });
+  }
+  return out;
+}
+
+function parseDeviceIds(
+  v: unknown,
+  deviceId: string | null,
+  registered: boolean,
+  hostOnly: boolean
+): string[] {
+  if (!registered) return [];
+  if (!Array.isArray(v))
+    return deviceId !== null && !hostOnly ? [deviceId] : [];
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const raw of v) {
+    const id = str(raw);
+    if (id === null || seen.has(id.toLowerCase())) continue;
+    seen.add(id.toLowerCase());
+    ids.push(id);
+  }
+  return ids;
+}
+
 /** One machine row, or `null` when it names no machine at all. */
 export function parseRoleMachine(v: unknown): RoleMachine | null {
   if (!isRecord(v)) return null;
@@ -285,6 +366,9 @@ export function parseRoleMachine(v: unknown): RoleMachine | null {
   return {
     key,
     deviceId,
+    deviceIds: parseDeviceIds(v.device_ids, deviceId, registered, hostOnly),
+    lastSeenAt: str(v.last_seen_at),
+    deviceListings: hostOnly ? parseDeviceListings(v.device_listings) : null,
     ciHostName,
     name: str(v.name) ?? ciHostName ?? (deviceId as string),
     role,
@@ -708,6 +792,90 @@ export function describeEffectNotApplied(e: EffectNotApplied): string {
   const label = EFFECT_LABEL[e.effect] ?? e.effect;
   const phase = e.planPhase !== null ? ` [plan phase ${e.planPhase}]` : "";
   return `${label}${phase}${e.detail ? ` (coord: ${e.detail})` : ""}`;
+}
+
+/**
+ * This backend's `ci_node_republish`: the outcome of re-publishing the
+ * machine's stored CI-node config after a role write (plan D8). Coord itself
+ * does not change the runner's switch, so coord's own `effects_not_applied`
+ * keeps listing `ci_node_config_enabled`; this is what says whether THIS hop
+ * did.
+ */
+export interface CiNodeRepublish {
+  status: string;
+  reason: string | null;
+  detail: string | null;
+}
+
+/** Parse `ci_node_republish`. `null` when not served (an older backend). */
+export function parseCiNodeRepublish(v: unknown): CiNodeRepublish | null {
+  if (!isRecord(v)) return null;
+  const status = str(v.status);
+  if (status === null) return null;
+  return { status, reason: str(v.reason), detail: str(v.detail) };
+}
+
+/** Coord's reason for a `declined` re-publish a NEWER directive replaced. */
+const SUPERSEDED_BY_NEWER = "superseded_by_newer";
+
+/**
+ * True when the re-publish settled the runner's switch: sent now, stored for
+ * the runner's next connect, or replaced by a newer directive for the same
+ * device (which is the one in force).
+ */
+function republishSettled(r: CiNodeRepublish): boolean {
+  return (
+    r.status === "published" ||
+    r.status === "stored_unpublished" ||
+    (r.status === "declined" && r.reason === SUPERSEDED_BY_NEWER)
+  );
+}
+
+/**
+ * Drop coord's `ci_node_config_enabled` entry once the re-publish settled the
+ * runner's switch. Any other outcome leaves coord's entry standing: the
+ * switch was not changed.
+ */
+export function reconcileNotApplied(
+  notApplied: EffectNotApplied[] | null,
+  republish: CiNodeRepublish | null
+): EffectNotApplied[] | null {
+  if (notApplied === null || republish === null) return notApplied;
+  if (!republishSettled(republish)) return notApplied;
+  return notApplied.filter((e) => e.effect !== "ci_node_config_enabled");
+}
+
+/**
+ * The re-publish outcome the operator must read, in words, or `null` when
+ * there is nothing to say (published, or nothing stored to publish).
+ */
+export function describeCiNodeRepublish(
+  r: CiNodeRepublish | null
+): string | null {
+  if (r === null) return null;
+  const why = [r.reason, r.detail].filter((x) => x !== null).join(": ");
+  // Whoever reads this may not own the machine, and the environment page
+  // lists only the caller's own machines; nor can this panel re-send it (the
+  // current role's button is disabled). So the remedy is the owner's.
+  const remedy =
+    "This panel cannot re-send it: ask the machine's owner to re-save its CI-node settings.";
+  if (r.status === "declined" && r.reason === SUPERSEDED_BY_NEWER)
+    return "A newer CI-node setting for this machine reached coord first, so that one is in force.";
+  switch (r.status) {
+    case "published":
+      return null;
+    case "stored_unpublished":
+      return "The runner's CI-node switch was stored by coord and reaches the runner when it next connects.";
+    case "declined":
+      return `Coord did not send the runner's CI-node switch${why ? ` (${why})` : ""}. ${remedy}`;
+    case "failed":
+      return `The runner's CI-node switch was not re-sent${why ? ` (${why})` : ""}. ${remedy}`;
+    case "skipped":
+      // Nothing stored, or a CI-host row: coord's own entry (if any) says it.
+      return null;
+    default:
+      return `The runner's CI-node switch re-send answered "${r.status}"${why ? ` (${why})` : ""}.`;
+  }
 }
 
 /**

@@ -35,17 +35,33 @@ Layering mirrors ``tests/test_plan_library_api.py``: ``httpx.AsyncClient`` over
 from __future__ import annotations
 
 from collections.abc import Mapping
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
+from pydantic import BaseModel
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+)
 
 from app.crud import work_artifact as crud
-from app.models.work_artifact import WorkArtifact
+from app.crud import work_artifact_followup_identity as identity_crud
+from app.models.work_artifact import (
+    SPAWNED_FOLLOWUP_RELATION,
+    WORK_ARTIFACT_RELATIONS,
+    WorkArtifact,
+    WorkArtifactEdge,
+)
+from app.schemas.plan_library_followups import (
+    FollowupClaimConflict,
+    FollowupEdgeConflict,
+    PlanLibraryNotFound,
+)
+from tests._plan_library_followups_support import unique_slug
 
 API_PREFIX = "/api/v1/plan-library"
 
@@ -65,10 +81,6 @@ TWO_ENDED_RELATIONS = (
 #: ``plan_library_04_diagnostic_refutes`` AFTER the one-ended relaxation, so it
 #: must be shown to have inherited the fence rather than assumed to.
 ALL_TWO_ENDED_RELATIONS = (*TWO_ENDED_RELATIONS, "refutes")
-
-
-def _slug(stem: str) -> str:
-    return f"{stem}-{uuid4().hex[:10]}"
 
 
 def _build_app(*, db_session: AsyncSession, user) -> FastAPI:
@@ -133,7 +145,7 @@ async def _make_artifact(
         API_PREFIX,
         json={
             "kind": kind,
-            "slug": _slug(stem),
+            "slug": unique_slug(stem),
             "title": f"{stem} title",
             "status": "VETTED",
             "body": f"# {stem}\n\n{uuid4().hex}",
@@ -209,8 +221,10 @@ class TestOneEndedWrite:
     ) -> None:
         """The corpus is fed by repeatable writers; a re-post is not a row.
 
-        Keyed on ``(from_id, relation, btrim(note))`` — the same grain as the
-        partial unique index — so a whitespace-only difference folds too.
+        Keyed on ``(from_id, relation, btrim(note))`` — the grain of the partial
+        unique index, up to the server-version-dependent trim-set difference
+        documented at ``NOTE_TRIM_CHARS`` — so a difference in space, tab or
+        newline folds too.
         """
         plan = await _make_artifact(client, stem="repost")
 
@@ -566,7 +580,7 @@ class TestClaim:
             f"{API_PREFIX}/edges/{edge_id}", json={"to_id": second_owner}
         )
         assert conflict.status_code == 409, conflict.text
-        detail = conflict.json()["detail"]
+        detail = _declared(conflict, FollowupClaimConflict)
         assert detail["error"] == "followup_already_claimed"
         assert detail["to_id"] == first_owner
 
@@ -782,11 +796,14 @@ class TestCrudLayer:
             created_by="test",
         )
 
-        claimed = await crud.claim_followup(async_db_session, edge.id, first.id)
+        claimed, changed = await identity_crud.claim_followup(
+            async_db_session, edge.id, first.id
+        )
         assert claimed.to_id == first.id
+        assert changed is True
 
-        with pytest.raises(crud.FollowupAlreadyClaimed) as excinfo:
-            await crud.claim_followup(async_db_session, edge.id, second.id)
+        with pytest.raises(identity_crud.FollowupAlreadyClaimed) as excinfo:
+            await identity_crud.claim_followup(async_db_session, edge.id, second.id)
         assert excinfo.value.to_id == first.id
 
 
@@ -796,7 +813,7 @@ async def _crud_artifact(db: AsyncSession, stem: str) -> WorkArtifact:
         org_id=None,
         user_id=None,
         kind="plan",
-        slug=_slug(stem),
+        slug=unique_slug(stem),
         title=stem,
         status="VETTED",
         body=f"# {stem}\n{uuid4().hex}",
@@ -1259,7 +1276,7 @@ class TestTransitions:
             f"{API_PREFIX}/edges/{edge_id}", json={"to_id": owner}
         )
         assert resp.status_code == 409, resp.text
-        detail = resp.json()["detail"]
+        detail = _declared(resp, FollowupClaimConflict)
         assert detail["error"] == "followup_resolved"
         assert detail["resolution"] == state
         # Still unclaimed.
@@ -1488,6 +1505,122 @@ class TestReplaceAnchors:
             json={"anchors": [_anchor("c.py")]},
         )
         assert kept.json()["followup"]["size_class"] == "plan_sized"
+
+    async def _classified(
+        self,
+        client: httpx.AsyncClient,
+        stem: str,
+        *,
+        size_class: str | None,
+        source: str | None,
+    ) -> str:
+        """A follow-up whose class is (size_class, source) — via PUT for sweep."""
+        plan = await _make_artifact(client, stem=stem)
+        kwargs: dict[str, object] = {}
+        if source == "declared":
+            kwargs["size_class"] = size_class
+        edge_id = (
+            await _spawn_with(
+                client, plan, "class me", anchors=[_anchor("a.py")], **kwargs
+            )
+        ).json()["id"]
+        if source == "sweep":
+            swept = await client.put(
+                f"{API_PREFIX}/edges/{edge_id}/anchors",
+                json={
+                    "anchors": [_anchor("a.py")],
+                    "size_class": size_class,
+                    "size_class_source": "sweep",
+                },
+            )
+            assert swept.status_code == 200, swept.text
+        return edge_id
+
+    async def test_clear_size_class_clears_a_sweep_set_class(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        edge_id = await self._classified(
+            client, "clrsweep", size_class="small", source="sweep"
+        )
+        resp = await client.put(
+            f"/api/v1/plan-library/edges/{edge_id}/anchors",
+            json={"anchors": [_anchor("a.py")], "clear_size_class": True},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["changed"] is True
+        assert resp.json()["followup"]["size_class"] is None
+        assert resp.json()["followup"]["size_class_source"] is None
+        again = await client.put(
+            f"/api/v1/plan-library/edges/{edge_id}/anchors",
+            json={"anchors": [_anchor("a.py")], "clear_size_class": True},
+        )
+        assert again.status_code == 200, again.text
+        assert again.json()["changed"] is False
+
+    async def test_clear_size_class_refuses_a_declared_class(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        edge_id = await self._classified(
+            client, "clrdecl", size_class="trivial", source="declared"
+        )
+        resp = await client.put(
+            f"{API_PREFIX}/edges/{edge_id}/anchors",
+            json={
+                "anchors": [_anchor("b.py")],
+                "clear_size_class": True,
+            },
+        )
+        assert resp.status_code == 422, resp.text
+        assert "size_class_not_sweep_set" in resp.text
+        # Row unchanged: class kept AND the anchors were not replaced.
+        got = await client.get(f"{API_PREFIX}/followups")
+        row = next(i for i in got.json()["items"] if i["edge_id"] == edge_id)
+        assert row["size_class"] == "trivial"
+        assert row["size_class_source"] == "declared"
+        assert [a["path"] for a in row["anchors"]] == ["a.py"]
+
+    async def test_clear_size_class_on_an_unclassified_row_changes_nothing(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        edge_id = await self._classified(
+            client, "clrnone", size_class=None, source=None
+        )
+        resp = await client.put(
+            f"{API_PREFIX}/edges/{edge_id}/anchors",
+            json={"anchors": [_anchor("a.py")], "clear_size_class": True},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["changed"] is False
+        assert resp.json()["followup"]["size_class"] is None
+
+    async def test_clear_size_class_contradicts_a_supplied_class(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        edge_id = await self._classified(
+            client, "clrboth", size_class="small", source="sweep"
+        )
+        for extra in (
+            {"size_class": "trivial", "size_class_source": "sweep"},
+            {"size_class": "trivial"},
+            {"size_class_source": "sweep"},
+        ):
+            resp = await client.put(
+                f"{API_PREFIX}/edges/{edge_id}/anchors",
+                json={
+                    "anchors": [_anchor("a.py")],
+                    "clear_size_class": True,
+                    **extra,
+                },
+            )
+            assert resp.status_code == 422, resp.text
+        # Explicit false is the default: the class is left alone.
+        kept = await client.put(
+            f"{API_PREFIX}/edges/{edge_id}/anchors",
+            json={"anchors": [_anchor("c.py")], "clear_size_class": False},
+        )
+        assert kept.status_code == 200, kept.text
+        assert kept.json()["followup"]["size_class"] == "small"
+        assert kept.json()["followup"]["size_class_source"] == "sweep"
 
     async def test_put_refuses_a_two_ended_edge_and_an_unknown_one(
         self, client: httpx.AsyncClient
@@ -1775,3 +1908,916 @@ class TestClosureMetadataMirrorsTheMigration:
         assert "(created_at, id)" in definition
         assert "resolution IS NULL" in definition
         assert "to_id IS NULL" in definition
+
+
+# ===========================================================================
+# A follow-up is identified by the edge itself and by its note — never by the
+# pair of artifacts it connects.
+#
+# Plan 2026-11-08-a-plan-can-own-many-followups-from-one-source-plan; the defect
+# is coord finding 10df5763-550d-493b-b44d-ab93955c9c2b (topic ``plan-library``),
+# which reports one source plan that surfaced nine follow-ups and one new plan
+# that owned all nine: the first claim answered 200 and the other eight 409,
+# with a message saying the edge was "already claimed by <the new owner>" while
+# it was still open. Its cause, read from the code: the old pair index
+# (``uq_work_artifact_edges_from_to_relation``) was written for two-ended
+# relations and refused the second row of any ``(source, owner,
+# 'spawned_followup')`` pair, and ``claim_followup`` then named the REQUESTED
+# owner as the claimant.
+#
+# ``conftest`` builds this database from ``Base.metadata``, so these tests
+# exercise the MODEL's indexes. That the migration declares the same ones is
+# ``test_plan_library_12_followup_identity_migration``'s job.
+# ===========================================================================
+
+#: Every relation whose ``(from_id, to_id, relation)`` triple stays unique in the
+#: database: the whole vocabulary but ``spawned_followup``. Read from the model
+#: constant so the list cannot lag it again (``ALL_TWO_ENDED_RELATIONS`` above
+#: still names six of the twelve).
+PAIR_UNIQUE_RELATIONS: tuple[str, ...] = tuple(
+    relation
+    for relation in WORK_ARTIFACT_RELATIONS
+    if relation != SPAWNED_FOLLOWUP_RELATION
+)
+
+
+def _constraint_of(exc: IntegrityError) -> str | None:
+    """The constraint or unique index an ``IntegrityError`` names, as the
+    driver reports it (asyncpg carries it on the exception SQLAlchemy wraps)."""
+    orig = exc.orig
+    cause = getattr(orig, "__cause__", None)
+    return getattr(cause, "constraint_name", None) or getattr(
+        orig, "constraint_name", None
+    )
+
+
+def _declared(resp: httpx.Response, model: type[BaseModel]) -> dict[str, object]:
+    """The 409 ``detail`` of ``resp``, after proving the BODY is exactly what the
+    route's ``responses=`` documents: ``model`` forbids unknown keys and
+    discriminates on ``detail.error``, so a served body that drifts from the
+    published contract fails here."""
+    model.model_validate(resp.json())
+    detail: dict[str, object] = resp.json()["detail"]
+    return detail
+
+
+async def _claim(client: httpx.AsyncClient, edge_id: str, owner: str) -> httpx.Response:
+    return await client.patch(f"{API_PREFIX}/edges/{edge_id}", json={"to_id": owner})
+
+
+async def _post_owned(
+    client: httpx.AsyncClient, source: str, owner: str, note: str
+) -> httpx.Response:
+    """A follow-up written already owned: the two-ended form of the relation."""
+    return await client.post(
+        f"{API_PREFIX}/{source}/edges",
+        json={"relation": "spawned_followup", "to_id": owner, "note": note},
+    )
+
+
+async def _raw_followup(
+    db: AsyncSession,
+    *,
+    source: str,
+    owner: str | None,
+    note: str,
+    hours_old: int = 0,
+) -> str:
+    """One ``spawned_followup`` row inserted raw, ``hours_old`` hours in the past."""
+    edge_id = str(uuid4())
+    await db.execute(
+        text(
+            "INSERT INTO agent.work_artifact_edges "
+            "(id, from_id, to_id, relation, note, created_at) "
+            "VALUES (:id, :source, :owner, 'spawned_followup', :note, "
+            "now() - make_interval(hours => :hours))"
+        ),
+        {
+            "id": edge_id,
+            "source": source,
+            "owner": owner,
+            "note": note,
+            "hours": hours_old,
+        },
+    )
+    return edge_id
+
+
+async def _ghost_open_twin(db: AsyncSession, *, source: str, note: str) -> str:
+    """An OPEN copy of ``note`` beside the row that already owns it.
+
+    The shape ``create_edge`` used to leave behind: its one-ended lookup read
+    only OPEN rows, so re-posting a claimed note inserted a fresh open row next
+    to the owned one. The door no longer writes it, so the ghost is inserted
+    raw — it is the only way to put the shape in front of the claim route.
+    """
+    return await _raw_followup(db, source=source, owner=None, note=note)
+
+
+class TestAFollowupIsIdentifiedByItsNote:
+    async def test_one_owner_can_claim_every_followup_a_source_surfaced(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """T1 — three follow-ups off one source, all claimed for one owner."""
+        source = await _make_artifact(client, stem="many-source")
+        owner = await _make_artifact(client, stem="many-owner")
+        edge_ids = [
+            (await _spawn(client, source, f"finding number {n}")).json()["id"]
+            for n in range(3)
+        ]
+        open_before = (await _followups(client))["total"]
+        assert open_before == 3
+
+        for edge_id in edge_ids:
+            claimed = await _claim(client, edge_id, owner)
+            assert claimed.status_code == 200, (
+                f"claiming {edge_id} for {owner} answered "
+                f"{claimed.status_code}: {claimed.text}"
+            )
+            assert claimed.json()["to_id"] == owner
+
+        owner_edges = (await client.get(f"{API_PREFIX}/{owner}")).json()["edges"]
+        incoming = {
+            e["id"]
+            for e in owner_edges
+            if e["relation"] == "spawned_followup" and e["direction"] == "incoming"
+        }
+        assert incoming == set(edge_ids)
+
+        source_edges = (await client.get(f"{API_PREFIX}/{source}")).json()["edges"]
+        outgoing = {
+            e["id"]: e["to_id"]
+            for e in source_edges
+            if e["relation"] == "spawned_followup" and e["direction"] == "outgoing"
+        }
+        assert outgoing == dict.fromkeys(edge_ids, owner)
+
+        assert (await _followups(client))["total"] == open_before - 3
+
+    async def test_claiming_an_open_twin_of_an_owned_note_names_the_twin(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        """T3 — the misreport itself, reproduced.
+
+        The owner already owns this note off this source; an OPEN copy of it
+        exists. Claiming the copy for the same owner is refused, and the 409
+        must say WHY: that the owner holds a duplicate, naming it — not that
+        the copy "is already claimed by" an owner it does not have.
+        """
+        source = await _make_artifact(client, stem="twin-source")
+        owner = await _make_artifact(client, stem="twin-owner")
+        note = "a finding that its owner already holds"
+        owned = await _post_owned(client, source, owner, note)
+        assert owned.status_code == 201, owned.text
+        ghost = await _ghost_open_twin(async_db_session, source=source, note=note)
+
+        conflict = await _claim(client, ghost, owner)
+        assert conflict.status_code == 409, conflict.text
+        detail = _declared(conflict, FollowupClaimConflict)
+        assert not (
+            detail["error"] == "followup_already_claimed" and detail["to_id"] == owner
+        ), (
+            "the 409 names the REQUESTED owner as the claimant of an edge "
+            f"nobody owns: {detail}"
+        )
+        assert detail["error"] == "followup_duplicate_owned", detail
+        assert detail["edge_id"] == ghost
+        assert detail["existing_edge_id"] == owned.json()["id"]
+        assert detail["to_id"] == owner
+        assert "dismiss" in detail["message"]
+
+        # Nothing was written: the copy is still the only open follow-up.
+        queue = await _followups(client)
+        assert [item["edge_id"] for item in queue["items"]] == [ghost]
+
+    async def test_two_owned_followups_for_one_owner_are_two_rows(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """T5 — the write path applied the same pair identity and lost data."""
+        source = await _make_artifact(client, stem="owned-source")
+        owner = await _make_artifact(client, stem="owned-owner")
+
+        first = await _post_owned(client, source, owner, "first owned finding")
+        second = await _post_owned(client, source, owner, "second owned finding")
+        assert first.status_code == 201, first.text
+        assert second.status_code == 201, (
+            "a DIFFERENT finding for the same owner answered "
+            f"{second.status_code} with {second.json()['note']!r}: {second.text}"
+        )
+        assert second.json()["id"] != first.json()["id"]
+        assert second.json()["note"] == "second owned finding"
+        assert second.json()["to_id"] == owner
+
+        again = await _post_owned(client, source, owner, "second owned finding")
+        assert again.status_code == 200, again.text
+        assert again.json()["id"] == second.json()["id"]
+        assert again.json()["followup"]["state"] == "claimed"
+
+    async def test_reposting_a_claimed_note_returns_the_claimed_row(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """T6 — a claimed note is still that follow-up's identity."""
+        source = await _make_artifact(client, stem="claimed-source")
+        owner = await _make_artifact(client, stem="claimed-owner")
+        note = "a finding that gets an owner"
+        edge_id = (await _spawn(client, source, note)).json()["id"]
+        assert (await _claim(client, edge_id, owner)).status_code == 200
+        open_before = (await _followups(client))["total"]
+        assert open_before == 0
+
+        again = await _spawn(client, source, note)
+        assert again.status_code == 200, (
+            f"re-posting a claimed note answered {again.status_code}: {again.text}"
+        )
+        assert again.json()["id"] == edge_id
+        assert again.json()["to_id"] == owner
+        assert again.json()["followup"]["state"] == "claimed"
+        assert (await _followups(client))["total"] == open_before
+        # The response shows the STORED owner: its peer fields are not null
+        # beside a set ``to_id``.
+        owner_slug = (await client.get(f"{API_PREFIX}/{owner}")).json()["slug"]
+        assert again.json()["peer_slug"] == owner_slug
+        assert again.json()["peer_kind"] == "plan"
+
+    @pytest.mark.parametrize("relation", PAIR_UNIQUE_RELATIONS)
+    async def test_a_duplicate_triple_is_idempotent_and_refused_by_the_database(
+        self,
+        client: httpx.AsyncClient,
+        async_db_session: AsyncSession,
+        relation: str,
+    ) -> None:
+        """T7 — the pins. Every relation but ``spawned_followup`` keeps the
+        database-level uniqueness the pair index gave it, one at a time so a
+        failure names the relation."""
+        source = await _make_artifact(client, stem=f"pin-{relation}")
+        peer = await _make_artifact(client, stem=f"pin-{relation}-peer")
+        body = {"relation": relation, "to_id": peer}
+
+        first = await client.post(f"{API_PREFIX}/{source}/edges", json=body)
+        assert first.status_code == 201, first.text
+        again = await client.post(f"{API_PREFIX}/{source}/edges", json=body)
+        assert again.status_code == 200, again.text
+        assert again.json()["id"] == first.json()["id"]
+
+        # A writer that bypasses the door meets the database.
+        with pytest.raises(IntegrityError) as refused:
+            async with async_db_session.begin_nested():
+                await async_db_session.execute(
+                    text(
+                        "INSERT INTO agent.work_artifact_edges "
+                        "(from_id, to_id, relation) "
+                        "VALUES (:source, :peer, :relation)"
+                    ),
+                    {"source": source, "peer": peer, "relation": relation},
+                )
+        constraint = _constraint_of(refused.value) or ""
+        assert constraint.startswith("uq_work_artifact_edges_from_to_relation"), (
+            constraint,
+            str(refused.value),
+        )
+
+    async def test_a_claimed_followup_names_its_current_owner_and_a_replay_is_a_200(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """T2 — ``followup_already_claimed`` still names the CURRENT owner, and
+        claiming for the owner an edge already has is an idempotent replay."""
+        source = await _make_artifact(client, stem="current-source")
+        first_owner = await _make_artifact(client, stem="current-first")
+        second_owner = await _make_artifact(client, stem="current-second")
+        edge_id = (await _spawn(client, source, "a contested finding")).json()["id"]
+        assert (await _claim(client, edge_id, first_owner)).status_code == 200
+
+        conflict = await _claim(client, edge_id, second_owner)
+        assert conflict.status_code == 409, conflict.text
+        detail = _declared(conflict, FollowupClaimConflict)
+        assert detail["error"] == "followup_already_claimed"
+        assert detail["edge_id"] == edge_id
+        # The owner the row HAS — never the one that was asked for.
+        assert detail["to_id"] == first_owner != second_owner
+
+        replay = await _claim(client, edge_id, first_owner)
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["id"] == edge_id
+        assert replay.json()["to_id"] == first_owner
+        assert replay.json()["followup"]["state"] == "claimed"
+        assert replay.json()["peer_slug"]
+
+        # Nothing moved, and nothing was added.
+        edges = (await client.get(f"{API_PREFIX}/{source}")).json()["edges"]
+        assert [(e["id"], e["to_id"]) for e in edges] == [(edge_id, first_owner)]
+
+    async def test_the_same_note_owned_by_another_artifact_is_not_a_duplicate(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        """Identity is (source, OWNER, note): an open copy of a note that
+        another artifact owns can be claimed by a different one, and each
+        owner's re-post of its own edge is then idempotent."""
+        source = await _make_artifact(client, stem="other-owner-source")
+        owner = await _make_artifact(client, stem="other-owner-a")
+        other = await _make_artifact(client, stem="other-owner-b")
+        note = "a finding two plans could take"
+        first = await _post_owned(client, source, owner, note)
+        assert first.status_code == 201, first.text
+        ghost = await _ghost_open_twin(async_db_session, source=source, note=note)
+
+        claimed = await _claim(client, ghost, other)
+        assert claimed.status_code == 200, claimed.text
+        assert claimed.json()["id"] == ghost
+        assert claimed.json()["to_id"] == other
+
+        # Two rows now own the note, one per owner. Each owner's re-post of its
+        # OWN edge is answered with its own row, never refused as claimed by the
+        # other. Both owners re-post, so whichever row the lookup would
+        # otherwise read first (created_at, then id), one of them is the case.
+        for who, row in ((owner, first.json()["id"]), (other, ghost)):
+            again = await _post_owned(client, source, who, note)
+            assert again.status_code == 200, again.text
+            assert (again.json()["id"], again.json()["to_id"]) == (row, who)
+
+    async def test_a_twin_is_a_twin_however_its_whitespace_is_spelled(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        source = await _make_artifact(client, stem="ws-source")
+        owner = await _make_artifact(client, stem="ws-owner")
+        owned = await _post_owned(client, source, owner, "a spaced finding")
+        assert owned.status_code == 201, owned.text
+        # Tab, space and newline: in the trim set of the twin lookup AND of the
+        # owned-note index. (On PostgreSQL 16 a vertical tab or a letter v is in
+        # only one of the two - the sets differ on those there; see
+        # NOTE_TRIM_CHARS.)
+        ghost = await _ghost_open_twin(
+            async_db_session, source=source, note="\t a spaced finding \n"
+        )
+
+        conflict = await _claim(client, ghost, owner)
+        assert conflict.status_code == 409, conflict.text
+        detail = _declared(conflict, FollowupClaimConflict)
+        assert detail["error"] == "followup_duplicate_owned", detail
+        assert detail["existing_edge_id"] == owned.json()["id"]
+
+    @pytest.mark.parametrize("claimed", [0, 1, 3])
+    async def test_zero_one_and_many_claims_per_source(
+        self, client: httpx.AsyncClient, claimed: int
+    ) -> None:
+        """T8 — the enumeration: no claim, one, and several for one owner."""
+        source = await _make_artifact(client, stem=f"enum-source-{claimed}")
+        owner = await _make_artifact(client, stem=f"enum-owner-{claimed}")
+        edge_ids = [
+            (await _spawn(client, source, f"enumerated finding {n}")).json()["id"]
+            for n in range(3)
+        ]
+        for edge_id in edge_ids[:claimed]:
+            resp = await _claim(client, edge_id, owner)
+            assert resp.status_code == 200, resp.text
+
+        owner_edges = (await client.get(f"{API_PREFIX}/{owner}")).json()["edges"]
+        assert {e["id"] for e in owner_edges} == set(edge_ids[:claimed])
+        still_open = await _followups(client)
+        assert still_open["total"] == 3 - claimed
+        assert {i["edge_id"] for i in still_open["items"]} == set(edge_ids[claimed:])
+
+    async def test_a_two_ended_post_of_an_open_note_names_the_open_row(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """T6 — never a second copy, and never a silent claim from a POST."""
+        source = await _make_artifact(client, stem="exists-source")
+        owner = await _make_artifact(client, stem="exists-owner")
+        note = "a finding that nobody owns yet"
+        open_id = (await _spawn(client, source, note)).json()["id"]
+
+        refused = await _post_owned(client, source, owner, f"  {note}\n")
+        assert refused.status_code == 409, refused.text
+        detail = _declared(refused, FollowupEdgeConflict)
+        assert detail["error"] == "followup_exists_unowned"
+        assert detail["existing_edge_id"] == open_id
+        # The owner the POST asked for. It is NOT called ``to_id``: in
+        # ``followup_already_claimed`` that name means the CURRENT owner.
+        assert detail["requested_to_id"] == owner
+        assert "to_id" not in detail
+        assert f"PATCH /plan-library/edges/{open_id}" in detail["message"]
+
+        # The row is still open and unowned: the POST moved nothing.
+        queue = await _followups(client)
+        assert [item["edge_id"] for item in queue["items"]] == [open_id]
+
+    async def test_a_two_ended_post_of_a_note_another_artifact_owns_names_that_owner(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        source = await _make_artifact(client, stem="foreign-source")
+        owner = await _make_artifact(client, stem="foreign-owner")
+        other = await _make_artifact(client, stem="foreign-other")
+        note = "a finding that already has a home"
+        owned = await _post_owned(client, source, owner, note)
+        assert owned.status_code == 201, owned.text
+
+        refused = await _post_owned(client, source, other, note)
+        assert refused.status_code == 409, refused.text
+        detail = _declared(refused, FollowupEdgeConflict)
+        assert detail["error"] == "followup_already_claimed"
+        assert detail["edge_id"] == owned.json()["id"]
+        # The STORED owner, not the one this post asked for.
+        assert detail["to_id"] == owner != other
+
+    async def test_a_two_ended_post_of_a_resolved_note_names_the_resolution(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        source = await _make_artifact(client, stem="resolved-source")
+        owner = await _make_artifact(client, stem="resolved-owner")
+        note = "a finding that was dismissed"
+        edge_id = (await _spawn(client, source, note)).json()["id"]
+        await _drive(client, edge_id, "dismissed")
+
+        refused = await _post_owned(client, source, owner, note)
+        assert refused.status_code == 409, refused.text
+        detail = _declared(refused, FollowupEdgeConflict)
+        assert detail["error"] == "followup_resolved"
+        assert detail["edge_id"] == edge_id
+        assert detail["resolution"] == "dismissed"
+
+    async def test_a_repost_over_an_open_and_an_owned_copy_answers_with_the_owned_row(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        """The lookup is ordered owned-first, so a pair that already holds both
+        (the ghost an earlier build wrote) is answered deterministically. The
+        OPEN copy is made the OLDER row, so ``created_at`` alone would pick it."""
+        source = await _make_artifact(client, stem="order-source")
+        owner = await _make_artifact(client, stem="order-owner")
+        other = await _make_artifact(client, stem="order-other")
+        note = "a finding that exists twice"
+        ghost = await _raw_followup(
+            async_db_session, source=source, owner=None, note=note, hours_old=2
+        )
+        owned = await _raw_followup(
+            async_db_session, source=source, owner=owner, note=note
+        )
+
+        one_ended = await _spawn(client, source, note)
+        assert one_ended.status_code == 200, one_ended.text
+        assert one_ended.json()["id"] == owned != ghost
+        assert one_ended.json()["followup"]["state"] == "claimed"
+
+        two_ended = await _post_owned(client, source, owner, note)
+        assert two_ended.status_code == 200, two_ended.text
+        assert two_ended.json()["id"] == owned
+
+        refused = await _post_owned(client, source, other, note)
+        assert refused.status_code == 409, refused.text
+        detail = _declared(refused, FollowupEdgeConflict)
+        assert detail["error"] == "followup_already_claimed"
+        assert detail["to_id"] == owner
+
+    async def test_an_edge_deleted_before_the_lock_is_a_404_not_a_claim_conflict(
+        self,
+        client: httpx.AsyncClient,
+        async_db_session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A vanished edge was once reported as "already claimed by <the
+        requested owner>". The route read it a moment before the lock; the row
+        is gone by then, and the answer is the one an unknown edge id gets."""
+        source = await _make_artifact(client, stem="vanish-source")
+        owner = await _make_artifact(client, stem="vanish-owner")
+        edge_id = (await _spawn(client, source, "about to vanish")).json()["id"]
+        stale = await crud.get_edge(async_db_session, UUID(edge_id), org_id=None)
+        assert stale is not None
+        await async_db_session.execute(
+            text("DELETE FROM agent.work_artifact_edges WHERE id = :e"),
+            {"e": edge_id},
+        )
+
+        async def stale_get_edge(db: AsyncSession, edge: UUID, *, org_id):
+            return stale
+
+        monkeypatch.setattr(crud, "get_edge", stale_get_edge)
+
+        resp = await _claim(client, edge_id, owner)
+        assert resp.status_code == 404, resp.text
+        assert "Work artifact edge not found" in resp.text
+        assert "followup_already_claimed" not in resp.text
+
+
+async def test_the_identity_indexes_the_crud_classifies_by_are_the_models() -> None:
+    """The CRUD tells "a racing writer took the slot" from "something else is
+    wrong" by constraint NAME. A rename in the model that did not reach that
+    set would silently turn the classification off."""
+    model_names = {index.name for index in WorkArtifactEdge.__table__.indexes}
+    assert crud._EDGE_IDENTITY_INDEXES <= model_names, sorted(
+        crud._EDGE_IDENTITY_INDEXES - model_names
+    )
+    assert identity_crud._OWNED_FOLLOWUP_INDEX in crud._EDGE_IDENTITY_INDEXES
+
+
+class TestFollowupIdentityUnderRaces:
+    """The CRUD layer's answers when the database, not the lookup, decides.
+
+    ``conftest`` binds the session to an OUTER transaction, so a plain
+    ``rollback()`` after a refused write would discard every row a test seeded.
+    Each test here therefore also asserts that what it seeded is still readable
+    after the refusal: that is what separates a SAVEPOINT from a rollback.
+    """
+
+    async def _owned_pair(
+        self, db: AsyncSession, stem: str, note: str
+    ) -> tuple[WorkArtifact, WorkArtifact, WorkArtifactEdge, str]:
+        """A source, an owner, the owned follow-up, and an open ghost twin."""
+        source = await _crud_artifact(db, f"{stem}-source")
+        owner = await _crud_artifact(db, f"{stem}-owner")
+        owned, created = await crud.create_edge(
+            db,
+            from_artifact=source,
+            to_artifact=owner,
+            relation="spawned_followup",
+            note=note,
+            created_by="test",
+        )
+        assert created
+        ghost = await _ghost_open_twin(db, source=str(source.id), note=note)
+        return source, owner, owned, ghost
+
+    async def test_the_claim_judges_the_row_as_locked_not_as_the_caller_read_it(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        """The route reads the edge, then claims it; a concurrent claimer can
+        win in between. The locked read must refresh what the session cached."""
+        db = async_db_session
+        source = await _crud_artifact(db, "stale-source")
+        winner = await _crud_artifact(db, "stale-winner")
+        loser = await _crud_artifact(db, "stale-loser")
+        edge, _ = await crud.create_edge(
+            db,
+            from_artifact=source,
+            to_artifact=None,
+            relation="spawned_followup",
+            note="a stale read",
+            created_by="test",
+        )
+        read = await crud.get_edge(db, edge.id, org_id=None)
+        assert read is not None and read[0].to_id is None
+        # Another session claims it. A Core UPDATE never touches this session's
+        # identity map, so the cached ``to_id`` is stale exactly as in the route.
+        await db.execute(
+            text("UPDATE agent.work_artifact_edges SET to_id = :o WHERE id = :e"),
+            {"o": winner.id, "e": edge.id},
+        )
+        assert read[0].to_id is None
+
+        with pytest.raises(identity_crud.FollowupAlreadyClaimed) as excinfo:
+            await identity_crud.claim_followup(db, edge.id, loser.id)
+        assert excinfo.value.to_id == winner.id
+
+        stored = (
+            await db.execute(
+                text("SELECT to_id FROM agent.work_artifact_edges WHERE id = :e"),
+                {"e": edge.id},
+            )
+        ).scalar_one()
+        assert stored == winner.id
+
+    async def test_claiming_an_edge_deleted_before_the_lock_raises_vanished(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        db = async_db_session
+        source = await _crud_artifact(db, "gone-source")
+        owner = await _crud_artifact(db, "gone-owner")
+        edge, _ = await crud.create_edge(
+            db,
+            from_artifact=source,
+            to_artifact=None,
+            relation="spawned_followup",
+            note="deleted under the claimer",
+            created_by="test",
+        )
+        await db.execute(
+            text("DELETE FROM agent.work_artifact_edges WHERE id = :e"),
+            {"e": edge.id},
+        )
+        with pytest.raises(identity_crud.FollowupVanished) as excinfo:
+            await identity_crud.claim_followup(db, edge.id, owner.id)
+        assert isinstance(excinfo.value, LookupError)
+        assert excinfo.value.edge_id == edge.id
+
+    async def test_a_racing_twin_is_still_a_duplicate_and_the_session_survives(
+        self, async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """T4 — the pre-check misses (a writer took the slot after it ran), so
+        the DATABASE refuses the claim; it is still reported as the duplicate it
+        is, naming the twin."""
+        db = async_db_session
+        _, owner, owned, ghost = await self._owned_pair(db, "race", "a raced finding")
+
+        real = identity_crud._owned_twin
+        calls: list[int] = []
+
+        async def miss_once(*args, **kwargs):
+            calls.append(1)
+            return None if len(calls) == 1 else await real(*args, **kwargs)
+
+        monkeypatch.setattr(identity_crud, "_owned_twin", miss_once)
+
+        with pytest.raises(identity_crud.FollowupDuplicateOwned) as excinfo:
+            await identity_crud.claim_followup(db, UUID(ghost), owner.id)
+        assert excinfo.value.existing_edge_id == owned.id
+        assert excinfo.value.edge_id == UUID(ghost)
+        assert excinfo.value.to_id == owner.id
+        assert len(calls) == 2, "the backstop must look the twin up again"
+
+        # Only the SAVEPOINT rolled back: what this test seeded is still there,
+        # and the refused claim left the ghost open.
+        assert await crud.get_edge(db, owned.id, org_id=None) is not None
+        found = await crud.get_edge(db, UUID(ghost), org_id=None)
+        assert found is not None and found[0].to_id is None
+
+    async def test_an_integrity_error_with_no_twin_behind_it_is_not_a_claim_conflict(
+        self, async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """T4 — the database refused the claim and the lookup finds no twin to
+        name: the original error propagates, labelled as nothing it is not."""
+        db = async_db_session
+        _, owner, owned, ghost = await self._owned_pair(db, "notwin", "an unnamed twin")
+
+        async def never(*args, **kwargs):
+            return None
+
+        monkeypatch.setattr(identity_crud, "_owned_twin", never)
+
+        with pytest.raises(IntegrityError) as excinfo:
+            await identity_crud.claim_followup(db, UUID(ghost), owner.id)
+        assert (
+            identity_crud._violated_constraint(excinfo.value)
+            == "uq_work_artifact_edges_owned_followup"
+        )
+        assert await crud.get_edge(db, owned.id, org_id=None) is not None
+
+    async def test_an_unrelated_violation_is_not_named_a_duplicate(
+        self, async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A claim of an artifact that no longer exists trips the foreign key,
+        not the owned-note guard. Even with a lookup that WOULD name a twin, the
+        constraint says what happened, and the lookup is not consulted again."""
+        db = async_db_session
+        source = await _crud_artifact(db, "fk-source")
+        edge, _ = await crud.create_edge(
+            db,
+            from_artifact=source,
+            to_artifact=None,
+            relation="spawned_followup",
+            note="claimed for a deleted artifact",
+            created_by="test",
+        )
+        # Read before the claim: its rolled-back savepoint expires ``edge``.
+        edge_id = edge.id
+
+        class _Twin:
+            id = uuid4()
+
+        calls: list[int] = []
+
+        async def liar(*args, **kwargs):
+            calls.append(1)
+            return None if len(calls) == 1 else _Twin()
+
+        monkeypatch.setattr(identity_crud, "_owned_twin", liar)
+
+        with pytest.raises(IntegrityError) as excinfo:
+            await identity_crud.claim_followup(db, edge_id, uuid4())
+        assert identity_crud._violated_constraint(excinfo.value) == (
+            "work_artifact_edges_to_id_fkey"
+        )
+        assert len(calls) == 1, "a foreign-key violation is not a twin to look for"
+        assert await crud.get_edge(db, edge_id, org_id=None) is not None
+
+    async def test_a_racing_post_resolves_to_the_row_that_won(
+        self, async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The write path's backstop, one-ended and owned: the lookup misses,
+        the INSERT is refused by the guard, and the post returns the winner."""
+        db = async_db_session
+        source = await _crud_artifact(db, "post-race-source")
+        owner = await _crud_artifact(db, "post-race-owner")
+        for to_artifact in (None, owner):
+            note = f"a finding two posts race for {to_artifact is None}"
+            winner, created = await crud.create_edge(
+                db,
+                from_artifact=source,
+                to_artifact=to_artifact,
+                relation="spawned_followup",
+                note=note,
+                created_by="first",
+            )
+            assert created
+
+            real = crud._find_existing_edge
+            calls: list[int] = []
+
+            async def miss_once(*args, _real=real, _calls=calls, **kwargs):
+                _calls.append(1)
+                return None if len(_calls) == 1 else await _real(*args, **kwargs)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(crud, "_find_existing_edge", miss_once)
+                edge, created = await crud.create_edge(
+                    db,
+                    from_artifact=source,
+                    to_artifact=to_artifact,
+                    relation="spawned_followup",
+                    note=f"  {note} ",
+                    created_by="second",
+                )
+            assert created is False
+            assert edge.id == winner.id
+            assert len(calls) == 2
+
+            # The savepoint kept the session, and what it held, alive.
+            assert await crud.get_edge(db, winner.id, org_id=None) is not None
+
+    async def test_an_unrelated_violation_on_a_post_is_neither_retried_nor_a_duplicate(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        db = async_db_session
+        source = await _crud_artifact(db, "post-fk-source")
+        vanished = WorkArtifact(id=uuid4())  # never inserted: the FK has no row
+        with pytest.raises(IntegrityError) as excinfo:
+            await crud.create_edge(
+                db,
+                from_artifact=source,
+                to_artifact=vanished,
+                relation="depends_on",
+                note=None,
+                created_by="test",
+            )
+        assert identity_crud._violated_constraint(excinfo.value) == (
+            "work_artifact_edges_to_id_fkey"
+        )
+        # The source this test seeded survived the refused write.
+        assert await crud.get_artifact(db, source.id, org_id=None) is not None
+
+    async def test_a_violation_reports_the_constraint_the_database_named(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        db = async_db_session
+        source = await _crud_artifact(db, "named-source")
+        peer = await _crud_artifact(db, "named-peer")
+        await crud.create_edge(
+            db,
+            from_artifact=source,
+            to_artifact=peer,
+            relation="depends_on",
+            note=None,
+            created_by="test",
+        )
+        with pytest.raises(IntegrityError) as excinfo:
+            async with db.begin_nested():
+                await db.execute(
+                    text(
+                        "INSERT INTO agent.work_artifact_edges "
+                        "(from_id, to_id, relation) VALUES (:s, :p, 'depends_on')"
+                    ),
+                    {"s": source.id, "p": peer.id},
+                )
+        assert identity_crud._violated_constraint(excinfo.value) == (
+            "uq_work_artifact_edges_from_to_relation_non_followup"
+        )
+
+
+class TestClaimReplay:
+    """An idempotent replay writes nothing, and says so."""
+
+    async def test_claim_reports_whether_it_changed_anything(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        db = async_db_session
+        source = await _crud_artifact(db, "replay-source")
+        owner = await _crud_artifact(db, "replay-owner")
+        edge, _ = await crud.create_edge(
+            db,
+            from_artifact=source,
+            to_artifact=None,
+            relation="spawned_followup",
+            note="claimed twice by one owner",
+            created_by="test",
+        )
+
+        claimed, changed = await identity_crud.claim_followup(db, edge.id, owner.id)
+        assert changed is True and claimed.to_id == owner.id
+
+        again, changed_again = await identity_crud.claim_followup(db, edge.id, owner.id)
+        assert changed_again is False
+        assert again.id == edge.id and again.to_id == owner.id
+
+    async def test_a_replay_is_logged_as_a_replay_not_as_a_claim(
+        self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from app.api.v1.endpoints import plan_library as route
+
+        events: list[str] = []
+
+        class _Recorder:
+            def __getattr__(self, level: str):
+                def record(event: str, **fields: object) -> None:
+                    events.append(event)
+
+                return record
+
+        monkeypatch.setattr(route, "logger", _Recorder())
+
+        source = await _make_artifact(client, stem="replaylog-source")
+        owner = await _make_artifact(client, stem="replaylog-owner")
+        edge_id = (await _spawn(client, source, "a finding claimed twice")).json()["id"]
+        assert (await _claim(client, edge_id, owner)).status_code == 200
+        assert (await _claim(client, edge_id, owner)).status_code == 200
+
+        claim_events = [
+            e for e in events if e.startswith("plan_library.followup_claim")
+        ]
+        assert claim_events == [
+            "plan_library.followup_claimed",
+            "plan_library.followup_claim_replayed",
+        ]
+
+
+class TestConflictBodiesAreDeclared:
+    """``responses=`` puts the 404 and 409 bodies - ``detail.error`` included - in
+    the OpenAPI snapshot and the generated client."""
+
+    @staticmethod
+    def _spec() -> dict:
+        # OpenAPI generation resolves no dependency, so none is supplied.
+        return _build_app(db_session=None, user=None).openapi()  # type: ignore[arg-type]
+
+    @staticmethod
+    def _declared_codes(spec: dict, operation: dict) -> set[str]:
+        ref = operation["responses"]["409"]["content"]["application/json"]["schema"]
+        wrapper = spec["components"]["schemas"][ref["$ref"].rsplit("/", 1)[1]]
+        return set(wrapper["properties"]["detail"]["discriminator"]["mapping"])
+
+    async def test_the_claim_door_declares_its_404_and_its_three_409s(self) -> None:
+        spec = self._spec()
+        operation = spec["paths"][f"{API_PREFIX}/edges/{{edge_id}}"]["patch"]
+        assert {"404", "409"} <= set(operation["responses"])
+        assert self._declared_codes(spec, operation) == {
+            "followup_already_claimed",
+            "followup_duplicate_owned",
+            "followup_resolved",
+        }
+        not_found = operation["responses"]["404"]["content"]["application/json"]
+        assert not_found["schema"]["$ref"].endswith("/PlanLibraryNotFound")
+
+    async def test_the_edge_create_door_declares_its_404_and_its_three_409s(
+        self,
+    ) -> None:
+        spec = self._spec()
+        operation = spec["paths"][f"{API_PREFIX}/{{artifact_id}}/edges"]["post"]
+        assert {"404", "409"} <= set(operation["responses"])
+        assert self._declared_codes(spec, operation) == {
+            "followup_already_claimed",
+            "followup_exists_unowned",
+            "followup_resolved",
+        }
+
+    async def test_the_declared_bodies_name_what_each_to_id_means(self) -> None:
+        schemas = self._spec()["components"]["schemas"]
+        assert (
+            "CURRENT owner"
+            in schemas["FollowupAlreadyClaimedBody"]["properties"]["to_id"][
+                "description"
+            ]
+        )
+        assert "requested_to_id" in schemas["FollowupExistsUnownedBody"]["properties"]
+        assert "to_id" not in schemas["FollowupExistsUnownedBody"]["properties"]
+
+    async def test_every_conflict_the_crud_raises_is_declared_by_a_door_that_can_raise_it(
+        self,
+    ) -> None:
+        """The route maps a crud exception to a body through ``_followup_conflict``.
+        Each must produce a body the documented models accept, and one of the two
+        doors must declare it."""
+        from app.api.v1.endpoints.plan_library import _followup_conflict
+
+        a, b, c = uuid4(), uuid4(), uuid4()
+        raised = {
+            "claim": [
+                identity_crud.FollowupAlreadyClaimed(edge_id=a, to_id=b),
+                identity_crud.FollowupDuplicateOwned(
+                    edge_id=a, existing_edge_id=b, to_id=c
+                ),
+                identity_crud.FollowupResolved(edge_id=a, resolution="dismissed"),
+            ],
+            "create": [
+                identity_crud.FollowupAlreadyClaimed(edge_id=a, to_id=b),
+                identity_crud.FollowupExistsUnowned(
+                    existing_edge_id=a, requested_to_id=c
+                ),
+                identity_crud.FollowupResolved(edge_id=a, resolution="fixing"),
+            ],
+        }
+        models = {"claim": FollowupClaimConflict, "create": FollowupEdgeConflict}
+        for door, excs in raised.items():
+            for exc in excs:
+                response = _followup_conflict(exc)
+                assert response.status_code == 409
+                models[door].model_validate({"detail": response.detail})
+
+    async def test_a_404_is_declared_as_a_plain_detail_string(self) -> None:
+        PlanLibraryNotFound.model_validate(
+            {"detail": "Work artifact edge not found: x"}
+        )

@@ -16,6 +16,12 @@
  *   counted, never shown as zero.
  * - `GET`/`PUT /settings`, in `BaseCurrency`: the project's base currency, the
  *   one setting this page may change.
+ * - `GET /spend/summary` and `GET /spend/renewals` (`useSpend`): what each
+ *   provider reports it charged, beside this ledger's own money, for the
+ *   "As the providers report it" sections. A provider that could not be read
+ *   is "not available" with the date and the reason, never $0, and a total
+ *   over one is a floor ("at least $X"). Re-read after every write here,
+ *   since those figures include this ledger's entries and recurring costs.
  *
  * Edit controls come from the served permission for THIS project
  * (`useCanEdit`) and are absent — not disabled — for a reader who may not
@@ -35,16 +41,21 @@ import {
 import { useCanEdit } from "@/components/overview/editing/permissions";
 import { useResourceList } from "@/components/overview/editing/useResource";
 import { useOverviewProject } from "../_hooks/useOverviewProject";
+import { useSpend, type BreakdownBy } from "../_hooks/useSpend";
 import {
   AMOUNT_KIND_LABEL,
   CADENCE_LABEL,
-  CATEGORY_TABLE,
   CATEGORY_WRITABLE,
   ENTRY_WRITABLE,
   RECURRING_WRITABLE,
   STARTER_CATEGORIES,
+  arrangeEntries,
+  categoryAndDescendants,
   categoryKey,
+  categoryRowProblem,
+  categoryTable,
   categoryToRow,
+  categoryTree,
   entryRowProblem,
   entryTable,
   entryToRow,
@@ -70,12 +81,19 @@ import {
   type CostSummary,
   type RecurringCost,
 } from "../_lib/costs-api";
+import { formatFetched, formatSpendDay } from "../_lib/spend";
 import { formatDay } from "../_lib/timeline";
+import { AlertsList, RenewalsList } from "./_components/AlertsAndRenewals";
 import { BaseCurrency } from "./_components/BaseCurrency";
 import { BillsToEnter } from "./_components/BillsToEnter";
+import { CategoryTree } from "./_components/CategoryTree";
+import { BreakdownTable } from "./_components/BreakdownTable";
 import { CostHeadline } from "./_components/CostHeadline";
+import { DailySpendChart } from "./_components/DailySpendChart";
 import { MonthTable } from "./_components/MonthTable";
 import { RecordSection } from "./_components/RecordSection";
+import { SourcesStrip } from "./_components/SourcesStrip";
+import { SpendFigures } from "./_components/SpendFigures";
 import { StillToArrive } from "./_components/StillToArrive";
 
 type SummaryState =
@@ -150,6 +168,118 @@ function lines(parts: (string | null | false | undefined)[]): string {
 
 const ALL = "all";
 
+/**
+ * The provider-reported half of the page: what each provider says it
+ * charged (and this ledger's money beside it), day by day, where it went,
+ * whether each source can be trusted right now, the alerts sent, and the
+ * yearly charges coming up. Each read fails or loads on its own, so the
+ * ledger below never waits on it.
+ */
+function SpendSections({
+  spend,
+  breakdownBy,
+  onBreakdownBy,
+  breakdownVendor,
+  onBreakdownVendor,
+}: {
+  spend: ReturnType<typeof useSpend>;
+  breakdownBy: BreakdownBy;
+  onBreakdownBy: (by: BreakdownBy) => void;
+  breakdownVendor: string | null;
+  onBreakdownVendor: (vendor: string | null) => void;
+}) {
+  const { summary, breakdown, renewals } = spend;
+  if (summary.state === "loading")
+    return (
+      <Section
+        id="overview.costs.section.spend"
+        title="As the providers report it"
+      >
+        <Loading uiBridgeId="overview.costs.spend.loading" />
+      </Section>
+    );
+  if (summary.state === "error")
+    return (
+      <Section
+        id="overview.costs.section.spend"
+        title="As the providers report it"
+      >
+        <LoadFailure
+          what="what the providers report"
+          message={summary.message}
+          uiBridgeId="overview.costs.spend.error"
+          announce={false}
+        />
+      </Section>
+    );
+  const data = summary.data;
+  return (
+    <div
+      className={`space-y-14 transition-opacity ${summary.refreshing ? "opacity-60" : ""}`}
+      aria-busy={summary.refreshing === true}
+    >
+      <Section
+        id="overview.costs.section.spend"
+        title="As the providers report it"
+        lede={`What each provider reports it charged, in ${data.currency}, with what this page records beside it. Nothing here is estimated: a provider that could not be read is shown as not available, never as $0.`}
+      >
+        <SpendFigures summary={data} />
+        <p className="mt-4 text-xs text-muted-foreground">
+          {formatSpendDay(data.from)} to {formatSpendDay(data.to)} · read{" "}
+          {formatFetched(data.generated_at)}
+        </p>
+      </Section>
+
+      <Section
+        id="overview.costs.section.daily"
+        title="Day by day"
+        lede="Each provider's daily charges over the last 60 days. A day whose amount is not known is left empty — it is not a $0 day."
+      >
+        <DailySpendChart summary={data} />
+      </Section>
+
+      <Section
+        id="overview.costs.section.breakdown"
+        title="Where it went"
+        lede="By repository or service, or by the provider's own SKU, with any discount shown apart from what was billed."
+      >
+        <BreakdownTable
+          breakdown={breakdown}
+          vendors={data.vendors}
+          by={breakdownBy}
+          onBy={onBreakdownBy}
+          vendor={breakdownVendor}
+          onVendor={onBreakdownVendor}
+        />
+      </Section>
+
+      <Section
+        id="overview.costs.section.sources"
+        title="Sources"
+        lede="Where each provider's figures come from, and whether they are up to date."
+      >
+        <SourcesStrip summary={data} />
+      </Section>
+
+      <Section
+        id="overview.costs.section.alerts"
+        title="Spend alerts"
+        lede="Alerts sent to the project's administrators, and whether each one reached a phone."
+      >
+        <AlertsList summary={data} />
+      </Section>
+
+      <Section
+        id="overview.costs.section.renewals"
+        title="Coming up"
+        lede="Yearly recurring costs due in the next 60 days."
+      >
+        <RenewalsList renewals={renewals} />
+      </Section>
+    </div>
+  );
+}
+
 export default function CostsPage() {
   const { projectId, hold, tenantsError } = useOverviewProject();
   const canEditCategories = useCanEdit(COST_CATEGORIES);
@@ -174,6 +304,15 @@ export default function CostsPage() {
   const [filter, setFilter] = useState<string>(ALL);
   const [seeding, setSeeding] = useState(false);
   const [seedErrors, setSeedErrors] = useState<string[]>([]);
+  const [breakdownBy, setBreakdownBy] = useState<BreakdownBy>("scope");
+  const [breakdownVendor, setBreakdownVendor] = useState<string | null>(null);
+  const spend = useSpend({
+    projectId,
+    hold,
+    refreshToken: token,
+    breakdownBy,
+    breakdownVendor,
+  });
 
   const categoryItems = useMemo(
     () => (categories.list.state === "ready" ? categories.list.items : []),
@@ -188,15 +327,24 @@ export default function CostsPage() {
     [entries.list]
   );
   const choices = useMemo(
-    () => categoryItems.map((c) => ({ id: c.id, name: c.name })),
+    () =>
+      categoryItems.map((c) => ({
+        id: c.id,
+        name: c.name,
+        parent_id: c.parent_id,
+      })),
     [categoryItems]
   );
+  // Tree order, each category with the path that names it ("Computers ›
+  // spaceship"): what the pickers, the filter and the tables call it.
+  const tree = useMemo(() => categoryTree(categoryItems), [categoryItems]);
+  const treeRecords = useMemo(() => tree.map((n) => n.category), [tree]);
   const categoryName = useCallback(
     (id: string | null) =>
       id === null
         ? null
-        : (categoryItems.find((c) => c.id === id)?.name ?? null),
-    [categoryItems]
+        : (tree.find((n) => n.category.id === id)?.path ?? null),
+    [tree]
   );
   // Unknown until the summary loads — never guessed (`recurringBody`).
   const baseCurrency =
@@ -211,13 +359,15 @@ export default function CostsPage() {
 
   const entriesTable = useMemo(() => entryTable(choices), [choices]);
   const recurringDecl = useMemo(() => recurringTable(choices), [choices]);
-  const shownEntries = useMemo(
-    () =>
-      filter === ALL
-        ? entryItems
-        : entryItems.filter((e) => (e.category_id ?? "none") === filter),
-    [entryItems, filter]
-  );
+  const categoriesDecl = useMemo(() => categoryTable(choices), [choices]);
+  const categoryProblem = useMemo(() => categoryRowProblem(choices), [choices]);
+  // A category's filter shows its subcategories' costs too.
+  const shownEntries = useMemo(() => {
+    if (filter === ALL) return entryItems;
+    if (filter === "none") return entryItems.filter((e) => !e.category_id);
+    const wanted = categoryAndDescendants(choices, filter);
+    return entryItems.filter((e) => e.category_id && wanted.has(e.category_id));
+  }, [entryItems, filter, choices]);
 
   const createCategory = categories.create;
   const seedCategories = async () => {
@@ -289,7 +439,12 @@ export default function CostsPage() {
       row.notes && `Notes: ${row.notes}`,
     ]);
   const describeCategory = (row: CategoryRow) =>
-    lines([row.name, row.description]);
+    lines([
+      row.name,
+      row.parent_id &&
+        `Under ${categoryName(row.parent_id) ?? "a removed category"}`,
+      row.description,
+    ]);
 
   const periods = summary.state === "ready" ? summary.summary.periods : [];
 
@@ -317,6 +472,14 @@ export default function CostsPage() {
           onChanged={refresh}
         />
       </div>
+
+      <SpendSections
+        spend={spend}
+        breakdownBy={breakdownBy}
+        onBreakdownBy={setBreakdownBy}
+        breakdownVendor={breakdownVendor}
+        onBreakdownVendor={setBreakdownVendor}
+      />
 
       <Section
         id="overview.costs.section.arrive"
@@ -384,9 +547,9 @@ export default function CostsPage() {
               data-ui-bridge-id="overview.costs.entries.filter"
             >
               <option value={ALL}>every category</option>
-              {categoryItems.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
+              {tree.map((n) => (
+                <option key={n.category.id} value={n.category.id}>
+                  {n.path}
                 </option>
               ))}
               <option value="none">no category</option>
@@ -417,14 +580,32 @@ export default function CostsPage() {
             replace={entries.replace}
             onWritten={refresh}
             uiBridgeId="overview.costs.entries"
+            arrange={arrangeEntries}
+            newRowFirst
           />
         </div>
       </Section>
 
       <Section
+        id="overview.costs.section.tree"
+        title="By category"
+        lede="What each category has cost to date. A category with subcategories (Computers, with one per machine) shows its own costs and what it comes to with everything below it."
+      >
+        {summary.state === "ready" ? (
+          <CategoryTree
+            categories={choices}
+            totals={summary.summary.categories}
+            currencies={summary.summary.currencies}
+          />
+        ) : (
+          <Loading uiBridgeId="overview.costs.tree.loading" />
+        )}
+      </Section>
+
+      <Section
         id="overview.costs.section.months"
         title="By month"
-        lede="What was spent each month, by category."
+        lede="What was spent each month, by category. Each cost is shown under its own category, not added into its parent's."
       >
         {summary.state === "ready" ? (
           <MonthTable
@@ -439,7 +620,7 @@ export default function CostsPage() {
       <Section
         id="overview.costs.section.categories"
         title="Categories"
-        lede="The headings costs are grouped under. A category still in use cannot be removed — move its costs first."
+        lede="The headings costs are grouped under. Put a category under another to split it up — Computers, with one subcategory per machine. A category still in use, or with subcategories, cannot be removed — move its costs or subcategories first."
       >
         <div className="space-y-3">
           {categoryItems.length === 0 && canEditCategories && (
@@ -470,11 +651,12 @@ export default function CostsPage() {
           )}
           <RecordSection<CostCategory, CategoryRow>
             resource={COST_CATEGORIES}
-            table={CATEGORY_TABLE}
-            records={categoryItems}
+            table={categoriesDecl}
+            records={treeRecords}
             toRow={categoryToRow}
             writable={CATEGORY_WRITABLE}
             matchKey={categoryKey}
+            rowProblem={categoryProblem}
             toBody={(fields) => ({ ...fields })}
             label={(row) => row.name || "A category"}
             describe={describeCategory}
