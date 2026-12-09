@@ -43,11 +43,15 @@ on:
       # with it. Each shard's unit-shard line then reads
       # `order=shuffle:<seed>`, and so does the aggregate's unit-lane line in
       # a lane whose shards all pass; a lane with a shard that did not pass
-      # prints no unit-lane line. Empty, and on every push and pull_request
-      # run, each shard runs its files longest first. The shard jobs read it
-      # through `env:` only, never inline in `run:` (zizmor template-injection).
+      # prints no unit-lane line. A seed may use only letters, digits, `.`,
+      # `_` and `-`, at most 64 of them: the sequencer refuses any other seed
+      # before a test runs, naming that rule, so every unit shard in both
+      # lanes fails and each one's unit-shard line reads `order=unknown`.
+      # Empty, and on every push and pull_request run, each shard runs its
+      # files longest first. The shard jobs read it through `env:` only,
+      # never inline in `run:` (zizmor template-injection).
       shuffle_seed:
-        description: "Shuffle each unit shard's test files with this seed (empty: longest first). The order-residue run of D2 in the sharding plan."
+        description: "Shuffle each unit shard's test files with this seed: letters, digits, '.', '_' and '-', at most 64 (empty: longest first). The order-residue run of D2 in the sharding plan."
         required: false
         default: ""
         type: string
