@@ -57,10 +57,15 @@
  *                      as tests_ran, since a skipped or todo test did not run;
  *   max_shard_seconds  the slowest shard's JOB time, by its timing record
  *                      ({@link timingSeconds}): from the job's first step to
- *                      its shard line, the span the job's `timeout-minutes`
- *                      bounds (backend-ci's shard headroom reads the same
- *                      span, as completed_at - started_at). `unknown` unless
- *                      every shard read has a readable timing record;
+ *                      its shard line. That is most of the span the job's
+ *                      `timeout-minutes` bounds, not all of it: the bound
+ *                      also counts "Set up job", the steps after the shard
+ *                      line and the post-job steps, which backend-ci's shard
+ *                      headroom reads as well (completed_at - started_at),
+ *                      so headroom_pct overstates the margin by those
+ *                      seconds. `unknown` unless every expected shard, 1 to
+ *                      N of this lane's N, was read once with a readable
+ *                      timing record;
  *   max_test_seconds   the slowest shard's TEST time, by its own report
  *                      ({@link reportWallSeconds}): a lower bound on its job
  *                      time, which also counts checkout, install and setup;
@@ -447,10 +452,17 @@ function listed(items) {
 
 /**
  * The result's fields, computed over whatever could be read.
- * @param {{ verdict: string, lane: string, boundSeconds: number | null, problems: string[], shards: Shard[] }} state
+ * @param {{ verdict: string, lane: string, expected: number | null, boundSeconds: number | null, problems: string[], shards: Shard[] }} state
  * @returns {LaneResult}
  */
-function summarize({ verdict, lane, boundSeconds, problems, shards }) {
+function summarize({
+  verdict,
+  lane,
+  expected,
+  boundSeconds,
+  problems,
+  shards,
+}) {
   /** @type {{ manifest: Manifest, report: Report }[]} */
   const read = [];
   for (const { manifest, report } of shards) {
@@ -487,9 +499,21 @@ function summarize({ verdict, lane, boundSeconds, problems, shards }) {
     if (timing === null) untimed.push(dirname(manifestPath));
     else jobs.push(timingSeconds(timing));
   }
-  // The slowest of SOME shards is not the lane's slowest: all of them, or none.
+  // The slowest of SOME shards is not the lane's slowest: every expected
+  // shard, each read once and timed, or none. A shard that never arrived is
+  // not in `untimed`, so the shards found cannot say the set is whole.
+  const everyShardOnce =
+    expected !== null &&
+    shards.length === expected &&
+    shards.every(
+      (s) =>
+        s.manifest.count === expected &&
+        shards.filter((t) => t.manifest.shard === s.manifest.shard).length === 1
+    );
   const maxShardSeconds =
-    jobs.length === 0 || untimed.length > 0 ? null : Math.max(...jobs);
+    !everyShardOnce || jobs.length === 0 || untimed.length > 0
+      ? null
+      : Math.max(...jobs);
   const headroomPct =
     maxShardSeconds === null || boundSeconds === null
       ? null
@@ -524,7 +548,7 @@ export function verifyLane({ dir, lane, expected, boundSeconds }) {
   const shards = [];
   /** @param {string} verdict */
   const finish = (verdict) =>
-    summarize({ verdict, lane, boundSeconds, problems, shards });
+    summarize({ verdict, lane, expected, boundSeconds, problems, shards });
 
   // 1. Every expected manifest and report is present, and parses.
   let found;
@@ -1079,6 +1103,7 @@ export function main(argv, io = PROCESS_IO) {
         ...summarize({
           verdict: "unreadable",
           lane: shownLane,
+          expected,
           boundSeconds,
           problems: [],
           shards: [],

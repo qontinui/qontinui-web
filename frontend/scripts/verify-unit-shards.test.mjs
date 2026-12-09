@@ -401,6 +401,30 @@ describe("verifyLane, how it reads", () => {
     ]);
   });
 
+  it("reads no lane job time unless every expected shard of this run arrived once", () => {
+    // Every shard found is timed, but shard 2 never arrived.
+    writeShard(1, { timing: timing(950) });
+    const missing = verify();
+    expect(missing.verdict).toBe("missing_shard");
+    expect(missing.untimed).toEqual([]);
+    expect(missing.maxShardSeconds).toBeNull();
+    expect(missing.headroomPct).toBeNull();
+
+    // Both arrived and are timed, but they come from a three-shard run.
+    writeShard(1, {
+      manifest: manifest(1, SPLIT[0], { count: 3 }),
+      timing: timing(950),
+    });
+    writeShard(2, {
+      manifest: manifest(2, SPLIT[1], { count: 3 }),
+      timing: timing(900),
+    });
+    const otherRun = verify();
+    expect(otherRun.verdict).toBe("missing_shard");
+    expect(otherRun.untimed).toEqual([]);
+    expect(otherRun.maxShardSeconds).toBeNull();
+  });
+
   it("unreadable: the artifacts directory does not exist", () => {
     expect(verify({ dir: join(dir, "absent") }).verdict).toBe("unreadable");
   });
@@ -468,7 +492,7 @@ describe("the command line", () => {
     );
   });
 
-  it("does not warn on test time when the job time is known and within the budget", () => {
+  it("does not warn at 835 s of job time, under 70% of the bound", () => {
     writeShard(1);
     writeShard(2, {
       report: report(SPLIT[1], { seconds: 830 }),
@@ -485,6 +509,29 @@ describe("the command line", () => {
     ]);
     expect(code).toBe(0);
     expect(out).toHaveLength(1);
+  });
+
+  it("reads the job time, not the test time, once every shard's job time is known", () => {
+    // Not a run that can happen (on one clock a job's span contains its
+    // tests): it pins which of the two figures the soft budget reads.
+    writeShard(1);
+    writeShard(2, {
+      report: report(SPLIT[1], { seconds: 900 }),
+      timing: timing(835),
+    });
+    const { code, out } = run([
+      "--lane",
+      "oss",
+      "--expected",
+      "2",
+      "--bound-seconds",
+      "1200",
+      dir,
+    ]);
+    expect(code).toBe(0);
+    expect(out).toEqual([
+      "unit-lane: verdict=ok lane=oss shards=2 order=longest files=4 tests=8 max_shard_seconds=835.0 max_test_seconds=900.0 bound_seconds=1200 headroom_pct=30 exit=0",
+    ]);
   });
 
   it("with no job time, warns on test time, a lower bound, says so, and names the untimed shards", () => {
@@ -656,6 +703,8 @@ describe("the per-shard line", () => {
       "unit-shard: lane=oss shard=2/2 order=longest files=2 tests=4 seconds=125.0 test_seconds=90.0 bound_seconds=1200"
     );
     expect(JSON.parse(readFileSync(timingPath, "utf8"))).toEqual(timing(125));
+    // The lane's figure needs every shard's record: shard 1's is 100 s.
+    writeShard(1);
     expect(verify().maxShardSeconds).toBe(125);
   });
 
@@ -953,6 +1002,27 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
     expect(jobs()["cloud-control-head"].outputs.sha).toBe(
       "${{ steps.head.outputs.sha }}"
     );
+  });
+
+  it("runs the composed build when the head read failed, and reds it before any checkout", () => {
+    const build = jobs()["composed-cloud-build"];
+    expect(build.if).toBe("${{ !cancelled() }}");
+    const names = build.steps.map((s) => s.name);
+    const guard = names.indexOf("Require cloud-control's head");
+    expect(names[0]).toBe("Record job start time");
+    expect(guard).toBe(1);
+    expect(
+      build.steps.findIndex((s) => s.uses?.startsWith("actions/checkout@"))
+    ).toBeGreaterThan(guard);
+    const step = build.steps[guard];
+    expect(step.env).toEqual({
+      HEAD_RESULT: "${{ needs.cloud-control-head.result }}",
+    });
+    expect(step.run).toContain('if [ "$HEAD_RESULT" != "success" ]; then');
+    expect(step.run).toContain(
+      "::error title=Composed cloud build has no cloud-control commit::"
+    );
+    expect(step.run).toMatch(/\n\s*exit 1\n\s*fi\s*$/);
   });
 });
 

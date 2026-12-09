@@ -5,8 +5,10 @@
  * D2 and Phase 1 step 1).
  *
  * vitest's own `shard()` slices equal file COUNTS by a hash of each path. On
- * this suite one file runs about 300 s where the median file runs under one,
- * so a count split hands one shard an arbitrary share of the heavy files.
+ * this suite one file ran about 300 s on a loaded CI runner (run
+ * 48131047426) and about 116 s in the local run `test-durations.json` was
+ * seeded from, where the median file runs in under a second, so a count split
+ * hands one shard an arbitrary share of the heavy files.
  * {@link assignShards} packs by DURATION instead: greedy longest-processing-
  * time over the committed `test-durations.json` (written by
  * `scripts/test-durations.mjs`), heaviest item first, each onto the lightest
