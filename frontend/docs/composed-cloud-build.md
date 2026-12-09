@@ -2,10 +2,10 @@
 
 `qontinui-web/frontend` builds in two shapes:
 
-| Shape | `@qontinui/cloud-control` | Who builds it |
-|---|---|---|
-| **OSS-only** (default) | absent | every `npm ci` / `npm run build`, CI, self-hosters |
-| **Composed cloud** | linked into `node_modules` | the qontinui.io deployment, and anyone verifying cloud behaviour locally |
+| Shape                  | `@qontinui/cloud-control`  | Who builds it                                                            |
+| ---------------------- | -------------------------- | ------------------------------------------------------------------------ |
+| **OSS-only** (default) | absent                     | every `npm ci` / `npm run build`, CI, self-hosters                       |
+| **Composed cloud**     | linked into `node_modules` | the qontinui.io deployment, and anyone verifying cloud behaviour locally |
 
 Nothing about the OSS shape changes when the composed shape exists: there is
 one `package.json`, one `package-lock.json`, and `npm ci` installs exactly the
@@ -58,7 +58,7 @@ Three pieces, all keyed off whether
 4. **`@cloud/*`**, the build-time route alias, resolved from the same switch:
    present → `node_modules/@qontinui/cloud-control/frontend/src`, absent →
    `src/cloud-absent`. This is what mounts cloud-control's routes; see
-   *Mounting cloud routes* below.
+   _Mounting cloud routes_ below.
 
 Two more settings exist only because the overlay is a **link**, and both are
 inert without one (`npm ci` creates no symlinks):
@@ -98,7 +98,7 @@ import(/* webpackIgnore: true */ CLOUD_CONTROL_PKG).catch(() => {});
 
 - `layout.tsx` is a **Server Component**, and it was the only import site of
   the package in the entire repo. A registration performed there fills the
-  *server's* module instance of `src/lib/extension-slots.ts`. Every consumer
+  _server's_ module instance of `src/lib/extension-slots.ts`. Every consumer
   is a client component — `components/navigation/sidebar/UnifiedSidebar.tsx`
   and its `_components/SidebarHeader.tsx` call `getComponent`,
   `services/service-factory.ts` calls `getService` — and reads a separate
@@ -130,10 +130,10 @@ So the routes are mounted the way the App Router actually works: one
 export { default } from "@cloud/routes/pricing/page";
 ```
 
-| | Composed cloud | OSS-only |
-|---|---|---|
+|                      | Composed cloud                                      | OSS-only           |
+| -------------------- | --------------------------------------------------- | ------------------ |
 | `@cloud` resolves to | `node_modules/@qontinui/cloud-control/frontend/src` | `src/cloud-absent` |
-| `/pricing` renders | cloud-control's pricing page | `notFound()` → 404 |
+| `/pricing` renders   | cloud-control's pricing page                        | `notFound()` → 404 |
 
 No client boundary, no registry read, no loader race, and — the reason this
 shape was chosen over a registry-driven catch-all or pane — SSR, per-route
@@ -200,11 +200,11 @@ green and serves the wrong thing.
 
 One narrowing worth knowing: `JsConfigPathsPlugin` tries its candidates with
 `forEachBail` and falls through when **none** exist on disk. The fatal shape is
-an entry whose first *existing* candidate is the wrong one — exactly what
+an entry whose first _existing_ candidate is the wrong one — exactly what
 copying the webpack alias (`@cloud/* → ./src/cloud-absent/*`) produces. Copying
 the composed-first pair from `tsconfig.typecheck.json` would accidentally
-behave. Don't rely on that: `cloud-route-shims.test.ts` → *keeps @cloud out of
-tsconfig.json paths* rejects any `@cloud` key outright, because every other gate
+behave. Don't rely on that: `cloud-route-shims.test.ts` → _keeps @cloud out of
+tsconfig.json paths_ rejects any `@cloud` key outright, because every other gate
 is blind to this (tsc reads the typecheck config, whose `paths` replaces the
 base's wholesale; vitest declares its own alias; `next build` runs with
 `typescript.ignoreBuildErrors`).
@@ -235,19 +235,19 @@ CI covers them in both shapes.
 
 **Land cloud-control first — and the reason changed in August 2026, so read
 it rather than assuming.** It is no longer about blame: cloud-control's own
-`composed-typecheck` job now reds the PR that adds the route (see *Both jobs
-point at the other's main* below). It is about which half of the pair CAN land
+`composed-typecheck` job now reds the PR that adds the route (see _Both jobs
+point at the other's main_ below). It is about which half of the pair CAN land
 alone.
 
 Both jobs check out the other repo's default branch, so a route addition is red
 on **both** sides until one of them lands. Only one can:
 
-* The cloud-control route lands alone. Its `composed-typecheck` is red — a
+- The cloud-control route lands alone. Its `composed-typecheck` is red — a
   declared adaptation pair, which that job's own header tells you not to "fix"
   by deleting the step — but nothing in cloud-control's tree is inconsistent
   with itself.
-* The qontinui-web shim **cannot** land alone. `mounts every host page that
-  imports @cloud` runs in the OSS shape too, so a `page.tsx` re-exporting
+- The qontinui-web shim **cannot** land alone. `mounts every host page that
+imports @cloud` runs in the OSS shape too, so a `page.tsx` re-exporting
   through `@cloud` with no `SHIMS` row fails this repo's ordinary frontend CI,
   with no cloud-control checkout anywhere in sight.
 
@@ -260,7 +260,7 @@ mis-mounted route is a red build, not a 404 discovered in production.
 
 **A shim forwards `default` and nothing else.** Route segment config
 (`metadata`, `dynamic`, `revalidate`, `generateStaticParams`, …) is read by
-Next from the *page module in the server graph* — which is the shim, not the
+Next from the _page module in the server graph_ — which is the shim, not the
 module it re-exports. So a `export const dynamic` in cloud-control's page is
 inert; if a cloud route needs one, re-export it from the shim too:
 
@@ -285,7 +285,7 @@ reason.
 ### Both jobs point at the other's `main` (and that is the fix, not the gap)
 
 Until 2026-08-19 this section described a real defect: `composed-cloud-build`
-was the *only* thing that type-checked cloud-control's frontend or checked the
+was the _only_ thing that type-checked cloud-control's frontend or checked the
 route inventory, and it read cloud-control's **default branch**. A cloud-control
 PR that added, renamed or removed a `routes/<path>/page.tsx` went green there,
 landed, and then turned **qontinui-web's `main`** red on its next run. The repo
@@ -302,10 +302,10 @@ reporting green.
 
 What remains is not a gap but a **symmetric coupling**, and it is intended:
 
-| job | checks out | red until |
-|---|---|---|
+| job                                                                | checks out                                                                     | red until                     |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ----------------------------- |
 | qontinui-web `composed-cloud-build` and its `unit-composed` shards | cloud-control `main`, read once per run by `cloud-control-head`, + this web PR | the cloud-control route lands |
-| cloud-control `composed-typecheck` | qontinui-web `main` + this cc PR | the qontinui-web shim lands |
+| cloud-control `composed-typecheck`                                 | qontinui-web `main` + this cc PR                                               | the qontinui-web shim lands   |
 
 Neither job pins a SHA, deliberately — a pin would make each gate go stale
 silently, and drift against the other repo's `main` is the thing they exist to
@@ -313,13 +313,13 @@ report. (qontinui-web reads cloud-control's `main` once per run, in the
 `cloud-control-head` job, so its composed build and all four composed unit
 shards test the same commit: one read of the moving branch, not a pin.) The
 consequence is that a route addition is red on both sides at once
-until one lands, which is why *Adding a route* still says to land cloud-control
+until one lands, which is why _Adding a route_ still says to land cloud-control
 first: see the reasoning there for why that is the only arm that can move.
 
 A red `mirrors cloud-control's route modules exactly` now names the repo that
 owns the drift and the direction of the fix in its own failure text. On
-qontinui-web's `main` it still means *someone landed a cloud-control route
-change* — that window is narrower than it was, not closed.
+qontinui-web's `main` it still means _someone landed a cloud-control route
+change_ — that window is narrower than it was, not closed.
 
 ### Adding a sidebar entry
 
@@ -333,7 +333,7 @@ already has it, and a second entry renders the item twice.
 
 ### On "server-rendered"
 
-Option D keeps SSR *available* to cloud routes, and the server graph really
+Option D keeps SSR _available_ to cloud routes, and the server graph really
 does contain them: `.next/server/app/(app)/pricing/page.js` compiles
 cloud-control's module, and `notFound()` / `redirect()` in the OSS stubs
 execute on the server (HTTP 404 / 307, no client round-trip).
@@ -387,7 +387,7 @@ The two conditions are pinned separately, and by different things:
   composed shape's unit shards (`unit-composed`), not the OSS ones.
 - **`AppAuthGate`.** `CloudProviders.test.tsx`'s "mount site" block reads
   `app/(app)/layout.tsx` as source and asserts the three structural facts:
-  `<CloudProviders>` is rendered at all, it sits *inside* `<AppAuthGate>`,
+  `<CloudProviders>` is rendered at all, it sits _inside_ `<AppAuthGate>`,
   and that gate's early return is still keyed on `loading`. Source rather
   than a render, because importing the real client shell would mean mocking a
   dozen providers and asserting the mocks. This runs in the ordinary
@@ -395,7 +395,7 @@ The two conditions are pinned separately, and by different things:
 
 Neither of those covers the hook's own half, so `extension-slots.test.tsx`
 asserts it directly: `useSlotProviders`' server snapshot stays empty even
-with a provider registered, and — before any registration — is the *same*
+with a provider registered, and — before any registration — is the _same_
 array the client snapshot starts as, not merely an equal one. That identity
 is what makes an OSS-only build immune to the swap however the gate is later
 refactored; the composed build still depends on the gate, because there the
@@ -462,7 +462,7 @@ Editing the pin puts the change through qontinui-web review and CI.
 
 **The pin and CI's floating `main` are deliberately different inputs**, and it
 matters which job reads which. `composed-cloud-build` checks cloud-control out
-at its **default branch**: that is what makes it a cross-repo *drift detector*,
+at its **default branch**: that is what makes it a cross-repo _drift detector_,
 and pointing it at the pin would trade that away. `vercel-install-script` reads
 the **pin**, and type-checks the result — so the combination that actually
 deploys is built by something before it is built by Vercel. Neither job alone
@@ -521,7 +521,7 @@ naive marker or chunk grep against it reports "not composed" for a build it
 never looked at. The production alias is not protected (`verify-frontend-run.yml`
 crawls `https://qontinui.io` unauthenticated for exactly this reason), so
 production is where this probe is run. Parse the response as JSON and treat a
-parse failure as *unknown*, never as *OSS*.
+parse failure as _unknown_, never as _OSS_.
 
 ### What gates the install script
 
@@ -540,8 +540,8 @@ other proves the script that ships them does what it says.
 
 ### The claim this section replaces
 
-Until this landed, this document said the install and build commands *"live in
-the Vercel project settings, which this repo cannot change"*, and deferred the
+Until this landed, this document said the install and build commands _"live in
+the Vercel project settings, which this repo cannot change"_, and deferred the
 last mile as an operator-only change. That was wrong, and being wrong here is
 what kept the whole extension surface inert in production after the loader was
 fixed: `installCommand` and `buildCommand` in `vercel.json` take precedence
@@ -555,13 +555,13 @@ Four lanes gate this composition, and a fifth is recorded because it gates
 nothing. The table is the whole answer to "is X checked, and where" — read it
 before adding a step, because two of the cells that look like coverage are not.
 
-| Lane | Shape | lint | type-check | unit tests | build |
-|---|---|---|---|---|---|
-| **qontinui-web** Actions — `lint-and-typecheck` | OSS-only | ✅ | ✅ | ✅ in its own jobs: four `unit-oss` shards, one verdict `Unit tests (OSS)` | — |
-| **qontinui-web** Actions — `composed-cloud-build` | composed | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ in its own jobs: four `unit-composed` shards, one verdict `Unit tests (composed)` | ✅ |
-| **qontinui-web** local-CI (`.qontinui/ci.toml`) | both, in sequence | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ | ✅ |
-| **qontinui-cloud-control** Actions — `composed-typecheck` | composed | — | ✅ | ✅ | — |
-| **qontinui-cloud-control** local-CI (`.qontinui/ci.toml`) | — | — | — | — | — |
+| Lane                                                      | Shape             | lint               | type-check                           | unit tests                                                                           | build |
+| --------------------------------------------------------- | ----------------- | ------------------ | ------------------------------------ | ------------------------------------------------------------------------------------ | ----- |
+| **qontinui-web** Actions — `lint-and-typecheck`           | OSS-only          | ✅                 | ✅                                   | ✅ in its own jobs: four `unit-oss` shards, one verdict `Unit tests (OSS)`           | —     |
+| **qontinui-web** Actions — `composed-cloud-build`         | composed          | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ in its own jobs: four `unit-composed` shards, one verdict `Unit tests (composed)` | ✅    |
+| **qontinui-web** local-CI (`.qontinui/ci.toml`)           | both, in sequence | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅                                                                                   | ✅    |
+| **qontinui-cloud-control** Actions — `composed-typecheck` | composed          | —                  | ✅                                   | ✅                                                                                   | —     |
+| **qontinui-cloud-control** local-CI (`.qontinui/ci.toml`) | —                 | —                  | —                                    | —                                                                                    | —     |
 
 **The composed jobs are where cloud-control's frontend is checked at all.** The
 package has no tsconfig, no build step and no CI of its own, and `@cloud/*`
@@ -569,13 +569,13 @@ resolves into its raw sources only when the overlay is present. A change in
 either repo that breaks the composition fails in CI rather than at deploy.
 
 **Why cloud-control has its own composed job.** `composed-cloud-build` triggers
-on `frontend/**` of *this* repo, so it never runs on a cloud-control PR. Until
+on `frontend/**` of _this_ repo, so it never runs on a cloud-control PR. Until
 `composed-typecheck` was added, that meant a cloud-control PR ran no JS/TS gate
 of any kind: a type error, or an import of a host module that does not exist,
 merged green and reddened the next unrelated qontinui-web frontend PR, whose
 author did not cause it. `composed-typecheck` in
 `qontinui-cloud-control/.github/workflows/ci.yml` builds the same composition
-with the overlay pointed at *that* PR, so the failure lands on the change that
+with the overlay pointed at _that_ PR, so the failure lands on the change that
 caused it. It runs `npm test` as well as `npm run type-check`, because
 `cloud-absent/cloud-route-shims.test.ts` is what catches a cloud route added
 with no host shim — a file-existence fact `tsc` cannot see.
@@ -590,8 +590,8 @@ route that should exist but stay unmounted goes in that test's `UNMOUNTED` list.
 `ignorePatterns` contains `"node_modules/"`, and the overlay links the package
 to exactly `frontend/node_modules/@qontinui/cloud-control`. The `@cloud/*` alias
 does not change this — ESLint takes its file set from directory globs, never
-from the module graph, so an alias changes *resolution* and not *which files are
-linted*. Type-check is different precisely because `tsc` follows imports.
+from the module graph, so an alias changes _resolution_ and not _which files are
+linted_. Type-check is different precisely because `tsc` follows imports.
 
 **2. `Lint (composed)` is therefore a duplicate of the OSS `Lint`** — the same
 file set, the same rules, and no type-aware rules configured (`.eslintrc.json`
@@ -609,7 +609,7 @@ ordering: `frontend-lint` / `frontend-typecheck` / `frontend-test` run before
 the overlay exists, then `composed-cloud-install` flips the switch and
 `composed-lint` / `composed-typecheck` / `composed-test` / `composed-build`
 run after it. That works because the presence of
-`frontend/node_modules/@qontinui/cloud-control` is the *only* switch.
+`frontend/node_modules/@qontinui/cloud-control` is the _only_ switch.
 
 Two divergences from the Actions job, both forced and both recorded in the
 manifest: that lane passes **no** `QONTINUI_CLOUD_CONTROL_PATH` (its executor
