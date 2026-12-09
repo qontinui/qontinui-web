@@ -1051,10 +1051,10 @@ const PROBE_FAILED =
  * runs in this test's `dir`. GitHub runs one in the checkout, or in its
  * `working-directory`, so a step that reads the checkout cannot run here,
  * no step run here writes into it, and a step that names a directory is
- * refused. The step runs in a session of its own, and when the call
- * returns, however the step ended, every process still in that session is
- * killed; one the step moved out of it (with setsid or setpgid) is out of
- * reach. A step still running after `boundMs` (ten seconds unless the
+ * refused. The step runs in a session and process group of its own, and
+ * when the call returns, however the step ended, every process still in
+ * that group is killed; one the step moved to another group or session
+ * (with `set -m`, setpgid or setsid) is out of reach. A step still running after `boundMs` (ten seconds unless the
  * caller says) is killed with SIGKILL, and the result's `error` says so.
  * So is a step that exited but left a process holding its output, which
  * the call waits for until the bound.
@@ -1137,7 +1137,7 @@ function runGitHubStep(
     killSignal: "SIGKILL",
   });
   // setsid made bash the leader of a new process group, whose id is its
-  // pid. ESRCH means nothing the step started is left.
+  // pid. ESRCH means nothing is left in that group.
   if (run.pid) {
     try {
       process.kill(-run.pid, "SIGKILL");
@@ -1214,10 +1214,11 @@ describe("runGitHubStep, on synthetic steps", () => {
     "gives a null env: value to the step as the empty string, as GitHub does",
     () => {
       expect(BASH_RUNS_STEPS, PROBE_FAILED).toBe(true);
+      // Set, and empty: `test -z` alone would pass on an unset variable.
       const run = (value) =>
         runGitHubStep(
           "j",
-          probeStep(),
+          probeStep({ run: 'test "${FOO+set}" = set && test -z "$FOO"\n' }),
           {},
           {
             doc: workflowOf({ env: { FOO: value } }),
@@ -1236,7 +1237,11 @@ describe("runGitHubStep, on synthetic steps", () => {
       const token = `30.${process.pid}${Date.now()}`;
       const exited = runGitHubStep(
         "j",
-        probeStep({ run: `sleep ${token}1 >/dev/null 2>&1 &\n` }),
+        // The step ends only once its background sleep is seen alive, so
+        // a count of zero below is the group kill's doing.
+        probeStep({
+          run: `sleep ${token}1 >/dev/null 2>&1 &\nsleep 0.2\nkill -0 $!\n`,
+        }),
         {},
         { doc: workflowOf({}) }
       );
