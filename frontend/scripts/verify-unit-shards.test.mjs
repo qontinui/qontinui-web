@@ -999,10 +999,14 @@ const WORKFLOW = join(
   "workflows",
   "frontend-ci.yml"
 );
-let workflowJobs = null;
+let workflowDoc = null;
+/** The parsed workflow, read once. */
+function workflow() {
+  workflowDoc ??= parseYaml(readFileSync(WORKFLOW, "utf8"));
+  return workflowDoc;
+}
 function jobs() {
-  workflowJobs ??= parseYaml(readFileSync(WORKFLOW, "utf8")).jobs;
-  return workflowJobs;
+  return workflow().jobs;
 }
 
 /** The one step of `jobId` named `name`. */
@@ -1016,15 +1020,76 @@ function stepOf(jobId, name) {
 
 /**
  * Whether `bash` runs here and receives the environment it is given, as it
- * must to run a gate step the way GitHub runs one. A box with no bash, or
- * whose only `bash` is WSL's launcher, which does not pass the environment
- * on, skips the tests that execute a step; every Linux CI runner has one.
+ * must to run a gate step the way GitHub runs one. Off CI, a box with no
+ * bash, or whose only `bash` is WSL's launcher, which does not pass the
+ * environment on, skips the tests that execute a step. In CI they never
+ * skip: GitHub sets `CI` on every runner, so a runner without such a bash
+ * fails them rather than skipping them unseen.
  */
 const BASH_RUNS_STEPS =
   spawnSync("bash", ["--noprofile", "--norc", "-s"], {
     input: 'test "$PROBE" = ok\n',
     env: { PATH: process.env.PATH, PROBE: "ok" },
   }).status === 0;
+
+/**
+ * Runs `step`, a `run:` step of `jobId`, as GitHub runs one on Linux: its
+ * body written to a file and run by bash with its shell's flags. A step
+ * that names no shell, under no `defaults.run.shell`, runs as
+ * `bash -e {0}`, without pipefail; one with `shell: bash` runs as
+ * `bash --noprofile --norc -eo pipefail {0}`. Its environment is the
+ * workflow's, the job's and the step's `env:`, then `env`, which must give
+ * a value to each of those variables that holds an expression. The files
+ * GitHub hands a step (its summary, outputs, env and path) start empty in
+ * this test's `dir`, which is also the step's working directory. GitHub's
+ * is the checkout, so a step that reads the checkout cannot run here, and
+ * no step run here writes into it. A step still running after ten seconds
+ * is stopped, and the result's `error` says so.
+ */
+function runGitHubStep(jobId, step, env = {}) {
+  const job = jobs()[jobId];
+  const where = `${jobId}: ${step.name}`;
+  // GitHub expands an inline `${{ }}` before bash runs, which this cannot
+  // do. The workflow reads expressions through `env:`, as zizmor's
+  // template-injection rule asks, and the caller gives each a value.
+  expect(step.run, `${where}: an inline \${{ }}`).not.toContain("${{");
+  const shell =
+    step.shell ?? job.defaults?.run?.shell ?? workflow().defaults?.run?.shell;
+  expect([undefined, "bash"], `${where}: its shell`).toContain(shell);
+  const flags =
+    shell === "bash" ? ["--noprofile", "--norc", "-eo", "pipefail"] : ["-e"];
+  const strings = (vars) =>
+    Object.fromEntries(
+      Object.entries(vars ?? {}).map(([k, v]) => [k, String(v)])
+    );
+  const declared = {
+    ...strings(workflow().env),
+    ...strings(job.env),
+    ...strings(step.env),
+  };
+  const unanswered = Object.keys(declared).filter(
+    (name) => declared[name].includes("${{") && !Object.hasOwn(env, name)
+  );
+  expect(unanswered, `${where}: env: expressions given no value`).toEqual([]);
+  const script = join(dir, "step.sh");
+  writeFileSync(script, step.run);
+  const files = {};
+  for (const name of [
+    "GITHUB_STEP_SUMMARY",
+    "GITHUB_OUTPUT",
+    "GITHUB_ENV",
+    "GITHUB_PATH",
+  ]) {
+    files[name] = join(dir, name);
+    writeFileSync(files[name], "");
+  }
+  return spawnSync("bash", [...flags, script], {
+    cwd: dir,
+    env: { PATH: process.env.PATH, ...declared, ...files, ...env },
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+}
 
 describe("frontend-ci.yml's unit lanes, against this checker", () => {
   describe.each([
@@ -1082,37 +1147,25 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
       }
     });
 
-    it.skipIf(!BASH_RUNS_STEPS)(
+    it.skipIf(!BASH_RUNS_STEPS && !process.env.CI)(
       "fails the assert step on every result of its own shard matrix but success, and on any other value",
       () => {
         const step = stepOf(gateId, "Assert every shard succeeded");
         expect(step.env.SHARDS_RESULT).toBe(`\${{ needs.${shardId}.result }}`);
         // The four results GitHub gives a job, then an empty value for any
-        // other. GitHub runs a `run:` step on Linux as
-        // `bash --noprofile --norc -eo pipefail {0}`.
-        for (const [result, code] of [
-          ["success", 0],
-          ["failure", 1],
-          ["cancelled", 1],
-          ["skipped", 1],
-          ["", 1],
+        // other. Any non-zero exit fails a step, so only `success` may exit 0.
+        for (const result of [
+          "success",
+          "failure",
+          "cancelled",
+          "skipped",
+          "",
         ]) {
-          const run = spawnSync(
-            "bash",
-            ["--noprofile", "--norc", "-eo", "pipefail", "-s"],
-            {
-              input: step.run,
-              env: {
-                PATH: process.env.PATH,
-                SHARDS_RESULT: result,
-                EXPECTED_SHARDS: jobs()[gateId].env.EXPECTED_SHARDS,
-              },
-              encoding: "utf8",
-            }
-          );
+          const run = runGitHubStep(gateId, step, { SHARDS_RESULT: result });
           const label = `${gateId}: SHARDS_RESULT=${JSON.stringify(result)}`;
           expect(run.error, label).toBeUndefined();
-          expect(run.status, label).toBe(code);
+          expect(run.signal, label).toBeNull();
+          expect(run.status === 0, label).toBe(result === "success");
         }
       }
     );
