@@ -1019,15 +1019,15 @@ function stepOf(jobId, name) {
 }
 
 /**
- * Whether `bash` runs here and receives the environment it is given, as it
- * must to run a gate step the way GitHub runs one. Off CI, a box with no
- * bash, or whose only `bash` is WSL's launcher, which does not pass the
- * environment on, skips the tests that execute a step. In CI they never
- * skip: GitHub sets `CI` on every runner, so a runner without such a bash
- * fails them rather than skipping them unseen.
+ * Whether `setsid` starts `bash` here and bash receives the environment it
+ * is given, as runGitHubStep needs. Off CI, a box without both, or whose
+ * only `bash` is WSL's launcher, which does not pass the environment on,
+ * skips the tests that execute a step. In CI they never skip: GitHub sets
+ * `CI` on every runner, and on a runner that fails this probe they fail,
+ * first on the probe itself.
  */
 const BASH_RUNS_STEPS =
-  spawnSync("bash", ["--noprofile", "--norc", "-s"], {
+  spawnSync("setsid", ["bash", "--noprofile", "--norc", "-s"], {
     input: 'test "$PROBE" = ok\n',
     env: { PATH: process.env.PATH, PROBE: "ok" },
   }).status === 0;
@@ -1037,14 +1037,21 @@ const BASH_RUNS_STEPS =
  * body written to a file and run by bash with its shell's flags. A step
  * that names no shell, under no `defaults.run.shell`, runs as
  * `bash -e {0}`, without pipefail; one with `shell: bash` runs as
- * `bash --noprofile --norc -eo pipefail {0}`. Its environment is the
- * workflow's, the job's and the step's `env:`, then `env`, which must give
- * a value to each of those variables that holds an expression. The files
- * GitHub hands a step (its summary, outputs, env and path) start empty in
- * this test's `dir`, which is also the step's working directory. GitHub's
- * is the checkout, so a step that reads the checkout cannot run here, and
- * no step run here writes into it. A step still running after ten seconds
- * is stopped, and the result's `error` says so.
+ * `bash --noprofile --norc -eo pipefail {0}`. Its environment is PATH,
+ * the workflow's, the job's and the step's `env:`, then `env`, which gives
+ * a value to each of those variables that holds an expression and to no
+ * other, and four files GitHub hands a step (GITHUB_STEP_SUMMARY,
+ * GITHUB_OUTPUT, GITHUB_ENV and GITHUB_PATH), each empty. Nothing else:
+ * none of GitHub's default variables (CI, HOME, GITHUB_WORKSPACE,
+ * RUNNER_TEMP, GITHUB_EVENT_PATH and the rest) and no GITHUB_STATE, so a
+ * step that reads one does not run here as it does on GitHub. The step
+ * runs in this test's `dir`. GitHub runs one in the checkout, or in its
+ * `working-directory`, so a step that reads the checkout cannot run here,
+ * no step run here writes into it, and a step that names a directory is
+ * refused. The step runs in a session of its own, whose processes are all
+ * killed when the call returns, however the step ended, so nothing it
+ * started outlives it. A step still running after ten seconds is stopped,
+ * and the result's `error` says so.
  */
 function runGitHubStep(jobId, step, env = {}) {
   const job = jobs()[jobId];
@@ -1055,12 +1062,30 @@ function runGitHubStep(jobId, step, env = {}) {
   expect(step.run, `${where}: an inline \${{ }}`).not.toContain("${{");
   const shell =
     step.shell ?? job.defaults?.run?.shell ?? workflow().defaults?.run?.shell;
-  expect([undefined, "bash"], `${where}: its shell`).toContain(shell);
+  expect(
+    [undefined, "bash"],
+    `${where}: its shell (runGitHubStep runs a step only as bash: with no shell named, or shell: bash)`
+  ).toContain(shell);
+  // GitHub runs a step in its `working-directory` (the step's, else the
+  // `defaults.run` of its job or workflow), under the checkout.
+  const workingDirectory =
+    step["working-directory"] ??
+    job.defaults?.run?.["working-directory"] ??
+    workflow().defaults?.run?.["working-directory"];
+  expect(
+    workingDirectory,
+    `${where}: a working-directory, which runGitHubStep cannot honour: it runs every step in a directory of its own`
+  ).toBeUndefined();
   const flags =
     shell === "bash" ? ["--noprofile", "--norc", "-eo", "pipefail"] : ["-e"];
+  // GitHub turns a value that is not a string into one; a null value
+  // (`FOO:` or `FOO: ~`) becomes the empty string.
   const strings = (vars) =>
     Object.fromEntries(
-      Object.entries(vars ?? {}).map(([k, v]) => [k, String(v)])
+      Object.entries(vars ?? {}).map(([k, v]) => [
+        k,
+        v === null ? "" : String(v),
+      ])
     );
   const declared = {
     ...strings(workflow().env),
@@ -1070,7 +1095,17 @@ function runGitHubStep(jobId, step, env = {}) {
   const unanswered = Object.keys(declared).filter(
     (name) => declared[name].includes("${{") && !Object.hasOwn(env, name)
   );
-  expect(unanswered, `${where}: env: expressions given no value`).toEqual([]);
+  expect(
+    unanswered,
+    `${where}: env: expressions with no value (give each one a value in runGitHubStep's env)`
+  ).toEqual([]);
+  const unexpected = Object.keys(env).filter(
+    (name) => !declared[name]?.includes("${{")
+  );
+  expect(
+    unexpected,
+    `${where}: values in runGitHubStep's env for names that no env: level sets from an expression`
+  ).toEqual([]);
   const script = join(dir, "step.sh");
   writeFileSync(script, step.run);
   const files = {};
@@ -1083,12 +1118,22 @@ function runGitHubStep(jobId, step, env = {}) {
     files[name] = join(dir, name);
     writeFileSync(files[name], "");
   }
-  return spawnSync("bash", [...flags, script], {
+  const run = spawnSync("setsid", ["bash", ...flags, script], {
     cwd: dir,
     env: { PATH: process.env.PATH, ...declared, ...files, ...env },
     encoding: "utf8",
     timeout: 10_000,
   });
+  // setsid made bash the leader of a new process group, whose id is its
+  // pid. ESRCH means nothing the step started is left.
+  if (run.pid) {
+    try {
+      process.kill(-run.pid, "SIGKILL");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  return run;
 }
 
 describe("frontend-ci.yml's unit lanes, against this checker", () => {
@@ -1150,6 +1195,10 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
     it.skipIf(!BASH_RUNS_STEPS && !process.env.CI)(
       "fails the assert step on every result of its own shard matrix but success, and on any other value",
       () => {
+        expect(
+          BASH_RUNS_STEPS,
+          "setsid bash failed the probe above, so this runner cannot run a step as GitHub does; in CI the test fails rather than skip"
+        ).toBe(true);
         const step = stepOf(gateId, "Assert every shard succeeded");
         expect(step.env.SHARDS_RESULT).toBe(`\${{ needs.${shardId}.result }}`);
         // The four results GitHub gives a job, then an empty value for any
