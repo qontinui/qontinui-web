@@ -241,6 +241,14 @@ STORES: Final[dict[str, Store]] = {
         states=("live", "deleted"),
         terminal=("live", "deleted"),
     ),
+    # A spend import token (plan
+    # 2026-10-03-provider-reported-spend-collection-alerts-and-mobile). Nothing
+    # automatic moves either state: a live token stays live until revoked, and
+    # a revoked one is never un-revoked.
+    "spend_import_tokens": Store(
+        states=("live", "revoked"),
+        terminal=("live", "revoked"),
+    ),
     # A design-refs record's review state (plan
     # 2026-11-13-design-reference-library-stores-described-web-examples-for-any-project-to-query).
     # Nothing automatic moves any of them: a record waits for, or rests after,
@@ -950,7 +958,9 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     # overview D1), so every overview write admits a device JWT — except the
     # rules ``permissions.DEVICE_REFUSALS`` refuses a device outright
     # (coord-backed resources and the project settings), whose rows below
-    # are refusals.
+    # are refusals. Spend configuration (vendors, spend rules, import tokens)
+    # is ``spend_admin``, which admits an admin's device, so its rows are
+    # evidence rows.
     **_overview_record_rows(
         f"{_OVERVIEW}/pages",
         create=("kind",),
@@ -1050,6 +1060,63 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     ),
     **_overview_record_rows(
         f"{_OVERVIEW}/cost-entries", create=(), update=(), deletion=None
+    ),
+    # Provider-reported spend (plan
+    # 2026-10-03-provider-reported-spend-collection-alerts-and-mobile). Vendors
+    # and spend rules are overview records under the generic contract: a
+    # change-log row per write and If-Match on update.
+    **_overview_record_rows(
+        f"{_OVERVIEW}/spend/vendors",
+        create=("category", "connector"),
+        update=("category", "connector"),
+        deletion=None,
+    ),
+    **_overview_record_rows(
+        f"{_OVERVIEW}/spend/rules", create=(), update=(), deletion=None
+    ),
+    # Import tokens are minted and revoked under ``spend_admin``, which a
+    # paired device acting for an admin of the project may exercise. A wrong
+    # mint is revoked; a wrong revoke cannot be undone, so it is corrected by
+    # minting a replacement (a new id and value). Both append change_log.
+    ("POST", f"{_OVERVIEW}/spend/import-tokens"): Evidence(
+        closed_fields=(),
+        store="spend_import_tokens",
+        correction=Verb(
+            verb=f"DELETE {_OVERVIEW}/spend/import-tokens/{{token_id}}",
+            admits=("live",),
+        ),
+    ),
+    ("DELETE", f"{_OVERVIEW}/spend/import-tokens/{{token_id}}"): Evidence(
+        closed_fields=(),
+        store="spend_import_tokens",
+        correction=Verb(
+            verb=f"POST {_OVERVIEW}/spend/import-tokens", admits=("revoked",)
+        ),
+    ),
+    # Linking or unlinking a connector's vault credential runs under
+    # ``require_edit("project_admin")``, which ``DEVICE_REFUSALS`` refuses to
+    # a device outright.
+    ("PUT", f"{_OVERVIEW}/spend/connectors/{{connector}}/credential"): Read(
+        "refused to every device principal with 403 "
+        "device_not_supported_for_project_admin from its verified token alone, "
+        "before the body is read or any provider is called, so a device "
+        "mutates nothing through this door"
+    ),
+    ("DELETE", f"{_OVERVIEW}/spend/connectors/{{connector}}/credential"): Read(
+        "refused to every device principal with 403 "
+        "device_not_supported_for_project_admin from its verified token alone, "
+        "before any credential is removed, so a device mutates nothing through "
+        "this door"
+    ),
+    ("PUT", f"{_OVERVIEW}/spend/alert-preferences"): Evidence(
+        closed_fields=(),
+        correction=SupersedeArg(
+            property="the caller's own (tenant, user)",
+            how=(
+                "one muted switch per member; a later PUT by the same caller "
+                "replaces it, and nobody can set another member's"
+            ),
+        ),
     ),
     # The settings decide who may edit (``editing_roles``), so a device may
     # not write them: ``project_admin`` is in ``DEVICE_REFUSALS``.
