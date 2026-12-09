@@ -12,6 +12,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -1031,9 +1032,11 @@ const BASH_RUNS_STEPS =
     input: 'test "$PROBE" = ok\n',
     env: { PATH: process.env.PATH, PROBE: "ok" },
   }).status === 0;
+const PROBE_FAILED =
+  "setsid bash failed the probe above, so this runner cannot run a step as GitHub does; in CI the test fails rather than skip";
 
 /**
- * Runs `step`, a `run:` step of `jobId`, as GitHub runs one on Linux: its
+ * Runs `step`, a `run:` step of `jobId` in the parsed workflow `doc`, as GitHub runs one on Linux: its
  * body written to a file and run by bash with its shell's flags. A step
  * that names no shell, under no `defaults.run.shell`, runs as
  * `bash -e {0}`, without pipefail; one with `shell: bash` runs as
@@ -1048,20 +1051,28 @@ const BASH_RUNS_STEPS =
  * runs in this test's `dir`. GitHub runs one in the checkout, or in its
  * `working-directory`, so a step that reads the checkout cannot run here,
  * no step run here writes into it, and a step that names a directory is
- * refused. The step runs in a session of its own, whose processes are all
- * killed when the call returns, however the step ended, so nothing it
- * started outlives it. A step still running after ten seconds is stopped,
- * and the result's `error` says so.
+ * refused. The step runs in a session of its own, and when the call
+ * returns, however the step ended, every process still in that session is
+ * killed; one the step moved out of it (with setsid or setpgid) is out of
+ * reach. A step still running after `boundMs` (ten seconds unless the
+ * caller says) is killed with SIGKILL, and the result's `error` says so.
+ * So is a step that exited but left a process holding its output, which
+ * the call waits for until the bound.
  */
-function runGitHubStep(jobId, step, env = {}) {
-  const job = jobs()[jobId];
+function runGitHubStep(
+  jobId,
+  step,
+  env = {},
+  { doc = workflow(), boundMs = 10_000 } = {}
+) {
+  const job = doc.jobs[jobId];
   const where = `${jobId}: ${step.name}`;
   // GitHub expands an inline `${{ }}` before bash runs, which this cannot
   // do. The workflow reads expressions through `env:`, as zizmor's
   // template-injection rule asks, and the caller gives each a value.
   expect(step.run, `${where}: an inline \${{ }}`).not.toContain("${{");
   const shell =
-    step.shell ?? job.defaults?.run?.shell ?? workflow().defaults?.run?.shell;
+    step.shell ?? job.defaults?.run?.shell ?? doc.defaults?.run?.shell;
   expect(
     [undefined, "bash"],
     `${where}: its shell (runGitHubStep runs a step only as bash: with no shell named, or shell: bash)`
@@ -1071,7 +1082,7 @@ function runGitHubStep(jobId, step, env = {}) {
   const workingDirectory =
     step["working-directory"] ??
     job.defaults?.run?.["working-directory"] ??
-    workflow().defaults?.run?.["working-directory"];
+    doc.defaults?.run?.["working-directory"];
   expect(
     workingDirectory,
     `${where}: a working-directory, which runGitHubStep cannot honour: it runs every step in a directory of its own`
@@ -1088,7 +1099,7 @@ function runGitHubStep(jobId, step, env = {}) {
       ])
     );
   const declared = {
-    ...strings(workflow().env),
+    ...strings(doc.env),
     ...strings(job.env),
     ...strings(step.env),
   };
@@ -1122,7 +1133,8 @@ function runGitHubStep(jobId, step, env = {}) {
     cwd: dir,
     env: { PATH: process.env.PATH, ...declared, ...files, ...env },
     encoding: "utf8",
-    timeout: 10_000,
+    timeout: boundMs,
+    killSignal: "SIGKILL",
   });
   // setsid made bash the leader of a new process group, whose id is its
   // pid. ESRCH means nothing the step started is left.
@@ -1135,6 +1147,115 @@ function runGitHubStep(jobId, step, env = {}) {
   }
   return run;
 }
+
+/**
+ * How many live processes have `token` in their command line, waiting up
+ * to two seconds for the count to reach zero. Reads /proc, so Linux only.
+ */
+function processesNaming(token) {
+  const count = () =>
+    readdirSync("/proc").filter((pid) => {
+      if (!/^\d+$/.test(pid)) return false;
+      try {
+        return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(token);
+      } catch {
+        return false;
+      }
+    }).length;
+  const until = Date.now() + 2000;
+  for (;;) {
+    const n = count();
+    if (n === 0 || Date.now() > until) return n;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  }
+}
+
+describe("runGitHubStep, on synthetic steps", () => {
+  const probeStep = (extra = {}) => ({
+    name: "probe",
+    run: 'test -z "$FOO"\n',
+    ...extra,
+  });
+  const workflowOf = (job, top = {}) => ({
+    ...top,
+    jobs: { j: { steps: [], ...job } },
+  });
+
+  it("refuses a working-directory named by the step, by its job's defaults or by the workflow's", () => {
+    const named = { run: { "working-directory": "frontend" } };
+    for (const [step, doc] of [
+      [probeStep({ "working-directory": "frontend" }), workflowOf({})],
+      [probeStep(), workflowOf({ defaults: named })],
+      [probeStep(), workflowOf({}, { defaults: named })],
+    ]) {
+      expect(() => runGitHubStep("j", step, {}, { doc })).toThrow(
+        /a working-directory, which runGitHubStep cannot honour/
+      );
+    }
+  });
+
+  it("refuses a value for a name that no env: level sets from an expression", () => {
+    const doc = workflowOf({
+      env: { LITERAL: "1", FROM_EXPRESSION: "${{ github.run_id }}" },
+    });
+    for (const extra of [{ UNDECLARED: "x" }, { LITERAL: "2" }]) {
+      expect(() =>
+        runGitHubStep(
+          "j",
+          probeStep(),
+          { FROM_EXPRESSION: "7", ...extra },
+          { doc }
+        )
+      ).toThrow(/no env: level sets from an expression/);
+    }
+  });
+
+  it.skipIf(!BASH_RUNS_STEPS && !process.env.CI)(
+    "gives a null env: value to the step as the empty string, as GitHub does",
+    () => {
+      expect(BASH_RUNS_STEPS, PROBE_FAILED).toBe(true);
+      const run = (value) =>
+        runGitHubStep(
+          "j",
+          probeStep(),
+          {},
+          {
+            doc: workflowOf({ env: { FOO: value } }),
+          }
+        );
+      expect(run(null).status).toBe(0);
+      expect(run("set").status).not.toBe(0);
+    }
+  );
+
+  it.skipIf(!BASH_RUNS_STEPS && !process.env.CI)(
+    "leaves nothing the step started running, whether the step exited or passed its bound ignoring SIGTERM",
+    () => {
+      expect(BASH_RUNS_STEPS, PROBE_FAILED).toBe(true);
+      // A sleep of 30.<digits> seconds, unique to this run.
+      const token = `30.${process.pid}${Date.now()}`;
+      const exited = runGitHubStep(
+        "j",
+        probeStep({ run: `sleep ${token}1 >/dev/null 2>&1 &\n` }),
+        {},
+        { doc: workflowOf({}) }
+      );
+      expect(exited.error).toBeUndefined();
+      expect(exited.status).toBe(0);
+      expect(processesNaming(`${token}1`)).toBe(0);
+      const started = Date.now();
+      const hung = runGitHubStep(
+        "j",
+        probeStep({ run: `trap '' TERM\nsleep ${token}2\n` }),
+        {},
+        { doc: workflowOf({}), boundMs: 1000 }
+      );
+      expect(hung.error?.code).toBe("ETIMEDOUT");
+      expect(Date.now() - started).toBeLessThan(8000);
+      expect(processesNaming(`${token}2`)).toBe(0);
+    }
+  );
+});
 
 describe("frontend-ci.yml's unit lanes, against this checker", () => {
   describe.each([
@@ -1195,10 +1316,7 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
     it.skipIf(!BASH_RUNS_STEPS && !process.env.CI)(
       "fails the assert step on every result of its own shard matrix but success, and on any other value",
       () => {
-        expect(
-          BASH_RUNS_STEPS,
-          "setsid bash failed the probe above, so this runner cannot run a step as GitHub does; in CI the test fails rather than skip"
-        ).toBe(true);
+        expect(BASH_RUNS_STEPS, PROBE_FAILED).toBe(true);
         const step = stepOf(gateId, "Assert every shard succeeded");
         expect(step.env.SHARDS_RESULT).toBe(`\${{ needs.${shardId}.result }}`);
         // The four results GitHub gives a job, then an empty value for any
