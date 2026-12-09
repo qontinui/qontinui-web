@@ -1,7 +1,7 @@
 """coord.ci_host_agents identity pin; coord.computer_services refused runner claims
 
 Revision ID: ciagent_identity_01
-Revises: overview_09_spend_connectors
+Revises: claims_audit_repo_01
 Create Date: 2026-12-08
 
 Phase 1 of plan
@@ -198,7 +198,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "ciagent_identity_01"
-down_revision: str | Sequence[str] | None = "overview_09_spend_connectors"
+down_revision: str | Sequence[str] | None = "claims_audit_repo_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
