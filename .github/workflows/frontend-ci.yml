@@ -387,8 +387,9 @@ jobs:
         run: npm ci
 
       # `npm test` (`vitest run`), narrowed to this shard. The sequencer writes
-      # the shard's manifest (the collected set, its digest, this shard's files
-      # and their order) to VITEST_SHARD_MANIFEST, and the JSON reporter
+      # the shard's manifest (one digest of the whole collected set, with its
+      # count; this shard's files; and the order mode, `longest` or
+      # `shuffle:<seed>`) to VITEST_SHARD_MANIFEST, and the JSON reporter
       # records what actually ran. Naming a reporter drops vitest's defaults,
       # which under GitHub Actions add `github-actions`, the reporter that puts
       # a failing test's error on its file and line in the pull request: so it

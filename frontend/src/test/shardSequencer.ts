@@ -31,9 +31,10 @@
  * the flag does nothing.
  *
  * **What a run reports.** With `VITEST_SHARD_MANIFEST` set, a sharded run
- * writes {@link ShardManifest} there — every collected file's digest, this
- * shard's files and the order — which `scripts/verify-unit-shards.mjs` checks
- * against the shard's JSON report and the other shards'.
+ * writes {@link ShardManifest} there — one digest of the whole collected set
+ * with its count, this shard's files and the order mode — which
+ * `scripts/verify-unit-shards.mjs` checks against the shard's JSON report and
+ * the other shards'.
  *
  * A run without `--shard` never calls `shard()`, so `npm test` and the
  * local-CI lane still run every file. Paths everywhere (the manifest, the
