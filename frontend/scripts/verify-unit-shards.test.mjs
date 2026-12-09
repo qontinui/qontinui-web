@@ -1044,6 +1044,24 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
       expect(assert).not.toMatch(/shard N\/\d|\d+-minute/);
     });
 
+    it("runs the union proof only after every shard passed: the assert step first, and no `if:` up to the proof", () => {
+      const steps = jobs()[gateId].steps;
+      expect(steps[0].name).toBe("Assert every shard succeeded");
+      expect(steps[0]["continue-on-error"]).toBeUndefined();
+      const prove = steps.findIndex(
+        (s) => s.name === "Prove every collected file ran exactly once"
+      );
+      expect(prove).toBeGreaterThan(0);
+      // A step with no `if:` takes GitHub's default `success()`, so once the
+      // assert step fails every step up to the proof is skipped and the run
+      // prints no `unit-lane:` line, as the workflow's comments say. An `if:`
+      // on any of them could run the proof over a lane whose shards did not
+      // all pass.
+      for (const step of steps.slice(0, prove + 1)) {
+        expect(step.if, `${gateId}: ${step.name}`).toBeUndefined();
+      }
+    });
+
     it("passes every checker call the shard job's own bound, in seconds", () => {
       const shards = jobs()[shardId];
       const bound = shards["timeout-minutes"] * 60;
