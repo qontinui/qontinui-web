@@ -795,6 +795,90 @@ export function describeEffectNotApplied(e: EffectNotApplied): string {
 }
 
 /**
+ * This backend's `ci_node_republish`: the outcome of re-publishing the
+ * machine's stored CI-node config after a role write (plan D8). Coord itself
+ * does not change the runner's switch, so coord's own `effects_not_applied`
+ * keeps listing `ci_node_config_enabled`; this is what says whether THIS hop
+ * did.
+ */
+export interface CiNodeRepublish {
+  status: string;
+  reason: string | null;
+  detail: string | null;
+}
+
+/** Parse `ci_node_republish`. `null` when not served (an older backend). */
+export function parseCiNodeRepublish(v: unknown): CiNodeRepublish | null {
+  if (!isRecord(v)) return null;
+  const status = str(v.status);
+  if (status === null) return null;
+  return { status, reason: str(v.reason), detail: str(v.detail) };
+}
+
+/** Coord's reason for a `declined` re-publish a NEWER directive replaced. */
+const SUPERSEDED_BY_NEWER = "superseded_by_newer";
+
+/**
+ * True when the re-publish settled the runner's switch: sent now, stored for
+ * the runner's next connect, or replaced by a newer directive for the same
+ * device (which is the one in force).
+ */
+function republishSettled(r: CiNodeRepublish): boolean {
+  return (
+    r.status === "published" ||
+    r.status === "stored_unpublished" ||
+    (r.status === "declined" && r.reason === SUPERSEDED_BY_NEWER)
+  );
+}
+
+/**
+ * Drop coord's `ci_node_config_enabled` entry once the re-publish settled the
+ * runner's switch. Any other outcome leaves coord's entry standing: the
+ * switch was not changed.
+ */
+export function reconcileNotApplied(
+  notApplied: EffectNotApplied[] | null,
+  republish: CiNodeRepublish | null
+): EffectNotApplied[] | null {
+  if (notApplied === null || republish === null) return notApplied;
+  if (!republishSettled(republish)) return notApplied;
+  return notApplied.filter((e) => e.effect !== "ci_node_config_enabled");
+}
+
+/**
+ * The re-publish outcome the operator must read, in words, or `null` when
+ * there is nothing to say (published, or nothing stored to publish).
+ */
+export function describeCiNodeRepublish(
+  r: CiNodeRepublish | null
+): string | null {
+  if (r === null) return null;
+  const why = [r.reason, r.detail].filter((x) => x !== null).join(": ");
+  // Whoever reads this may not own the machine, and the environment page
+  // lists only the caller's own machines; nor can this panel re-send it (the
+  // current role's button is disabled). So the remedy is the owner's.
+  const remedy =
+    "This panel cannot re-send it: ask the machine's owner to re-save its CI-node settings.";
+  if (r.status === "declined" && r.reason === SUPERSEDED_BY_NEWER)
+    return "A newer CI-node setting for this machine reached coord first, so that one is in force.";
+  switch (r.status) {
+    case "published":
+      return null;
+    case "stored_unpublished":
+      return "The runner's CI-node switch was stored by coord and reaches the runner when it next connects.";
+    case "declined":
+      return `Coord did not send the runner's CI-node switch${why ? ` (${why})` : ""}. ${remedy}`;
+    case "failed":
+      return `The runner's CI-node switch was not re-sent${why ? ` (${why})` : ""}. ${remedy}`;
+    case "skipped":
+      // Nothing stored, or a CI-host row: coord's own entry (if any) says it.
+      return null;
+    default:
+      return `The runner's CI-node switch re-send answered "${r.status}"${why ? ` (${why})` : ""}.`;
+  }
+}
+
+/**
  * Coord's `live_sessions_on_machine` in words. `null` from coord means NOT
  * MEASURED (a CI-host write, or an unreadable count) — never zero.
  * `undefined` = the field was not served at all.
