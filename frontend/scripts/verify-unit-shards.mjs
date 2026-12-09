@@ -68,14 +68,18 @@
  *                      timing record;
  *   max_test_seconds   the slowest shard's TEST time, by its own report
  *                      ({@link reportWallSeconds}): a lower bound on its job
- *                      time, which also counts checkout, install and setup;
+ *                      time, which also counts checkout, install and setup.
+ *                      `unknown` unless every expected shard was read once
+ *                      with a report that gives its test time;
  *   headroom_pct       100 x (1 - max_shard_seconds / bound_seconds), rounded.
  * A field reads `unknown` when nothing it needs could be read.
  *
  * When max_shard_seconds exceeds 70% of the bound, a `::warning` comes first:
  * the frontend twin of backend-ci's soft budget. When it is unknown the
- * warning reads max_test_seconds instead, a lower bound, so it fires only when
- * the tests alone are past the budget, and it says the job time is unknown. An
+ * warning reads the slowest test time among the shards read instead, a lower
+ * bound, so it fires only when the tests alone are past the budget; it says
+ * the job time is unknown and, when not every shard's test time was read, that
+ * a slower shard may be among the rest. An
  * ok lane whose job time is unknown draws a second warning naming the shards
  * with no timing record. Timing never decides the verdict. With `--write-durations
  * <file>`, an ok lane also writes the proposed `test-durations.json` from its
@@ -189,6 +193,7 @@ const LIST_LIMIT = 10;
  * @property {number | null} tests
  * @property {number | null} maxShardSeconds
  * @property {number | null} maxTestSeconds
+ * @property {number | null} slowestReadTestSeconds the slowest test time among the shards read: maxTestSeconds on a whole set, otherwise a lower bound on it
  * @property {number | null} headroomPct
  * @property {number} exit
  * @property {string[]} problems
@@ -451,7 +456,8 @@ function listed(items) {
 }
 
 /**
- * The result's fields, computed over whatever could be read.
+ * The result's fields, computed over whatever could be read. The lane's maxima
+ * are read only over a whole set: every expected shard, each read once.
  * @param {{ verdict: string, lane: string, expected: number | null, boundSeconds: number | null, problems: string[], shards: Shard[] }} state
  * @returns {LaneResult}
  */
@@ -490,7 +496,7 @@ function summarize({
     const wall = reportWallSeconds(report);
     if (wall !== null) walls.push(wall);
   }
-  const maxTestSeconds = walls.length === 0 ? null : Math.max(...walls);
+  const slowestReadTestSeconds = walls.length === 0 ? null : Math.max(...walls);
   /** @type {number[]} */
   const jobs = [];
   /** @type {string[]} */
@@ -499,9 +505,10 @@ function summarize({
     if (timing === null) untimed.push(dirname(manifestPath));
     else jobs.push(timingSeconds(timing));
   }
-  // The slowest of SOME shards is not the lane's slowest: every expected
-  // shard, each read once and timed, or none. A shard that never arrived is
-  // not in `untimed`, so the shards found cannot say the set is whole.
+  // The slowest of SOME shards is not the lane's slowest, in job time or in
+  // test time: every expected shard, each read once and measured, or none. A
+  // shard that never arrived is not in `untimed`, so the shards found cannot
+  // say the set is whole.
   const everyShardOnce =
     expected !== null &&
     shards.length === expected &&
@@ -514,6 +521,10 @@ function summarize({
     !everyShardOnce || jobs.length === 0 || untimed.length > 0
       ? null
       : Math.max(...jobs);
+  const maxTestSeconds =
+    everyShardOnce && walls.length === shards.length
+      ? slowestReadTestSeconds
+      : null;
   const headroomPct =
     maxShardSeconds === null || boundSeconds === null
       ? null
@@ -528,6 +539,7 @@ function summarize({
     tests,
     maxShardSeconds,
     maxTestSeconds,
+    slowestReadTestSeconds,
     headroomPct,
     exit: verdict === "ok" ? 0 : 1,
     problems,
@@ -758,31 +770,43 @@ export function formatLaneLine(result) {
 
 /**
  * The soft-budget warning, or null when the slowest shard is within 70% of
- * the bound. It reads the slowest shard's job time; when that is unknown, its
- * test time, a lower bound on the job time, so it never warns falsely, and it
- * says which it read.
+ * the bound. It reads the slowest shard's job time; when that is unknown, the
+ * slowest test time among the shards read, a lower bound on the job time of
+ * the slowest shard, so it never warns falsely. It says which it read, and
+ * whether every shard's test time was among them.
  * @param {LaneResult} result
  * @returns {string | null}
  */
 export function softBudgetWarning(result) {
-  const { maxShardSeconds, maxTestSeconds, boundSeconds } = result;
+  const {
+    maxShardSeconds,
+    maxTestSeconds,
+    slowestReadTestSeconds,
+    boundSeconds,
+  } = result;
   if (boundSeconds === null) return null;
   const jobKnown = maxShardSeconds !== null;
-  const seconds = jobKnown ? maxShardSeconds : maxTestSeconds;
+  const whole = jobKnown || maxTestSeconds !== null;
+  const seconds = jobKnown ? maxShardSeconds : slowestReadTestSeconds;
   if (seconds === null || seconds <= SOFT_BUDGET_SHARE * boundSeconds) {
     return null;
   }
   const share = Math.round((100 * seconds) / boundSeconds);
   const measured = jobKnown
     ? "the slowest shard's job ran"
-    : "the slowest shard's tests alone ran";
+    : whole
+      ? "the slowest shard's tests alone ran"
+      : "the slowest shard read ran its tests alone in";
   const unknownJob = jobKnown
     ? ""
     : " Its job time, which also counts checkout, install and setup, is unknown, so the job is further along than this.";
+  const partial = whole
+    ? ""
+    : " Not every expected shard's test time was read, so a slower shard may be among the rest.";
   return annotation(
     "warning",
     `Unit tests (${result.lane}) soft budget`,
-    `${measured} ${shownSeconds(seconds)} s, ${share}% of the ${boundSeconds} s job bound (soft budget ${Math.round(SOFT_BUDGET_SHARE * 100)}%): add a shard or refresh test-durations.json before the bound cancels one.${unknownJob}`
+    `${measured} ${shownSeconds(seconds)} s, ${share}% of the ${boundSeconds} s job bound (soft budget ${Math.round(SOFT_BUDGET_SHARE * 100)}%): add a shard or refresh test-durations.json before the bound cancels one.${unknownJob}${partial}`
   );
 }
 

@@ -401,7 +401,7 @@ describe("verifyLane, how it reads", () => {
     ]);
   });
 
-  it("reads no lane job time unless every expected shard of this run arrived once", () => {
+  it("reads no lane job or test time unless every expected shard of this run arrived once", () => {
     // Every shard found is timed, but shard 2 never arrived.
     writeShard(1, { timing: timing(950) });
     const missing = verify();
@@ -409,6 +409,8 @@ describe("verifyLane, how it reads", () => {
     expect(missing.untimed).toEqual([]);
     expect(missing.maxShardSeconds).toBeNull();
     expect(missing.headroomPct).toBeNull();
+    expect(missing.maxTestSeconds).toBeNull();
+    expect(missing.slowestReadTestSeconds).toBe(60);
 
     // Both arrived and are timed, but they come from a three-shard run.
     writeShard(1, {
@@ -423,6 +425,37 @@ describe("verifyLane, how it reads", () => {
     expect(otherRun.verdict).toBe("missing_shard");
     expect(otherRun.untimed).toEqual([]);
     expect(otherRun.maxShardSeconds).toBeNull();
+    expect(otherRun.maxTestSeconds).toBeNull();
+  });
+
+  it("reads no lane job or test time when two artifacts claim one shard", () => {
+    // Two timed artifacts claim shard 1 of 2, and shard 2's never arrived:
+    // as many artifacts as expected shards, but not every shard once.
+    writeShard(1, { timing: timing(950) });
+    writeShard(2, {
+      manifest: manifest(1, SPLIT[0]),
+      report: report(SPLIT[0], { seconds: 70 }),
+      timing: timing(900),
+    });
+    const result = verify();
+    expect(result.verdict).toBe("missing_shard");
+    expect(result.shards).toBe(2);
+    expect(result.untimed).toEqual([]);
+    expect(result.maxShardSeconds).toBeNull();
+    expect(result.headroomPct).toBeNull();
+    expect(result.maxTestSeconds).toBeNull();
+    expect(result.slowestReadTestSeconds).toBe(70);
+  });
+
+  it("reads no lane test time when a shard's report is absent, though its job time is whole", () => {
+    // Every shard arrived once and is timed, but shard 2 has no report.
+    writeShard(1, { report: report(SPLIT[0], { seconds: 90 }) });
+    writeShard(2, { report: null });
+    const result = verify();
+    expect(result.verdict).toBe("missing_shard");
+    expect(result.maxTestSeconds).toBeNull();
+    expect(result.slowestReadTestSeconds).toBe(90);
+    expect(result.maxShardSeconds).toBe(100);
   });
 
   it("unreadable: the artifacts directory does not exist", () => {
@@ -558,6 +591,31 @@ describe("the command line", () => {
     );
     expect(out.at(-1)).toBe(
       "unit-lane: verdict=ok lane=oss shards=2 order=longest files=4 tests=8 max_shard_seconds=unknown max_test_seconds=900.0 bound_seconds=1200 headroom_pct=unknown exit=0"
+    );
+  });
+
+  it("with a shard missing, warns on the test time of the shards read, says a slower one may be missing, and prints no lane maximum", () => {
+    writeShard(1, {
+      report: report(SPLIT[0], { seconds: 900 }),
+      timing: timing(950),
+    });
+    const { code, out } = run([
+      "--lane",
+      "oss",
+      "--expected",
+      "2",
+      "--bound-seconds",
+      "1200",
+      dir,
+    ]);
+    expect(code).toBe(1);
+    const warnings = out.filter((l) => l.startsWith("::warning "));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(
+      /^::warning title=Unit tests \(oss\) soft budget::the slowest shard read ran its tests alone in 900\.0 s, 75%25 of the 1200 s job bound .* is unknown, so the job is further along than this\. Not every expected shard's test time was read, so a slower shard may be among the rest\.$/
+    );
+    expect(out.at(-1)).toMatch(
+      /^unit-lane: verdict=missing_shard .* max_shard_seconds=unknown max_test_seconds=unknown bound_seconds=1200 headroom_pct=unknown exit=1$/
     );
   });
 
@@ -892,6 +950,14 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
       expect(gate.env.EXPECTED_SHARDS).toBe(String(n));
       expect([gate.needs].flat()).toEqual([shardId]);
       expect(gate.if).toBe("always()");
+      // The count the check names and the gate's texts carry is read, never
+      // written: `strategy.job-total` is the matrix's length.
+      expect(shards.name).toBe(
+        `${gate.name} (shard \${{ matrix.shard }}/\${{ strategy.job-total }})`
+      );
+      const assert = stepOf(gateId, "Assert every shard succeeded").run;
+      expect(assert).toContain(`(shard N/\${EXPECTED_SHARDS})`);
+      expect(assert).not.toMatch(/shard N\/\d|\d+-minute/);
     });
 
     it("passes every checker call the shard job's own bound, in seconds", () => {
@@ -950,6 +1016,21 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
         stepOf(gateId, "Download the shards' manifests and reports").with
           .pattern
       ).toBe(`unit-${lane}-*`);
+    });
+
+    it("on a push to main, writes the proposed durations where the upload reads them", () => {
+      const onMain =
+        "github.event_name == 'push' && github.ref == 'refs/heads/main'";
+      const written = /^\$\{\{ \((.*)\) && '([^']+)' \|\| '' \}\}$/.exec(
+        stepOf(gateId, "Prove every collected file ran exactly once").env
+          .WRITE_DURATIONS
+      );
+      expect(written).not.toBeNull();
+      expect(written[1]).toBe(onMain);
+      const upload = stepOf(gateId, "Upload the proposed test durations");
+      expect(upload.if).toBe(`success() && ${onMain}`);
+      expect(upload.with.name).toBe(`test-durations-proposed-${lane}`);
+      expect(upload.with.path).toBe(written[2]);
     });
 
     it("runs the gate's checker with this lane and the gate's shard count", () => {

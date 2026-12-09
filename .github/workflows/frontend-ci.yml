@@ -272,7 +272,7 @@ jobs:
           # The per-site text the shared body interpolates.
           JOB_LABEL: Frontend CI lint and type-check
           BUDGET_STAKES: >-
-            A cancel at the bound reds this check with zero failing steps, and coord holds a pull request on any check row that is not green, so each such cancel costs a re-run and a pull request that waits.
+            A cancel at the bound reds this check with zero failing steps, and coord holds a pull request on any check row that ends other than success, neutral or skipped, a cancel included, so each such cancel costs a re-run and a pull request that waits.
         run: |
           set -uo pipefail
 
@@ -317,10 +317,12 @@ jobs:
   #
   # The shard count is 4 in three places that move together: this matrix, the
   # `/4` of the test step's `--shard`, and `unit-oss-gate`'s EXPECTED_SHARDS.
-  # frontend/scripts/verify-unit-shards.test.mjs asserts they agree, and that
-  # every `--bound-seconds` here is this job's `timeout-minutes` in seconds.
+  # The job's name reads it from `strategy.job-total`, and the gate's texts
+  # from EXPECTED_SHARDS. frontend/scripts/verify-unit-shards.test.mjs asserts
+  # all of this, and that every `--bound-seconds` here is this job's
+  # `timeout-minutes` in seconds.
   unit-oss:
-    name: Unit tests (OSS) (shard ${{ matrix.shard }}/4)
+    name: Unit tests (OSS) (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     # Per shard, sized against the loaded mode (the plan's D4): about 44-54 s
     # of setup plus about 1320 / 4 = 330 s of tests (1320 s is the largest
     # composed unit step measured, attempt 1 of run 48089882358; no loaded run
@@ -469,7 +471,7 @@ jobs:
               exit 1
               ;;
             *)
-              echo "::error title=A Unit tests (OSS) shard did not pass::The shard matrix concluded '${SHARDS_RESULT}'. Open the 'Unit tests (OSS) (shard N/4)' checks to see which shard, and read its unit-shard line before assuming a test regression - a shard cancelled at its 20-minute bound concludes 'cancelled' with zero failing steps."
+              echo "::error title=A Unit tests (OSS) shard did not pass::The shard matrix concluded '${SHARDS_RESULT}'. Open the 'Unit tests (OSS) (shard N/${EXPECTED_SHARDS})' checks to see which shard, and read its unit-shard line before assuming a test regression - a shard cancelled at its job's timeout-minutes bound concludes 'cancelled' with zero failing steps."
               exit 1
               ;;
           esac
@@ -726,10 +728,11 @@ jobs:
     name: Composed cloud build (with @qontinui/cloud-control)
     # One cloud-control commit for the whole composed lane: see
     # `cloud-control-head`. `!cancelled()` runs this job when that read
-    # failed too, so this check goes red rather than ending skipped, which a
-    # required-check rule counts as passing: "Require cloud-control's head"
-    # is the step that reds it. `!cancelled()` rather than `always()`, so a
-    # superseded run does not start a 30-minute build.
+    # failed too, so this check goes red rather than ending skipped, which
+    # coord's merge gate and a required-check rule both count as passing:
+    # "Require cloud-control's head" is the step that reds it. `!cancelled()`
+    # rather than `always()`, so a superseded run does not start a 30-minute
+    # build.
     needs: [cloud-control-head]
     if: ${{ !cancelled() }}
     # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-16g] | [ubuntu-latest]
@@ -890,11 +893,12 @@ jobs:
   #
   # The shard count is 4 in three places that move together: this matrix, the
   # `/4` of the test step's `--shard`, and `unit-composed-gate`'s
-  # EXPECTED_SHARDS. frontend/scripts/verify-unit-shards.test.mjs asserts they
-  # agree, and that every `--bound-seconds` here is this job's
+  # EXPECTED_SHARDS. The job's name reads it from `strategy.job-total`, and the
+  # gate's texts from EXPECTED_SHARDS. frontend/scripts/verify-unit-shards.test.mjs
+  # asserts all of this, and that every `--bound-seconds` here is this job's
   # `timeout-minutes` in seconds.
   unit-composed:
-    name: Unit tests (composed) (shard ${{ matrix.shard }}/4)
+    name: Unit tests (composed) (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     # One cloud-control commit for the whole composed lane: see
     # `cloud-control-head`.
     needs: [cloud-control-head]
@@ -1036,7 +1040,7 @@ jobs:
               exit 1
               ;;
             *)
-              echo "::error title=A Unit tests (composed) shard did not pass::The shard matrix concluded '${SHARDS_RESULT}'. Open the 'Unit tests (composed) (shard N/4)' checks to see which shard, and read its unit-shard line before assuming a test regression - a shard cancelled at its 20-minute bound concludes 'cancelled' with zero failing steps."
+              echo "::error title=A Unit tests (composed) shard did not pass::The shard matrix concluded '${SHARDS_RESULT}'. Open the 'Unit tests (composed) (shard N/${EXPECTED_SHARDS})' checks to see which shard, and read its unit-shard line before assuming a test regression - a shard cancelled at its job's timeout-minutes bound concludes 'cancelled' with zero failing steps."
               exit 1
               ;;
           esac
