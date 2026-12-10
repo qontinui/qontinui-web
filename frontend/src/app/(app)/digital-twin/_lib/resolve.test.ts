@@ -119,9 +119,17 @@ describe("resolveSubspaces", () => {
   const noneBuiltId = manifest.subspaces.find(
     (s) => s.query_kind === "none" && s.research_status === "implemented"
   )!.id;
-  const nonePlannedId = manifest.subspaces.find(
+  // Read off the manifest. Since 2.3.0 the only such row is `harness`; when it
+  // is built, another planned, unprobed row (or a fixture) must take its place.
+  const nonePlanned = manifest.subspaces.find(
     (s) => s.query_kind === "none" && s.research_status === "planned"
-  )!.id;
+  );
+  if (!nonePlanned) {
+    throw new Error(
+      "resolve.test.ts needs a manifest row with query_kind none and research_status planned"
+    );
+  }
+  const nonePlannedId = nonePlanned.id;
   const noneNotBuiltId = manifest.subspaces.find(
     (s) => s.query_kind === "none" && s.research_status === "not-yet"
   )!.id;
@@ -413,7 +421,9 @@ describe("resolveSubspaces joined to coord's catalog", () => {
     );
     expect(outbound.cellStatus).toBe("implemented");
     expect(outbound.doorShape).toBe("envelope");
-    expect(outbound.metrics).toEqual(outboundEnvelope({ drift: "burning", ageSeconds: 12 }));
+    expect(outbound.metrics).toEqual(
+      outboundEnvelope({ drift: "burning", ageSeconds: 12 })
+    );
   });
 
   it("keeps a report door's cell served — neither healthy nor partial", () => {
