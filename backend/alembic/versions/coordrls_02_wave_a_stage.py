@@ -41,8 +41,8 @@ transaction of its own (plan D7):
 Each step is idempotent (``DROP POLICY IF EXISTS`` before every
 ``CREATE POLICY``, in the same transaction), so a migrator retry after a lock
 timeout resumes rather than failing on the tables already done. A table whose
-transaction fails is rolled back whole: it is left with neither a policy nor
-row-level security, never with one and not the other.
+transaction fails is rolled back whole, to the state it was in before (fully
+staged or untouched), never half-done.
 
 The tenant predicate is written inline in every policy — coord has no SQL
 functions, and an inline STABLE expression is index-usable (plan D5)::
