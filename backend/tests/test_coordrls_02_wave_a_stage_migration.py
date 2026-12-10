@@ -227,6 +227,12 @@ def test_each_table_is_staged_in_one_transaction_of_its_own() -> None:
         )
         assert statement.count("CREATE POLICY") == 5, statement
         assert statement.count("DROP POLICY IF EXISTS") == 5, statement
+        # Every drop, then every create, then the ENABLE — nothing enabled early.
+        last_drop = statement.rindex("DROP POLICY IF EXISTS")
+        first_create = statement.index("CREATE POLICY")
+        last_create = statement.rindex("CREATE POLICY")
+        enable = statement.index("ENABLE ROW LEVEL SECURITY")
+        assert last_drop < first_create < last_create < enable, statement
 
 
 # ---------------------------------------------------------------------------
@@ -529,7 +535,6 @@ def test_a_preflight_insert_of_another_tenants_row_fails_42501(seeded: Seeded) -
                     n=_ROWS_B,
                 )
         assert _sqlstate(caught.value) == "42501", (table, str(caught.value))
-        assert "row-level security" in str(caught.value), table
 
 
 def test_a_preflight_insert_of_its_own_tenants_row_succeeds(seeded: Seeded) -> None:

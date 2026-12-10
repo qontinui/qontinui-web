@@ -40,7 +40,9 @@ transaction of its own (plan D7):
 
 Each step is idempotent (``DROP POLICY IF EXISTS`` before every
 ``CREATE POLICY``, in the same transaction), so a migrator retry after a lock
-timeout resumes rather than failing on the tables already done.
+timeout resumes rather than failing on the tables already done. A table whose
+transaction fails is rolled back whole: it is left with neither a policy nor
+row-level security, never with one and not the other.
 
 The tenant predicate is written inline in every policy — coord has no SQL
 functions, and an inline STABLE expression is index-usable (plan D5)::
@@ -270,9 +272,12 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Un-stage wave A table by table, then drop the canary ledger."""
+    # Every step is its own transaction, so the 3s lock bound never leaks into
+    # the batch transaction alembic reopens for the revisions downgraded next.
     with op.get_context().autocommit_block():
         for table, _shape in reversed(WAVE_A):
             op.execute(unstage_table_sql(table))
-
-    op.execute("SET LOCAL lock_timeout = '3s'")
-    op.execute(f"DROP TABLE IF EXISTS {CANARY_TABLE}")
+        op.execute(
+            f"BEGIN; SET LOCAL lock_timeout = '3s'; "
+            f"DROP TABLE IF EXISTS {CANARY_TABLE}; COMMIT"
+        )
