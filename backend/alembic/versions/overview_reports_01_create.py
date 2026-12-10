@@ -1,7 +1,7 @@
 """overview.* — stakeholder reports: reports, report_versions, report_snapshots
 
 Revision ID: overview_reports_01_create
-Revises: repair_flake_reasons_01_partial_idx
+Revises: livehead_01
 Create Date: 2026-11-08
 
 Phase 1 of ``2026-11-07-interactive-stakeholder-reports-in-the-project-overview``:
@@ -74,7 +74,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "overview_reports_01_create"
-down_revision: str | Sequence[str] | None = "repair_flake_reasons_01_partial_idx"
+down_revision: str | Sequence[str] | None = "livehead_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
