@@ -224,10 +224,22 @@ import {
   RUNNER_SESSION_BADGE_CLASS,
 } from "@/components/operations/runnerStatus";
 import {
+  CI_REGISTRATION_ATTENTION_BY_KIND,
+  CI_REGISTRATION_AUTHOR_GLYPH_KINDS,
+  CI_REGISTRATION_BADGE_CLASS,
+  MAINTENANCE_LEVER_ATTENTION_BY_KIND,
+  MAINTENANCE_LEVER_AUTHOR_GLYPH_KINDS,
+  MAINTENANCE_LEVER_BADGE_CLASS,
+} from "@/components/operations/maintenanceStatus";
+import {
   COORD_CREDENTIAL_ATTENTION_BY_POSTURE,
   COORD_CREDENTIAL_AUTHOR_GLYPH_KINDS,
   COORD_CREDENTIAL_BADGE_CLASS,
 } from "@/components/operations/coordCredentialStatus";
+import {
+  LANE_FRESHNESS_ATTENTION_BY_KIND,
+  LANE_FRESHNESS_PALETTE,
+} from "@/components/operations/laneFreshnessStatus";
 // The computers console — plan
 // `2026-09-30-the-fleet-machine-is-not-a-first-class-coord-entity-and-coord-has-no-resource-model`
 // Phase 5. One module declares three orthogonal tables (the computer's
@@ -321,10 +333,20 @@ import {
   CI_REPO_AUTHOR_GLYPH_KINDS,
   CI_REPO_BADGE_CLASS,
 } from "@/app/(app)/admin/coord/ci/_lib/ciDashboardStatus";
+// The Train tab's per-repo CI strip — its main-verdict badge. Plan
+// `2026-09-13-a-push-only-deploy-workflow-reds-main-and-no-pr-can-clear-it`.
+import {
+  CI_VERDICT_ATTENTION_BY_VERDICT,
+  CI_VERDICT_AUTHOR_GLYPH_KINDS,
+  CI_VERDICT_BADGE_CLASS,
+} from "@/components/operations/ciVerdictStatus";
 import {
   CAPABILITY_ATTENTION_BY_STATE,
   CAPABILITY_AUTHOR_GLYPH_KINDS,
   CAPABILITY_BADGE_CLASS,
+  DATABASE_ATTENTION_BY_STATE,
+  DATABASE_AUTHOR_GLYPH_KINDS,
+  DATABASE_BADGE_CLASS,
   WEDGE_ATTENTION_BY_STATE,
   WEDGE_AUTHOR_GLYPH_KINDS,
   WEDGE_BADGE_CLASS,
@@ -705,11 +727,26 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     },
   },
   {
+    // Which of a machine's sample lanes went quiet (plan
+    // `2026-11-04-devops-a-silent-wsl-lane-reads-healthy-because-freshness-
+    // is-graded-on-the-newest-lane`, Done-when 5). `unknown` is amber BY FLOOR
+    // and rendered: a failed or absent per-lane read must never pass for
+    // "no stale lanes", which is the newest-lane defect itself.
+    surface: "lane freshness (/admin/coord/devops)",
+    module: "components/operations/laneFreshnessStatus.ts",
+    attentionByKind: LANE_FRESHNESS_ATTENTION_BY_KIND,
+    palette: {
+      badgeClass: LANE_FRESHNESS_PALETTE.badgeClass,
+      authorGlyphKinds:
+        LANE_FRESHNESS_PALETTE.authorGlyphKinds as ReadonlySet<string>,
+    },
+  },
+  {
     // One row per session on a runner being wound down. `unknown` is amber BY
     // FLOOR and rendered, not skipped: a session whose readiness report is
     // stale may still be blocking the rebuild the operator is waiting on
     // (plan `2026-09-13-drained-runner-never-reaches-idle` Phase 8).
-    surface: "runner wind-down (/admin/coord/runners)",
+    surface: "runner wind-down (/admin/coord/machine-maintenance)",
     module: "components/operations/runnerStatus.ts",
     attentionByKind: RUNNER_SESSION_ATTENTION_BY_KIND,
     palette: {
@@ -743,6 +780,25 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     },
   },
   {
+    // Coord's runner-database verdict on the same machine rows — plan
+    // `2026-11-27-devops-runner-database-degraded-is-invisible-to-coord`
+    // Phase 6. Red only on coord's `boot_without_database` reason with a
+    // known onset and a sustain source, as coord fires (the degraded arm,
+    // breaker opened at boot): on its placeholder-DSN boot
+    // paths the runner cannot recover in-process, and coord keys its critical
+    // alert on that reason, as this kind does (two degraded-arm boot paths
+    // hold a real URL and recover once the database answers). A breaker that
+    // opened at runtime, on either arm, is amber (its own trial closes it);
+    // `unknown` amber by floor.
+    surface: "runner database (/admin/coord/devops)",
+    module: "components/operations/runnerReportStatus.ts",
+    attentionByKind: DATABASE_ATTENTION_BY_STATE,
+    palette: {
+      badgeClass: DATABASE_BADGE_CLASS,
+      authorGlyphKinds: DATABASE_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
+  {
     surface: "domain cost verdict (/overview)",
     module: "components/operations/domainCostStatus.ts",
     attentionByKind: DOMAIN_COST_VERDICT_ATTENTION_BY_KIND,
@@ -750,6 +806,34 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
       badgeClass: DOMAIN_COST_VERDICT_BADGE_CLASS,
       authorGlyphKinds:
         DOMAIN_COST_VERDICT_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
+  {
+    // One row per maintenance lever (agent work, CI) on the machine being
+    // prepared for a restart (plan
+    // `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place` §D7).
+    // A partial CI pause, a hand-restored label and "no CI host linked" are
+    // `author` — each stays as it is until an operator acts.
+    surface: "maintenance lever (/admin/coord/machine-maintenance)",
+    module: "components/operations/maintenanceStatus.ts",
+    attentionByKind: MAINTENANCE_LEVER_ATTENTION_BY_KIND,
+    palette: {
+      badgeClass: MAINTENANCE_LEVER_BADGE_CLASS,
+      authorGlyphKinds:
+        MAINTENANCE_LEVER_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
+  {
+    // One row per GitHub registration of the machine's CI host. `busy` and an
+    // idle reading taken BEFORE the pause are `waiting` — both clear on their
+    // own (the job finishes; the next registrar poll lands).
+    surface: "CI registration (/admin/coord/machine-maintenance)",
+    module: "components/operations/maintenanceStatus.ts",
+    attentionByKind: CI_REGISTRATION_ATTENTION_BY_KIND,
+    palette: {
+      badgeClass: CI_REGISTRATION_BADGE_CLASS,
+      authorGlyphKinds:
+        CI_REGISTRATION_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
     },
   },
   // --- the consolidated sessions console ------------------------------------
@@ -952,6 +1036,15 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     palette: {
       badgeClass: CI_REPO_BADGE_CLASS,
       authorGlyphKinds: CI_REPO_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
+  {
+    surface: "CI repo strip (/admin/coord/pipeline, Train tab)",
+    module: "components/operations/ciVerdictStatus.ts",
+    attentionByKind: CI_VERDICT_ATTENTION_BY_VERDICT,
+    palette: {
+      badgeClass: CI_VERDICT_BADGE_CLASS,
+      authorGlyphKinds: CI_VERDICT_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
     },
   },
   {

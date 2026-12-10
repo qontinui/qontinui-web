@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { AlertTriangle, Loader2, Plus, RefreshCw, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -156,6 +157,58 @@ export interface DispatchRefusal {
   fixableHere: boolean;
   /** The refusing system's own explanation, when it gave one. */
   detail: string | null;
+  /**
+   * True when nothing was refused and delivery is only DEFERRED: the
+   * coordinator stored the settings and the machine applies them on its next
+   * connect. Rendered without the destructive tone.
+   */
+  deferred?: boolean;
+  /**
+   * True when the coordinator ACCEPTED the save (a 2xx) but did not send it:
+   * nothing was refused, so it is rendered without the destructive tone, and
+   * Apply stays off for an unchanged re-send while this verdict is shown. The
+   * verdict is recorded with the save, so a reload reads it back (a GET
+   * carries it with `dispatched` null, see {@link withRecordedVerdict}) and
+   * Apply stays off after the reload too, until the next save replaces it.
+   */
+  notRefused?: boolean;
+  /**
+   * True for the one accepted-but-not-sent reason the coordinator names: a
+   * newer change for the same machine is held and will be used instead.
+   */
+  superseded?: boolean;
+}
+
+/**
+ * True when `state` is a READ carrying the verdict recorded for the last save:
+ * `dispatched` is null (a GET attempts nothing) but `dispatch_status` or
+ * `dispatch_error` records what coord answered when the save at
+ * `requested_at` was dispatched. A refusal coord sent with no machine code
+ * is recorded with a status and a null error, so either field counts. The
+ * verdict describes that save only and says nothing about the machine since.
+ */
+export function isRecordedVerdict(state: CiNodeConfigState): boolean {
+  return (
+    state.dispatched === null &&
+    state.configured &&
+    (state.dispatch_status !== null || state.dispatch_error !== null)
+  );
+}
+
+/**
+ * The one place a read's recorded verdict is mapped onto the PUT-time shape:
+ * a recorded verdict is classified as the `dispatched: false` answer that
+ * produced it, so the refusal card and Apply behave after a reload as they
+ * did right after the Apply. One detail is not recorded: a read carries no
+ * `consent_relay_errors`, so a save where several consent-relay choices
+ * failed is headlined by the first one only. Every other state is returned unchanged; in
+ * particular a read with no recorded verdict (all three `dispatch_*` null)
+ * stays `dispatched: null` and falls back to {@link savedButUnsent}.
+ */
+export function withRecordedVerdict(
+  state: CiNodeConfigState
+): CiNodeConfigState {
+  return isRecordedVerdict(state) ? { ...state, dispatched: false } : state;
 }
 
 /**
@@ -172,8 +225,9 @@ export interface DispatchRefusal {
  * is not evidence that the answer would have been no.
  */
 export function dispatchRefusalCopy(
-  state: CiNodeConfigState
+  current: CiNodeConfigState
 ): DispatchRefusal | null {
+  const state = withRecordedVerdict(current);
   if (state.dispatched !== false) return null;
   const detail = state.dispatch_detail;
   const status = state.dispatch_status;
@@ -192,25 +246,60 @@ export function dispatchRefusalCopy(
       detail,
     };
   }
-  if (state.dispatch_error === MODEL_ACCESS_NOT_RELAYED) {
-    // Coord answered 2xx and published the other settings, but it predates
-    // the model-access field, so the owner's choice never left it.
+  if (state.dispatch_error === STORED_FOR_NEXT_CONNECT) {
+    // Coord stored the directive but could not publish it now: deferred, not
+    // refused. Whether the machine picks it up by itself depends on its runner
+    // version, which the detail says; the headline claims only what happened.
     return {
       headline:
-        "Sent, but the coordinator does not carry the model-access choice yet, so that choice did not reach the machine.",
+        "Not sent yet: the coordinator saved these settings but could not send them.",
       fixableHere: false,
       detail,
+      deferred: true,
     };
   }
-  if (state.dispatch_error === MODEL_ACCESS_UNCONFIRMED) {
-    // Coord answered 2xx but did not say what it sent: unknown, not a refusal
-    // and not evidence of an older coordinator.
+  if (state.dispatch_error === SUPERSEDED_BY_NEWER) {
+    // Coord answered 2xx but published nothing for THIS save: it already
+    // holds a newer change for the same machine (stored, not necessarily sent
+    // yet) and the machine converges on that. Not a refusal, and not a
+    // delivery to re-send: re-sending this one would undo the newer change.
     return {
       headline:
-        "Sent, but the coordinator's answer did not confirm the model-access choice, so whether it reached the machine is unknown.",
+        "Not sent: the coordinator holds a newer settings change for this machine and will use that instead.",
       fixableHere: false,
       detail,
+      notRefused: true,
+      superseded: true,
     };
+  }
+  if (state.dispatch_error === NOT_DISPATCHED) {
+    // Coord answered 2xx with `dispatched: false` and no reason this app
+    // recognises: accepted, not refused, and not sent.
+    return {
+      headline:
+        "Not sent: the coordinator accepted these settings but did not send them.",
+      fixableHere: false,
+      detail,
+      notRefused: true,
+    };
+  }
+  const relayHeadline = isConsentRelayCode(state.dispatch_error)
+    ? (consentRelayHeadline(
+        state.consent_relay_errors?.length
+          ? state.consent_relay_errors
+          : [state.dispatch_error]
+      ) ?? consentRelayHeadline([state.dispatch_error]))
+    : undefined;
+  if (relayHeadline !== undefined) {
+    // Coord answered 2xx and published the other settings, but a consent or
+    // grant choice is not confirmed: the coordinator predates that field (the
+    // choice never left it), its answer carried another value, or its answer
+    // did not say what it sent (unknown — not a refusal, and not evidence of
+    // an older coordinator). `dispatch_error` names the first such choice;
+    // `consent_relay_errors` names every one, so the headline can too, and a
+    // second is never lost behind the first. A backend predating that field
+    // sends only the code, which still gets its own headline.
+    return { headline: relayHeadline, fixableHere: false, detail };
   }
   if (status === 400 || status === 422) {
     return {
@@ -245,10 +334,199 @@ export function dispatchRefusalCopy(
   };
 }
 
+/** The backend's `dispatch_error` when coord stored the settings but could not
+ *  send them now: the machine applies them on its next connect. */
+export const STORED_FOR_NEXT_CONNECT = "stored_for_next_connect";
+/** The backend's `dispatch_error` when coord answered 2xx but sent nothing:
+ *  it already holds a newer change for the same machine and uses that. */
+export const SUPERSEDED_BY_NEWER = "superseded_by_newer";
+/** The backend's `dispatch_error` when coord answered 2xx with
+ *  `dispatched: false` and no reason the backend recognises. */
+export const NOT_DISPATCHED = "coord_not_dispatched";
 /** The backend's `dispatch_error` when coord did not echo `model_access` back. */
 export const MODEL_ACCESS_NOT_RELAYED = "coord_predates_model_access";
 /** The backend's `dispatch_error` when coord's answer could not confirm it. */
 export const MODEL_ACCESS_UNCONFIRMED = "model_access_unconfirmed";
+/** The backend's `dispatch_error` when coord echoed `model_access` back with
+ *  a different value than the save sent. */
+export const MODEL_ACCESS_ECHO_MISMATCH = "model_access_echo_mismatch";
+/** The same three outcomes for the toolchain-convergence grant. */
+export const CANONICAL_CONVERGE_NOT_RELAYED =
+  "coord_predates_canonical_converge";
+export const CANONICAL_CONVERGE_UNCONFIRMED = "canonical_converge_unconfirmed";
+export const CANONICAL_CONVERGE_ECHO_MISMATCH =
+  "canonical_converge_echo_mismatch";
+
+type ConsentRelayKind = "not_relayed" | "unconfirmed" | "echo_mismatch";
+
+interface ConsentRelayCode {
+  /** The choice it is about, article included, for a combined headline. */
+  noun: string;
+  kind: ConsentRelayKind;
+  /** The headline when this is the only consent-relay problem. */
+  headline: string;
+  /**
+   * What this outcome did on a runner that reads a missing grant as a revoke
+   * (one predating the keep-an-unstated-grant fix), for a combined headline.
+   * Absent when a missing key leaves the runner's value alone.
+   */
+  olderRunnerNote?: string;
+}
+
+const GRANT_DROPPED_NOTE =
+  "On an older runner the settings that did arrive turned toolchain convergence off.";
+const GRANT_MAYBE_DROPPED_NOTE =
+  "If the grant was dropped, an older runner turned toolchain convergence off.";
+
+/**
+ * The consent-relay codes — a 2xx whose echo does not confirm a consent or
+ * grant choice the save made — and how each is told. One table, so a code
+ * that {@link dispatchRefusalCopy} names is exactly a code that
+ * {@link canResendUnchanged} lets the owner re-send.
+ *
+ * The grant's not-carried and unconfirmed headlines say what happened on the
+ * machine, not only what did not: the directive that DID arrive carried no
+ * grant, and a runner predating the keep-an-unstated-grant fix reads a
+ * missing grant as a revoke.
+ */
+const CONSENT_RELAY_CODES: ReadonlyMap<string, ConsentRelayCode> = new Map([
+  [
+    MODEL_ACCESS_NOT_RELAYED,
+    {
+      noun: "the model-access choice",
+      kind: "not_relayed",
+      headline:
+        "Sent, but the coordinator does not carry the model-access choice yet, so that choice did not reach the machine.",
+    },
+  ],
+  [
+    MODEL_ACCESS_UNCONFIRMED,
+    {
+      noun: "the model-access choice",
+      kind: "unconfirmed",
+      headline:
+        "Sent, but the coordinator's answer did not confirm the model-access choice, so whether it reached the machine is unknown.",
+    },
+  ],
+  [
+    MODEL_ACCESS_ECHO_MISMATCH,
+    {
+      noun: "the model-access choice",
+      kind: "echo_mismatch",
+      headline:
+        "Sent, but the coordinator answered with a different model-access choice than this save sent, so the machine may hold a choice you did not make.",
+    },
+  ],
+  [
+    CANONICAL_CONVERGE_NOT_RELAYED,
+    {
+      noun: "the toolchain-convergence grant",
+      kind: "not_relayed",
+      headline:
+        "Sent, but the coordinator does not carry the toolchain-convergence grant yet, so that choice did not reach the machine — and on an older runner the settings that did arrive turned toolchain convergence off.",
+      olderRunnerNote: GRANT_DROPPED_NOTE,
+    },
+  ],
+  [
+    CANONICAL_CONVERGE_UNCONFIRMED,
+    {
+      noun: "the toolchain-convergence grant",
+      kind: "unconfirmed",
+      headline:
+        "Sent, but the coordinator's answer did not confirm the toolchain-convergence grant, so whether it reached the machine is unknown — and if it did not, an older runner turned toolchain convergence off.",
+      olderRunnerNote: GRANT_MAYBE_DROPPED_NOTE,
+    },
+  ],
+  [
+    CANONICAL_CONVERGE_ECHO_MISMATCH,
+    {
+      noun: "the toolchain-convergence grant",
+      kind: "echo_mismatch",
+      headline:
+        "Sent, but the coordinator answered with a different toolchain-convergence grant than this save sent, so the machine may hold a choice you did not make.",
+    },
+  ],
+]);
+
+/** Whether `code` is one of the consent-relay codes in {@link CONSENT_RELAY_CODES}. */
+function isConsentRelayCode(code: string | null): code is string {
+  return code !== null && CONSENT_RELAY_CODES.has(code);
+}
+
+/**
+ * The headline for one answer's consent-relay codes (`consent_relay_errors`,
+ * in field order). One code gets its own headline; several get one that
+ * names every choice, so the headline never names only the first of two
+ * choices that both failed to arrive. Unknown codes are ignored; `undefined`
+ * when none is known.
+ */
+export function consentRelayHeadline(codes: string[]): string | undefined {
+  const known = codes
+    .map((code) => CONSENT_RELAY_CODES.get(code))
+    .filter((entry): entry is ConsentRelayCode => entry !== undefined);
+  const [first] = known;
+  if (first === undefined) return undefined;
+  if (known.length === 1) return first.headline;
+  const nouns = known.map((entry) => entry.noun).join(" and ");
+  const kinds = new Set(known.map((entry) => entry.kind));
+  let lead: string;
+  if (kinds.size === 1 && kinds.has("not_relayed")) {
+    lead = `Sent, but the coordinator does not carry ${nouns} yet, so those choices did not reach the machine.`;
+  } else if (kinds.size === 1 && kinds.has("unconfirmed")) {
+    lead = `Sent, but the coordinator's answer did not confirm ${nouns}, so whether those choices reached the machine is unknown.`;
+  } else {
+    lead = `Sent, but ${nouns} did not reach the machine as chosen.`;
+  }
+  const notes = known.flatMap((entry) =>
+    entry.olderRunnerNote ? [entry.olderRunnerNote] : []
+  );
+  return [lead, ...notes].join(" ");
+}
+
+/**
+ * True when the saved settings have not been sent since they were last saved:
+ * saved here (`requested_at`) after the last accepted send (`dispatched_at`),
+ * or never sent. Read from persisted fields, so it survives a reload. It is
+ * the fallback for a read with NO recorded verdict (coord never answered,
+ * nothing paired, or a row older than the record); a recorded verdict wins
+ * over it, see {@link canResendUnchanged}.
+ */
+export function savedButUnsent(state: CiNodeConfigState): boolean {
+  if (!state.configured || !state.requested_at) return false;
+  if (!state.dispatched_at) return true;
+  return Date.parse(state.requested_at) > Date.parse(state.dispatched_at);
+}
+
+/**
+ * Whether Apply may re-send the saved settings unchanged. Yes when the panel's
+ * own copy tells the owner to apply again: a deferred delivery, the
+ * consent-relay outcomes (model access and the toolchain-convergence grant,
+ * not carried or not confirmed), a transport failure (coord never answered, so
+ * `dispatch_status` is null and the copy says to try again shortly), or — on a
+ * read with no recorded verdict (`dispatched === null`, all three `dispatch_*`
+ * null) — settings saved but not sent since. Also for a save coord accepted
+ * but did not send for no named reason (`coord_not_dispatched`): no newer
+ * change is known that a re-send could undo. Never for a superseded save,
+ * which a re-send would undo. Never for a machine with no runner, and never
+ * for a refusal coord answered (an unchanged re-send would be refused again).
+ *
+ * "Right after Apply" and "after a reload" are the same case: a read carries
+ * the last save's recorded verdict, and {@link withRecordedVerdict} turns it
+ * back into `dispatched: false`, so a superseded save or an answered refusal
+ * falls through to `false` here exactly as the PUT answer did, rather than
+ * reaching the {@link savedButUnsent} fallback.
+ */
+export function canResendUnchanged(current: CiNodeConfigState): boolean {
+  const state = withRecordedVerdict(current);
+  if (state.reachability === "unlinked") return false;
+  if (dispatchRefusalCopy(state)?.deferred) return true;
+  // Accepted but not sent for no named reason: no newer change is known to
+  // exist, so an unchanged re-send is not known to undo one.
+  if (state.dispatch_error === NOT_DISPATCHED) return true;
+  if (isConsentRelayCode(state.dispatch_error)) return true;
+  if (state.dispatched === false && state.dispatch_status === null) return true;
+  return state.dispatched === null && savedButUnsent(state);
+}
 
 /** Mirrors the server's `max_concurrent_builds` bounds (`ge=1, le=64`). */
 export const MAX_CONCURRENT_BUILDS_MIN = 1;
@@ -286,34 +564,59 @@ export function configsEqual(a: CiNodeConfig, b: CiNodeConfig): boolean {
     // change nobody made.
     (a.max_concurrent_builds ?? null) === (b.max_concurrent_builds ?? null) &&
     a.min_free_disk_gb === b.min_free_disk_gb &&
-    // Same normalisation: a stored config predating `model_access` reads as
-    // "not set here", not as a change.
+    // Same normalisation: a stored config predating `model_access` or
+    // `canonical_converge` reads as "not set here", not as a change — and a
+    // grant-only change still enables Apply.
     (a.model_access ?? null) === (b.model_access ?? null) &&
+    (a.canonical_converge ?? null) === (b.canonical_converge ?? null) &&
     a.repo_allowlist.length === b.repo_allowlist.length &&
     a.repo_allowlist.every((r, i) => r === b.repo_allowlist[i])
   );
 }
 
-/** The model-access control's three choices. `machine` is `null` on the wire. */
-export type ModelAccessChoice = "machine" | "on" | "off";
+/**
+ * A consent or grant control's three choices. `machine` is `null` on the
+ * wire: qontinui.io sends nothing for it, and a runner that keeps an unstated
+ * value keeps what it holds.
+ */
+export type ConsentChoice = "machine" | "on" | "off";
 
-export function modelAccessChoice(value: boolean | null): ModelAccessChoice {
+export function consentChoice(value: boolean | null): ConsentChoice {
   if (value === true) return "on";
   if (value === false) return "off";
   return "machine";
 }
 
-const MODEL_ACCESS_CHOICE_VALUE: Record<ModelAccessChoice, boolean | null> = {
+const CONSENT_CHOICE_VALUE: Record<ConsentChoice, boolean | null> = {
   machine: null,
   on: true,
   off: false,
 };
 
-const MODEL_ACCESS_CHOICE_LABEL: Record<ModelAccessChoice, string> = {
+const CONSENT_CHOICES: readonly ConsentChoice[] = ["machine", "on", "off"];
+
+const MODEL_ACCESS_CHOICE_LABEL: Record<ConsentChoice, string> = {
   machine: "Leave as set on the machine",
   on: "On",
   off: "Off",
 };
+
+const CANONICAL_CONVERGE_CHOICE_LABEL: Record<ConsentChoice, string> = {
+  machine: "Leave as set on the machine",
+  on: "Grant",
+  off: "Revoke",
+};
+
+/**
+ * Said under an explicit choice of either consent or grant (On/Off, Grant/
+ * Revoke). The choice is stored with the settings, so it rides along with
+ * EVERY later save from this panel — an unrelated edit re-sends it and
+ * overrides whatever was set on the machine since. "Leave as set on the
+ * machine" is the only way to stop that, so the copy says so where the
+ * choice is made.
+ */
+const CONSENT_RESENT_NOTE =
+  "Every save from this panel sends this choice again, overriding a change made on the machine since; choose Leave as set on the machine to stop sending it.";
 
 /**
  * What the current choice means. `null` is NEVER drawn as "on": qontinui.io
@@ -323,10 +626,114 @@ const MODEL_ACCESS_CHOICE_LABEL: Record<ModelAccessChoice, string> = {
  * on by default.
  */
 export function modelAccessStateText(value: boolean | null): string {
-  if (value === true) return "On: qontinui.io tells the machine to allow it.";
+  if (value === true)
+    return `On: qontinui.io tells the machine to allow it. ${CONSENT_RESENT_NOTE}`;
   if (value === false)
-    return "Off: qontinui.io tells the machine to refuse it.";
+    return `Off: qontinui.io tells the machine to refuse it. ${CONSENT_RESENT_NOTE}`;
   return "Left as set on the machine: qontinui.io sends nothing for this, so the runner keeps the last value it received, from here or set on the machine (on, if it never received one).";
+}
+
+/**
+ * What the current grant choice means. `null` is NEVER drawn as granted or as
+ * revoked: qontinui.io cannot read this machine's grant back, sends nothing
+ * for it, and the runner keeps whatever it holds — so the copy says the page
+ * does not know, rather than guessing either way. "Keeps" is the runner half
+ * of the plan (Phase 1); a runner predating it reads a missing grant as a
+ * revoke, and the copy says that too, because an explicit Grant is the one
+ * choice that keeps the grant on such a machine — but only once the
+ * coordinator carries the grant (plan Phase 2). A coordinator predating it
+ * drops the Grant, the older runner revokes anyway, and the save says so
+ * (`coord_predates_canonical_converge`), so the copy does not promise more.
+ */
+export function canonicalConvergeStateText(value: boolean | null): string {
+  if (value === true)
+    return `Grant: qontinui.io tells the machine a dispatch may converge its toolchains. ${CONSENT_RESENT_NOTE}`;
+  if (value === false)
+    return `Revoke: qontinui.io tells the machine not to, so such dispatches are refused. ${CONSENT_RESENT_NOTE}`;
+  return "Left as set on the machine: qontinui.io cannot see whether this machine holds the grant right now, and sends nothing for it, so the runner keeps whatever it holds — from an earlier save here or set on the machine (off, if it was never set). An older runner cannot keep a grant nothing was sent for and turns it off on any settings change; choose Grant to keep it on there once the coordinator carries the grant — until then, a save with Grant reports that the grant did not reach the machine.";
+}
+
+interface ConsentChoiceFieldProps {
+  /** The control's name: its heading and its button group's label. */
+  label: string;
+  /** What the choice does on this machine, stated BEFORE the control. */
+  body: ReactNode;
+  /** What the choice does not stop or limit, also before the control. */
+  residual: ReactNode;
+  /** Button text for each of the three choices. */
+  choiceLabels: Record<ConsentChoice, string>;
+  /** The sentence under the control saying what the current choice means. */
+  stateText: (value: boolean | null) => string;
+  value: boolean | null;
+  onChange: (next: boolean | null) => void;
+  /**
+   * `data-testid` prefix: the field is `<prefix>`, its residual
+   * `<prefix>-residual`, each choice `<prefix>-<choice>` and the state line
+   * `<prefix>-state` (carrying `data-state`).
+   */
+  testIdPrefix: string;
+}
+
+/**
+ * A consent or grant this surface may set on the machine, as three choices
+ * rather than a switch. A two-state switch has to draw "not set here" as one
+ * of on/off, and once toggled it cannot return to "not set", so an unrelated
+ * save would then send an explicit value — and could re-enable, or revoke,
+ * something the owner set on the machine itself. The consequence, including
+ * what the choice does NOT stop, is stated before the control, as for
+ * `enabled`.
+ */
+function ConsentChoiceField({
+  label,
+  body,
+  residual,
+  choiceLabels,
+  stateText,
+  value,
+  onChange,
+  testIdPrefix,
+}: ConsentChoiceFieldProps) {
+  const current = consentChoice(value);
+  return (
+    <div className="space-y-2" data-testid={testIdPrefix}>
+      <div className="space-y-1">
+        <p className="text-sm font-medium">{label}</p>
+        <p className="text-sm text-muted-foreground">{body}</p>
+        <p
+          className="text-sm text-muted-foreground"
+          data-testid={`${testIdPrefix}-residual`}
+        >
+          {residual}
+        </p>
+      </div>
+      <div
+        className="flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label={label}
+      >
+        {CONSENT_CHOICES.map((choice) => (
+          <Button
+            key={choice}
+            type="button"
+            size="sm"
+            variant={current === choice ? "default" : "outline"}
+            aria-pressed={current === choice}
+            data-testid={`${testIdPrefix}-${choice}`}
+            onClick={() => onChange(CONSENT_CHOICE_VALUE[choice])}
+          >
+            {choiceLabels[choice]}
+          </Button>
+        ))}
+      </div>
+      <p
+        className="text-xs text-muted-foreground"
+        data-testid={`${testIdPrefix}-state`}
+        data-state={current}
+      >
+        {stateText(value)}
+      </p>
+    </div>
+  );
 }
 
 /**
@@ -334,12 +741,7 @@ export function modelAccessStateText(value: boolean | null): string {
  * CI model-access off-switches (plan
  * `2026-10-13-ci-node-runs-model-dependent-eval-steps` D6; the tenant and repo
  * scopes live on Dev Ops ▸ CI). The consequence — including what off does NOT
- * stop (D11) — is stated before the control, as for `enabled`.
- *
- * Three choices, not a switch: a two-state switch has to draw "not set here"
- * as one of on/off, and once toggled it cannot return to "not set", so an
- * unrelated save would then send an explicit value and could re-enable a
- * machine its owner switched off on the machine.
+ * stop (D11) — is stated before the control.
  */
 function ModelAccessField({
   value,
@@ -348,14 +750,11 @@ function ModelAccessField({
   value: boolean | null;
   onChange: (next: boolean | null) => void;
 }) {
-  const current = modelAccessChoice(value);
   return (
-    <div className="space-y-2" data-testid="ci-node-model-access">
-      <div className="space-y-1">
-        <p className="text-sm font-medium">
-          Let CI steps use this machine&apos;s Claude accounts
-        </p>
-        <p className="text-sm text-muted-foreground">
+    <ConsentChoiceField
+      label="Let CI steps use this machine's Claude accounts"
+      body={
+        <>
           A repository can mark CI steps that call a model (its{" "}
           <code className="font-mono text-xs">.qontinui/ci.toml</code> declares{" "}
           <code className="font-mono text-xs">[model]</code>). On this machine
@@ -363,44 +762,72 @@ function ModelAccessField({
           the budget the repository declares; the step itself is never given a
           login. The runner allows it unless it is turned off. Turned off, those
           steps still run, without model access, and their results read UNKNOWN.
-        </p>
-        <p
-          className="text-sm text-muted-foreground"
-          data-testid="ci-node-model-access-residual"
-        >
+        </>
+      }
+      residual={
+        <>
           What off does not stop: CI steps run as your user, so a step that
           deliberately points <code className="font-mono text-xs">claude</code>{" "}
           at this machine&apos;s account files can still use them. Only allow
           repositories you trust.
-        </p>
-      </div>
-      <div
-        className="flex flex-wrap items-center gap-2"
-        role="group"
-        aria-label="Let CI steps use this machine's Claude accounts"
-      >
-        {(["machine", "on", "off"] as const).map((choice) => (
-          <Button
-            key={choice}
-            type="button"
-            size="sm"
-            variant={current === choice ? "default" : "outline"}
-            aria-pressed={current === choice}
-            data-testid={`ci-node-model-access-${choice}`}
-            onClick={() => onChange(MODEL_ACCESS_CHOICE_VALUE[choice])}
-          >
-            {MODEL_ACCESS_CHOICE_LABEL[choice]}
-          </Button>
-        ))}
-      </div>
-      <p
-        className="text-xs text-muted-foreground"
-        data-testid="ci-node-model-access-state"
-        data-state={current}
-      >
-        {modelAccessStateText(value)}
-      </p>
-    </div>
+        </>
+      }
+      choiceLabels={MODEL_ACCESS_CHOICE_LABEL}
+      stateText={modelAccessStateText}
+      value={value}
+      onChange={onChange}
+      testIdPrefix="ci-node-model-access"
+    />
+  );
+}
+
+/**
+ * "Let CI dispatches converge this machine's toolchains" — the device's
+ * canonical-convergence GRANT (plan
+ * `2026-11-28-a-coord-relayed-ci-node-directive-revokes-the-canonical-convergence-grant`
+ * Phase 3). Before it, a remote settings change could not carry the grant at
+ * all, and every one revoked it as a side effect. "Leave as set" is the
+ * default and sends nothing, because this page cannot see the machine's
+ * current grant.
+ */
+function CanonicalConvergeField({
+  value,
+  onChange,
+}: {
+  value: boolean | null;
+  onChange: (next: boolean | null) => void;
+}) {
+  return (
+    <ConsentChoiceField
+      label="Let CI dispatches converge this machine's toolchains"
+      body={
+        <>
+          A repository can require that its builds run at the canonical
+          toolchain versions (its{" "}
+          <code className="font-mono text-xs">.qontinui/ci.toml</code> declares{" "}
+          <code className="font-mono text-xs">[canonical]</code>). With the
+          grant, a dispatch from such a repository may install or switch this
+          machine&apos;s global toolchains — rustup, volta, pyenv — toward the
+          canonical versions before it builds. Without it, such a dispatch is
+          refused with the drift named, and the toolchains are left alone. The
+          runner ships with the grant off.
+        </>
+      }
+      residual={
+        <>
+          What the grant does not limit: it is one grant for this machine, not
+          one per repository — any repository on the list above that declares{" "}
+          <code className="font-mono text-xs">[canonical]</code> may use it —
+          and the toolchains it changes are the ones everything else on this
+          machine uses too, not a copy kept for CI.
+        </>
+      }
+      choiceLabels={CANONICAL_CONVERGE_CHOICE_LABEL}
+      stateText={canonicalConvergeStateText}
+      value={value}
+      onChange={onChange}
+      testIdPrefix="ci-node-canonical-converge"
+    />
   );
 }
 
@@ -472,8 +899,15 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
   // The draft with any pending concurrency text committed. Save sends THIS,
   // not `draft`: relying on the input's blur alone would let a typed value
   // show on the page while the old one saved.
-  const effectiveDraft: CiNodeConfig =
-    buildsDraft === null
+  //
+  // When the machine's dispatch role closes the CI lane the role, not this
+  // switch, decides whether it runs CI (plan fleet-machine-roles D8): the
+  // switch is shown off and disabled, but the STORED `enabled` is preserved
+  // by Apply (the server never publishes it as enabled while the role is
+  // closed), so reopening the role restores the owner's choice.
+  const roleClosed = state?.role_closes_ci_lane === true;
+  const effectiveDraft: CiNodeConfig = {
+    ...(buildsDraft === null
       ? draft
       : {
           ...draft,
@@ -481,12 +915,20 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
             buildsDraft,
             draft.max_concurrent_builds
           ),
-        };
+        }),
+    ...(roleClosed && state ? { enabled: state.requested.enabled } : {}),
+  };
 
   const handleApply = async () => {
     setSaving(true);
     try {
-      const next = await setCiNodeConfig(machine.id, effectiveDraft);
+      const saved = await setCiNodeConfig(machine.id, effectiveDraft);
+      // The save response does not re-read the role; keep what the load said.
+      const next = {
+        ...saved,
+        role_closes_ci_lane:
+          saved.role_closes_ci_lane ?? state?.role_closes_ci_lane ?? null,
+      };
       setState(next);
       setDraft(next.requested);
       setBuildsDraft(null);
@@ -581,6 +1023,35 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
         </p>
       </div>
 
+      {roleClosed && (
+        <div
+          className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+          data-testid="ci-node-role-controlled"
+        >
+          This machine&apos;s dispatch role does not run CI, so the switch below
+          is controlled by the role and is off. Your repository list and limits
+          are kept, and CI resumes under them if the role is changed back.{" "}
+          <Link
+            href="/admin/coord/devops"
+            className="underline"
+            data-testid="ci-node-role-link"
+          >
+            Change the role in the dev-ops Roles panel
+          </Link>
+          .
+        </div>
+      )}
+      {/* Absent (a backend predating the field) is UNKNOWN too. */}
+      {(state.role_closes_ci_lane ?? null) === null && (
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid="ci-node-role-unknown"
+        >
+          This machine&apos;s dispatch role could not be read, so whether it may
+          run CI is unknown. Saving with CI on is refused until it can be read.
+        </p>
+      )}
+
       <label
         className="flex items-center gap-3 rounded-md border border-border px-3 py-2"
         htmlFor={`ci-node-enabled-${machine.id}`}
@@ -588,15 +1059,23 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
         <Switch
           id={`ci-node-enabled-${machine.id}`}
           data-testid="ci-node-enabled"
-          checked={draft.enabled}
+          checked={roleClosed ? false : effectiveDraft.enabled}
+          disabled={roleClosed}
           onCheckedChange={(checked) =>
             setDraft((d) => ({ ...d, enabled: checked }))
           }
         />
         <span className="text-sm">
           Accept CI build jobs on this machine
-          {!draft.enabled && (
-            <span className="text-muted-foreground"> — currently off</span>
+          {roleClosed ? (
+            <span className="text-muted-foreground">
+              {" "}
+              — off, controlled by this machine&apos;s role
+            </span>
+          ) : (
+            !draft.enabled && (
+              <span className="text-muted-foreground"> — currently off</span>
+            )
           )}
         </span>
       </label>
@@ -771,6 +1250,13 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
         onChange={(next) => setDraft((d) => ({ ...d, model_access: next }))}
       />
 
+      <CanonicalConvergeField
+        value={draft.canonical_converge ?? null}
+        onChange={(next) =>
+          setDraft((d) => ({ ...d, canonical_converge: next }))
+        }
+      />
+
       {/* The delivery record. Deliberately worded as "requested"/"sent", never
           "active": there is no read-back and no ack, so a stronger word here
           would be a claim this surface cannot support. */}
@@ -787,7 +1273,7 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
         {state.configured ? (
           <p>
             {state.dispatched_at
-              ? `Last sent to the machine ${new Date(state.dispatched_at).toLocaleString()}. The runner does not acknowledge settings, so "sent" is as far as this goes.`
+              ? `Last sent to the machine ${new Date(state.dispatched_at).toLocaleString()}. The runner does not acknowledge settings, so "sent" is as far as this goes.${savedButUnsent(state) ? " Saved again since then, and not sent from qontinui.io since." : ""}`
               : "Saved here, but never successfully sent to the machine."}
           </p>
         ) : (
@@ -801,13 +1287,31 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
             need: whether this is theirs to fix. */}
         {refusal && (
           <div
-            className="space-y-1 text-destructive"
+            className={
+              refusal.deferred || refusal.notRefused
+                ? "space-y-1 text-muted-foreground"
+                : "space-y-1 text-destructive"
+            }
             data-testid="ci-node-dispatch-refusal"
+            data-deferred={refusal.deferred ? "true" : "false"}
+            data-superseded={refusal.superseded ? "true" : "false"}
+            data-recorded-verdict={isRecordedVerdict(state) ? "true" : "false"}
             data-dispatch-status={state.dispatch_status ?? ""}
             data-dispatch-error={state.dispatch_error ?? ""}
             data-fixable-here={refusal.fixableHere ? "true" : "false"}
           >
             <p className="font-medium">{refusal.headline}</p>
+            {/* A read: this is the verdict recorded when the save at
+                `requested_at` was dispatched, which can be days old (a
+                deferred save may have reached the machine on connect since).
+                Say when it is from rather than presenting it as now. */}
+            {isRecordedVerdict(state) && state.requested_at && (
+              <p data-testid="ci-node-dispatch-recorded-at">
+                As of the save at{" "}
+                {new Date(state.requested_at).toLocaleString()}: what the
+                coordinator answered then, not a reading of the machine now.
+              </p>
+            )}
             {refusal.detail && (
               <p data-testid="ci-node-dispatch-detail">{refusal.detail}</p>
             )}
@@ -824,7 +1328,7 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
         <Button
           variant="brand-primary"
           size="sm"
-          disabled={saving || !dirty}
+          disabled={saving || (!dirty && !canResendUnchanged(state))}
           data-testid="ci-node-apply"
           onClick={handleApply}
         >

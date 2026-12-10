@@ -124,7 +124,7 @@
     {
       "id": "ntg-start-disabled",
       "name": "Start Exploration disabled (no URL)",
-      "description": "The empty start state: with no Target URL entered, the Start Exploration button is rendered DISABLED (NavigationTestGenerator.tsx:371 — disabled={isExploring || !targetUrl}). Asserted by matching the button's id AND its present native `disabled` attribute (getAttribute('disabled') === '' on a disabled native <button>; an enabled button returns null and would not match). This is the structural equivalent of the smoke test's expect(startButton).toBeDisabled().",
+      "description": "The empty start state: with no Target URL entered, the Start Exploration button is rendered DISABLED (NavigationTestGenerator.tsx — disabled={isExploring || !targetUrl || newWorkRefusal !== null}). The id comes from the button's pinned data-testid, NOT its accessible label: the label would read the transient `title` refusal (e.g. \"Loading runners…\") before the text, so a slow runner-list load renamed the element (spec-ci run 47099160573, no_candidates). Asserted by matching the button's id AND its present native `disabled` attribute (getAttribute('disabled') === '' on a disabled native <button>; an enabled button returns null and would not match). This is the structural equivalent of the smoke test's expect(startButton).toBeDisabled().",
       "assertions": [
         {
           "id": "ntg-start-disabled-elem-0",

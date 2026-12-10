@@ -976,7 +976,7 @@ CARRIERS: dict[tuple[str, str], dict[str, object]] = {
         ],
     },
     ("backend-ci.yml", "test"): {
-        "declare_job": "Run Tests (shard ${{ matrix.shard }}/6)",
+        "declare_job": "Run Tests (shard ${{ matrix.shard }}/10)",
         "setup": [
             "Self-hosted: host provisioned",
             "Free disk space",

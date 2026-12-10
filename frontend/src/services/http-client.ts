@@ -7,6 +7,7 @@ import { ApiConfig } from "./api-config";
 import { csrfService } from "./csrf-service";
 import { RetryStrategy } from "./retry-strategy";
 import { createLogger } from "@/lib/logger";
+import { isAbortOrTimeout, timeoutAbortReason } from "@/lib/abort-reasons";
 
 const log = createLogger("HttpClient");
 
@@ -175,6 +176,17 @@ const ACTIVE_TENANT_URL_PREFIXES = [
   // HOME project's first-party owners and confidential terms. Plan
   // 2026-10-23-console-presentation-spaces, Phase 1.
   "/api/v1/presentation/",
+  // The CI-node switch (`/api/v1/devenv/machines/{id}/ci-node`) reads the
+  // machine's dispatch role, which decides whether it may run CI (plan
+  // 2026-10-02-fleet-machine-roles-workhorse-bench-ci-node, D8):
+  // `operations.read_ci_lane_closed_by_role` forwards the header to coord's
+  // `/coord/fleet/dispatch-roles`, which re-scopes an operator to it only on
+  // membership. Without it a multi-tenant operator's role read is the HOME
+  // project's roster, where the machine may be absent. The other machine
+  // routes are owner-scoped web-DB rows that ignore the header. The entry
+  // cannot be narrower: the drift guard requires every entry to be a
+  // `/api/v1/` prefix, and the route's id sits before `/ci-node`.
+  "/api/v1/devenv/machines/",
 ];
 
 /**
@@ -896,7 +908,14 @@ export class HttpClient {
     // outlasts the backend's own timeout (otherwise the AbortController fires
     // first and surfaces the misleading "backend may be starting up" text in
     // place of the real backend error body).
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    //
+    // The abort carries a typed `TimeoutError` reason so an observer of the
+    // rejection (the telemetry beacon) can tell this timeout, which is an
+    // incident, from a caller's or a navigation's `AbortError`, which is not.
+    const timeoutId = setTimeout(
+      () => controller.abort(timeoutAbortReason()),
+      timeoutMs
+    );
 
     // Honour a caller `signal`. The request below must run on `controller`'s
     // signal (the header timeout aborts through it), so the caller's is LINKED
@@ -956,7 +975,9 @@ export class HttpClient {
         throw error;
       }
 
-      if ((error as Error).name === "AbortError") {
+      // The header timeout: the platform rejects with the abort's
+      // `TimeoutError` reason (an older runtime may still say `AbortError`).
+      if (isAbortOrTimeout(error)) {
         throw new Error(REQUEST_TIMEOUT_MESSAGE);
       }
 

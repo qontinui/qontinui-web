@@ -97,7 +97,7 @@ export function tenantsListRefusal(rawBody: string): string | null {
  * most specific human-readable text we could recover, so an unrecognized
  * failure is surfaced verbatim rather than as "something went wrong".
  *
- * `cap`/`created`/`slug` are coord's STRUCTURED operands (see
+ * `slug` is coord's STRUCTURED operand (see
  * `TenantCreateErrorFields`). Each is `undefined` when coord did not send it
  * or sent a value of the wrong type, so every renderer must have a sentence
  * that works without them — they enrich a message, they never gate one.
@@ -106,10 +106,6 @@ export class TenantCreateError extends Error {
   status: number;
   code: string | null;
   detail: string;
-  /** Coord's per-operator creation cap (`tenant_cap_reached`). */
-  cap?: number;
-  /** How many projects the operator has created (`tenant_cap_reached`). */
-  created?: number;
   /** The derived slug coord rejected (`slug_taken` / `reserved_name`). */
   slug?: string;
   constructor(
@@ -122,8 +118,6 @@ export class TenantCreateError extends Error {
     this.status = status;
     this.code = code;
     this.detail = detail;
-    this.cap = fields.cap;
-    this.created = fields.created;
     this.slug = fields.slug;
     this.name = "TenantCreateError";
   }
@@ -135,20 +129,16 @@ export class TenantCreateError extends Error {
  * Coord's bodies are not `{error, message}` pairs — they carry the numbers and
  * ids the message is about:
  *
- *     {"error":"tenant_cap_reached","cap":5,"created":5}
  *     {"error":"slug_taken","slug":"my-pizzeria"}
  *     {"error":"reserved_name","reason":"group_mapped","slug":"acme"}
  *
  * `parseTenantCreateError` used to read only `error`/`code` and
- * `message`/`detail`/`reason` and threw the rest away, so the cap message
- * could only say "you've reached the limit" — never *what* the limit is, which
- * is the one fact that makes it actionable. Every field is optional and
+ * `message`/`detail`/`reason` and threw the rest away, so the collision message
+ * could not name the colliding id. Every field is optional and
  * type-checked at the parse boundary: coord owns these bodies, so a missing or
  * renamed field must degrade the sentence, not break the dialog.
  */
 export interface TenantCreateErrorFields {
-  cap?: number;
-  created?: number;
   slug?: string;
 }
 
@@ -166,7 +156,7 @@ export interface TenantCreateErrorFields {
  *
  * Alongside the code and the text it returns coord's structured operands
  * (`TenantCreateErrorFields`) when they are present AND of the right type, so
- * the cap message can name the cap and the collision message can name the id.
+ * the collision message can name the id.
  */
 export function parseTenantCreateError(rawBody: string): {
   code: string | null;
@@ -190,16 +180,8 @@ export function parseTenantCreateError(rawBody: string): {
     const rawMessage = obj.message ?? obj.detail ?? obj.reason;
     if (typeof rawMessage === "string") text = rawMessage;
     else if (code) text = code;
-    // The structured operands. Type-checked one at a time and dropped
-    // individually — coord sending `cap` but not `created` (or a future
-    // coord sending a string where a number was) must cost the numbers in
-    // one sentence, never the whole parse.
-    if (typeof obj.cap === "number" && Number.isFinite(obj.cap)) {
-      fields.cap = obj.cap;
-    }
-    if (typeof obj.created === "number" && Number.isFinite(obj.created)) {
-      fields.created = obj.created;
-    }
+    // The structured operand, type-checked: a missing or retyped field must
+    // cost the id in one sentence, never the whole parse.
     if (typeof obj.slug === "string" && obj.slug !== "") {
       fields.slug = obj.slug;
     }

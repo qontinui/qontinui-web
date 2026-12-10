@@ -58,6 +58,7 @@ qontinui-schemas = {path = "../../qontinui-schemas", develop = true}
 pgvector = "^0.4.2"
 geoip2 = "^5.2.0"
 croniter = "^6"
+pyyaml = "^6.0.3"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9"
@@ -74,6 +75,7 @@ ruff = "^0.14"
 types-passlib = "^1.7.7.20250602"
 bandit = "^1.9.2"
 types-requests = "^2.32.4.20260107"
+types-pyyaml = "^6.0"
 
 
 [build-system]

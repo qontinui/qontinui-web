@@ -1,7 +1,6 @@
 import asyncio
 import os
 import time
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -56,13 +55,14 @@ from app.middleware.error_handler import (
 )
 from app.middleware.logging_middleware import LoggingMiddleware
 from app.middleware.metrics_middleware import MetricsMiddleware
-from app.middleware.private_uploads import (
-    UPLOADS_DENIED_PREFIXES,
-    PrefixDenyingStaticFiles,
+from app.middleware.rate_limit import (
+    limiter,
+    log_trusted_proxy_ranges,
+    rate_limit_exceeded_handler,
 )
-from app.middleware.rate_limit import limiter, rate_limit_exceeded_handler
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.middleware.upstream_refusal import RouteScopeMiddleware
 from app.overview import files as overview_files
 from app.overview.router import (
     CONTRACT_RESPONSE_HEADERS as OVERVIEW_CONTRACT_HEADERS,
@@ -71,6 +71,8 @@ from app.overview.router import (
 # Configure structured logging
 configure_logging(environment=settings.ENVIRONMENT)
 logger = get_logger(__name__)
+# After configure_logging: logged at rate_limit import it would be dropped.
+log_trusted_proxy_ranges()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -144,10 +146,15 @@ app.add_middleware(
     },
 )
 
-# Add rate limiting
+# Add rate limiting. The 429 handler is registered whatever RATE_LIMIT_ENABLED
+# says: `user_limiter` has no `enabled=` and limits regardless, and every 429
+# must name its lane (`rate_limit_exceeded_handler`).
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)  # type: ignore
+# Lets a coord/runner 429 passed through deep inside a route name the route it
+# refused (`app.middleware.upstream_refusal`). Pure ASGI; changes no traffic.
+app.add_middleware(RouteScopeMiddleware)
 if settings.RATE_LIMIT_ENABLED:
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)  # type: ignore
 
 # Add trusted host middleware for production
 # Custom implementation that exempts health check endpoints from host validation
@@ -291,6 +298,15 @@ CORS_EXPOSE_HEADERS: list[str] = list(
             # withholding it leaves a client able to see THAT it was limited and not
             # for how long.
             "Retry-After",
+            # Also emitted by `rate_limit_exceeded_handler` on every 429: WHICH
+            # limiter and limit refused (`<limiter>:<scope or route
+            # template>`) and WHAT its bucket is keyed on
+            # (`user|bearer|peer|ip`). A browser that cannot
+            # read them sees a 429 it cannot attribute — the defect they exist
+            # to close (plan 2026-11-23-an-exec-mode-pass-draws-an-unattributed-
+            # load-time-429, Phase 2).
+            "X-RateLimit-Lane",
+            "X-RateLimit-Key-Kind",
             # The session-repository export's provenance set.
             *EXPORT_PROVENANCE_HEADERS,
             # The plan-library exports' provenance sets. `X-Content-Sha256` overlaps
@@ -349,20 +365,12 @@ from app.api.v1.endpoints.wrappers import router as wrappers_router  # noqa: E40
 
 app.include_router(wrappers_router, prefix="/api/wrappers", tags=["wrappers"])
 
-# Mount static files for avatars. With the local storage backend, uploads/ is
-# ALSO where tenant-scoped content-addressed objects live (design-refs/ and
-# image-assets/); those are served only through their authenticated routes, so
-# the anonymous static mount refuses their prefixes with a 404.
-uploads_dir = Path("uploads")
-uploads_dir.mkdir(exist_ok=True)
-app.mount(
-    "/uploads",
-    PrefixDenyingStaticFiles(
-        directory=str(uploads_dir),
-        denied_prefixes=UPLOADS_DENIED_PREFIXES,
-    ),
-    name="uploads",
-)
+# Local-storage read doors: signed, expiring object URLs plus the public avatar
+# path. Replaces a StaticFiles mount that served all of uploads/ to anyone; see
+# app/api/local_storage.py for what is reachable and why.
+from app.api.local_storage import router as local_storage_router  # noqa: E402
+
+app.include_router(local_storage_router, tags=["local-storage"])
 
 # Background task handle for the wrapper-registry sync loop. The stale-
 # connection / clipboard / file cleanups and the cron dispatch now run inside

@@ -241,6 +241,14 @@ STORES: Final[dict[str, Store]] = {
         states=("live", "deleted"),
         terminal=("live", "deleted"),
     ),
+    # A spend import token (plan
+    # 2026-10-03-provider-reported-spend-collection-alerts-and-mobile). Nothing
+    # automatic moves either state: a live token stays live until revoked, and
+    # a revoked one is never un-revoked.
+    "spend_import_tokens": Store(
+        states=("live", "revoked"),
+        terminal=("live", "revoked"),
+    ),
     # A design-refs record's review state (plan
     # 2026-11-13-design-reference-library-stores-described-web-examples-for-any-project-to-query).
     # Nothing automatic moves any of them: a record waits for, or rests after,
@@ -523,8 +531,10 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
             how=(
                 "a PUT replaces the follow-up's whole anchor set and its "
                 "unanchored_reason with the body, and size_class + "
-                "size_class_source, when supplied, replace the class — so a "
-                "wrong anchor set or class is corrected by PUTting the right one"
+                "size_class_source, when supplied, replace the class, and "
+                "clear_size_class: true nulls a sweep-set class (a declared one "
+                "is a 422 size_class_not_sweep_set) — so a wrong anchor set or "
+                "class is corrected by PUTting the right one"
             ),
         ),
     ),
@@ -605,6 +615,8 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     #   provenance, where a bare re-POST would mint an unlinked row.
     ("POST", f"{_V1}/memory/records"): Evidence(
         closed_fields=(
+            "records[].anchors[].expect",
+            "records[].anchors[].kind",
             "records[].anchors[].type",
             "records[].kind",
             "records[].links[].relation",
@@ -624,7 +636,13 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         ),
     ),
     ("POST", f"{_V1}/memory/records/{{memory_id}}/supersede"): Evidence(
-        closed_fields=("anchors[].type", "kind", "scope"),
+        closed_fields=(
+            "anchors[].expect",
+            "anchors[].kind",
+            "anchors[].type",
+            "kind",
+            "scope",
+        ),
         store="memory_records",
         # A wrong successor is itself superseded, forward, by the same verb.
         correction=Verb(
@@ -940,7 +958,9 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     # overview D1), so every overview write admits a device JWT — except the
     # rules ``permissions.DEVICE_REFUSALS`` refuses a device outright
     # (coord-backed resources and the project settings), whose rows below
-    # are refusals.
+    # are refusals. Spend configuration (vendors, spend rules, import tokens)
+    # is ``spend_admin``, which admits an admin's device, so its rows are
+    # evidence rows.
     **_overview_record_rows(
         f"{_OVERVIEW}/pages",
         create=("kind",),
@@ -1041,6 +1061,63 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     **_overview_record_rows(
         f"{_OVERVIEW}/cost-entries", create=(), update=(), deletion=None
     ),
+    # Provider-reported spend (plan
+    # 2026-10-03-provider-reported-spend-collection-alerts-and-mobile). Vendors
+    # and spend rules are overview records under the generic contract: a
+    # change-log row per write and If-Match on update.
+    **_overview_record_rows(
+        f"{_OVERVIEW}/spend/vendors",
+        create=("category", "connector"),
+        update=("category", "connector"),
+        deletion=None,
+    ),
+    **_overview_record_rows(
+        f"{_OVERVIEW}/spend/rules", create=(), update=(), deletion=None
+    ),
+    # Import tokens are minted and revoked under ``spend_admin``, which a
+    # paired device acting for an admin of the project may exercise. A wrong
+    # mint is revoked; a wrong revoke cannot be undone, so it is corrected by
+    # minting a replacement (a new id and value). Both append change_log.
+    ("POST", f"{_OVERVIEW}/spend/import-tokens"): Evidence(
+        closed_fields=(),
+        store="spend_import_tokens",
+        correction=Verb(
+            verb=f"DELETE {_OVERVIEW}/spend/import-tokens/{{token_id}}",
+            admits=("live",),
+        ),
+    ),
+    ("DELETE", f"{_OVERVIEW}/spend/import-tokens/{{token_id}}"): Evidence(
+        closed_fields=(),
+        store="spend_import_tokens",
+        correction=Verb(
+            verb=f"POST {_OVERVIEW}/spend/import-tokens", admits=("revoked",)
+        ),
+    ),
+    # Linking or unlinking a connector's vault credential runs under
+    # ``require_edit("project_admin")``, which ``DEVICE_REFUSALS`` refuses to
+    # a device outright.
+    ("PUT", f"{_OVERVIEW}/spend/connectors/{{connector}}/credential"): Read(
+        "refused to every device principal with 403 "
+        "device_not_supported_for_project_admin from its verified token alone, "
+        "before the body is read or any provider is called, so a device "
+        "mutates nothing through this door"
+    ),
+    ("DELETE", f"{_OVERVIEW}/spend/connectors/{{connector}}/credential"): Read(
+        "refused to every device principal with 403 "
+        "device_not_supported_for_project_admin from its verified token alone, "
+        "before any credential is removed, so a device mutates nothing through "
+        "this door"
+    ),
+    ("PUT", f"{_OVERVIEW}/spend/alert-preferences"): Evidence(
+        closed_fields=(),
+        correction=SupersedeArg(
+            property="the caller's own (tenant, user)",
+            how=(
+                "one muted switch per member; a later PUT by the same caller "
+                "replaces it, and nobody can set another member's"
+            ),
+        ),
+    ),
     # The settings decide who may edit (``editing_roles``), so a device may
     # not write them: ``project_admin`` is in ``DEVICE_REFUSALS``.
     ("PUT", f"{_OVERVIEW}/settings"): Read(
@@ -1065,6 +1142,18 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         "device_not_supported_for_coord_backed_resource before the coord store "
         "runs, so a device mutates nothing through this door; a person's write "
         "is coord's, proxied, and outside this table's scope"
+    ),
+    # The /operations proxy for a work unit's schedule metadata. It is in the
+    # population only because it takes ``get_audit_actor_user_optional`` as an
+    # EXTRA (to label ``by_actor``); its gate is ``require_coord_tenant_admin``,
+    # which resolves a signed-in web operator, not a device.
+    ("PATCH", "/api/v1/operations/plans/{slug}/schedule-metadata"): Read(
+        "a person's door: gated by require_coord_tenant_admin, which needs a "
+        "signed-in web operator with the admin role in the effective tenant; "
+        "the one device-admitting dependency is the optional audit-actor "
+        "lookup that only labels by_actor, so a device mutates nothing "
+        "through this door; the write itself is coord's, proxied, and outside "
+        "this table's scope"
     ),
     # ── design reference library (``get_memory_tenant``) ─────────────────
     **_design_refs_record_rows(
@@ -1282,6 +1371,22 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
             "so the rows and blobs are deleted, not hidden, and the domain is "
             "added to the do-not-capture list; a record taken down in error is "
             "captured again"
+        ),
+    ),
+    # ── devenv ci-node (plan 2026-09-27-ci-node-shadow-dispatch-…, Phase 0b) ──
+    # A device JWT carrying ``user_id`` saves its owning user's desired
+    # ci_node config and has it dispatched through coord's agent door.
+    ("PUT", f"{_V1}/devenv/machines/{{machine_id}}/ci-node"): Evidence(
+        closed_fields=(),
+        correction=SupersedeArg(
+            property="the machine_id in the path",
+            how=(
+                "a PUT replaces the machine's whole desired ci_node config "
+                "(devenv.machines.ci_node_config) with the body and dispatches "
+                "it again, so a wrong config — an over-wide repo_allowlist, an "
+                "enabled node that should be off — is corrected by PUTting the "
+                "right one, enabled: false included"
+            ),
         ),
     ),
 }

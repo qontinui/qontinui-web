@@ -20,6 +20,7 @@
  */
 
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
+import { describeWriteFailure } from "./writeRefusal";
 
 interface SpawnVeto {
   disposition: string | null;
@@ -58,6 +59,12 @@ function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
+/** `detail` when it is words, not a JSON envelope already unwrapped. */
+function detailWords(value: unknown): string | null {
+  const text = str(value);
+  return text !== null && asRecord(parseJson(text)) === null ? text : null;
+}
+
 /** Coord's registry veto, if this rejection is one. */
 export function spawnVetoOf(err: unknown): SpawnVeto | null {
   if (httpStatusOf(err) !== 409) return null;
@@ -84,6 +91,11 @@ export function describeRunFailure(err: unknown): string {
       "Nothing was recorded.";
     return veto.hint ? `${sentence} ${veto.hint}` : sentence;
   }
+  if (httpStatusOf(err) === 403) {
+    // A role refusal is an answer: name it (plan
+    // 2026-11-26-acceptance-results-…-beside-ci Phase 14, step 8).
+    return describeWriteFailure(err, "Failed to start run");
+  }
   if (httpStatusOf(err) === 409) {
     // A 409 that is not the veto shape: show coord's words, not a guess.
     // Only the INNERMOST object is read — when coord's body was nested as a
@@ -93,7 +105,10 @@ export function describeRunFailure(err: unknown): string {
     const found = candidates(httpBodyOf(err) ?? "");
     const innermost = found[found.length - 1];
     const message = innermost
-      ? (str(innermost.message) ?? str(innermost.hint) ?? str(innermost.error))
+      ? (str(innermost.message) ??
+        str(innermost.hint) ??
+        detailWords(innermost.detail) ??
+        str(innermost.error))
       : null;
     return message
       ? `Run not started: ${message}`
