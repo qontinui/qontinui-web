@@ -6,7 +6,6 @@
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
     "tags": ["admin", "region-analysis", "annotations", "coverage-272"],
-    "extraSettleMs": 4000,
     "expectedConsoleErrors": ["Error loading annotation sets"]
   },
   "states": [
