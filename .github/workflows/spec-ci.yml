@@ -102,7 +102,12 @@ jobs:
     # 25 → 35 on hermeticization: the job now also installs backend deps and
     # boots PG/Redis/uvicorn (~5-8 min). No torch in requirements.txt — the
     # heavy-ML disk concerns from backend-ci's poetry path don't apply here.
-    timeout-minutes: 35
+    # 35 → 55: on a contended nawa host (2026-12-11) `Build frontend` took
+    # 11.5-12 min instead of ~5 and the crawl was still passing route by route
+    # when the 35-min budget cancelled it (runs 48815329249, 48814741192),
+    # so every candidate timed out without a verdict. Keep in step with
+    # JOB_TIMEOUT_MINUTES in the timeout-explainer step below.
+    timeout-minutes: 55
 
     services:
       postgres:
@@ -904,7 +909,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JOB_STATUS: ${{ job.status }}
           # declared at this job's `timeout-minutes`.
-          JOB_TIMEOUT_MINUTES: '35'
+          JOB_TIMEOUT_MINUTES: '55'
           EXTERNAL_CANCEL_NOTE: >-
             this workflow's `concurrency:` block sets `cancel-in-progress` from the expression `github.event_name == 'pull_request' && github.run_attempt == 1`, so whether GitHub auto-supersedes is decided per run and cannot be stated as fixed here - on a first-attempt pull_request run a newer push to the same PR supersedes it (and a reopen supersedes the same-head run it re-does); every other run (push, schedule, dispatch, any re-run) is alone in a per-run group and is never auto-superseded or reaped while pending, so a manual cancel or coord's merge train reaping a merge-candidate/* ref are the remaining external causes
           # `<step name>|<outcome>|<conclusion>` per apt-dependent step in this
