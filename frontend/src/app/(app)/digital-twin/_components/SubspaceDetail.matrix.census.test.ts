@@ -46,6 +46,19 @@ const sliceSource = (file: string) => readFileSync(join(DIR, file), "utf8");
 const twinName = (c: MatrixCase) => c.name.slice(0, -` · ${c.mode}`.length);
 
 describe("the SubspaceDetail matrix slices", () => {
+  it("npm run type-check compiles the cases module (tsconfig.typecheck.json files)", () => {
+    // `tsconfig.json` excludes src/test/**, and only test files import the
+    // cases module, so without this entry its exhaustive switch over the kinds
+    // of case is type-checked nowhere.
+    const config = readFileSync(
+      join(DIR, "../../../../../tsconfig.typecheck.json"),
+      "utf8"
+    );
+    expect(config).toMatch(
+      /^\s*"files":\s*\[[^\]]*"src\/test\/subspaceDetailMatrixCases\.tsx"/m
+    );
+  });
+
   it("MATRIX_SLICES holds k = 1..4, each exactly once", () => {
     expect(MATRIX_SLICES.map((row) => row.k).sort((a, b) => a - b)).toEqual([
       1, 2, 3, 4,

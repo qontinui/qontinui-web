@@ -86,8 +86,9 @@
  * `SubspaceDetail.matrix.census.test.ts` holds the slices to all of that.
  *
  * **Type-checked.** Unlike the slices and the census, this module is not a
- * test file, so `npm run type-check` compiles it in the app's strict
- * program, and with it the `src/test` modules it imports. That is why a kind
+ * test file, and `tsconfig.typecheck.json` names it in `files` (its directory
+ * is otherwise excluded), so `npm run type-check` compiles it in the app's
+ * strict program, and with it the `src/test` modules it imports. That is why a kind
  * of case {@link runMatrixSlice} does not register fails `npm run type-check`
  * (CI's TypeScript check; `next build` ignores type errors), and why this
  * module uses no jest-dom matcher: that program has no jest-dom types.

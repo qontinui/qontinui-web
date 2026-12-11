@@ -2527,7 +2527,7 @@ Summary the drawer's own read (`digital-twin/_lib/drawer-status.ts`,
 row of the matrix's four slice files, `SubspaceDetail.matrix.1.test.tsx` to
 `SubspaceDetail.matrix.4.test.tsx`, including the outbound door's real answer, with
 its worst bucket's age served and without. The docblock of the cases module they
-share, `SubspaceDetail.matrix.cases.tsx`, names the combinations left out because
+share, `src/test/subspaceDetailMatrixCases.tsx`, names the combinations left out because
 they cannot occur.
 
 **Density down.** Presentation mode never adds a record row to a page: what it changes
