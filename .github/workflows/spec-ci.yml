@@ -341,14 +341,25 @@ jobs:
           set -euo pipefail
           python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > backend.log 2>&1 &
           echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
-          for i in $(seq 1 60); do
+          # 180s, not 60s: app import alone measured ~64s on a self-hosted
+          # runner (run 48813943944, backend.log 15:32:28 -> 15:33:32), so a
+          # 60s wait gave up on a backend that was about to answer, and the
+          # job then died later as an unrelated-looking curl exit 7.
+          backend_up=""
+          for i in $(seq 1 180); do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/health | grep -q "^200$"; then
               echo "backend up after ${i}s"
+              backend_up=1
               break
             fi
             sleep 1
           done
-          curl -s -o /dev/null -w "backend status: %{http_code}\n" http://127.0.0.1:8000/health
+          curl -s -o /dev/null -w "backend status: %{http_code}\n" http://127.0.0.1:8000/health || true
+          if [ -z "$backend_up" ]; then
+            echo "::error title=backend never answered /health::uvicorn did not answer /health within 180s. Last lines of backend.log follow."
+            tail -n 60 backend.log || true
+            exit 1
+          fi
 
       # Mirror prod ci-bot's privileges: the admin-surface specs (/admin,
       # /admin/region-analysis, /admin/coord/agents/…) are superuser-gated
