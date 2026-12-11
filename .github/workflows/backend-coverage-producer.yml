@@ -12,7 +12,7 @@ name: Backend Coverage Producer
 # 0 on any failure), so this workflow going red cannot break the merge pipeline.
 # It is intentionally NOT a required check.
 #
-# SHAPE: a six-way shard matrix (`produce`), then ONE `export` job. Each shard
+# SHAPE: a ten-way shard matrix (`produce`), then ONE `export` job. Each shard
 # runs one slice of the suite -- the SAME split backend-ci's `test` matrix uses
 # (`scripts/ci/split_pytest_shards.py`, dealt by `tests/shard-durations.json`,
 # behind the same collection/truncation floors) -- with a shard-unique coverage
@@ -147,7 +147,7 @@ permissions:
 
 jobs:
   produce:
-    name: Per-test coverage (shard ${{ matrix.shard }}/6)
+    name: Per-test coverage (shard ${{ matrix.shard }}/10)
     runs-on: ubuntu-latest
     strategy:
       # fail-fast OFF, for backend-ci's reason and one of this workflow's own.
@@ -162,9 +162,11 @@ jobs:
         # Kept in lockstep with the `--shards` value the select step passes AND
         # with `EXPECTED_SHARDS` in the export job;
         # backend/tests/test_pytest_shard_split.py asserts all three agree. A
-        # 5-entry matrix against `--shards 6` silently never maps a sixth of the
-        # suite, and the export's completeness check could not see it.
-        shard: [1, 2, 3, 4, 5, 6]
+        # 9-entry matrix against `--shards 10` silently never maps a tenth of
+        # the suite, and the export's completeness check could not see it. The
+        # count follows backend-ci's `test` matrix (6 -> 10 on 2026-12-02),
+        # because the select step below must stay byte-identical to the gate's.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     # 90 until the 2026-10-31 shard split, when it was the budget for the WHOLE
     # suite (history: 45 until 2026-08-28, an unmeasured number below the
     # suite's own median; then 90, copied from backend-ci's then-unsharded
@@ -457,8 +459,8 @@ jobs:
           # The floor is the on-disk FILE COUNT, not a constant. A hardcoded
           # node-id floor is decoration: measured on this tree, 32 of 231 test
           # files already clear 500 node ids, so a collection truncated to a
-          # seventh of the suite would pass it and six green shards would cover
-          # ~14% of the tests. Deriving it means it cannot go stale as the suite
+          # seventh of the suite would pass it and every green shard together
+          # would cover ~14% of the tests. Deriving it means it cannot go stale as the suite
           # grows, and it makes the invariant the honest one: every `test_*.py`
           # pytest would collect must actually appear in the collection.
           expected_files=$(find tests -name 'test_*.py' -type f | wc -l)
@@ -511,7 +513,7 @@ jobs:
           fi
 
       # The split is a pure function of the collected set (see the script's
-      # docstring): complete, disjoint and order-independent, so the six shards
+      # docstring): complete, disjoint and order-independent, so the ten shards
       # partition the suite exactly. backend/tests/test_pytest_shard_split.py
       # pins those properties AND pins `--shards` against the matrix length.
       #
@@ -538,7 +540,7 @@ jobs:
         run: |
           python ../scripts/ci/split_pytest_shards.py \
             --nodeids collected-nodeids.txt \
-            --shards 6 \
+            --shards 10 \
             --shard ${{ matrix.shard }} \
             --durations tests/shard-durations.json \
             --out shard-files.txt
@@ -556,7 +558,7 @@ jobs:
           ENVIRONMENT: development
           # A shard-UNIQUE coverage data file. pytest-cov hands COVERAGE_FILE to
           # coverage.py, which writes the db there instead of `.coverage`; the
-          # export job combines all six. The name carries no leading dot on
+          # export job combines them all. The name carries no leading dot on
           # purpose: upload-artifact skips hidden files by default, and a
           # `.coverage.shard-N` would upload as an EMPTY artifact -- which the
           # export would then (correctly) read as a missing shard, every run.
@@ -574,7 +576,7 @@ jobs:
             echo "::error::shard-files.txt is empty; refusing to invoke pytest without an explicit file list."
             exit 1
           fi
-          echo "shard ${{ matrix.shard }}/6 runs ${#SHARD_FILES[@]} test files"
+          echo "shard ${{ matrix.shard }}/10 runs ${#SHARD_FILES[@]} test files"
           poetry run pytest "${SHARD_FILES[@]}" -v \
             --cov=app \
             --cov-context=test \
@@ -649,7 +651,7 @@ jobs:
           # sites would start the same drift over again at a smaller scale.
           JOB_LABEL: Backend Coverage Producer shard
           BUDGET_STAKES: >-
-            This lane is non-gating, so a timeout here does not block a PR - it costs the coverage export and reds the main baseline instead.
+            This lane is non-gating, so a timeout here does not block a PR - it costs the coverage export and reds the main baseline instead. This repo has already paid for a budget set below this suite's own median: every main push then produced a 'cancelled' run and no coverage export, which coord discards without writing, so main's baseline froze on its last conclusive verdict and no later run could clear it. To make the suite faster, sharding is the obvious lever.
         run: |
           set -uo pipefail
 
@@ -678,7 +680,7 @@ jobs:
           echo "Job wall-clock: ${elapsed_min} min (soft budget ${SOFT_BUDGET_MINUTES} min, job budget ${JOB_TIMEOUT_MINUTES} min)."
 
           if [ "$elapsed_min" -ge "$SOFT_BUDGET_MINUTES" ]; then
-            echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: this repo has already paid for a budget set below this suite's own median - every main push then produced a 'cancelled' run and no coverage export, which coord discards without writing, so main's baseline froze on its last conclusive verdict and no later run could clear it. Either make the suite faster (sharding is the obvious lever) or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
+            echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: either make the job faster or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
           fi
 
       # ----------------------------------------------------------------------
@@ -1042,7 +1044,7 @@ jobs:
   # What `!cancelled()` does NOT decide is whether a shard was cancelled: a
   # shard that hit its own job timeout concludes `cancelled` while the RUN is
   # not, so this job can still start. That case is the completeness check's
-  # job, below, and it does not depend on how GitHub folds six shard
+  # job, below, and it does not depend on how GitHub folds ten shard
   # conclusions into `needs.produce.result` -- it counts the files. (If GitHub
   # instead skips this job for a cancelled need, the outcome is the same: no
   # export.)
@@ -1051,7 +1053,7 @@ jobs:
     needs: produce
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    # Download six small artifacts, one pip install, a combine and two POSTs:
+    # Download ten small artifacts, one pip install, a combine and two POSTs:
     # minutes, not tens of them. Bounded because every job here declares a
     # budget it chose rather than inheriting GitHub's 360-minute default.
     timeout-minutes: 15
@@ -1063,7 +1065,7 @@ jobs:
       # step's `--shards`) by backend/tests/test_pytest_shard_split.py: a
       # count that disagreed with the matrix would either never export or
       # export a map missing a shard.
-      EXPECTED_SHARDS: '6'
+      EXPECTED_SHARDS: '10'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

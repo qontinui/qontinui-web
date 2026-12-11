@@ -73,6 +73,24 @@ MARKER_WORKFLOWS = [
     "verify-frontend-run.yml",
 ]
 
+# Every (workflow, job) that carries the marker. A carrier file can hold more
+# than one site (`migration-reversal.yml` has two), so the file census above
+# cannot see a site removed from a file that keeps another, and a per-site
+# scan floored at the file count would pass without it. So every per-site
+# floor below reads this list. Pinned by
+# `test_marker_sites_are_exactly_the_expected_set`.
+MARKER_SITES = [
+    ("backend-ci.yml", "test"),
+    ("backend-coverage-producer.yml", "produce"),
+    ("cross-browser-survey.yml", "cross-browser-survey"),
+    ("e2e-playwright-stack.yml", "playwright"),
+    ("migration-reversal.yml", "reverse"),
+    ("migration-reversal.yml", "tested"),
+    ("spec-ci.yml", "spec-ci"),
+    ("style-gate.yml", "style-gate"),
+    ("verify-frontend-run.yml", "verify"),
+]
+
 TRIPWIRE_STEP_NAME = "Warn if the job is approaching its budget"
 
 #: The one non-literal job budget: e2e-playwright-stack.yml's dispatch-only
@@ -94,15 +112,35 @@ def _called_budget(timeout_minutes: object) -> str:
 
 # The tripwire is carried by both jobs that run this backend suite: the
 # non-gating producer it was written for and `backend-ci`'s `test` job, the
-# GATING lane. Both are now six-way shard matrices running the same split -- the
+# GATING lane. Both are now ten-way shard matrices running the same split -- the
 # gate since 2026-09-12 on a 45-minute per-shard budget, the producer since
 # 2026-10-31 on a 60-minute one (its whole-suite 90 no longer fit). The budgets
 # deliberately differ, which is why every assertion below reads each carrier's
 # own `timeout-minutes` rather than a shared constant. Asserted against a glob,
 # exactly like MARKER_WORKFLOWS.
+#
+# `frontend-ci.yml` carries it in TWO jobs, `lint-and-typecheck` and
+# `composed-cloud-build` (plan
+# 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+# F3), each against its own bound, and neither job carries the marker. They
+# are the first tripwire jobs that do not, so their stamp-first pin holds by
+# its own assertion rather than by the marker's. Two sites in one file is why
+# every per-site pin below walks `_tripwire_steps` rather than a first match,
+# and why TRIPWIRE_SITES lists the sites by job: the file census cannot see a
+# site removed from a file that keeps another.
 TRIPWIRE_WORKFLOWS = [
     "backend-ci.yml",
     "backend-coverage-producer.yml",
+    "frontend-ci.yml",
+]
+
+# Every (workflow, job) that carries the tripwire. Pinned by
+# `test_tripwire_sites_are_exactly_the_expected_set`; see MARKER_SITES.
+TRIPWIRE_SITES = [
+    ("backend-ci.yml", "test"),
+    ("backend-coverage-producer.yml", "produce"),
+    ("frontend-ci.yml", "composed-cloud-build"),
+    ("frontend-ci.yml", "lint-and-typecheck"),
 ]
 
 EXTERNAL_CANCEL_NOTE = "a newer push to the same ref supersedes the run"
@@ -299,6 +337,21 @@ def test_marker_carriers_are_exactly_the_expected_set():
     )
 
 
+def test_marker_sites_are_exactly_the_expected_set():
+    """The carrier census counts files; this counts the jobs inside them.
+
+    A marker step deleted from one job of a file that keeps another still
+    passes the file census, and every per-site scan below floors its count
+    at this list's length. Compared as sorted lists, not sets, so a second
+    copy in one job is an extra entry rather than a duplicate that vanishes.
+    """
+    found = sorted((wf, jid) for wf, jid, _, _ in _marker_steps())
+    assert found == sorted(MARKER_SITES), (
+        "the set of jobs carrying the marker has changed; "
+        f"found {found}, list expects {sorted(MARKER_SITES)}"
+    )
+
+
 def test_all_marker_bodies_are_identical():
     """The copies must not drift.
 
@@ -312,9 +365,9 @@ def test_all_marker_bodies_are_identical():
     only the first one per file would exempt it.
     """
     bodies = {f"{wf}:{jid}": step["run"] for wf, jid, _, step in _marker_steps()}
-    assert len(bodies) >= len(MARKER_WORKFLOWS), (
+    assert len(bodies) >= len(MARKER_SITES), (
         f"found only {len(bodies)} marker steps across "
-        f"{len(MARKER_WORKFLOWS)} carriers; the scan missed some"
+        f"{len(MARKER_SITES)} sites; the scan missed some"
     )
     distinct = set(bodies.values())
     assert len(distinct) == 1, (
@@ -334,9 +387,9 @@ def test_every_carrier_stamps_its_job_start_as_the_first_step():
     for workflow, job_id, job, _ in _marker_steps():
         _assert_job_stamps_its_start_first(workflow, job_id, job)
         checked += 1
-    assert checked >= len(MARKER_WORKFLOWS), (
+    assert checked >= len(MARKER_SITES), (
         f"only {checked} marker steps scanned across "
-        f"{len(MARKER_WORKFLOWS)} carriers; the scan would have passed vacuously"
+        f"{len(MARKER_SITES)} sites; the scan would have passed vacuously"
     )
 
 
@@ -367,9 +420,9 @@ def test_the_marker_is_reached_on_a_cancelled_job():
         )
         conditions[f"{workflow}:{job_id}"] = cond
 
-    assert len(conditions) >= len(MARKER_WORKFLOWS), (
+    assert len(conditions) >= len(MARKER_SITES), (
         f"only {len(conditions)} marker conditions checked across "
-        f"{len(MARKER_WORKFLOWS)} carriers; the scan would have passed vacuously"
+        f"{len(MARKER_SITES)} sites; the scan would have passed vacuously"
     )
     distinct = set(conditions.values())
     assert len(distinct) == 1, (
@@ -404,9 +457,9 @@ def test_the_tripwire_is_reached_on_a_green_job():
             )
         conditions[f"{workflow}:{job_id}"] = cond
 
-    assert len(conditions) >= len(TRIPWIRE_WORKFLOWS), (
+    assert len(conditions) >= len(TRIPWIRE_SITES), (
         f"only {len(conditions)} tripwire conditions checked across "
-        f"{len(TRIPWIRE_WORKFLOWS)} carriers; the scan would have passed vacuously"
+        f"{len(TRIPWIRE_SITES)} sites; the scan would have passed vacuously"
     )
     distinct = set(conditions.values())
     assert len(distinct) == 1, (
@@ -428,8 +481,16 @@ def test_the_stamp_step_does_not_inherit_a_repo_relative_working_directory():
     first CI run of this change. The job's own default is the hazard, so the
     invariant is: whenever the job declares a repo-relative default, the stamp
     step must override it.
+
+    Walks the tripwire's jobs as well as the marker's: Frontend CI's two
+    tripwire jobs carry no marker, so walking the marker's jobs alone left
+    their stamps' working directory unpinned. Each job is checked once.
     """
-    for workflow, job_id, job, _ in _marker_steps():
+    seen = set()
+    for workflow, job_id, job, _ in (*_marker_steps(), *_tripwire_steps()):
+        if (workflow, job_id) in seen:
+            continue
+        seen.add((workflow, job_id))
         stamp = job["steps"][0]
         job_default = ((job.get("defaults") or {}).get("run") or {}).get(
             "working-directory"
@@ -445,6 +506,9 @@ def test_the_stamp_step_does_not_inherit_a_repo_relative_working_directory():
             f"{wd!r}; it must anchor to the workspace root, which exists "
             "before any step runs"
         )
+    assert seen == set(MARKER_SITES) | set(TRIPWIRE_SITES), (
+        f"checked {sorted(seen)}; expected every marker and tripwire job"
+    )
 
 
 def test_every_declared_job_timeout_matches_its_job():
@@ -474,9 +538,9 @@ def test_every_declared_job_timeout_matches_its_job():
                     f"timeout-minutes is {actual!r}"
                 )
                 checked += 1
-    assert checked >= len(MARKER_WORKFLOWS), (
+    assert checked >= len(MARKER_SITES), (
         f"only {checked} JOB_TIMEOUT_MINUTES declarations found across "
-        f"{len(MARKER_WORKFLOWS)} carriers; the scan matched nothing and "
+        f"{len(MARKER_SITES)} sites; the scan matched nothing and "
         "would have passed vacuously"
     )
 
@@ -539,8 +603,8 @@ def test_every_external_cancel_note_matches_its_workflow_concurrency():
         )
         checked += 1
 
-    assert checked >= len(MARKER_WORKFLOWS), (
-        f"only {checked} notes checked across {len(MARKER_WORKFLOWS)} carriers; "
+    assert checked >= len(MARKER_SITES), (
+        f"only {checked} notes checked across {len(MARKER_SITES)} sites; "
         "the scan matched nothing and would have passed vacuously"
     )
 
@@ -561,9 +625,9 @@ def test_soft_budget_is_below_the_job_budget():
             f"drifted from the job's own timeout-minutes ({hard})"
         )
         checked += 1
-    assert checked >= len(TRIPWIRE_WORKFLOWS), (
+    assert checked >= len(TRIPWIRE_SITES), (
         f"only {checked} tripwire steps scanned across "
-        f"{len(TRIPWIRE_WORKFLOWS)} carriers; the scan would have passed vacuously"
+        f"{len(TRIPWIRE_SITES)} sites; the scan would have passed vacuously"
     )
 
 
@@ -571,9 +635,10 @@ def test_every_tripwire_job_stamps_its_job_start_as_the_first_step():
     """The tripwire's ONLY input is `JOB_START_EPOCH`, and nothing pinned it.
 
     The marker's carriers are pinned by
-    `test_every_carrier_stamps_its_job_start_as_the_first_step`, and today the
-    two tripwires happen to sit in marker-carrying jobs -- so this holds
-    transitively, by coincidence rather than by assertion. Put a tripwire in a
+    `test_every_carrier_stamps_its_job_start_as_the_first_step`, and the first
+    two tripwires sat in marker-carrying jobs -- so it held for them
+    transitively, by coincidence rather than by assertion. Frontend CI's two
+    sit in jobs with no marker (see TRIPWIRE_WORKFLOWS). Put a tripwire in a
     job with no stamp step and it degrades to its own UNKNOWN arm on every run:
     "budget tripwire did not run", forever, on a GREEN lane nobody is reading
     closely, with every test in this file still passing.
@@ -586,9 +651,9 @@ def test_every_tripwire_job_stamps_its_job_start_as_the_first_step():
     for workflow, job_id, job, _ in _tripwire_steps():
         _assert_job_stamps_its_start_first(workflow, job_id, job)
         checked += 1
-    assert checked >= len(TRIPWIRE_WORKFLOWS), (
+    assert checked >= len(TRIPWIRE_SITES), (
         f"only {checked} tripwire steps scanned across "
-        f"{len(TRIPWIRE_WORKFLOWS)} carriers; the scan would have passed vacuously"
+        f"{len(TRIPWIRE_SITES)} sites; the scan would have passed vacuously"
     )
 
 
@@ -621,16 +686,23 @@ requires_bash = pytest.mark.skipif(
 def _exec(script: str, env: dict[str, str], tmp_path: Path) -> str:
     """Run a workflow `run:` body under GitHub's ACTUAL shell flags.
 
-    GitHub invokes `run:` as `bash --noprofile --norc -eo pipefail {0}`. The
-    `-e` matters: the bodies only `set -uo pipefail` themselves, so a harness
-    without `-e` runs them under strictly WEAKER semantics than production and
-    cannot see an abort. That is the exact axis the leading-zero arithmetic bug
-    fails on -- `08` exits 1 under `-e` and 0 without it -- so a harness missing
-    the flag would pass a body that reds the lane.
+    Every marker and tripwire step names no shell, under no
+    `defaults.run.shell` (`test_every_executed_step_names_no_shell` pins it),
+    and GitHub runs such a step as `bash -e {0}`: the body written to a file,
+    under `-e` and nothing else. (`bash --noprofile --norc -eo pipefail {0}`
+    is its command for `shell: bash`.) The `-e` matters: the bodies only
+    `set -uo pipefail` themselves, so a harness without `-e` runs them under
+    strictly WEAKER semantics than production and cannot see an abort. That
+    is the exact axis the leading-zero arithmetic bug fails on -- `08` exits
+    1 under `-e` and 0 without it -- so a harness missing the flag would pass
+    a body that reds the lane. Nothing is added to it either: a harness that
+    set pipefail itself would hide a body that stopped setting it, and a
+    pipeline's status decides which arm a condition takes.
     """
+    step_file = tmp_path / "step.sh"
+    step_file.write_text(script, encoding="utf-8", newline="\n")
     proc = subprocess.run(
-        [bash, "--noprofile", "--norc", "-eo", "pipefail", "-s"],
-        input=script,
+        [bash, "-e", str(step_file)],
         env=env,
         capture_output=True,
         text=True,
@@ -643,6 +715,33 @@ def _exec(script: str, env: dict[str, str], tmp_path: Path) -> str:
     return proc.stdout
 
 
+def test_every_executed_step_names_no_shell():
+    """`_exec` runs every marker and tripwire body as `bash -e {0}`, GitHub's
+    command for a step that names no shell under no `defaults.run.shell`.
+
+    A carrier that named one (`shell: bash` adds `--noprofile --norc -o
+    pipefail`) would run in production under flags the harness does not use,
+    so the premise is pinned per STEP, like the identity tests above.
+    """
+    checked = 0
+    for workflow, job_id, job, step in [*_marker_steps(), *_tripwire_steps()]:
+        doc = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))
+        shell = (
+            step.get("shell")
+            or ((job.get("defaults") or {}).get("run") or {}).get("shell")
+            or ((doc.get("defaults") or {}).get("run") or {}).get("shell")
+        )
+        assert shell is None, (
+            f"{workflow}:{job_id} runs {step['name']!r} under shell {shell!r}, "
+            "but `_exec` runs it as `bash -e`; run it under that shell's flags"
+        )
+        checked += 1
+    assert checked >= len(MARKER_SITES) + len(TRIPWIRE_SITES), (
+        f"only {checked} marker and tripwire steps checked across "
+        f"{len(MARKER_SITES) + len(TRIPWIRE_SITES)} sites; the scan missed some"
+    )
+
+
 def _run_marker(
     tmp_path: Path,
     *,
@@ -653,9 +752,11 @@ def _run_marker(
     job_timeout_minutes: str = "90",
     workflow: str = "backend-coverage-producer.yml",
     job_start_override: str | None = None,
+    body: str | None = None,
 ) -> str:
     """Execute the shipped marker body.
 
+    `body` is one site's own marker body; without it, `workflow`'s first.
     `basis="job"` drives elapsed through `JOB_START_EPOCH` (the normal path);
     `basis="run"` leaves it unset so the `gh api` fallback is exercised.
     `elapsed_minutes=None` makes BOTH sources fail, driving the UNKNOWN path.
@@ -689,7 +790,7 @@ def _run_marker(
     elif basis == "job" and elapsed_minutes is not None:
         env["JOB_START_EPOCH"] = str(int(time.time()) - elapsed_minutes * 60)
 
-    return _exec(_marker_body(workflow), env, tmp_path)
+    return _exec(body if body is not None else _marker_body(workflow), env, tmp_path)
 
 
 APT_CLEAN = "Install postgresql-client|success|success\n"
@@ -947,15 +1048,23 @@ def test_a_real_failure_is_left_alone(tmp_path):
 
 @requires_bash
 def test_every_carrier_routes_identically_against_its_own_budget(tmp_path):
-    """The eight copies must behave the same, each against its own budget.
+    """Every marker site must behave the same, each against its own budget.
 
-    Textual identity is necessary but not sufficient -- each carrier supplies
+    Textual identity is necessary but not sufficient -- each site supplies
     its own `JOB_TIMEOUT_MINUTES`, and that value is what the arms compare
-    against.
+    against. Walked per site, with each site's own body: a first match per
+    file left `migration-reversal.yml`'s second site, `tested`, unrouted, so
+    its declaration could go missing, or its budget shrink until an early
+    cancel read as a timeout, with every test here still passing.
     """
-    for workflow in MARKER_WORKFLOWS:
-        _, job, step = _find_step(workflow, MARKER_STEP_NAME)
-        assert str(step["env"]["JOB_TIMEOUT_MINUTES"]) == str(job["timeout-minutes"])
+    checked = 0
+    for workflow, job_id, job, step in _marker_steps():
+        site = f"{workflow}:{job_id}"
+        declared = (step.get("env") or {}).get("JOB_TIMEOUT_MINUTES")
+        assert declared == str(job["timeout-minutes"]), (
+            f"{site}: the marker declares JOB_TIMEOUT_MINUTES={declared!r}, "
+            f"and its job's timeout-minutes is {job['timeout-minutes']!r}"
+        )
         budget = _called_budget(job["timeout-minutes"])
 
         at_budget = _run_marker(
@@ -965,6 +1074,7 @@ def test_every_carrier_routes_identically_against_its_own_budget(tmp_path):
             elapsed_minutes=int(budget),
             job_timeout_minutes=budget,
             workflow=workflow,
+            body=step["run"],
         )
         short = _run_marker(
             tmp_path,
@@ -973,9 +1083,16 @@ def test_every_carrier_routes_identically_against_its_own_budget(tmp_path):
             elapsed_minutes=1,
             job_timeout_minutes=budget,
             workflow=workflow,
+            body=step["run"],
         )
-        assert TITLE_JOB_TIMEOUT in at_budget, workflow
-        assert TITLE_EXTERNAL_CANCEL in short, workflow
+        assert TITLE_JOB_TIMEOUT in at_budget, site
+        assert TITLE_EXTERNAL_CANCEL in short, site
+        checked += 1
+
+    assert checked >= len(MARKER_SITES), (
+        f"only {checked} marker steps routed across "
+        f"{len(MARKER_SITES)} sites; the scan would have passed vacuously"
+    )
 
 
 @requires_bash
@@ -1001,6 +1118,7 @@ def test_the_sweep_budget_arm_routes_against_its_own_budget(tmp_path):
         elapsed_minutes=sweep,
         job_timeout_minutes=str(sweep),
         workflow="e2e-playwright-stack.yml",
+        body=step["run"],
     )
     past_called_only = _run_marker(
         tmp_path,
@@ -1009,6 +1127,7 @@ def test_the_sweep_budget_arm_routes_against_its_own_budget(tmp_path):
         elapsed_minutes=called + 5,
         job_timeout_minutes=str(sweep),
         workflow="e2e-playwright-stack.yml",
+        body=step["run"],
     )
     assert TITLE_JOB_TIMEOUT in at_budget
     assert TITLE_JOB_TIMEOUT not in past_called_only
@@ -1034,8 +1153,8 @@ def _tripwire_warn_title(workflow: str) -> str:
 def test_tripwire_carriers_are_exactly_the_expected_set():
     """Derived by glob, for the same reason the marker's carrier set is.
 
-    The tripwire started at one site and now has two; the next person adding a
-    90-minute job to this repo is the one this census is for.
+    The tripwire started at one site and keeps gaining carriers; the next
+    person adding a 90-minute job to this repo is the one this census is for.
     """
     found = sorted(
         p.name
@@ -1048,6 +1167,20 @@ def test_tripwire_carriers_are_exactly_the_expected_set():
     )
 
 
+def test_tripwire_sites_are_exactly_the_expected_set():
+    """The tripwire's counterpart to `test_marker_sites_are_exactly_the_expected_set`.
+
+    `frontend-ci.yml` carries two sites, so the file census stays matched when
+    either is deleted. This names the site that went missing; the per-site
+    scans, whose floors read this list's length, report only a count.
+    """
+    found = sorted((wf, jid) for wf, jid, _, _ in _tripwire_steps())
+    assert found == sorted(TRIPWIRE_SITES), (
+        "the set of jobs carrying the budget tripwire has changed; "
+        f"found {found}, list expects {sorted(TRIPWIRE_SITES)}"
+    )
+
+
 def test_all_tripwire_bodies_are_identical():
     """Two copies drift exactly like eight do, only quieter.
 
@@ -1056,9 +1189,9 @@ def test_all_tripwire_bodies_are_identical():
     about.
     """
     bodies = {f"{wf}:{jid}": step["run"] for wf, jid, _, step in _tripwire_steps()}
-    assert len(bodies) >= len(TRIPWIRE_WORKFLOWS), (
+    assert len(bodies) >= len(TRIPWIRE_SITES), (
         f"found only {len(bodies)} tripwire steps across "
-        f"{len(TRIPWIRE_WORKFLOWS)} carriers; the scan missed some"
+        f"{len(TRIPWIRE_SITES)} sites; the scan missed some"
     )
     distinct = set(bodies.values())
     assert len(distinct) == 1, (
@@ -1081,9 +1214,9 @@ def test_every_tripwire_carrier_declares_its_own_site_text():
                 f"{workflow} job {job_id!r}: tripwire declares no {key}"
             )
         labels[f"{workflow}:{job_id}"] = env["JOB_LABEL"]
-    assert len(labels) >= len(TRIPWIRE_WORKFLOWS), (
+    assert len(labels) >= len(TRIPWIRE_SITES), (
         f"only {len(labels)} tripwire steps scanned across "
-        f"{len(TRIPWIRE_WORKFLOWS)} carriers; the scan would have passed vacuously"
+        f"{len(TRIPWIRE_SITES)} sites; the scan would have passed vacuously"
     )
     assert len(set(labels.values())) == len(labels), (
         f"tripwire carriers must not share a JOB_LABEL, got {labels}"
@@ -1176,9 +1309,9 @@ def test_every_tripwire_carrier_warns_against_its_own_soft_budget(tmp_path):
         assert title not in below, site
         checked += 1
 
-    assert checked >= len(TRIPWIRE_WORKFLOWS), (
+    assert checked >= len(TRIPWIRE_SITES), (
         f"only {checked} tripwire steps executed across "
-        f"{len(TRIPWIRE_WORKFLOWS)} carriers; the scan would have passed vacuously"
+        f"{len(TRIPWIRE_SITES)} sites; the scan would have passed vacuously"
     )
 
 
