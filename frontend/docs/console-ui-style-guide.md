@@ -2524,9 +2524,11 @@ its own `Provenance` chip, and that chip dates it, `persistent` because nothing 
 in the panel does. The sub-space drawer's Status is the page probe's answer, and its
 Summary the drawer's own read (`digital-twin/_lib/drawer-status.ts`,
 `drawer-reading.ts`). Every state of both reads that can occur, in both modes, is a
-row of `SubspaceDetail.matrix.test.tsx`, including the outbound door's real answer,
-with its worst bucket's age served and without. That file's docblock names the
-combinations it leaves out because they cannot occur.
+row of the matrix's four slice files, `SubspaceDetail.matrix.1.test.tsx` to
+`SubspaceDetail.matrix.4.test.tsx`, including the outbound door's real answer, with
+its worst bucket's age served and without. The docblock of the cases module they
+share, `SubspaceDetail.matrix.cases.tsx`, names the combinations left out because
+they cannot occur.
 
 **Density down.** Presentation mode never adds a record row to a page: what it changes
 is which of the page's own elements render, and how large a caption is. A headline

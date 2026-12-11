@@ -1,10 +1,12 @@
 /**
  * The sub-space drawer over EVERY state of the reads behind it, in both modes
  * (plan `2026-10-23-console-presentation-spaces` Phase 5; `ux-priorities`
- * `a-status-signal-must-observe-the-state-it-names`).
+ * `a-status-signal-must-observe-the-state-it-names`): the cases, their oracle
+ * and their registration, which the four `SubspaceDetail.matrix` slice files
+ * share ("The slices", below). Test-only; nothing in the page imports it.
  *
  * Each review round found one more state in which a sentence in this drawer
- * named a state that did not hold. This file enumerates the states instead:
+ * named a state that did not hold. This module enumerates the states instead:
  *
  * - **Axis A — the page probe, for the row.** Answered, with each status the
  *   row's door can answer (implemented, partial with a coverage and with none
@@ -66,15 +68,46 @@
  * read of it" appears only beside such a reading; "no current reading" never
  * beside one; a status is "Last answer: …" exactly when the probe's refresh
  * failed over it; and nothing points at a report the drawer does not show.
+ *
+ * **The slices.** As one test file, these cases held whichever CI unit shard
+ * ran them to their own time, however many shards there were (plan
+ * `2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled`
+ * Phase 2). They run instead in four slice files,
+ * `SubspaceDetail.matrix.1.test.tsx` to `SubspaceDetail.matrix.4.test.tsx`,
+ * which are byte-identical. Each holds the hoisted state and the `vi.mock`
+ * block that reads it, so the census can import this module without
+ * registering a mock, and each slice owns the state its own mocks read. Each
+ * then makes one call, {@link runMatrixSlice} with its own file name, never
+ * its own `k`. {@link MATRIX_SLICES} gives each file name its `k`, and
+ * {@link matrixSliceCases} gives a slice the cases of {@link MATRIX_CASES}
+ * whose pair falls to it in turn. A pair is a case and its mode twin: mode is
+ * the innermost loop of both enumerations, so the twin is its neighbour, and
+ * each slice carries an equal share of the slower presenting cases.
+ * `SubspaceDetail.matrix.census.test.ts` holds the slices to all of that.
+ *
+ * **Type-checked.** Unlike the slices and the census, this module is not a
+ * test file, so `npm run type-check` compiles it in the app's strict
+ * program, and with it the `src/test` modules it imports. That is why a kind
+ * of case {@link runMatrixSlice} does not register fails `npm run type-check`
+ * (CI's TypeScript check; `next build` ignores type errors), and why this
+ * module uses no jest-dom matcher: that program has no jest-dom types.
  */
 
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { onlineManager } from "@tanstack/react-query";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { UNKNOWN_AMBER } from "@/components/console/statusRow";
 import {
   expectPresentationSafe,
   renderInPresentationMode,
 } from "@/test/presentation";
+import type { ProbeQuery } from "../_lib/probe-read";
+import { STATUS_STYLES } from "../_lib/status-presentation";
+import {
+  MANIFEST_SNAPSHOT_IDS,
+  catalogDeclaring,
+  outboundEnvelope,
+} from "../_lib/test-catalog";
 import type {
   CellStatus,
   DoorShape,
@@ -84,6 +117,10 @@ import type {
   TwinCatalogResponse,
   VerdictMetrics,
 } from "../_lib/types";
+import { CoverageMatrix } from "./CoverageMatrix";
+
+// ---------------------------------------------------------------------------
+// The state the slice files' mocks read.
 
 /** What the drawer's raw read (`useSubspaceRaw`) holds for one sub-space. */
 interface RawRead {
@@ -95,54 +132,23 @@ interface RawRead {
   errorUpdatedAt?: number;
 }
 
-const state = vi.hoisted(() => ({
-  probe: {
-    data: undefined as SubspacesProbeResponse | undefined,
-    isLoading: false,
-    isError: false,
-    error: null as unknown,
-    dataUpdatedAt: 0,
-    errorUpdatedAt: 0,
-  },
-  catalog: undefined as TwinCatalogResponse | undefined,
-  raw: {} as Record<string, RawRead>,
-}));
+/**
+ * The page probe's query, as `useDigitalTwinSubspaces` returns it: the fields
+ * `useProbeRead` takes from it, before it adds `online`.
+ */
+type ProbeState = Omit<ProbeQuery, "online">;
 
-vi.mock("../_hooks/useDigitalTwinSubspaces", () => ({
-  useDigitalTwinSubspaces: () => state.probe,
-}));
-vi.mock("../_hooks/useTwinCatalog", () => ({
-  useTwinCatalog: () => ({
-    data: state.catalog,
-    isLoading: false,
-    isError: false,
-    error: null,
-  }),
-}));
-vi.mock("../_hooks/useSubspaceRaw", () => ({
-  // As the real hook: nothing is read unless the drawer enables the read.
-  useSubspaceRaw: (id: string | null, enabled: boolean) => ({
-    data: undefined,
-    isLoading: false,
-    isError: false,
-    error: null,
-    dataUpdatedAt: 0,
-    errorUpdatedAt: 0,
-    ...(enabled && id ? state.raw[id] : undefined),
-  }),
-}));
-vi.mock("@qontinui/ui-bridge/react", () => ({
-  useUIElement: () => ({ ref: () => {} }),
-}));
-
-import { UNKNOWN_AMBER } from "@/components/console/statusRow";
-import { STATUS_STYLES } from "../_lib/status-presentation";
-import {
-  MANIFEST_SNAPSHOT_IDS,
-  catalogDeclaring,
-  outboundEnvelope,
-} from "../_lib/test-catalog";
-import { CoverageMatrix } from "./CoverageMatrix";
+/**
+ * The object each slice file hoists (`vi.hoisted`) and its mocks read: the
+ * page probe's query, coord's catalog (`useTwinCatalog`'s data) and the
+ * drawer's raw read per sub-space. Only the registered tests and the hooks
+ * {@link runMatrixSlice} registers write it; the enumeration never reads it.
+ */
+export interface MatrixState {
+  probe: ProbeState;
+  catalog: TwinCatalogResponse | undefined;
+  raw: Record<string, RawRead>;
+}
 
 // ---------------------------------------------------------------------------
 // Times. Every age is read against the clock at render, so each is set well
@@ -473,11 +479,16 @@ interface ProbeArm {
   readonly statusAge: string | null;
   /** The browser's online state this arm needs, or `null` for either. */
   readonly online: boolean | null;
-  readonly arrange: (id: string, now: number) => void;
+  /** The probe query this arm is, for the row `id` read at `now`. */
+  readonly arrange: (id: string, now: number) => ProbeState;
 }
 
-function probeQuery(fields: Partial<typeof state.probe>) {
-  state.probe = {
+/**
+ * A probe query holding `fields`, and otherwise no answer, no failure and no
+ * read in flight.
+ */
+function probeQuery(fields: Partial<ProbeState>): ProbeState {
+  return {
     data: undefined,
     isLoading: false,
     isError: false,
@@ -722,7 +733,13 @@ const OWN_ARMS: readonly OwnArm[] = [
 // ---------------------------------------------------------------------------
 // The cells.
 
-type Mode = "operator" | "presenting";
+/**
+ * The two modes, the innermost loop of both enumerations (the claim cases and
+ * `cells()`), so each case's mode twin is its neighbour.
+ */
+export const MODES = ["operator", "presenting"] as const;
+
+type Mode = (typeof MODES)[number];
 
 /**
  * Whether coord's catalog is held. It contributes one thing to the drawer:
@@ -790,7 +807,7 @@ function cells(): Cell[] {
           ) {
             continue;
           }
-          for (const mode of ["operator", "presenting"] as const) {
+          for (const mode of MODES) {
             out.push({ door, catalog, shape, probe, own, mode });
           }
         }
@@ -889,7 +906,6 @@ function expectStatus(drawer: HTMLElement, cell: Cell) {
     );
   }
 }
-
 
 /**
  * The lines the Summary must say, in order, the reading it must show, and its
@@ -1110,9 +1126,8 @@ function expectRawAndTokens(drawer: HTMLElement, cell: Cell) {
   // Operator mode: the raw JSON of a reading the drawer read, said as it is.
   const kind = ownReading(cell);
   if (kind !== null) {
-    expect(
-      d.getByText(kind === "report" ? "Raw report" : "Raw verdict")
-    ).toBeInTheDocument();
+    const heading = kind === "report" ? "Raw report" : "Raw verdict";
+    expect(d.queryByText(heading), `the "${heading}" heading`).not.toBeNull();
     const tool = TOOL[cell.door as RawDoor];
     expect(d.getByTestId("digital-twin-drawer-raw-caption").textContent).toBe(
       cell.own?.kind === "retained"
@@ -1200,93 +1215,222 @@ const CLAIM_PROBE_ARMS = probeArms("schema").filter((arm) =>
 
 const UNOBSERVED = {
   unobservable:
-    "SubspaceDetail.matrix.test.tsx mocks @qontinui/ui-bridge/react",
+    "the SubspaceDetail.matrix slice files mock @qontinui/ui-bridge/react",
 } as const;
 
-beforeEach(() => {
-  state.catalog = catalogDeclaring(MANIFEST_SNAPSHOT_IDS);
-  state.raw = {};
-});
+// ---------------------------------------------------------------------------
+// The cases, and the slices that run them.
 
-afterEach(() => {
-  onlineManager.setOnline(true);
-});
+type Claim = (typeof CLAIMS)[number];
 
-describe("the drawer of a row the page does not probe, in every state of the probe", () => {
+/** A row the page does not probe, under one probe state, in one mode. */
+interface ClaimCase {
+  readonly kind: "claim";
+  /** The test's name. */
+  readonly name: string;
+  readonly mode: Mode;
+  readonly claim: Claim;
+  readonly probe: ProbeArm;
+}
+
+/** One cell, in its mode. */
+interface CellCase {
+  readonly kind: "cell";
+  /** The test's name. */
+  readonly name: string;
+  readonly mode: Mode;
+  readonly cell: Cell;
+}
+
+/** One test the matrix registers. */
+export type MatrixCase = ClaimCase | CellCase;
+
+function claimCases(): ClaimCase[] {
+  const out: ClaimCase[] = [];
   for (const claim of CLAIMS) {
     for (const probe of CLAIM_PROBE_ARMS) {
-      for (const mode of ["operator", "presenting"] as const) {
-        it(`${claim.id} · probe ${probe.name} · ${mode}`, () => {
-          probe.arrange("schema", Date.now());
-          onlineManager.setOnline(probe.online ?? true);
-          const view =
-            mode === "presenting"
-              ? renderInPresentationMode(<CoverageMatrix />, {
-                  uiBridge: UNOBSERVED,
-                })
-              : render(<CoverageMatrix />);
-          fireEvent.click(screen.getByTestId(`digital-twin-cell-${claim.id}`));
-          const drawer = screen.getByRole("dialog");
-          const d = within(drawer);
-          expect(d.getByText("Status").parentElement?.textContent).toBe(
-            `Status${claim.label}`
-          );
-          expect(
-            d.getByTestId("digital-twin-drawer-status-meaning").textContent
-          ).toBe(claim.meaning);
-          // A claim has no reading to date, and nothing read to summarize.
-          expect(
-            d.queryByTestId("digital-twin-drawer-status-provenance")
-          ).toBeNull();
-          expect(d.queryByTestId("digital-twin-drawer-summary")).toBeNull();
-          expect(
-            d.queryByTestId("digital-twin-drawer-envelope-heading")
-          ).toBeNull();
-          expect(drawer.textContent).not.toMatch(
-            /Last answer|no current reading|drawer's own read|Probe error|Raw (verdict|report)/
-          );
-          if (mode === "presenting") {
-            expectPresentationSafe(
-              view as ReturnType<typeof renderInPresentationMode>
-            );
-          }
+      for (const mode of MODES) {
+        out.push({
+          kind: "claim",
+          name: `${claim.id} · probe ${probe.name} · ${mode}`,
+          mode,
+          claim,
+          probe,
         });
       }
     }
   }
-});
+  return out;
+}
 
-describe("the sub-space drawer in every state of the reads behind it", () => {
-  for (const cell of cells()) {
-    it(cellName(cell), () => {
-      const now = Date.now();
-      state.catalog =
-        cell.catalog === "held"
-          ? catalogDeclaring(MANIFEST_SNAPSHOT_IDS)
-          : { entries: [], total: 0, coord_error: "coord unreachable" };
-      cell.probe.arrange(cell.door, now);
-      if (cell.own) state.raw = { [cell.door]: cell.own.read(cell.door, now) };
-      const online = cell.probe.online ?? cell.own?.online ?? true;
-      onlineManager.setOnline(online);
+/**
+ * Every case, in the order the whole file registered them: the claim cases,
+ * then the cells. Mode is the innermost loop of both, so each run of
+ * `MODES.length` cases from the start is one case in every mode.
+ */
+export const MATRIX_CASES: readonly MatrixCase[] = [
+  ...claimCases(),
+  ...cells().map(
+    (cell): CellCase => ({
+      kind: "cell",
+      name: cellName(cell),
+      mode: cell.mode,
+      cell,
+    })
+  ),
+];
 
-      const view =
-        cell.mode === "presenting"
-          ? renderInPresentationMode(<CoverageMatrix />, {
-              uiBridge: UNOBSERVED,
-            })
-          : render(<CoverageMatrix />);
-      fireEvent.click(screen.getByTestId(`digital-twin-cell-${cell.door}`));
-      const drawer = screen.getByRole("dialog");
+/** The slice files, one row per file name, and the `k` each runs. */
+export const MATRIX_SLICES: readonly {
+  readonly file: string;
+  readonly k: number;
+}[] = [
+  { file: "SubspaceDetail.matrix.1.test.tsx", k: 1 },
+  { file: "SubspaceDetail.matrix.2.test.tsx", k: 2 },
+  { file: "SubspaceDetail.matrix.3.test.tsx", k: 3 },
+  { file: "SubspaceDetail.matrix.4.test.tsx", k: 4 },
+];
 
-      expectStatus(drawer, cell);
-      expectSummary(drawer, cell);
-      expectRawAndTokens(drawer, cell);
-      expectNoFalseSentence(drawer, cell);
-      if (cell.mode === "presenting") {
-        expectPresentationSafe(
-          view as ReturnType<typeof renderInPresentationMode>
+/**
+ * The cases the slice file `fileName` runs: each case of
+ * {@link MATRIX_CASES} whose pair, `Math.floor(index / MODES.length)`, is
+ * `k - 1` modulo the number of slices. A case shares its pair with its mode
+ * twin, so the two run in one slice. Taking the index itself modulo the
+ * slices would split them, and put every operator case in two slices and
+ * every slower presenting case in the other two. Throws on a name
+ * {@link MATRIX_SLICES} does not hold.
+ */
+export function matrixSliceCases(fileName: string): readonly MatrixCase[] {
+  const slice = MATRIX_SLICES.find((row) => row.file === fileName);
+  if (slice === undefined) {
+    throw new Error(
+      `${fileName} is not a SubspaceDetail.matrix slice file: MATRIX_SLICES names ${MATRIX_SLICES.map((row) => row.file).join(", ")}`
+    );
+  }
+  return MATRIX_CASES.filter(
+    (_, index) =>
+      Math.floor(index / MODES.length) % MATRIX_SLICES.length === slice.k - 1
+  );
+}
+
+/**
+ * Register the slice file `fileName` over `state`, the object it hoists and
+ * its mocks read: the whole file's hooks, then exactly the list
+ * {@link matrixSliceCases} returns for it, under the whole file's two
+ * `describe` blocks and with its test names.
+ */
+export function runMatrixSlice(state: MatrixState, fileName: string): void {
+  const claims: ClaimCase[] = [];
+  const cellCases: CellCase[] = [];
+  for (const c of matrixSliceCases(fileName)) {
+    switch (c.kind) {
+      case "claim":
+        claims.push(c);
+        break;
+      case "cell":
+        cellCases.push(c);
+        break;
+      default: {
+        // A new kind of case needs a `describe` here; without one it would
+        // run nowhere while the census, which reads the lists, still passed.
+        const unregistered: never = c;
+        throw new Error(
+          `no describe block runs ${JSON.stringify(unregistered)}`
         );
       }
-    });
+    }
   }
-});
+
+  // Each test starts from coord's catalog declaring every row, no raw read
+  // and the browser online, as in the whole file: a claim case never sets the
+  // catalog, a cell with no raw read of its own leaves the last test's in
+  // place, and an offline arm leaves the browser offline. Without these hooks
+  // a test would start from whatever the test before it left, and in a slice
+  // that is not the test that preceded it in the whole file.
+  beforeEach(() => {
+    state.catalog = catalogDeclaring(MANIFEST_SNAPSHOT_IDS);
+    state.raw = {};
+  });
+
+  afterEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  describe("the drawer of a row the page does not probe, in every state of the probe", () => {
+    for (const c of claims) {
+      it(c.name, () => checkClaimCase(state, c));
+    }
+  });
+
+  describe("the sub-space drawer in every state of the reads behind it", () => {
+    for (const c of cellCases) {
+      it(c.name, () => checkCellCase(state, c.cell));
+    }
+  });
+}
+
+/** A claim case's test: the drawer of a row the page does not probe. */
+function checkClaimCase(
+  state: MatrixState,
+  { claim, probe, mode }: ClaimCase
+): void {
+  state.probe = probe.arrange("schema", Date.now());
+  onlineManager.setOnline(probe.online ?? true);
+  const view =
+    mode === "presenting"
+      ? renderInPresentationMode(<CoverageMatrix />, {
+          uiBridge: UNOBSERVED,
+        })
+      : render(<CoverageMatrix />);
+  fireEvent.click(screen.getByTestId(`digital-twin-cell-${claim.id}`));
+  const drawer = screen.getByRole("dialog");
+  const d = within(drawer);
+  expect(d.getByText("Status").parentElement?.textContent).toBe(
+    `Status${claim.label}`
+  );
+  expect(d.getByTestId("digital-twin-drawer-status-meaning").textContent).toBe(
+    claim.meaning
+  );
+  // A claim has no reading to date, and nothing read to summarize.
+  expect(d.queryByTestId("digital-twin-drawer-status-provenance")).toBeNull();
+  expect(d.queryByTestId("digital-twin-drawer-summary")).toBeNull();
+  expect(d.queryByTestId("digital-twin-drawer-envelope-heading")).toBeNull();
+  expect(drawer.textContent).not.toMatch(
+    /Last answer|no current reading|drawer's own read|Probe error|Raw (verdict|report)/
+  );
+  if (mode === "presenting") {
+    expectPresentationSafe(view as ReturnType<typeof renderInPresentationMode>);
+  }
+}
+
+/** A cell's test: the sub-space drawer in one state of the reads behind it. */
+function checkCellCase(state: MatrixState, cell: Cell): void {
+  const now = Date.now();
+  state.catalog =
+    cell.catalog === "held"
+      ? catalogDeclaring(MANIFEST_SNAPSHOT_IDS)
+      : { entries: [], total: 0, coord_error: "coord unreachable" };
+  state.probe = cell.probe.arrange(cell.door, now);
+  if (cell.own) {
+    state.raw = { [cell.door]: cell.own.read(cell.door, now) };
+  }
+  const online = cell.probe.online ?? cell.own?.online ?? true;
+  onlineManager.setOnline(online);
+
+  const view =
+    cell.mode === "presenting"
+      ? renderInPresentationMode(<CoverageMatrix />, {
+          uiBridge: UNOBSERVED,
+        })
+      : render(<CoverageMatrix />);
+  fireEvent.click(screen.getByTestId(`digital-twin-cell-${cell.door}`));
+  const drawer = screen.getByRole("dialog");
+
+  expectStatus(drawer, cell);
+  expectSummary(drawer, cell);
+  expectRawAndTokens(drawer, cell);
+  expectNoFalseSentence(drawer, cell);
+  if (cell.mode === "presenting") {
+    expectPresentationSafe(view as ReturnType<typeof renderInPresentationMode>);
+  }
+}
