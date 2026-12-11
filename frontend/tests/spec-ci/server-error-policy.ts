@@ -75,6 +75,31 @@ export function isSameOriginServerError(
 }
 
 /**
+ * Request header the harness's own gateway re-probe (`confirmGatewayPersistence`
+ * in run-spec-ci.ts) sets on its `fetch`, so the `page.on("response")` capture
+ * can tell the harness's probe apart from a request the APP made.
+ *
+ * Without it the probe's own 502 is recorded as a fresh finding. It is usually
+ * invisible — it lands after the current route's findings were sliced and
+ * before the next route's slice begins — but Playwright can deliver the
+ * `response` event AFTER the probe's `page.evaluate` has resolved, by which time
+ * the crawl has moved on. The probe's 502 then gates on the NEXT route, which
+ * never made the request (Spec CI run 48795118014: the waived
+ * /admin/coord/agent-registry re-probe of GET /api/v1/agent-registry/admin/
+ * registry gated /admin/coord/agent-skills).
+ */
+export const REPROBE_HEADER = "x-spec-ci-reprobe";
+
+/**
+ * True iff the request carries {@link REPROBE_HEADER}, i.e. it is the harness's
+ * own re-probe, not an app request. `headers` is Playwright's
+ * `request.headers()` (lower-cased names).
+ */
+export function isHarnessReprobe(headers: Record<string, string>): boolean {
+  return headers[REPROBE_HEADER] !== undefined;
+}
+
+/**
  * Compile a spec's `metadata.expectedServerErrors` waiver list (substring or
  * regex strings, matched against the response URL) into matchers. Invalid regex
  * falls back to a literal-escaped match so an author's plain-substring waiver
