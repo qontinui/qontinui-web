@@ -1,7 +1,7 @@
 """coord.operator_touches — drop the open-set partial index the close sidecar retired
 
 Revision ID: coordtouch_03_drop_open_touch_index
-Revises: coordrls_02_wave_a_stage
+Revises: coordmem_02
 Create Date: 2026-10-17
 
 Phase 4 of plan ``2026-10-05-operator-touch-close-path`` (design decision D7).
@@ -86,7 +86,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coordtouch_03_drop_open_touch_index"
-down_revision: str | Sequence[str] | None = "coordrls_02_wave_a_stage"
+down_revision: str | Sequence[str] | None = "coordmem_02"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
