@@ -1772,11 +1772,19 @@ class TestReplaceAnchors:
         assert [a["path"] for a in row["anchors"]] == ["a.py"]
 
     async def test_clear_size_class_on_an_unclassified_row_changes_nothing(
-        self, client: httpx.AsyncClient
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
     ) -> None:
-        edge_id = await self._classified(
-            client, "clrnone", size_class=None, source=None
+        # Unclassified rows are legacy-only now (D3 refuses a new one at the
+        # door), so seed one beneath it and anchor it first: the clear below
+        # must then be the only thing the PUT could change.
+        plan = await _make_artifact(client, stem="clrnone")
+        edge_id = await _seed_note_only(async_db_session, plan, "class me")
+        anchored = await client.put(
+            f"{API_PREFIX}/edges/{edge_id}/anchors",
+            json={"anchors": [_anchor("a.py")]},
         )
+        assert anchored.status_code == 200, anchored.text
+        assert anchored.json()["followup"]["size_class"] is None
         resp = await client.put(
             f"{API_PREFIX}/edges/{edge_id}/anchors",
             json={"anchors": [_anchor("a.py")], "clear_size_class": True},
