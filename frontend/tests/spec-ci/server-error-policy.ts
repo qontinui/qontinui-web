@@ -81,9 +81,7 @@ export function isSameOriginServerError(
  * can tell the harness's probe apart from a request the APP made.
  *
  * Without it the probe's own 502 is recorded as a fresh finding, attributed to
- * whatever route was current when the probe's request went out. Playwright can
- * also deliver that `response` event AFTER the probe's `page.evaluate` has
- * resolved, when the crawl has already moved on.
+ * whatever route was current when the probe's request went out.
  *
  * Spec CI run 48795118014 is the motivating incident, and it does not say which
  * request caused it. A registry 502 (GET /api/v1/agent-registry/admin/registry,
@@ -91,8 +89,11 @@ export function isSameOriginServerError(
  * which never calls that endpoint. Two registry GETs were in flight at the
  * time: the page's own and this re-probe. Nothing in the run tells them apart.
  * This header closes the re-probe half. {@link assignToIssuer} closes the
- * page's own half, by handing a late response back to the route that issued
- * its request.
+ * page's own half when the page's `request` event reached the harness before
+ * the crawl moved on, as it did there: the page's GET reached the backend about
+ * 100 ms before the switch. A request the old document issues AFTER the switch
+ * is still stamped with the next route ({@link createRequestAttributor}, coord
+ * finding c342fe39).
  */
 export const REPROBE_HEADER = "x-spec-ci-reprobe";
 
@@ -173,6 +174,31 @@ export function assignToIssuer(
     }
   }
   return { current, late };
+}
+
+/**
+ * Group what arrived after the last crawl route took its slice: each entry
+ * goes back to the crawl route that issued it, and an entry with no crawl
+ * issuer goes to `lastRouteSpecId`, as it would have in that route's own
+ * slice. Nothing is dropped. Returns the groups for the caller to hand back.
+ */
+export function groupTailByIssuer(
+  entries: readonly ServerErrorEntry[],
+  lastRouteSpecId: string,
+  crawlIssuers: ReadonlySet<string>
+): Map<string, ServerErrorEntry[]> {
+  const { current: noIssuer, late } = assignToIssuer(
+    entries,
+    null,
+    crawlIssuers
+  );
+  if (noIssuer.length > 0) {
+    late.set(lastRouteSpecId, [
+      ...(late.get(lastRouteSpecId) ?? []),
+      ...noIssuer,
+    ]);
+  }
+  return late;
 }
 
 /**

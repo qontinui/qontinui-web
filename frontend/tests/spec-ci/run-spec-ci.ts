@@ -51,6 +51,7 @@ import {
   assignToIssuer,
   compileExpectedServerErrors,
   createRequestAttributor,
+  groupTailByIssuer,
   isHarnessReprobe,
   isSameOriginServerError,
   REPROBE_HEADER,
@@ -170,16 +171,20 @@ function readExpectedConsoleErrors(doc: Record<string, unknown>): RegExp[] {
 // the harness drives (the shared authed page AND each fresh unauthPage) — that
 // records any response whose origin === the page's base origin (the
 // localhost:3001 Next proxy, i.e. a same-origin app/API call) with status >=
-// 500. Per-spec attribution is the SAME array-length-diff slicing used for
-// consoleErrors (see main()); transitionId stays "initial-load" because the
-// transition walk runs inside page.evaluate, opaque to the outer listener.
+// 500. Each entry carries the capture context its REQUEST went out under
+// (createRequestAttributor). The spec lane slices those entries the SAME way it
+// slices consoleErrors, by array length (see main()). The crawl lane slices
+// with a running cursor and hands a late 5xx back to the route that issued it
+// (assignToIssuer). transitionId stays "initial-load" in the spec lane because
+// the transition walk runs inside page.evaluate, opaque to the outer listener.
 // Scoped to same-origin so it does NOT double-count the network-layer aborts
 // the console NETWORK_NOISE_DENYLIST handles — those are not 500 RESPONSES.
 // ---------------------------------------------------------------------------
 
 /**
  * Attach a `response` listener to a page, pushing any same-origin HTTP-5xx
- * (per `isSameOriginServerError`) into `sink`, attributed via `getCtx()`.
+ * (per `isSameOriginServerError`) into `sink`, stamped with the `getCtx()`
+ * context its request went out under (see the body).
  * A factory (not inline) because there are two page sites to cover, mirroring
  * `attachConsoleCapture`.
  */
@@ -2267,18 +2272,14 @@ async function main(): Promise<number> {
         `[spec-ci] crawl (after the last route) gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
       );
     }
-    const { current: noIssuer, late: tailLate } = assignToIssuer(
-      tailKept,
-      null,
-      new Set(crawlResultBySpecId.keys())
+    returnLateServerErrors(
+      groupTailByIssuer(
+        tailKept,
+        lastRouteSpecId,
+        new Set(crawlResultBySpecId.keys())
+      ),
+      "the end of the crawl"
     );
-    if (noIssuer.length > 0) {
-      tailLate.set(lastRouteSpecId, [
-        ...(tailLate.get(lastRouteSpecId) ?? []),
-        ...noIssuer,
-      ]);
-    }
-    returnLateServerErrors(tailLate, "the end of the crawl");
   }
 
   await browser.close();

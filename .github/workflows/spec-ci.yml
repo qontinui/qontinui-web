@@ -348,25 +348,30 @@ jobs:
           backend_pid=$!
           echo "BACKEND_PID=$backend_pid" >> "$GITHUB_ENV"
           # 180s, not 60s: app import alone measured ~64s on a self-hosted
-          # runner (run 48813943944, backend.log 15:32:28 -> 15:33:32), so a
-          # 60s wait gave up on a backend that was about to answer, and the
-          # job then died later as an unrelated-looking curl exit 7.
+          # runner (run 48813943944: the job log launched uvicorn at 15:32:28,
+          # and backend.log was still configuring middleware at 15:33:32), so
+          # a 60s wait gave up on a backend that was about to answer, and the
+          # job then died later as an unrelated-looking curl exit 7. The bound
+          # is wall-clock (bash SECONDS), and every probe has its own 5s cap,
+          # so a /health that accepts the connection and then stalls cannot
+          # stretch it.
           backend_up=""
-          for i in $(seq 1 180); do
-            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/health | grep -q "^200$"; then
-              echo "backend up after ${i}s"
+          wait_start=$SECONDS
+          while (( SECONDS - wait_start < 180 )); do
+            if curl -s --max-time 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/health | grep -q "^200$"; then
+              echo "backend up after $((SECONDS - wait_start))s"
               backend_up=1
               break
             fi
             # A backend that died (an import error, a bad env) will never
             # answer: fail now rather than poll out the full 180s.
             if ! kill -0 "$backend_pid" 2>/dev/null; then
-              echo "uvicorn exited after ${i}s without answering /health"
+              echo "uvicorn exited after $((SECONDS - wait_start))s without answering /health"
               break
             fi
             sleep 1
           done
-          curl -s -o /dev/null -w "backend status: %{http_code}\n" http://127.0.0.1:8000/health || true
+          curl -s --max-time 5 -o /dev/null -w "backend status: %{http_code}\n" http://127.0.0.1:8000/health || true
           if [ -z "$backend_up" ]; then
             echo "::error title=backend never answered /health::uvicorn did not answer /health (it exited, or 180s passed). Last lines of backend.log follow."
             tail -n 60 backend.log || true

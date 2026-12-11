@@ -4,6 +4,7 @@ import {
   type AttributionCtx,
   assignToIssuer,
   createRequestAttributor,
+  groupTailByIssuer,
   isHarnessReprobe,
   REPROBE_HEADER,
   type ServerErrorEntry,
@@ -121,5 +122,47 @@ describe("assignToIssuer", () => {
     );
     expect(late.get("crawl:/b")).toEqual([fromB]);
     expect(current).toEqual([fromSpecLane]);
+  });
+});
+
+describe("groupTailByIssuer", () => {
+  const crawled = new Set(["crawl:/a", "crawl:/b"]);
+
+  it("hands a tail entry back to the crawl route that issued it", () => {
+    const fromA = entry("crawl:/a");
+    const groups = groupTailByIssuer([fromA], "crawl:/b", crawled);
+    expect([...groups.keys()]).toEqual(["crawl:/a"]);
+    expect(groups.get("crawl:/a")).toEqual([fromA]);
+  });
+
+  it("gives an entry with no crawl issuer to the last route, never dropping it", () => {
+    const fromSpecLane = entry("spec:x");
+    const unattributed = entry("(unattributed)");
+    const groups = groupTailByIssuer(
+      [fromSpecLane, unattributed],
+      "crawl:/b",
+      crawled
+    );
+    expect([...groups.keys()]).toEqual(["crawl:/b"]);
+    expect(groups.get("crawl:/b")).toEqual([fromSpecLane, unattributed]);
+  });
+
+  it("merges the last route's own late entries with the no-issuer ones", () => {
+    const fromB = entry("crawl:/b");
+    const fromSpecLane = entry("spec:x");
+    const fromA = entry("crawl:/a");
+    const groups = groupTailByIssuer(
+      [fromB, fromSpecLane, fromA],
+      "crawl:/b",
+      crawled
+    );
+    expect(groups.get("crawl:/a")).toEqual([fromA]);
+    expect(groups.get("crawl:/b")).toEqual([fromB, fromSpecLane]);
+    // Every entry lands in exactly one group.
+    expect([...groups.values()].flat()).toHaveLength(3);
+  });
+
+  it("returns no groups when nothing arrived after the last route", () => {
+    expect(groupTailByIssuer([], "crawl:/b", crawled).size).toBe(0);
   });
 });
