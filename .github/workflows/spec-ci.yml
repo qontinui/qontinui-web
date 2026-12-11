@@ -103,7 +103,7 @@ jobs:
     # boots PG/Redis/uvicorn (~5-8 min). No torch in requirements.txt — the
     # heavy-ML disk concerns from backend-ci's poetry path don't apply here.
     # 35 → 55: on a contended nawa host (2026-12-11) `Build frontend` took
-    # 11.5-12 min instead of ~5 and the crawl was still passing route by route
+    # 10.8-11.8 min instead of ~5 and the crawl was still passing route by route
     # when the 35-min budget cancelled it (runs 48815329249, 48814741192),
     # so every candidate timed out without a verdict. Keep in step with
     # JOB_TIMEOUT_MINUTES in the timeout-explainer step below.
@@ -345,7 +345,8 @@ jobs:
         run: |
           set -euo pipefail
           python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > backend.log 2>&1 &
-          echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
+          backend_pid=$!
+          echo "BACKEND_PID=$backend_pid" >> "$GITHUB_ENV"
           # 180s, not 60s: app import alone measured ~64s on a self-hosted
           # runner (run 48813943944, backend.log 15:32:28 -> 15:33:32), so a
           # 60s wait gave up on a backend that was about to answer, and the
@@ -357,11 +358,17 @@ jobs:
               backend_up=1
               break
             fi
+            # A backend that died (an import error, a bad env) will never
+            # answer: fail now rather than poll out the full 180s.
+            if ! kill -0 "$backend_pid" 2>/dev/null; then
+              echo "uvicorn exited after ${i}s without answering /health"
+              break
+            fi
             sleep 1
           done
           curl -s -o /dev/null -w "backend status: %{http_code}\n" http://127.0.0.1:8000/health || true
           if [ -z "$backend_up" ]; then
-            echo "::error title=backend never answered /health::uvicorn did not answer /health within 180s. Last lines of backend.log follow."
+            echo "::error title=backend never answered /health::uvicorn did not answer /health (it exited, or 180s passed). Last lines of backend.log follow."
             tail -n 60 backend.log || true
             exit 1
           fi
@@ -623,7 +630,7 @@ jobs:
         # the range where a bound becomes a new flake source (the plan's own
         # Risk 3). 7 min is 2.0x that max and p90 + ~5.5 min, and it still
         # converts the observed 33-minute stall into a 7-minute failure well
-        # inside this job's 35-minute budget.
+        # inside this job's 55-minute budget.
         #
         # These are PRE-cache numbers. With the font .debs restored, a healthy run
         # should collapse toward the `apt-get update`-only floor, so the bound is

@@ -48,7 +48,9 @@ import {
   type ConsoleLevel,
 } from "./console-policy";
 import {
+  assignToIssuer,
   compileExpectedServerErrors,
+  createRequestAttributor,
   isHarnessReprobe,
   isSameOriginServerError,
   REPROBE_HEADER,
@@ -187,15 +189,16 @@ function attachResponseCapture(
   getCtx: () => CaptureCtx,
   sink: ServerErrorEntry[]
 ): void {
-  // Attribute each response to the context its REQUEST was issued under, not
-  // the one current when Playwright delivers the `response` event: that event
-  // can arrive after the harness has moved on to the next spec/route, and a
-  // finding stamped with the next route's id gates a page that never made the
-  // request (Spec CI run 48795118014: /admin/coord/agent-registry's GET
-  // /api/v1/agent-registry/admin/registry 502 gated /admin/coord/agent-skills).
-  const issuedUnder = new WeakMap<PwRequest, CaptureCtx>();
+  // Attribute each response to the context current when its REQUEST event
+  // reached the harness, not the one current when Playwright delivers the
+  // `response` event: that event can arrive after the harness has moved on to
+  // the next spec/route, and a finding stamped with the next route's id gates
+  // a page that never made the request (Spec CI run 48795118014: a registry
+  // 502 gated /admin/coord/agent-skills, which never calls that endpoint).
+  // What the snapshot does and does not cover is on createRequestAttributor.
+  const attributor = createRequestAttributor<PwRequest>(getCtx);
   page.on("request", (request) => {
-    issuedUnder.set(request, { ...getCtx() });
+    attributor.noteRequest(request);
   });
   page.on("response", (response) => {
     const status = response.status();
@@ -205,7 +208,7 @@ function attachResponseCapture(
     // The harness's own gateway re-probe is not an app request; see
     // REPROBE_HEADER for how recording it misattributed a finding.
     if (isHarnessReprobe(request.headers())) return;
-    const ctx = issuedUnder.get(request) ?? getCtx();
+    const ctx = attributor.ctxFor(request);
     sink.push({
       specId: ctx.specId ?? "(unattributed)",
       transitionId: ctx.transitionId,
@@ -2119,6 +2122,35 @@ async function main(): Promise<number> {
   );
 
   const crawlResults: CrawlResult[] = [];
+  // Each crawl result by the specId its requests were stamped with, so a 5xx
+  // delivered after its route took its slice can be handed back to that route.
+  const crawlResultBySpecId = new Map<string, CrawlResult>();
+  let lastRouteSpecId: string | null = null;
+  // Each route's server slice starts where the previous route's slice ended,
+  // not at the route's own start. A response can land while the previous route
+  // is still being processed (its gateway re-probe, its waivers), and starting
+  // at the route's own start would leave it in no route's slice at all.
+  let serverCursor = serverErrors.length;
+  // Hand late 5xx back to the crawl route that issued them, through THAT
+  // route's waivers, so one that gates, gates the route that caused it.
+  const returnLateServerErrors = (
+    late: Map<string, ServerErrorEntry[]>,
+    deliveredDuring: string
+  ): void => {
+    for (const [specId, entries] of late) {
+      // assignToIssuer groups only specIds taken from this map.
+      const owner = crawlResultBySpecId.get(specId)!;
+      const { unwaivedServer } = applyCrawlWaivers(owner.route, [], entries);
+      owner.serverErrors.push(...entries);
+      owner.unwaivedServerErrors.push(...unwaivedServer);
+      for (const e of entries) {
+        process.stderr.write(
+          `[spec-ci] crawl ${owner.route} late 5xx, delivered during ${deliveredDuring}: ` +
+            `${e.method} ${e.status} ${e.url} ${unwaivedServer.includes(e) ? "GATING" : "waived"}\n`
+        );
+      }
+    }
+  };
   for (const route of unspecRoutes) {
     // Skip dynamic routes for now — they would need fixture parameter injection
     // and the resulting 404-heavy crawl adds noise without signal.
@@ -2126,10 +2158,10 @@ async function main(): Promise<number> {
 
     const url = `${args.baseUrl.replace(/\/$/, "")}${route.path}`;
     const started = Date.now();
-    captureCtx.specId = `crawl:${route.path}`;
+    const routeSpecId = `crawl:${route.path}`;
+    captureCtx.specId = routeSpecId;
     captureCtx.transitionId = "crawl";
     const consoleBefore = criticalConsole.length;
-    const serverBefore = serverErrors.length;
 
     let navigatedOk = true;
     let navError: string | null = null;
@@ -2168,20 +2200,27 @@ async function main(): Promise<number> {
     // waiver registry — same rationale as the spec lane: transient upstream
     // blips on shared background calls drop; real persistent app/upstream
     // failures stay and gate.
-    // Only this route's own requests: a response to a request the PREVIOUS
-    // route issued can be delivered after this route's slice began (see
-    // attachResponseCapture), and it is not this route's finding.
-    const routeSpecId = captureCtx.specId;
-    const { kept: crawlServer, dropped: crawlServerDropped } =
+    const serverSliceEnd = serverErrors.length;
+    const { kept: crawlServerKept, dropped: crawlServerDropped } =
       await confirmGatewayPersistence(
         page,
-        serverErrors.slice(serverBefore).filter((e) => e.specId === routeSpecId)
+        serverErrors.slice(serverCursor, serverSliceEnd)
       );
+    serverCursor = serverSliceEnd;
     for (const d of crawlServerDropped) {
       process.stderr.write(
         `[spec-ci] crawl ${route.path} gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
       );
     }
+    // A response to a request an EARLIER route issued can be delivered during
+    // this route (see attachResponseCapture). It is that route's finding, not
+    // this one's, so it goes back to that route rather than gating this one.
+    const { current: crawlServer, late: lateServer } = assignToIssuer(
+      crawlServerKept,
+      routeSpecId,
+      new Set(crawlResultBySpecId.keys())
+    );
+    returnLateServerErrors(lateServer, route.path);
     // Fold the raw findings through the crawl waiver registry (crawl-baseline
     // .ts): global CI-env URL classes (/coord-api/*, /api/vga/*) + per-route
     // waivers. Whatever survives GATES, attributed to this route.
@@ -2191,7 +2230,7 @@ async function main(): Promise<number> {
     // per-route defect).
     const healthFail = !navigatedOk && !waived.navFailWaived && !sessionLost;
 
-    crawlResults.push({
+    const last: CrawlResult = {
       route: route.path,
       navigatedOk,
       sessionLost,
@@ -2202,9 +2241,11 @@ async function main(): Promise<number> {
       healthFail,
       durationMs: Date.now() - started,
       error: navError,
-    });
+    };
+    crawlResults.push(last);
+    crawlResultBySpecId.set(routeSpecId, last);
+    lastRouteSpecId = routeSpecId;
 
-    const last = crawlResults[crawlResults.length - 1]!;
     const findingCount =
       last.unwaivedConsoleErrors.length +
       last.unwaivedServerErrors.length +
@@ -2213,6 +2254,31 @@ async function main(): Promise<number> {
       `[spec-ci] crawl ${route.path} ${last.navigatedOk ? "ok" : last.sessionLost ? "SESSION-LOST" : "NAV-FAIL"}` +
         `${findingCount > 0 ? ` GATING(${findingCount})` : ""} (${last.durationMs}ms)\n`
     );
+  }
+
+  // Responses delivered after the last route took its slice. Each goes back to
+  // the route that issued it; one with no crawl issuer stays with the last
+  // route, as it would have in a route's own slice.
+  if (lastRouteSpecId !== null) {
+    const { kept: tailKept, dropped: tailDropped } =
+      await confirmGatewayPersistence(page, serverErrors.slice(serverCursor));
+    for (const d of tailDropped) {
+      process.stderr.write(
+        `[spec-ci] crawl (after the last route) gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
+      );
+    }
+    const { current: noIssuer, late: tailLate } = assignToIssuer(
+      tailKept,
+      null,
+      new Set(crawlResultBySpecId.keys())
+    );
+    if (noIssuer.length > 0) {
+      tailLate.set(lastRouteSpecId, [
+        ...(tailLate.get(lastRouteSpecId) ?? []),
+        ...noIssuer,
+      ]);
+    }
+    returnLateServerErrors(tailLate, "the end of the crawl");
   }
 
   await browser.close();

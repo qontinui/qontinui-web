@@ -31,11 +31,12 @@
  */
 
 /**
- * Captured same-origin HTTP-5xx response, attributed to the spec (and, when
- * known, the transition) that was executing when it landed. Per-transition
- * attribution is `null`/"initial-load" for the same reason as
- * `ConsoleErrorEntry`: the in-page transition walk runs inside `page.evaluate`,
- * opaque to the outer `page.on("response")` listener.
+ * Captured same-origin HTTP-5xx response, attributed to the spec or crawl route
+ * (and, when known, the transition) whose context was current when the harness
+ * saw the REQUEST go out (see {@link createRequestAttributor}), not when the
+ * response landed. Per-transition attribution is `null`/"initial-load" for the
+ * same reason as `ConsoleErrorEntry`: the in-page transition walk runs inside
+ * `page.evaluate`, opaque to the outer `page.on("response")` listener.
  */
 export interface ServerErrorEntry {
   specId: string;
@@ -60,7 +61,7 @@ export interface ServerErrorEntry {
 export function isSameOriginServerError(
   responseUrl: string,
   status: number,
-  baseOrigin: string,
+  baseOrigin: string
 ): boolean {
   if (status < 500) return false;
   let origin: string;
@@ -79,14 +80,19 @@ export function isSameOriginServerError(
  * in run-spec-ci.ts) sets on its `fetch`, so the `page.on("response")` capture
  * can tell the harness's probe apart from a request the APP made.
  *
- * Without it the probe's own 502 is recorded as a fresh finding. It is usually
- * invisible — it lands after the current route's findings were sliced and
- * before the next route's slice begins — but Playwright can deliver the
- * `response` event AFTER the probe's `page.evaluate` has resolved, by which time
- * the crawl has moved on. The probe's 502 then gates on the NEXT route, which
- * never made the request (Spec CI run 48795118014: the waived
- * /admin/coord/agent-registry re-probe of GET /api/v1/agent-registry/admin/
- * registry gated /admin/coord/agent-skills).
+ * Without it the probe's own 502 is recorded as a fresh finding, attributed to
+ * whatever route was current when the probe's request went out. Playwright can
+ * also deliver that `response` event AFTER the probe's `page.evaluate` has
+ * resolved, when the crawl has already moved on.
+ *
+ * Spec CI run 48795118014 is the motivating incident, and it does not say which
+ * request caused it. A registry 502 (GET /api/v1/agent-registry/admin/registry,
+ * which /admin/coord/agent-registry waives) gated /admin/coord/agent-skills,
+ * which never calls that endpoint. Two registry GETs were in flight at the
+ * time: the page's own and this re-probe. Nothing in the run tells them apart.
+ * This header closes the re-probe half. {@link assignToIssuer} closes the
+ * page's own half, by handing a late response back to the route that issued
+ * its request.
  */
 export const REPROBE_HEADER = "x-spec-ci-reprobe";
 
@@ -97,6 +103,76 @@ export const REPROBE_HEADER = "x-spec-ci-reprobe";
  */
 export function isHarnessReprobe(headers: Record<string, string>): boolean {
   return headers[REPROBE_HEADER] !== undefined;
+}
+
+/** The context a capture listener stamps on an entry. */
+export interface AttributionCtx {
+  specId: string | null;
+  transitionId: string | null;
+}
+
+/**
+ * Remember the context each request went out under, so its response can be
+ * attributed to that context even when Playwright delivers the `response`
+ * event after the harness has moved on to the next spec or route.
+ *
+ * `noteRequest` takes its snapshot when the harness RECEIVES the `request`
+ * event. That is the context current then, which is not always the one current
+ * when the page issued the request: a request the previous document starts
+ * after the context switch (a poller firing during the next `goto`) is still
+ * stamped with the next route (coord finding c342fe39). A response whose
+ * request was never noted falls back to the current context.
+ */
+export function createRequestAttributor<Req extends object>(
+  getCtx: () => AttributionCtx
+): {
+  noteRequest(request: Req): void;
+  ctxFor(request: Req): AttributionCtx;
+} {
+  const issuedUnder = new WeakMap<Req, AttributionCtx>();
+  return {
+    noteRequest(request) {
+      issuedUnder.set(request, { ...getCtx() });
+    },
+    ctxFor(request) {
+      return issuedUnder.get(request) ?? { ...getCtx() };
+    },
+  };
+}
+
+/**
+ * Split server-error entries by the crawl route that issued them.
+ *
+ * - `current` holds the entries issued under `currentSpecId`, plus every entry
+ *   whose issuer is not in `earlierIssuers`: a spec-lane request answered
+ *   during the crawl, or "(unattributed)". These stay with the current route,
+ *   so they still gate.
+ * - `late` holds the entries issued under an earlier crawl route that has
+ *   already taken its slice, grouped by that route's specId. The caller hands
+ *   each group back to its route. A late 5xx then gates the route that caused
+ *   it, rather than the route that happened to be current, and is never
+ *   dropped.
+ *
+ * Pass `currentSpecId: null` for the drain after the last route, where every
+ * crawl issuer is earlier.
+ */
+export function assignToIssuer(
+  entries: readonly ServerErrorEntry[],
+  currentSpecId: string | null,
+  earlierIssuers: ReadonlySet<string>
+): { current: ServerErrorEntry[]; late: Map<string, ServerErrorEntry[]> } {
+  const current: ServerErrorEntry[] = [];
+  const late = new Map<string, ServerErrorEntry[]>();
+  for (const e of entries) {
+    if (e.specId !== currentSpecId && earlierIssuers.has(e.specId)) {
+      const group = late.get(e.specId);
+      if (group) group.push(e);
+      else late.set(e.specId, [e]);
+    } else {
+      current.push(e);
+    }
+  }
+  return { current, late };
 }
 
 /**
