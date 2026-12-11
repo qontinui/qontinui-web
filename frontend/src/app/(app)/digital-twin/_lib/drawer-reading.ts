@@ -29,7 +29,7 @@
  *
  * Pure functions (unit-tested in `drawer-reading.test.ts`; the whole drawer
  * over every state in the `SubspaceDetail.matrix` slices
- * (`SubspaceDetail.matrix.cases.tsx`)).
+ * (`src/test/subspaceDetailMatrixCases.tsx`)).
  */
 
 import { failureTail, statusSuffix } from "./failure-text";

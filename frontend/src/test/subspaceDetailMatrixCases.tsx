@@ -91,6 +91,13 @@
  * of case {@link runMatrixSlice} does not register fails `npm run type-check`
  * (CI's TypeScript check; `next build` ignores type errors), and why this
  * module uses no jest-dom matcher: that program has no jest-dom types.
+ *
+ * **Why it lives in `src/test`.** The cost-render scan
+ * (`src/test/costRenderScan.ts`) reads every non-test module under a lens
+ * page's tree and every module those reach. Beside the slices, under
+ * `app/(app)/digital-twin/_components`, this module was such a module, and
+ * through `@/test/presentation` it reached the currency tokens the scan
+ * forbids; `costRenders.test.ts` went red on it.
  */
 
 import { fireEvent, render, screen, within } from "@testing-library/react";
@@ -101,13 +108,13 @@ import {
   expectPresentationSafe,
   renderInPresentationMode,
 } from "@/test/presentation";
-import type { ProbeQuery } from "../_lib/probe-read";
-import { STATUS_STYLES } from "../_lib/status-presentation";
+import type { ProbeQuery } from "@/app/(app)/digital-twin/_lib/probe-read";
+import { STATUS_STYLES } from "@/app/(app)/digital-twin/_lib/status-presentation";
 import {
   MANIFEST_SNAPSHOT_IDS,
   catalogDeclaring,
   outboundEnvelope,
-} from "../_lib/test-catalog";
+} from "@/app/(app)/digital-twin/_lib/test-catalog";
 import type {
   CellStatus,
   DoorShape,
@@ -116,8 +123,8 @@ import type {
   SubspacesProbeResponse,
   TwinCatalogResponse,
   VerdictMetrics,
-} from "../_lib/types";
-import { CoverageMatrix } from "./CoverageMatrix";
+} from "@/app/(app)/digital-twin/_lib/types";
+import { CoverageMatrix } from "@/app/(app)/digital-twin/_components/CoverageMatrix";
 
 // ---------------------------------------------------------------------------
 // The state the slice files' mocks read.
