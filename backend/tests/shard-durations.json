@@ -219,7 +219,6 @@
   "tests/test_cpu_temp_01_cpu_temp_on_resource_sample_migration.py": 27.0,
   "tests/test_credprobe_01_migration.py": 9.8,
   "tests/test_declare_setup_death.py": 64.5,
-  "tests/test_deficiency_service.py": 0.3,
   "tests/test_design_refs_01_migration.py": 19.4,
   "tests/test_design_refs_api.py": 43.3,
   "tests/test_dev_dashboard_recent_crash.py": 3.8,
