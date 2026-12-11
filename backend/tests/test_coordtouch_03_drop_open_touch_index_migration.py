@@ -79,6 +79,21 @@ def _indexdef(engine: Engine, index_name: str) -> str | None:
         ).scalar_one_or_none()
 
 
+def _touch_indexes(engine: Engine) -> dict[str, str]:
+    """Every index on the two touch tables, name -> indexdef."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT indexname, indexdef FROM pg_indexes
+                 WHERE schemaname = 'coord'
+                   AND tablename IN ('operator_touches', 'operator_touch_closes')
+                """
+            )
+        ).all()
+    return {str(row[0]): str(row[1]) for row in rows}
+
+
 def _touch_count(engine: Engine, touch: uuid.UUID) -> int:
     """Rows for ONE touch the test created — never a table-wide count."""
     with engine.connect() as conn:
@@ -114,6 +129,7 @@ def test_coordtouch_03_drops_the_open_index_and_downgrade_restores_it() -> None:
         assert original_open.endswith(
             "USING btree (tenant_id, emitted_at DESC) WHERE (resolved_at IS NULL)"
         ), original_open
+        original_all = _touch_indexes(engine)
         original_window = _indexdef(engine, _WINDOW_INDEX)
         original_anti_join = _indexdef(engine, _ANTI_JOIN_INDEX)
         assert original_window is not None, f"{_WINDOW_INDEX} must exist at the parent"
@@ -150,6 +166,14 @@ def test_coordtouch_03_drops_the_open_index_and_downgrade_restores_it() -> None:
         assert _indexdef(engine, _ANTI_JOIN_INDEX) == original_anti_join, (
             f"{_ANTI_JOIN_INDEX} serves D7's anti-join and must survive unchanged"
         )
+        after_upgrade = _touch_indexes(engine)
+        assert set(original_all) - set(after_upgrade) == {_OPEN_INDEX}, (
+            "the upgrade must drop exactly the open index, "
+            f"dropped {sorted(set(original_all) - set(after_upgrade))}"
+        )
+        assert {k: v for k, v in original_all.items() if k != _OPEN_INDEX} == (
+            after_upgrade
+        ), "every other touch index must survive unchanged"
         assert _touch_count(engine, touch) == 1, "the drop must not touch a row"
 
         # 3. Downgrade — recreated with coordtouch_01's exact definition.
@@ -159,6 +183,9 @@ def test_coordtouch_03_drops_the_open_index_and_downgrade_restores_it() -> None:
         )
         assert _indexdef(engine, _WINDOW_INDEX) == original_window
         assert _indexdef(engine, _ANTI_JOIN_INDEX) == original_anti_join
+        assert _touch_indexes(engine) == original_all, (
+            "the downgrade must restore the parent's full touch index set"
+        )
 
         # 4. Forward again — re-appliable after a downgrade.
         run_alembic(root, url, "upgrade", _REVISION_ID)

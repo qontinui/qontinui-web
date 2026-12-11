@@ -30,7 +30,7 @@ sidecar-closed touch as if it were open — measured on 2026-10-05 it already
 covered all 309 of 309 rows — and it never becomes selective again.
 
 The open read is re-shaped instead (plan D7, by coord's Phase 4 read-side
-switch, qontinui-coord#3351, not yet landed when this was written): an open
+switch, qontinui-coord#3351, landed on coord main 2026-10-18 as 162a65ac2a): an open
 touch is one with no EFFECTIVE resolution — the touch's own insert-time
 ``resolution``, else a ``runner_observed`` close, else a
 ``session_closed_sweep`` close — and the read is **window-bounded** on
@@ -96,7 +96,11 @@ def upgrade() -> None:
     # Raw ``op.execute`` with IF EXISTS, the convention coordtouch_01/02 and the
     # sibling coord revisions use, which keeps a re-run harmless. Plain rather
     # than CONCURRENTLY: alembic runs each revision in a transaction, and the
-    # table is small (hundreds of rows at authoring).
+    # table is small (hundreds of rows at authoring). The drop itself is
+    # instant; the risk is the WAIT for ACCESS EXCLUSIVE, during which every
+    # touch read and insert queues behind it, so the wait is bounded (env.py
+    # resets lock_timeout after each revision).
+    op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute("DROP INDEX IF EXISTS coord.ix_operator_touches_tenant_open")
 
 
