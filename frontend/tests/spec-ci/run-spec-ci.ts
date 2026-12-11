@@ -623,32 +623,9 @@ function requiresUnauthenticated(doc: Record<string, unknown>): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Per-spec extra settle (smoke-parity / demo-detail)
-//
-// A few pages resolve their stable, assertable content only AFTER a data fetch
-// that the default fixed settle (2500ms below) is too short for. The clearest
-// case is /demo/[id] for a non-existent project: react-query retries the 404
-// fetch 3x with exponential backoff (~1s+2s+4s) before settling to the
-// Not-Found render, so the matcher would otherwise snapshot the transient
-// "Loading project..." flash. A spec opts into a longer settle via
-// `metadata.extraSettleMs` (added to the fixed 2500ms). The flag travels with
-// the spec (trivially auditable in the JSON) and is purely additive — specs
-// without it are unchanged. Clamped so a typo can't hang the run.
-// ---------------------------------------------------------------------------
-
-const MAX_EXTRA_SETTLE_MS = 15_000;
-
-function extraSettleMs(doc: Record<string, unknown>): number {
-  const meta = (doc as { metadata?: { extraSettleMs?: unknown } }).metadata;
-  const raw = meta?.extraSettleMs;
-  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return 0;
-  return Math.min(raw, MAX_EXTRA_SETTLE_MS);
-}
-
-// ---------------------------------------------------------------------------
 // Settle until the spec's anchors are present (every spec)
 //
-// The fixed settle in evaluateSpec (2500ms, widened by `extraSettleMs` above)
+// The fixed settle in evaluateSpec (2500ms)
 // is a guess, and a guess races: a data fetch slower than the window snapshots
 // an unrendered page, and the matcher reports `no_candidates` for elements
 // still loading. A fixed settle is the wrong tool for that — it
@@ -1268,7 +1245,7 @@ async function evaluateSpec(
     // (is_authenticated flag + refresh cookie). The data-driven content is
     // waited for by settleUntilPresent below, not by this guess.
     await page.goto(route, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await page.waitForTimeout(2500 + extraSettleMs(spec.doc));
+    await page.waitForTimeout(2500);
     // Both settleUntilPresent and the executor below read the spec-ci hook, which
     // arrives after hydration (see waitForSpecCiHook). Wait for it before either.
     const hook = await waitForSpecCiHook(page);

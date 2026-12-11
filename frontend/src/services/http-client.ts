@@ -172,6 +172,17 @@ const ACTIVE_TENANT_URL_PREFIXES = [
   // HOME project's first-party owners and confidential terms. Plan
   // 2026-10-23-console-presentation-spaces, Phase 1.
   "/api/v1/presentation/",
+  // The CI-node switch (`/api/v1/devenv/machines/{id}/ci-node`) reads the
+  // machine's dispatch role, which decides whether it may run CI (plan
+  // 2026-10-02-fleet-machine-roles-workhorse-bench-ci-node, D8):
+  // `operations.read_ci_lane_closed_by_role` forwards the header to coord's
+  // `/coord/fleet/dispatch-roles`, which re-scopes an operator to it only on
+  // membership. Without it a multi-tenant operator's role read is the HOME
+  // project's roster, where the machine may be absent. The other machine
+  // routes are owner-scoped web-DB rows that ignore the header. The entry
+  // cannot be narrower: the drift guard requires every entry to be a
+  // `/api/v1/` prefix, and the route's id sits before `/ci-node`.
+  "/api/v1/devenv/machines/",
 ];
 
 /**

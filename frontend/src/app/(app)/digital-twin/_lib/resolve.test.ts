@@ -33,12 +33,16 @@ const SYSTEM_TENANT_SUBSPACES = new Set([
 ]);
 
 /**
- * The parameterized-row tools coord does NOT grant the device session Ask the
- * Twin runs on — the ones outside `device_default_allow_set`
- * (`DEVICE_DEFAULT_TOOLS` ∪ `TWIN_READ_TOOLS`) in qontinui-coord
- * `crates/coord/src/mcp/agent_tool_access.rs`. A row naming one of them cannot
- * be asked through Ask the Twin. Re-check against that file when a row's tool
- * changes.
+ * The parameterized-row tools coord grants NO device session, whatever its
+ * tenant — the ones in neither `DEVICE_DEFAULT_TOOLS` nor `TWIN_READ_TOOLS` in
+ * qontinui-coord `crates/coord/src/mcp/allow_sets.rs`. Only a system-tenant
+ * device holds all of those two lists (`device_floor_for`); every other
+ * device's floor is `device_default_allow_set`, the same lists minus every
+ * tool `twin_probe_door.rs` `tool_access` classes `SystemTenant` (plan
+ * `2026-10-12-twin-device-floor-tenant-scoping` Phase 2;
+ * {@link SYSTEM_TENANT_TOOLS}). A row naming one of these cannot be asked
+ * through Ask the Twin on any runner. Re-check against that file when a row's
+ * tool changes.
  */
 const TOOLS_NOT_GRANTED_TO_DEVICES = [
   "coord_query_account_usage",
@@ -48,6 +52,31 @@ const TOOLS_NOT_GRANTED_TO_DEVICES = [
   "coord_resolve_origin",
   "coord_symbol_lookup",
   "coord_typecheck_file",
+];
+
+/**
+ * The parameterized-row tools coord grants ONLY the system tenant's devices —
+ * on the device floor's lists (`DEVICE_DEFAULT_TOOLS` ∪ `TWIN_READ_TOOLS`,
+ * `mcp/allow_sets.rs`) and classed `SystemTenant` by `tool_access` in
+ * qontinui-coord `crates/coord/src/twin_probe_door.rs`, which reads
+ * `twin_routes::SUBSPACE_TOOLS` × `SNAPSHOT_ACCESS`, then
+ * `TWIN_PROCESS_PROBES`, then `MCP_ONLY_TOOL_ACCESS`. A row naming one of them
+ * is answered through Ask the Twin only from a runner registered to Qontinui's
+ * own tenant (coord decides by the tenant of the device the question runs on):
+ * its `ask_scope`. (`coord_query_auth_config` is `SystemTenant` too, but on
+ * neither list, so no device holds it.)
+ *
+ * Verified against qontinui-coord origin/main 968644d01 (2026-12-10). When
+ * coord moves a floor tool into or out of `SystemTenant`, update this list and
+ * that row's `ask_scope` together and record the new coord sha here.
+ */
+const SYSTEM_TENANT_TOOLS = [
+  "coord_query_action_expectations",
+  "coord_query_ci_state",
+  "coord_query_git_drift",
+  "coord_query_graduation_readiness",
+  "coord_query_metric",
+  "coord_query_twin_fidelity",
 ];
 
 describe("subspaces manifest integrity", () => {
@@ -95,6 +124,27 @@ describe("subspaces manifest integrity", () => {
     }
   });
 
+  it("scopes a row to runners of Qontinui's own tenant exactly when coord grants its tool only to the system tenant's devices", () => {
+    for (const s of manifest.subspaces) {
+      if (s.query_kind !== "parameterized") continue;
+      const systemOnly = SYSTEM_TENANT_TOOLS.includes(s.coord_query_tool ?? "");
+      expect(s.ask_scope, s.id).toBe(systemOnly ? "system-tenant" : undefined);
+      // A scope says which runners Ask the Twin answers the row from, so a
+      // row it never answers has none.
+      if (s.ask_scope !== undefined) {
+        expect(s.ask_via, s.id).toBe("ask-the-twin");
+      }
+    }
+  });
+
+  it("scopes no row outside parameterized: only those name a tool Ask the Twin can ask", () => {
+    for (const s of manifest.subspaces) {
+      if (s.query_kind !== "parameterized") {
+        expect(s.ask_scope, s.id).toBeUndefined();
+      }
+    }
+  });
+
   it("every row has a valid tier, layer, query_kind and research_status", () => {
     for (const s of manifest.subspaces) {
       expect([1, 2, 3]).toContain(s.tier);
@@ -119,9 +169,17 @@ describe("resolveSubspaces", () => {
   const noneBuiltId = manifest.subspaces.find(
     (s) => s.query_kind === "none" && s.research_status === "implemented"
   )!.id;
-  const nonePlannedId = manifest.subspaces.find(
+  // Read off the manifest. Since 2.3.0 the only such row is `harness`; when it
+  // is built, another planned, unprobed row (or a fixture) must take its place.
+  const nonePlanned = manifest.subspaces.find(
     (s) => s.query_kind === "none" && s.research_status === "planned"
-  )!.id;
+  );
+  if (!nonePlanned) {
+    throw new Error(
+      "resolve.test.ts needs a manifest row with query_kind none and research_status planned"
+    );
+  }
+  const nonePlannedId = nonePlanned.id;
   const noneNotBuiltId = manifest.subspaces.find(
     (s) => s.query_kind === "none" && s.research_status === "not-yet"
   )!.id;
@@ -413,7 +471,9 @@ describe("resolveSubspaces joined to coord's catalog", () => {
     );
     expect(outbound.cellStatus).toBe("implemented");
     expect(outbound.doorShape).toBe("envelope");
-    expect(outbound.metrics).toEqual(outboundEnvelope({ drift: "burning", ageSeconds: 12 }));
+    expect(outbound.metrics).toEqual(
+      outboundEnvelope({ drift: "burning", ageSeconds: 12 })
+    );
   });
 
   it("keeps a report door's cell served — neither healthy nor partial", () => {

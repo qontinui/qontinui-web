@@ -812,6 +812,9 @@ describe("HttpClient X-Qontinui-Active-Tenant forwarding", () => {
     // The presentation scope: its row is the selected project's, so a missing
     // entry would redact a presentation of one project by another's lists.
     "https://api.test/api/v1/presentation/scope",
+    // The CI-node switch: its role read is the selected project's roster, so
+    // a missing entry would read a multi-tenant operator's home roster.
+    "https://api.test/api/v1/devenv/machines/00000000-0000-0000-0000-000000000001/ci-node",
   ];
 
   for (const url of SCOPED_URLS) {
