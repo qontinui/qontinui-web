@@ -82768,56 +82768,6 @@
         ]
       }
     },
-    "/api/v1/admin/analytics/summary": {
-      "get": {
-        "description": "Get comprehensive analytics summary for remember_me usage and user behavior.\n\nThis endpoint provides detailed insights into:\n- Login statistics (last 7/30 days)\n- Remember me adoption rate\n- Active sessions count\n- Device mismatch count\n- Top users by activity\n- Session and security metrics\n\nArgs:\n    days: Number of days to look back for trends (default: 30)\n\nReturns:\n    Comprehensive analytics summary with login stats, remember_me adoption,\n    active sessions, security events, and top user activity",
-        "operationId": "api_v1_admin_analytics_summary_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "default": 30,
-              "title": "Days",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Get Analytics Summary Api V1 Admin Analytics Summary Get"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get Analytics Summary",
-        "tags": [
-          "admin",
-          "admin-analytics"
-        ]
-      }
-    },
     "/api/v1/admin/cleanup/run": {
       "post": {
         "description": "Manually trigger cleanup of expired sessions and old data.\n\nThis endpoint allows admins to run cleanup tasks on-demand without\nwaiting for the scheduled cron job. Useful for testing or immediate cleanup needs.",
@@ -83001,7 +82951,7 @@
     },
     "/api/v1/admin/health/overview": {
       "get": {
-        "description": "Get comprehensive health overview with all system metrics.\n\nReturns detailed status for:\n- Redis availability and performance\n- Database connection pool and status\n- Token blacklist statistics\n- Security warnings and suspicious activity\n- Session statistics and adoption rates\n- System resources (CPU, memory, disk)\n\nCached for 30 seconds to avoid overwhelming system with health checks.",
+        "description": "Get comprehensive health overview with all system metrics.\n\nReturns detailed status for:\n- Redis availability and performance\n- Database connection pool and status\n- Token blacklist statistics\n- System resources (CPU, memory, disk)\n\nCached for 30 seconds to avoid overwhelming system with health checks.",
         "operationId": "api_v1_admin_health_overview_get",
         "responses": {
           "200": {
@@ -83049,62 +82999,6 @@
           }
         ],
         "summary": "Get Health Redis",
-        "tags": [
-          "admin",
-          "admin-health"
-        ]
-      }
-    },
-    "/api/v1/admin/health/security": {
-      "get": {
-        "description": "Get security warnings and suspicious activity alerts.\n\nReturns (last 24 hours):\n- Device fingerprint mismatches\n- New device registrations\n- Failed login attempts\n- Untrusted devices count\n- Users with multiple devices\n- Alert level and recommendations",
-        "operationId": "api_v1_admin_health_security_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityWarnings"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get Health Security",
-        "tags": [
-          "admin",
-          "admin-health"
-        ]
-      }
-    },
-    "/api/v1/admin/health/sessions": {
-      "get": {
-        "description": "Get session statistics and adoption metrics.\n\nReturns:\n- Total active sessions\n- Remember me vs standard session counts\n- Remember me adoption rate (%)\n- Average session age\n- Sessions expiring soon (within 1 hour)\n- Recent activity metrics",
-        "operationId": "api_v1_admin_health_sessions_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionStats"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get Health Sessions",
         "tags": [
           "admin",
           "admin-health"
