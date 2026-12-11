@@ -52,7 +52,12 @@ import type { CellStatus, ResolvedSubspace } from "./types";
 /** The fields of a row the drawer's Status reads. */
 export type DrawerStatusRow = Pick<
   ResolvedSubspace,
-  "cellStatus" | "ask_via" | "unknownReason" | "liveProbed" | "error"
+  | "cellStatus"
+  | "ask_via"
+  | "ask_scope"
+  | "unknownReason"
+  | "liveProbed"
+  | "error"
 > &
   Partial<Pick<ResolvedSubspace, "metrics">>;
 

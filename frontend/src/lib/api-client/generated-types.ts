@@ -13848,18 +13848,24 @@ export interface paths {
          *     named in the response's ``roster_source``) and for ``shared``, coord
          *     reports work units by
          *     status class, wall-clock, PRs, sessions, operator touches and tokens, each
-         *     in the ``{value, coverage_n, population_n, basis}`` shape; the marginal
-         *     cost ratio ``R`` per dimension with its coverage floor; and a ``verdict``
-         *     by fixed comparison. Beside them: ``unmapped_areas``,
-         *     ``unattributed_units_n``, ``roster_source`` and ``computed_at``.
+         *     in the ``{value, coverage_n, population_n, basis}`` shape. Then
+         *     ``comparisons``: one entry per ordered pair the roster's ``compare``
+         *     declares, in that order, each with the marginal cost ratio ``R`` per
+         *     dimension, its coverage floor and a ``verdict`` (``[]`` with
+         *     ``comparisons_reason: "no_compare_declared"`` when the roster declares no
+         *     pair). Beside them: ``unmapped_areas``, ``unattributed_units_n``,
+         *     ``roster_source`` and ``computed_at``.
          *
          *     Unknown is first-class on this wire and the proxy preserves it: a
          *     dimension with no producer arrives as ``value: null`` with a ``reason``
-         *     (``tokens`` and the session-trailer arm ship ``"no_producer"``), a
-         *     dimension below its coverage floor arrives with ``R: null``, and an
-         *     unreadable roster arrives as HTTP 200 with ``roster: null`` plus
-         *     ``roster_error`` and every ratio ``null`` — never an empty domain list. A
-         *     database failure is coord's typed error, raised here, never zeros.
+         *     (``tokens`` and the session-trailer arm ship ``"no_producer"``, and
+         *     ``sessions`` ships ``"allocations_pruned"`` because coord prunes the
+         *     allocation rows it would count), a ratio below its coverage floor arrives
+         *     as ``R: null``, and an unreadable roster arrives as HTTP 200 with
+         *     ``roster: null`` plus ``roster_error``, ``domains`` and ``comparisons``
+         *     null and ``comparisons_reason: "roster_unavailable"`` — never an empty
+         *     domain list. A database failure is coord's typed error, raised here,
+         *     never zeros.
          *
          *     ``as_of`` is forwarded verbatim when set; coord owns its grammar. The body
          *     is passed through untouched — no ``response_model`` — so a field coord
@@ -14149,9 +14155,16 @@ export interface paths {
          * @description Set one machine's dispatch role (operator-only).
          *
          *     Affects NEW dispatch only: sessions and CI jobs already placed on the
-         *     machine run to their end (§D9). The GitHub-label (Phase 4) and CI-node
-         *     switch (Phase 5) effects are coord's and web's later phases — nothing on
-         *     this path claims them.
+         *     machine run to their end (§D9). The GitHub-label effect is coord's.
+         *
+         *     The CI-node switch is derived from the role (§D8): coord holds no copy of
+         *     the desired CI-node config, so after coord's PUT succeeds THIS hop
+         *     re-publishes the STORED ``ci_node_config`` through the existing
+         *     ``/devenv/ci-node-dispatch`` path — ``enabled`` forced false when the new
+         *     role closes ``ci``, unchanged when it opens it. The stored row is never
+         *     modified, so the operator's allowlist survives any number of role changes.
+         *     A failed re-publish never hides the successful role write: it is returned
+         *     as ``ci_node_republish`` on the (200) response.
          */
         put: operations["api_v1_operations_fleet_dispatch_role_put"];
         post?: never;
@@ -20275,6 +20288,28 @@ export interface paths {
          *     the normaliser rejects the payload.
          */
         post: operations["api_v1_overview_spend_ingest_connector_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/ingest/{connector}/freshness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Ingest Freshness
+         * @description The ingest door's read-only twin: where the store already is for one
+         *     vendor, under the same credentials as the ingest (an import token, or a
+         *     project admin's session) and the same refusals.
+         */
+        get: operations["api_v1_overview_spend_ingest_connector_freshness_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -33121,6 +33156,8 @@ export interface components {
             requested: components["schemas"]["CiNodeConfig"];
             /** Requested At */
             requested_at?: string | null;
+            /** Role Closes Ci Lane */
+            role_closes_ci_lane?: boolean | null;
         };
         /**
          * CiStatusResponse
@@ -37159,6 +37196,10 @@ export interface components {
              * @default 20
              */
             limit: number;
+            /** Measured */
+            measured?: {
+                [key: string]: components["schemas"]["MeasuredRange"];
+            } | null;
             /** Personality Target */
             personality_target?: {
                 [key: string]: number;
@@ -42925,6 +42966,11 @@ export interface components {
              */
             port?: number | null;
         };
+        /** FreshnessRead */
+        FreshnessRead: {
+            /** Vendors */
+            vendors: components["schemas"]["VendorFreshness"][];
+        };
         /**
          * FreshnessRow
          * @description Per-(device, app) deployment freshness (``project.app_deploy_state``).
@@ -45706,6 +45752,16 @@ export interface components {
             level: "page";
             page: components["schemas"]["PageIdentityOut"];
             site: components["schemas"]["SiteIdentityOut"];
+        };
+        /**
+         * MeasuredRange
+         * @description An inclusive range over a per-page median; at least one bound.
+         */
+        MeasuredRange: {
+            /** Max */
+            max?: number | null;
+            /** Min */
+            min?: number | null;
         };
         /**
          * MemoryAgeFacet
@@ -54867,6 +54923,10 @@ export interface components {
              * @enum {string}
              */
             level: "site" | "page" | "flow" | "component";
+            /** Measured */
+            measured: {
+                [key: string]: number;
+            };
             /** Personality Basis */
             personality_basis: ("confirmed" | "unconfirmed") | null;
             /** Personality Distance */
@@ -54910,8 +54970,14 @@ export interface components {
         };
         /** SearchResponse */
         SearchResponse: {
+            /** Candidates Capped */
+            candidates_capped: boolean;
+            /** Measured Unknown */
+            measured_unknown: number;
             /** Results */
             results: components["schemas"]["SearchHit"][];
+            /** Truncated */
+            truncated: boolean;
             /**
              * Vector Arm
              * @enum {string}
@@ -61937,6 +62003,37 @@ export interface components {
             /** Preset Key */
             preset_key?: string | null;
         };
+        /**
+         * VendorFreshness
+         * @description One vendor's freshness, as the summary states it — and nothing else:
+         *     no money figure, no alert. What an import token may read.
+         *
+         *     ``status_reason`` is the summary's own sentence, so for a vendor with
+         *     money in another currency it says such money exists (never how much);
+         *     that is the token's own vendor, and the importer reads it as a reason.
+         */
+        VendorFreshness: {
+            /** Connector */
+            connector: string | null;
+            /** Expected Lag Hours */
+            expected_lag_hours: number | null;
+            /** Id */
+            id: string;
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Name */
+            name: string;
+            /** Newest Complete Day */
+            newest_complete_day: string | null;
+            /** Oldest Covered Day */
+            oldest_covered_day: string | null;
+            /** Status */
+            status: string;
+            /** Status Reason */
+            status_reason: string | null;
+            /** Uncovered Days */
+            uncovered_days: string[] | null;
+        };
         /** VendorRead */
         VendorRead: {
             /**
@@ -64408,12 +64505,24 @@ export interface operations {
                 refresh?: boolean;
                 /** @description Max gates in the page (coord orders OPEN-first, so the actionable + ETA-bearing gates surface within the cap). */
                 limit?: number;
-                /** @description Optional verdict filter; omit for all (still open-first). */
+                /** @description Optional verdict filter; omit for all (still open-first, and not pageable). With a verdict, coord pages newest first by keyset cursor. */
                 verdict?: string | null;
                 /** @description Include reaper-archived (archived_at IS NOT NULL) gates in the page. Omitted/false ⇒ live gates only (the default hot path). */
                 include_archived?: boolean;
                 /** @description Restrict to the Tier-4 SHADOW would-reap set (shadow_reap_signal IS NOT NULL) — the gates the reaper would reap if armed live, each carrying its cited abandonment signal. Omitted/false ⇒ no shadow filter. */
                 would_reap?: boolean;
+                /** @description Keyset cursor: the `next_cursor` of a previous answer of the SAME query (coord's CURSOR_MAX_TOKEN_LEN is 1024). Coord refuses a cursor minted under other filters with 400 `cursor_malformed`. */
+                cursor?: string | null;
+                /** @description Read one gate by full id, or the gates whose id starts with a hex prefix. This pattern admits 8 to 36 characters, each a hex digit or a hyphen; coord validates the shape and refuses fewer than 8 hex digits with 400 `gate_id_malformed`. Ignores every other filter, so a cleared or archived gate is returned. */
+                gate_id?: string | null;
+                /** @description Server-side search: id prefix, plan, phase, resource, claim kind, work unit id, an approval's question and continuation text. */
+                q?: string | null;
+                /** @description Filter on the gate's clearance audience. */
+                audience?: string | null;
+                /** @description Filter on the gate predicate's kind tag (coord validates membership). */
+                predicate_kind?: string | null;
+                /** @description true = only muted gates, false = only unmuted; omit for both. */
+                muted?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -93387,6 +93496,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_ingest_connector_freshness_get: {
+        parameters: {
+            query: {
+                vendor_id: string;
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                connector: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreshnessRead"];
                 };
             };
             /** @description Validation Error */

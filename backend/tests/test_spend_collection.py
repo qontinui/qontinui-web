@@ -756,6 +756,209 @@ class TestImportTokens:
         assert token.removeprefix("qsit_") not in logged
 
 
+async def _freshness(
+    db: AsyncSession,
+    user: Any,
+    token: str | None,
+    vendor_id: str,
+    connector: str = "github_billing",
+    **params: Any,
+) -> httpx.Response:
+    """GET the import token's freshness door with ONLY that bearer, through
+    the production HTTP-exception handler, so a refusal's body carries its
+    ``refusal.discriminator`` exactly as the importer reads it."""
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    from app.middleware.error_handler import http_exception_handler
+
+    app = _app(db, user, TENANT_A, ())
+    app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # type: ignore[arg-type]
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    async with _client(app, headers) as c:
+        return await c.get(
+            f"{SPEND}/ingest/{connector}/freshness",
+            params={"vendor_id": vendor_id, **params},
+        )
+
+
+#: Every money (and alert) key the summary's vendor row or envelope carries;
+#: the freshness door serves none of them.
+_MONEY_KEYS = {
+    "month_to_date_micros",
+    "ceiling_micros",
+    "ceiling_pct",
+    "ceiling_basis_micros",
+    "today_micros",
+    "yesterday_micros",
+    "last_month_micros",
+    "balance_micros",
+    "series",
+    "totals",
+    "alerts",
+    "unattributed",
+}
+
+
+class TestFreshnessDoor:
+    """``GET /ingest/{connector}/freshness`` — the importer's start-day read,
+    under the ingest door's credentials and refusals, with no money in it."""
+
+    async def test_a_token_reads_its_own_vendors_freshness_and_no_money(
+        self, async_db_session, api_user, admin
+    ) -> None:
+        vendor = await _vendor(admin)
+        await _vendor(admin, "AWS", "aws_cost_explorer", "cloud")
+        token = await _token(admin, vendor)
+        resp = await _ingest(async_db_session, api_user, token, vendor, _fixture())
+        assert resp.status_code == 201, resp.text
+
+        resp = await _freshness(async_db_session, api_user, token, vendor)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert set(body) == {"vendors"}
+        assert len(body["vendors"]) == 1
+        row = body["vendors"][0]
+        assert row["id"] == vendor
+        assert row["status"] == "ok"
+        assert row["newest_complete_day"] == "2026-10-02"
+        assert row["expected_lag_hours"] == 24
+        assert row["last_ok_at"] is not None
+        assert "uncovered_days" in row and "oldest_covered_day" in row
+        assert not _MONEY_KEYS & set(row)
+        assert not _MONEY_KEYS & set(body)
+
+        # The same freshness the member summary states for that vendor.
+        summary = await _summary(admin, vendor=vendor, **{"from": "2026-09-01"})
+        (srow,) = summary["vendors"]
+        for key in row:
+            assert row[key] == srow[key], key
+
+    async def test_an_unscoped_token_reads_a_vendor_that_never_ran(
+        self, async_db_session, api_user, admin
+    ) -> None:
+        vendor = await _vendor(admin)
+        token = await _token(admin)
+        resp = await _freshness(async_db_session, api_user, token, vendor)
+        assert resp.status_code == 200, resp.text
+        (row,) = resp.json()["vendors"]
+        assert row["status"] == "never"
+        assert row["newest_complete_day"] is None
+
+    async def test_a_vendor_scoped_token_naming_another_vendor_is_403(
+        self, async_db_session, api_user, admin
+    ) -> None:
+        vendor = await _vendor(admin)
+        other = await _vendor(admin, "GitHub (second org)")
+        token = await _token(admin, vendor)
+        resp = await _freshness(async_db_session, api_user, token, other)
+        assert resp.status_code == 403
+        assert resp.json()["refusal"]["discriminator"] == "import_token_wrong_vendor"
+
+    async def test_a_revoked_token_is_401(
+        self, async_db_session, api_user, admin
+    ) -> None:
+        vendor = await _vendor(admin)
+        token = await _token(admin)
+        token_id = (await admin.get(f"{SPEND}/import-tokens")).json()["tokens"][0]["id"]
+        assert (
+            await admin.delete(f"{SPEND}/import-tokens/{token_id}")
+        ).status_code == 204
+        resp = await _freshness(async_db_session, api_user, token, vendor)
+        assert resp.status_code == 401
+
+    async def test_no_bearer_is_401(self, async_db_session, api_user, admin) -> None:
+        vendor = await _vendor(admin)
+        resp = await _freshness(async_db_session, api_user, None, vendor)
+        assert resp.status_code == 401
+
+    async def test_unknown_connector_vendor_and_mismatch(
+        self, async_db_session, api_user, admin, admin_b
+    ) -> None:
+        vendor = await _vendor(admin)
+        aws = await _vendor(admin, "AWS", "aws_cost_explorer", "cloud")
+        vendor_b = await _vendor(admin_b)
+        token = await _token(admin)
+        resp = await _freshness(
+            async_db_session, api_user, token, vendor, connector="nope"
+        )
+        assert resp.status_code == 404
+        assert resp.json()["refusal"]["discriminator"] == "unknown_connector"
+        # Another tenant's vendor is not found: the token's tenant is its own.
+        resp = await _freshness(async_db_session, api_user, token, vendor_b)
+        assert resp.status_code == 404
+        assert resp.json()["refusal"]["discriminator"] == "unknown_vendor"
+        # What the importer greps for to tell this refusal from a backend
+        # predating the door (whose 404 names no such discriminator).
+        assert '"unknown_vendor"' in resp.text
+        resp = await _freshness(async_db_session, api_user, token, aws)
+        assert resp.status_code == 409
+
+    async def test_a_session_needs_a_project_admin(
+        self, async_db_session, api_user, monkeypatch
+    ) -> None:
+        import app.spend.router as router_module
+        from app.overview.permissions import OverviewCaller
+
+        async def session_user(token: str, db: AsyncSession) -> Any:
+            return api_user
+
+        monkeypatch.setattr(router_module, "_resolve_session_user", session_user)
+        app = _app(async_db_session, api_user, TENANT_A, ("admin",))
+        async with _client(app) as c:
+            vendor = await _vendor(c)
+        headers = {"Authorization": "Bearer a-cognito-session-jwt"}
+        for roles, expected in ((("operator",), 403), (("admin",), 200)):
+
+            async def caller(
+                request: Any, principal: Any = None, roles: tuple[str, ...] = roles
+            ) -> Any:
+                return OverviewCaller(tenant_id=TENANT_A, roles=roles)
+
+            monkeypatch.setattr(router_module, "get_overview_caller", caller)
+            async with _client(app, headers) as c:
+                resp = await c.get(
+                    f"{SPEND}/ingest/github_billing/freshness",
+                    params={"vendor_id": vendor},
+                )
+            assert resp.status_code == expected, resp.text
+
+    async def test_the_default_window_opens_on_the_first_35_days_back(
+        self, async_db_session, api_user, admin, monkeypatch
+    ) -> None:
+        import app.spend.router as router_module
+
+        seen: dict[str, Any] = {}
+        real = router_module.build_summary
+
+        async def spy(db: Any, tenant_id: Any, **kw: Any) -> Any:
+            seen.update(kw)
+            return await real(db, tenant_id, **kw)
+
+        monkeypatch.setattr(router_module, "build_summary", spy)
+        vendor = await _vendor(admin)
+        token = await _token(admin)
+        resp = await _freshness(async_db_session, api_user, token, vendor)
+        assert resp.status_code == 200, resp.text
+        # NOW is 2026-10-04: 35 days back is 08-30, whose month opens 08-01.
+        assert seen["start"] == date(2026, 8, 1)
+        assert seen["end"] == date(2026, 10, 4)
+
+    async def test_the_range_is_validated_like_the_summary(
+        self, async_db_session, api_user, admin
+    ) -> None:
+        vendor = await _vendor(admin)
+        token = await _token(admin)
+        resp = await _freshness(
+            async_db_session,
+            api_user,
+            token,
+            vendor,
+            **{"from": "2026-10-03", "to": "2026-10-01"},
+        )
+        assert resp.status_code == 422
+        assert resp.json()["refusal"]["discriminator"] == "spend_range_inverted"
+
+
 class TestUnknownIsNotZero:
     async def test_a_known_zero_is_zero_and_an_unknown_is_null(
         self, async_db_session, api_user, admin

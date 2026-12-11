@@ -10482,6 +10482,17 @@
               }
             ],
             "title": "Requested At"
+          },
+          "role_closes_ci_lane": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Closes Ci Lane"
           }
         },
         "required": [
@@ -19796,6 +19807,27 @@
             "minimum": 1.0,
             "title": "Limit",
             "type": "integer"
+          },
+          "measured": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/MeasuredRange"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "background_luminance",
+                    "palette_saturation",
+                    "type_scale_ratio"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured"
           },
           "personality_target": {
             "anyOf": [
@@ -31963,6 +31995,22 @@
         "title": "FreshHostResponse",
         "type": "object"
       },
+      "FreshnessRead": {
+        "properties": {
+          "vendors": {
+            "items": {
+              "$ref": "#/components/schemas/VendorFreshness"
+            },
+            "title": "Vendors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "vendors"
+        ],
+        "title": "FreshnessRead",
+        "type": "object"
+      },
       "FreshnessRow": {
         "description": "Per-(device, app) deployment freshness (``project.app_deploy_state``).",
         "properties": {
@@ -37938,6 +37986,36 @@
           "labels"
         ],
         "title": "MeasuredExampleOut",
+        "type": "object"
+      },
+      "MeasuredRange": {
+        "additionalProperties": false,
+        "description": "An inclusive range over a per-page median; at least one bound.",
+        "properties": {
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          }
+        },
+        "title": "MeasuredRange",
         "type": "object"
       },
       "MemoryAgeFacet": {
@@ -59132,6 +59210,13 @@
             "title": "Level",
             "type": "string"
           },
+          "measured": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Measured",
+            "type": "object"
+          },
           "personality_basis": {
             "anyOf": [
               {
@@ -59250,7 +59335,8 @@
           "personality_basis",
           "labels",
           "snippet",
-          "confirmation"
+          "confirmation",
+          "measured"
         ],
         "title": "SearchHit",
         "type": "object"
@@ -59271,12 +59357,24 @@
       },
       "SearchResponse": {
         "properties": {
+          "candidates_capped": {
+            "title": "Candidates Capped",
+            "type": "boolean"
+          },
+          "measured_unknown": {
+            "title": "Measured Unknown",
+            "type": "integer"
+          },
           "results": {
             "items": {
               "$ref": "#/components/schemas/SearchHit"
             },
             "title": "Results",
             "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
           },
           "vector_arm": {
             "enum": [
@@ -59289,7 +59387,10 @@
         },
         "required": [
           "vector_arm",
-          "results"
+          "results",
+          "candidates_capped",
+          "measured_unknown",
+          "truncated"
         ],
         "title": "SearchResponse",
         "type": "object"
@@ -76581,6 +76682,121 @@
         "title": "VendorCreate",
         "type": "object"
       },
+      "VendorFreshness": {
+        "description": "One vendor's freshness, as the summary states it \u2014 and nothing else:\nno money figure, no alert. What an import token may read.\n\n``status_reason`` is the summary's own sentence, so for a vendor with\nmoney in another currency it says such money exists (never how much);\nthat is the token's own vendor, and the importer reads it as a reason.",
+        "properties": {
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "expected_lag_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Lag Hours"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "newest_complete_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Complete Day"
+          },
+          "oldest_covered_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Covered Day"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "uncovered_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncovered Days"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "connector",
+          "status",
+          "status_reason",
+          "newest_complete_day",
+          "last_ok_at",
+          "uncovered_days",
+          "oldest_covered_day",
+          "expected_lag_hours"
+        ],
+        "title": "VendorFreshness",
+        "type": "object"
+      },
       "VendorRead": {
         "properties": {
           "category": {
@@ -81961,21 +82177,21 @@
             }
           },
           {
-            "description": "Optional verdict filter; omit for all (still open-first).",
+            "description": "Optional verdict filter; omit for all (still open-first, and not pageable). With a verdict, coord pages newest first by keyset cursor.",
             "in": "query",
             "name": "verdict",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "pattern": "^(open|cleared|failed)$",
+                  "pattern": "^(open|cleared|failed|misconfigured|withdrawn)$",
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "Optional verdict filter; omit for all (still open-first).",
+              "description": "Optional verdict filter; omit for all (still open-first, and not pageable). With a verdict, coord pages newest first by keyset cursor.",
               "title": "Verdict"
             }
           },
@@ -82001,6 +82217,121 @@
               "description": "Restrict to the Tier-4 SHADOW would-reap set (shadow_reap_signal IS NOT NULL) \u2014 the gates the reaper would reap if armed live, each carrying its cited abandonment signal. Omitted/false \u21d2 no shadow filter.",
               "title": "Would Reap",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Keyset cursor: the `next_cursor` of a previous answer of the SAME query (coord's CURSOR_MAX_TOKEN_LEN is 1024). Coord refuses a cursor minted under other filters with 400 `cursor_malformed`.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keyset cursor: the `next_cursor` of a previous answer of the SAME query (coord's CURSOR_MAX_TOKEN_LEN is 1024). Coord refuses a cursor minted under other filters with 400 `cursor_malformed`.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Read one gate by full id, or the gates whose id starts with a hex prefix. This pattern admits 8 to 36 characters, each a hex digit or a hyphen; coord validates the shape and refuses fewer than 8 hex digits with 400 `gate_id_malformed`. Ignores every other filter, so a cleared or archived gate is returned.",
+            "in": "query",
+            "name": "gate_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-fA-F-]{8,36}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Read one gate by full id, or the gates whose id starts with a hex prefix. This pattern admits 8 to 36 characters, each a hex digit or a hyphen; coord validates the shape and refuses fewer than 8 hex digits with 400 `gate_id_malformed`. Ignores every other filter, so a cleared or archived gate is returned.",
+              "title": "Gate Id"
+            }
+          },
+          {
+            "description": "Server-side search: id prefix, plan, phase, resource, claim kind, work unit id, an approval's question and continuation text.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Server-side search: id prefix, plan, phase, resource, claim kind, work unit id, an approval's question and continuation text.",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Filter on the gate's clearance audience.",
+            "in": "query",
+            "name": "audience",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(operator|agent)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter on the gate's clearance audience.",
+              "title": "Audience"
+            }
+          },
+          {
+            "description": "Filter on the gate predicate's kind tag (coord validates membership).",
+            "in": "query",
+            "name": "predicate_kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z_]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter on the gate predicate's kind tag (coord validates membership).",
+              "title": "Predicate Kind"
+            }
+          },
+          {
+            "description": "true = only muted gates, false = only unmuted; omit for both.",
+            "in": "query",
+            "name": "muted",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = only muted gates, false = only unmuted; omit for both.",
+              "title": "Muted"
             }
           }
         ],
@@ -119126,7 +119457,7 @@
     },
     "/api/v1/operations/domain-cost": {
       "get": {
-        "description": "Return coord's per-autonomy-domain cost ledger.\n\nProxies coord ``GET /coord/domain-cost`` (plan\n``2026-09-20-the-second-ratchet-domain-is-operations-and-its-cost-is-compared-to-the-first``\nPhase 2), the read the ``/overview`` Intent section's \"Domain cost\" card\nrenders. Per domain in the tenant's autonomy-domain roster (a\n``steering/autonomy-domains.toml`` coord reads from its repo mirror,\nnamed in the response's ``roster_source``) and for ``shared``, coord\nreports work units by\nstatus class, wall-clock, PRs, sessions, operator touches and tokens, each\nin the ``{value, coverage_n, population_n, basis}`` shape; the marginal\ncost ratio ``R`` per dimension with its coverage floor; and a ``verdict``\nby fixed comparison. Beside them: ``unmapped_areas``,\n``unattributed_units_n``, ``roster_source`` and ``computed_at``.\n\nUnknown is first-class on this wire and the proxy preserves it: a\ndimension with no producer arrives as ``value: null`` with a ``reason``\n(``tokens`` and the session-trailer arm ship ``\"no_producer\"``), a\ndimension below its coverage floor arrives with ``R: null``, and an\nunreadable roster arrives as HTTP 200 with ``roster: null`` plus\n``roster_error`` and every ratio ``null`` \u2014 never an empty domain list. A\ndatabase failure is coord's typed error, raised here, never zeros.\n\n``as_of`` is forwarded verbatim when set; coord owns its grammar. The body\nis passed through untouched \u2014 no ``response_model`` \u2014 so a field coord\nadds reaches the card without a change in this module.",
+        "description": "Return coord's per-autonomy-domain cost ledger.\n\nProxies coord ``GET /coord/domain-cost`` (plan\n``2026-09-20-the-second-ratchet-domain-is-operations-and-its-cost-is-compared-to-the-first``\nPhase 2), the read the ``/overview`` Intent section's \"Domain cost\" card\nrenders. Per domain in the tenant's autonomy-domain roster (a\n``steering/autonomy-domains.toml`` coord reads from its repo mirror,\nnamed in the response's ``roster_source``) and for ``shared``, coord\nreports work units by\nstatus class, wall-clock, PRs, sessions, operator touches and tokens, each\nin the ``{value, coverage_n, population_n, basis}`` shape. Then\n``comparisons``: one entry per ordered pair the roster's ``compare``\ndeclares, in that order, each with the marginal cost ratio ``R`` per\ndimension, its coverage floor and a ``verdict`` (``[]`` with\n``comparisons_reason: \"no_compare_declared\"`` when the roster declares no\npair). Beside them: ``unmapped_areas``, ``unattributed_units_n``,\n``roster_source`` and ``computed_at``.\n\nUnknown is first-class on this wire and the proxy preserves it: a\ndimension with no producer arrives as ``value: null`` with a ``reason``\n(``tokens`` and the session-trailer arm ship ``\"no_producer\"``, and\n``sessions`` ships ``\"allocations_pruned\"`` because coord prunes the\nallocation rows it would count), a ratio below its coverage floor arrives\nas ``R: null``, and an unreadable roster arrives as HTTP 200 with\n``roster: null`` plus ``roster_error``, ``domains`` and ``comparisons``\nnull and ``comparisons_reason: \"roster_unavailable\"`` \u2014 never an empty\ndomain list. A database failure is coord's typed error, raised here,\nnever zeros.\n\n``as_of`` is forwarded verbatim when set; coord owns its grammar. The body\nis passed through untouched \u2014 no ``response_model`` \u2014 so a field coord\nadds reaches the card without a change in this module.",
         "operationId": "api_v1_operations_domain_cost_get",
         "parameters": [
           {
@@ -119671,7 +120002,7 @@
     },
     "/api/v1/operations/fleet/dispatch-role": {
       "put": {
-        "description": "Set one machine's dispatch role (operator-only).\n\nAffects NEW dispatch only: sessions and CI jobs already placed on the\nmachine run to their end (\u00a7D9). The GitHub-label (Phase 4) and CI-node\nswitch (Phase 5) effects are coord's and web's later phases \u2014 nothing on\nthis path claims them.",
+        "description": "Set one machine's dispatch role (operator-only).\n\nAffects NEW dispatch only: sessions and CI jobs already placed on the\nmachine run to their end (\u00a7D9). The GitHub-label effect is coord's.\n\nThe CI-node switch is derived from the role (\u00a7D8): coord holds no copy of\nthe desired CI-node config, so after coord's PUT succeeds THIS hop\nre-publishes the STORED ``ci_node_config`` through the existing\n``/devenv/ci-node-dispatch`` path \u2014 ``enabled`` forced false when the new\nrole closes ``ci``, unchanged when it opens it. The stored row is never\nmodified, so the operator's allowlist survives any number of role changes.\nA failed re-publish never hides the successful role write: it is returned\nas ``ci_node_republish`` on the (200) response.",
         "operationId": "api_v1_operations_fleet_dispatch_role_put",
         "requestBody": {
           "content": {
@@ -132948,6 +133279,94 @@
           }
         },
         "summary": "Ingest",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/ingest/{connector}/freshness": {
+      "get": {
+        "description": "The ingest door's read-only twin: where the store already is for one\nvendor, under the same credentials as the ingest (an import token, or a\nproject admin's session) and the same refusals.",
+        "operationId": "api_v1_overview_spend_ingest_connector_freshness_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector",
+            "required": true,
+            "schema": {
+              "title": "Connector",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vendor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreshnessRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Ingest Freshness",
         "tags": [
           "overview",
           "overview:spend"

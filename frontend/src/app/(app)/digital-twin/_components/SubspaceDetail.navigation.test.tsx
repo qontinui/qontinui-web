@@ -48,12 +48,15 @@ vi.mock("../_hooks/useSubspaceRaw", () => ({
 
 import { SubspaceDetail } from "./SubspaceDetail";
 
-function rowFor(id: string): ResolvedSubspace {
+function rowFor(
+  id: string,
+  overrides: Partial<ResolvedSubspace> = {}
+): ResolvedSubspace {
   const entry = (manifest.subspaces as SubspaceManifestEntry[]).find(
     (r) => r.id === id
   );
   if (!entry) throw new Error(`no manifest row ${id}`);
-  return { ...entry, cellStatus: "interactive" };
+  return { ...entry, cellStatus: "interactive", ...overrides };
 }
 
 /** The probe the rows answer from: current, nothing failed. */
@@ -70,14 +73,19 @@ const PROBE: ProbeAttempt = {
 function Harness({
   rowId,
   navigation,
+  overrides,
 }: {
   rowId: string;
   navigation: TwinNavigation;
+  /** Fields where the resolved row differs from a manifest claim. */
+  overrides?: Partial<ResolvedSubspace>;
 }) {
   const [row, setRow] = useState<ResolvedSubspace | null>(null);
   return (
     <TwinNavigationContext.Provider value={navigation}>
-      <button onClick={() => setRow(rowFor(rowId))}>open cell</button>
+      <button onClick={() => setRow(rowFor(rowId, overrides))}>
+        open cell
+      </button>
       <SubspaceDetail
         row={row}
         probe={PROBE}
@@ -105,6 +113,70 @@ describe("SubspaceDetail navigation", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(navigation.askTheTwin).toHaveBeenCalledWith(
       expect.stringMatching(/gates sub-space.*coord_gate_list/)
+    );
+  });
+
+  it("says where Ask the Twin answers a row coord grants only the system tenant's devices, and keeps its ask", async () => {
+    // Read off the manifest, whose first such row is git in 2.4.0.
+    const scoped = (manifest.subspaces as SubspaceManifestEntry[]).find(
+      (r) => r.ask_scope === "system-tenant"
+    );
+    if (!scoped) {
+      throw new Error("the manifest has no row with ask_scope system-tenant");
+    }
+    const navigation = nav();
+    const user = userEvent.setup();
+    render(<Harness rowId={scoped.id} navigation={navigation} />);
+
+    await user.click(screen.getByRole("button", { name: "open cell" }));
+    expect(screen.getByText("On this page").parentElement?.textContent).toBe(
+      "On this pageAsk the Twin (Completeness tab), only from a runner registered to Qontinui's own tenant"
+    );
+    expect(screen.getByText("Status").parentElement?.textContent).toBe(
+      "StatusBuilt · ask it"
+    );
+    expect(
+      screen.getByTestId("digital-twin-drawer-status-meaning").textContent
+    ).toBe(
+      "Built — a coord tool answers it; ask it in Ask the Twin (Completeness tab), only from a runner registered to Qontinui's own tenant. Ask the Twin runs on your connected runner's device session, and coord withholds that tool from the devices of every other tenant. Not probed on this page."
+    );
+    // A runner of Qontinui's own tenant can ask it, and the page does not see
+    // the tenant of the runner Ask the Twin uses: the button stays.
+    await user.click(
+      screen.getByRole("button", { name: /ask the twin about this/i })
+    );
+    expect(navigation.askTheTwin).toHaveBeenCalledWith(
+      expect.stringContaining(`Use ${scoped.coord_query_tool}.`)
+    );
+  });
+
+  it("still says where Ask the Twin answers twin_fidelity once coord's catalog makes it live-probed", async () => {
+    // coord serves twin_fidelity as a snapshot probe on a report door, so once
+    // its catalog is read the row is live-probed. The drawer keeps its Ask
+    // button, so "On this page" keeps the row's scope.
+    const navigation = nav();
+    const user = userEvent.setup();
+    render(
+      <Harness
+        rowId="twin_fidelity"
+        navigation={navigation}
+        overrides={{
+          cellStatus: "served",
+          liveProbed: true,
+          doorShape: "report",
+        }}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: "open cell" }));
+    expect(screen.getByText("On this page").parentElement?.textContent).toBe(
+      "On this pageLive-probed; Ask the Twin (Completeness tab), only from a runner registered to Qontinui's own tenant"
+    );
+    await user.click(
+      screen.getByRole("button", { name: /ask the twin about this/i })
+    );
+    expect(navigation.askTheTwin).toHaveBeenCalledWith(
+      expect.stringContaining("Use coord_query_twin_fidelity.")
     );
   });
 

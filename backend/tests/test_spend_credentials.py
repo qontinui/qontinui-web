@@ -41,7 +41,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 API = "/api/v1/overview"
@@ -743,6 +743,253 @@ class TestServerPull:
         )
         assert run is None
 
+    async def test_the_post_pull_evaluate_is_skipped_once_the_deadline_has_passed(
+        self, async_db_session, admin, monkeypatch
+    ) -> None:
+        """A tick whose pulls finished ``ok`` evaluates the tenants it pulled —
+        unless the tick deadline has passed by then, when the evaluate is left
+        to the hourly job rather than run into the task timeout. The control
+        run (same tick, no overrun) proves the evaluate is otherwise called."""
+        import types
+        from contextlib import asynccontextmanager
+
+        from app.spend import collect
+        from app.spend import evaluate as evaluate_module
+
+        await _vendor(admin, "GitHub", "github_billing", "source_hosting", {"org": "o"})
+        # A fake clock on the collector ONLY (the event loop keeps its own).
+        clock = {"t": 1000.0}
+        monkeypatch.setattr(
+            collect, "time", types.SimpleNamespace(monotonic=lambda: clock["t"])
+        )
+        evaluated: list[UUID] = []
+
+        async def record_evaluate(tenant_id: UUID) -> None:
+            evaluated.append(tenant_id)
+
+        monkeypatch.setattr(
+            evaluate_module, "evaluate_and_deliver_tenant", record_evaluate
+        )
+        overrun = {"seconds": 0.0}
+
+        async def ok_after(db, vendor, now):
+            clock["t"] += overrun["seconds"]
+            return "ok"
+
+        monkeypatch.setattr(collect, "collect_vendor", ok_after)
+
+        @asynccontextmanager
+        async def factory():
+            yield async_db_session
+
+        result = await collect.collect_all_tenants(
+            session_factory=factory, now=NOW, evaluate=True
+        )
+        assert result["ok"] == 1
+        assert evaluated == [TENANT_A]
+
+        evaluated.clear()
+        overrun["seconds"] = (
+            collect.TICK_BUDGET_SECONDS + collect.DEADLINE_MARGIN_SECONDS + 1.0
+        )
+        result = await collect.collect_all_tenants(
+            session_factory=factory, now=NOW, evaluate=True
+        )
+        assert result["ok"] == 1  # the pull itself still counts
+        assert evaluated == []
+
+    @pytest.mark.parametrize("blocked_in", ["query", "flush"])
+    async def test_a_pull_cancelled_in_a_real_statement_records_only_the_deadline(
+        self, test_engine, monkeypatch, _clock_and_vault, blocked_in: str
+    ) -> None:
+        """The deadline cancels a pull while it is INSIDE a real Postgres
+        statement: a running query (``pg_sleep``) or a flush blocked on a row
+        lock another transaction holds. Real, separately committed sessions —
+        as in production, where each vendor gets its own — so what the
+        cut-off pull flushed is discarded, only the ``deadline`` run is
+        stored, and the cancelled statement is not left running server-side."""
+        import asyncio
+        import dataclasses
+        from contextlib import asynccontextmanager
+
+        from sqlalchemy import delete
+        from sqlalchemy.orm import sessionmaker
+
+        from app.models.overview import CostImportRun, Vendor
+        from app.spend import collect, credentials
+        from app.spend.connectors import CONNECTORS, IngestQuery, Pull
+        from app.spend.credentials import secret_name
+
+        tenant = uuid4()
+        # A token unique to this run, carried in each blocking statement as a
+        # comment, so the server-side check below matches only OUR statements.
+        marker = f"cutoff{uuid4().hex[:12]}"
+        maker = sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+
+        @asynccontextmanager
+        async def factory():
+            async with maker() as db:
+                yield db
+
+        async def ours_on_server(db: AsyncSession, waiting_on_lock: bool) -> int:
+            # pg_stat_activity is snapshotted once per transaction: clear the
+            # snapshot or a polling session keeps reading its first answer.
+            await db.execute(text("SELECT pg_stat_clear_snapshot()"))
+            return int(
+                await db.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity"
+                        " WHERE datname = current_database()"
+                        " AND pid <> pg_backend_pid()"
+                        " AND state = 'active'"
+                        " AND position(:m in query) > 0"
+                        + (" AND wait_event_type = 'Lock'" if waiting_on_lock else "")
+                    ),
+                    {"m": marker},
+                )
+                or 0
+            )
+
+        vendor_id = None
+        holder = None
+        holder_tx = None
+        try:
+            async with factory() as db:
+                vendor = Vendor(
+                    tenant_id=tenant,
+                    name="GitHub",
+                    category="source_hosting",
+                    connector="github_billing",
+                    connector_config={"org": "o"},
+                )
+                db.add(vendor)
+                await db.commit()
+                vendor_id = vendor.id
+            _clock_and_vault.values[secret_name(tenant, "github_billing")] = json.dumps(
+                {"token": "t"}
+            )
+
+            async def one_pull(ctx):
+                return [Pull(query=IngestQuery(2026, 10, 2), raw={})]
+
+            monkeypatch.setitem(
+                CONNECTORS,
+                "github_billing",
+                dataclasses.replace(CONNECTORS["github_billing"], fetch=one_pull),
+            )
+            seen_blocked: list[int] = []
+
+            async def stuck_ingest(db, **kwargs):
+                db.add(
+                    CostImportRun(
+                        tenant_id=tenant,
+                        vendor_id=vendor_id,
+                        connector="github_billing",
+                        transport="pull",
+                        granularity="range",
+                        status="ok",
+                        source=marker,
+                        started_at=NOW,
+                    )
+                )
+                await db.flush()
+                if blocked_in == "query":
+                    await db.execute(text(f"SELECT pg_sleep(30) /* {marker} */"))
+                else:
+                    # The holder inserted 'held' for this tenant and has not
+                    # committed; uq_overview_vendors_name is unique on the
+                    # trimmed, lower-cased name, so this INSERT waits on it.
+                    await db.execute(
+                        text(
+                            f"INSERT INTO overview.vendors (tenant_id, name, category)"
+                            f" VALUES (:t, 'held', 'other') /* {marker} */"
+                        ),
+                        {"t": tenant},
+                    )
+                raise AssertionError("the statement was expected to block")
+
+            monkeypatch.setattr(collect, "ingest_payload", stuck_ingest)
+            monkeypatch.setattr(collect, "TICK_BUDGET_SECONDS", 0.0)
+            monkeypatch.setattr(collect, "DEADLINE_MARGIN_SECONDS", 1.5)
+
+            holder = await test_engine.connect()
+            holder_tx = await holder.begin()
+            if blocked_in == "flush":
+                await holder.execute(
+                    text(
+                        "INSERT INTO overview.vendors (tenant_id, name, category)"
+                        " VALUES (:t, 'held', 'other')"
+                    ),
+                    {"t": tenant},
+                )
+
+                async def watch_the_wait() -> None:
+                    # Proves the INSERT really waited on the holder's lock:
+                    # polls until it is seen waiting or the tick returns.
+                    async with factory() as probe:
+                        while not tick_done.is_set():
+                            seen_blocked.append(await ours_on_server(probe, True))
+                            if seen_blocked[-1]:
+                                return
+                            await asyncio.sleep(0.05)
+
+                watcher = asyncio.create_task(watch_the_wait())
+            tick_done = asyncio.Event()
+            try:
+                result = await collect.collect_all_tenants(
+                    session_factory=factory, now=NOW, evaluate=False
+                )
+            finally:
+                tick_done.set()
+            assert result["failed"] == 1
+            if blocked_in == "flush":
+                await watcher
+                assert any(seen_blocked), seen_blocked
+                # Checked BEFORE the holder lets go: a blocked INSERT that was
+                # not cancelled would still be waiting here.
+                async with factory() as db:
+                    assert await ours_on_server(db, False) == 0
+            await holder_tx.rollback()
+
+            async with factory() as db:
+                runs = (
+                    await db.execute(
+                        select(
+                            CostImportRun.status,
+                            CostImportRun.source,
+                            CostImportRun.error,
+                        ).where(CostImportRun.vendor_id == vendor_id)
+                    )
+                ).all()
+                assert len(runs) == 1, runs
+                status, source, error = runs[0]
+                assert status == "failed" and source == collect.SOURCE
+                assert error is not None and "deadline" in error
+
+                # The cancelled statement is not still running on the server.
+                lingering = -1
+                for _ in range(20):
+                    lingering = await ours_on_server(db, False)
+                    if lingering == 0:
+                        break
+                    await asyncio.sleep(0.25)
+                assert lingering == 0
+        finally:
+            if holder_tx is not None and holder_tx.is_active:
+                await holder_tx.rollback()
+            if holder is not None:
+                await holder.close()
+            async with factory() as db:
+                await db.execute(
+                    delete(CostImportRun).where(CostImportRun.tenant_id == tenant)
+                )
+                await db.execute(delete(Vendor).where(Vendor.tenant_id == tenant))
+                await db.commit()
+            if vendor_id is not None:
+                collect._last_attempt.pop(vendor_id, None)
+            for key in [k for k in credentials._cache if k[0] == tenant]:
+                credentials._cache.pop(key, None)
+
     async def test_a_vendor_that_is_not_due_never_reads_the_vault(
         self, async_db_session, admin, provider
     ) -> None:
@@ -960,6 +1207,274 @@ class TestAwsTenantPin:
             runs,
             items,
         )
+
+    @pytest.mark.parametrize(
+        "change", ["linked", "linked_while_a_pull_ran", "linked_then_unlinked"]
+    )
+    async def test_the_arm_recorded_at_link_time_decides_a_vault_outage(
+        self, async_db_session, admin, ce, _clock_and_vault, change: str
+    ) -> None:
+        """The pinned tenant was read with the task role, then changed its
+        credential. Before a linked role's first pull the newest ok run still
+        says ``task_role``, so only the arm recorded at LINK time tells the
+        collector the vault is now the only honest answer:
+
+        * ``linked`` — a vault outage skips; the hosting account is not read.
+        * ``linked_while_a_pull_ran`` — the link row is OLDER than the newest
+          task-role run (a pull that resolved its arm before the link and
+          stamped its run after it). Still skips: the newest credential change
+          decides, not a comparison of the two times.
+        * ``linked_then_unlinked`` — the role is gone again, so the task role
+          is the tenant's arm once more and the outage reads with it."""
+        from datetime import timedelta
+
+        from sqlalchemy import update
+
+        from app.models.overview import ChangeLog, CostImportRun, Vendor
+        from app.spend import credentials
+        from app.spend.collect import collect_vendor
+
+        vendor_id = await _vendor(admin, "AWS", "aws_cost_explorer")
+        vendor = await async_db_session.get(Vendor, UUID(vendor_id))
+        assert await collect_vendor(async_db_session, vendor, NOW) == "ok"
+        assert [arm for arm, _start, _end in ce] == ["task_role"]
+
+        linked = await admin.put(
+            f"{SPEND}/connectors/aws_cost_explorer/credential",
+            json={
+                "credential": {
+                    "role_arn": "arn:aws:iam::210987654321:role/qontinui-spend-r"
+                }
+            },
+        )
+        assert linked.status_code == 200, linked.text
+        assert linked.json()["arm"] == "secret"
+        if change == "linked_then_unlinked":
+            gone = await admin.delete(
+                f"{SPEND}/connectors/aws_cost_explorer/credential"
+            )
+            assert gone.status_code == 200, gone.text
+            # Two back-to-back wall-clock stamps may tie; make the order the
+            # one that happened, so the case cannot flake on the tie-break.
+            await async_db_session.execute(
+                update(ChangeLog)
+                .where(
+                    ChangeLog.tenant_id == TENANT_A,
+                    ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
+                    ChangeLog.action == "delete",
+                )
+                .values(
+                    created_at=select(func.max(ChangeLog.created_at))
+                    .where(
+                        ChangeLog.tenant_id == TENANT_A,
+                        ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
+                        ChangeLog.action != "delete",
+                    )
+                    .scalar_subquery()
+                    + timedelta(seconds=1)
+                )
+            )
+        recorded = (
+            await async_db_session.execute(
+                select(ChangeLog.action, ChangeLog.after).where(
+                    ChangeLog.tenant_id == TENANT_A,
+                    ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
+                    ChangeLog.record_id == "aws_cost_explorer",
+                )
+            )
+        ).all()
+        assert {(action, (after or {}).get("arm")) for action, after in recorded} >= {
+            ("update", "secret")
+        }
+        reads_before = len(ce)
+        runs_before = await async_db_session.scalar(
+            select(func.count(CostImportRun.id)).where(
+                CostImportRun.vendor_id == UUID(vendor_id)
+            )
+        )
+
+        class DeniedStore(credentials.MemoryStore):
+            async def get(self, name: str) -> str | None:
+                raise credentials.StoreUnavailable("store_forbidden", "AccessDenied")
+
+        credentials.set_store(DeniedStore())
+        await _age_pull_runs(async_db_session, vendor_id, timedelta(hours=13))
+        if change == "linked_while_a_pull_ran":
+            newest_run = await async_db_session.scalar(
+                select(func.max(CostImportRun.started_at)).where(
+                    CostImportRun.vendor_id == UUID(vendor_id)
+                )
+            )
+            await async_db_session.execute(
+                update(ChangeLog)
+                .where(
+                    ChangeLog.tenant_id == TENANT_A,
+                    ChangeLog.resource == credentials.CHANGE_LOG_RESOURCE,
+                )
+                .values(created_at=newest_run - timedelta(minutes=1))
+            )
+        outcome = await collect_vendor(async_db_session, vendor, NOW)
+        sources = (
+            (
+                await async_db_session.execute(
+                    select(CostImportRun.source).where(
+                        CostImportRun.vendor_id == UUID(vendor_id)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if change == "linked_then_unlinked":
+            assert outcome == "ok"
+            assert ce[-1][0] == "task_role" and len(ce) > reads_before
+            assert len(sources) > runs_before
+        else:
+            assert outcome == "skipped:vault_store_forbidden"
+            assert len(ce) == reads_before  # the hosting account was not read
+            assert len(sources) == runs_before
+        assert set(sources) == {"pull:server:task_role"}
+
+    async def test_a_link_whose_record_fails_takes_the_secret_back_out(
+        self, admin, ce, monkeypatch, _clock_and_vault
+    ) -> None:
+        """The collector trusts the link-time record, so a stored secret with
+        no record must not survive: when recording the link fails after the
+        vault put, the route removes the secret again and answers 500."""
+        from app.overview import change_log as change_log_module
+        from app.spend.credentials import secret_name
+
+        async def broken_record(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("change log unavailable")
+
+        monkeypatch.setattr(change_log_module, "record", broken_record)
+        resp = await admin.put(
+            f"{SPEND}/connectors/aws_cost_explorer/credential",
+            json={
+                "credential": {
+                    "role_arn": "arn:aws:iam::210987654321:role/qontinui-spend-r"
+                }
+            },
+        )
+        assert resp.status_code == 500
+        assert resp.json() == {
+            "error": "credential_link_failed",
+            "reason": "RuntimeError",
+        }
+        assert secret_name(TENANT_A, "aws_cost_explorer") not in _clock_and_vault.values
+        assert "210987654321" not in resp.text
+
+    async def test_a_database_down_before_the_put_stores_nothing(
+        self, admin, ce, monkeypatch, _clock_and_vault
+    ) -> None:
+        """The relink decision reads the database BEFORE the vault put, so a
+        database that cannot answer fails the link with nothing stored."""
+        from app.spend import router as spend_router
+        from app.spend.credentials import secret_name
+
+        async def db_down(*args: Any, **kwargs: Any) -> bool:
+            raise ConnectionError("database unavailable")
+
+        monkeypatch.setattr(spend_router, "secret_arm_recorded", db_down)
+        reads = len(ce)
+        try:
+            resp = await admin.put(
+                f"{SPEND}/connectors/aws_cost_explorer/credential",
+                json={
+                    "credential": {
+                        "role_arn": "arn:aws:iam::210987654321:role/qontinui-spend-r"
+                    }
+                },
+            )
+            assert resp.status_code == 500
+        except ConnectionError:
+            pass  # the in-process transport re-raises an unhandled error
+        assert secret_name(TENANT_A, "aws_cost_explorer") not in _clock_and_vault.values
+        assert len(ce) == reads  # not even validated
+
+    async def test_a_failed_relink_record_keeps_the_new_role_stored(
+        self, admin, ce, monkeypatch, _clock_and_vault
+    ) -> None:
+        """A RELINK whose record fails is not undone: the newest row already
+        records the tenant's own role, and deleting the validated new value
+        would leave a ``secret`` record over an empty vault."""
+        from app.overview import change_log as change_log_module
+        from app.spend.credentials import secret_name
+
+        role = "arn:aws:iam::210987654321:role/qontinui-spend-{}"
+        first = await admin.put(
+            f"{SPEND}/connectors/aws_cost_explorer/credential",
+            json={"credential": {"role_arn": role.format("a")}},
+        )
+        assert first.status_code == 200, first.text
+
+        async def broken_record(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("change log unavailable")
+
+        monkeypatch.setattr(change_log_module, "record", broken_record)
+        resp = await admin.put(
+            f"{SPEND}/connectors/aws_cost_explorer/credential",
+            json={"credential": {"role_arn": role.format("b")}},
+        )
+        assert resp.status_code == 500
+        stored = json.loads(
+            _clock_and_vault.values[secret_name(TENANT_A, "aws_cost_explorer")]
+        )
+        assert stored["role_arn"] == role.format("b")
+
+    async def test_a_secret_record_over_an_empty_vault_never_reads_the_task_role(
+        self, async_db_session, admin, ce, _clock_and_vault
+    ) -> None:
+        """The vault is UP but holds no secret, while the tenant's newest
+        recorded choice is its own role (a secret lost or removed outside the
+        app). ``resolve`` answers the task role for the pinned tenant; the
+        collector must refuse it rather than read the hosting account."""
+        from datetime import timedelta
+
+        from app.models.overview import CostImportRun, Vendor
+        from app.spend.collect import collect_vendor
+        from app.spend.credentials import secret_name
+
+        vendor_id = await _vendor(admin, "AWS", "aws_cost_explorer")
+        vendor = await async_db_session.get(Vendor, UUID(vendor_id))
+        assert await collect_vendor(async_db_session, vendor, NOW) == "ok"
+        linked = await admin.put(
+            f"{SPEND}/connectors/aws_cost_explorer/credential",
+            json={
+                "credential": {
+                    "role_arn": "arn:aws:iam::210987654321:role/qontinui-spend-r"
+                }
+            },
+        )
+        assert linked.status_code == 200, linked.text
+        del _clock_and_vault.values[secret_name(TENANT_A, "aws_cost_explorer")]
+        reads_before = len(ce)
+
+        async def run_count() -> int:
+            return int(
+                await async_db_session.scalar(
+                    select(func.count(CostImportRun.id)).where(
+                        CostImportRun.vendor_id == UUID(vendor_id)
+                    )
+                )
+                or 0
+            )
+
+        runs_before = await run_count()
+        await _age_pull_runs(async_db_session, vendor_id, timedelta(hours=13))
+        assert await collect_vendor(async_db_session, vendor, NOW) == (
+            "skipped:linked_secret_missing"
+        )
+        assert len(ce) == reads_before
+        assert await run_count() == runs_before
+
+        # The way out: unlinking records the change even though the vault had
+        # nothing left to remove, and the task role serves again.
+        gone = await admin.delete(f"{SPEND}/connectors/aws_cost_explorer/credential")
+        assert gone.status_code == 200, gone.text
+        await _age_pull_runs(async_db_session, vendor_id, timedelta(hours=13))
+        assert await collect_vendor(async_db_session, vendor, NOW) == "ok"
+        assert ce[-1][0] == "task_role" and len(ce) > reads_before
 
     async def test_a_vault_outage_before_any_pull_reads_nothing(
         self, async_db_session, admin, ce
