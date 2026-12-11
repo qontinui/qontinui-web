@@ -120,7 +120,7 @@ block, and the upgrade path is one guarded ``CREATE INDEX CONCURRENTLY IF NOT EX
 there, as a static literal. The test file pins that shape.
 
 Revision ID: coord_forecast_scored_idx_01
-Revises: coordrls_02_wave_a_stage
+Revises: coordmem_02
 Create Date: 2026-11-05
 
 """
@@ -131,7 +131,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_forecast_scored_idx_01"
-down_revision: str | Sequence[str] | None = "coordrls_02_wave_a_stage"
+down_revision: str | Sequence[str] | None = "coordmem_02"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
