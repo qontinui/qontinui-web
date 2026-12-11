@@ -396,41 +396,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/analytics/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Analytics Summary
-         * @description Get comprehensive analytics summary for remember_me usage and user behavior.
-         *
-         *     This endpoint provides detailed insights into:
-         *     - Login statistics (last 7/30 days)
-         *     - Remember me adoption rate
-         *     - Active sessions count
-         *     - Device mismatch count
-         *     - Top users by activity
-         *     - Session and security metrics
-         *
-         *     Args:
-         *         days: Number of days to look back for trends (default: 30)
-         *
-         *     Returns:
-         *         Comprehensive analytics summary with login stats, remember_me adoption,
-         *         active sessions, security events, and top user activity
-         */
-        get: operations["api_v1_admin_analytics_summary_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/cleanup/run": {
         parameters: {
             query?: never;
@@ -572,8 +537,6 @@ export interface paths {
          *     - Redis availability and performance
          *     - Database connection pool and status
          *     - Token blacklist statistics
-         *     - Security warnings and suspicious activity
-         *     - Session statistics and adoption rates
          *     - System resources (CPU, memory, disk)
          *
          *     Cached for 30 seconds to avoid overwhelming system with health checks.
@@ -607,62 +570,6 @@ export interface paths {
          *     - Alert level based on thresholds
          */
         get: operations["api_v1_admin_health_redis_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/health/security": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Health Security
-         * @description Get security warnings and suspicious activity alerts.
-         *
-         *     Returns (last 24 hours):
-         *     - Device fingerprint mismatches
-         *     - New device registrations
-         *     - Failed login attempts
-         *     - Untrusted devices count
-         *     - Users with multiple devices
-         *     - Alert level and recommendations
-         */
-        get: operations["api_v1_admin_health_security_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/health/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Health Sessions
-         * @description Get session statistics and adoption metrics.
-         *
-         *     Returns:
-         *     - Total active sessions
-         *     - Remember me vs standard session counts
-         *     - Remember me adoption rate (%)
-         *     - Average session age
-         *     - Sessions expiring soon (within 1 hour)
-         *     - Recent activity metrics
-         */
-        get: operations["api_v1_admin_health_sessions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -64738,37 +64645,6 @@ export interface operations {
             };
         };
     };
-    api_v1_admin_analytics_summary_get: {
-        parameters: {
-            query?: {
-                days?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_admin_cleanup_run_post: {
         parameters: {
             query?: never;
@@ -64929,46 +64805,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RedisHealth"];
-                };
-            };
-        };
-    };
-    api_v1_admin_health_security_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityWarnings"];
-                };
-            };
-        };
-    };
-    api_v1_admin_health_sessions_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionStats"];
                 };
             };
         };
