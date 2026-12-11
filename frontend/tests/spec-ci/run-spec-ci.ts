@@ -37,6 +37,7 @@ import {
   type Browser,
   type BrowserContext,
   type Page,
+  type Request as PwRequest,
 } from "@playwright/test";
 import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
@@ -48,7 +49,9 @@ import {
 } from "./console-policy";
 import {
   compileExpectedServerErrors,
+  isHarnessReprobe,
   isSameOriginServerError,
+  REPROBE_HEADER,
   type ServerErrorEntry,
 } from "./server-error-policy";
 import { reportServerErrorsToCoord } from "./report-server-errors-to-coord";
@@ -184,11 +187,25 @@ function attachResponseCapture(
   getCtx: () => CaptureCtx,
   sink: ServerErrorEntry[]
 ): void {
+  // Attribute each response to the context its REQUEST was issued under, not
+  // the one current when Playwright delivers the `response` event: that event
+  // can arrive after the harness has moved on to the next spec/route, and a
+  // finding stamped with the next route's id gates a page that never made the
+  // request (Spec CI run 48795118014: /admin/coord/agent-registry's GET
+  // /api/v1/agent-registry/admin/registry 502 gated /admin/coord/agent-skills).
+  const issuedUnder = new WeakMap<PwRequest, CaptureCtx>();
+  page.on("request", (request) => {
+    issuedUnder.set(request, { ...getCtx() });
+  });
   page.on("response", (response) => {
     const status = response.status();
     const url = response.url();
     if (!isSameOriginServerError(url, status, baseOrigin)) return;
-    const ctx = getCtx();
+    const request = response.request();
+    // The harness's own gateway re-probe is not an app request; see
+    // REPROBE_HEADER for how recording it misattributed a finding.
+    if (isHarnessReprobe(request.headers())) return;
+    const ctx = issuedUnder.get(request) ?? getCtx();
     sink.push({
       specId: ctx.specId ?? "(unattributed)",
       transitionId: ctx.transitionId,
@@ -251,17 +268,21 @@ async function confirmGatewayPersistence(
     }
     let reprobed: number;
     try {
-      reprobed = await page.evaluate(async (url: string) => {
-        try {
-          const r = await fetch(url, {
-            credentials: "include",
-            cache: "no-store",
-          });
-          return r.status;
-        } catch {
-          return 0;
-        }
-      }, e.url);
+      reprobed = await page.evaluate(
+        async ({ url, header }) => {
+          try {
+            const r = await fetch(url, {
+              credentials: "include",
+              cache: "no-store",
+              headers: { [header]: "1" },
+            });
+            return r.status;
+          } catch {
+            return 0;
+          }
+        },
+        { url: e.url, header: REPROBE_HEADER }
+      );
     } catch {
       kept.push(e);
       continue;
@@ -2147,8 +2168,15 @@ async function main(): Promise<number> {
     // waiver registry — same rationale as the spec lane: transient upstream
     // blips on shared background calls drop; real persistent app/upstream
     // failures stay and gate.
+    // Only this route's own requests: a response to a request the PREVIOUS
+    // route issued can be delivered after this route's slice began (see
+    // attachResponseCapture), and it is not this route's finding.
+    const routeSpecId = captureCtx.specId;
     const { kept: crawlServer, dropped: crawlServerDropped } =
-      await confirmGatewayPersistence(page, serverErrors.slice(serverBefore));
+      await confirmGatewayPersistence(
+        page,
+        serverErrors.slice(serverBefore).filter((e) => e.specId === routeSpecId)
+      );
     for (const d of crawlServerDropped) {
       process.stderr.write(
         `[spec-ci] crawl ${route.path} gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
