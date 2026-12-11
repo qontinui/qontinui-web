@@ -169,8 +169,9 @@ describe("resolveSubspaces", () => {
   const noneBuiltId = manifest.subspaces.find(
     (s) => s.query_kind === "none" && s.research_status === "implemented"
   )!.id;
-  // Read off the manifest. Since 2.3.0 the only such row is `harness`; when it
-  // is built, another planned, unprobed row (or a fixture) must take its place.
+  // Read off the manifest, never pinned: the first row with query_kind none
+  // and research_status planned. When no such row is left, a fixture must
+  // take its place.
   const nonePlanned = manifest.subspaces.find(
     (s) => s.query_kind === "none" && s.research_status === "planned"
   );
