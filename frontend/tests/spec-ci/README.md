@@ -181,7 +181,12 @@ source-controlled registry, `crawl-baseline.ts`:
   `allowNavFail`), each with a mandatory `class` (`ci-env` | `real-bug` |
   `benign`) and an honest `note`. A `real-bug` waiver is a deliberate
   tech-debt deferral: the finding is real and tracked, but the gating PR's job
-  is the mechanism + green baseline, not fixing every route.
+  is the mechanism + green baseline, not fixing every route. A 5xx entry is
+  judged by the waiver of the crawl route whose document ISSUED the request
+  (`issuedIn`), wherever its answer lands. A late answer from the previous
+  route keeps that route's waiver, and a route's waiver never covers a call
+  its page did not make. The gate line adds `(issued in crawl:<route>)` when
+  the two routes differ.
 
 Rules: never a blanket "ignore all crawl findings"; every waiver is a specific
 route + specific pattern (or a specific backend URL class). A genuinely benign

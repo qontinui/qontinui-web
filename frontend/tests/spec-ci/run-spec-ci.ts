@@ -37,6 +37,7 @@ import {
   type Browser,
   type BrowserContext,
   type Page,
+  type Request as PlaywrightRequest,
 } from "@playwright/test";
 import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
@@ -72,7 +73,12 @@ import {
   type SettleRecord,
 } from "./settle-anchors";
 import { isRunnableSpecDoc } from "./spec-doc";
-import { applyCrawlWaivers, isGloballyWaivedServerUrl } from "./crawl-baseline";
+import {
+  applyCrawlWaivers,
+  crawlSpecId,
+  createIssuingContextTracker,
+  isGloballyWaivedServerUrl,
+} from "./crawl-baseline";
 import {
   DiagnosticsCollector,
   snapshotConcurrency,
@@ -184,18 +190,43 @@ function attachResponseCapture(
   getCtx: () => CaptureCtx,
   sink: ServerErrorEntry[]
 ): void {
+  // The context each request was ISSUED in. A response can land after the
+  // harness has moved the context on: the crawl switches it to the next route
+  // just before `page.goto`, and the old document keeps issuing requests and
+  // receiving answers until the new navigation commits. Spec CI run
+  // 48795118014: a retry in the agent-registry page's http-client 5xx retry
+  // chain for its admin registry read answered 502 at most 5 ms into
+  // /admin/coord/agent-skills and gated there, under a route whose page never
+  // makes that call. `issuedIn` keeps the route whose document asked
+  // (`createIssuingContextTracker` says how that is decided).
+  const issuedIn = new WeakMap<PlaywrightRequest, string | null>();
+  const issuing = createIssuingContextTracker();
+  page.on("framenavigated", (frame) => {
+    if (frame.parentFrame() === null) {
+      issuing.documentCommitted(getCtx().specId);
+    }
+  });
+  page.on("request", (request) => {
+    issuedIn.set(
+      request,
+      issuing.issuedIn(request.isNavigationRequest(), getCtx().specId)
+    );
+  });
   page.on("response", (response) => {
     const status = response.status();
     const url = response.url();
     if (!isSameOriginServerError(url, status, baseOrigin)) return;
     const ctx = getCtx();
+    const request = response.request();
+    const issued = issuedIn.get(request);
     sink.push({
       specId: ctx.specId ?? "(unattributed)",
       transitionId: ctx.transitionId,
       url,
       status,
-      method: response.request().method(),
+      method: request.method(),
       ts: Date.now(),
+      ...(typeof issued === "string" ? { issuedIn: issued } : {}),
     });
   });
 }
@@ -2034,6 +2065,9 @@ async function main(): Promise<number> {
     // waivers (matched against the response URL). Gateway-class (502/503/504)
     // entries are then re-probed once — a persistent backend outage re-probes
     // to >=500 (kept); a transient upstream blip re-probes <500 (dropped).
+    // Unlike the crawl lane, this lane still judges every entry in the slice
+    // by THIS spec's waiver, even one whose `issuedIn` names the previous
+    // spec: a late answer from spec i is gated, or waived, under spec i+1.
     const expectedServer = readExpectedServerErrors(spec.doc);
     const sliced = serverErrors
       .slice(serverSliceBase)
@@ -2105,7 +2139,7 @@ async function main(): Promise<number> {
 
     const url = `${args.baseUrl.replace(/\/$/, "")}${route.path}`;
     const started = Date.now();
-    captureCtx.specId = `crawl:${route.path}`;
+    captureCtx.specId = crawlSpecId(route.path);
     captureCtx.transitionId = "crawl";
     const consoleBefore = criticalConsole.length;
     const serverBefore = serverErrors.length;
@@ -2156,7 +2190,9 @@ async function main(): Promise<number> {
     }
     // Fold the raw findings through the crawl waiver registry (crawl-baseline
     // .ts): global CI-env URL classes (/coord-api/*, /api/vga/*) + per-route
-    // waivers. Whatever survives GATES, attributed to this route.
+    // waivers, each server entry judged by the waivers of the crawl route that
+    // ISSUED it (a late answer from the previous page keeps that page's
+    // waiver). Whatever survives GATES, attributed to this route.
     const waived = applyCrawlWaivers(route.path, crawlConsole, crawlServer);
     // A real health failure = navigation failed, NOT waived, AND not a
     // session-lost /login bounce (those are the run-level auth signal, not a
@@ -2409,7 +2445,8 @@ async function main(): Promise<number> {
       }
       for (const e of r.unwaivedServerErrors) {
         process.stderr.write(
-          `[spec-ci] CRAWL-GATE server ${r.route}: [${e.method} ${e.status}] ${e.url}\n`
+          `[spec-ci] CRAWL-GATE server ${r.route}: [${e.method} ${e.status}] ${e.url}` +
+            `${e.issuedIn !== undefined && e.issuedIn !== crawlSpecId(r.route) ? ` (issued in ${e.issuedIn})` : ""}\n`
         );
       }
       if (r.healthFail) {

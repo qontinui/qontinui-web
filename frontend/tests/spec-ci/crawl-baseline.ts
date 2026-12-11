@@ -342,6 +342,81 @@ export const PER_ROUTE_WAIVERS: Readonly<Record<string, PerRouteWaiver>> = {
 // Application
 // ---------------------------------------------------------------------------
 
+/** The capture-context `specId` the crawl lane runs a route under. */
+const CRAWL_SPEC_PREFIX = "crawl:";
+
+export function crawlSpecId(routePath: string): string {
+  return `${CRAWL_SPEC_PREFIX}${routePath}`;
+}
+
+/**
+ * Which capture context a request was ISSUED in, judged by the document that
+ * sent it rather than by the harness's context at the moment the request is
+ * seen. The harness moves its context to the next route BEFORE `page.goto`,
+ * and until that navigation commits the previous route's document is still
+ * live: its timers keep firing, and the http-client 5xx retry chain (1 s,
+ * 2 s, 4 s backoff) keeps issuing requests. Those belong to the previous
+ * route. So the context a document's requests are stamped with moves only
+ * when the main frame commits a navigation (`documentCommitted`), and the
+ * harness's live context stamps only the navigation request itself, which is
+ * the new route's own.
+ *
+ * Bounds, each of which falls back to the landing-route judgement rather than
+ * failing open: a same-document navigation (`history.pushState`) the old
+ * document makes after the context switch counts as a commit, so its later
+ * requests are stamped with the next route; and a navigation request the old
+ * document or an iframe starts after the switch is stamped with the live
+ * context, which is the next route.
+ */
+export interface IssuingContextTracker {
+  /** The main frame committed a navigation while `ctx` was the harness context. */
+  documentCommitted(ctx: string | null): void;
+  /** The context a request seen now was issued in. */
+  issuedIn(isNavigationRequest: boolean, ctx: string | null): string | null;
+}
+
+export function createIssuingContextTracker(): IssuingContextTracker {
+  let documentCtx: string | null = null;
+  return {
+    documentCommitted(ctx) {
+      documentCtx = ctx;
+    },
+    issuedIn(isNavigationRequest, ctx) {
+      return isNavigationRequest ? ctx : documentCtx;
+    },
+  };
+}
+
+/**
+ * The crawl route whose window ISSUED a server entry. An entry carries
+ * `issuedIn` when the capture saw its request; one issued under a crawl
+ * route's context belongs to that route even when its response landed in the
+ * next route's window. Anything else (no `issuedIn`, or a spec-lane context)
+ * belongs to the route being judged, as before.
+ */
+function issuingCrawlRoute(e: ServerErrorEntry, routePath: string): string {
+  return e.issuedIn !== undefined && e.issuedIn.startsWith(CRAWL_SPEC_PREFIX)
+    ? e.issuedIn.slice(CRAWL_SPEC_PREFIX.length)
+    : routePath;
+}
+
+interface CompiledRouteServerWaiver {
+  patterns: RegExp[];
+  statuses: Set<number> | undefined;
+}
+
+function compileRouteServerWaiver(
+  routePath: string
+): CompiledRouteServerWaiver {
+  const waiver = PER_ROUTE_WAIVERS[routePath];
+  return {
+    patterns: compilePatterns(waiver?.serverPatterns ?? []),
+    statuses: waiver?.serverStatuses
+      ? new Set(waiver.serverStatuses)
+      : undefined,
+  };
+}
+
 export interface CrawlWaiverResult {
   /** Console errors that survived all waivers (these GATE). */
   unwaivedConsole: ConsoleErrorEntry[];
@@ -397,6 +472,11 @@ export function isGloballyWaivedServerUrl(
  * Filter a crawled route's raw findings through the global + per-route waivers.
  * Anything left in `unwaivedConsole`/`unwaivedServer` (or an unwaived nav
  * failure) is a NEW finding that gates, attributed to `routePath`.
+ *
+ * A server entry is judged by the per-route waiver of the crawl route that
+ * ISSUED it (`issuingCrawlRoute`), never by the landing route's: a late answer
+ * from the previous page keeps that page's waiver, and a waiver on the landing
+ * route does not cover a call its own page never made.
  */
 export function applyCrawlWaivers(
   routePath: string,
@@ -405,22 +485,29 @@ export function applyCrawlWaivers(
 ): CrawlWaiverResult {
   const waiver = PER_ROUTE_WAIVERS[routePath];
   const routeConsole = compilePatterns(waiver?.consolePatterns ?? []);
-  const routeServer = compilePatterns(waiver?.serverPatterns ?? []);
-  const routeStatuses = waiver?.serverStatuses
-    ? new Set(waiver.serverStatuses)
-    : undefined;
+  const serverWaivers = new Map<string, CompiledRouteServerWaiver>();
+  const serverWaiverFor = (path: string): CompiledRouteServerWaiver => {
+    let compiled = serverWaivers.get(path);
+    if (compiled === undefined) {
+      compiled = compileRouteServerWaiver(path);
+      serverWaivers.set(path, compiled);
+    }
+    return compiled;
+  };
 
   const unwaivedConsole = consoleErrors.filter(
     (e) => !routeConsole.some((rx) => rx.test(e.text))
   );
-  const unwaivedServer = serverErrors.filter(
-    (e) =>
-      !isGloballyWaivedServerUrl(e.url, e.status) &&
-      !(
-        routeServer.some((rx) => rx.test(e.url)) &&
-        (routeStatuses === undefined || routeStatuses.has(e.status))
-      )
-  );
+  const unwaivedServer = serverErrors.filter((e) => {
+    if (isGloballyWaivedServerUrl(e.url, e.status)) return false;
+    const { patterns, statuses } = serverWaiverFor(
+      issuingCrawlRoute(e, routePath)
+    );
+    return !(
+      patterns.some((rx) => rx.test(e.url)) &&
+      (statuses === undefined || statuses.has(e.status))
+    );
+  });
 
   return {
     unwaivedConsole,

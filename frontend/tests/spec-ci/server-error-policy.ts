@@ -46,6 +46,16 @@ export interface ServerErrorEntry {
   /** HTTP method of the originating request, for triage ("GET"/"POST"/…). */
   method: string;
   ts: number;
+  /**
+   * The capture context's `specId` when the REQUEST was issued, when that is
+   * known. `specId` is the context when the RESPONSE landed, and the two
+   * differ when a page's in-flight fetch answers after the harness has moved
+   * the context on: the crawl moves it to the next route just before
+   * `page.goto`, and the old document keeps receiving responses until the new
+   * navigation commits. The crawl judges an entry by the waivers of the route
+   * that issued it (`applyCrawlWaivers`).
+   */
+  issuedIn?: string;
 }
 
 /**
