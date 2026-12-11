@@ -343,6 +343,40 @@ def test_a_valid_new_index_without_its_constraint_is_promoted(parent: str) -> No
         assert _NAME_INDEX not in indexes
 
 
+def test_a_lock_timeout_in_the_swap_reports_itself_and_changes_nothing(
+    parent: str,
+) -> None:
+    """The 3s swap transaction times out behind a reader holding the table.
+
+    The failed one-string ``BEGIN … COMMIT`` leaves the session in an aborted
+    block; without the ``ROLLBACK`` on the failure path, ``_bounded_waits``'
+    ``RESET`` raised ``InFailedSqlTransaction`` and the lock timeout was hidden
+    behind "current transaction is aborted". The valid per-tenant index is
+    built up front so the CONCURRENTLY build has nothing to wait for, and the
+    swap is the only step the open reader blocks.
+    """
+    with clone_of(parent, "coordmem_02_lockto") as (engine, url):
+        _exec(
+            engine,
+            f"CREATE UNIQUE INDEX {_NEW_KEY} ON coord.memories (tenant_id, name, version)",
+        )
+        before = _key_state(engine)
+        with engine.connect() as blocker:
+            reader = blocker.begin()
+            blocker.execute(text("SELECT 1 FROM coord.memories LIMIT 1"))
+            with pytest.raises(AssertionError) as failure:
+                _upgrade(url)
+            reader.rollback()
+        message = str(failure.value)
+        assert "lock timeout" in message, message[-2000:]
+        assert "current transaction is aborted" not in message, message[-2000:]
+        assert _key_state(engine) == before, "a timed-out swap must commit nothing"
+        _upgrade(url)
+        constraints, _indexes_after = _key_state(engine)
+        assert constraints.get(_NEW_KEY) == _NEW_KEY_DEF
+        assert _OLD_KEY not in constraints
+
+
 def test_both_constraints_present_leaves_only_the_per_tenant_one(parent: str) -> None:
     with clone_of(parent, "coordmem_02_p2") as (engine, url):
         _exec(

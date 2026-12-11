@@ -42,7 +42,7 @@ Mechanism
 2. One transaction with ``SET LOCAL lock_timeout = '3s'``: ``ADD CONSTRAINT …
    UNIQUE USING INDEX`` then ``DROP CONSTRAINT`` of the old key. Both take
    ``AccessExclusiveLock`` on ``coord.memories`` for milliseconds; the table is
-   about 200 rows.
+   small (a few hundred rows when the plan was written, unmeasured since).
 3. ``DROP INDEX CONCURRENTLY IF EXISTS`` of the name index.
 
 Every step decides from the catalog and does nothing when already done, so a
@@ -152,8 +152,11 @@ def _swap_constraint(add: str, drop: str) -> None:
     """Promote ``add``'s index to a constraint and drop ``drop``, in one short transaction.
 
     The catalog is read first, then ONE multi-statement string runs, so a
-    failure (the 3s lock timeout) rolls the whole transaction back on the
-    server instead of leaving the session inside an aborted block.
+    failure (the 3s lock timeout) commits nothing. It does leave the session
+    inside an aborted block (measured on Postgres 16: the next statement fails
+    "current transaction is aborted"), so the failure path sends ``ROLLBACK``
+    before re-raising; otherwise ``_bounded_waits``' ``RESET`` would raise
+    ``InFailedSqlTransaction`` and hide the real error behind it.
     """
     statements = []
     if not _has_constraint(add):
@@ -163,7 +166,13 @@ def _swap_constraint(add: str, drop: str) -> None:
     if _has_constraint(drop):
         statements.append(f"ALTER TABLE {TABLE} DROP CONSTRAINT {drop}")
     if statements:
-        op.execute("BEGIN; " + _LOCK + "; " + "; ".join(statements) + "; COMMIT")
+        try:
+            op.execute("BEGIN; " + _LOCK + "; " + "; ".join(statements) + "; COMMIT")
+        except Exception:
+            # Leave the aborted block so the original error is the one reported.
+            with contextlib.suppress(Exception):
+                op.execute("ROLLBACK")
+            raise
 
 
 @contextlib.contextmanager
