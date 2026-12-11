@@ -106,6 +106,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Recreate the open-set partial index exactly as coordtouch_01 built it."""
+    # CREATE INDEX takes SHARE, which queues touch writers behind it: bound it.
+    op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute(
         """
         CREATE INDEX IF NOT EXISTS ix_operator_touches_tenant_open
