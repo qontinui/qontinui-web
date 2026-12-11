@@ -1,7 +1,7 @@
 """Drop project.design_policies — the store had no reader outside its own editor.
 
 Revision ID: design_policies_02_drop
-Revises: plan_library_13_search_tsv_and_slug_trgm
+Revises: coordmem_02
 Create Date: 2026-11-21
 
 Plan ``2026-11-19-design-surface-defects-and-stale-records-found-by-the-design-loop-study``
@@ -25,7 +25,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "design_policies_02_drop"
-down_revision: str | None = "plan_library_13_search_tsv_and_slug_trgm"
+down_revision: str | None = "coordmem_02"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
