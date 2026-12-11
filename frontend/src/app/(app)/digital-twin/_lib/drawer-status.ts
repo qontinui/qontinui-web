@@ -33,7 +33,8 @@
  * an earlier one: a failed refetch keeps its data, and that is not an answer.
  *
  * Pure functions (unit-tested in `drawer-status.test.ts`; the whole drawer
- * over every state in `SubspaceDetail.matrix.test.tsx`).
+ * over every state in the `SubspaceDetail.matrix` slices
+ * (`SubspaceDetail.matrix.cases.tsx`)).
  */
 
 import { statusSuffix } from "./failure-text";

@@ -28,7 +28,8 @@
  * (style guide R6: the stale arm keeps the muted tone and carries the date).
  *
  * Pure functions (unit-tested in `drawer-reading.test.ts`; the whole drawer
- * over every state in `SubspaceDetail.matrix.test.tsx`).
+ * over every state in the `SubspaceDetail.matrix` slices
+ * (`SubspaceDetail.matrix.cases.tsx`)).
  */
 
 import { failureTail, statusSuffix } from "./failure-text";
