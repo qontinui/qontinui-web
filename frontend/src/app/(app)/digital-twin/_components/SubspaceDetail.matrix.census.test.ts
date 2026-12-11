@@ -15,6 +15,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
   MATRIX_CASES,
@@ -46,16 +47,25 @@ const sliceSource = (file: string) => readFileSync(join(DIR, file), "utf8");
 const twinName = (c: MatrixCase) => c.name.slice(0, -` · ${c.mode}`.length);
 
 describe("the SubspaceDetail matrix slices", () => {
-  it("npm run type-check compiles the cases module (tsconfig.typecheck.json files)", () => {
+  it("npm run type-check compiles the cases module", () => {
     // `tsconfig.json` excludes src/test/**, and only test files import the
-    // cases module, so without this entry its exhaustive switch over the kinds
-    // of case is type-checked nowhere.
-    const config = readFileSync(
-      join(DIR, "../../../../../tsconfig.typecheck.json"),
-      "utf8"
+    // cases module, so unless `tsconfig.typecheck.json` names it in `files` its
+    // exhaustive switch over the kinds of case is type-checked nowhere. Ask
+    // TypeScript for the program's root files rather than reading the text.
+    const root = join(DIR, "../../../../..");
+    const parsed = ts.getParsedCommandLineOfConfigFile(
+      join(root, "tsconfig.typecheck.json"),
+      {},
+      {
+        ...ts.sys,
+        onUnRecoverableConfigFileDiagnostic: (d) => {
+          throw new Error(ts.flattenDiagnosticMessageText(d.messageText, "\n"));
+        },
+      }
     );
-    expect(config).toMatch(
-      /^\s*"files":\s*\[[^\]]*"src\/test\/subspaceDetailMatrixCases\.tsx"/m
+    expect(parsed?.errors ?? []).toEqual([]);
+    expect(parsed?.fileNames).toContain(
+      join(root, "src/test/subspaceDetailMatrixCases.tsx").replaceAll("\\", "/")
     );
   });
 
