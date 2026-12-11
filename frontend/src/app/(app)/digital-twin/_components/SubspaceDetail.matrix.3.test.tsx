@@ -1,9 +1,9 @@
-// One slice of the sub-space drawer matrix: see SubspaceDetail.matrix.cases.tsx.
+// One slice of the sub-space drawer matrix: see src/test/subspaceDetailMatrixCases.tsx.
 
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
-import type { MatrixState } from "./SubspaceDetail.matrix.cases";
+import type { MatrixState } from "@/test/subspaceDetailMatrixCases";
 
 const state = vi.hoisted(
   (): MatrixState => ({
@@ -47,6 +47,6 @@ vi.mock("@qontinui/ui-bridge/react", () => ({
   useUIElement: () => ({ ref: () => {} }),
 }));
 
-import { runMatrixSlice } from "./SubspaceDetail.matrix.cases";
+import { runMatrixSlice } from "@/test/subspaceDetailMatrixCases";
 
 runMatrixSlice(state, basename(fileURLToPath(import.meta.url)));

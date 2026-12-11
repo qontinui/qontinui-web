@@ -34,7 +34,7 @@
  *
  * Pure functions (unit-tested in `drawer-status.test.ts`; the whole drawer
  * over every state in the `SubspaceDetail.matrix` slices
- * (`SubspaceDetail.matrix.cases.tsx`)).
+ * (`src/test/subspaceDetailMatrixCases.tsx`)).
  */
 
 import { statusSuffix } from "./failure-text";

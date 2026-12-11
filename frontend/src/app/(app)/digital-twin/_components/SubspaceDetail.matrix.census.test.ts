@@ -1,6 +1,6 @@
 /**
  * The census of the sub-space drawer matrix's slices
- * (`SubspaceDetail.matrix.cases.tsx`, "The slices"; plan
+ * (`src/test/subspaceDetailMatrixCases.tsx`, "The slices"; plan
  * `2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled`
  * Phase 2). Every slice file is a `MATRIX_SLICES` row and every row a file;
  * each case of the enumeration runs in exactly one slice, beside its mode
@@ -22,7 +22,7 @@ import {
   MODES,
   matrixSliceCases,
   type MatrixCase,
-} from "./SubspaceDetail.matrix.cases";
+} from "@/test/subspaceDetailMatrixCases";
 
 const SELF = fileURLToPath(import.meta.url);
 const DIR = dirname(SELF);
