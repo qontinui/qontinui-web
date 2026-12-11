@@ -2,11 +2,10 @@
   "version": "1.0",
   "id": "runs-detail",
   "name": "Run Detail",
-  "description": "Detail view for a single task run (/runs/[id]). Uses dynamic(ssr:false) import of RunDetailContent, which fetches GET /api/v1/task-runs/{id}. The routeStub is load-bearing: without it the sentinel 404s and the page shows 'Run not found'. With the stub, the populated view renders an 8-tab layout (Summary through Phase Timeline) plus Back/Refresh buttons. The dynamic import means extraSettleMs is needed for the initial spinner to settle. Ports run-detail.spec.ts populated rendering. Read-only; structural only.",
+  "description": "Detail view for a single task run (/runs/[id]). Uses dynamic(ssr:false) import of RunDetailContent, which fetches GET /api/v1/task-runs/{id}. The routeStub is load-bearing: without it the sentinel 404s and the page shows 'Run not found'. With the stub, the populated view renders an 8-tab layout (Summary through Phase Timeline) plus Back/Refresh buttons. The dynamic import means the harness's settle-until-present wait covers the initial spinner. Ports run-detail.spec.ts populated rendering. Read-only; structural only.",
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
     "tags": ["run", "task-run", "detail", "route-stub"],
-    "extraSettleMs": 6000,
     "routeStubs": [
       {
         "urlPattern": "**/api/v1/task-runs/spec-ci-sentinel-run**",

@@ -844,9 +844,7 @@ describe("useChatWebSocket reloads its run when the socket reopens", () => {
       ws.readyState = FakeWebSocket.CLOSED;
       ws.onclose?.();
     });
-    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
     const next = FakeWebSocket.instances[1];
     if (!next) throw new Error("the hook did not reconnect");
     act(() => next.open());
