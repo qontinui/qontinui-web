@@ -29,7 +29,9 @@ in ``layout`` (plus coord's per-session work status under ``coordStatus``).
   what ``ix_saved_session_lists_expires_at`` serves. The list route's filter
   (a caller's devices, unexpired) is what the composite index serves.
 
-Hand-authored (never ``--autogenerate``). Downgrade drops the table and its
+Hand-authored (never ``--autogenerate``). Every create is ``IF NOT EXISTS``,
+so a re-run of the chain from an earlier stamp (alembic never stamped this
+revision) is a no-op here rather than a ``DuplicateTable``. Downgrade drops the table and its
 indexes, which loses only snapshots that expire within 14 days anyway.
 
 Revision ID: saved_session_lists_01
@@ -82,18 +84,21 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id"),
         schema="project",
+        if_not_exists=True,
     )
     op.create_index(
         "ix_saved_session_lists_device_id_expires_at",
         "saved_session_lists",
         ["device_id", "expires_at"],
         schema="project",
+        if_not_exists=True,
     )
     op.create_index(
         "ix_saved_session_lists_expires_at",
         "saved_session_lists",
         ["expires_at"],
         schema="project",
+        if_not_exists=True,
     )
 
 
