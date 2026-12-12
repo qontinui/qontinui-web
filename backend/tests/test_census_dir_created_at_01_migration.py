@@ -148,7 +148,9 @@ def test_census_dir_created_at_01_adds_nullable_birth_time() -> None:
         split_at_parent = {t: _columns(engine, t) for t in _SPLIT_TABLES}
         for t, cols in split_at_parent.items():
             assert cols, f"coord.{t} must exist at the parent"
-            assert _COLUMN not in cols, f"{t}.{_COLUMN} must not exist before {_REVISION_ID}"
+            assert _COLUMN not in cols, (
+                f"{t}.{_COLUMN} must not exist before {_REVISION_ID}"
+            )
 
         # ----------------------------------------------------------------
         # 2. Apply the revision.
