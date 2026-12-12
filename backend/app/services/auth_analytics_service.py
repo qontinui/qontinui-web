@@ -6,10 +6,9 @@ Single-tenant write path — records auth events
 remember-me session expiry) into `analytics_event`. Cross-user aggregator
 methods (event summaries, remember-me adoption rate, active-sessions count,
 device-mismatch count, top active users, comprehensive admin dashboard
-summary) live in cloud-control at
-`qontinui_cloud_control/services/auth_analytics_aggregator.py` —
-those are admin-dashboard read paths consumed only by the cloud-control
-`admin/analytics` route, not by OSS-only deploys.
+summary) live in cloud-control, behind its `admin/analytics` route
+(`qontinui_cloud_control/routes/admin/analytics.py`) — those are
+admin-dashboard read paths, not part of OSS-only deploys.
 """
 
 from datetime import UTC, datetime

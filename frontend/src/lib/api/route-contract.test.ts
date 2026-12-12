@@ -39,29 +39,28 @@ const { captured, recordingFetch } = vi.hoisted(() => {
   return { captured, recordingFetch };
 });
 
-// `integration-testing.ts` calls the shared singleton's `fetch` directly.
+// `savedSessionLists.ts` calls the shared singleton's `fetch` directly.
 vi.mock("@/services/service-factory", () => ({
   httpClient: { fetch: recordingFetch },
 }));
 
 import { HttpClient } from "@/services/http-client";
 import { DiscoveriesService } from "@/services/discoveries-service";
-import {
-  executeMockWorkflow,
-  generatePDFReport,
-  getScreenshotUrl,
-  getStateScreenshots,
-} from "./integration-testing";
 import { loadSnapshotPaths } from "./route-walker";
+import {
+  deleteSavedSessionList,
+  getSavedSessionList,
+  listSavedSessionLists,
+  saveSessionList,
+} from "./savedSessionLists";
 
 /** Parsed once through the shared loader `route-walker.test.ts` also uses. */
 const SNAPSHOT_PATHS = loadSnapshotPaths();
 
 /** Concrete values the cases pass for path parameters. */
 const DISCOVERY_ID = "11111111-2222-3333-4444-555555555555";
-const RUN_ID = "run-abc123";
-const SCREENSHOT = "shot-001.png";
-const PARAM_VALUES = new Set([DISCOVERY_ID, RUN_ID, SCREENSHOT]);
+const SAVED_LIST_ID = "66666666-7777-8888-9999-aaaaaaaaaaaa";
+const PARAM_VALUES = new Set([DISCOVERY_ID, SAVED_LIST_ID]);
 
 /**
  * The real `HttpClient` verb helpers (`put`, `post`, …) over a recording
@@ -140,28 +139,34 @@ describe("route contract: discoveries-service", () => {
   });
 });
 
-describe("route contract: integration-testing", () => {
-  it("executeMockWorkflow hits a served (method, path)", async () => {
+describe("route contract: saved-session-lists", () => {
+  // The recording fetch answers every call `{}`, which the client rejects as
+  // a read that delivered no list. The (method, URL) under test was captured
+  // before that, so the rejection is swallowed here and the request is what
+  // gets checked. `deleteSavedSessionList` reads no body and resolves.
+  const settle = (p: Promise<unknown>) => p.catch(() => undefined);
+
+  it("listSavedSessionLists hits a served (method, path)", async () => {
+    expectServed(await captureOne(() => settle(listSavedSessionLists())));
+  });
+
+  it("getSavedSessionList hits a served (method, path)", async () => {
     expectServed(
-      await captureOne(() =>
-        executeMockWorkflow({} as Parameters<typeof executeMockWorkflow>[0])
-      )
+      await captureOne(() => settle(getSavedSessionList(SAVED_LIST_ID)))
     );
   });
 
-  it("getStateScreenshots hits a served (method, path)", async () => {
-    expectServed(await captureOne(() => getStateScreenshots(RUN_ID, ["Home"])));
-  });
-
-  it("getScreenshotUrl renders a served GET path", () => {
-    expectServed({ method: "GET", url: getScreenshotUrl(RUN_ID, SCREENSHOT) });
-  });
-
-  it("generatePDFReport hits a served (method, path)", async () => {
-    expectServed(
-      await captureOne(() =>
-        generatePDFReport({ executionResult: {}, screenshotsDir: "/tmp/shots" })
-      )
+  it("saveSessionList hits a served (method, path)", async () => {
+    const call = await captureOne(() =>
+      settle(saveSessionList({ device_id: DISCOVERY_ID, title: null }))
     );
+    expect(call.method).toBe("POST");
+    expectServed(call);
+  });
+
+  it("deleteSavedSessionList hits a served (method, path)", async () => {
+    const call = await captureOne(() => deleteSavedSessionList(SAVED_LIST_ID));
+    expect(call.method).toBe("DELETE");
+    expectServed(call);
   });
 });
