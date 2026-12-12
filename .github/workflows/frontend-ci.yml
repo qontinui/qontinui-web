@@ -557,7 +557,19 @@ jobs:
     # Job cap (plan 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2): 40 green runs measured 2026-09-23,
     # p50 2.12 / p90 2.30 / max 2.40 min; network-bound npm installs,
     # so 10 rather than the formula's 5. Replaces the 360-min default.
-    timeout-minutes: 10
+    # Re-read against the LOADED self-hosted lane on 2026-12-12: of 39
+    # concluded runs among the 40 newest Frontend CI runs, 11 were cancelled
+    # at this 10-min bound (GitHub: "exceeded the maximum execution time of
+    # 10m0s"), on several nawa-org runners, and the 28 green ones measured
+    # p50 5.8 / p90 8.9 / max 9.9 min. The green max sits against the bound,
+    # so the loaded maximum is censored: it is at least 10 min and otherwise
+    # UNKNOWN. 20 is the formula max(5, 2 x that maximum) applied to its
+    # lower bound, and is itself a lower bound on what the formula wants.
+    # Re-size it again from the loaded maximum once a week of runs at 20 has
+    # been read (the same re-read plan
+    # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled
+    # Phase 3 does for the other Frontend CI bounds).
+    timeout-minutes: 20
     # `frontend/scripts/vercel-install.sh` is what Vercel runs to build the
     # COMPOSED shape for qontinui.io, and it is the one step in that path that
     # nothing else exercises. `composed-cloud-build` below hand-rolls its own
