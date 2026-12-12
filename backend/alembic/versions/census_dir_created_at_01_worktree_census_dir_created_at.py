@@ -1,7 +1,7 @@
 """census dir_created_at 01 — coord.worktree_census birth time of the observed directory
 
 Revision ID: census_dir_created_at_01
-Revises: saved_session_lists_01
+Revises: slice_tel_02
 Create Date: 2026-10-14 (re-pointed 2026-11-27)
 
 Phase 2a of plan
@@ -65,7 +65,7 @@ revision: str = "census_dir_created_at_01"
 # formatter-wrapped `down_revision = (\n "..."\n)` yielded no parent and
 # counted as a second head. Coord fixed that (see
 # plan_library_06_scan_root_slug_census.py); one line keeps a coord rollback safe.
-down_revision: str | Sequence[str] | None = "saved_session_lists_01"
+down_revision: str | Sequence[str] | None = "slice_tel_02"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
