@@ -13,22 +13,18 @@ import {
   CommandRelay,
   createRelayHandlers,
   createRedisRelayBus,
+  type RedisRelayBus,
 } from "@qontinui/ui-bridge/server";
-// ── @vercel/nft trace anchor (DO NOT REMOVE) ────────────────────────────────
-// `createRedisRelayBus` (below) loads ioredis via a VARIABLE-specifier dynamic
-// import so the SDK stays optional-dep-clean — but @vercel/nft cannot follow a
-// computed-specifier import, so on Vercel ioredis was ABSENT from the serverless
-// function and the bus died at boot with `Cannot find module 'ioredis'`,
-// silently degrading to per-lambda in-memory state. With cross-instance routing
-// off, a `/control/*` command POST that lands on a different lambda than the
-// tab's SSE stream is never delivered — the co-pilot's navigate returns 200 but
-// the page never moves (verified on prod via Vercel logs, 2026-06-07).
-// `serverExternalPackages: ['ioredis']` in next.config.mjs keeps ioredis
-// external/un-bundled; THIS static import is what makes nft actually COPY it
-// (+ its transitive deps) into the function trace so the runtime require
-// resolves. Exported so tree-shaking can never drop the import.
+// The Redis client class the relay bus is built from. The SDK imports no Redis
+// client itself (ui-bridge >= 0.74): it used to load ioredis through a
+// variable-specifier `import()`, which webpack — bundling the SDK into this
+// route — turned into an unresolvable expression context ("Critical
+// dependency: the request of a dependency is an expression"), so the deployed
+// bus init threw `Cannot find module 'ioredis'` and never started, although
+// ioredis was in the function all along. This static import is a dependency
+// webpack and @vercel/nft both follow; it is passed to `createRedisRelayBus` as
+// `Redis` below.
 import IORedis from "ioredis";
-export const __ioredisTraceAnchor: unknown = IORedis;
 import {
   redisHostOnly,
   safeRedisErrorText,
@@ -70,7 +66,13 @@ const initialSpecs: DiscoveredSpec[] = [];
 /**
  * Relay-bus transport mode, surfaced via `GET /api/ui-bridge/health`.
  *
- *  - `"redis"`            — a Redis bus is active (cross-instance routing on).
+ *  - `"redis"`            — a Redis bus exists AND both of its connections
+ *                           (publisher and subscriber) read `ready` right now:
+ *                           cross-instance routing is on.
+ *  - `"redis-not-ready"`  — a Redis bus exists, but a connection is not ready
+ *                           (still connecting, reconnecting, or closed for
+ *                           good). Every publish waits or fails, so routing is
+ *                           effectively off; `getRelayBusDetail()` says why.
  *  - `"in-memory"`        — `UI_BRIDGE_RELAY_REDIS_URL` is unset; single-process
  *                           in-memory by design (correct for the always-on
  *                           runner / local-dev surfaces).
@@ -80,15 +82,34 @@ const initialSpecs: DiscoveredSpec[] = [];
  *                           "navigate returns 200 but the page never moves"
  *                           class), so it is reported distinctly for health
  *                           probes / alerting.
+ *
+ * `redis` versus `redis-not-ready` is read LIVE from the bus on every call
+ * (`RedisRelayBus.readiness()`, which reads the connections' status and sends
+ * no Redis command), because readiness is lost and regained over a process's
+ * life: a bus that resolved at boot is not a bus that can publish now.
  */
-export type RelayBusStatus = "redis" | "in-memory" | "in-memory-degraded";
+export type RelayBusStatus =
+  | "redis"
+  | "redis-not-ready"
+  | "in-memory"
+  | "in-memory-degraded";
 
-let relayBusStatus: RelayBusStatus = "in-memory";
-
-/** Current relay-bus transport mode. Read by the `/health` route. */
-export function getRelayBusStatus(): RelayBusStatus {
-  return relayBusStatus;
+/** The bus's connection detail, surfaced as `relayBusDetail` on `/health`. */
+export interface RelayBusDetail {
+  /** The publisher connection's ioredis status (`ready`, `reconnecting`, …). */
+  pub: string;
+  /** The subscriber connection's ioredis status. */
+  sub: string;
+  /**
+   * The bus's most recent connection, write or read error, in the SDK's closed
+   * shape (a server reply's text, or a Node error's `<code> <syscall>`, never
+   * the URL), or `null` before the first.
+   */
+  lastError: string | null;
 }
+
+/** Set once at init when the bus failed to build; never cleared. */
+let relayBusInitFailed = false;
 
 // Cross-instance relay bus (P0a). On Vercel serverless each request can hit a
 // different lambda instance, so a tab's SSE stream (held on instance A) is
@@ -96,12 +117,45 @@ export function getRelayBusStatus(): RelayBusStatus {
 // time out / 404. Setting `UI_BRIDGE_RELAY_REDIS_URL` to a shared Redis bridges
 // instances so commands reach the tab and responses route back. When unset, the
 // relay is single-process in-memory exactly as before (correct for the always-on
-// runner/local-dev surfaces). Init failure degrades to in-memory rather than
-// breaking the relay entirely — UNLESS `UI_BRIDGE_RELAY_REQUIRE_REDIS=1`, in
-// which case we fail fast so a serverless deploy never silently boots without
-// cross-instance routing.
+// runner/local-dev surfaces).
+//
+// The bus is built from the statically imported `IORedis` above, injected as
+// `Redis`: the SDK makes no import of a Redis client, because the one it used
+// to make — a variable-specifier `import('ioredis')` — became an unresolvable
+// webpack expression context once this route bundled the SDK, so the deployed
+// init rejected with `Cannot find module 'ioredis'` on every instance.
+//
+// Init failure degrades to in-memory rather than breaking the relay entirely —
+// UNLESS `UI_BRIDGE_RELAY_REQUIRE_REDIS=1`, in which case we fail fast so a
+// serverless deploy never silently boots without cross-instance routing.
+//
+// Build-phase probe. `next build` evaluates this module while collecting page
+// data, with `NEXT_PHASE=phase-production-build`. There the bus is built with
+// `lazyConnect` (no socket is opened and no Redis command is sent, so a build
+// never spends the provider's budget), and an init that rejects because the
+// Redis client class could not be resolved — the SDK's
+// `RELAY_BUS_REDIS_CONSTRUCTOR_REQUIRED`, or Node's `MODULE_NOT_FOUND` /
+// `ERR_MODULE_NOT_FOUND` — FAILS THE BUILD whatever
+// `UI_BRIDGE_RELAY_REQUIRE_REDIS` says: that is a code defect, and it is
+// exactly the one that shipped. A connection failure never fails a build. A
+// successful build-phase init logs `[ui-bridge] relay bus build probe: ok`
+// once, which CI requires in the composed build's log.
 const relayRedisUrl = process.env.UI_BRIDGE_RELAY_REDIS_URL;
 const requireRedis = process.env.UI_BRIDGE_RELAY_REQUIRE_REDIS === "1";
+const buildPhase = process.env.NEXT_PHASE === "phase-production-build";
+
+/** Init rejections that mean the Redis client class could not be resolved. */
+const MODULE_RESOLUTION_CODES: ReadonlySet<string> = new Set([
+  "RELAY_BUS_REDIS_CONSTRUCTOR_REQUIRED",
+  "MODULE_NOT_FOUND",
+  "ERR_MODULE_NOT_FOUND",
+]);
+
+function errorCode(e: unknown): string | undefined {
+  if (typeof e !== "object" || e === null || !("code" in e)) return undefined;
+  const code = (e as { code: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
 
 // An unparseable URL is classified BEFORE any client is constructed: one fixed,
 // value-free line, then the same degraded path as an init failure.
@@ -110,7 +164,7 @@ const relayUrlUnparseable =
 
 /** Shared degrade path: flag, one host-only warning, optional fail-fast. */
 function degradeRelayBus(host: string, ...detail: string[]): null {
-  relayBusStatus = "in-memory-degraded";
+  relayBusInitFailed = true;
   console.warn(
     `[ui-bridge] Redis relay bus init FAILED (host=${host}); cross-instance ` +
       `routing is DISABLED — relay degraded to single-process in-memory. ` +
@@ -133,6 +187,8 @@ const lastRelayErrorAt: Record<string, number> = {};
 const relayBus = relayUrlUnparseable
   ? degradeRelayBus("<unparseable-url>", REDIS_URL_UNPARSEABLE_MESSAGE)
   : await createRedisRelayBus(relayRedisUrl, {
+      Redis: IORedis,
+      ...(buildPhase ? { redisOptions: { lazyConnect: true } } : {}),
       // The SDK hands over an already-sanitised summary; the extra pass through
       // `safeRedisErrorText` scrubs the known secret too (defence in depth).
       // Throttled per role: the SDK also reports every fire-and-forget command
@@ -155,20 +211,51 @@ const relayBus = relayUrlUnparseable
           )
         );
       },
-    }).catch((e: unknown) => {
+    }).catch((e: unknown): RedisRelayBus | null => {
       // A Redis URL was configured (createRedisRelayBus only attempts a
-      // connection when `url` is non-empty) but init threw → degraded. Warn with
-      // the HOST ONLY (never creds / full URL).
+      // connection when `url` is non-empty) but init threw. Warn with the HOST
+      // ONLY (never creds / full URL).
       const host = relayRedisUrl ? redisHostOnly(relayRedisUrl) : "<unset>";
+      const code = errorCode(e);
+      if (buildPhase && code !== undefined && MODULE_RESOLUTION_CODES.has(code)) {
+        // A module-resolution failure is a code defect: fail the build rather
+        // than deploy a relay whose bus can never start.
+        throw new Error(
+          `[ui-bridge] relay bus build probe FAILED (host=${host}): the Redis ` +
+            `client class could not be resolved (${code}); refusing to build a ` +
+            `relay whose cross-instance bus can never start. ` +
+            safeRedisErrorText(e, [relayRedisUrl])
+        );
+      }
       return degradeRelayBus(host, safeRedisErrorText(e, [relayRedisUrl]));
     });
 
-// Reflect the successful-init / unset cases (the catch above already set
-// "in-memory-degraded" on failure). A non-null bus means Redis is live; a null
-// bus with a configured URL would have thrown into the catch, so a null bus
-// here means the URL was unset → in-memory by design.
-if (relayBus) {
-  relayBusStatus = "redis";
+if (buildPhase && relayBus) {
+  // The build log's positive control, which CI requires: not a warning.
+  // eslint-disable-next-line no-console -- an info line, deliberately on stdout
+  console.log("[ui-bridge] relay bus build probe: ok");
+}
+
+/**
+ * Current relay-bus transport mode. Read by the `/health` route on every
+ * request; `redis` vs `redis-not-ready` is the bus's readiness NOW.
+ */
+export function getRelayBusStatus(): RelayBusStatus {
+  if (relayBus) {
+    return relayBus.readiness().state === "ready" ? "redis" : "redis-not-ready";
+  }
+  // No bus: the init failed (or the URL was unparseable), or no URL is set.
+  return relayBusInitFailed ? "in-memory-degraded" : "in-memory";
+}
+
+/**
+ * The bus's connection detail, read live, or `null` when no bus exists (no
+ * URL, or a failed init). Read by the `/health` route as `relayBusDetail`.
+ */
+export function getRelayBusDetail(): RelayBusDetail | null {
+  if (!relayBus) return null;
+  const { pub, sub, lastError } = relayBus.readiness();
+  return { pub, sub, lastError };
 }
 
 export const relay = new CommandRelay(relayBus ? { bus: relayBus } : undefined);

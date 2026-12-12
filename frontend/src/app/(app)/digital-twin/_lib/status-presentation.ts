@@ -159,6 +159,29 @@ const INTERACTIVE_ELSEWHERE: Record<
 };
 
 /**
+ * Where Ask the Twin answers a row whose `ask_scope` is `system-tenant`: coord
+ * grants its tool only to a device of the system tenant, and Ask the Twin runs
+ * the question on the user's connected runner, so that runner's tenant decides.
+ * Said of the row, never of the viewer: the page does not see that runner's
+ * tenant, which is not the workspace the page shows (`types.ts` `ask_scope`).
+ */
+const QONTINUI_TENANT_RUNNER_ONLY =
+  "only from a runner registered to Qontinui's own tenant";
+
+/** The "On this page" label of a row whose `ask_scope` is `system-tenant`. */
+const SCOPED_ASK_THE_TWIN = `Ask the Twin (Completeness tab), ${QONTINUI_TENANT_RUNNER_ONLY}`;
+
+/**
+ * `STATUS_STYLES.interactive`'s meaning for a row Ask the Twin answers only
+ * from a runner registered to Qontinui's own tenant, and why: coord's device
+ * floor drops every `SystemTenant`-class tool for a device of any other tenant
+ * (qontinui-coord `mcp/allow_sets.rs` `device_floor_for`). The label stays
+ * "Built · ask it", and the drawer keeps its Ask button: from such a runner
+ * both are true, and the meaning says they are not from any other.
+ */
+const INTERACTIVE_SYSTEM_TENANT_MEANING = `Built — a coord tool answers it; ask it in Ask the Twin (Completeness tab), ${QONTINUI_TENANT_RUNNER_ONLY}. Ask the Twin runs on your connected runner's device session, and coord withholds that tool from the devices of every other tenant. Not probed on this page.`;
+
+/**
  * `partial` is two answers to the backend (`digital_twin.py` `_classify`): a
  * coverage between none and full, or an answer carrying no coverage at all,
  * which it cannot grade. "Below 100%" is true only of the first. A predicate
@@ -202,13 +225,17 @@ export function errorFinding(token: string | undefined): string {
 }
 
 /**
- * The presentation of one row's status (its cell status, refined by its door,
- * by which of its two answers a `partial` or an `error` is, or — for an
- * `unknown` row — by why there is no reading, so the tooltip and the drawer
- * name the outage rather than a generic one).
+ * The presentation of one row's status (its cell status, refined by its door
+ * and, for Ask the Twin, by the runners it answers from; by which of its two
+ * answers a `partial` or an `error` is; or — for an `unknown` row — by why
+ * there is no reading, so the tooltip and the drawer name the outage rather
+ * than a generic one).
  */
 export function presentStatus(
-  row: Pick<ResolvedSubspace, "cellStatus" | "ask_via" | "unknownReason"> &
+  row: Pick<
+    ResolvedSubspace,
+    "cellStatus" | "ask_via" | "ask_scope" | "unknownReason"
+  > &
     Partial<Pick<ResolvedSubspace, "error" | "metrics">>
 ): StatusStyle {
   const style = STATUS_STYLES[row.cellStatus];
@@ -229,34 +256,43 @@ export function presentStatus(
       meaning: `Coord's live probe ${errorFinding(row.error)}.`,
     };
   }
-  if (
-    row.cellStatus !== "interactive" ||
-    row.ask_via === undefined ||
-    row.ask_via === "ask-the-twin"
-  ) {
+  if (row.cellStatus !== "interactive" || row.ask_via === undefined) {
     return style;
+  }
+  if (row.ask_via === "ask-the-twin") {
+    return row.ask_scope === "system-tenant"
+      ? { ...style, meaning: INTERACTIVE_SYSTEM_TENANT_MEANING }
+      : style;
   }
   return { ...style, ...INTERACTIVE_ELSEWHERE[row.ask_via] };
 }
 
 /**
- * How this page can read a row: what its `query_kind`, refined by `ask_via`,
- * means here (the detail drawer's "On this page" field). The raw `query_kind`
- * would mislead — `parameterized` means "a coord tool answers it, but this
- * page does not probe it", even for a tool coord's own catalog lists as kind
- * `snapshot` (twin_fidelity, cost).
+ * How this page can read a row: what its `query_kind`, refined by `ask_via`
+ * and `ask_scope`, means here (the detail drawer's "On this page" field). The
+ * raw `query_kind` would mislead — `parameterized` means "a coord tool answers
+ * it, but this page does not probe it", even for a tool coord's own catalog
+ * lists as kind `snapshot` (twin_fidelity, cost). A row Ask the Twin answers
+ * only from a runner registered to Qontinui's own tenant says so, as its
+ * cell's meaning does.
  *
  * A resolved row's `liveProbed` (coord's declaration, joined in `resolve.ts`)
  * outranks the manifest's `query_kind` when present: a row coord declares is
  * live-probed whatever the manifest says, and a manifest `snapshot` row coord
- * does not declare is not.
+ * does not declare is not. A scoped row keeps its scope when live-probed
+ * (twin_fidelity, once coord's catalog is read): the drawer still offers its
+ * Ask button.
  */
 export function pageAccessLabel(
-  row: Pick<ResolvedSubspace, "query_kind" | "ask_via"> & {
+  row: Pick<ResolvedSubspace, "query_kind" | "ask_via" | "ask_scope"> & {
     liveProbed?: boolean;
   }
 ): string {
-  if (row.liveProbed === true) return "Live-probed";
+  if (row.liveProbed === true) {
+    return row.ask_scope === "system-tenant"
+      ? `Live-probed; ${SCOPED_ASK_THE_TWIN}`
+      : "Live-probed";
+  }
   if (row.liveProbed === false && row.query_kind === "snapshot") {
     return "Not served by coord";
   }
@@ -272,7 +308,9 @@ export function pageAccessLabel(
         case "not-on-this-page":
           return "Not askable here";
         default:
-          return "Ask the Twin (Completeness tab)";
+          return row.ask_scope === "system-tenant"
+            ? SCOPED_ASK_THE_TWIN
+            : "Ask the Twin (Completeness tab)";
       }
   }
 }

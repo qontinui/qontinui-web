@@ -636,8 +636,14 @@ function sentenceFromErrorText(
   }
 
   // Rung 4 — the envelope's human `message`.
+  //
+  // Skipped when `message` merely repeats `error`: the backend's
+  // `http_exception_handler` sets `message` to the code itself when a dict
+  // `detail` carries no human message (`_detail_message`), so answering here
+  // would show the bare code and never reach rung 5, which composes
+  // `<code> — <hint|reason>` from the very same body.
   const messageStr = str(obj.message);
-  if (messageStr) {
+  if (messageStr && messageStr !== str(obj.error)) {
     const sentence = unwrap(messageStr);
     // A validation handler can put the SAME generic `message` on every 422
     // and the only specific thing it knows in a sibling `details` array.
@@ -657,20 +663,29 @@ function sentenceFromErrorText(
       // use server-side, so the two paths do not disagree about which half
       // of the body is worth showing.
       //
-      // That third key, `detail`, is absent here on purpose: a string
-      // `detail` is the FIRST rung of this function, so a body carrying one
-      // was tried several branches ago. GUARDED, and a refused one falls
-      // through to the next key rather than ending the rung.
-      for (const key of ["hint", "reason"] as const) {
-        const extra = str(obj[key]);
+      // A string `detail` is normally the FIRST rung of this function and was
+      // tried several branches ago. The one exception is a composed envelope
+      // (`error` + `message`), whose `detail` the first rung skips as
+      // metadata: when its `message` only repeats the code (see rung 4),
+      // that `detail` is the prose the backend spread up from a dict detail,
+      // so it is read here as the third key. GUARDED, and a refused one
+      // falls through to the next key rather than ending the rung.
+      const extras: unknown[] = [obj.hint, obj.reason];
+      if (isComposedEnvelope && str(obj.message) === errorStr) {
+        extras.push(obj.detail);
+      }
+      // The validation field keeps its place when a hint or reason is added.
+      const head = field ? `${code}: ${field}` : code;
+      for (const value of extras) {
+        const extra = str(value);
         if (!extra) continue;
         const safeExtra = plainSentence(extra, limit);
         if (!safeExtra) continue;
-        return bounded(`${code} — ${safeExtra}`, limit);
+        return bounded(`${head} — ${safeExtra}`, limit);
       }
       // A validation field decorates this rung exactly as it decorates the
       // `message` one above.
-      return bounded(field ? `${code}: ${field}` : code, limit);
+      return bounded(head, limit);
     }
   }
 

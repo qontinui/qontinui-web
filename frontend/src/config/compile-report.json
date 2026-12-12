@@ -4,9 +4,9 @@
   "groups": {
     "color": {
       "state": "mixed",
-      "leaves": 54,
+      "leaves": 75,
       "counts": {
-        "declared": 0,
+        "declared": 21,
         "resolved": 52,
         "authored": 0,
         "derived": 0,
@@ -70,11 +70,11 @@
     },
     "budgets": {
       "state": "authored",
-      "leaves": 2,
+      "leaves": 3,
       "counts": {
         "declared": 0,
         "resolved": 0,
-        "authored": 2,
+        "authored": 3,
         "derived": 0,
         "undeclared": 0
       }
@@ -139,6 +139,10 @@
   },
   "undeclared": [
     {
+      "path": "budgets.shell.max_pinned_share",
+      "reason": "the kit's `short` condition needs it; conditions.css emits no `short` rule"
+    },
+    {
       "path": "color.role.accent",
       "reason": "identity role not stated or imported; renders as a platform keyword"
     },
@@ -189,6 +193,10 @@
     {
       "path": "color.text.tertiary",
       "reason": "no role in @qontinui/design-tokens; qontinui-web theme.ts renders #A1A1AA (theme.ts:55); owner decision pending (plan 2026-11-21-design-kit-compiler-gaps-and-the-unrequired-design-guide-check Phase 8)"
+    },
+    {
+      "path": "layout.shell.bar",
+      "reason": "the kit's `short` condition needs it; conditions.css emits no `short` rule"
     },
     {
       "path": "type.family.mono",
@@ -746,5 +754,24 @@
       "band": "1.2..1.45 ratio"
     }
   ],
-  "next_undeclared_group": "thresholds"
+  "next_undeclared_group": "thresholds",
+  "conditions": {
+    "wide": {
+      "state": "declared",
+      "media": "@media (width >= 768px)",
+      "reason": null,
+      "rules": 18,
+      "undeclared": []
+    },
+    "short": {
+      "state": "undeclared",
+      "media": null,
+      "reason": null,
+      "rules": 4,
+      "undeclared": [
+        "layout.shell.bar",
+        "budgets.shell.max_pinned_share"
+      ]
+    }
+  }
 }

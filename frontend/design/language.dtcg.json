@@ -40,6 +40,220 @@
           }
         }
       }
+    },
+    "logo": {
+      "cyan": {
+        "$type": "color",
+        "$value": "#2dc1ec",
+        "$description": "Approximated from the Q logo's cyan (public/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "cyan-ink": {
+        "$type": "color",
+        "$value": "#0b7ea3",
+        "$description": "A darker cyan from the same hue, for text on the light page (at least 4.5:1 on white). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "blue": {
+        "$type": "color",
+        "$value": "#256eba",
+        "$description": "Approximated from the Q logo's blue (public/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "blue-ink": {
+        "$type": "color",
+        "$value": "#1f5fa3",
+        "$description": "A darker blue from the same hue, for text on the light page (at least 4.5:1 on white). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "indigo": {
+        "$type": "color",
+        "$value": "#6647c1",
+        "$description": "Approximated from the Q logo's indigo (public/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "indigo-ink": {
+        "$type": "color",
+        "$value": "#5638ad",
+        "$description": "A darker indigo from the same hue, for text on the light page (at least 4.5:1 on white). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "violet": {
+        "$type": "color",
+        "$value": "#8c18b3",
+        "$description": "Approximated from the Q logo's violet (public/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "violet-ink": {
+        "$type": "color",
+        "$value": "#7d14a0",
+        "$description": "A darker violet from the same hue, for text on the light page (at least 4.5:1 on white). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "magenta": {
+        "$type": "color",
+        "$value": "#c92cc6",
+        "$description": "Approximated from the Q logo's magenta (public/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "magenta-ink": {
+        "$type": "color",
+        "$value": "#a8209f",
+        "$description": "A darker magenta from the same hue, for text on the light page (at least 4.5:1 on white). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "blue-deep": {
+        "$type": "color",
+        "$value": "#1b528e",
+        "$description": "The pressed/hover state of a logo-blue button. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      }
+    },
+    "landing": {
+      "paper": {
+        "$type": "color",
+        "$value": "#ffffff",
+        "$description": "The light public page's ground. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "paper-alt": {
+        "$type": "color",
+        "$value": "#f5f7fd",
+        "$description": "An alternate band on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "ink": {
+        "$type": "color",
+        "$value": "#11142a",
+        "$description": "Headings and strong text on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "ink-secondary": {
+        "$type": "color",
+        "$value": "#434962",
+        "$description": "Body text on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "ink-tertiary": {
+        "$type": "color",
+        "$value": "#646c87",
+        "$description": "Captions and labels on the light public page (at least 4.5:1 on paper and paper-alt). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "rule": {
+        "$type": "color",
+        "$value": "#e3e7f1",
+        "$description": "Hairlines on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "rule-strong": {
+        "$type": "color",
+        "$value": "#cdd4e4",
+        "$description": "Stronger rules and non-text ticks on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "night": {
+        "$type": "color",
+        "$value": "#eceffb",
+        "$description": "Shading for night hours behind a chart on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "bezel": {
+        "$type": "color",
+        "$value": "#1b1e33",
+        "$description": "A phone frame around a screenshot on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "tip-muted": {
+        "$type": "color",
+        "$value": "#c8cbe0",
+        "$description": "Secondary text inside a dark tooltip on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      }
     }
   },
   "type": {
@@ -651,6 +865,18 @@
         "$extensions": {
           "qontinui": {
             "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "operate": {
+        "min_records_visible": {
+          "$type": "number",
+          "$value": 15,
+          "$extensions": {
+            "qontinui": {
+              "source": "authored(qontinui/qontinui-design-kit#10)",
+              "viewport": "1920x1080"
+            }
           }
         }
       }

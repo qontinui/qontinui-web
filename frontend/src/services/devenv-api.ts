@@ -280,9 +280,27 @@ export interface CiNodeConfigState {
   /** When coord last ACCEPTED the directive. Handed off, never confirmed. */
   dispatched_at: string | null;
   reachability: CiNodeReachability;
-  /** Outcome of THIS request's dispatch; null on a read (nothing attempted). */
+  /**
+   * True when the machine's dispatch role closes the `ci` lane, so the role —
+   * not this config — decides that CI is off. `null`/absent is UNKNOWN (never
+   * "open"). Populated on a read only.
+   */
+  role_closes_ci_lane?: boolean | null;
+  /**
+   * Outcome of THIS request's dispatch. Always null on a read: a GET attempts
+   * nothing, so it must never be mistakable for a push. A read still carries
+   * the LAST save's recorded verdict in `dispatch_status` / `dispatch_error` /
+   * `dispatch_detail` below.
+   */
   dispatched: boolean | null;
   /**
+   * The three `dispatch_*` fields are, on a PUT, this request's own dispatch
+   * outcome; on a read, the verdict recorded for the save at `requested_at`
+   * (cleared by the next save). All three null on a read is ambiguous on its
+   * own (delivered, coord never answered, nothing paired, or a row older than
+   * the record): compare `requested_at` with `dispatched_at` to tell a
+   * delivery from a save not sent since.
+   *
    * The HTTP status coord answered the dispatch with, or null when there was no
    * answer to have (nothing paired, or coord unreachable). This is what tells
    * a refusal the user can fix (400 — a value in this form) apart from one they
@@ -513,9 +531,9 @@ export interface CanonicalChange {
 // ---------------------------------------------------------------------------
 
 /**
- * Error raised by the devenv client. Carries the HTTP status and the
- * backend error `code` when the body is the `{detail: {code, message}}`
- * envelope used across the devenv endpoints.
+ * Error raised by the devenv client. Carries the HTTP status, the backend's
+ * sentence as `message`, and a machine-readable `code` when the body names one
+ * (see {@link parseError} for the shapes read).
  */
 export class DevenvApiError extends Error {
   readonly status: number;
@@ -529,18 +547,42 @@ export class DevenvApiError extends Error {
   }
 }
 
-interface DetailEnvelope {
+interface ErrorBody {
+  /** Bare FastAPI: the `HTTPException` detail, verbatim. */
   detail?:
     | string
     | { code?: string; message?: string }
     | { code?: string; message?: string }[];
+  /** Served envelope: the sentence, always present. */
+  message?: unknown;
+  /** Served envelope: a dict detail's `code`, spread to the top level. */
+  code?: unknown;
+  /** Served envelope: a typed refusal (`refusal_error`), nested. */
+  refusal?: { discriminator?: unknown } | null;
 }
 
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
+}
+
+/**
+ * Read a devenv error body into a {@link DevenvApiError}.
+ *
+ * Two shapes reach this client. What the deployed backend serves is
+ * `app.middleware.error_handler`'s envelope: `{error, message, timestamp,
+ * path}`, with a dict detail's other fields (`code`, …) spread beside them and
+ * a typed refusal nested under `refusal` (whose `discriminator` is the
+ * specific reason). It has no `detail` key of its own, so a reader of `detail`
+ * alone shows every served refusal as `Request failed (<status>)`. The bare
+ * FastAPI shape, `{detail: …}`, is what an app without that handler answers,
+ * and is still read. When both are present the envelope wins: a `detail`
+ * there is only a spread field.
+ */
 async function parseError(res: Response): Promise<DevenvApiError> {
   let message = `Request failed (${res.status})`;
   let code: string | null = null;
   try {
-    const body = (await res.json()) as DetailEnvelope;
+    const body = (await res.json()) as ErrorBody;
     const detail = body.detail;
     if (typeof detail === "string") {
       message = detail;
@@ -552,17 +594,22 @@ async function parseError(res: Response): Promise<DevenvApiError> {
       if (detail.message) message = detail.message;
       if (detail.code) code = detail.code ?? null;
     }
+    message = nonEmptyString(body.message) ?? message;
+    code =
+      nonEmptyString(body.code) ??
+      nonEmptyString(body.refusal?.discriminator) ??
+      code;
   } catch {
-    // Non-JSON body — keep the status-based default message.
+    // Non-JSON body (or not an object) — keep the status-based default.
   }
   return new DevenvApiError(res.status, message, code);
 }
 
 async function request<T>(path: string, init?: HttpOptions): Promise<T> {
   // `httpClient.fetch` attaches the Bearer token (+ credentials, CSRF, and the
-  // 401-refresh / 429-5xx retry). We keep the raw Response so the devenv error
-  // envelope (`{detail:{code,message}}` → DevenvApiError) is preserved rather
-  // than swallowed by httpClient's throw-on-non-ok helpers.
+  // 401-refresh / 429-5xx retry). We keep the raw Response so the error body
+  // (read by `parseError` into DevenvApiError) is preserved rather than
+  // swallowed by httpClient's throw-on-non-ok helpers.
   const res = await httpClient.fetch(`${DEVENV_API}${path}`, {
     cache: "no-store",
     ...init,

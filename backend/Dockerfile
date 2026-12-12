@@ -74,7 +74,14 @@ COPY --from=sibling-deps /src/qontinui-schemas /qontinui-schemas
 COPY --from=sibling-deps /src/qontinui-cloud-control /qontinui-cloud-control
 
 COPY pyproject.toml poetry.lock ./
-RUN poetry install --only main --no-root --no-interaction --no-ansi \
+# POETRY_INSTALLER_MAX_WORKERS=8: poetry 2.3.2 defaults to ncpu + 4 workers
+# with no upper cap, and with VIRTUALENVS_CREATE=false those workers rewrite
+# the same site-packages poetry itself runs from. On a 128-CPU builder (~132
+# workers) 1 of 3 clean builds died here with "module 'attr.setters' has no
+# attribute 'pipe'", most likely that race; capped at 8 (what a 4-vCPU hosted
+# runner gets) 6 of 6 passed. Scoped to this step so the runtime image does
+# not carry it.
+RUN POETRY_INSTALLER_MAX_WORKERS=8 poetry install --only main --no-root --no-interaction --no-ansi \
     && rm -rf /tmp/poetry-cache
 
 # Install cloud-control AFTER poetry so the lock resolves first, exactly as

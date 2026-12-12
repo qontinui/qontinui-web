@@ -118,9 +118,8 @@ describe("createTenant retry policy", () => {
       403,
       JSON.stringify({
         detail: JSON.stringify({
-          error: "tenant_cap_reached",
-          cap: 5,
-          created: 5,
+          error: "slug_taken",
+          slug: "my-pizzeria",
         }),
       })
     );
@@ -128,8 +127,7 @@ describe("createTenant retry policy", () => {
       (e: unknown) => e
     )) as TenantCreateError;
     expect(err).toBeInstanceOf(TenantCreateError);
-    expect(err.code).toBe("tenant_cap_reached");
-    expect(err.cap).toBe(5);
-    expect(err.created).toBe(5);
+    expect(err.code).toBe("slug_taken");
+    expect(err.slug).toBe("my-pizzeria");
   });
 });

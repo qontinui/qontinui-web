@@ -205,6 +205,14 @@ import {
   SESSION_WORK_CLASS,
   SESSION_WORK_PALETTE,
 } from "@/components/sessions/sessionConsoleStatus";
+// The saved tab lists panel on `/sessions` — plan
+// `2026-11-08-save-per-tab-runner-session-lists-on-sessions-page-kept-14-days`
+// Phase 3. A `*Status.ts` beside the sessions console's own.
+import {
+  SAVED_SESSION_FINISHED_ATTENTION_BY_KIND,
+  SAVED_SESSION_FINISHED_AUTHOR_GLYPH_KINDS,
+  SAVED_SESSION_FINISHED_CLASS,
+} from "@/components/sessions/savedSessionListStatus";
 // The agent-text-units console files its table in a `_lib/` module rather than
 // a `*Status.ts`, and was audited only beside itself (`unitRows.test.ts`)
 // until the source scan in `consoleSurfaces.test.ts` found it.
@@ -219,10 +227,22 @@ import {
   RUNNER_SESSION_BADGE_CLASS,
 } from "@/components/operations/runnerStatus";
 import {
+  CI_REGISTRATION_ATTENTION_BY_KIND,
+  CI_REGISTRATION_AUTHOR_GLYPH_KINDS,
+  CI_REGISTRATION_BADGE_CLASS,
+  MAINTENANCE_LEVER_ATTENTION_BY_KIND,
+  MAINTENANCE_LEVER_AUTHOR_GLYPH_KINDS,
+  MAINTENANCE_LEVER_BADGE_CLASS,
+} from "@/components/operations/maintenanceStatus";
+import {
   COORD_CREDENTIAL_ATTENTION_BY_POSTURE,
   COORD_CREDENTIAL_AUTHOR_GLYPH_KINDS,
   COORD_CREDENTIAL_BADGE_CLASS,
 } from "@/components/operations/coordCredentialStatus";
+import {
+  LANE_FRESHNESS_ATTENTION_BY_KIND,
+  LANE_FRESHNESS_PALETTE,
+} from "@/components/operations/laneFreshnessStatus";
 // The computers console — plan
 // `2026-09-30-the-fleet-machine-is-not-a-first-class-coord-entity-and-coord-has-no-resource-model`
 // Phase 5. One module declares three orthogonal tables (the computer's
@@ -316,6 +336,13 @@ import {
   CI_REPO_AUTHOR_GLYPH_KINDS,
   CI_REPO_BADGE_CLASS,
 } from "@/app/(app)/admin/coord/ci/_lib/ciDashboardStatus";
+// The Train tab's per-repo CI strip — its main-verdict badge. Plan
+// `2026-09-13-a-push-only-deploy-workflow-reds-main-and-no-pr-can-clear-it`.
+import {
+  CI_VERDICT_ATTENTION_BY_VERDICT,
+  CI_VERDICT_AUTHOR_GLYPH_KINDS,
+  CI_VERDICT_BADGE_CLASS,
+} from "@/components/operations/ciVerdictStatus";
 import {
   CAPABILITY_ATTENTION_BY_STATE,
   CAPABILITY_AUTHOR_GLYPH_KINDS,
@@ -703,11 +730,26 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     },
   },
   {
+    // Which of a machine's sample lanes went quiet (plan
+    // `2026-11-04-devops-a-silent-wsl-lane-reads-healthy-because-freshness-
+    // is-graded-on-the-newest-lane`, Done-when 5). `unknown` is amber BY FLOOR
+    // and rendered: a failed or absent per-lane read must never pass for
+    // "no stale lanes", which is the newest-lane defect itself.
+    surface: "lane freshness (/admin/coord/devops)",
+    module: "components/operations/laneFreshnessStatus.ts",
+    attentionByKind: LANE_FRESHNESS_ATTENTION_BY_KIND,
+    palette: {
+      badgeClass: LANE_FRESHNESS_PALETTE.badgeClass,
+      authorGlyphKinds:
+        LANE_FRESHNESS_PALETTE.authorGlyphKinds as ReadonlySet<string>,
+    },
+  },
+  {
     // One row per session on a runner being wound down. `unknown` is amber BY
     // FLOOR and rendered, not skipped: a session whose readiness report is
     // stale may still be blocking the rebuild the operator is waiting on
     // (plan `2026-09-13-drained-runner-never-reaches-idle` Phase 8).
-    surface: "runner wind-down (/admin/coord/runners)",
+    surface: "runner wind-down (/admin/coord/machine-maintenance)",
     module: "components/operations/runnerStatus.ts",
     attentionByKind: RUNNER_SESSION_ATTENTION_BY_KIND,
     palette: {
@@ -769,6 +811,34 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
         DOMAIN_COST_VERDICT_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
     },
   },
+  {
+    // One row per maintenance lever (agent work, CI) on the machine being
+    // prepared for a restart (plan
+    // `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place` §D7).
+    // A partial CI pause, a hand-restored label and "no CI host linked" are
+    // `author` — each stays as it is until an operator acts.
+    surface: "maintenance lever (/admin/coord/machine-maintenance)",
+    module: "components/operations/maintenanceStatus.ts",
+    attentionByKind: MAINTENANCE_LEVER_ATTENTION_BY_KIND,
+    palette: {
+      badgeClass: MAINTENANCE_LEVER_BADGE_CLASS,
+      authorGlyphKinds:
+        MAINTENANCE_LEVER_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
+  {
+    // One row per GitHub registration of the machine's CI host. `busy` and an
+    // idle reading taken BEFORE the pause are `waiting` — both clear on their
+    // own (the job finishes; the next registrar poll lands).
+    surface: "CI registration (/admin/coord/machine-maintenance)",
+    module: "components/operations/maintenanceStatus.ts",
+    attentionByKind: CI_REGISTRATION_ATTENTION_BY_KIND,
+    palette: {
+      badgeClass: CI_REGISTRATION_BADGE_CLASS,
+      authorGlyphKinds:
+        CI_REGISTRATION_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
   // --- the consolidated sessions console ------------------------------------
   {
     surface: "sessions (/sessions)",
@@ -795,6 +865,19 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
       badgeClass: SESSION_WORK_CLASS,
       authorGlyphKinds:
         SESSION_WORK_PALETTE.authorGlyphKinds as ReadonlySet<string>,
+    },
+  },
+  // A saved tab list's finished badge: the work axis above (its `finished`
+  // wears the same class) plus the `unknown` a snapshot can hold — amber BY
+  // FLOOR, since coord was read once, at capture, and that read can fail.
+  {
+    surface: "saved tab lists — finished (/sessions)",
+    module: "components/sessions/savedSessionListStatus.ts",
+    attentionByKind: SAVED_SESSION_FINISHED_ATTENTION_BY_KIND,
+    palette: {
+      badgeClass: SAVED_SESSION_FINISHED_CLASS,
+      authorGlyphKinds:
+        SAVED_SESSION_FINISHED_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
     },
   },
   // --- the computers console ----------------------------------------------
@@ -969,6 +1052,15 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     palette: {
       badgeClass: CI_REPO_BADGE_CLASS,
       authorGlyphKinds: CI_REPO_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
+  {
+    surface: "CI repo strip (/admin/coord/pipeline, Train tab)",
+    module: "components/operations/ciVerdictStatus.ts",
+    attentionByKind: CI_VERDICT_ATTENTION_BY_VERDICT,
+    palette: {
+      badgeClass: CI_VERDICT_BADGE_CLASS,
+      authorGlyphKinds: CI_VERDICT_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
     },
   },
   {

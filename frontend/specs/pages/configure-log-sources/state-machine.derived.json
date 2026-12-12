@@ -5,8 +5,7 @@
   "description": "Log sources configuration page (/configure/log-sources). Same runner-gating pattern as configure-hooks: in CI with no runner, useRunnerHealth returns isOffline=true and the page renders its offline state with the 'Log Sources' heading plus RunnerOfflineState. Locally with a responsive backend, the page renders its full settings form (61 elements confirmed via dump), but the CI spec targets the offline baseline. Ports configure.spec.ts log-sources section. Read-only; structural only.",
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
-    "tags": ["configure", "log-sources", "offline"],
-    "extraSettleMs": 4000
+    "tags": ["configure", "log-sources", "offline"]
   },
   "states": [
     {

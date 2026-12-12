@@ -35,6 +35,26 @@ on:
       # Read by src/lib/api/fleet.test.ts; see the pull_request filter above.
       - "backend/app/api/admin_deps.py"
   workflow_dispatch:
+    inputs:
+      # The seeded randomized-order run (plan
+      # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+      # D2): a non-empty seed makes the shard sequencer
+      # (frontend/src/test/shardSequencer.ts) shuffle each unit shard's files
+      # with it. Each shard's unit-shard line then reads
+      # `order=shuffle:<seed>`, and so does the aggregate's unit-lane line in
+      # a lane whose shards all pass; a lane with a shard that did not pass
+      # prints no unit-lane line. A seed may use only A-Z, a-z, 0-9, `.`,
+      # `_` and `-`, at most 64 of them: the sequencer refuses any other seed
+      # before a test runs, naming that rule, so every unit shard in both
+      # lanes fails and each one's unit-shard line reads `order=unknown`.
+      # Empty, and on every push and pull_request run, each shard runs its
+      # files longest first. The shard jobs read it through `env:` only,
+      # never inline in `run:` (zizmor template-injection).
+      shuffle_seed:
+        description: "Shuffle each unit shard's test files with this seed: A-Z, a-z, 0-9, '.', '_' and '-', at most 64 (empty: longest first). The order-residue run of D2 in the sharding plan."
+        required: false
+        default: ""
+        type: string
 
 # Least privilege for GITHUB_TOKEN (zizmor excessive-permissions). A job
 # that needs more declares its own `permissions:`.
@@ -65,9 +85,26 @@ concurrency:
 
 jobs:
   lint-and-typecheck:
-    # Job cap (plan 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2): 40 green runs measured 2026-09-23,
-    # p50 7.10 / p90 7.41 / max 7.73 min; cap = max(5, 2x max). Replaces the 360-min default.
-    timeout-minutes: 20
+    # Job cap, sized against the LOADED mode (plan
+    # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+    # D4): cap = max(5, 2 x the loaded-mode maximum). The 20 it replaces was
+    # 2 x the max of 40 GREEN runs measured 2026-09-23 (plan
+    # 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2),
+    # and the unit suite outgrew it: on 2026-12-08 runs 48131047426,
+    # 48090247994 (a push to main) and 48089882358 were cancelled at 20 min
+    # inside the unit step. That step now runs as the `unit-oss` shards below,
+    # so this job's loaded maximum is what remains: the steps before the old
+    # unit step took up to 627 s (run 48090247994, job 147561609510; 239 s on
+    # run 48131047426), and the inventory and the two advisory steps after it
+    # took 7 s (green run 48127359815), so about 10.6 min. 2 x 10.6 = 21.2,
+    # and the bound is 25, not 22, because what makes lint and tsc slow on
+    # some runs is not yet attributed (the plan's F1). The plan's Phase 3
+    # re-sizes it from a week of measured loaded runs.
+    #
+    # The soft budget in this job's last step is 17 of these 25 minutes: the
+    # two numbers move together, and that step's JOB_TIMEOUT_MINUTES must equal
+    # this value (backend/tests/test_ci_timeout_marker.py asserts it).
+    timeout-minutes: 25
     name: Lint and TypeScript check
     # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-4g] | [ubuntu-latest]
     runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
@@ -77,23 +114,26 @@ jobs:
       VITEST_MAX_WORKERS: 3
 
     steps:
+      # The soft budget's clock (plan
+      # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+      # F3), copied from backend-ci.yml's `test` job: the budget step at the end
+      # of this job measures wall-clock from it, so it is the FIRST step. It runs
+      # before checkout, so it anchors to the workspace root, which exists
+      # before any step does.
+      - name: Record job start time
+        working-directory: ${{ github.workspace }}
+        run: echo "JOB_START_EPOCH=$(date -u +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout qontinui-web
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
-      # The pinned fleet-noun vocabulary (fleet-nouns.pin.toml) for
-      # backend/tests/test_fleet_nouns_ratchet.py and the frontend rule's
-      # vocabulary test; sets QONTINUI_FLEET_NOUNS_FILE. Plan
-      # 2026-09-20-the-published-product-works-without-knowing-a-development-environment-exists A5.
-      - name: Fleet-noun vocabulary (pinned)
-        uses: ./.github/actions/fleet-nouns-vocab
-
-      # The pinned spawn contract (spawn-contract.pin.toml) for
-      # src/app/(app)/admin/coord/spawns/_lib/spawnPathContract.test.ts; sets
-      # QONTINUI_SPAWN_CONTRACT_FILE. Plan 2026-10-23-console-presentation-spaces.
-      - name: Spawn contract (pinned)
-        uses: ./.github/actions/spawn-contract
+      # No "Fleet-noun vocabulary (pinned)" or "Spawn contract (pinned)" step
+      # here: their only readers are two unit-test files, so they moved with
+      # the unit suite to the `unit-oss` and `unit-composed` shards. The two
+      # advisory drift steps at the end of this job read the pin files
+      # directly.
 
       - name: Setup Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -151,9 +191,14 @@ jobs:
         working-directory: ./frontend
         run: npm run type-check
 
-      - name: Unit tests
+      # tsconfig.json excludes tests/, so the step above never sees the spec-ci
+      # harness (frontend/tests/spec-ci). Its own config closes that gap.
+      - name: TypeScript check (spec-ci harness)
         working-directory: ./frontend
-        run: npm test
+        run: npm run type-check:spec-ci
+
+      # The unit suite does not run in this job. It runs as the four `unit-oss`
+      # shards below, under their `Unit tests (OSS)` aggregate.
 
       # The image-slot placeholder inventory (plan
       # 2026-10-13-image-generation-and-visual-judgment, Phase 14 step 4): every
@@ -161,8 +206,12 @@ jobs:
       # in this job's step summary plus one ::notice per such placement. A
       # placeholder is a FINDING, never a failure (images are reversible, and
       # only promoted checks gate). The only red this step can produce is a
-      # defect in the inventory's own inputs, which `npm test` above already
-      # asserted, so it adds the listing rather than a second gate.
+      # defect in the inventory's own inputs. The OSS unit lane of this same run
+      # asserts those inputs (`inventory.ci.test.tsx` is in the suite the
+      # `unit-oss` shards run), so this step adds the listing rather than a
+      # second gate. It no longer runs AFTER that assertion, though: such a
+      # defect now reds this step as well as the lane's shard, where it used to
+      # stop at `npm test` earlier in this job.
       - name: Image-slot placeholder inventory
         working-directory: ./frontend
         env:
@@ -209,6 +258,300 @@ jobs:
           else
             echo "::warning title=spawn contract drift::schemas main's spawn_authorization.json (sha256 $main_sha256) differs from the pin ($PIN_REF, sha256 $PIN_SHA256). Bump spawn-contract.pin.toml in a PR, run spawnPathContract.test.ts and copy what it says changed into spawnPathContract.ts."
           fi
+
+      # The soft budget (plan
+      # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+      # F3): a warning on a PASSING run whose wall-clock reached the soft
+      # budget, so the next creep shows while most of the bound is still in
+      # hand, before it becomes a cancel. Copied from backend-ci.yml's `test`
+      # job: the `run:` body is byte-identical at every carrier and only `env`
+      # is per site (backend/tests/test_ci_timeout_marker.py asserts both).
+      # LAST, so it measures the whole job.
+      - name: Warn if the job is approaching its budget
+        if: success()
+        env:
+          # 17 of the 25-minute bound (68%): the body compares WHOLE minutes,
+          # and 17 is the whole minute nearest 70% that stays below it. Move it
+          # with `timeout-minutes`, and keep JOB_TIMEOUT_MINUTES equal to that.
+          SOFT_BUDGET_MINUTES: '17'
+          JOB_TIMEOUT_MINUTES: '25'
+          # The per-site text the shared body interpolates.
+          JOB_LABEL: Frontend CI lint and type-check
+          BUDGET_STAKES: >-
+            A cancel at the bound reds this check with zero failing steps, and coord holds a pull request on any check row that ends other than success, neutral or skipped, a cancel included, so each such cancel costs a re-run and a pull request that waits.
+        run: |
+          set -uo pipefail
+
+          # All three guards are load-bearing under `-e`. Non-numeric aborts
+          # `$(( ))`; an over-long value overflows int64 and yields a garbage
+          # NEGATIVE "measurement" presented as fact; and `10#` forces base 10,
+          # because bash reads a leading zero as octal where `08` is a hard
+          # error rather than a value. Any of them firing means UNKNOWN.
+          start="${JOB_START_EPOCH:-}"
+          if [ -z "$start" ] || [ -n "${start//[0-9]/}" ] || [ ${#start} -gt 11 ]; then
+            echo "::warning title=Job duration UNKNOWN - budget tripwire did not run::JOB_START_EPOCH was absent, non-numeric or implausible ('${start}'), so this job's duration could not be measured and the ${SOFT_BUDGET_MINUTES}-minute budget-creep check was NOT performed. This is UNKNOWN - it is specifically NOT a statement that the job is within budget."
+            exit 0
+          fi
+
+          start=$(( 10#$start ))
+          if [ "$start" -lt 1600000000 ]; then
+            echo "::warning title=Job duration UNKNOWN - budget tripwire did not run::JOB_START_EPOCH='${JOB_START_EPOCH:-}' is not a plausible epoch (it resolves to ${start}, i.e. before 2020), so this job's duration could not be measured and the ${SOFT_BUDGET_MINUTES}-minute budget-creep check was NOT performed. This is UNKNOWN, not a statement that the job is within budget."
+            exit 0
+          fi
+
+          elapsed_min=$(( ( $(date -u +%s) - start ) / 60 ))
+          if [ "$elapsed_min" -lt 0 ]; then
+            echo "::warning title=Job duration UNKNOWN - budget tripwire did not run::Computed a NEGATIVE elapsed time (${elapsed_min} min) from JOB_START_EPOCH='${start}', which cannot be a real measurement, so the ${SOFT_BUDGET_MINUTES}-minute budget-creep check was NOT performed. This is UNKNOWN, not a statement that the job is within budget."
+            exit 0
+          fi
+          echo "Job wall-clock: ${elapsed_min} min (soft budget ${SOFT_BUDGET_MINUTES} min, job budget ${JOB_TIMEOUT_MINUTES} min)."
+
+          if [ "$elapsed_min" -ge "$SOFT_BUDGET_MINUTES" ]; then
+            echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: either make the job faster or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
+          fi
+
+  # The OSS unit suite as four parallel shards (plan
+  # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+  # Phase 1, D1). It ran whole inside `lint-and-typecheck` until then, and on
+  # a loaded runner it no longer fit that job's bound. Each shard runs
+  # `npm test`'s `vitest run` over the files the shard sequencer
+  # (frontend/src/test/shardSequencer.ts) assigns it: a duration-weighted
+  # split over frontend/test-durations.json that keeps the
+  # presentation-readiness group (the arming test and every proof file, which
+  # must run in ONE vitest run) on a single shard. When every shard passes,
+  # `unit-oss-gate` proves that the shards' union is the whole collected
+  # suite; a shard that did not pass reds the lane at the gate's first
+  # step, and that check is skipped.
+  #
+  # The shard count is 4 in three places that move together: this matrix, the
+  # `/4` of the test step's `--shard`, and `unit-oss-gate`'s EXPECTED_SHARDS.
+  # The job's name reads it from `strategy.job-total`, and the gate's texts
+  # from EXPECTED_SHARDS. frontend/scripts/verify-unit-shards.test.mjs asserts
+  # all of this, and that every `--bound-seconds` here is this job's
+  # `timeout-minutes` in seconds.
+  unit-oss:
+    name: Unit tests (OSS) (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    # Per shard, sized against the loaded mode (the plan's D4): about 44-54 s
+    # of setup plus about 1320 / 4 = 330 s of tests (1320 s is the largest
+    # composed unit step measured, attempt 1 of run 48089882358; no loaded run
+    # finished the OSS one), so about 6 to 8 min with the heaviest file or
+    # group on one shard. max(5, 2 x 8) = 16, rounded up to 20 because no
+    # shard had run when it was set. The `--bound-seconds 1200` of the
+    # unit-shard and unit-lane lines is this bound in seconds: change them
+    # together (the test named above the job asserts it).
+    timeout-minutes: 20
+    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-4g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
+    strategy:
+      # fail-fast OFF: a sibling shard's failure must never CANCEL the others.
+      # A cancelled shard concludes `cancelled` with zero failing steps, which
+      # reads like a bound cancel, and it hides that shard's own result.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      # As in `lint-and-typecheck`: vitest would otherwise start nproc - 1
+      # workers (127 on a nawa runner). Pin the hosted value on both lanes.
+      VITEST_MAX_WORKERS: 3
+
+    steps:
+      # The clock for this shard's job time (`seconds=` in its unit-shard
+      # line, `max_shard_seconds` in the lane's), as in `lint-and-typecheck`:
+      # FIRST, so it counts checkout and install too, and anchored to the
+      # workspace root because it runs before checkout.
+      - name: Record job start time
+        working-directory: ${{ github.workspace }}
+        run: echo "JOB_START_EPOCH=$(date -u +%s)" >> "$GITHUB_ENV"
+
+      - name: Checkout qontinui-web
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # The pinned fleet-noun vocabulary (fleet-nouns.pin.toml) for the
+      # frontend rule's vocabulary test
+      # (eslint-rules/no-dev-stack-fallback.vocabulary.test.mjs); sets
+      # QONTINUI_FLEET_NOUNS_FILE. Plan
+      # 2026-09-20-the-published-product-works-without-knowing-a-development-environment-exists A5.
+      - name: Fleet-noun vocabulary (pinned)
+        uses: ./.github/actions/fleet-nouns-vocab
+
+      # The pinned spawn contract (spawn-contract.pin.toml) for
+      # src/app/(app)/admin/coord/spawns/_lib/spawnPathContract.test.ts; sets
+      # QONTINUI_SPAWN_CONTRACT_FILE. Plan 2026-10-23-console-presentation-spaces.
+      - name: Spawn contract (pinned)
+        uses: ./.github/actions/spawn-contract
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      # `npm test` (`vitest run`), narrowed to this shard. The sequencer writes
+      # the shard's manifest (one digest of the whole collected set, with its
+      # count; this shard's files; and the order mode, `longest` or
+      # `shuffle:<seed>`) to VITEST_SHARD_MANIFEST, and the JSON reporter
+      # records what actually ran. Naming a reporter drops vitest's defaults,
+      # which under GitHub Actions add `github-actions`, the reporter that puts
+      # a failing test's error on its file and line in the pull request: so it
+      # is named here too. The matrix value and the dispatch seed reach the
+      # command through `env:` only (zizmor template-injection); an empty seed,
+      # as on every push and pull_request run, means longest first.
+      - name: Unit tests (this shard)
+        working-directory: ./frontend
+        env:
+          VITEST_SHARD_MANIFEST: unit-manifest.json
+          VITEST_SHUFFLE_FILES_SEED: ${{ inputs.shuffle_seed }}
+          SHARD: ${{ matrix.shard }}
+        run: npx vitest run --shard="${SHARD}/4" --reporter=default --reporter=github-actions --reporter=json --outputFile.json=unit-report.json
+
+      # One `unit-shard:` line: order, files, tests, the job's seconds so far
+      # (from JOB_START_EPOCH), the tests' seconds, and the bound. It also
+      # writes the shard's timing record, the job's start and this moment, for
+      # `unit-oss-gate`'s max_shard_seconds. `always()`, so a red or
+      # bound-cancelled shard prints it too; a missing or unreadable input
+      # reads `verdict=unreadable` and is named. The script always exits 0.
+      - name: Unit shard line
+        if: always()
+        working-directory: ./frontend
+        run: node scripts/verify-unit-shards.mjs --shard-line --lane oss --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --bound-seconds 1200
+
+      # `unit-oss-gate`'s input, kept for a red shard too: the plan's Phase 3
+      # reads a red shard's timeouts from its report up to 7 days after its
+      # 7-day window, hence 14 days.
+      - name: Upload the shard's manifest, report and timing
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: unit-oss-${{ matrix.shard }}
+          path: |
+            frontend/unit-manifest.json
+            frontend/unit-report.json
+            frontend/unit-timing.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ONE verdict for the OSS unit lane (plan
+  # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+  # D3), mirroring backend-ci.yml's `test-gate` (`Run Tests`): a skipped or
+  # cancelled shard matrix reads as a FAILURE, never as a missing check.
+  # Beyond the matrix result it checks every shard's manifest and report
+  # against the others, so green means the union of the files the shards
+  # executed equals the collected set, with nothing run twice and nothing
+  # missed. When every shard passed, its `unit-lane:` line is the lane's
+  # verdict; otherwise the first step's error is, and the steps after it,
+  # the check included, are skipped, so no `unit-lane:` line is printed.
+  #
+  # It deliberately does NOT carry `test-gate`'s setup-death declarer steps:
+  # backend/tests/test_aggregate_setup_death.py pins that declarer's carrier
+  # jobs to a literal table, and this job is not in it.
+  unit-oss-gate:
+    name: Unit tests (OSS)
+    needs: [unit-oss]
+    # `always()` is required, not defensive. Without it a failed or cancelled
+    # shard SKIPS this job, and a skipped check is not a red check: the lane's
+    # verdict would go MISSING at exactly the moment it needs to say no.
+    if: always()
+    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    timeout-minutes: 5
+    env:
+      # `unit-oss`'s matrix length: see the note above that job.
+      EXPECTED_SHARDS: '4'
+
+    steps:
+      - name: Assert every shard succeeded
+        env:
+          # For a matrix job this is the aggregate: `success` only when every
+          # shard succeeded.
+          SHARDS_RESULT: ${{ needs.unit-oss.result }}
+        run: |
+          echo "Unit tests (OSS) shard matrix result: ${SHARDS_RESULT}"
+          case "${SHARDS_RESULT}" in
+            success)
+              echo "All ${EXPECTED_SHARDS} Unit tests (OSS) shards passed."
+              ;;
+            skipped)
+              # A skipped matrix with a green aggregate would be a vacuous
+              # green: the gate would report success having tested nothing.
+              echo "::error title=Unit tests (OSS) did not run::The shard matrix was SKIPPED, so no OSS unit test ran. This is reported as a FAILURE rather than a pass, because a gate that tested nothing must never read green."
+              exit 1
+              ;;
+            *)
+              echo "::error title=A Unit tests (OSS) shard did not pass::The shard matrix concluded '${SHARDS_RESULT}'. Open the 'Unit tests (OSS) (shard N/${EXPECTED_SHARDS})' checks to see which shard, and read its unit-shard line before assuming a test regression - a shard cancelled at its job's timeout-minutes bound concludes 'cancelled' with zero failing steps."
+              exit 1
+              ;;
+          esac
+
+      # The checker is plain Node and imports only Node built-ins and files
+      # under frontend/scripts, so this job checks out that directory alone and
+      # installs nothing.
+      - name: Check out the shard checker
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: frontend/scripts
+          sparse-checkout-cone-mode: true
+
+      # Pinned like every other job's, so the checker does not run on whatever
+      # Node the light runner image happens to carry. No package cache:
+      # nothing is installed here.
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      # merge-multiple unset: each shard's artifact lands in its own
+      # unit-artifacts/unit-oss-<k>/ directory, where the checker pairs its
+      # manifest with the report and the timing record beside it.
+      - name: Download the shards' manifests and reports
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          pattern: unit-oss-*
+          path: unit-artifacts
+
+      # The lane's verdict when every shard passed: like the steps between it
+      # and the first, it has no `if:`, so it is skipped once the first step
+      # fails.
+      # The checker (frontend/scripts/verify-unit-shards.mjs) requires every
+      # expected manifest and report present and parseable, one collected set
+      # across them, the assigned lists disjoint with that set as their union,
+      # each report's executed files equal to its shard's assignment, and more
+      # than zero tests. It prints the `unit-lane:` line last and exits 0 only
+      # on `verdict=ok`; its max_shard_seconds is the slowest shard's job time,
+      # from the timing records. On a push to main it also writes the proposed
+      # durations file; WRITE_DURATIONS is empty on every other run, and it
+      # reaches the command through `env:` only.
+      - name: Prove every collected file ran exactly once
+        env:
+          WRITE_DURATIONS: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'test-durations.proposed.json' || '' }}
+        run: |
+          args=(--lane oss --expected "$EXPECTED_SHARDS" --bound-seconds 1200)
+          if [ -n "$WRITE_DURATIONS" ]; then
+            args+=(--write-durations "$WRITE_DURATIONS")
+          fi
+          node frontend/scripts/verify-unit-shards.mjs "${args[@]}" unit-artifacts
+
+      # The refresh input for frontend/test-durations.json, measured on main
+      # by a run whose lane verdict was ok, so a refresh is a copy rather than
+      # a re-measurement. Both lanes pack by that one table, and a refresh
+      # copies this lane's (frontend/scripts/test-durations.mjs says why).
+      - name: Upload the proposed test durations
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: test-durations-proposed-oss
+          path: test-durations.proposed.json
+          if-no-files-found: warn
+          retention-days: 30
 
   vercel-install-script:
     # Job cap (plan 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2): 40 green runs measured 2026-09-23,
@@ -315,23 +658,84 @@ jobs:
           fi
           echo "refusal path OK (exit $rc, no marker written)"
 
+  # cloud-control's default-branch head, read ONCE per run, so the composed
+  # lane's five checkouts of it (`composed-cloud-build` and the four
+  # `unit-composed` shards) all get the same commit. Were each to check out
+  # the branch itself, a cloud-control merge between two of those checkouts
+  # would let one `Unit tests (composed)` verdict combine shards run against
+  # different commits, and the lane's checker could not see it: the collected
+  # files do not depend on cloud-control, so their digests would still agree.
+  # The branch still floats from run to run, deliberately
+  # (frontend/docs/composed-cloud-build.md): this is one read of it, not a
+  # pin. Plan
+  # 2026-12-06-web-backend-ci-clones-its-sibling-repos-unpinned-so-a-sibling-break-reds-web-pull-requests
+  # converts the composed checkout to frontend/cloud-control.pin; whichever of
+  # the two plans lands second makes that change here, and the five checkouts
+  # follow. cloud-control is public, so the read needs no token.
+  cloud-control-head:
+    name: Resolve cloud-control's head
+    # One network read of one ref. 5 is the job-cap formula's floor,
+    # max(5, 2 x the loaded maximum).
+    timeout-minutes: 5
+    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    outputs:
+      sha: ${{ steps.head.outputs.sha }}
+
+    steps:
+      # `HEAD` is the default branch, which is what a checkout with no `ref:`
+      # reads. Only a validated sha is echoed back.
+      - name: Read the head of cloud-control's default branch
+        id: head
+        run: |
+          set -uo pipefail
+          if ! line="$(timeout 60 git ls-remote https://github.com/qontinui/qontinui-cloud-control HEAD)"; then
+            echo "::error title=cloud-control's head is unknown::git ls-remote of qontinui/qontinui-cloud-control failed or timed out, so the composed lane has no cloud-control commit to check out."
+            exit 1
+          fi
+          sha="${line%%[[:space:]]*}"
+          if ! printf '%s' "$sha" | grep -Eqx '[0-9a-f]{40}'; then
+            echo "::error title=cloud-control's head is unknown::git ls-remote of qontinui/qontinui-cloud-control named no commit for HEAD, so the composed lane has no cloud-control commit to check out."
+            exit 1
+          fi
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "qontinui-cloud-control HEAD: ${sha}"
+
   composed-cloud-build:
-    # Job cap (plan 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2): 40 green runs measured 2026-09-23,
-    # p50 9.76 / p90 10.24 / max 12.80 min; cap = max(5, 2x max). Replaces the 360-min default.
-    timeout-minutes: 30
-    # The other job builds the OSS-only shape, which is the ONLY shape any CI
-    # exercised before this one existed — and it is the shape in which
-    # @qontinui/cloud-control registers nothing by design. So every defect in
-    # the composition was invisible here, and the extension surface shipped
-    # completely inert: an unresolvable `webpackIgnore` import, in a Server
-    # Component, whose failure a `.catch(() => {})` swallowed.
+    # Job cap, re-read against the LOADED mode (plan
+    # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+    # D4) and left at 30. The 30 was 2 x the max of 40 GREEN runs measured
+    # 2026-09-23 (p50 9.76 / p90 10.24 / max 12.80 min; plan
+    # 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2).
+    # On 2026-12-08 the loaded runs cancelled this job at 30 min inside
+    # "Build (composed)", after a unit step of 1146 to 1320 s (runs
+    # 48131047426 and 48090247994, and both attempts of 48089882358, whose
+    # attempt 1 ran 1320 s, the largest measured). That step now runs as the
+    # `unit-composed` shards below. What remains is about 244 s before the old
+    # unit step (derived from run 48131047426's job ends) plus the build,
+    # whose loaded duration is UNKNOWN: the two runs re-read by step,
+    # 48131047426 and 48090247994, cancelled it before it finished, at 373 s
+    # and at 43 s. So max(5, 2 x the loaded-mode maximum) has no input yet, and
+    # the bound stays at 30 until the plan's Phase 3 measures the loaded build.
     #
-    # This job builds the composed cloud shape — the one qontinui.io actually
-    # runs. `npm test` picks up the composed half of
-    # `cloud-extensions-boot.registration.test.tsx` (skipped in the OSS job),
-    # which asserts that cloud-control's services and components are really in
-    # the client-side slot registry. The build then proves webpack can compile
-    # the package's raw sources inside the host graph.
+    # The soft budget in this job's last step is 21 of these 30 minutes: the
+    # two numbers move together, and that step's JOB_TIMEOUT_MINUTES must equal
+    # this value (backend/tests/test_ci_timeout_marker.py asserts it).
+    timeout-minutes: 30
+    # `lint-and-typecheck` lints and type-checks the OSS-only shape, which is
+    # the ONLY shape any CI exercised before this job existed — and it is the
+    # shape in which @qontinui/cloud-control registers nothing by design. So
+    # every defect in the composition was invisible there, and the extension
+    # surface shipped completely inert: an unresolvable `webpackIgnore` import,
+    # in a Server Component, whose failure a `.catch(() => {})` swallowed.
+    #
+    # This job lints, type-checks and builds the composed cloud shape — the one
+    # qontinui.io actually runs. Its unit suite runs as the `unit-composed`
+    # shards below, in the same shape: that is where the composed half of
+    # `cloud-extensions-boot.registration.test.tsx` (skipped in the OSS shape)
+    # asserts that cloud-control's services and components are really in the
+    # client-side slot registry. The build here then proves webpack can
+    # compile the package's raw sources inside the host graph.
     #
     # Mirrors how the BACKEND half of this same composition is already gated
     # in backend-ci.yml: check out the sibling repo, install it as an explicit
@@ -340,14 +744,42 @@ jobs:
     #
     # See frontend/docs/composed-cloud-build.md.
     name: Composed cloud build (with @qontinui/cloud-control)
+    # One cloud-control commit for the whole composed lane: see
+    # `cloud-control-head`. `!cancelled()` runs this job when that read
+    # failed too, so this check goes red rather than ending skipped, which
+    # coord's merge gate and a required-check rule both count as passing:
+    # "Require cloud-control's head" is the step that reds it. `!cancelled()`
+    # rather than `always()`, so a superseded run does not start a 30-minute
+    # build.
+    needs: [cloud-control-head]
+    if: ${{ !cancelled() }}
     # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-16g] | [ubuntu-latest]
     runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
-    env:
-      # As in `lint` above: vitest would otherwise start nproc - 1 workers
-      # (127 on a nawa runner). Pin the hosted value on both lanes.
-      VITEST_MAX_WORKERS: 3
+    # No VITEST_MAX_WORKERS pin, and no "Fleet-noun vocabulary (pinned)" or
+    # "Spawn contract (pinned)" step: nothing in this job runs vitest any more,
+    # and those two steps' only readers are unit-test files, which moved with
+    # the suite to the `unit-composed` shards.
 
     steps:
+      # The soft budget's clock, as in `lint-and-typecheck`: FIRST, and
+      # anchored to the workspace root because it runs before checkout.
+      - name: Record job start time
+        working-directory: ${{ github.workspace }}
+        run: echo "JOB_START_EPOCH=$(date -u +%s)" >> "$GITHUB_ENV"
+
+      # Where this job goes red when `cloud-control-head` did not succeed
+      # (the job's `if:` runs it then too): before any checkout, with the
+      # reason named. The result reaches the script through `env:` only.
+      - name: Require cloud-control's head
+        working-directory: ${{ github.workspace }}
+        env:
+          HEAD_RESULT: ${{ needs.cloud-control-head.result }}
+        run: |
+          if [ "$HEAD_RESULT" != "success" ]; then
+            echo "::error title=Composed cloud build has no cloud-control commit::cloud-control-head ended '${HEAD_RESULT}', so this run has no cloud-control commit to build against and the composed build is unproven on this head. Re-run the workflow once cloud-control's default branch can be read."
+            exit 1
+          fi
+
       - name: Checkout qontinui-web
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -355,26 +787,16 @@ jobs:
 
       # actions/checkout cannot write outside $GITHUB_WORKSPACE, so the
       # sibling lands inside it. The overlay script takes the path explicitly,
-      # so it does not have to be the usual `../qontinui-cloud-control`.
+      # so it does not have to be the usual `../qontinui-cloud-control`. It is
+      # the commit `cloud-control-head` read for this run, which the
+      # `unit-composed` shards check out too.
       - name: Checkout qontinui-cloud-control
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: qontinui/qontinui-cloud-control
+          ref: ${{ needs.cloud-control-head.outputs.sha }}
           path: .sibling/qontinui-cloud-control
           persist-credentials: false
-
-      # The pinned fleet-noun vocabulary (fleet-nouns.pin.toml) for
-      # backend/tests/test_fleet_nouns_ratchet.py and the frontend rule's
-      # vocabulary test; sets QONTINUI_FLEET_NOUNS_FILE. Plan
-      # 2026-09-20-the-published-product-works-without-knowing-a-development-environment-exists A5.
-      - name: Fleet-noun vocabulary (pinned)
-        uses: ./.github/actions/fleet-nouns-vocab
-
-      # The pinned spawn contract (spawn-contract.pin.toml) for
-      # src/app/(app)/admin/coord/spawns/_lib/spawnPathContract.test.ts; sets
-      # QONTINUI_SPAWN_CONTRACT_FILE. Plan 2026-10-23-console-presentation-spaces.
-      - name: Spawn contract (pinned)
-        uses: ./.github/actions/spawn-contract
 
       - name: Setup Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -407,15 +829,281 @@ jobs:
         working-directory: ./frontend
         run: npm run type-check
 
-      # Declares the shape so `cloud-route-shims.test.ts` can assert it agrees.
-      # Without it the composed cases are skipped on a silently-failed overlay
-      # and the job goes green having tested the OSS shape twice.
-      - name: Unit tests (composed)
-        env:
-          QONTINUI_COMPOSED_BUILD: "1"
-        working-directory: ./frontend
-        run: npm test
+      # The composed unit suite does not run in this job. It runs as the four
+      # `unit-composed` shards below, under their `Unit tests (composed)`
+      # aggregate.
 
+      # The relay-bus build probe (lib/ui-bridge/relay.ts). A parseable Redis
+      # URL that is never dialled makes `next build` construct the relay bus
+      # (with lazyConnect, so no socket is opened) while it collects page data.
+      # A bus whose Redis client class cannot be resolved FAILS the build; a
+      # successful init prints the probe line, which this step REQUIRES: a
+      # build without it never ran the probe, so its green would prove nothing.
       - name: Build (composed)
         working-directory: ./frontend
-        run: npm run build
+        shell: bash
+        env:
+          UI_BRIDGE_RELAY_REDIS_URL: redis://127.0.0.1:6399
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee build.log
+          probe_lines=$(grep -c '\[ui-bridge\] relay bus build probe: ok' build.log || true)
+          if [ "${probe_lines:-0}" -lt 1 ]; then
+            echo "::error title=Relay bus build probe missing::'[ui-bridge] relay bus build probe: ok' is absent from the build log, so the relay bus was never constructed at build and its init is UNKNOWN (lib/ui-bridge/relay.ts, NEXT_PHASE=phase-production-build)."
+            exit 1
+          fi
+          echo "relay bus build probe lines: ${probe_lines}"
+
+      # The soft budget, as at the end of `lint-and-typecheck` (plan
+      # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+      # F3): the same byte-identical body, with this job's numbers and text in
+      # `env`. LAST, so it measures the whole job.
+      - name: Warn if the job is approaching its budget
+        if: success()
+        env:
+          # 21 of the 30-minute bound (70%), in whole minutes. Move it with
+          # `timeout-minutes`, and keep JOB_TIMEOUT_MINUTES equal to that.
+          SOFT_BUDGET_MINUTES: '21'
+          JOB_TIMEOUT_MINUTES: '30'
+          # The per-site text the shared body interpolates.
+          JOB_LABEL: Frontend CI composed cloud build
+          BUDGET_STAKES: >-
+            This is the only job in Frontend CI that runs next build, here on the composed shape, so a cancel at the bound leaves that build unproven on the head, and coord holds the pull request on the red row until a re-run turns it green.
+        run: |
+          set -uo pipefail
+
+          # All three guards are load-bearing under `-e`. Non-numeric aborts
+          # `$(( ))`; an over-long value overflows int64 and yields a garbage
+          # NEGATIVE "measurement" presented as fact; and `10#` forces base 10,
+          # because bash reads a leading zero as octal where `08` is a hard
+          # error rather than a value. Any of them firing means UNKNOWN.
+          start="${JOB_START_EPOCH:-}"
+          if [ -z "$start" ] || [ -n "${start//[0-9]/}" ] || [ ${#start} -gt 11 ]; then
+            echo "::warning title=Job duration UNKNOWN - budget tripwire did not run::JOB_START_EPOCH was absent, non-numeric or implausible ('${start}'), so this job's duration could not be measured and the ${SOFT_BUDGET_MINUTES}-minute budget-creep check was NOT performed. This is UNKNOWN - it is specifically NOT a statement that the job is within budget."
+            exit 0
+          fi
+
+          start=$(( 10#$start ))
+          if [ "$start" -lt 1600000000 ]; then
+            echo "::warning title=Job duration UNKNOWN - budget tripwire did not run::JOB_START_EPOCH='${JOB_START_EPOCH:-}' is not a plausible epoch (it resolves to ${start}, i.e. before 2020), so this job's duration could not be measured and the ${SOFT_BUDGET_MINUTES}-minute budget-creep check was NOT performed. This is UNKNOWN, not a statement that the job is within budget."
+            exit 0
+          fi
+
+          elapsed_min=$(( ( $(date -u +%s) - start ) / 60 ))
+          if [ "$elapsed_min" -lt 0 ]; then
+            echo "::warning title=Job duration UNKNOWN - budget tripwire did not run::Computed a NEGATIVE elapsed time (${elapsed_min} min) from JOB_START_EPOCH='${start}', which cannot be a real measurement, so the ${SOFT_BUDGET_MINUTES}-minute budget-creep check was NOT performed. This is UNKNOWN, not a statement that the job is within budget."
+            exit 0
+          fi
+          echo "Job wall-clock: ${elapsed_min} min (soft budget ${SOFT_BUDGET_MINUTES} min, job budget ${JOB_TIMEOUT_MINUTES} min)."
+
+          if [ "$elapsed_min" -ge "$SOFT_BUDGET_MINUTES" ]; then
+            echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: either make the job faster or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
+          fi
+
+  # The composed unit suite as four parallel shards (plan
+  # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+  # Phase 1, D1): `unit-oss`'s shape over the composed cloud shape. It ran
+  # whole inside `composed-cloud-build` until then. Both lanes collect the
+  # same files, but with the overlay present `@cloud/*` and
+  # `@qontinui/cloud-control` resolve into cloud-control's sources, and some
+  # cases run in one shape only, so neither lane's run is a superset of the
+  # other's and both stay whole.
+  #
+  # The shard count is 4 in three places that move together: this matrix, the
+  # `/4` of the test step's `--shard`, and `unit-composed-gate`'s
+  # EXPECTED_SHARDS. The job's name reads it from `strategy.job-total`, and the
+  # gate's texts from EXPECTED_SHARDS. frontend/scripts/verify-unit-shards.test.mjs
+  # asserts all of this, and that every `--bound-seconds` here is this job's
+  # `timeout-minutes` in seconds.
+  unit-composed:
+    name: Unit tests (composed) (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    # One cloud-control commit for the whole composed lane: see
+    # `cloud-control-head`.
+    needs: [cloud-control-head]
+    # Per shard, as `unit-oss` (the plan's D4); the 1320 s that bound divides
+    # by four is this lane's own largest unit step.
+    timeout-minutes: 20
+    # `composed-cloud-build`'s pools and class. A shard's own peak is not
+    # measured yet, and on the nawa arm the class does not narrow where it
+    # runs: every nawa unit is 60 GiB and carries every class up to ram-40g.
+    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-16g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
+    strategy:
+      # fail-fast OFF, for the reason `unit-oss` gives.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      # As in `unit-oss`.
+      VITEST_MAX_WORKERS: 3
+
+    steps:
+      # As in `unit-oss`.
+      - name: Record job start time
+        working-directory: ${{ github.workspace }}
+        run: echo "JOB_START_EPOCH=$(date -u +%s)" >> "$GITHUB_ENV"
+
+      - name: Checkout qontinui-web
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # As `composed-cloud-build` has it: cloud-control's default branch at
+      # the one commit `cloud-control-head` read for this run, so the four
+      # shards and that job test the same cloud-control. It floats from run to
+      # run, deliberately; plan
+      # 2026-12-06-web-backend-ci-clones-its-sibling-repos-unpinned-so-a-sibling-break-reds-web-pull-requests
+      # converts the composed checkout to frontend/cloud-control.pin and adds a
+      # check for new unpinned sibling checkouts, and whichever of the two
+      # plans lands second points `cloud-control-head` at the pin or
+      # allowlists it. actions/checkout cannot write outside
+      # $GITHUB_WORKSPACE, so the sibling lands inside it.
+      - name: Checkout qontinui-cloud-control
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: qontinui/qontinui-cloud-control
+          ref: ${{ needs.cloud-control-head.outputs.sha }}
+          path: .sibling/qontinui-cloud-control
+          persist-credentials: false
+
+      # The two pinned files the suite reads, as in `unit-oss`.
+      - name: Fleet-noun vocabulary (pinned)
+        uses: ./.github/actions/fleet-nouns-vocab
+
+      - name: Spawn contract (pinned)
+        uses: ./.github/actions/spawn-contract
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Install the cloud-control overlay
+        working-directory: ./frontend
+        env:
+          QONTINUI_CLOUD_CONTROL_PATH: ${{ github.workspace }}/.sibling/qontinui-cloud-control
+        run: npm run cloud:install
+
+      # As `unit-oss`'s test step, in the composed shape.
+      # QONTINUI_COMPOSED_BUILD declares the shape so `cloud-route-shims.test.ts`
+      # can assert it agrees. Without it the composed cases are skipped on a
+      # silently-failed overlay and the lane goes green having tested the OSS
+      # shape twice.
+      - name: Unit tests (this shard)
+        working-directory: ./frontend
+        env:
+          QONTINUI_COMPOSED_BUILD: "1"
+          VITEST_SHARD_MANIFEST: unit-manifest.json
+          VITEST_SHUFFLE_FILES_SEED: ${{ inputs.shuffle_seed }}
+          SHARD: ${{ matrix.shard }}
+        run: npx vitest run --shard="${SHARD}/4" --reporter=default --reporter=github-actions --reporter=json --outputFile.json=unit-report.json
+
+      # As in `unit-oss`.
+      - name: Unit shard line
+        if: always()
+        working-directory: ./frontend
+        run: node scripts/verify-unit-shards.mjs --shard-line --lane composed --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --bound-seconds 1200
+
+      # `unit-composed-gate`'s input; kept 14 days, as in `unit-oss`.
+      - name: Upload the shard's manifest, report and timing
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: unit-composed-${{ matrix.shard }}
+          path: |
+            frontend/unit-manifest.json
+            frontend/unit-report.json
+            frontend/unit-timing.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ONE verdict for the composed unit lane: `unit-oss-gate`'s shape, over the
+  # `unit-composed` shards. It carries no setup-death declarer either, for the
+  # reason given there.
+  unit-composed-gate:
+    name: Unit tests (composed)
+    needs: [unit-composed]
+    # Required, as in `unit-oss-gate`: a skipped check is not a red one.
+    if: always()
+    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    timeout-minutes: 5
+    env:
+      # `unit-composed`'s matrix length: see the note above that job.
+      EXPECTED_SHARDS: '4'
+
+    steps:
+      - name: Assert every shard succeeded
+        env:
+          # For a matrix job this is the aggregate: `success` only when every
+          # shard succeeded.
+          SHARDS_RESULT: ${{ needs.unit-composed.result }}
+        run: |
+          echo "Unit tests (composed) shard matrix result: ${SHARDS_RESULT}"
+          case "${SHARDS_RESULT}" in
+            success)
+              echo "All ${EXPECTED_SHARDS} Unit tests (composed) shards passed."
+              ;;
+            skipped)
+              # A skipped matrix with a green aggregate would be a vacuous
+              # green: the gate would report success having tested nothing.
+              echo "::error title=Unit tests (composed) did not run::The shard matrix was SKIPPED, so no composed unit test ran. This is reported as a FAILURE rather than a pass, because a gate that tested nothing must never read green. The shards need the 'Resolve cloud-control's head' job: if it failed, its own check says why."
+              exit 1
+              ;;
+            *)
+              echo "::error title=A Unit tests (composed) shard did not pass::The shard matrix concluded '${SHARDS_RESULT}'. Open the 'Unit tests (composed) (shard N/${EXPECTED_SHARDS})' checks to see which shard, and read its unit-shard line before assuming a test regression - a shard cancelled at its job's timeout-minutes bound concludes 'cancelled' with zero failing steps."
+              exit 1
+              ;;
+          esac
+
+      # As in `unit-oss-gate`: the checker alone, plain Node, nothing installed.
+      - name: Check out the shard checker
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: frontend/scripts
+          sparse-checkout-cone-mode: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      # merge-multiple unset: one unit-artifacts/unit-composed-<k>/ directory
+      # per shard.
+      - name: Download the shards' manifests and reports
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          pattern: unit-composed-*
+          path: unit-artifacts
+
+      # The lane's verdict when every shard passed, as in `unit-oss-gate`.
+      - name: Prove every collected file ran exactly once
+        env:
+          WRITE_DURATIONS: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'test-durations.proposed.json' || '' }}
+        run: |
+          args=(--lane composed --expected "$EXPECTED_SHARDS" --bound-seconds 1200)
+          if [ -n "$WRITE_DURATIONS" ]; then
+            args+=(--write-durations "$WRITE_DURATIONS")
+          fi
+          node frontend/scripts/verify-unit-shards.mjs "${args[@]}" unit-artifacts
+
+      # The same files measured in the composed shape. Not the refresh input:
+      # a refresh copies the OSS lane's (frontend/scripts/test-durations.mjs
+      # says why).
+      - name: Upload the proposed test durations
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: test-durations-proposed-composed
+          path: test-durations.proposed.json
+          if-no-files-found: warn
+          retention-days: 30

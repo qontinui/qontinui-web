@@ -28,6 +28,10 @@ Quality = Literal["exemplar", "ok", "anti_pattern"]
 PriceTier = Literal["budget", "mid", "premium", "luxury", "unknown"]
 ContextState = Literal["proposed", "confirmed"]
 Split = Literal["reference", "holdout"]
+#: The site's ``context_state`` as an agent-facing record states it: a
+#: ``proposed`` record is a machine-measured fact of a site the operator has
+#: not yet confirmed.
+Confirmation = Literal["confirmed", "proposed"]
 Level = Literal["site", "page", "flow", "component"]
 JudgementTargetKind = Literal["site", "page", "component"]
 RaterKind = Literal["operator", "ai"]
@@ -539,6 +543,26 @@ class CaptureJobOut(_Out):
 # ═════════════════════════════ search ═════════════════════════════
 
 
+MeasuredFacet = Literal[
+    "background_luminance", "palette_saturation", "type_scale_ratio"
+]
+
+
+class MeasuredRange(_Strict):
+    """An inclusive range over a per-page median; at least one bound."""
+
+    min: float | None = Field(default=None, allow_inf_nan=False)
+    max: float | None = Field(default=None, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _bounds(self) -> MeasuredRange:
+        if self.min is None and self.max is None:
+            raise ValueError("a measured range needs a min or a max")
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError("a measured range needs min <= max")
+        return self
+
+
 class DesignRefSearchRequest(_Strict):
     level: Level
     text: str | None = Field(default=None, max_length=1000)
@@ -558,9 +582,18 @@ class DesignRefSearchRequest(_Strict):
     #: Accepted only from an operator principal (the review UI's reads).
     include_holdout: bool = False
     limit: int = Field(default=20, ge=1, le=200)
+    #: Range filter over the per-page median of each named facet over the
+    #: page's newest run. Page level only; a key outside ``MEASURED_FACETS``
+    #: is a 422.
+    measured: dict[MeasuredFacet, MeasuredRange] | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> DesignRefSearchRequest:
+        if self.measured is not None:
+            if not self.measured:
+                raise ValueError("measured names at least one facet")
+            if self.level != "page":
+                raise ValueError("measured applies to page-level search only")
         if (self.query_embedding is None) != (self.query_embedding_model is None):
             raise ValueError(
                 "query_embedding and query_embedding_model are sent together"
@@ -577,7 +610,7 @@ class SearchHit(BaseModel):
     level: Level
     target_id: UUID
     site_id: UUID
-    domain: str
+    domain: str | None
     tier: Tier
     review_state: ReviewState
     quality: Quality | None
@@ -592,11 +625,29 @@ class SearchHit(BaseModel):
     #: ``unreviewed``, ``personality_unconfirmed``.
     labels: list[str]
     snippet: str | None
+    #: The site's ``context_state``; required, so a caller cannot mistake a
+    #: proposed fact for a confirmed one.
+    confirmation: Confirmation
+    #: Per-facet median over the page's newest run: the facets a ``measured``
+    #: filter used and any others the page has. Empty off page level.
+    measured: dict[str, float]
 
 
 class SearchResponse(BaseModel):
     vector_arm: Literal["hybrid", "skipped_no_embedding"]
     results: list[SearchHit]
+    #: The candidate cap bound: the results may be an incomplete set.
+    candidates_capped: bool
+    #: With ``measured``: the candidates that passed every other filter and
+    #: the visibility rules but have no value for at least one named facet
+    #: (so they could be neither matched nor excluded). It is counted over
+    #: the whole candidate set, not just the page of results, and a page
+    #: missing one facet counts here even when another facet would exclude
+    #: it. Zero without ``measured``.
+    measured_unknown: int
+    #: ``results`` was cut at ``limit``: more candidates matched than are
+    #: returned.
+    truncated: bool
 
 
 #: Shared by both style routes' responses.
@@ -619,10 +670,11 @@ class StyleHit(BaseModel):
     level: Literal["page", "component"]
     target_id: UUID
     site_id: UUID
-    domain: str
+    domain: str | None
     role: str | None
     token_distance: float
     labels: list[str]
+    confirmation: Confirmation
 
 
 class SimilarByStyleResponse(BaseModel):
@@ -646,6 +698,9 @@ class CompareRequest(_Strict):
 class TokenDifference(BaseModel):
     token: str
     ours: Any
+    #: The reference's value; ``"withheld"`` when the reference holds a
+    #: value there that this read does not serve (an unconfirmed site's
+    #: non-numeric value), as opposed to null for an absent token.
     reference: Any
 
 
@@ -653,11 +708,12 @@ class CompareHit(BaseModel):
     target_id: UUID
     level: Literal["page", "component"]
     site_id: UUID
-    domain: str
+    domain: str | None
     role: str | None
     token_distance: float
     differences: list[TokenDifference]
     labels: list[str]
+    confirmation: Confirmation
 
 
 class CompareResponse(BaseModel):
@@ -911,6 +967,11 @@ class JudgeBenchRunOut(_Out):
 
 
 class ExampleOut(BaseModel):
+    """A full example record: served for a confirmed reference site (or to an
+    operator's ``include_holdout`` read)."""
+
+    content: Literal["full"]
+    confirmation: Confirmation
     level: Level
     record: dict[str, Any]
     site: SiteOut
@@ -921,6 +982,65 @@ class ExampleOut(BaseModel):
     ratings: list[RatingOut]
     comparisons: list[ComparisonOut]
     personality: list[PersonalityOut]
+
+
+class SiteIdentityOut(BaseModel):
+    """What it takes to cite a site: no context, no tags."""
+
+    id: UUID
+    domain: str | None
+    tier: Tier
+
+
+class PageIdentityOut(BaseModel):
+    """What it takes to cite a page: no title, type, job or tags."""
+
+    id: UUID
+    site_id: UUID
+    #: ``scheme://host/path``, length-capped; null when not an http(s) URL.
+    url: str | None
+    captured_at: datetime | None
+    #: Short viewport tokens only (``desktop``, ``375x812``).
+    viewports: list[str]
+
+
+class MeasuredCaptureOut(BaseModel):
+    """One capture reduced to machine-measured numbers. Every field is an
+    identity or a number; no blob key, no text. Built only by
+    ``services.design_refs.measured_capture``."""
+
+    id: UUID
+    page_id: UUID
+    run_id: UUID
+    #: A short viewport token, else null.
+    viewport: str | None
+    captured_at: datetime
+    #: Numeric ``MEASURED_FACETS`` values only.
+    facets: dict[str, float]
+    #: ``facets@<n>`` when the worker stated one, else null.
+    facets_method: str | None
+    #: Numeric leaves only; null when the stored set is the stated-unknown
+    #: sentinel or held no number.
+    tokens: dict[str, Any] | None
+    tokens_state: Literal["measured", "unknown"]
+    layout_bands: list[Any]
+    motion_summary: dict[str, Any]
+    #: Leaves and keys the numeric filter removed from this capture.
+    dropped_non_numeric: int
+
+
+class MeasuredExampleOut(BaseModel):
+    """A page of an unconfirmed reference site: measured facts only. It has
+    no ``descriptions``, ``ratings``, ``comparisons``, ``personality`` or
+    ``components`` field, so absence cannot be read as "none exist"."""
+
+    content: Literal["measured_facts"]
+    confirmation: Literal["proposed"]
+    level: Literal["page"]
+    site: SiteIdentityOut
+    page: PageIdentityOut
+    captures: list[MeasuredCaptureOut]
+    labels: list[str]
 
 
 # ═════════════════════════════ takedown ═════════════════════════════
