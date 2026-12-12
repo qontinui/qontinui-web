@@ -106,13 +106,14 @@ jobs:
     # 10.8-11.8 min instead of ~5 and the crawl was still passing route by route
     # when the 35-min budget cancelled it (runs 48815329249, 48814741192),
     # so every candidate timed out without a verdict.
-    # 55 → 65 for the end-of-crawl re-sample of crawl navigation timeouts
+    # 55 → 70 for the end-of-crawl re-sample of crawl navigation timeouts
     # (plan 2026-12-05-spec-ci-crawl-nav-timeouts-resampled-at-end-of-crawl,
     # D4): the re-sample pass is bounded at 10 min on top of the first pass,
-    # and a job-level timeout ends the job `cancelled` with no report, which
+    # can overrun that by one 60 s navigation plus its re-probes, and a
+    # job-level timeout ends the job `cancelled` with no report, which
     # is a worse red than the one the re-sample removes. Keep in step with
     # JOB_TIMEOUT_MINUTES in the timeout-explainer step below.
-    timeout-minutes: 65
+    timeout-minutes: 70
 
     services:
       postgres:
@@ -934,7 +935,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JOB_STATUS: ${{ job.status }}
           # declared at this job's `timeout-minutes`.
-          JOB_TIMEOUT_MINUTES: '65'
+          JOB_TIMEOUT_MINUTES: '70'
           EXTERNAL_CANCEL_NOTE: >-
             this workflow's `concurrency:` block sets `cancel-in-progress` from the expression `github.event_name == 'pull_request' && github.run_attempt == 1`, so whether GitHub auto-supersedes is decided per run and cannot be stated as fixed here - on a first-attempt pull_request run a newer push to the same PR supersedes it (and a reopen supersedes the same-head run it re-does); every other run (push, schedule, dispatch, any re-run) is alone in a per-run group and is never auto-superseded or reaped while pending, so a manual cancel or coord's merge train reaping a merge-candidate/* ref are the remaining external causes
           # `<step name>|<outcome>|<conclusion>` per apt-dependent step in this

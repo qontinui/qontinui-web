@@ -2200,13 +2200,14 @@ async function main(): Promise<number> {
     }
   };
   // Take everything captured since the last slice, re-probe its gateway-class
-  // entries, and hand each back to the crawl route that issued it. An entry
-  // with no crawl issuer goes to `orphanOwner` when one is given (as it would
-  // have in that route's own slice); otherwise it is returned, unattributed.
+  // entries, and hand each back to the crawl route that issued it; an entry
+  // with no crawl issuer goes to `orphanOwner`, as it would have in that
+  // route's own slice. Call it only while the page is on an app route: the
+  // re-probe fetches from the page.
   const drainServerErrorsToIssuers = async (
     deliveredDuring: string,
-    orphanOwner: string | null
-  ): Promise<ServerErrorEntry[]> => {
+    orphanOwner: string
+  ): Promise<void> => {
     const sliceEnd = serverErrors.length;
     const { kept, dropped } = await confirmGatewayPersistence(
       page,
@@ -2218,17 +2219,14 @@ async function main(): Promise<number> {
         `[spec-ci] crawl (${deliveredDuring}) gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
       );
     }
-    const issuers = new Set(crawlAttemptBySpecId.keys());
-    if (orphanOwner !== null) {
-      returnLateServerErrors(
-        groupTailByIssuer(kept, orphanOwner, issuers),
-        deliveredDuring
-      );
-      return [];
-    }
-    const { current: orphans, late } = assignToIssuer(kept, null, issuers);
-    returnLateServerErrors(late, deliveredDuring);
-    return orphans;
+    returnLateServerErrors(
+      groupTailByIssuer(
+        kept,
+        orphanOwner,
+        new Set(crawlAttemptBySpecId.keys())
+      ),
+      deliveredDuring
+    );
   };
 
   // One visit of one crawl route. The crawl loop calls it once per route, and
@@ -2386,10 +2384,16 @@ async function main(): Promise<number> {
     revisit: (first) => visitCrawlRoute(first.route),
     sleep: async (ms) => {
       // Park the page on about:blank so the last crawled route runs nothing
-      // during the separation sleep. A late 5xx a crawl route issued goes back
-      // to that route; anything else captured in this window lands in no
-      // route's slice, so it is counted and logged, not dropped.
+      // during the separation sleep. A 5xx captured in this window is NOT
+      // drained here: a gateway re-probe from about:blank always fails, so it
+      // could never clear a transient 502/503/504. It stays past the server
+      // cursor, and the first re-visit's slice takes it — re-probed from that
+      // visit's page (a real app page when the re-visit navigates) and handed
+      // back to its issuing route by assignToIssuer.
+      // Console errors here land in no route's slice; they are counted and
+      // logged.
       const consoleAtSleep = criticalConsole.length;
+      const serverAtSleep = serverErrors.length;
       captureCtx.specId = "crawl:resample-sleep";
       await page.goto("about:blank").catch((e: unknown) => {
         process.stderr.write(
@@ -2401,9 +2405,7 @@ async function main(): Promise<number> {
       );
       await new Promise<void>((resolve) => setTimeout(resolve, ms));
       const sleepConsole = criticalConsole.length - consoleAtSleep;
-      const sleepServer = (
-        await drainServerErrorsToIssuers("the re-sample sleep", null)
-      ).length;
+      const sleepServer = serverErrors.length - serverAtSleep;
       if (sleepConsole > 0 || sleepServer > 0) {
         process.stderr.write(
           `[spec-ci] crawl RESAMPLE sleep-window events: ${sleepConsole} console ${sleepServer} server\n`
