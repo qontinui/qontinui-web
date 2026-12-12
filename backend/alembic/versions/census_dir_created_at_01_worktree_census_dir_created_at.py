@@ -1,13 +1,16 @@
 """census dir_created_at 01 — coord.worktree_census birth time of the observed directory
 
 Revision ID: census_dir_created_at_01
-Revises: coordmem_02
+Revises: saved_session_lists_01
 Create Date: 2026-10-14 (re-pointed 2026-11-27)
 
 Phase 2a of plan
 ``2026-10-14-declared-sibling-worktree-reaped-while-its-allocation-is-held``.
 
-Adds one nullable column to the append-only ``coord.worktree_census`` oplog:
+Adds one nullable column to the append-only ``coord.worktree_census`` oplog,
+and the same column to its split tables ``coord.worktree_census_latest`` and
+``coord.worktree_census_history`` (which must mirror the legacy census's
+columns; ``wtcensus_split_01`` and ``wtcensus_volpath_01`` set that rule):
 
 * ``dir_created_at TIMESTAMPTZ NULL`` — the birth time of the directory the
   runner observed at that census row's path. The runner reads it as the mtime
@@ -62,21 +65,45 @@ revision: str = "census_dir_created_at_01"
 # formatter-wrapped `down_revision = (\n "..."\n)` yielded no parent and
 # counted as a second head. Coord fixed that (see
 # plan_library_06_scan_root_slug_census.py); one line keeps a coord rollback safe.
-down_revision: str | Sequence[str] | None = "coordmem_02"
+down_revision: str | Sequence[str] | None = "saved_session_lists_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_TABLE = "coord.worktree_census"
-_COLUMN = "dir_created_at"
+# Every SQL string below is a STATIC literal: the coord merge-train migration
+# classifier extracts string literals from each execute call and rejects a call
+# with none as dynamic. Same shape as wtcensus_volpath_01.
 
 
 def upgrade() -> None:
-    """Add the nullable birth time. NULL means "not observed"."""
+    """Add the nullable birth time to the three census tables. NULL means "not observed"."""
+    # coord writes these tables on every census walk; bound the lock wait so a
+    # blocked apply fails fast instead of queueing in front of coord.
+    op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute(
-        f"ALTER TABLE {_TABLE} ADD COLUMN IF NOT EXISTS {_COLUMN} TIMESTAMPTZ NULL"
+        "ALTER TABLE coord.worktree_census "
+        "ADD COLUMN IF NOT EXISTS dir_created_at TIMESTAMPTZ NULL"
     )
+    op.execute(
+        "ALTER TABLE coord.worktree_census_latest "
+        "ADD COLUMN IF NOT EXISTS dir_created_at TIMESTAMPTZ NULL"
+    )
+    op.execute(
+        "ALTER TABLE coord.worktree_census_history "
+        "ADD COLUMN IF NOT EXISTS dir_created_at TIMESTAMPTZ NULL"
+    )
+    op.execute("SET LOCAL lock_timeout = DEFAULT")
 
 
 def downgrade() -> None:
-    """Drop it. Roll the coord build that reads it back first."""
-    op.execute(f"ALTER TABLE {_TABLE} DROP COLUMN IF EXISTS {_COLUMN}")
+    """Drop it from the three census tables. Roll the coord build that reads it back first."""
+    op.execute("SET LOCAL lock_timeout = '3s'")
+    op.execute(
+        "ALTER TABLE coord.worktree_census_history DROP COLUMN IF EXISTS dir_created_at"
+    )
+    op.execute(
+        "ALTER TABLE coord.worktree_census_latest DROP COLUMN IF EXISTS dir_created_at"
+    )
+    op.execute(
+        "ALTER TABLE coord.worktree_census DROP COLUMN IF EXISTS dir_created_at"
+    )
+    op.execute("SET LOCAL lock_timeout = DEFAULT")

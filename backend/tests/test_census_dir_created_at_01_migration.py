@@ -54,10 +54,13 @@ from tests._alembic_harness import (
 # `test_the_pinned_parent_matches_the_revisions_down_revision` below enforces
 # it.
 _REVISION_ID = "census_dir_created_at_01"
-_PARENT_REVISION_ID = "coordmem_02"
+_PARENT_REVISION_ID = "saved_session_lists_01"
 _REVISION_FILENAME = "census_dir_created_at_01_worktree_census_dir_created_at.py"
 
 _TABLE = "worktree_census"
+# The split tables mirror the legacy census's columns (wtcensus_split_01), so
+# the column is added to them too, with the same shape.
+_SPLIT_TABLES = ("worktree_census_latest", "worktree_census_history")
 _COLUMN = "dir_created_at"
 
 
@@ -96,8 +99,8 @@ def test_the_down_revision_is_on_one_line() -> None:
     )
 
 
-def _columns(engine: Engine) -> set[str]:
-    """Every column name on ``coord.worktree_census``."""
+def _columns(engine: Engine, table: str = _TABLE) -> set[str]:
+    """Every column name on ``coord.<table>`` (default the legacy census)."""
     with engine.connect() as conn:
         rows = conn.execute(
             text(
@@ -107,7 +110,7 @@ def _columns(engine: Engine) -> set[str]:
                  WHERE table_schema = 'coord' AND table_name = :table
                 """
             ),
-            {"table": _TABLE},
+            {"table": table},
         ).all()
     return {r[0] for r in rows}
 
@@ -142,6 +145,10 @@ def test_census_dir_created_at_01_adds_nullable_birth_time() -> None:
         )
         columns_at_parent = _columns(engine)
         assert columns_at_parent, "coord.worktree_census must exist at the parent"
+        split_at_parent = {t: _columns(engine, t) for t in _SPLIT_TABLES}
+        for t, cols in split_at_parent.items():
+            assert cols, f"coord.{t} must exist at the parent"
+            assert _COLUMN not in cols, f"{t}.{_COLUMN} must not exist before {_REVISION_ID}"
 
         # ----------------------------------------------------------------
         # 2. Apply the revision.
@@ -162,6 +169,13 @@ def test_census_dir_created_at_01_adds_nullable_birth_time() -> None:
         assert _columns(engine) == columns_at_parent | {_COLUMN}, (
             "the revision adds exactly one column"
         )
+        for t in _SPLIT_TABLES:
+            assert column_info(engine, t, _COLUMN) == info, (
+                f"coord.{t}.{_COLUMN} must have the legacy column's shape"
+            )
+            assert _columns(engine, t) == split_at_parent[t] | {_COLUMN}, (
+                f"the revision adds exactly one column to coord.{t}"
+            )
 
         # ----------------------------------------------------------------
         # 3. Re-run over its own output (case 4). `stamp` rewinds only the
@@ -184,9 +198,15 @@ def test_census_dir_created_at_01_adds_nullable_birth_time() -> None:
         assert _columns(engine) == columns_at_parent, (
             "downgrade must leave every other column of the table in place"
         )
+        for t in _SPLIT_TABLES:
+            assert _columns(engine, t) == split_at_parent[t], (
+                f"downgrade restores coord.{t} exactly"
+            )
 
         # ----------------------------------------------------------------
         # 5. Re-upgrade — the column comes back with the same shape.
         # ----------------------------------------------------------------
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert column_info(engine, _TABLE, _COLUMN) == info
+        for t in _SPLIT_TABLES:
+            assert column_info(engine, t, _COLUMN) == info
