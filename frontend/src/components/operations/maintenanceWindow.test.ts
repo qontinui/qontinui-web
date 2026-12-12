@@ -1526,6 +1526,21 @@ describe("coord's final contract — label rows and error codes", () => {
       })
     )!.levers.ci.labels[0];
 
+  it("a label held off by the machine's role reads as kept off and does not route", () => {
+    const l = row({
+      outcome: "held_by_role",
+      detail:
+        "not restored: the machine's dispatch role closes the ci lane; it is restored when the role reopens ci",
+    });
+    // A known outcome, not UNKNOWN…
+    expect(l.outcome).toBe("held_by_role");
+    expect(labelOutcomeLabel(l)).toBe(
+      "kept off — this machine's role closes CI; restored when the role reopens CI"
+    );
+    // …and the label is off, so the repo does not route here.
+    expect(stillRoutingCount([l])).toBe(0);
+  });
+
   it("a pending removal reads 'removal in progress' and still routes", () => {
     const l = row({ outcome: "removed", detail: "pending: write sent" });
     expect(labelOutcomeLabel(l)).toBe("removal in progress");
