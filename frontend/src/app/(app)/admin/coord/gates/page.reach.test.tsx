@@ -377,6 +377,13 @@ const rowIds = () =>
     .filter((r) => !r.closest('[data-testid="gates-linked"]'))
     .map((r) => r.textContent ?? "");
 
+// These reach tests drive the page through several reads each, and on a loaded
+// CI shard a different one times out at the global 20 s bound on each run
+// (2026-12-11, run 48829694498: 24b/24c on attempt 1, 52 on attempt 2) with no
+// code change under test. Same remedy as the spawns presentation test
+// (73a3c560): a real hang still fails, at 60 s.
+vi.setConfig({ testTimeout: 60_000 });
+
 beforeEach(() => {
   coordOverview.mockReset();
   searchParams = new URLSearchParams();

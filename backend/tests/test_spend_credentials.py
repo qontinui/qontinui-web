@@ -371,6 +371,14 @@ class TestLinkAccount:
             "org": False,
         }
         assert "Administration: Read-only" in github["help"]
+        # The issued ExternalId is a project administrator's read only: an
+        # operator gets null (withheld) on every connector, never {}.
+        aws = next(
+            c for c in listing.json()["connectors"] if c["key"] == "aws_cost_explorer"
+        )
+        assert aws["issued"] is None
+        assert github["issued"] is None
+        assert all(c["issued"] is None for c in listing.json()["connectors"])
 
     async def test_an_unknown_connector_is_404(self, admin) -> None:
         resp = await admin.get(f"{SPEND}/connectors/nope/credential")
@@ -1884,3 +1892,390 @@ class TestReviewRound:
         )
         domains = {d["name"]: d for d in run.facts["domains"]}
         assert domains["example.io"]["auto_renew"] is False
+
+
+# ===========================================================================
+# Plan 2026-12-08-spend-vault-caches-absence-and-externalid-is-admin-only
+# Phase 1 — an absence is cached for 60 s; the collector and link read fresh
+# ===========================================================================
+
+
+class _Clock:
+    """A controllable clock for ``credentials._monotonic`` (the module seam —
+    never ``time.monotonic`` itself, which asyncio reads too)."""
+
+    def __init__(self) -> None:
+        self.now = 1_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class TestAbsenceCache:
+    GITHUB = f"qontinui/development/web/spend/{TENANT_A}/github_billing"
+
+    @pytest.fixture()
+    def vault(self):
+        """A MemoryStore that counts ``get`` and can be made to deny."""
+        from app.spend import credentials
+
+        class CountingStore(credentials.MemoryStore):
+            def __init__(self) -> None:
+                super().__init__()
+                self.gets: list[str] = []
+                self.deny = False
+
+            async def get(self, name: str) -> str | None:
+                self.gets.append(name)
+                if self.deny:
+                    raise credentials.StoreUnavailable(
+                        "store_forbidden", "AccessDenied"
+                    )
+                return await super().get(name)
+
+        store = CountingStore()
+        credentials.set_store(store)
+        return store
+
+    @pytest.fixture()
+    def clock(self, monkeypatch: pytest.MonkeyPatch) -> _Clock:
+        from app.spend import credentials
+
+        c = _Clock()
+        monkeypatch.setattr(credentials, "_monotonic", c)
+        return c
+
+    async def test_1_two_status_reads_of_an_unlinked_connector_read_once(
+        self, vault
+    ) -> None:
+        from app.spend import credentials
+
+        first = await credentials.status(TENANT_A, "github_billing")
+        second = await credentials.status(TENANT_A, "github_billing")
+        assert first.status == second.status == "not_linked"
+        assert vault.gets == [self.GITHUB]
+
+    async def test_2_two_summary_reads_read_an_unlinked_connector_once(
+        self, admin, vault
+    ) -> None:
+        await _vendor(admin, "GitHub", "github_billing", "source_hosting", {"org": "o"})
+        for _ in range(2):
+            summary = await _summary(admin)
+            assert summary["vendors"][0]["credential_status"] == "not_linked"
+        assert vault.gets.count(self.GITHUB) == 1
+
+    async def test_3_a_link_after_a_cached_absence_reads_linked_at_once(
+        self, async_db_session, admin, provider, vault
+    ) -> None:
+        from app.spend import credentials
+
+        provider(_github_ok)
+        assert (await credentials.status(TENANT_A, "github_billing")).status == (
+            "not_linked"
+        )
+        assert vault.gets == [self.GITHUB]
+        resp = await admin.put(
+            f"{SPEND}/connectors/github_billing/credential",
+            json={"credential": {"token": SENTINEL, "org": "o"}},
+        )
+        assert resp.status_code == 200, resp.text
+        # The link route's own ``before`` read is fresh: exactly one more get.
+        assert vault.gets == [self.GITHUB, self.GITHUB]
+        after = await credentials.status(TENANT_A, "github_billing")
+        assert (after.status, after.arm) == ("linked", "secret")
+        assert vault.gets == [self.GITHUB, self.GITHUB]
+        action = (
+            await async_db_session.execute(
+                text(
+                    "SELECT action FROM overview.change_log "
+                    "WHERE resource = 'spend_credentials'"
+                )
+            )
+        ).scalar_one()
+        assert action == "create"
+
+    async def test_4_an_unlink_after_a_cached_value_reads_not_linked_at_once(
+        self, admin, provider, vault
+    ) -> None:
+        from app.spend import credentials
+
+        provider(_github_ok)
+        resp = await admin.put(
+            f"{SPEND}/connectors/github_billing/credential",
+            json={"credential": {"token": SENTINEL, "org": "o"}},
+        )
+        assert resp.status_code == 200, resp.text
+        assert (await credentials.status(TENANT_A, "github_billing")).status == (
+            "linked"
+        )
+        vault.gets.clear()
+        gone = await admin.delete(f"{SPEND}/connectors/github_billing/credential")
+        assert gone.status_code == 200, gone.text
+        assert gone.json()["status"] == "not_linked"
+        assert (await credentials.status(TENANT_A, "github_billing")).status == (
+            "not_linked"
+        )
+        assert vault.gets == []
+
+    async def test_5_a_fresh_resolve_always_reads_the_vault(self, vault) -> None:
+        from app.spend import credentials
+
+        for _ in range(2):
+            assert (
+                await credentials.resolve(TENANT_A, "github_billing", fresh=True)
+                is None
+            )
+        assert vault.gets == [self.GITHUB, self.GITHUB]
+
+    async def test_6_an_absence_expires_after_sixty_seconds(self, vault, clock) -> None:
+        from app.spend import credentials
+
+        await credentials.status(TENANT_A, "github_billing")
+        clock.now += 59.0
+        await credentials.status(TENANT_A, "github_billing")
+        assert len(vault.gets) == 1
+        clock.now += 2.0  # 61 s after the first read
+        await credentials.status(TENANT_A, "github_billing")
+        assert len(vault.gets) == 2
+
+    async def test_7_another_replicas_link_is_seen_once_the_absence_expires(
+        self, vault, clock
+    ) -> None:
+        from app.spend import credentials
+
+        assert (await credentials.status(TENANT_A, "github_billing")).status == (
+            "not_linked"
+        )
+        # Written behind this replica's cache, as another replica's link is.
+        vault.values[self.GITHUB] = json.dumps({"token": SENTINEL, "org": "o"})
+        clock.now += 59.0
+        assert (await credentials.status(TENANT_A, "github_billing")).status == (
+            "not_linked"
+        )
+        clock.now += 2.0
+        after = await credentials.status(TENANT_A, "github_billing")
+        assert (after.status, after.arm) == ("linked", "secret")
+
+    async def test_8_the_pinned_tenant_reads_task_role_from_a_cached_absence(
+        self, vault, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from app.core.config import settings
+        from app.spend import credentials
+
+        monkeypatch.setattr(settings, "SPEND_AWS_TASK_ROLE_TENANT_ID", str(TENANT_A))
+        for _ in range(2):
+            got = await credentials.status(TENANT_A, "aws_cost_explorer")
+            assert (got.status, got.arm) == ("linked", "task_role")
+        assert len(vault.gets) == 1
+
+    async def test_9_a_fresh_failure_drops_a_cached_absence(self, vault) -> None:
+        from app.spend import credentials
+
+        assert (await credentials.status(TENANT_A, "github_billing")).status == (
+            "not_linked"
+        )
+        vault.deny = True
+        with pytest.raises(credentials.StoreUnavailable):
+            await credentials.resolve(TENANT_A, "github_billing", fresh=True)
+        after = await credentials.status(TENANT_A, "github_billing")
+        assert after.status == "error:store_forbidden"
+
+
+# ===========================================================================
+# Phase 2 — the issued ExternalId is served to project administrators only
+# ===========================================================================
+
+
+class TestIssuedIsAdminOnly:
+    @pytest_asyncio.fixture()
+    async def staff_user(self, async_db_session: AsyncSession):
+        from app.models.user import User
+
+        user = User(
+            email=f"staff_{uuid4().hex[:8]}@example.com",
+            username=f"staff_{uuid4().hex[:8]}",
+            full_name="Staff Tester",
+            is_active=True,
+            is_verified=True,
+            is_superuser=True,
+        )
+        async_db_session.add(user)
+        await async_db_session.commit()
+        await async_db_session.refresh(user)
+        return user
+
+    @pytest.mark.parametrize(
+        ("principal", "sees"),
+        [
+            ("admin", True),
+            ("staff", True),
+            ("operator", False),
+            ("device_for_admin", False),
+            ("device_for_operator", False),
+        ],
+    )
+    async def test_issued_is_served_to_project_admins_only(
+        self, async_db_session, api_user, staff_user, principal: str, sees: bool
+    ) -> None:
+        from app.overview.permissions import (
+            OverviewPrincipal,
+            get_overview_principal,
+        )
+        from app.spend.connectors import aws_cost_explorer as aws
+
+        user = staff_user if principal == "staff" else api_user
+        roles: tuple[str, ...] = {
+            "admin": ("admin",),
+            "staff": (),
+            "operator": ("operator",),
+            "device_for_admin": ("admin",),
+            "device_for_operator": ("operator",),
+        }[principal]
+        app = _app(async_db_session, user, TENANT_A, roles)
+        if principal.startswith("device_"):
+            app.dependency_overrides[get_overview_principal] = (
+                lambda: OverviewPrincipal(
+                    kind="device",
+                    user=user,
+                    device_id=uuid4(),
+                    claims={"sub_type": "device"},
+                    token="device-bearer-123",
+                )
+            )
+        async with _client(app) as client:
+            listing = await client.get(f"{SPEND}/connectors")
+        assert listing.status_code == 200, listing.text
+        by_key = {c["key"]: c for c in listing.json()["connectors"]}
+        # The key is always present; only its value is withheld.
+        assert all("issued" in c for c in by_key.values())
+        if sees:
+            assert by_key["aws_cost_explorer"]["issued"] == {
+                "external_id": aws.external_id_for(TENANT_A)
+            }
+            # A connector that issues nothing reads {}, not null.
+            assert by_key["github_billing"]["issued"] == {}
+        else:
+            assert all(c["issued"] is None for c in by_key.values())
+
+
+class TestReadInFlightAcrossAWrite:
+    """A vault read in flight while link/unlink completes on the same replica
+    must not cache its older answer over the write's (the generation guard)."""
+
+    GITHUB = f"qontinui/development/web/spend/{TENANT_A}/github_billing"
+
+    @pytest.fixture()
+    def gated(self):
+        import asyncio
+
+        from app.spend import credentials
+
+        class GatedStore(credentials.MemoryStore):
+            """The next ``get`` reads its value, then waits on ``release``
+            (and then raises ``StoreUnavailable`` when ``fail`` is set)."""
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.armed = False
+                self.fail = False
+                self.entered = asyncio.Event()
+                self.release = asyncio.Event()
+
+            async def get(self, name: str) -> str | None:
+                value = self.values.get(name)
+                if self.armed:
+                    self.armed = False
+                    self.entered.set()
+                    await self.release.wait()
+                    if self.fail:
+                        raise credentials.StoreUnavailable(
+                            "store_forbidden", "AccessDenied"
+                        )
+                return value
+
+        store = GatedStore()
+        credentials.set_store(store)
+        return store
+
+    async def test_a_read_in_flight_across_a_link_does_not_cache_absence(
+        self, gated, provider
+    ) -> None:
+        import asyncio
+
+        from app.spend import credentials
+
+        provider(_github_ok)
+        gated.armed = True
+        racing = asyncio.create_task(credentials.status(TENANT_A, "github_billing"))
+        await asyncio.wait_for(gated.entered.wait(), 5)
+        linked = await credentials.link(
+            TENANT_A, "github_billing", {"token": SENTINEL, "org": "o"}, {}
+        )
+        assert linked.status == "linked"
+        gated.release.set()
+        racing_status = await asyncio.wait_for(racing, 5)
+        assert racing_status.status == "not_linked"  # it read before the link
+        after = await credentials.status(TENANT_A, "github_billing")
+        assert (after.status, after.arm) == ("linked", "secret")
+
+    async def test_a_read_in_flight_across_an_unlink_does_not_recache_the_value(
+        self, gated
+    ) -> None:
+        import asyncio
+
+        from app.spend import credentials
+
+        gated.values[self.GITHUB] = json.dumps({"token": SENTINEL, "org": "o"})
+        gated.armed = True
+        racing = asyncio.create_task(credentials.status(TENANT_A, "github_billing"))
+        await asyncio.wait_for(gated.entered.wait(), 5)
+        assert await credentials.unlink(TENANT_A, "github_billing") is True
+        gated.release.set()
+        racing_status = await asyncio.wait_for(racing, 5)
+        assert racing_status.status == "linked"  # it read before the unlink
+        after = await credentials.status(TENANT_A, "github_billing")
+        assert after.status == "not_linked"
+
+    async def test_a_failing_read_in_flight_across_a_link_records_no_error(
+        self, gated, provider
+    ) -> None:
+        import asyncio
+
+        from app.spend import credentials
+
+        provider(_github_ok)
+        gated.armed = gated.fail = True
+        racing = asyncio.create_task(credentials.status(TENANT_A, "github_billing"))
+        await asyncio.wait_for(gated.entered.wait(), 5)
+        await credentials.link(
+            TENANT_A, "github_billing", {"token": SENTINEL, "org": "o"}, {}
+        )
+        gated.release.set()
+        # status() turns the vault failure into a typed error status.
+        racing_status = await asyncio.wait_for(racing, 5)
+        assert racing_status.status == "error:store_forbidden"
+        # The stale failure is not recorded (status() reads the cached value
+        # before ``_errors``, so only the map itself can show it).
+        assert (TENANT_A, "github_billing") not in credentials._errors
+        after = await credentials.status(TENANT_A, "github_billing")
+        assert (after.status, after.arm) == ("linked", "secret")
+
+    async def test_a_failing_read_in_flight_across_an_unlink_records_no_error(
+        self, gated
+    ) -> None:
+        import asyncio
+
+        from app.spend import credentials
+
+        gated.values[self.GITHUB] = json.dumps({"token": SENTINEL, "org": "o"})
+        gated.armed = gated.fail = True
+        racing = asyncio.create_task(credentials.status(TENANT_A, "github_billing"))
+        await asyncio.wait_for(gated.entered.wait(), 5)
+        assert await credentials.unlink(TENANT_A, "github_billing") is True
+        gated.release.set()
+        racing_status = await asyncio.wait_for(racing, 5)
+        assert racing_status.status == "error:store_forbidden"
+        # The stale failure must not drop unlink's cached absence nor record
+        # an error over it.
+        after = await credentials.status(TENANT_A, "github_billing")
+        assert after.status == "not_linked"

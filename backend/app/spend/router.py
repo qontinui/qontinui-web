@@ -678,7 +678,14 @@ async def list_connectors(
     access: OverviewAccess = Depends(get_overview_access),
 ) -> dict[str, Any]:
     """Every connector, the fields its "Link account" form asks for, and the
-    exact scope to grant. No credential state and no values."""
+    exact scope to grant. No credential state and no values.
+
+    ``issued`` carries the values qontinui issues this project (the AWS
+    ExternalId) to a project administrator only. It is ``null`` when the
+    caller is not a project administrator (withheld; says nothing about
+    whether anything is issued), and, for an administrator, ``{}`` when the
+    connector issues nothing."""
+    show_issued = access.can_edit("project_admin")
     return {
         "connectors": [
             {
@@ -690,11 +697,18 @@ async def list_connectors(
                 "pulled_by_server": spec.fetch is not None,
                 "help": spec.credential_help,
                 # Values qontinui ISSUES this project (the AWS ExternalId) —
-                # not secrets, shown so the tenant can configure its side.
+                # not secrets, shown so the tenant's administrator can
+                # configure its side. Least privilege: ``None`` (withheld,
+                # whether or not anything is issued) for anyone else, never
+                # ``{}`` (which tells an administrator nothing is issued).
                 "issued": (
-                    spec.issued_fields(access.tenant_id)
-                    if spec.issued_fields is not None
-                    else {}
+                    (
+                        spec.issued_fields(access.tenant_id)
+                        if spec.issued_fields is not None
+                        else {}
+                    )
+                    if show_issued
+                    else None
                 ),
                 "fields": [
                     {
@@ -780,7 +794,9 @@ async def link_credential(
     submitted: Any = body.pop("credential")
     body = None
     raw = b""
-    before = await credentials.status(access.tenant_id, connector)
+    # Fresh: the change log's create/update label must come from the vault,
+    # not from a cached answer another replica's link may have outdated.
+    before = await credentials.status(access.tenant_id, connector, fresh=True)
     # Whether this is a relink, decided from the same record the collector
     # reads (not the per-process vault cache) and BEFORE the vault put: a
     # database that cannot answer fails the route while nothing is stored.
