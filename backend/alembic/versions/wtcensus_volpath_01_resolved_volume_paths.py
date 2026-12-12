@@ -72,29 +72,73 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Add both resolved-path columns to the three census tables."""
-    # coord writes these tables on every census walk; bound the lock wait so a
-    # blocked apply fails fast instead of queueing in front of coord.
+    # coord writes these tables on every census walk; bound each lock wait to 3s
+    # so a blocked ALTER never queues long in front of coord, and retry each
+    # ALTER (30 attempts, 2s apart) because a single attempt lost the race on
+    # staging twice (main 4962c408e: LockNotAvailable on worktree_census).
     op.execute("SET LOCAL lock_timeout = '3s'")
 
     op.execute(
         """
-        ALTER TABLE coord.worktree_census
-            ADD COLUMN IF NOT EXISTS build_target_volume_path TEXT,
-            ADD COLUMN IF NOT EXISTS worktree_volume_path TEXT
+        DO $$
+        BEGIN
+            FOR i IN 1..30 LOOP
+                BEGIN
+                    ALTER TABLE coord.worktree_census
+                        ADD COLUMN IF NOT EXISTS build_target_volume_path TEXT,
+                        ADD COLUMN IF NOT EXISTS worktree_volume_path TEXT;
+                    EXIT;
+                EXCEPTION WHEN lock_not_available THEN
+                    IF i = 30 THEN
+                        RAISE;
+                    END IF;
+                    PERFORM pg_sleep(2);
+                END;
+            END LOOP;
+        END
+        $$
         """
     )
     op.execute(
         """
-        ALTER TABLE coord.worktree_census_latest
-            ADD COLUMN IF NOT EXISTS build_target_volume_path TEXT,
-            ADD COLUMN IF NOT EXISTS worktree_volume_path TEXT
+        DO $$
+        BEGIN
+            FOR i IN 1..30 LOOP
+                BEGIN
+                    ALTER TABLE coord.worktree_census_latest
+                        ADD COLUMN IF NOT EXISTS build_target_volume_path TEXT,
+                        ADD COLUMN IF NOT EXISTS worktree_volume_path TEXT;
+                    EXIT;
+                EXCEPTION WHEN lock_not_available THEN
+                    IF i = 30 THEN
+                        RAISE;
+                    END IF;
+                    PERFORM pg_sleep(2);
+                END;
+            END LOOP;
+        END
+        $$
         """
     )
     op.execute(
         """
-        ALTER TABLE coord.worktree_census_history
-            ADD COLUMN IF NOT EXISTS build_target_volume_path TEXT,
-            ADD COLUMN IF NOT EXISTS worktree_volume_path TEXT
+        DO $$
+        BEGIN
+            FOR i IN 1..30 LOOP
+                BEGIN
+                    ALTER TABLE coord.worktree_census_history
+                        ADD COLUMN IF NOT EXISTS build_target_volume_path TEXT,
+                        ADD COLUMN IF NOT EXISTS worktree_volume_path TEXT;
+                    EXIT;
+                EXCEPTION WHEN lock_not_available THEN
+                    IF i = 30 THEN
+                        RAISE;
+                    END IF;
+                    PERFORM pg_sleep(2);
+                END;
+            END LOOP;
+        END
+        $$
         """
     )
 
