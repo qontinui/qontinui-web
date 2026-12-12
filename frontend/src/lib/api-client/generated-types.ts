@@ -9021,84 +9021,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integration-testing/execute": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Execute Mock Workflow
-         * @description Return simulated execution data for a workflow (placeholder endpoint).
-         *
-         *     **Authentication:** JWT token required
-         *
-         *     This endpoint returns mock execution data for UI visualization.
-         *
-         *     Note: This is a placeholder that returns simulated data.
-         */
-        post: operations["api_v1_integration_testing_execute_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integration-testing/reports/pdf": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Generate Pdf Report Endpoint
-         * @description Generate PDF report for config test execution results.
-         *
-         *     **Authentication:** JWT token required
-         *
-         *     This endpoint accepts execution results and generates a comprehensive PDF report
-         *     including executive summary, coverage analysis, action timeline, and recommendations.
-         *
-         *     The PDF is streamed directly for immediate download.
-         */
-        post: operations["api_v1_integration_testing_reports_pdf_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integration-testing/reports/pdf/async": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Generate Pdf Report Async
-         * @description Generate PDF report asynchronously for large reports.
-         *
-         *     **Authentication:** JWT token required
-         *
-         *     This endpoint queues PDF generation as a background task and returns immediately.
-         *     Use the returned report_id to check status and download when ready.
-         */
-        post: operations["api_v1_integration_testing_reports_pdf_async_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/integration-testing/snapshots/{run_id}/screenshot/{screenshot_path}": {
         parameters: {
             query?: never;
@@ -19440,7 +19362,10 @@ export interface paths {
          *     without one is refused (403 ``not_shared_with_you``, by
          *     :func:`get_overview_access`) for every resource, ``marked`` ones too:
          *     each row carries a write's before and after values, which would show an
-         *     unshared document's text.
+         *     unshared document's text. Served as the records' own reads are: a resource
+         *     whose reads withhold text naming the project's current confidential terms
+         *     (``served_text``) has the same fields withheld from the copies here, which
+         *     were logged before a term may have been added.
          */
         get: operations["api_v1_overview_change_log_get"];
         put?: never;
@@ -19988,6 +19913,166 @@ export interface paths {
         head?: never;
         /** Update Recurring Costs */
         patch: operations["api_v1_overview_recurring_costs_record_id_patch"];
+        trace?: never;
+    };
+    "/api/v1/overview/report-snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Report Snapshots */
+        get: operations["api_v1_overview_report_snapshots_get"];
+        put?: never;
+        /** Create Report Snapshots */
+        post: operations["api_v1_overview_report_snapshots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/report-snapshots/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Report Snapshots */
+        get: operations["api_v1_overview_report_snapshots_record_id_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Report Snapshots */
+        patch: operations["api_v1_overview_report_snapshots_record_id_patch"];
+        trace?: never;
+    };
+    "/api/v1/overview/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reports */
+        get: operations["api_v1_overview_reports_get"];
+        put?: never;
+        /** Create Reports */
+        post: operations["api_v1_overview_reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/reports/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Reports */
+        get: operations["api_v1_overview_reports_record_id_get"];
+        put?: never;
+        post?: never;
+        /** Delete Reports */
+        delete: operations["api_v1_overview_reports_record_id_delete"];
+        options?: never;
+        head?: never;
+        /** Update Reports */
+        patch: operations["api_v1_overview_reports_record_id_patch"];
+        trace?: never;
+    };
+    "/api/v1/overview/reports/{report_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Report Versions
+         * @description Every version of a report's narrative, newest first. A title naming
+         *     one of the project's current confidential terms reads ``[withheld]``.
+         */
+        get: operations["api_v1_overview_reports_report_id_versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/reports/{report_id}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Report Version
+         * @description One version of a report's narrative. A field naming one of the
+         *     project's current confidential terms reads ``[withheld]``.
+         */
+        get: operations["api_v1_overview_reports_report_id_versions_version_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/reports/{report_id}/versions/{version}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revert Report
+         * @description Restore an earlier version of the narrative by writing it as a NEW
+         *     version, under the same contract as any write: ``If-Match`` names the
+         *     version the reader saw, and a report that has moved on is a 409 carrying
+         *     the server's copy. The restored narrative is scanned as any write is.
+         */
+        post: operations["api_v1_overview_reports_report_id_versions_version_revert_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/reports/{report_id}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Report View
+         * @description The report and its stops in time order, each with what changed since
+         *     the previous stop a reader is shown (D10). At most the newest
+         *     ``PAGE_SIZE`` (48) stops; ``before=<seq>`` pages back.
+         */
+        get: operations["api_v1_overview_reports_report_id_view_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/overview/resources": {
@@ -24810,6 +24895,54 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/saved-session-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Saved Session Lists
+         * @description The caller's unexpired saved lists, newest first, without layouts.
+         */
+        get: operations["api_v1_saved_session_lists_get"];
+        put?: never;
+        /**
+         * Capture Saved Session List
+         * @description Save the runner's current per-tab session list for ``device_id``.
+         */
+        post: operations["api_v1_saved_session_lists_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/saved-session-lists/{list_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Saved Session List
+         * @description One unexpired saved list, with its layout.
+         */
+        get: operations["api_v1_saved_session_lists_list_id_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Saved Session List
+         * @description Delete one saved list.
+         */
+        delete: operations["api_v1_saved_session_lists_list_id_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -32556,6 +32689,21 @@ export interface components {
             /** Rolled Scheduled Micros */
             rolled_scheduled_micros: number;
         };
+        /** CellChange */
+        CellChange: {
+            /** Column Id */
+            column_id: string;
+            /** From */
+            from: number | null;
+            /** New */
+            new: boolean;
+            /** Row Id */
+            row_id: string;
+            /** Table Id */
+            table_id: string;
+            /** To */
+            to: number | null;
+        };
         /** ChangeLogEntry */
         ChangeLogEntry: {
             /** Action */
@@ -32594,6 +32742,8 @@ export interface components {
             via_device: string | null;
             /** Via Session */
             via_session: string | null;
+            /** Withheld */
+            withheld: components["schemas"]["WithheldSlot"][];
         };
         /** ChangeLogPage */
         ChangeLogPage: {
@@ -39772,6 +39922,21 @@ export interface components {
              */
             status: string;
         };
+        /**
+         * EventInInterval
+         * @description An item event dated after the previous stop and up to this one.
+         */
+        EventInInterval: {
+            /**
+             * At
+             * Format: date
+             */
+            at: string;
+            /** Item Id */
+            item_id: string;
+            /** Label */
+            label: string;
+        };
         /** EvidenceAttach */
         EvidenceAttach: {
             /**
@@ -41517,6 +41682,21 @@ export interface components {
              * @description Page URL where feedback was submitted
              */
             page_url?: string | null;
+        };
+        /** FigureChange */
+        FigureChange: {
+            /** Figure Id */
+            figure_id: string;
+            /** From */
+            from: number | null;
+            /** New */
+            new: boolean;
+            /** To */
+            to: number | null;
+            /** Verdict From */
+            verdict_from: string | null;
+            /** Verdict To */
+            verdict_to: string;
         };
         /**
          * FileContentResponse
@@ -44206,6 +44386,17 @@ export interface components {
             /** Updated */
             updated: number;
         };
+        /** ItemChange */
+        ItemChange: {
+            /** From Status */
+            from_status: string | null;
+            /** Item Id */
+            item_id: string;
+            /** New */
+            new: boolean;
+            /** To Status */
+            to_status: string;
+        };
         /**
          * JobItem
          * @description Single job record for display.
@@ -46872,26 +47063,6 @@ export interface components {
             unreadable_rows?: string[];
         };
         /**
-         * MockExecutionRequest
-         * @description Request for mock execution
-         */
-        MockExecutionRequest: {
-            /** Actions */
-            actions?: {
-                [key: string]: unknown;
-            }[];
-            /** Initial States */
-            initial_states?: string[];
-            /** Project Id */
-            project_id: string;
-            /** Snapshot Run Ids */
-            snapshot_run_ids?: string[];
-            /** Workflow Id */
-            workflow_id: string;
-            /** Workflow Name */
-            workflow_name: string;
-        };
-        /**
          * MockSettingsSchema
          * @description Mock mode timing configuration schema.
          */
@@ -48074,90 +48245,6 @@ export interface components {
              * @default 1.0
              */
             working_day_factor: number | string;
-        };
-        /**
-         * PDFReportRequest
-         * @description Request for PDF report generation
-         */
-        PDFReportRequest: {
-            /**
-             * Execution Result
-             * @description Full execution result from config test
-             */
-            execution_result: {
-                [key: string]: unknown;
-            };
-            /**
-             * Include Appendices
-             * @description Include full screenshots appendix
-             * @default true
-             */
-            include_appendices: boolean;
-            /**
-             * Include Coverage
-             * @description Include coverage analysis
-             * @default true
-             */
-            include_coverage: boolean;
-            /**
-             * Include Recommendations
-             * @description Include recommendations
-             * @default true
-             */
-            include_recommendations: boolean;
-            /**
-             * Include Screenshots
-             * @description Include screenshot thumbnails
-             * @default true
-             */
-            include_screenshots: boolean;
-            /**
-             * Include Timeline
-             * @description Include action timeline
-             * @default true
-             */
-            include_timeline: boolean;
-            /**
-             * Logo Path
-             * @description Path to custom logo
-             */
-            logo_path?: string | null;
-            /**
-             * Page Size
-             * @description Page size: letter or a4
-             * @default letter
-             */
-            page_size: string;
-            /**
-             * Screenshot Quality
-             * @description Screenshot quality: low, medium, high
-             * @default medium
-             */
-            screenshot_quality: string;
-            /**
-             * Screenshots Dir
-             * @description Path to screenshots directory
-             */
-            screenshots_dir: string;
-            /**
-             * Title
-             * @description Custom report title
-             */
-            title?: string | null;
-        };
-        /**
-         * PDFReportResponse
-         * @description Response for PDF report generation
-         */
-        PDFReportResponse: {
-            /** File Size */
-            file_size?: number | null;
-            /** Generated At */
-            generated_at: string;
-            /** Message */
-            message: string;
-            /** Status */
-            status: string;
         };
         /**
          * PRAnchor
@@ -53012,6 +53099,35 @@ export interface components {
             /** Repo */
             repo: string;
         };
+        /** ReportCreate */
+        ReportCreate: {
+            /**
+             * Body Md
+             * @default
+             */
+            body_md: string;
+            /** Slug */
+            slug?: string | null;
+            /** Source Path */
+            source_path?: string | null;
+            /** Source Repo */
+            source_repo?: string | null;
+            /** Source Sha */
+            source_sha?: string | null;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Title */
+            title: string;
+        };
+        /** ReportItem */
+        ReportItem: {
+            /** Can Edit */
+            can_edit: boolean;
+            item: components["schemas"]["StakeholderReportRead"];
+        };
         /**
          * ReportRead
          * @description A finding placed as a checkpoint report (D6 point 2).
@@ -53059,6 +53175,288 @@ export interface components {
             title: string | null;
             /** Topic */
             topic: string | null;
+        };
+        /** ReportSnapshotCreate */
+        ReportSnapshotCreate: {
+            /**
+             * ReportSnapshotDoc
+             * @description A report-snapshot/v1 document. Checked by the server against the contract; a failure is 422 snapshot_rejected listing each slot and rule, never a value.
+             */
+            data: {
+                /**
+                 * As Of
+                 * Format: date-time
+                 */
+                as_of: string;
+                /** Figures */
+                figures: components["schemas"]["SnapshotFigure"][];
+                /** Groups */
+                groups: components["schemas"]["SnapshotGroup"][];
+                /** Items */
+                items: components["schemas"]["SnapshotItem"][];
+                /** Label */
+                label: string;
+                method: components["schemas"]["SnapshotMethod"];
+                /** Notes */
+                notes: components["schemas"]["SnapshotNote"][];
+                /**
+                 * Schema
+                 * @constant
+                 */
+                schema: "report-snapshot/v1";
+                /** Summary */
+                summary: string | null;
+                /** Tables */
+                tables: components["schemas"]["SnapshotTable"][];
+            };
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /** Source Path */
+            source_path?: string | null;
+        };
+        /**
+         * ReportSnapshotDoc
+         * @description One ``report-snapshot/v1`` document.
+         */
+        ReportSnapshotDoc: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Figures */
+            figures: components["schemas"]["SnapshotFigure"][];
+            /** Groups */
+            groups: components["schemas"]["SnapshotGroup"][];
+            /** Items */
+            items: components["schemas"]["SnapshotItem"][];
+            /** Label */
+            label: string;
+            method: components["schemas"]["SnapshotMethod"];
+            /** Notes */
+            notes: components["schemas"]["SnapshotNote"][];
+            /**
+             * Schema
+             * @constant
+             */
+            schema: "report-snapshot/v1";
+            /** Summary */
+            summary: string | null;
+            /** Tables */
+            tables: components["schemas"]["SnapshotTable"][];
+        };
+        /** ReportSnapshotRead */
+        ReportSnapshotRead: {
+            /** Allowlist Version */
+            allowlist_version: number;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Content Sha256 */
+            content_sha256: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Method Kind
+             * @enum {string}
+             */
+            method_kind: "full_review" | "light_check" | "measured" | "manual";
+            /** Method Label */
+            method_label: string;
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /** Scope Version */
+            scope_version: number;
+            /** Seq */
+            seq: number;
+            /** Source Path */
+            source_path: string | null;
+            /** Version */
+            version: number;
+            /** Via Device */
+            via_device: string | null;
+            /** Via Session */
+            via_session: string | null;
+            /** Withdrawn */
+            withdrawn: boolean;
+            /** Withdrawn At */
+            withdrawn_at: string | null;
+            /** Withdrawn Reason */
+            withdrawn_reason: string | null;
+            /** Withheld */
+            withheld: components["schemas"]["WithheldSlot"][];
+        };
+        /**
+         * ReportSnapshotUpdate
+         * @description Withdraw (``withdrawn: true`` with a ``withdrawn_reason``) or restore
+         *     (``withdrawn: false``, no reason) — the only change a snapshot takes.
+         */
+        ReportSnapshotUpdate: {
+            /** Withdrawn */
+            withdrawn: boolean;
+            /** Withdrawn Reason */
+            withdrawn_reason?: string | null;
+        };
+        /** ReportSnapshotsItem */
+        ReportSnapshotsItem: {
+            /** Can Edit */
+            can_edit: boolean;
+            item: components["schemas"]["ReportSnapshotRead"];
+        };
+        /** ReportSnapshotsList */
+        ReportSnapshotsList: {
+            /** Can Edit */
+            can_edit: boolean;
+            /** Degraded */
+            degraded?: string | null;
+            /** Items */
+            items: components["schemas"]["ReportSnapshotRead"][];
+            /** Total */
+            total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
+        };
+        /**
+         * ReportUpdate
+         * @description Absent fields are left alone. ``title``, ``summary`` and ``body_md`` can
+         *     be changed, never cleared (``summary`` may be set to ""). The slug is
+         *     fixed: blocks in other pages name the report by it.
+         *
+         *     ``source_repo`` + ``source_path`` name the source the writer believes the
+         *     report mirrors (409 ``source_mismatch`` when it does not); ``source_sha``
+         *     is the commit the new content mirrors.
+         */
+        ReportUpdate: {
+            /** Body Md */
+            body_md?: string | null;
+            /** Source Path */
+            source_path?: string | null;
+            /** Source Repo */
+            source_repo?: string | null;
+            /** Source Sha */
+            source_sha?: string | null;
+            /** Summary */
+            summary?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** ReportVersionList */
+        ReportVersionList: {
+            /** Current Version */
+            current_version: number;
+            /** Versions */
+            versions: components["schemas"]["ReportVersionSummary"][];
+        };
+        /** ReportVersionRead */
+        ReportVersionRead: {
+            /** Body Md */
+            body_md: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Source Sha */
+            source_sha: string | null;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: number;
+            /** Via Device */
+            via_device: string | null;
+            /** Via Session */
+            via_session: string | null;
+            /** Withheld */
+            withheld: components["schemas"]["WithheldSlot"][];
+        };
+        /** ReportVersionSummary */
+        ReportVersionSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Source Sha */
+            source_sha: string | null;
+            /** Title */
+            title: string;
+            /** Version */
+            version: number;
+            /** Via Device */
+            via_device: string | null;
+            /** Via Session */
+            via_session: string | null;
+            /** Withheld */
+            withheld: components["schemas"]["WithheldSlot"][];
+        };
+        /**
+         * ReportView
+         * @description A report's timeline (D10).
+         */
+        ReportView: {
+            report: components["schemas"]["StakeholderReportRead"];
+            /** Shown */
+            shown: number;
+            /** Snapshots */
+            snapshots: components["schemas"]["ViewSnapshot"][];
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+            /** Withheld */
+            withheld: components["schemas"]["WithheldEntry"][];
+        };
+        /** ReportsItem */
+        ReportsItem: {
+            /** Can Edit */
+            can_edit: boolean;
+            item: components["schemas"]["StakeholderReportRead"];
+        };
+        /** ReportsList */
+        ReportsList: {
+            /** Can Edit */
+            can_edit: boolean;
+            /** Degraded */
+            degraded?: string | null;
+            /** Items */
+            items: components["schemas"]["StakeholderReportRead"][];
+            /** Total */
+            total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * ReposApplyDispatchRequest
@@ -54280,6 +54678,193 @@ export interface components {
             variables?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * SavedSessionListCoordStatus
+         * @description coord's work-axis status for one session, read at capture time.
+         *
+         *     ``read`` says what kind of answer ``value`` is:
+         *
+         *     * ``ok``: coord answered for this session. ``value`` is its
+         *       ``session_status`` (``finished``, another work-axis word, or ``null``
+         *       when the session exists and its work axis is unset).
+         *     * ``unknown``: coord answered, but not for this session. It has no such
+         *       session in the caller's tenant, which is also how a session of another
+         *       tenant on a shared device reads. ``value`` is ``null``.
+         *     * ``failed``: coord could not be read. ``value`` is ``null``.
+         *
+         *     ``unknown`` and ``failed`` never mean "not finished".
+         */
+        SavedSessionListCoordStatus: {
+            /**
+             * Read
+             * @enum {string}
+             */
+            read: "ok" | "unknown" | "failed";
+            /** Value */
+            value: string | null;
+        };
+        /**
+         * SavedSessionListCreate
+         * @description ``POST /api/v1/saved-session-lists``: which runner to capture, and a title.
+         *
+         *     There is no port or instance to choose: the capture reads the runner that
+         *     owns the device's relay socket (the primary whenever it is connected),
+         *     and records the instance, port and build that runner reports. Unknown
+         *     fields are refused, so a client that sends ``runner_port`` learns it is
+         *     not honoured instead of having it silently ignored.
+         */
+        SavedSessionListCreate: {
+            /**
+             * Device Id
+             * Format: uuid
+             * @description The device whose runner to capture.
+             */
+            device_id: string;
+            /**
+             * Title
+             * @description Optional label for the saved list, trimmed before its length is checked. Blank is stored as null.
+             */
+            title?: string | null;
+        };
+        /**
+         * SavedSessionListDetail
+         * @description One saved list with its layout: the capture's and the get route's body.
+         */
+        SavedSessionListDetail: {
+            /**
+             * Captured At
+             * Format: date-time
+             * @description When this backend captured the list (its own clock).
+             */
+            captured_at: string;
+            /**
+             * Coord Status
+             * @description coord's work-axis status at capture time, keyed by a session's claudeSessionId. A terminal with no claudeSessionId has no entry.
+             */
+            coord_status: {
+                [key: string]: components["schemas"]["SavedSessionListCoordStatus"];
+            };
+            /**
+             * Created By Name
+             * @description The creator's full name, else username; null when neither is set.
+             */
+            created_by_name: string | null;
+            /**
+             * Created By User Id
+             * Format: uuid
+             */
+            created_by_user_id: string;
+            /**
+             * Device Id
+             * Format: uuid
+             */
+            device_id: string;
+            /**
+             * Expires At
+             * Format: date-time
+             * @description When the list is deleted: captured_at plus 14 days.
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description The runner's GET /terminal-layout body as captured: tabs in the runner's order, each with its terminals and their sessions. */
+            layout: components["schemas"]["TerminalLayout"];
+            /**
+             * Runner Build Id
+             * @description The runner build that answered, as the runner reported it.
+             */
+            runner_build_id: string | null;
+            /**
+             * Runner Instance
+             * @description The runner instance's name, as the runner reported it.
+             */
+            runner_instance: string | null;
+            /**
+             * Runner Port
+             * @description The runner instance's API port, as the runner reported it.
+             */
+            runner_port: number | null;
+            /**
+             * Session Count
+             * @description Terminals across all pages.
+             */
+            session_count: number;
+            /**
+             * Tab Count
+             * @description Terminal pages (tabs) in the layout.
+             */
+            tab_count: number;
+            /** Title */
+            title: string | null;
+        };
+        /**
+         * SavedSessionListSummary
+         * @description One saved list without its layout: the list route's row.
+         */
+        SavedSessionListSummary: {
+            /**
+             * Captured At
+             * Format: date-time
+             * @description When this backend captured the list (its own clock).
+             */
+            captured_at: string;
+            /**
+             * Created By Name
+             * @description The creator's full name, else username; null when neither is set.
+             */
+            created_by_name: string | null;
+            /**
+             * Created By User Id
+             * Format: uuid
+             */
+            created_by_user_id: string;
+            /**
+             * Device Id
+             * Format: uuid
+             */
+            device_id: string;
+            /**
+             * Expires At
+             * Format: date-time
+             * @description When the list is deleted: captured_at plus 14 days.
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Runner Build Id
+             * @description The runner build that answered, as the runner reported it.
+             */
+            runner_build_id: string | null;
+            /**
+             * Runner Instance
+             * @description The runner instance's name, as the runner reported it.
+             */
+            runner_instance: string | null;
+            /**
+             * Runner Port
+             * @description The runner instance's API port, as the runner reported it.
+             */
+            runner_port: number | null;
+            /**
+             * Session Count
+             * @description Terminals across all pages.
+             */
+            session_count: number;
+            /**
+             * Tab Count
+             * @description Terminal pages (tabs) in the layout.
+             */
+            tab_count: number;
+            /** Title */
+            title: string | null;
         };
         /**
          * ScanRootListResponse
@@ -56374,6 +56959,155 @@ export interface components {
             /** Demoted */
             demoted: components["schemas"]["SlotCandidateDemotion"][];
         };
+        /** SnapshotCell */
+        SnapshotCell: {
+            /** Unknown Reason */
+            unknown_reason: string | null;
+            /** Value */
+            value: number | null;
+        };
+        /**
+         * SnapshotChanges
+         * @description What changed since the previous stop a reader is shown.
+         */
+        SnapshotChanges: {
+            /** Cells */
+            cells: components["schemas"]["CellChange"][];
+            /** Events */
+            events: components["schemas"]["EventInInterval"][];
+            /** Figures */
+            figures: components["schemas"]["FigureChange"][];
+            /** Items */
+            items: components["schemas"]["ItemChange"][];
+            /** Method Changed */
+            method_changed: boolean;
+            /** Previous Seq */
+            previous_seq: number;
+        };
+        /** SnapshotColumn */
+        SnapshotColumn: {
+            /** Help */
+            help: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** SnapshotEvent */
+        SnapshotEvent: {
+            /**
+             * At
+             * Format: date
+             */
+            at: string;
+            /** Label */
+            label: string;
+        };
+        /** SnapshotFigure */
+        SnapshotFigure: {
+            /** Baseline */
+            baseline: number | null;
+            /**
+             * Better
+             * @enum {string}
+             */
+            better: "higher" | "lower";
+            /** Help */
+            help: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Measured At */
+            measured_at: string | null;
+            /** Source */
+            source: string;
+            /** Target */
+            target: number | null;
+            /** Unit */
+            unit: string;
+            /** Unknown Reason */
+            unknown_reason: string | null;
+            /** Value */
+            value: number | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "met" | "missed" | "unknown";
+        };
+        /** SnapshotGroup */
+        SnapshotGroup: {
+            /** Due */
+            due: string | null;
+            /** Help */
+            help: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** SnapshotItem */
+        SnapshotItem: {
+            /** Events */
+            events: components["schemas"]["SnapshotEvent"][];
+            /** Group */
+            group: string | null;
+            /** Help */
+            help: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Links */
+            links: components["schemas"]["SnapshotLink"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "in_progress" | "done" | "blocked" | "unknown" | "dropped";
+            /** Status Note */
+            status_note: string | null;
+        };
+        /** SnapshotLink */
+        SnapshotLink: {
+            /** Label */
+            label: string;
+            /** Url */
+            url: string;
+        };
+        /** SnapshotMethod */
+        SnapshotMethod: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "full_review" | "light_check" | "measured" | "manual";
+            /** Label */
+            label: string;
+            /** Note */
+            note: string | null;
+        };
+        /** SnapshotNote */
+        SnapshotNote: {
+            /** Body Md */
+            body_md: string;
+            /** Title */
+            title: string;
+        };
+        /** SnapshotRow */
+        SnapshotRow: {
+            /** Cells */
+            cells: {
+                [key: string]: components["schemas"]["SnapshotCell"];
+            };
+            /** Help */
+            help: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
         /** SnapshotRun */
         SnapshotRun: {
             /** Created At */
@@ -56496,6 +57230,49 @@ export interface components {
             run_name?: string | null;
             /** Tags */
             tags?: string[] | null;
+        };
+        /** SnapshotScale */
+        SnapshotScale: {
+            /**
+             * Better
+             * @enum {string}
+             */
+            better: "higher" | "lower";
+            /** Max */
+            max: number;
+            /** Min */
+            min: number;
+            /** Target */
+            target: number | null;
+        };
+        /** SnapshotSummaryRow */
+        SnapshotSummaryRow: {
+            /** Cells */
+            cells: {
+                [key: string]: components["schemas"]["SnapshotCell"];
+            };
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** SnapshotTable */
+        SnapshotTable: {
+            /** Caption */
+            caption: string;
+            /** Columns */
+            columns: components["schemas"]["SnapshotColumn"][];
+            /** Id */
+            id: string;
+            /** Row Header */
+            row_header: string;
+            /** Rows */
+            rows: components["schemas"]["SnapshotRow"][];
+            scale: components["schemas"]["SnapshotScale"];
+            /** Summary Rows */
+            summary_rows: components["schemas"]["SnapshotSummaryRow"][];
+            /** Title */
+            title: string;
         };
         /** SourcePart */
         SourcePart: {
@@ -56728,6 +57505,47 @@ export interface components {
             unattributed: components["schemas"]["UnattributedSummary"] | null;
             /** Vendors */
             vendors: components["schemas"]["VendorSummary"][];
+        };
+        /** StakeholderReportRead */
+        StakeholderReportRead: {
+            /** Body Md */
+            body_md: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Id */
+            id: string;
+            /** Slug */
+            slug: string;
+            /** Source Path */
+            source_path: string | null;
+            /** Source Repo */
+            source_repo: string | null;
+            /** Source Sha */
+            source_sha: string | null;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By */
+            updated_by: string | null;
+            /** Version */
+            version: number;
+            /** Via Device */
+            via_device: string | null;
+            /** Via Session */
+            via_session: string | null;
+            /** Withheld */
+            withheld: components["schemas"]["WithheldSlot"][];
         };
         /**
          * StateAnnotation
@@ -59403,6 +60221,208 @@ export interface components {
             readback_error?: string | null;
             /** Written */
             written: boolean;
+        };
+        /**
+         * TerminalLayout
+         * @description One runner's terminal tabs and the sessions open in each, read at one
+         *     instant: the body of the runner's `GET /terminal-layout`.
+         *
+         *     qontinui-runner serializes it. qontinui-web relays one GET to the runner,
+         *     validates the body with the generated Python model and keeps it as a saved
+         *     tab list on the `/sessions` page for 14 days (plan
+         *     `2026-11-08-save-per-tab-runner-session-lists-on-sessions-page-kept-14-days`).
+         *     One definition, here, serves both sides.
+         *
+         *     Two wire rules hold for this type and the three it contains
+         *     ([`TerminalLayoutRunner`], [`TerminalLayoutPage`],
+         *     [`TerminalLayoutSession`]):
+         *
+         *     - **null means unknown or not applicable, as each field says, and is never
+         *       a stand-in such as `false`, `""` or `-1`.** An unknown finished state is
+         *       `null`, not `false`; an unknown account is `null`, not `""`; an unzoned
+         *       tile is `null`, not `-1`. The optional fields are always serialized,
+         *       `null` included, so the wire states the null instead of leaving the key
+         *       out, and a missing key also reads as `null`.
+         *     - **No `deny_unknown_fields`**, neither serde's nor schemars', on purpose.
+         *       The generated models then ignore keys they do not know, so a newer runner
+         *       that adds a field never makes an older web refuse a capture. Do not add
+         *       it.
+         */
+        TerminalLayout: {
+            /**
+             * Capturedat
+             * @description When the runner built this snapshot: an RFC 3339 timestamp on the
+             *     runner's own clock.
+             */
+            capturedAt: string;
+            /**
+             * Labelsregistered
+             * @description Whether the runner's webview has registered its tab list (labels and
+             *     left-to-right order) with the runner backend since this runner process
+             *     started.
+             *
+             *     `false` means every page's `label` and `order` is `null` because nothing
+             *     was registered yet, not because the tabs have no names.
+             */
+            labelsRegistered: boolean;
+            /**
+             * Pages
+             * @description The runner's terminal pages (tabs): registered pages first, in their
+             *     registered order, then any page the webview never registered.
+             */
+            pages: components["schemas"]["TerminalLayoutPage"][];
+            /** @description The runner instance that answered, as it reports itself. */
+            runner: components["schemas"]["TerminalLayoutRunner"];
+        };
+        /**
+         * TerminalLayoutPage
+         * @description One terminal page (a tab of the runner's terminal view) and the sessions
+         *     in it.
+         *
+         *     See [`TerminalLayout`] for the null and forward-compatibility rules.
+         */
+        TerminalLayoutPage: {
+            /**
+             * Label
+             * @description The tab label the webview registered for this page; `null` when no
+             *     label was registered for it.
+             */
+            label?: string | null;
+            /**
+             * Order
+             * @description The page's left-to-right position as registered by the webview; `null`
+             *     when the page was never registered.
+             */
+            order?: number | null;
+            /**
+             * Pageid
+             * @description The page id, the same value as [`TerminalInfo::page_id`].
+             */
+            pageId: string;
+            /**
+             * Sessions
+             * @description The terminals on this page.
+             */
+            sessions: components["schemas"]["TerminalLayoutSession"][];
+        };
+        /**
+         * TerminalLayoutRunner
+         * @description Which runner instance answered a [`TerminalLayout`] read, as the runner
+         *     reports itself.
+         *
+         *     Each field is `null` when the runner does not know or report it. See
+         *     [`TerminalLayout`] for the null and forward-compatibility rules.
+         */
+        TerminalLayoutRunner: {
+            /**
+             * Buildid
+             * @description The runner build that answered (the same value as `buildId` on the
+             *     runner's `GET /health`).
+             */
+            buildId?: string | null;
+            /**
+             * Deviceid
+             * @description The device id the runner reports for itself.
+             */
+            deviceId?: string | null;
+            /**
+             * Instancename
+             * @description The runner instance's name.
+             */
+            instanceName?: string | null;
+            /**
+             * Port
+             * @description The port the runner instance's HTTP API listens on.
+             */
+            port?: number | null;
+        };
+        /**
+         * TerminalLayoutSession
+         * @description One terminal on a [`TerminalLayoutPage`], joined to the session running in
+         *     it.
+         *
+         *     The session fields (`claudeSessionId`, `accountLabel`, `sessionName`,
+         *     `zoneIndex`, `finished`, `finishedAt`, `finishReason`) come from the
+         *     terminal's CONFIRMED open session record only. A terminal with none, such
+         *     as a plain shell, is still listed, with all of them `null`. `finished` is
+         *     the runner's own finished marker; coord's view of the session is not part
+         *     of this type.
+         *
+         *     See [`TerminalLayout`] for the null and forward-compatibility rules.
+         */
+        TerminalLayoutSession: {
+            /**
+             * Accountlabel
+             * @description The Claude account the session runs under; `null` when unknown (the
+             *     runner's own `"unknown"` label is served as `null`).
+             */
+            accountLabel?: string | null;
+            /**
+             * Claudesessionid
+             * @description The id of the terminal's confirmed session (the runner's
+             *     `claude_session_id`; a UUID for a Claude Code session).
+             */
+            claudeSessionId?: string | null;
+            /**
+             * Finishreason
+             * @description Why the session was marked finished, as recorded with the mark.
+             */
+            finishReason?: string | null;
+            /**
+             * Finished
+             * @description The runner's finished marker for the session: `true` when it was
+             *     marked finished, `false` when its confirmed record carries no finished
+             *     mark, `null` when unknown.
+             */
+            finished?: boolean | null;
+            /**
+             * Finishedat
+             * @description When the session was marked finished, as an RFC 3339 timestamp; `null`
+             *     when it was not marked finished or the time is unknown.
+             */
+            finishedAt?: string | null;
+            /**
+             * Isalive
+             * @description Whether the terminal's process is still running.
+             */
+            isAlive: boolean;
+            /**
+             * Sessionname
+             * @description The session's display name.
+             */
+            sessionName?: string | null;
+            /**
+             * Spawnname
+             * @description The name the runner spawned the terminal under, where it has one.
+             */
+            spawnName?: string | null;
+            /**
+             * Terminalid
+             * @description The runner terminal id, the same value as [`TerminalInfo::id`].
+             */
+            terminalId: string;
+            /**
+             * Title
+             * @description The terminal's title. It is set by the program in the terminal (OSC 0/2
+             *     escapes in its output), so it is session content. `null` when the
+             *     terminal has no title, or when it was withheld (`titleWithheld`).
+             */
+            title?: string | null;
+            /**
+             * Titlewithheld
+             * @description `true` when the runner's egress gate withheld `title` because the
+             *     session's tenant does not let terminal content leave the machine (its
+             *     terminal-stream switch is off); `title` is then `null`. `false` when
+             *     nothing was withheld.
+             */
+            titleWithheld: boolean;
+            /**
+             * Zoneindex
+             * @description The grid zone the session's tile occupies; `null` when the tile is
+             *     unzoned or its zone is unknown. Unsigned, so the runner's `-1` sentinel
+             *     cannot reach the wire: it is served as `null`.
+             */
+            zoneIndex?: number | null;
         };
         /**
          * TestRunComplete
@@ -62541,6 +63561,50 @@ export interface components {
              */
             elements: components["schemas"]["ElementAnnotationCreate"][];
         };
+        /** ViewSnapshot */
+        ViewSnapshot: {
+            /** Allowlist Version */
+            allowlist_version: number;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            changes_since_previous: components["schemas"]["SnapshotChanges"] | null;
+            /** Content Sha256 */
+            content_sha256: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Method Kind */
+            method_kind: string;
+            /** Method Label */
+            method_label: string;
+            /** Scope Version */
+            scope_version: number;
+            /** Seq */
+            seq: number;
+            /** Source Path */
+            source_path: string | null;
+            /** Version */
+            version: number;
+            /** Via Device */
+            via_device: string | null;
+            /** Via Session */
+            via_session: string | null;
+        };
         /**
          * VisionResults
          * @description Vision extraction results from the runner.
@@ -62736,6 +63800,34 @@ export interface components {
             from: string;
             /** To */
             to: string;
+        };
+        /**
+         * WithheldEntry
+         * @description A slot the view did not serve. When ``seq`` is absent from
+         *     ``snapshots`` the whole stop was withheld, and ``slot`` names why.
+         */
+        WithheldEntry: {
+            /** Reason */
+            reason: string;
+            /** Seq */
+            seq: number;
+            /** Slot */
+            slot: string;
+        };
+        /**
+         * WithheldSlot
+         * @description A slot a read did not serve, and why: a contract violation kind
+         *     (``confidential_term`` for a string or a field naming one of the
+         *     project's current confidential terms), a link's
+         *     ``link_owner_not_first_party`` / ``presentation_scope_unknown``, or
+         *     ``withdrawn`` for a withdrawn snapshot's ``data``. A change-log entry
+         *     names the copy too (``after.title``).
+         */
+        WithheldSlot: {
+            /** Reason */
+            reason: string;
+            /** Slot */
+            slot: string;
         };
         /**
          * WorkArtifactDetail
@@ -79017,107 +80109,6 @@ export interface operations {
             };
         };
     };
-    api_v1_integration_testing_execute_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MockExecutionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_integration_testing_reports_pdf_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PDFReportRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_integration_testing_reports_pdf_async_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PDFReportRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PDFReportResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_integration_testing_snapshots_run_id_screenshot_screenshot_path_get: {
         parameters: {
             query?: never;
@@ -92971,6 +93962,414 @@ export interface operations {
             };
         };
     };
+    api_v1_overview_report_snapshots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportSnapshotsList"];
+                };
+            };
+        };
+    };
+    api_v1_overview_report_snapshots_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportSnapshotCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportSnapshotsItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_report_snapshots_record_id_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportSnapshotsItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_report_snapshots_record_id_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportSnapshotUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportSnapshotsItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_reports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportsList"];
+                };
+            };
+        };
+    };
+    api_v1_overview_reports_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportsItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_reports_record_id_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportsItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_reports_record_id_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_reports_record_id_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportsItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_reports_report_id_versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportVersionList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_reports_report_id_versions_version_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportVersionRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_reports_report_id_versions_version_revert_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                report_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_reports_report_id_view_get: {
+        parameters: {
+            query?: {
+                /** @description Read the stops ordered before the stop with this seq. */
+                before?: number | null;
+            };
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_overview_resources_get: {
         parameters: {
             query?: never;
@@ -101072,6 +102471,192 @@ export interface operations {
                         [key: string]: unknown;
                     };
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_saved_session_lists_get: {
+        parameters: {
+            query?: {
+                /** @description Only this device's lists. */
+                device_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSessionListSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_saved_session_lists_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedSessionListCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSessionListDetail"];
+                };
+            };
+            /** @description The device is not paired to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The runner's build predates /terminal-layout, or its egress gate refused the read. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The runner's layout is over the relay's 8 MiB cap. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A malformed request: device_id is not a UUID, an unknown field (such as runner_port), or a title that is too long or holds control characters. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This backend's own fault: the device lookup failed (device_lookup_failed), or the relay refused the capture's own request (relay_request_rejected). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The runner answered an error or an invalid layout. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The device's runner is not connected to the relay. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The runner did not answer in time. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    api_v1_saved_session_lists_list_id_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSessionListDetail"];
+                };
+            };
+            /** @description Missing, expired, or not the caller's. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_saved_session_lists_list_id_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, expired, or not the caller's. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
