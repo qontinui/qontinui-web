@@ -63,7 +63,7 @@ from pathlib import Path
 #: ``InvalidRequest.detail``, a dataclass attribute this syntactic detector does
 #: not count (device_bridge_ws.py 8 -> 7, runner_relay.py 0). Moving it to
 #: ``refusal_error`` belongs in its own change.
-BASELINE = 788
+BASELINE = 785
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
