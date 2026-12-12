@@ -205,6 +205,14 @@ import {
   SESSION_WORK_CLASS,
   SESSION_WORK_PALETTE,
 } from "@/components/sessions/sessionConsoleStatus";
+// The saved tab lists panel on `/sessions` — plan
+// `2026-11-08-save-per-tab-runner-session-lists-on-sessions-page-kept-14-days`
+// Phase 3. A `*Status.ts` beside the sessions console's own.
+import {
+  SAVED_SESSION_FINISHED_ATTENTION_BY_KIND,
+  SAVED_SESSION_FINISHED_AUTHOR_GLYPH_KINDS,
+  SAVED_SESSION_FINISHED_CLASS,
+} from "@/components/sessions/savedSessionListStatus";
 // The agent-text-units console files its table in a `_lib/` module rather than
 // a `*Status.ts`, and was audited only beside itself (`unitRows.test.ts`)
 // until the source scan in `consoleSurfaces.test.ts` found it.
@@ -328,6 +336,13 @@ import {
   CI_REPO_AUTHOR_GLYPH_KINDS,
   CI_REPO_BADGE_CLASS,
 } from "@/app/(app)/admin/coord/ci/_lib/ciDashboardStatus";
+// The Train tab's per-repo CI strip — its main-verdict badge. Plan
+// `2026-09-13-a-push-only-deploy-workflow-reds-main-and-no-pr-can-clear-it`.
+import {
+  CI_VERDICT_ATTENTION_BY_VERDICT,
+  CI_VERDICT_AUTHOR_GLYPH_KINDS,
+  CI_VERDICT_BADGE_CLASS,
+} from "@/components/operations/ciVerdictStatus";
 import {
   CAPABILITY_ATTENTION_BY_STATE,
   CAPABILITY_AUTHOR_GLYPH_KINDS,
@@ -852,6 +867,19 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
         SESSION_WORK_PALETTE.authorGlyphKinds as ReadonlySet<string>,
     },
   },
+  // A saved tab list's finished badge: the work axis above (its `finished`
+  // wears the same class) plus the `unknown` a snapshot can hold — amber BY
+  // FLOOR, since coord was read once, at capture, and that read can fail.
+  {
+    surface: "saved tab lists — finished (/sessions)",
+    module: "components/sessions/savedSessionListStatus.ts",
+    attentionByKind: SAVED_SESSION_FINISHED_ATTENTION_BY_KIND,
+    palette: {
+      badgeClass: SAVED_SESSION_FINISHED_CLASS,
+      authorGlyphKinds:
+        SAVED_SESSION_FINISHED_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
   // --- the computers console ----------------------------------------------
   {
     surface: "computers — verdict (/admin/coord/computers)",
@@ -1024,6 +1052,15 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     palette: {
       badgeClass: CI_REPO_BADGE_CLASS,
       authorGlyphKinds: CI_REPO_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
+  {
+    surface: "CI repo strip (/admin/coord/pipeline, Train tab)",
+    module: "components/operations/ciVerdictStatus.ts",
+    attentionByKind: CI_VERDICT_ATTENTION_BY_VERDICT,
+    palette: {
+      badgeClass: CI_VERDICT_BADGE_CLASS,
+      authorGlyphKinds: CI_VERDICT_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
     },
   },
   {

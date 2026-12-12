@@ -130,26 +130,100 @@ _CACHE_TTL_SECONDS = 30.0
 # consulted on the coord-down path, never served as if fresh.
 _LAST_GOOD_TTL_SECONDS = 600.0
 
-# cache key (effective_tenant, limit, verdict, include_archived, would_reap) ->
+
+def _monotonic() -> float:
+    """The cache clock: a module seam, so a test can move it without freezing
+    the process-wide ``time.monotonic`` (the event loop's clock included)."""
+    return time.monotonic()
+
+
+# cache key (effective_tenant, limit, verdict, include_archived, would_reap,
+# cursor, gate_id, q, audience, predicate_kind, muted) ->
 # (monotonic_expiry, cached_envelope). The effective tenant is the dashboard
 # tenant-switcher selection when present, else the resolved home tenant — so
 # two selections never serve each other's cached page.
-# limit/verdict/include_archived/would_reap are part of the key so different
-# views never serve each other's cached page either.
-_CacheKey = tuple[str | None, int, str | None, bool, bool]
+# EVERY forwarded page control is part of the key so different views (and
+# different pages of one view) never serve each other's cached or
+# last-known-good page: a filter or cursor left out of the key would hand one
+# view's rows to another.
+_CacheKey = tuple[
+    str | None,
+    int,
+    str | None,
+    bool,
+    bool,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    bool | None,
+]
 _overview_cache: dict[_CacheKey, tuple[float, dict[str, Any]]] = {}
 # Last-known-good store: same key, a longer (~10 min) monotonic expiry. Only
 # successful coord envelopes are ever stored here (written by `_cache_set`).
 _last_good_cache: dict[_CacheKey, tuple[float, dict[str, Any]]] = {}
+# Positions in :data:`_CacheKey` that eviction reads. They must follow the
+# tuple ``get_dev_overview`` builds: reordering that tuple means updating these
+# (test_eviction_reads_the_key_positions_the_handler_builds pins them).
+_K_CURSOR = 5
+_K_GATE_ID = 6
+_K_Q = 7
+# Search and by-id keys read again after their first write (a cache hit, or a
+# rewrite of a key either store still holds): mostly a polled search or the
+# Linked gate's by-id poll, but also a search typed again, or re-run by
+# Refresh (a refresh skips the cache read and still rewrites), while the
+# last-known-good store holds it. A one-off keystroke stays out.
+# :func:`_eviction_tier` keeps them with the view pages. Cursor pages are
+# never promoted. Pruned to the keys either store still holds on every bound.
+_reread_keys: set[_CacheKey] = set()
+
+
+def _note_reread(key: _CacheKey) -> None:
+    """Record that a search or by-id ``key`` was read again (not a cursor)."""
+    if key[_K_CURSOR] is None and (
+        key[_K_Q] is not None or key[_K_GATE_ID] is not None
+    ):
+        _reread_keys.add(key)
+
+
 _cache_lock = asyncio.Lock()
 
+# Upper bound on entries per TENANT in each store. The key carries free-text
+# ``q`` and the opaque paging ``cursor``, so every debounced search string and
+# every "Load more" page is a distinct key holding a full envelope (up to 500
+# gate rows). A read only drops ITS OWN expired key, and the last-good store is
+# read only while coord is down, so without a bound both dicts grow for the
+# worker's life. Every write therefore sweeps expired entries and, past a cap,
+# evicts (see :func:`_bound_store` for the order).
+_CACHE_MAX_ENTRIES = 256
 
-def _empty_overview(detail: str) -> dict[str, Any]:
+# Upper bound on gate rows held per TENANT in each store, summed over its
+# entries. The entry cap alone does not bound memory: one entry can hold a
+# 500-row envelope (the Needs-operator walk caches one per cursor on every
+# poll), so 256 of them is ~128k rows. Rows are what an envelope's size scales
+# with, so the stores are bounded by them too.
+_CACHE_MAX_ROWS = 5_000
+
+# The whole store's bounds, over every tenant: two tenants' full budgets. The
+# caps are per tenant first so one tenant's searches or walk cannot evict
+# another tenant's views; this ceiling keeps the worker bounded however many
+# tenants read the page. (The two stores hold the same envelope objects, so
+# these bound the resident rows too, not twice them.)
+_CACHE_MAX_ENTRIES_TOTAL = 512
+_CACHE_MAX_ROWS_TOTAL = 10_000
+
+
+def _empty_overview(detail: str, status: int | None = None) -> dict[str, Any]:
     """A valid (empty) dev-overview envelope annotated with ``coord_error``.
 
     Shape matches coord's ``{generated_at, gates, counts, rollouts}`` contract
     so the frontend types stay valid; ``coord_error`` (an optional field the
-    page surfaces as a banner) explains why the data is empty.
+    page surfaces as a banner) explains why the data is empty, and
+    ``coord_error_status`` names the proxy status it replaced (502 coord not
+    reachable, 503 unavailable, 504 coord timed out; ``None`` when unknown).
+    The envelope is a 200, so without that field a coord timeout cannot be
+    told from an outage by the page.
     """
     return {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -180,10 +254,13 @@ def _empty_overview(detail: str) -> dict[str, Any]:
             "features": [],
         },
         "coord_error": detail,
+        "coord_error_status": status,
     }
 
 
-def _degraded_with_last_good(detail: str, last_good: dict[str, Any]) -> dict[str, Any]:
+def _degraded_with_last_good(
+    detail: str, last_good: dict[str, Any], status: int | None = None
+) -> dict[str, Any]:
     """Serve the last-known-good envelope annotated as stale/reconnecting.
 
     Used on the coord-down path when we still hold a recent successful
@@ -198,6 +275,8 @@ def _degraded_with_last_good(detail: str, last_good: dict[str, Any]) -> dict[str
     * ``coord_error`` — kept (the reason) so telemetry and the cold-start
       banner path stay consistent; the page branches on ``coord_reconnecting``
       first, so a present-data degrade never shows the hard banner.
+    * ``coord_error_status`` — the proxy status the degrade replaced, as in
+      :func:`_empty_overview`.
 
     ``gates`` / ``counts`` / ``rollouts`` are carried through from
     ``last_good`` unchanged — that is the whole point.
@@ -208,6 +287,7 @@ def _degraded_with_last_good(detail: str, last_good: dict[str, Any]) -> dict[str
         "stale_since": datetime.now(UTC).isoformat(),
         "last_good_generated_at": last_good.get("generated_at"),
         "coord_error": detail,
+        "coord_error_status": status,
     }
 
 
@@ -283,8 +363,10 @@ async def get_dev_overview(
     ),
     verdict: str | None = Query(
         default=None,
-        pattern="^(open|cleared|failed)$",
-        description="Optional verdict filter; omit for all (still open-first).",
+        pattern="^(open|cleared|failed|misconfigured|withdrawn)$",
+        description="Optional verdict filter; omit for all (still open-first, "
+        "and not pageable). With a verdict, coord pages newest first by keyset "
+        "cursor.",
     ),
     include_archived: bool = Query(
         default=False,
@@ -297,6 +379,46 @@ async def get_dev_overview(
         "(shadow_reap_signal IS NOT NULL) — the gates the reaper would reap if "
         "armed live, each carrying its cited abandonment signal. Omitted/false "
         "⇒ no shadow filter.",
+    ),
+    cursor: str | None = Query(
+        default=None,
+        min_length=1,
+        max_length=1024,
+        description="Keyset cursor: the `next_cursor` of a previous answer of "
+        "the SAME query (coord's CURSOR_MAX_TOKEN_LEN is 1024). Coord refuses a "
+        "cursor minted under other filters with 400 `cursor_malformed`.",
+    ),
+    gate_id: str | None = Query(
+        default=None,
+        pattern="^[0-9a-fA-F-]{8,36}$",
+        description="Read one gate by full id, or the gates whose id starts "
+        "with a hex prefix. This pattern admits 8 to 36 characters, each a "
+        "hex digit or a hyphen; coord validates the shape and refuses fewer "
+        "than 8 hex digits with 400 `gate_id_malformed`. Ignores every other "
+        "filter, so a cleared or archived gate is returned.",
+    ),
+    q: str | None = Query(
+        default=None,
+        min_length=1,
+        max_length=200,
+        description="Server-side search: id prefix, plan, phase, resource, "
+        "claim kind, work unit id, an approval's question and continuation "
+        "text.",
+    ),
+    audience: str | None = Query(
+        default=None,
+        pattern="^(operator|agent)$",
+        description="Filter on the gate's clearance audience.",
+    ),
+    predicate_kind: str | None = Query(
+        default=None,
+        pattern="^[a-z_]{1,64}$",
+        description="Filter on the gate predicate's kind tag (coord validates "
+        "membership).",
+    ),
+    muted: bool | None = Query(
+        default=None,
+        description="true = only muted gates, false = only unmuted; omit for both.",
     ),
     tenant_key: str | None = Depends(_capture_bearer_best_effort),
     _user: User = Depends(
@@ -334,7 +456,21 @@ async def get_dev_overview(
     # without a validated tenant would let one operator's envelope be
     # served to another (cross-tenant cache poisoning).
     use_cache = tenant_key is not None
-    cache_key: _CacheKey = (tenant_key, limit, verdict, include_archived, would_reap)
+    cache_key: _CacheKey = (
+        tenant_key,
+        limit,
+        verdict,
+        include_archived,
+        would_reap,
+        cursor,
+        # coord drops hyphens from the id it matches and lowercases it
+        # (GateIdSel::parse): one key per id, however it is written.
+        gate_id.replace("-", "").lower() if gate_id is not None else None,
+        q,
+        audience,
+        predicate_kind,
+        muted,
+    )
     if not refresh and use_cache:
         cached = await _cache_get(cache_key)
         if cached is not None:
@@ -350,6 +486,22 @@ async def get_dev_overview(
         params["include_archived"] = 1
     if would_reap:
         params["would_reap"] = 1
+    # The paging and filter keys are forwarded only when set, verbatim. A coord
+    # that predates them ignores them (its extractor is lenient), and the page
+    # detects that from the `filters_applied` / `cursor_applied` echoes rather
+    # than presenting an unfiltered page as a filtered answer.
+    if cursor is not None:
+        params["cursor"] = cursor
+    if gate_id is not None:
+        params["gate_id"] = gate_id
+    if q is not None:
+        params["q"] = q
+    if audience is not None:
+        params["audience"] = audience
+    if predicate_kind is not None:
+        params["predicate_kind"] = predicate_kind
+    if muted is not None:
+        params["muted"] = "true" if muted else "false"
 
     try:
         envelope = await _proxy_coord_get(
@@ -368,8 +520,10 @@ async def get_dev_overview(
             # Identity-unknown callers skip last-good too (shared store).
             last_good = await _last_good_get(cache_key) if use_cache else None
             if last_good is not None:
-                return _degraded_with_last_good(detail, last_good)
-            return _empty_overview(detail)
+                return _degraded_with_last_good(
+                    detail, last_good, status=exc.status_code
+                )
+            return _empty_overview(detail, status=exc.status_code)
         raise
 
     # Only cache a successful coord envelope (never a degraded one), and
@@ -549,7 +703,7 @@ async def get_release_verdict(
 
 async def _cache_get(key: _CacheKey) -> dict[str, Any] | None:
     """Return a non-expired cached envelope for ``key`` or ``None``."""
-    now = time.monotonic()
+    now = _monotonic()
     async with _cache_lock:
         entry = _overview_cache.get(key)
         if entry is None:
@@ -559,6 +713,7 @@ async def _cache_get(key: _CacheKey) -> dict[str, Any] | None:
             # Stale — drop it so the dict doesn't accumulate dead keys.
             _overview_cache.pop(key, None)
             return None
+        _note_reread(key)
         return envelope
 
 
@@ -570,10 +725,113 @@ async def _cache_set(key: _CacheKey, envelope: dict[str, Any]) -> None:
     stale-while-revalidate). Callers must only pass a successful coord
     envelope here — never a ``coord_error`` degraded one.
     """
-    now = time.monotonic()
+    now = _monotonic()
     async with _cache_lock:
+        # A rewrite promotes only a key a store still holds live: an entry
+        # past its expiry that no write has swept yet does not count.
+        if any(
+            held is not None and held[0] > now
+            for held in (_last_good_cache.get(key), _overview_cache.get(key))
+        ):
+            _note_reread(key)
+        else:
+            # A first write of this life: a promotion from a previous one
+            # (kept because no write swept its expired entries) is dropped.
+            _reread_keys.discard(key)
         _overview_cache[key] = (now + _CACHE_TTL_SECONDS, envelope)
         _last_good_cache[key] = (now + _LAST_GOOD_TTL_SECONDS, envelope)
+        _bound_store(_overview_cache, now, keep=key)
+        _bound_store(_last_good_cache, now, keep=key)
+        _reread_keys.intersection_update(
+            _overview_cache.keys() | _last_good_cache.keys()
+        )
+
+
+def _eviction_tier(key: _CacheKey) -> int:
+    """How cheap an entry is to lose: lower tiers are evicted first.
+
+    0: a search (``q``) or a by-id lookup (``gate_id``) read once, a typed
+    value nobody has read again. 1: a later page of a view (``cursor``).
+    2: a view's first page, or a search or by-id first page read again since
+    its first write (:data:`_reread_keys`: a polled search, the Linked gate's
+    poll, or a search typed again or refreshed) — the reads whose
+    last-known-good keeps the page on screen through a coord blip. A cursor
+    page is never promoted however often it is read.
+    """
+    if key in _reread_keys:
+        return 2
+    if key[_K_Q] is not None or key[_K_GATE_ID] is not None:
+        return 0
+    if key[_K_CURSOR] is not None:
+        return 1
+    return 2
+
+
+def _bound_store(
+    store: dict[_CacheKey, tuple[float, dict[str, Any]]],
+    now: float,
+    keep: _CacheKey | None = None,
+) -> None:
+    """Drop expired entries, then evict past the caps, never ``keep``.
+
+    Called under :data:`_cache_lock` on every write, with ``keep`` the key just
+    written. Eviction order is (:func:`_eviction_tier`, oldest write first):
+    within one store every entry has the same TTL, so nearest-expiry is
+    oldest-written. A burst of searches or Load-more pages therefore goes
+    before any view's first page, so a polled view keeps its last-known-good.
+
+    1. Per tenant: each tenant's entries are held to :data:`_CACHE_MAX_ENTRIES`
+       and :data:`_CACHE_MAX_ROWS`, evicting only that tenant's entries, so one
+       tenant cannot evict another's.
+    2. Whole store: past :data:`_CACHE_MAX_ENTRIES_TOTAL` or
+       :data:`_CACHE_MAX_ROWS_TOTAL`, the cheapest tier goes first, taken from
+       the tenant holding the most rows, oldest write first.
+    """
+    for expired in [k for k, (expiry, _) in store.items() if expiry <= now]:
+        del store[expired]
+
+    def order(k: _CacheKey) -> tuple[int, float]:
+        return (_eviction_tier(k), store[k][0])
+
+    by_tenant: dict[str | None, list[_CacheKey]] = {}
+    for k in store:
+        by_tenant.setdefault(k[0], []).append(k)
+    for keys in by_tenant.values():
+        count = len(keys)
+        rows = sum(_envelope_rows(store[k][1]) for k in keys)
+        if count <= _CACHE_MAX_ENTRIES and rows <= _CACHE_MAX_ROWS:
+            continue
+        for k in sorted(keys, key=order):
+            if count <= _CACHE_MAX_ENTRIES and rows <= _CACHE_MAX_ROWS:
+                break
+            if k == keep:
+                continue
+            rows -= _envelope_rows(store[k][1])
+            count -= 1
+            del store[k]
+
+    tenant_rows: dict[str | None, int] = {}
+    for k, (_, env) in store.items():
+        tenant_rows[k[0]] = tenant_rows.get(k[0], 0) + _envelope_rows(env)
+    total_rows = sum(tenant_rows.values())
+    while len(store) > _CACHE_MAX_ENTRIES_TOTAL or total_rows > _CACHE_MAX_ROWS_TOTAL:
+        candidates = [k for k in store if k != keep]
+        if not candidates:
+            break
+        victim = min(
+            candidates,
+            key=lambda k: (_eviction_tier(k), -tenant_rows[k[0]], store[k][0]),
+        )
+        victim_rows = _envelope_rows(store[victim][1])
+        total_rows -= victim_rows
+        tenant_rows[victim[0]] -= victim_rows
+        del store[victim]
+
+
+def _envelope_rows(envelope: dict[str, Any]) -> int:
+    """The gate rows an envelope holds (what its size scales with)."""
+    gates = envelope.get("gates")
+    return len(gates) if isinstance(gates, list) else 0
 
 
 async def _last_good_get(key: _CacheKey) -> dict[str, Any] | None:
@@ -583,7 +841,7 @@ async def _last_good_get(key: _CacheKey) -> dict[str, Any] | None:
     last-known-good for this view, or it has aged past
     :data:`_LAST_GOOD_TTL_SECONDS` (too old to present as "reconnecting").
     """
-    now = time.monotonic()
+    now = _monotonic()
     async with _cache_lock:
         entry = _last_good_cache.get(key)
         if entry is None:

@@ -277,7 +277,13 @@ export function SubspaceDetail({
           <Field label="On this page" value={pageAccessLabel(row)} />
           {/* Act on that answer: the drawer closes and the page goes there.
               Only where the row really is askable — `not-on-this-page` and
-              claim-only rows get no button. */}
+              claim-only rows get no button. A `system-tenant` row keeps its
+              Ask button: coord answers it on a runner registered to
+              Qontinui's own tenant, Ask the Twin uses the user's connected
+              runner, and the page does not see that runner's tenant (it is
+              not the workspace the page shows, so a `restricted` probe does
+              not tell it either). "On this page" above names the runners
+              that can, live-probed or not. */}
           {navigation &&
             row.query_kind === "parameterized" &&
             (row.ask_via === "ask-the-twin" ||

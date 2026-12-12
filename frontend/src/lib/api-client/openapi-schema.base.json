@@ -2288,6 +2288,119 @@
         "title": "AggregatedTaskRuns",
         "type": "object"
       },
+      "AlertOut": {
+        "properties": {
+          "coord_status": {
+            "title": "Coord Status",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "fired_at": {
+            "format": "date-time",
+            "title": "Fired At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "observed_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Micros"
+          },
+          "period_key": {
+            "title": "Period Key",
+            "type": "string"
+          },
+          "push_status": {
+            "title": "Push Status",
+            "type": "string"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "scope_key": {
+            "title": "Scope Key",
+            "type": "string"
+          },
+          "threshold_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold Micros"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          }
+        },
+        "required": [
+          "id",
+          "rule",
+          "scope_key",
+          "period_key",
+          "observed_micros",
+          "threshold_micros",
+          "fired_at",
+          "push_status",
+          "resolved_at",
+          "vendor_id",
+          "coord_status",
+          "detail"
+        ],
+        "title": "AlertOut",
+        "type": "object"
+      },
+      "AlertPreferences": {
+        "additionalProperties": false,
+        "properties": {
+          "muted": {
+            "title": "Muted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "muted"
+        ],
+        "title": "AlertPreferences",
+        "type": "object"
+      },
       "AllCapableAtCapacityOutcome": {
         "description": "Capable, undrained online devices exist and every one is at its\n``max_concurrent_agents`` cap.",
         "properties": {
@@ -10044,6 +10157,17 @@
               }
             ],
             "title": "Requested At"
+          },
+          "role_closes_ci_lane": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Closes Ci Lane"
           }
         },
         "required": [
@@ -19285,6 +19409,27 @@
             "minimum": 1.0,
             "title": "Limit",
             "type": "integer"
+          },
+          "measured": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/MeasuredRange"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "background_luminance",
+                    "palette_saturation",
+                    "type_scale_ratio"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured"
           },
           "personality_target": {
             "anyOf": [
@@ -31452,6 +31597,22 @@
         "title": "FreshHostResponse",
         "type": "object"
       },
+      "FreshnessRead": {
+        "properties": {
+          "vendors": {
+            "items": {
+              "$ref": "#/components/schemas/VendorFreshness"
+            },
+            "title": "Vendors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "vendors"
+        ],
+        "title": "FreshnessRead",
+        "type": "object"
+      },
       "FreshnessRow": {
         "description": "Per-(device, app) deployment freshness (``project.app_deploy_state``).",
         "properties": {
@@ -32583,6 +32744,34 @@
           "workflow_id"
         ],
         "title": "ImportResult",
+        "type": "object"
+      },
+      "ImportTokenCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ImportTokenCreate",
         "type": "object"
       },
       "ImportedElement": {
@@ -37239,6 +37428,36 @@
           "labels"
         ],
         "title": "MeasuredExampleOut",
+        "type": "object"
+      },
+      "MeasuredRange": {
+        "additionalProperties": false,
+        "description": "An inclusive range over a per-page median; at least one bound.",
+        "properties": {
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          }
+        },
+        "title": "MeasuredRange",
         "type": "object"
       },
       "MemoryAgeFacet": {
@@ -53020,6 +53239,93 @@
         "title": "RenderLogWithImages",
         "type": "object"
       },
+      "Renewal": {
+        "description": "An annual recurring cost (from the Costs page) falling due soon.",
+        "properties": {
+          "amount_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Micros"
+          },
+          "auto_renew": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Renew"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "renews_on": {
+            "format": "date",
+            "title": "Renews On",
+            "type": "string"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          },
+          "vendor_name": {
+            "title": "Vendor Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vendor_id",
+          "vendor_name",
+          "description",
+          "renews_on",
+          "amount_micros",
+          "currency"
+        ],
+        "title": "Renewal",
+        "type": "object"
+      },
+      "RenewalsRead": {
+        "description": "The ``GET /overview/spend/renewals`` body.",
+        "properties": {
+          "renewals": {
+            "items": {
+              "$ref": "#/components/schemas/Renewal"
+            },
+            "title": "Renewals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "renewals"
+        ],
+        "title": "RenewalsRead",
+        "type": "object"
+      },
       "ReplayBundleCreate": {
         "additionalProperties": false,
         "properties": {
@@ -53237,7 +53543,7 @@
         "type": "object"
       },
       "RepoCiRow": {
-        "description": "One repo's CI status, mirroring coord's ``RepoCiRow`` wire shape.\n\n``main_verdict`` is coord's ``MainCiStatus`` rendering (``green`` /\n``red`` / ``unknown`` / ``vacuously_green``); any amber tone is a frontend\nderivation from ``open_pr_checks`` counts, not a backend value.\n``vacuously_green`` is coord's zero-baseline arm \u2014 no required check has\never reported on main, so \"green\" is an absence of evidence, not a pass.\n\nThe two ``*_observed_at`` stamps are the freshness of the facts the row\ncarries (plan ``2026-10-04-ci-dashboard-in-the-dev-ops-console`` Phase 3):\n``main_verdict_observed_at`` is ``max(updated_at)`` over the\n``ci_baselines`` rows coord's verdict read, and ``pr_checks_observed_at``\nis the newest ``pr_check_runs`` row counted. They MUST be declared here:\n``response_model`` filtering drops every undeclared key, so an undeclared\nstamp would leave the page an unbounded read of \"the latest observation\"\nwith no way to say how old it is. ``None`` is coord saying it has no\nobservation to date the value by (the vacuously-green / memo arms, or no\nchecks at all) \u2014 and also an older coord that sends no stamp; both read\nas UNKNOWN freshness on the page, never as \"just now\".\n\nThe stamps are ``str`` pass-through, not ``datetime``: coord's RFC 3339\ntext reaches the page byte-for-byte (no re-serialisation that rewrites\nthe offset or the precision), and a value this model cannot parse is\nstill delivered rather than 500-ing the whole read.",
+        "description": "One repo's CI status, mirroring coord's ``RepoCiRow`` wire shape.\n\n``main_verdict`` is coord's ``MainCiStatus`` rendering (``green`` /\n``red`` / ``unknown`` / ``vacuously_green`` / ``deploy_red``); any amber\ntone is a frontend derivation from ``open_pr_checks`` counts, not a backend\nvalue. ``deploy_red`` means main is green FOR MERGING while a push-only\ndeploy workflow is red, so it does NOT block merges; the field stays a\nplain string so a token coord adds later is not refused here.\n``vacuously_green`` is coord's zero-baseline arm \u2014 no required check has\never reported on main, so \"green\" is an absence of evidence, not a pass.\n\nThe two ``*_observed_at`` stamps are the freshness of the facts the row\ncarries (plan ``2026-10-04-ci-dashboard-in-the-dev-ops-console`` Phase 3):\n``main_verdict_observed_at`` is ``max(updated_at)`` over the\n``ci_baselines`` rows coord's verdict read, and ``pr_checks_observed_at``\nis the newest ``pr_check_runs`` row counted. They MUST be declared here:\n``response_model`` filtering drops every undeclared key, so an undeclared\nstamp would leave the page an unbounded read of \"the latest observation\"\nwith no way to say how old it is. ``None`` is coord saying it has no\nobservation to date the value by (the vacuously-green / memo arms, or no\nchecks at all) \u2014 and also an older coord that sends no stamp; both read\nas UNKNOWN freshness on the page, never as \"just now\".\n\nThe stamps are ``str`` pass-through, not ``datetime``: coord's RFC 3339\ntext reaches the page byte-for-byte (no re-serialisation that rewrites\nthe offset or the precision), and a value this model cannot parse is\nstill delivered rather than 500-ing the whole read.",
         "properties": {
           "latest_details_url": {
             "anyOf": [
@@ -53262,7 +53568,7 @@
             "title": "Main Head Sha"
           },
           "main_verdict": {
-            "description": "\"green\" | \"red\" | \"unknown\" | \"vacuously_green\"",
+            "description": "\"green\" | \"red\" | \"unknown\" | \"vacuously_green\" | \"deploy_red\"",
             "title": "Main Verdict",
             "type": "string"
           },
@@ -56699,6 +57005,315 @@
         "title": "SavedApiRequestUpdate",
         "type": "object"
       },
+      "SavedSessionListCoordStatus": {
+        "description": "coord's work-axis status for one session, read at capture time.\n\n``read`` says what kind of answer ``value`` is:\n\n* ``ok``: coord answered for this session. ``value`` is its\n  ``session_status`` (``finished``, another work-axis word, or ``null``\n  when the session exists and its work axis is unset).\n* ``unknown``: coord answered, but not for this session. It has no such\n  session in the caller's tenant, which is also how a session of another\n  tenant on a shared device reads. ``value`` is ``null``.\n* ``failed``: coord could not be read. ``value`` is ``null``.\n\n``unknown`` and ``failed`` never mean \"not finished\".",
+        "properties": {
+          "read": {
+            "enum": [
+              "ok",
+              "unknown",
+              "failed"
+            ],
+            "title": "Read",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "read"
+        ],
+        "title": "SavedSessionListCoordStatus",
+        "type": "object"
+      },
+      "SavedSessionListCreate": {
+        "additionalProperties": false,
+        "description": "``POST /api/v1/saved-session-lists``: which runner to capture, and a title.\n\nThere is no port or instance to choose: the capture reads the runner that\nowns the device's relay socket (the primary whenever it is connected),\nand records the instance, port and build that runner reports. Unknown\nfields are refused, so a client that sends ``runner_port`` learns it is\nnot honoured instead of having it silently ignored.",
+        "properties": {
+          "device_id": {
+            "description": "The device whose runner to capture.",
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional label for the saved list, trimmed before its length is checked. Blank is stored as null.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "device_id"
+        ],
+        "title": "SavedSessionListCreate",
+        "type": "object"
+      },
+      "SavedSessionListDetail": {
+        "description": "One saved list with its layout: the capture's and the get route's body.",
+        "properties": {
+          "captured_at": {
+            "description": "When this backend captured the list (its own clock).",
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "coord_status": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SavedSessionListCoordStatus"
+            },
+            "description": "coord's work-axis status at capture time, keyed by a session's claudeSessionId. A terminal with no claudeSessionId has no entry.",
+            "title": "Coord Status",
+            "type": "object"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The creator's full name, else username; null when neither is set.",
+            "title": "Created By Name"
+          },
+          "created_by_user_id": {
+            "format": "uuid",
+            "title": "Created By User Id",
+            "type": "string"
+          },
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "When the list is deleted: captured_at plus 14 days.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/TerminalLayout",
+            "description": "The runner's GET /terminal-layout body as captured: tabs in the runner's order, each with its terminals and their sessions."
+          },
+          "runner_build_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runner build that answered, as the runner reported it.",
+            "title": "Runner Build Id"
+          },
+          "runner_instance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runner instance's name, as the runner reported it.",
+            "title": "Runner Instance"
+          },
+          "runner_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runner instance's API port, as the runner reported it.",
+            "title": "Runner Port"
+          },
+          "session_count": {
+            "description": "Terminals across all pages.",
+            "title": "Session Count",
+            "type": "integer"
+          },
+          "tab_count": {
+            "description": "Terminal pages (tabs) in the layout.",
+            "title": "Tab Count",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "device_id",
+          "runner_instance",
+          "runner_port",
+          "runner_build_id",
+          "title",
+          "created_by_user_id",
+          "created_by_name",
+          "captured_at",
+          "expires_at",
+          "tab_count",
+          "session_count",
+          "layout",
+          "coord_status"
+        ],
+        "title": "SavedSessionListDetail",
+        "type": "object"
+      },
+      "SavedSessionListSummary": {
+        "description": "One saved list without its layout: the list route's row.",
+        "properties": {
+          "captured_at": {
+            "description": "When this backend captured the list (its own clock).",
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The creator's full name, else username; null when neither is set.",
+            "title": "Created By Name"
+          },
+          "created_by_user_id": {
+            "format": "uuid",
+            "title": "Created By User Id",
+            "type": "string"
+          },
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "When the list is deleted: captured_at plus 14 days.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "runner_build_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runner build that answered, as the runner reported it.",
+            "title": "Runner Build Id"
+          },
+          "runner_instance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runner instance's name, as the runner reported it.",
+            "title": "Runner Instance"
+          },
+          "runner_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runner instance's API port, as the runner reported it.",
+            "title": "Runner Port"
+          },
+          "session_count": {
+            "description": "Terminals across all pages.",
+            "title": "Session Count",
+            "type": "integer"
+          },
+          "tab_count": {
+            "description": "Terminal pages (tabs) in the layout.",
+            "title": "Tab Count",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "device_id",
+          "runner_instance",
+          "runner_port",
+          "runner_build_id",
+          "title",
+          "created_by_user_id",
+          "created_by_name",
+          "captured_at",
+          "expires_at",
+          "tab_count",
+          "session_count"
+        ],
+        "title": "SavedSessionListSummary",
+        "type": "object"
+      },
       "ScanRootListResponse": {
         "description": "Every device's latest reading for the caller's organization.\n\nServed by ``GET /plan-library/scan-roots`` and, through the same builder,\nas ``corpus_health.scan_roots`` on every plan-library list page and on\n``/candidates`` \u2014 where a failed read degrades to ``read_failed`` instead\nof an error.",
         "properties": {
@@ -58135,6 +58750,13 @@
             "title": "Level",
             "type": "string"
           },
+          "measured": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Measured",
+            "type": "object"
+          },
           "personality_basis": {
             "anyOf": [
               {
@@ -58253,7 +58875,8 @@
           "personality_basis",
           "labels",
           "snippet",
-          "confirmation"
+          "confirmation",
+          "measured"
         ],
         "title": "SearchHit",
         "type": "object"
@@ -58274,12 +58897,24 @@
       },
       "SearchResponse": {
         "properties": {
+          "candidates_capped": {
+            "title": "Candidates Capped",
+            "type": "boolean"
+          },
+          "measured_unknown": {
+            "title": "Measured Unknown",
+            "type": "integer"
+          },
           "results": {
             "items": {
               "$ref": "#/components/schemas/SearchHit"
             },
             "title": "Results",
             "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
           },
           "vector_arm": {
             "enum": [
@@ -58292,7 +58927,10 @@
         },
         "required": [
           "vector_arm",
-          "results"
+          "results",
+          "candidates_capped",
+          "measured_unknown",
+          "truncated"
         ],
         "title": "SearchResponse",
         "type": "object"
@@ -58554,6 +59192,65 @@
           "similarity"
         ],
         "title": "SemanticSearchResultItem",
+        "type": "object"
+      },
+      "SeriesPoint": {
+        "properties": {
+          "discount_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discount Micros"
+          },
+          "gross_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Micros"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "net_micros": {
+            "title": "Net Micros",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          }
+        },
+        "required": [
+          "key",
+          "vendor_id",
+          "net_micros",
+          "gross_micros",
+          "discount_micros",
+          "source"
+        ],
+        "title": "SeriesPoint",
         "type": "object"
       },
       "SessionArtifactDetail": {
@@ -63035,6 +63732,535 @@
           "can_edit"
         ],
         "title": "SpawnLaunchSettingsResponse",
+        "type": "object"
+      },
+      "SpendRuleCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "default": "USD",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "daily_abs_micros": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Abs Micros"
+          },
+          "median_window_days": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": 7.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Window Days"
+          },
+          "monthly_ceiling_micros": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Ceiling Micros"
+          },
+          "mtd_thresholds_pct": {
+            "anyOf": [
+              {
+                "items": {
+                  "maximum": 1000.0,
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mtd Thresholds Pct"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "product_filter": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Filter"
+          },
+          "spike_multiplier": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "exclusiveMaximum": 10000.0,
+                    "exclusiveMinimum": 1.0,
+                    "type": "number"
+                  },
+                  {
+                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                    "type": "string"
+                  }
+                ],
+                "x-numeric": {
+                  "precision": 6,
+                  "scale": 2
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spike Multiplier"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          }
+        },
+        "title": "SpendRuleCreate",
+        "type": "object"
+      },
+      "SpendRuleRead": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "daily_abs_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Abs Micros"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "median_window_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Window Days"
+          },
+          "monthly_ceiling_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Ceiling Micros"
+          },
+          "mtd_thresholds_pct": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mtd Thresholds Pct"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "product_filter": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Filter"
+          },
+          "spike_multiplier": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spike Multiplier"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "vendor_id",
+          "currency",
+          "monthly_ceiling_micros",
+          "daily_abs_micros",
+          "spike_multiplier",
+          "median_window_days",
+          "mtd_thresholds_pct",
+          "product_filter",
+          "note",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SpendRuleRead",
+        "type": "object"
+      },
+      "SpendRuleUpdate": {
+        "additionalProperties": false,
+        "description": "Partial: a field left out is unchanged; a field sent as ``null`` is\ncleared. The vendor a rule belongs to is fixed at creation.",
+        "properties": {
+          "currency": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "daily_abs_micros": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Abs Micros"
+          },
+          "median_window_days": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": 7.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Window Days"
+          },
+          "monthly_ceiling_micros": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Ceiling Micros"
+          },
+          "mtd_thresholds_pct": {
+            "anyOf": [
+              {
+                "items": {
+                  "maximum": 1000.0,
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mtd Thresholds Pct"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "product_filter": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Filter"
+          },
+          "spike_multiplier": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "exclusiveMaximum": 10000.0,
+                    "exclusiveMinimum": 1.0,
+                    "type": "number"
+                  },
+                  {
+                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                    "type": "string"
+                  }
+                ],
+                "x-numeric": {
+                  "precision": 6,
+                  "scale": 2
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spike Multiplier"
+          }
+        },
+        "title": "SpendRuleUpdate",
+        "type": "object"
+      },
+      "SpendRulesItem": {
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "item": {
+            "$ref": "#/components/schemas/SpendRuleRead"
+          }
+        },
+        "required": [
+          "item",
+          "can_edit"
+        ],
+        "title": "SpendRulesItem",
+        "type": "object"
+      },
+      "SpendRulesList": {
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "degraded": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degraded"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SpendRuleRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "can_edit"
+        ],
+        "title": "SpendRulesList",
+        "type": "object"
+      },
+      "SpendSummary": {
+        "description": "The ``GET /overview/spend/summary`` body. Declared as the route's\n``response_model`` so the OpenAPI snapshot (and the frontend's generated\ntypes) carry its shape; ``from`` is a Python keyword, hence the alias.",
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/AlertOut"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesPoint"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/Totals"
+          },
+          "unattributed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnattributedSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vendors": {
+            "items": {
+              "$ref": "#/components/schemas/VendorSummary"
+            },
+            "title": "Vendors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "currency",
+          "from",
+          "to",
+          "generated_at",
+          "vendors",
+          "unattributed",
+          "series",
+          "totals",
+          "alerts"
+        ],
+        "title": "SpendSummary",
         "type": "object"
       },
       "StateAnnotation": {
@@ -69313,6 +70539,283 @@
         "title": "TenantResumeUnfinishedWriteResult",
         "type": "object"
       },
+      "TerminalLayout": {
+        "description": "One runner's terminal tabs and the sessions open in each, read at one\ninstant: the body of the runner's `GET /terminal-layout`.\n\nqontinui-runner serializes it. qontinui-web relays one GET to the runner,\nvalidates the body with the generated Python model and keeps it as a saved\ntab list on the `/sessions` page for 14 days (plan\n`2026-11-08-save-per-tab-runner-session-lists-on-sessions-page-kept-14-days`).\nOne definition, here, serves both sides.\n\nTwo wire rules hold for this type and the three it contains\n([`TerminalLayoutRunner`], [`TerminalLayoutPage`],\n[`TerminalLayoutSession`]):\n\n- **null means unknown or not applicable, as each field says, and is never\n  a stand-in such as `false`, `\"\"` or `-1`.** An unknown finished state is\n  `null`, not `false`; an unknown account is `null`, not `\"\"`; an unzoned\n  tile is `null`, not `-1`. The optional fields are always serialized,\n  `null` included, so the wire states the null instead of leaving the key\n  out, and a missing key also reads as `null`.\n- **No `deny_unknown_fields`**, neither serde's nor schemars', on purpose.\n  The generated models then ignore keys they do not know, so a newer runner\n  that adds a field never makes an older web refuse a capture. Do not add\n  it.",
+        "properties": {
+          "capturedAt": {
+            "description": "When the runner built this snapshot: an RFC 3339 timestamp on the\nrunner's own clock.",
+            "title": "Capturedat",
+            "type": "string"
+          },
+          "labelsRegistered": {
+            "description": "Whether the runner's webview has registered its tab list (labels and\nleft-to-right order) with the runner backend since this runner process\nstarted.\n\n`false` means every page's `label` and `order` is `null` because nothing\nwas registered yet, not because the tabs have no names.",
+            "title": "Labelsregistered",
+            "type": "boolean"
+          },
+          "pages": {
+            "description": "The runner's terminal pages (tabs): registered pages first, in their\nregistered order, then any page the webview never registered.",
+            "items": {
+              "$ref": "#/components/schemas/TerminalLayoutPage"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "runner": {
+            "$ref": "#/components/schemas/TerminalLayoutRunner",
+            "description": "The runner instance that answered, as it reports itself."
+          }
+        },
+        "required": [
+          "capturedAt",
+          "labelsRegistered",
+          "pages",
+          "runner"
+        ],
+        "title": "TerminalLayout",
+        "type": "object"
+      },
+      "TerminalLayoutPage": {
+        "description": "One terminal page (a tab of the runner's terminal view) and the sessions\nin it.\n\nSee [`TerminalLayout`] for the null and forward-compatibility rules.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tab label the webview registered for this page; `null` when no\nlabel was registered for it.",
+            "title": "Label"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page's left-to-right position as registered by the webview; `null`\nwhen the page was never registered.",
+            "title": "Order"
+          },
+          "pageId": {
+            "description": "The page id, the same value as [`TerminalInfo::page_id`].",
+            "title": "Pageid",
+            "type": "string"
+          },
+          "sessions": {
+            "description": "The terminals on this page.",
+            "items": {
+              "$ref": "#/components/schemas/TerminalLayoutSession"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pageId",
+          "sessions"
+        ],
+        "title": "TerminalLayoutPage",
+        "type": "object"
+      },
+      "TerminalLayoutRunner": {
+        "description": "Which runner instance answered a [`TerminalLayout`] read, as the runner\nreports itself.\n\nEach field is `null` when the runner does not know or report it. See\n[`TerminalLayout`] for the null and forward-compatibility rules.",
+        "properties": {
+          "buildId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runner build that answered (the same value as `buildId` on the\nrunner's `GET /health`).",
+            "title": "Buildid"
+          },
+          "deviceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The device id the runner reports for itself.",
+            "title": "Deviceid"
+          },
+          "instanceName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runner instance's name.",
+            "title": "Instancename"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The port the runner instance's HTTP API listens on.",
+            "title": "Port"
+          }
+        },
+        "title": "TerminalLayoutRunner",
+        "type": "object"
+      },
+      "TerminalLayoutSession": {
+        "description": "One terminal on a [`TerminalLayoutPage`], joined to the session running in\nit.\n\nThe session fields (`claudeSessionId`, `accountLabel`, `sessionName`,\n`zoneIndex`, `finished`, `finishedAt`, `finishReason`) come from the\nterminal's CONFIRMED open session record only. A terminal with none, such\nas a plain shell, is still listed, with all of them `null`. `finished` is\nthe runner's own finished marker; coord's view of the session is not part\nof this type.\n\nSee [`TerminalLayout`] for the null and forward-compatibility rules.",
+        "properties": {
+          "accountLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Claude account the session runs under; `null` when unknown (the\nrunner's own `\"unknown\"` label is served as `null`).",
+            "title": "Accountlabel"
+          },
+          "claudeSessionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id of the terminal's confirmed session (the runner's\n`claude_session_id`; a UUID for a Claude Code session).",
+            "title": "Claudesessionid"
+          },
+          "finishReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the session was marked finished, as recorded with the mark.",
+            "title": "Finishreason"
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runner's finished marker for the session: `true` when it was\nmarked finished, `false` when its confirmed record carries no finished\nmark, `null` when unknown.",
+            "title": "Finished"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the session was marked finished, as an RFC 3339 timestamp; `null`\nwhen it was not marked finished or the time is unknown.",
+            "title": "Finishedat"
+          },
+          "isAlive": {
+            "description": "Whether the terminal's process is still running.",
+            "title": "Isalive",
+            "type": "boolean"
+          },
+          "sessionName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session's display name.",
+            "title": "Sessionname"
+          },
+          "spawnName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the runner spawned the terminal under, where it has one.",
+            "title": "Spawnname"
+          },
+          "terminalId": {
+            "description": "The runner terminal id, the same value as [`TerminalInfo::id`].",
+            "title": "Terminalid",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The terminal's title. It is set by the program in the terminal (OSC 0/2\nescapes in its output), so it is session content. `null` when the\nterminal has no title, or when it was withheld (`titleWithheld`).",
+            "title": "Title"
+          },
+          "titleWithheld": {
+            "description": "`true` when the runner's egress gate withheld `title` because the\nsession's tenant does not let terminal content leave the machine (its\nterminal-stream switch is off); `title` is then `null`. `false` when\nnothing was withheld.",
+            "title": "Titlewithheld",
+            "type": "boolean"
+          },
+          "zoneIndex": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The grid zone the session's tile occupies; `null` when the tile is\nunzoned or its zone is unknown. Unsigned, so the runner's `-1` sentinel\ncannot reach the wire: it is served as `null`.",
+            "title": "Zoneindex"
+          }
+        },
+        "required": [
+          "isAlive",
+          "terminalId",
+          "titleWithheld"
+        ],
+        "title": "TerminalLayoutSession",
+        "type": "object"
+      },
       "TestRunComplete": {
         "description": "Request schema for completing a test run.",
         "properties": {
@@ -70349,6 +71852,32 @@
           "location"
         ],
         "title": "TopMatch",
+        "type": "object"
+      },
+      "Totals": {
+        "properties": {
+          "net_micros": {
+            "title": "Net Micros",
+            "type": "integer"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "unknown_vendors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown Vendors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "net_micros",
+          "partial",
+          "unknown_vendors"
+        ],
+        "title": "Totals",
         "type": "object"
       },
       "TrainValTestSplit": {
@@ -72975,6 +74504,93 @@
         "title": "UIBridgeTransitionUpdate",
         "type": "object"
       },
+      "UnattributedSummary": {
+        "description": "Costs-ledger money whose vendor text names no vendor here \u2014 counted in\nevery org-wide figure and in no vendor's. Its figures follow the same\nrule: ``null`` over a window holding a period awaiting its amount or a\nday of money in another currency.",
+        "properties": {
+          "awaiting_amount_days": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Awaiting Amount Days",
+            "type": "array"
+          },
+          "foreign_currency_days": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Foreign Currency Days",
+            "type": "array"
+          },
+          "last_month_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Month Micros"
+          },
+          "month_to_date_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month To Date Micros"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "today_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today Micros"
+          },
+          "yesterday_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yesterday Micros"
+          }
+        },
+        "required": [
+          "status_reason",
+          "awaiting_amount_days",
+          "foreign_currency_days",
+          "month_to_date_micros",
+          "today_micros",
+          "yesterday_micros",
+          "last_month_micros"
+        ],
+        "title": "UnattributedSummary",
+        "type": "object"
+      },
       "UnavailableOutcome": {
         "description": "The resolver was not answered \u2014 UNKNOWN, never a pick.\n\n- ``no_credential``      \u2014 no caller bearer to forward (e.g. a scheduled\n                           job with no request behind it).\n- ``coord_unreachable``  \u2014 connect error or timeout.\n- ``not_deployed``       \u2014 coord answered 404/405: the door is not on the\n                           running coord build yet.\n- ``refused``            \u2014 coord refused the principal (401/403) or the\n                           body (400); ``code`` carries coord's error code.\n- ``upstream_error``     \u2014 coord answered 5xx.\n- ``malformed_response`` \u2014 a 200 that is not the contract.\n- ``misconfigured``      \u2014 the coord base URL is unset or not a URL.",
         "properties": {
@@ -74390,6 +76006,689 @@
           }
         },
         "title": "VariableUpdate",
+        "type": "object"
+      },
+      "VendorCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "ai",
+              "cloud",
+              "source_hosting",
+              "saas",
+              "labour",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "enum": [
+                  "github_billing",
+                  "aws_cost_explorer",
+                  "vercel_billing",
+                  "cloudflare_billing",
+                  "anthropic_cost_report",
+                  "google_play_earnings",
+                  "google_workspace_seats",
+                  "upstash_billing",
+                  "namecheap_domains"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "connector_config": {
+            "additionalProperties": true,
+            "title": "Connector Config",
+            "type": "object"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "preset_key": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset Key"
+          }
+        },
+        "required": [
+          "name",
+          "category"
+        ],
+        "title": "VendorCreate",
+        "type": "object"
+      },
+      "VendorFreshness": {
+        "description": "One vendor's freshness, as the summary states it \u2014 and nothing else:\nno money figure, no alert. What an import token may read.\n\n``status_reason`` is the summary's own sentence, so for a vendor with\nmoney in another currency it says such money exists (never how much);\nthat is the token's own vendor, and the importer reads it as a reason.",
+        "properties": {
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "expected_lag_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Lag Hours"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "newest_complete_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Complete Day"
+          },
+          "oldest_covered_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Covered Day"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "uncovered_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncovered Days"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "connector",
+          "status",
+          "status_reason",
+          "newest_complete_day",
+          "last_ok_at",
+          "uncovered_days",
+          "oldest_covered_day",
+          "expected_lag_hours"
+        ],
+        "title": "VendorFreshness",
+        "type": "object"
+      },
+      "VendorRead": {
+        "properties": {
+          "category": {
+            "enum": [
+              "ai",
+              "cloud",
+              "source_hosting",
+              "saas",
+              "labour",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "enum": [
+                  "github_billing",
+                  "aws_cost_explorer",
+                  "vercel_billing",
+                  "cloudflare_billing",
+                  "anthropic_cost_report",
+                  "google_play_earnings",
+                  "google_workspace_seats",
+                  "upstash_billing",
+                  "namecheap_domains"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "connector_config": {
+            "additionalProperties": true,
+            "title": "Connector Config",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "preset_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset Key"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "category",
+          "preset_key",
+          "connector",
+          "connector_config",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "VendorRead",
+        "type": "object"
+      },
+      "VendorSummary": {
+        "properties": {
+          "awaiting_amount_days": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Awaiting Amount Days",
+            "type": "array"
+          },
+          "balance_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Micros"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "ceiling_basis_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling Basis Micros"
+          },
+          "ceiling_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling Micros"
+          },
+          "ceiling_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling Pct"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "connector_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Status"
+          },
+          "credential_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Status"
+          },
+          "expected_lag_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Lag Hours"
+          },
+          "foreign_currency_days": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Foreign Currency Days",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_month_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Month Micros"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          },
+          "month_to_date_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month To Date Micros"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "newest_complete_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Complete Day"
+          },
+          "oldest_covered_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Covered Day"
+          },
+          "provenance": {
+            "title": "Provenance",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "today_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today Micros"
+          },
+          "uncovered_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncovered Days"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "yesterday_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yesterday Micros"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "category",
+          "connector",
+          "status",
+          "status_reason",
+          "last_ok_at",
+          "newest_complete_day",
+          "oldest_covered_day",
+          "uncovered_days",
+          "awaiting_amount_days",
+          "foreign_currency_days",
+          "expected_lag_hours",
+          "provenance",
+          "month_to_date_micros",
+          "ceiling_micros",
+          "ceiling_pct",
+          "ceiling_basis_micros",
+          "today_micros",
+          "yesterday_micros",
+          "last_month_micros"
+        ],
+        "title": "VendorSummary",
+        "type": "object"
+      },
+      "VendorUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ai",
+                  "cloud",
+                  "source_hosting",
+                  "saas",
+                  "labour",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "enum": [
+                  "github_billing",
+                  "aws_cost_explorer",
+                  "vercel_billing",
+                  "cloudflare_billing",
+                  "anthropic_cost_report",
+                  "google_play_earnings",
+                  "google_workspace_seats",
+                  "upstash_billing",
+                  "namecheap_domains"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "connector_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Config"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "preset_key": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset Key"
+          }
+        },
+        "title": "VendorUpdate",
+        "type": "object"
+      },
+      "VendorsItem": {
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "item": {
+            "$ref": "#/components/schemas/VendorRead"
+          }
+        },
+        "required": [
+          "item",
+          "can_edit"
+        ],
+        "title": "VendorsItem",
+        "type": "object"
+      },
+      "VendorsList": {
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "degraded": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degraded"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VendorRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "can_edit"
+        ],
+        "title": "VendorsList",
         "type": "object"
       },
       "VerificationPhaseResult": {
@@ -79272,21 +81571,21 @@
             }
           },
           {
-            "description": "Optional verdict filter; omit for all (still open-first).",
+            "description": "Optional verdict filter; omit for all (still open-first, and not pageable). With a verdict, coord pages newest first by keyset cursor.",
             "in": "query",
             "name": "verdict",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "pattern": "^(open|cleared|failed)$",
+                  "pattern": "^(open|cleared|failed|misconfigured|withdrawn)$",
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "Optional verdict filter; omit for all (still open-first).",
+              "description": "Optional verdict filter; omit for all (still open-first, and not pageable). With a verdict, coord pages newest first by keyset cursor.",
               "title": "Verdict"
             }
           },
@@ -79312,6 +81611,121 @@
               "description": "Restrict to the Tier-4 SHADOW would-reap set (shadow_reap_signal IS NOT NULL) \u2014 the gates the reaper would reap if armed live, each carrying its cited abandonment signal. Omitted/false \u21d2 no shadow filter.",
               "title": "Would Reap",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Keyset cursor: the `next_cursor` of a previous answer of the SAME query (coord's CURSOR_MAX_TOKEN_LEN is 1024). Coord refuses a cursor minted under other filters with 400 `cursor_malformed`.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keyset cursor: the `next_cursor` of a previous answer of the SAME query (coord's CURSOR_MAX_TOKEN_LEN is 1024). Coord refuses a cursor minted under other filters with 400 `cursor_malformed`.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Read one gate by full id, or the gates whose id starts with a hex prefix. This pattern admits 8 to 36 characters, each a hex digit or a hyphen; coord validates the shape and refuses fewer than 8 hex digits with 400 `gate_id_malformed`. Ignores every other filter, so a cleared or archived gate is returned.",
+            "in": "query",
+            "name": "gate_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-fA-F-]{8,36}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Read one gate by full id, or the gates whose id starts with a hex prefix. This pattern admits 8 to 36 characters, each a hex digit or a hyphen; coord validates the shape and refuses fewer than 8 hex digits with 400 `gate_id_malformed`. Ignores every other filter, so a cleared or archived gate is returned.",
+              "title": "Gate Id"
+            }
+          },
+          {
+            "description": "Server-side search: id prefix, plan, phase, resource, claim kind, work unit id, an approval's question and continuation text.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Server-side search: id prefix, plan, phase, resource, claim kind, work unit id, an approval's question and continuation text.",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Filter on the gate's clearance audience.",
+            "in": "query",
+            "name": "audience",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(operator|agent)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter on the gate's clearance audience.",
+              "title": "Audience"
+            }
+          },
+          {
+            "description": "Filter on the gate predicate's kind tag (coord validates membership).",
+            "in": "query",
+            "name": "predicate_kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z_]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter on the gate predicate's kind tag (coord validates membership).",
+              "title": "Predicate Kind"
+            }
+          },
+          {
+            "description": "true = only muted gates, false = only unmuted; omit for both.",
+            "in": "query",
+            "name": "muted",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = only muted gates, false = only unmuted; omit for both.",
+              "title": "Muted"
             }
           }
         ],
@@ -109171,7 +111585,7 @@
     },
     "/api/v1/operations/alerts": {
       "get": {
-        "description": "Return the full ``coord.alerts`` rollup with optional filters.\n\nExposes ALL alert kinds. Its operator PAGE is gone (plan\n``2026-09-18-notifications-are-agent-actions-and-alerts-are-agent-work``\nD7), but the read API stays for its consumers: the console's\n``RedMainBanner`` (``?kind=red_main``, reading each row's ``claimed`` /\n``claim`` fields) and agent tooling. The kind vocabulary is **served by\nthe API** \u2014 coord returns the distinct kind list in the response, so\nneither this proxy nor a caller hardcodes it (an enumeration here went\nstale the moment a new watcher shipped).\n\n``severity`` and ``kind`` are REPEATABLE\n(``?kind=stale_wip&kind=red_main``) so the UI can multi-select; they\nride the wire as repeated query keys, which is what coord parses.\n``limit`` / ``cursor`` page the result; the response carries\n``total_count`` (the unpaged, filter-applied count) so a caller that\nasks for ``?limit=1`` can still render an honest badge. ``limit`` is\nbounded ``1..1000`` at the edge (coord's stated hard max) so a\nnonsense value 422s here rather than relying on coord's clamp.\n\nThe coord response is passed through **untouched** \u2014 no re-wrapping,\nno re-keying \u2014 so ``total_count``, the kind list, and any field coord\nadds later reach the frontend without a change here.\n\nTenant-scoped \u2014 the underlying ``coord.alerts`` rollup is fleet-wide\ntoday but the tenant header lets coord-side enforcement filter once\nthe alert producer stamps a tenant_id per row.",
+        "description": "Return the full ``coord.alerts`` rollup with optional filters.\n\nExposes ALL alert kinds. Its operator PAGE is gone (plan\n``2026-09-18-notifications-are-agent-actions-and-alerts-are-agent-work``\nD7), but the read API stays for its consumers: the console's\n``RedMainBanner`` (``?kind=red_main&kind=deploy_red``, reading each\nrow's ``claimed`` / ``claim`` fields, and on a ``deploy_red`` row coord's\nlive ``detail.blocks_merging`` plus ``detail.blocking_workflows`` \u2014 the\nworkflow(s) a blocking row is on) and agent tooling. The kind\nvocabulary is **served by the API** \u2014 coord returns the distinct kind\nlist in the response, so neither this proxy nor a caller hardcodes it\n(an enumeration here went stale the moment a new watcher shipped).\n\n``severity`` and ``kind`` are REPEATABLE\n(``?kind=stale_wip&kind=red_main``) so the UI can multi-select; they\nride the wire as repeated query keys, which is what coord parses.\n``limit`` / ``cursor`` page the result; the response carries\n``total_count`` (the unpaged, filter-applied count) so a caller that\nasks for ``?limit=1`` can still render an honest badge. ``limit`` is\nbounded ``1..1000`` at the edge (coord's stated hard max) so a\nnonsense value 422s here rather than relying on coord's clamp.\n\nThe coord response is passed through **untouched** \u2014 no re-wrapping,\nno re-keying \u2014 so ``total_count``, the kind list, and any field coord\nadds later reach the frontend without a change here.\n\nTenant-scoped \u2014 the underlying ``coord.alerts`` rollup is fleet-wide\ntoday but the tenant header lets coord-side enforcement filter once\nthe alert producer stamps a tenant_id per row.",
         "operationId": "api_v1_operations_alerts_get",
         "parameters": [
           {
@@ -115465,7 +117879,7 @@
     },
     "/api/v1/operations/domain-cost": {
       "get": {
-        "description": "Return coord's per-autonomy-domain cost ledger.\n\nProxies coord ``GET /coord/domain-cost`` (plan\n``2026-09-20-the-second-ratchet-domain-is-operations-and-its-cost-is-compared-to-the-first``\nPhase 2), the read the ``/overview`` Intent section's \"Domain cost\" card\nrenders. Per domain in the tenant's autonomy-domain roster (a\n``steering/autonomy-domains.toml`` coord reads from its repo mirror,\nnamed in the response's ``roster_source``) and for ``shared``, coord\nreports work units by\nstatus class, wall-clock, PRs, sessions, operator touches and tokens, each\nin the ``{value, coverage_n, population_n, basis}`` shape; the marginal\ncost ratio ``R`` per dimension with its coverage floor; and a ``verdict``\nby fixed comparison. Beside them: ``unmapped_areas``,\n``unattributed_units_n``, ``roster_source`` and ``computed_at``.\n\nUnknown is first-class on this wire and the proxy preserves it: a\ndimension with no producer arrives as ``value: null`` with a ``reason``\n(``tokens`` and the session-trailer arm ship ``\"no_producer\"``), a\ndimension below its coverage floor arrives with ``R: null``, and an\nunreadable roster arrives as HTTP 200 with ``roster: null`` plus\n``roster_error`` and every ratio ``null`` \u2014 never an empty domain list. A\ndatabase failure is coord's typed error, raised here, never zeros.\n\n``as_of`` is forwarded verbatim when set; coord owns its grammar. The body\nis passed through untouched \u2014 no ``response_model`` \u2014 so a field coord\nadds reaches the card without a change in this module.",
+        "description": "Return coord's per-autonomy-domain cost ledger.\n\nProxies coord ``GET /coord/domain-cost`` (plan\n``2026-09-20-the-second-ratchet-domain-is-operations-and-its-cost-is-compared-to-the-first``\nPhase 2), the read the ``/overview`` Intent section's \"Domain cost\" card\nrenders. Per domain in the tenant's autonomy-domain roster (a\n``steering/autonomy-domains.toml`` coord reads from its repo mirror,\nnamed in the response's ``roster_source``) and for ``shared``, coord\nreports work units by\nstatus class, wall-clock, PRs, sessions, operator touches and tokens, each\nin the ``{value, coverage_n, population_n, basis}`` shape. Then\n``comparisons``: one entry per ordered pair the roster's ``compare``\ndeclares, in that order, each with the marginal cost ratio ``R`` per\ndimension, its coverage floor and a ``verdict`` (``[]`` with\n``comparisons_reason: \"no_compare_declared\"`` when the roster declares no\npair). Beside them: ``unmapped_areas``, ``unattributed_units_n``,\n``roster_source`` and ``computed_at``.\n\nUnknown is first-class on this wire and the proxy preserves it: a\ndimension with no producer arrives as ``value: null`` with a ``reason``\n(``tokens`` and the session-trailer arm ship ``\"no_producer\"``, and\n``sessions`` ships ``\"allocations_pruned\"`` because coord prunes the\nallocation rows it would count), a ratio below its coverage floor arrives\nas ``R: null``, and an unreadable roster arrives as HTTP 200 with\n``roster: null`` plus ``roster_error``, ``domains`` and ``comparisons``\nnull and ``comparisons_reason: \"roster_unavailable\"`` \u2014 never an empty\ndomain list. A database failure is coord's typed error, raised here,\nnever zeros.\n\n``as_of`` is forwarded verbatim when set; coord owns its grammar. The body\nis passed through untouched \u2014 no ``response_model`` \u2014 so a field coord\nadds reaches the card without a change in this module.",
         "operationId": "api_v1_operations_domain_cost_get",
         "parameters": [
           {
@@ -116010,7 +118424,7 @@
     },
     "/api/v1/operations/fleet/dispatch-role": {
       "put": {
-        "description": "Set one machine's dispatch role (operator-only).\n\nAffects NEW dispatch only: sessions and CI jobs already placed on the\nmachine run to their end (\u00a7D9). The GitHub-label (Phase 4) and CI-node\nswitch (Phase 5) effects are coord's and web's later phases \u2014 nothing on\nthis path claims them.",
+        "description": "Set one machine's dispatch role (operator-only).\n\nAffects NEW dispatch only: sessions and CI jobs already placed on the\nmachine run to their end (\u00a7D9). The GitHub-label effect is coord's.\n\nThe CI-node switch is derived from the role (\u00a7D8): coord holds no copy of\nthe desired CI-node config, so after coord's PUT succeeds THIS hop\nre-publishes the STORED ``ci_node_config`` through the existing\n``/devenv/ci-node-dispatch`` path \u2014 ``enabled`` forced false when the new\nrole closes ``ci``, unchanged when it opens it. The stored row is never\nmodified, so the operator's allowlist survives any number of role changes.\nA failed re-publish never hides the successful role write: it is returned\nas ``ci_node_republish`` on the (200) response.",
         "operationId": "api_v1_operations_fleet_dispatch_role_put",
         "requestBody": {
           "content": {
@@ -128725,6 +131139,1258 @@
         "summary": "Write Settings",
         "tags": [
           "overview"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/alert-preferences": {
+      "get": {
+        "operationId": "api_v1_overview_spend_alert_preferences_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertPreferences"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Alert Preferences",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      },
+      "put": {
+        "description": "Any member sets their OWN switch; nobody sets another's.",
+        "operationId": "api_v1_overview_spend_alert_preferences_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertPreferences"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Write Alert Preferences",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/connectors": {
+      "get": {
+        "description": "Every connector, the fields its \"Link account\" form asks for, and the\nexact scope to grant. No credential state and no values.\n\n``issued`` carries the values qontinui issues this project (the AWS\nExternalId) to a project administrator only. It is ``null`` when the\ncaller is not a project administrator (withheld; says nothing about\nwhether anything is issued), and, for an administrator, ``{}`` when the\nconnector issues nothing.",
+        "operationId": "api_v1_overview_spend_connectors_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Connectors Api V1 Overview Spend Connectors Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Connectors",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/connectors/{connector}/credential": {
+      "delete": {
+        "description": "Delete the stored credential. Answers the status after.",
+        "operationId": "api_v1_overview_spend_connectors_connector_credential_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector",
+            "required": true,
+            "schema": {
+              "title": "Connector",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Unlink Credential Api V1 Overview Spend Connectors  Connector  Credential Delete"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unlink Credential",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      },
+      "get": {
+        "description": "``linked`` | ``not_linked`` | ``error:<reason>`` \u2014 the status ONLY.",
+        "operationId": "api_v1_overview_spend_connectors_connector_credential_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector",
+            "required": true,
+            "schema": {
+              "title": "Connector",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Credential Status Api V1 Overview Spend Connectors  Connector  Credential Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Credential Status",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      },
+      "put": {
+        "description": "Validate the credential with one live provider call, then store it in\nthe vault. Body: ``{\"credential\": {<the connector's fields>}}``.\n\nThe body is parsed by hand, not by a pydantic model: a validation error\nechoes its input, and the input here is the secret. Every refusal names a\nfield or a typed reason, never a value. A rejected credential stores\nnothing.",
+        "operationId": "api_v1_overview_spend_connectors_connector_credential_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector",
+            "required": true,
+            "schema": {
+              "title": "Connector",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Link Credential Api V1 Overview Spend Connectors  Connector  Credential Put"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Link Credential",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/import-tokens": {
+      "get": {
+        "operationId": "api_v1_overview_spend_import_tokens_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Import Tokens Api V1 Overview Spend Import Tokens Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Import Tokens",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      },
+      "post": {
+        "description": "Mint a token. Its value is in THIS response only; only its hash is kept.",
+        "operationId": "api_v1_overview_spend_import_tokens_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportTokenCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Create Import Token Api V1 Overview Spend Import Tokens Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Import Token",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/import-tokens/{token_id}": {
+      "delete": {
+        "operationId": "api_v1_overview_spend_import_tokens_token_id_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Token Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Import Token",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/ingest/{connector}": {
+      "post": {
+        "description": "Normalise a raw provider payload and upsert its entries.\n\n201 with the run on success; 422 (with the ``failed`` run written) when\nthe normaliser rejects the payload.",
+        "operationId": "api_v1_overview_spend_ingest_connector_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector",
+            "required": true,
+            "schema": {
+              "title": "Connector",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Ingest Api V1 Overview Spend Ingest  Connector  Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ingest",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/ingest/{connector}/freshness": {
+      "get": {
+        "description": "The ingest door's read-only twin: where the store already is for one\nvendor, under the same credentials as the ingest (an import token, or a\nproject admin's session) and the same refusals.",
+        "operationId": "api_v1_overview_spend_ingest_connector_freshness_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector",
+            "required": true,
+            "schema": {
+              "title": "Connector",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vendor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreshnessRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Ingest Freshness",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/renewals": {
+      "get": {
+        "operationId": "api_v1_overview_spend_renewals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 400,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenewalsRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Renewals",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/rules": {
+      "get": {
+        "operationId": "api_v1_overview_spend_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendRulesList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Spend Rules",
+        "tags": [
+          "overview",
+          "overview:spend/rules"
+        ]
+      },
+      "post": {
+        "operationId": "api_v1_overview_spend_rules_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpendRuleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendRulesItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Spend Rules",
+        "tags": [
+          "overview",
+          "overview:spend/rules"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/rules/{record_id}": {
+      "delete": {
+        "operationId": "api_v1_overview_spend_rules_record_id_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Spend Rules",
+        "tags": [
+          "overview",
+          "overview:spend/rules"
+        ]
+      },
+      "get": {
+        "operationId": "api_v1_overview_spend_rules_record_id_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendRulesItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Spend Rules",
+        "tags": [
+          "overview",
+          "overview:spend/rules"
+        ]
+      },
+      "patch": {
+        "operationId": "api_v1_overview_spend_rules_record_id_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpendRuleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendRulesItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Spend Rules",
+        "tags": [
+          "overview",
+          "overview:spend/rules"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/summary": {
+      "get": {
+        "description": "Per-vendor freshness and figures, the unattributed Costs-ledger\nbucket, the series, totals and alerts.",
+        "operationId": "api_v1_overview_spend_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vendor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "enum": [
+                "day",
+                "month",
+                "scope",
+                "sku"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Summary",
+        "tags": [
+          "overview",
+          "overview:spend"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/vendors": {
+      "get": {
+        "operationId": "api_v1_overview_spend_vendors_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorsList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Vendors",
+        "tags": [
+          "overview",
+          "overview:spend/vendors"
+        ]
+      },
+      "post": {
+        "operationId": "api_v1_overview_spend_vendors_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VendorCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorsItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Vendors",
+        "tags": [
+          "overview",
+          "overview:spend/vendors"
+        ]
+      }
+    },
+    "/api/v1/overview/spend/vendors/{record_id}": {
+      "delete": {
+        "operationId": "api_v1_overview_spend_vendors_record_id_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Vendors",
+        "tags": [
+          "overview",
+          "overview:spend/vendors"
+        ]
+      },
+      "get": {
+        "operationId": "api_v1_overview_spend_vendors_record_id_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorsItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Vendors",
+        "tags": [
+          "overview",
+          "overview:spend/vendors"
+        ]
+      },
+      "patch": {
+        "operationId": "api_v1_overview_spend_vendors_record_id_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VendorUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorsItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Vendors",
+        "tags": [
+          "overview",
+          "overview:spend/vendors"
         ]
       }
     },
@@ -142312,6 +145978,222 @@
         "summary": "Get a single drift entry",
         "tags": [
           "runs-drift"
+        ]
+      }
+    },
+    "/api/v1/saved-session-lists": {
+      "get": {
+        "description": "The caller's unexpired saved lists, newest first, without layouts.",
+        "operationId": "api_v1_saved_session_lists_get",
+        "parameters": [
+          {
+            "description": "Only this device's lists.",
+            "in": "query",
+            "name": "device_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this device's lists.",
+              "title": "Device Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SavedSessionListSummary"
+                  },
+                  "title": "Response List Saved Session Lists Api V1 Saved Session Lists Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "List Saved Session Lists",
+        "tags": [
+          "saved-session-lists"
+        ]
+      },
+      "post": {
+        "description": "Save the runner's current per-tab session list for ``device_id``.",
+        "operationId": "api_v1_saved_session_lists_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedSessionListCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSessionListDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The device is not paired to the caller."
+          },
+          "409": {
+            "description": "The runner's build predates /terminal-layout, or its egress gate refused the read."
+          },
+          "413": {
+            "description": "The runner's layout is over the relay's 8 MiB cap."
+          },
+          "422": {
+            "description": "A malformed request: device_id is not a UUID, an unknown field (such as runner_port), or a title that is too long or holds control characters."
+          },
+          "500": {
+            "description": "This backend's own fault: the device lookup failed (device_lookup_failed), or the relay refused the capture's own request (relay_request_rejected)."
+          },
+          "502": {
+            "description": "The runner answered an error or an invalid layout."
+          },
+          "503": {
+            "description": "The device's runner is not connected to the relay."
+          },
+          "504": {
+            "description": "The runner did not answer in time."
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Capture Saved Session List",
+        "tags": [
+          "saved-session-lists"
+        ]
+      }
+    },
+    "/api/v1/saved-session-lists/{list_id}": {
+      "delete": {
+        "description": "Delete one saved list.",
+        "operationId": "api_v1_saved_session_lists_list_id_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Missing, expired, or not the caller's."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Delete Saved Session List",
+        "tags": [
+          "saved-session-lists"
+        ]
+      },
+      "get": {
+        "description": "One unexpired saved list, with its layout.",
+        "operationId": "api_v1_saved_session_lists_list_id_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSessionListDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Missing, expired, or not the caller's."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Saved Session List",
+        "tags": [
+          "saved-session-lists"
         ]
       }
     },

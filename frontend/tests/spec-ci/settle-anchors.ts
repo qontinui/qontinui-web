@@ -5,8 +5,7 @@
  * every state's assertion criteria present in it at once. Until plan
  * 2026-12-05-spec-ci-default-settle-until-present, only the 10 specs that
  * declared `metadata.settleUntilPresent` waited for content. The other 60 were
- * scored after a fixed settle (2.5 s after `domcontentloaded`, widened by
- * `metadata.extraSettleMs` on 15 of them) and the spec-ci hook wait, which
+ * scored after a fixed settle (a fixed 2.5 s after `domcontentloaded`) and the spec-ci hook wait, which
  * waits for the hook rather than the content. On a loaded runner the
  * matcher found `no_candidates` for elements the same code rendered on a
  * re-run (dossier `spec-ci-reads-page-before-ready`: Spec CI run 47429806772
@@ -43,12 +42,13 @@
  *   plus, per attempt of an explicit-anchor spec, the bound it already had.
  * - When the spec-ci hook wait (hook-wait.ts) did not return `present`, the
  *   settle is skipped and recorded `skipped_no_hook`, not charged. That covers
- *   both of its other outcomes. On `timeout` the hook was absent for the hook
- *   wait's whole bound and a read without it fails, so the executor reds the
- *   spec as "not exposed"; a hook later than that bound loses the up-to-15 s
+ *   both of its other outcomes. On `timeout` the hook was not seen within the
+ *   hook wait's whole bound: it was absent, or the renderer crashed during the
+ *   wait (a crash does not reject the wait, it ends as `timeout`). A read
+ *   without the hook fails, so the executor reds the spec as "not exposed"; a hook later than that bound loses the up-to-15 s
  *   grace an explicit-anchor spec had before this module (the floor rule
  *   above), which the plan's soak is to revisit. On `error` the
- *   wait's own read threw (a crashed or closed page):
+ *   wait itself rejected (a closed page, for example):
  *   the hook may be there, but a settle read on that page is no likelier to
  *   succeed, so the spec is scored after the fixed settle alone.
  * - A read that fails during a wait counts as "not seen yet" and polling goes

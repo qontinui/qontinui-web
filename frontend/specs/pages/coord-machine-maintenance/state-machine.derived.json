@@ -18,7 +18,6 @@
       "wind-down",
       "route-stub"
     ],
-    "extraSettleMs": 3500,
     "routeStubs": [
       {
         "urlPattern": "**/api/v1/operations/fleet/machines",

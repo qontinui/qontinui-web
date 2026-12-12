@@ -102,13 +102,17 @@ jobs:
     # 25 → 35 on hermeticization: the job now also installs backend deps and
     # boots PG/Redis/uvicorn (~5-8 min). No torch in requirements.txt — the
     # heavy-ML disk concerns from backend-ci's poetry path don't apply here.
-    # 35 → 50 for the end-of-crawl re-sample of crawl navigation timeouts
+    # 35 → 55: on a contended nawa host (2026-12-11) `Build frontend` took
+    # 10.8-11.8 min instead of ~5 and the crawl was still passing route by route
+    # when the 35-min budget cancelled it (runs 48815329249, 48814741192),
+    # so every candidate timed out without a verdict.
+    # 55 → 65 for the end-of-crawl re-sample of crawl navigation timeouts
     # (plan 2026-12-05-spec-ci-crawl-nav-timeouts-resampled-at-end-of-crawl,
-    # D4): green jobs run 20.5-24 min, a 10-route host stall costs ~10 min of
-    # 60 s first-pass timeouts, and the re-sample pass is bounded at 10 min.
-    # A job-level timeout ends the job `cancelled` with no report, which is a
-    # worse red than the one the re-sample removes.
-    timeout-minutes: 50
+    # D4): the re-sample pass is bounded at 10 min on top of the first pass,
+    # and a job-level timeout ends the job `cancelled` with no report, which
+    # is a worse red than the one the re-sample removes. Keep in step with
+    # JOB_TIMEOUT_MINUTES in the timeout-explainer step below.
+    timeout-minutes: 65
 
     services:
       postgres:
@@ -346,15 +350,38 @@ jobs:
         run: |
           set -euo pipefail
           python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > backend.log 2>&1 &
-          echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
-          for i in $(seq 1 60); do
-            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/health | grep -q "^200$"; then
-              echo "backend up after ${i}s"
+          backend_pid=$!
+          echo "BACKEND_PID=$backend_pid" >> "$GITHUB_ENV"
+          # 180s, not 60s: app import alone measured ~64s on a self-hosted
+          # runner (run 48813943944: the job log launched uvicorn at 15:32:28,
+          # and backend.log was still configuring middleware at 15:33:32), so
+          # a 60s wait gave up on a backend that was about to answer, and the
+          # job then died later as an unrelated-looking curl exit 7. The bound
+          # is wall-clock (bash SECONDS), and every probe has its own 5s cap,
+          # so a /health that accepts the connection and then stalls cannot
+          # stretch it.
+          backend_up=""
+          wait_start=$SECONDS
+          while (( SECONDS - wait_start < 180 )); do
+            if curl -s --max-time 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/health | grep -q "^200$"; then
+              echo "backend up after $((SECONDS - wait_start))s"
+              backend_up=1
+              break
+            fi
+            # A backend that died (an import error, a bad env) will never
+            # answer: fail now rather than poll out the full 180s.
+            if ! kill -0 "$backend_pid" 2>/dev/null; then
+              echo "uvicorn exited after $((SECONDS - wait_start))s without answering /health"
               break
             fi
             sleep 1
           done
-          curl -s -o /dev/null -w "backend status: %{http_code}\n" http://127.0.0.1:8000/health
+          curl -s --max-time 5 -o /dev/null -w "backend status: %{http_code}\n" http://127.0.0.1:8000/health || true
+          if [ -z "$backend_up" ]; then
+            echo "::error title=backend never answered /health::uvicorn did not answer /health (it exited, or 180s passed). Last lines of backend.log follow."
+            tail -n 60 backend.log || true
+            exit 1
+          fi
 
       # Mirror prod ci-bot's privileges: the admin-surface specs (/admin,
       # /admin/region-analysis, /admin/coord/agents/…) are superuser-gated
@@ -613,7 +640,7 @@ jobs:
         # the range where a bound becomes a new flake source (the plan's own
         # Risk 3). 7 min is 2.0x that max and p90 + ~5.5 min, and it still
         # converts the observed 33-minute stall into a 7-minute failure well
-        # inside this job's 35-minute budget.
+        # inside this job's 55-minute budget.
         #
         # These are PRE-cache numbers. With the font .debs restored, a healthy run
         # should collapse toward the `apt-get update`-only floor, so the bound is
@@ -907,7 +934,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JOB_STATUS: ${{ job.status }}
           # declared at this job's `timeout-minutes`.
-          JOB_TIMEOUT_MINUTES: '35'
+          JOB_TIMEOUT_MINUTES: '65'
           EXTERNAL_CANCEL_NOTE: >-
             this workflow's `concurrency:` block sets `cancel-in-progress` from the expression `github.event_name == 'pull_request' && github.run_attempt == 1`, so whether GitHub auto-supersedes is decided per run and cannot be stated as fixed here - on a first-attempt pull_request run a newer push to the same PR supersedes it (and a reopen supersedes the same-head run it re-does); every other run (push, schedule, dispatch, any re-run) is alone in a per-run group and is never auto-superseded or reaped while pending, so a manual cancel or coord's merge train reaping a merge-candidate/* ref are the remaining external causes
           # `<step name>|<outcome>|<conclusion>` per apt-dependent step in this

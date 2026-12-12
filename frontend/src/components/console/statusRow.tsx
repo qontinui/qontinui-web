@@ -81,9 +81,11 @@ export interface RowStatus<K extends string = string> {
 /** `attention: "author"` — someone must act now. */
 export const AUTHOR_RED = "bg-red-500/15 text-red-200 border-red-500/35";
 /** `attention: "waiting"` — waiting on something else; it will clear itself. */
-export const WAITING_AMBER = "bg-amber-500/15 text-amber-200 border-amber-500/30";
+export const WAITING_AMBER =
+  "bg-amber-500/15 text-amber-200 border-amber-500/30";
 /** In-flight work nobody is blocked on (CI running, a sweep in progress). */
-export const CI_YELLOW = "bg-yellow-500/15 text-yellow-200 border-yellow-500/30";
+export const CI_YELLOW =
+  "bg-yellow-500/15 text-yellow-200 border-yellow-500/30";
 /** Nothing is happening and nothing is wrong. */
 export const INERT = "bg-muted text-muted-foreground border-border";
 /**
@@ -108,7 +110,29 @@ export const INERT = "bg-muted text-muted-foreground border-border";
  * passes that audit silently, which is exactly why the constants have to be
  * imported rather than re-typed.
  */
-export const UNKNOWN_AMBER = "bg-amber-500/10 text-amber-200 border-amber-500/30";
+export const UNKNOWN_AMBER =
+  "bg-amber-500/10 text-amber-200 border-amber-500/30";
+
+/**
+ * A status DOT's fill, by attention — the badge families above in a dot's
+ * solid form. §4.1 binds a dot as much as a badge: a dot that states an
+ * attention takes its red or amber from here, never from a hand-spelled
+ * literal. `waiting` is the ignorance floor's amber, a step lighter than a
+ * solid red, for the same reason `UNKNOWN_AMBER` is.
+ */
+export const ATTENTION_DOT_CLASS: Readonly<Record<Attention, string>> = {
+  author: "bg-red-500",
+  waiting: "bg-amber-400/70",
+  none: "bg-muted-foreground/50",
+};
+
+/**
+ * The hollow form of the `author` dot: red, so someone must act, but drawn as
+ * a ring for a state that must not read as the filled one — a red deploy,
+ * which does not count toward merging, beside a red main's filled dot (style
+ * guide §3.18).
+ */
+export const AUTHOR_DOT_RING = "bg-transparent border-2 border-red-500";
 
 /**
  * The merge pipeline's kind→class table. Lives here (rather than in
@@ -348,7 +372,10 @@ export function RowTime({
   if (!at && absent) {
     return (
       <span
-        className={["text-xs text-muted-foreground/70 italic shrink-0", className ?? ""]
+        className={[
+          "text-xs text-muted-foreground/70 italic shrink-0",
+          className ?? "",
+        ]
           .filter(Boolean)
           .join(" ")}
         title={absent.title}

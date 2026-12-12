@@ -396,41 +396,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/analytics/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Analytics Summary
-         * @description Get comprehensive analytics summary for remember_me usage and user behavior.
-         *
-         *     This endpoint provides detailed insights into:
-         *     - Login statistics (last 7/30 days)
-         *     - Remember me adoption rate
-         *     - Active sessions count
-         *     - Device mismatch count
-         *     - Top users by activity
-         *     - Session and security metrics
-         *
-         *     Args:
-         *         days: Number of days to look back for trends (default: 30)
-         *
-         *     Returns:
-         *         Comprehensive analytics summary with login stats, remember_me adoption,
-         *         active sessions, security events, and top user activity
-         */
-        get: operations["api_v1_admin_analytics_summary_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/cleanup/run": {
         parameters: {
             query?: never;
@@ -572,8 +537,6 @@ export interface paths {
          *     - Redis availability and performance
          *     - Database connection pool and status
          *     - Token blacklist statistics
-         *     - Security warnings and suspicious activity
-         *     - Session statistics and adoption rates
          *     - System resources (CPU, memory, disk)
          *
          *     Cached for 30 seconds to avoid overwhelming system with health checks.
@@ -607,62 +570,6 @@ export interface paths {
          *     - Alert level based on thresholds
          */
         get: operations["api_v1_admin_health_redis_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/health/security": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Health Security
-         * @description Get security warnings and suspicious activity alerts.
-         *
-         *     Returns (last 24 hours):
-         *     - Device fingerprint mismatches
-         *     - New device registrations
-         *     - Failed login attempts
-         *     - Untrusted devices count
-         *     - Users with multiple devices
-         *     - Alert level and recommendations
-         */
-        get: operations["api_v1_admin_health_security_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/health/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Health Sessions
-         * @description Get session statistics and adoption metrics.
-         *
-         *     Returns:
-         *     - Total active sessions
-         *     - Remember me vs standard session counts
-         *     - Remember me adoption rate (%)
-         *     - Average session age
-         *     - Sessions expiring soon (within 1 hour)
-         *     - Recent activity metrics
-         */
-        get: operations["api_v1_admin_health_sessions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10882,11 +10789,13 @@ export interface paths {
          *     Exposes ALL alert kinds. Its operator PAGE is gone (plan
          *     ``2026-09-18-notifications-are-agent-actions-and-alerts-are-agent-work``
          *     D7), but the read API stays for its consumers: the console's
-         *     ``RedMainBanner`` (``?kind=red_main``, reading each row's ``claimed`` /
-         *     ``claim`` fields) and agent tooling. The kind vocabulary is **served by
-         *     the API** — coord returns the distinct kind list in the response, so
-         *     neither this proxy nor a caller hardcodes it (an enumeration here went
-         *     stale the moment a new watcher shipped).
+         *     ``RedMainBanner`` (``?kind=red_main&kind=deploy_red``, reading each
+         *     row's ``claimed`` / ``claim`` fields, and on a ``deploy_red`` row coord's
+         *     live ``detail.blocks_merging`` plus ``detail.blocking_workflows`` — the
+         *     workflow(s) a blocking row is on) and agent tooling. The kind
+         *     vocabulary is **served by the API** — coord returns the distinct kind
+         *     list in the response, so neither this proxy nor a caller hardcodes it
+         *     (an enumeration here went stale the moment a new watcher shipped).
          *
          *     ``severity`` and ``kind`` are REPEATABLE
          *     (``?kind=stale_wip&kind=red_main``) so the UI can multi-select; they
@@ -13846,18 +13755,24 @@ export interface paths {
          *     named in the response's ``roster_source``) and for ``shared``, coord
          *     reports work units by
          *     status class, wall-clock, PRs, sessions, operator touches and tokens, each
-         *     in the ``{value, coverage_n, population_n, basis}`` shape; the marginal
-         *     cost ratio ``R`` per dimension with its coverage floor; and a ``verdict``
-         *     by fixed comparison. Beside them: ``unmapped_areas``,
-         *     ``unattributed_units_n``, ``roster_source`` and ``computed_at``.
+         *     in the ``{value, coverage_n, population_n, basis}`` shape. Then
+         *     ``comparisons``: one entry per ordered pair the roster's ``compare``
+         *     declares, in that order, each with the marginal cost ratio ``R`` per
+         *     dimension, its coverage floor and a ``verdict`` (``[]`` with
+         *     ``comparisons_reason: "no_compare_declared"`` when the roster declares no
+         *     pair). Beside them: ``unmapped_areas``, ``unattributed_units_n``,
+         *     ``roster_source`` and ``computed_at``.
          *
          *     Unknown is first-class on this wire and the proxy preserves it: a
          *     dimension with no producer arrives as ``value: null`` with a ``reason``
-         *     (``tokens`` and the session-trailer arm ship ``"no_producer"``), a
-         *     dimension below its coverage floor arrives with ``R: null``, and an
-         *     unreadable roster arrives as HTTP 200 with ``roster: null`` plus
-         *     ``roster_error`` and every ratio ``null`` — never an empty domain list. A
-         *     database failure is coord's typed error, raised here, never zeros.
+         *     (``tokens`` and the session-trailer arm ship ``"no_producer"``, and
+         *     ``sessions`` ships ``"allocations_pruned"`` because coord prunes the
+         *     allocation rows it would count), a ratio below its coverage floor arrives
+         *     as ``R: null``, and an unreadable roster arrives as HTTP 200 with
+         *     ``roster: null`` plus ``roster_error``, ``domains`` and ``comparisons``
+         *     null and ``comparisons_reason: "roster_unavailable"`` — never an empty
+         *     domain list. A database failure is coord's typed error, raised here,
+         *     never zeros.
          *
          *     ``as_of`` is forwarded verbatim when set; coord owns its grammar. The body
          *     is passed through untouched — no ``response_model`` — so a field coord
@@ -14147,9 +14062,16 @@ export interface paths {
          * @description Set one machine's dispatch role (operator-only).
          *
          *     Affects NEW dispatch only: sessions and CI jobs already placed on the
-         *     machine run to their end (§D9). The GitHub-label (Phase 4) and CI-node
-         *     switch (Phase 5) effects are coord's and web's later phases — nothing on
-         *     this path claims them.
+         *     machine run to their end (§D9). The GitHub-label effect is coord's.
+         *
+         *     The CI-node switch is derived from the role (§D8): coord holds no copy of
+         *     the desired CI-node config, so after coord's PUT succeeds THIS hop
+         *     re-publishes the STORED ``ci_node_config`` through the existing
+         *     ``/devenv/ci-node-dispatch`` path — ``enabled`` forced false when the new
+         *     role closes ``ci``, unchanged when it opens it. The stored row is never
+         *     modified, so the operator's allowlist survives any number of role changes.
+         *     A failed re-publish never hides the successful role write: it is returned
+         *     as ``ci_node_republish`` on the (200) response.
          */
         put: operations["api_v1_operations_fleet_dispatch_role_put"];
         post?: never;
@@ -20142,6 +20064,283 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/overview/spend/alert-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Alert Preferences */
+        get: operations["api_v1_overview_spend_alert_preferences_get"];
+        /**
+         * Write Alert Preferences
+         * @description Any member sets their OWN switch; nobody sets another's.
+         */
+        put: operations["api_v1_overview_spend_alert_preferences_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Connectors
+         * @description Every connector, the fields its "Link account" form asks for, and the
+         *     exact scope to grant. No credential state and no values.
+         *
+         *     ``issued`` carries the values qontinui issues this project (the AWS
+         *     ExternalId) to a project administrator only. It is ``null`` when the
+         *     caller is not a project administrator (withheld; says nothing about
+         *     whether anything is issued), and, for an administrator, ``{}`` when the
+         *     connector issues nothing.
+         */
+        get: operations["api_v1_overview_spend_connectors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/connectors/{connector}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Credential Status
+         * @description ``linked`` | ``not_linked`` | ``error:<reason>`` — the status ONLY.
+         */
+        get: operations["api_v1_overview_spend_connectors_connector_credential_get"];
+        /**
+         * Link Credential
+         * @description Validate the credential with one live provider call, then store it in
+         *     the vault. Body: ``{"credential": {<the connector's fields>}}``.
+         *
+         *     The body is parsed by hand, not by a pydantic model: a validation error
+         *     echoes its input, and the input here is the secret. Every refusal names a
+         *     field or a typed reason, never a value. A rejected credential stores
+         *     nothing.
+         */
+        put: operations["api_v1_overview_spend_connectors_connector_credential_put"];
+        post?: never;
+        /**
+         * Unlink Credential
+         * @description Delete the stored credential. Answers the status after.
+         */
+        delete: operations["api_v1_overview_spend_connectors_connector_credential_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/import-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Import Tokens */
+        get: operations["api_v1_overview_spend_import_tokens_get"];
+        put?: never;
+        /**
+         * Create Import Token
+         * @description Mint a token. Its value is in THIS response only; only its hash is kept.
+         */
+        post: operations["api_v1_overview_spend_import_tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/import-tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke Import Token */
+        delete: operations["api_v1_overview_spend_import_tokens_token_id_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/ingest/{connector}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ingest
+         * @description Normalise a raw provider payload and upsert its entries.
+         *
+         *     201 with the run on success; 422 (with the ``failed`` run written) when
+         *     the normaliser rejects the payload.
+         */
+        post: operations["api_v1_overview_spend_ingest_connector_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/ingest/{connector}/freshness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Ingest Freshness
+         * @description The ingest door's read-only twin: where the store already is for one
+         *     vendor, under the same credentials as the ingest (an import token, or a
+         *     project admin's session) and the same refusals.
+         */
+        get: operations["api_v1_overview_spend_ingest_connector_freshness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/renewals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Renewals */
+        get: operations["api_v1_overview_spend_renewals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Spend Rules */
+        get: operations["api_v1_overview_spend_rules_get"];
+        put?: never;
+        /** Create Spend Rules */
+        post: operations["api_v1_overview_spend_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/rules/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Spend Rules */
+        get: operations["api_v1_overview_spend_rules_record_id_get"];
+        put?: never;
+        post?: never;
+        /** Delete Spend Rules */
+        delete: operations["api_v1_overview_spend_rules_record_id_delete"];
+        options?: never;
+        head?: never;
+        /** Update Spend Rules */
+        patch: operations["api_v1_overview_spend_rules_record_id_patch"];
+        trace?: never;
+    };
+    "/api/v1/overview/spend/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Summary
+         * @description Per-vendor freshness and figures, the unattributed Costs-ledger
+         *     bucket, the series, totals and alerts.
+         */
+        get: operations["api_v1_overview_spend_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/vendors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Vendors */
+        get: operations["api_v1_overview_spend_vendors_get"];
+        put?: never;
+        /** Create Vendors */
+        post: operations["api_v1_overview_spend_vendors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/spend/vendors/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vendors */
+        get: operations["api_v1_overview_spend_vendors_record_id_get"];
+        put?: never;
+        post?: never;
+        /** Delete Vendors */
+        delete: operations["api_v1_overview_spend_vendors_record_id_delete"];
+        options?: never;
+        head?: never;
+        /** Update Vendors */
+        patch: operations["api_v1_overview_spend_vendors_record_id_patch"];
+        trace?: never;
+    };
     "/api/v1/phase-results": {
         parameters: {
             query?: never;
@@ -24611,6 +24810,54 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/saved-session-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Saved Session Lists
+         * @description The caller's unexpired saved lists, newest first, without layouts.
+         */
+        get: operations["api_v1_saved_session_lists_get"];
+        put?: never;
+        /**
+         * Capture Saved Session List
+         * @description Save the runner's current per-tab session list for ``device_id``.
+         */
+        post: operations["api_v1_saved_session_lists_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/saved-session-lists/{list_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Saved Session List
+         * @description One unexpired saved list, with its layout.
+         */
+        get: operations["api_v1_saved_session_lists_list_id_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Saved Session List
+         * @description Delete one saved list.
+         */
+        delete: operations["api_v1_saved_session_lists_list_id_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -29439,6 +29686,43 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** AlertOut */
+        AlertOut: {
+            /** Coord Status */
+            coord_status: string;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+            /**
+             * Fired At
+             * Format: date-time
+             */
+            fired_at: string;
+            /** Id */
+            id: string;
+            /** Observed Micros */
+            observed_micros: number | null;
+            /** Period Key */
+            period_key: string;
+            /** Push Status */
+            push_status: string;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Rule */
+            rule: string;
+            /** Scope Key */
+            scope_key: string;
+            /** Threshold Micros */
+            threshold_micros: number | null;
+            /** Vendor Id */
+            vendor_id: string | null;
+        };
+        /** AlertPreferences */
+        AlertPreferences: {
+            /** Muted */
+            muted: boolean;
+        };
         /**
          * AllCapableAtCapacityOutcome
          * @description Capable, undrained online devices exist and every one is at its
@@ -32833,6 +33117,8 @@ export interface components {
             requested: components["schemas"]["CiNodeConfig"];
             /** Requested At */
             requested_at?: string | null;
+            /** Role Closes Ci Lane */
+            role_closes_ci_lane?: boolean | null;
         };
         /**
          * CiStatusResponse
@@ -36871,6 +37157,10 @@ export interface components {
              * @default 20
              */
             limit: number;
+            /** Measured */
+            measured?: {
+                [key: string]: components["schemas"]["MeasuredRange"];
+            } | null;
             /** Personality Target */
             personality_target?: {
                 [key: string]: number;
@@ -42637,6 +42927,11 @@ export interface components {
              */
             port?: number | null;
         };
+        /** FreshnessRead */
+        FreshnessRead: {
+            /** Vendors */
+            vendors: components["schemas"]["VendorFreshness"][];
+        };
         /**
          * FreshnessRow
          * @description Per-(device, app) deployment freshness (``project.app_deploy_state``).
@@ -43317,6 +43612,13 @@ export interface components {
             imported_transitions: number;
             /** Workflow Id */
             workflow_id: string | null;
+        };
+        /** ImportTokenCreate */
+        ImportTokenCreate: {
+            /** Name */
+            name: string;
+            /** Vendor Id */
+            vendor_id?: string | null;
         };
         /**
          * ImportedElement
@@ -45411,6 +45713,16 @@ export interface components {
             level: "page";
             page: components["schemas"]["PageIdentityOut"];
             site: components["schemas"]["SiteIdentityOut"];
+        };
+        /**
+         * MeasuredRange
+         * @description An inclusive range over a per-page median; at least one bound.
+         */
+        MeasuredRange: {
+            /** Max */
+            max?: number | null;
+            /** Min */
+            min?: number | null;
         };
         /**
          * MemoryAgeFacet
@@ -52450,6 +52762,39 @@ export interface components {
             /** Viewport Width */
             viewport_width?: number | null;
         };
+        /**
+         * Renewal
+         * @description An annual recurring cost (from the Costs page) falling due soon.
+         */
+        Renewal: {
+            /** Amount Micros */
+            amount_micros: number | null;
+            /** Auto Renew */
+            auto_renew?: boolean | null;
+            /** Currency */
+            currency: string;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /**
+             * Renews On
+             * Format: date
+             */
+            renews_on: string;
+            /** Vendor Id */
+            vendor_id: string | null;
+            /** Vendor Name */
+            vendor_name: string;
+        };
+        /**
+         * RenewalsRead
+         * @description The ``GET /overview/spend/renewals`` body.
+         */
+        RenewalsRead: {
+            /** Renewals */
+            renewals: components["schemas"]["Renewal"][];
+        };
         /** ReplayBundleCreate */
         ReplayBundleCreate: {
             /** Bundle Key */
@@ -52560,8 +52905,11 @@ export interface components {
          * @description One repo's CI status, mirroring coord's ``RepoCiRow`` wire shape.
          *
          *     ``main_verdict`` is coord's ``MainCiStatus`` rendering (``green`` /
-         *     ``red`` / ``unknown`` / ``vacuously_green``); any amber tone is a frontend
-         *     derivation from ``open_pr_checks`` counts, not a backend value.
+         *     ``red`` / ``unknown`` / ``vacuously_green`` / ``deploy_red``); any amber
+         *     tone is a frontend derivation from ``open_pr_checks`` counts, not a backend
+         *     value. ``deploy_red`` means main is green FOR MERGING while a push-only
+         *     deploy workflow is red, so it does NOT block merges; the field stays a
+         *     plain string so a token coord adds later is not refused here.
          *     ``vacuously_green`` is coord's zero-baseline arm — no required check has
          *     ever reported on main, so "green" is an absence of evidence, not a pass.
          *
@@ -52589,7 +52937,7 @@ export interface components {
             main_head_sha?: string | null;
             /**
              * Main Verdict
-             * @description "green" | "red" | "unknown" | "vacuously_green"
+             * @description "green" | "red" | "unknown" | "vacuously_green" | "deploy_red"
              */
             main_verdict: string;
             /**
@@ -53982,6 +54330,193 @@ export interface components {
             } | null;
         };
         /**
+         * SavedSessionListCoordStatus
+         * @description coord's work-axis status for one session, read at capture time.
+         *
+         *     ``read`` says what kind of answer ``value`` is:
+         *
+         *     * ``ok``: coord answered for this session. ``value`` is its
+         *       ``session_status`` (``finished``, another work-axis word, or ``null``
+         *       when the session exists and its work axis is unset).
+         *     * ``unknown``: coord answered, but not for this session. It has no such
+         *       session in the caller's tenant, which is also how a session of another
+         *       tenant on a shared device reads. ``value`` is ``null``.
+         *     * ``failed``: coord could not be read. ``value`` is ``null``.
+         *
+         *     ``unknown`` and ``failed`` never mean "not finished".
+         */
+        SavedSessionListCoordStatus: {
+            /**
+             * Read
+             * @enum {string}
+             */
+            read: "ok" | "unknown" | "failed";
+            /** Value */
+            value: string | null;
+        };
+        /**
+         * SavedSessionListCreate
+         * @description ``POST /api/v1/saved-session-lists``: which runner to capture, and a title.
+         *
+         *     There is no port or instance to choose: the capture reads the runner that
+         *     owns the device's relay socket (the primary whenever it is connected),
+         *     and records the instance, port and build that runner reports. Unknown
+         *     fields are refused, so a client that sends ``runner_port`` learns it is
+         *     not honoured instead of having it silently ignored.
+         */
+        SavedSessionListCreate: {
+            /**
+             * Device Id
+             * Format: uuid
+             * @description The device whose runner to capture.
+             */
+            device_id: string;
+            /**
+             * Title
+             * @description Optional label for the saved list, trimmed before its length is checked. Blank is stored as null.
+             */
+            title?: string | null;
+        };
+        /**
+         * SavedSessionListDetail
+         * @description One saved list with its layout: the capture's and the get route's body.
+         */
+        SavedSessionListDetail: {
+            /**
+             * Captured At
+             * Format: date-time
+             * @description When this backend captured the list (its own clock).
+             */
+            captured_at: string;
+            /**
+             * Coord Status
+             * @description coord's work-axis status at capture time, keyed by a session's claudeSessionId. A terminal with no claudeSessionId has no entry.
+             */
+            coord_status: {
+                [key: string]: components["schemas"]["SavedSessionListCoordStatus"];
+            };
+            /**
+             * Created By Name
+             * @description The creator's full name, else username; null when neither is set.
+             */
+            created_by_name: string | null;
+            /**
+             * Created By User Id
+             * Format: uuid
+             */
+            created_by_user_id: string;
+            /**
+             * Device Id
+             * Format: uuid
+             */
+            device_id: string;
+            /**
+             * Expires At
+             * Format: date-time
+             * @description When the list is deleted: captured_at plus 14 days.
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description The runner's GET /terminal-layout body as captured: tabs in the runner's order, each with its terminals and their sessions. */
+            layout: components["schemas"]["TerminalLayout"];
+            /**
+             * Runner Build Id
+             * @description The runner build that answered, as the runner reported it.
+             */
+            runner_build_id: string | null;
+            /**
+             * Runner Instance
+             * @description The runner instance's name, as the runner reported it.
+             */
+            runner_instance: string | null;
+            /**
+             * Runner Port
+             * @description The runner instance's API port, as the runner reported it.
+             */
+            runner_port: number | null;
+            /**
+             * Session Count
+             * @description Terminals across all pages.
+             */
+            session_count: number;
+            /**
+             * Tab Count
+             * @description Terminal pages (tabs) in the layout.
+             */
+            tab_count: number;
+            /** Title */
+            title: string | null;
+        };
+        /**
+         * SavedSessionListSummary
+         * @description One saved list without its layout: the list route's row.
+         */
+        SavedSessionListSummary: {
+            /**
+             * Captured At
+             * Format: date-time
+             * @description When this backend captured the list (its own clock).
+             */
+            captured_at: string;
+            /**
+             * Created By Name
+             * @description The creator's full name, else username; null when neither is set.
+             */
+            created_by_name: string | null;
+            /**
+             * Created By User Id
+             * Format: uuid
+             */
+            created_by_user_id: string;
+            /**
+             * Device Id
+             * Format: uuid
+             */
+            device_id: string;
+            /**
+             * Expires At
+             * Format: date-time
+             * @description When the list is deleted: captured_at plus 14 days.
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Runner Build Id
+             * @description The runner build that answered, as the runner reported it.
+             */
+            runner_build_id: string | null;
+            /**
+             * Runner Instance
+             * @description The runner instance's name, as the runner reported it.
+             */
+            runner_instance: string | null;
+            /**
+             * Runner Port
+             * @description The runner instance's API port, as the runner reported it.
+             */
+            runner_port: number | null;
+            /**
+             * Session Count
+             * @description Terminals across all pages.
+             */
+            session_count: number;
+            /**
+             * Tab Count
+             * @description Terminal pages (tabs) in the layout.
+             */
+            tab_count: number;
+            /** Title */
+            title: string | null;
+        };
+        /**
          * ScanRootListResponse
          * @description Every device's latest reading for the caller's organization.
          *
@@ -54536,6 +55071,10 @@ export interface components {
              * @enum {string}
              */
             level: "site" | "page" | "flow" | "component";
+            /** Measured */
+            measured: {
+                [key: string]: number;
+            };
             /** Personality Basis */
             personality_basis: ("confirmed" | "unconfirmed") | null;
             /** Personality Distance */
@@ -54579,8 +55118,14 @@ export interface components {
         };
         /** SearchResponse */
         SearchResponse: {
+            /** Candidates Capped */
+            candidates_capped: boolean;
+            /** Measured Unknown */
+            measured_unknown: number;
             /** Results */
             results: components["schemas"]["SearchHit"][];
+            /** Truncated */
+            truncated: boolean;
             /**
              * Vector Arm
              * @enum {string}
@@ -54763,6 +55308,21 @@ export interface components {
             similarity: number;
             /** Title */
             title: string;
+        };
+        /** SeriesPoint */
+        SeriesPoint: {
+            /** Discount Micros */
+            discount_micros: number | null;
+            /** Gross Micros */
+            gross_micros: number | null;
+            /** Key */
+            key: string;
+            /** Net Micros */
+            net_micros: number;
+            /** Source */
+            source: string;
+            /** Vendor Id */
+            vendor_id: string | null;
         };
         /**
          * SessionArtifactDetail
@@ -56266,6 +56826,143 @@ export interface components {
             model_families: ("fable" | "opus" | "sonnet" | "haiku")[];
             /** Settings */
             settings: components["schemas"]["SpawnLaunchSettingRow"][];
+        };
+        /** SpendRuleCreate */
+        SpendRuleCreate: {
+            /**
+             * Currency
+             * @default USD
+             */
+            currency: string;
+            /** Daily Abs Micros */
+            daily_abs_micros?: number | null;
+            /** Median Window Days */
+            median_window_days?: number | null;
+            /** Monthly Ceiling Micros */
+            monthly_ceiling_micros?: number | null;
+            /** Mtd Thresholds Pct */
+            mtd_thresholds_pct?: number[] | null;
+            /** Note */
+            note?: string | null;
+            /** Product Filter */
+            product_filter?: string[] | null;
+            /** Spike Multiplier */
+            spike_multiplier?: (number | string) | null;
+            /** Vendor Id */
+            vendor_id?: string | null;
+        };
+        /** SpendRuleRead */
+        SpendRuleRead: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /** Daily Abs Micros */
+            daily_abs_micros: number | null;
+            /** Id */
+            id: string;
+            /** Median Window Days */
+            median_window_days: number | null;
+            /** Monthly Ceiling Micros */
+            monthly_ceiling_micros: number | null;
+            /** Mtd Thresholds Pct */
+            mtd_thresholds_pct: number[] | null;
+            /** Note */
+            note: string | null;
+            /** Product Filter */
+            product_filter: string[] | null;
+            /** Spike Multiplier */
+            spike_multiplier: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Vendor Id */
+            vendor_id: string | null;
+            /** Version */
+            version: number;
+        };
+        /**
+         * SpendRuleUpdate
+         * @description Partial: a field left out is unchanged; a field sent as ``null`` is
+         *     cleared. The vendor a rule belongs to is fixed at creation.
+         */
+        SpendRuleUpdate: {
+            /** Currency */
+            currency?: string | null;
+            /** Daily Abs Micros */
+            daily_abs_micros?: number | null;
+            /** Median Window Days */
+            median_window_days?: number | null;
+            /** Monthly Ceiling Micros */
+            monthly_ceiling_micros?: number | null;
+            /** Mtd Thresholds Pct */
+            mtd_thresholds_pct?: number[] | null;
+            /** Note */
+            note?: string | null;
+            /** Product Filter */
+            product_filter?: string[] | null;
+            /** Spike Multiplier */
+            spike_multiplier?: (number | string) | null;
+        };
+        /** SpendRulesItem */
+        SpendRulesItem: {
+            /** Can Edit */
+            can_edit: boolean;
+            item: components["schemas"]["SpendRuleRead"];
+        };
+        /** SpendRulesList */
+        SpendRulesList: {
+            /** Can Edit */
+            can_edit: boolean;
+            /** Degraded */
+            degraded?: string | null;
+            /** Items */
+            items: components["schemas"]["SpendRuleRead"][];
+            /** Total */
+            total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
+        };
+        /**
+         * SpendSummary
+         * @description The ``GET /overview/spend/summary`` body. Declared as the route's
+         *     ``response_model`` so the OpenAPI snapshot (and the frontend's generated
+         *     types) carry its shape; ``from`` is a Python keyword, hence the alias.
+         */
+        SpendSummary: {
+            /** Alerts */
+            alerts: components["schemas"]["AlertOut"][];
+            /** Currency */
+            currency: string;
+            /**
+             * From
+             * Format: date
+             */
+            from: string;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Series */
+            series: components["schemas"]["SeriesPoint"][];
+            /**
+             * To
+             * Format: date
+             */
+            to: string;
+            totals: components["schemas"]["Totals"];
+            unattributed: components["schemas"]["UnattributedSummary"] | null;
+            /** Vendors */
+            vendors: components["schemas"]["VendorSummary"][];
         };
         /**
          * StateAnnotation
@@ -58943,6 +59640,208 @@ export interface components {
             written: boolean;
         };
         /**
+         * TerminalLayout
+         * @description One runner's terminal tabs and the sessions open in each, read at one
+         *     instant: the body of the runner's `GET /terminal-layout`.
+         *
+         *     qontinui-runner serializes it. qontinui-web relays one GET to the runner,
+         *     validates the body with the generated Python model and keeps it as a saved
+         *     tab list on the `/sessions` page for 14 days (plan
+         *     `2026-11-08-save-per-tab-runner-session-lists-on-sessions-page-kept-14-days`).
+         *     One definition, here, serves both sides.
+         *
+         *     Two wire rules hold for this type and the three it contains
+         *     ([`TerminalLayoutRunner`], [`TerminalLayoutPage`],
+         *     [`TerminalLayoutSession`]):
+         *
+         *     - **null means unknown or not applicable, as each field says, and is never
+         *       a stand-in such as `false`, `""` or `-1`.** An unknown finished state is
+         *       `null`, not `false`; an unknown account is `null`, not `""`; an unzoned
+         *       tile is `null`, not `-1`. The optional fields are always serialized,
+         *       `null` included, so the wire states the null instead of leaving the key
+         *       out, and a missing key also reads as `null`.
+         *     - **No `deny_unknown_fields`**, neither serde's nor schemars', on purpose.
+         *       The generated models then ignore keys they do not know, so a newer runner
+         *       that adds a field never makes an older web refuse a capture. Do not add
+         *       it.
+         */
+        TerminalLayout: {
+            /**
+             * Capturedat
+             * @description When the runner built this snapshot: an RFC 3339 timestamp on the
+             *     runner's own clock.
+             */
+            capturedAt: string;
+            /**
+             * Labelsregistered
+             * @description Whether the runner's webview has registered its tab list (labels and
+             *     left-to-right order) with the runner backend since this runner process
+             *     started.
+             *
+             *     `false` means every page's `label` and `order` is `null` because nothing
+             *     was registered yet, not because the tabs have no names.
+             */
+            labelsRegistered: boolean;
+            /**
+             * Pages
+             * @description The runner's terminal pages (tabs): registered pages first, in their
+             *     registered order, then any page the webview never registered.
+             */
+            pages: components["schemas"]["TerminalLayoutPage"][];
+            /** @description The runner instance that answered, as it reports itself. */
+            runner: components["schemas"]["TerminalLayoutRunner"];
+        };
+        /**
+         * TerminalLayoutPage
+         * @description One terminal page (a tab of the runner's terminal view) and the sessions
+         *     in it.
+         *
+         *     See [`TerminalLayout`] for the null and forward-compatibility rules.
+         */
+        TerminalLayoutPage: {
+            /**
+             * Label
+             * @description The tab label the webview registered for this page; `null` when no
+             *     label was registered for it.
+             */
+            label?: string | null;
+            /**
+             * Order
+             * @description The page's left-to-right position as registered by the webview; `null`
+             *     when the page was never registered.
+             */
+            order?: number | null;
+            /**
+             * Pageid
+             * @description The page id, the same value as [`TerminalInfo::page_id`].
+             */
+            pageId: string;
+            /**
+             * Sessions
+             * @description The terminals on this page.
+             */
+            sessions: components["schemas"]["TerminalLayoutSession"][];
+        };
+        /**
+         * TerminalLayoutRunner
+         * @description Which runner instance answered a [`TerminalLayout`] read, as the runner
+         *     reports itself.
+         *
+         *     Each field is `null` when the runner does not know or report it. See
+         *     [`TerminalLayout`] for the null and forward-compatibility rules.
+         */
+        TerminalLayoutRunner: {
+            /**
+             * Buildid
+             * @description The runner build that answered (the same value as `buildId` on the
+             *     runner's `GET /health`).
+             */
+            buildId?: string | null;
+            /**
+             * Deviceid
+             * @description The device id the runner reports for itself.
+             */
+            deviceId?: string | null;
+            /**
+             * Instancename
+             * @description The runner instance's name.
+             */
+            instanceName?: string | null;
+            /**
+             * Port
+             * @description The port the runner instance's HTTP API listens on.
+             */
+            port?: number | null;
+        };
+        /**
+         * TerminalLayoutSession
+         * @description One terminal on a [`TerminalLayoutPage`], joined to the session running in
+         *     it.
+         *
+         *     The session fields (`claudeSessionId`, `accountLabel`, `sessionName`,
+         *     `zoneIndex`, `finished`, `finishedAt`, `finishReason`) come from the
+         *     terminal's CONFIRMED open session record only. A terminal with none, such
+         *     as a plain shell, is still listed, with all of them `null`. `finished` is
+         *     the runner's own finished marker; coord's view of the session is not part
+         *     of this type.
+         *
+         *     See [`TerminalLayout`] for the null and forward-compatibility rules.
+         */
+        TerminalLayoutSession: {
+            /**
+             * Accountlabel
+             * @description The Claude account the session runs under; `null` when unknown (the
+             *     runner's own `"unknown"` label is served as `null`).
+             */
+            accountLabel?: string | null;
+            /**
+             * Claudesessionid
+             * @description The id of the terminal's confirmed session (the runner's
+             *     `claude_session_id`; a UUID for a Claude Code session).
+             */
+            claudeSessionId?: string | null;
+            /**
+             * Finishreason
+             * @description Why the session was marked finished, as recorded with the mark.
+             */
+            finishReason?: string | null;
+            /**
+             * Finished
+             * @description The runner's finished marker for the session: `true` when it was
+             *     marked finished, `false` when its confirmed record carries no finished
+             *     mark, `null` when unknown.
+             */
+            finished?: boolean | null;
+            /**
+             * Finishedat
+             * @description When the session was marked finished, as an RFC 3339 timestamp; `null`
+             *     when it was not marked finished or the time is unknown.
+             */
+            finishedAt?: string | null;
+            /**
+             * Isalive
+             * @description Whether the terminal's process is still running.
+             */
+            isAlive: boolean;
+            /**
+             * Sessionname
+             * @description The session's display name.
+             */
+            sessionName?: string | null;
+            /**
+             * Spawnname
+             * @description The name the runner spawned the terminal under, where it has one.
+             */
+            spawnName?: string | null;
+            /**
+             * Terminalid
+             * @description The runner terminal id, the same value as [`TerminalInfo::id`].
+             */
+            terminalId: string;
+            /**
+             * Title
+             * @description The terminal's title. It is set by the program in the terminal (OSC 0/2
+             *     escapes in its output), so it is session content. `null` when the
+             *     terminal has no title, or when it was withheld (`titleWithheld`).
+             */
+            title?: string | null;
+            /**
+             * Titlewithheld
+             * @description `true` when the runner's egress gate withheld `title` because the
+             *     session's tenant does not let terminal content leave the machine (its
+             *     terminal-stream switch is off); `title` is then `null`. `false` when
+             *     nothing was withheld.
+             */
+            titleWithheld: boolean;
+            /**
+             * Zoneindex
+             * @description The grid zone the session's tile occupies; `null` when the tile is
+             *     unzoned or its zone is unknown. Unsigned, so the runner's `-1` sentinel
+             *     cannot reach the wire: it is served as `null`.
+             */
+            zoneIndex?: number | null;
+        };
+        /**
          * TestRunComplete
          * @description Request schema for completing a test run.
          */
@@ -59538,6 +60437,15 @@ export interface components {
             confidence: number;
             dimensions?: components["schemas"]["MatchLocation"] | null;
             location: components["schemas"]["MatchLocation"];
+        };
+        /** Totals */
+        Totals: {
+            /** Net Micros */
+            net_micros: number;
+            /** Partial */
+            partial: boolean;
+            /** Unknown Vendors */
+            unknown_vendors: string[];
         };
         /**
          * TrainValTestSplit
@@ -60786,6 +61694,29 @@ export interface components {
             stays_visible?: boolean | null;
         };
         /**
+         * UnattributedSummary
+         * @description Costs-ledger money whose vendor text names no vendor here — counted in
+         *     every org-wide figure and in no vendor's. Its figures follow the same
+         *     rule: ``null`` over a window holding a period awaiting its amount or a
+         *     day of money in another currency.
+         */
+        UnattributedSummary: {
+            /** Awaiting Amount Days */
+            awaiting_amount_days: string[];
+            /** Foreign Currency Days */
+            foreign_currency_days: string[];
+            /** Last Month Micros */
+            last_month_micros: number | null;
+            /** Month To Date Micros */
+            month_to_date_micros: number | null;
+            /** Status Reason */
+            status_reason: string | null;
+            /** Today Micros */
+            today_micros: number | null;
+            /** Yesterday Micros */
+            yesterday_micros: number | null;
+        };
+        /**
          * UnavailableOutcome
          * @description The resolver was not answered — UNKNOWN, never a pick.
          *
@@ -61403,6 +62334,180 @@ export interface components {
              * @description Variable value (must be JSON-serializable)
              */
             value?: unknown | null;
+        };
+        /** VendorCreate */
+        VendorCreate: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other";
+            /** Connector */
+            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
+            /** Connector Config */
+            connector_config?: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name: string;
+            /** Preset Key */
+            preset_key?: string | null;
+        };
+        /**
+         * VendorFreshness
+         * @description One vendor's freshness, as the summary states it — and nothing else:
+         *     no money figure, no alert. What an import token may read.
+         *
+         *     ``status_reason`` is the summary's own sentence, so for a vendor with
+         *     money in another currency it says such money exists (never how much);
+         *     that is the token's own vendor, and the importer reads it as a reason.
+         */
+        VendorFreshness: {
+            /** Connector */
+            connector: string | null;
+            /** Expected Lag Hours */
+            expected_lag_hours: number | null;
+            /** Id */
+            id: string;
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Name */
+            name: string;
+            /** Newest Complete Day */
+            newest_complete_day: string | null;
+            /** Oldest Covered Day */
+            oldest_covered_day: string | null;
+            /** Status */
+            status: string;
+            /** Status Reason */
+            status_reason: string | null;
+            /** Uncovered Days */
+            uncovered_days: string[] | null;
+        };
+        /** VendorRead */
+        VendorRead: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other";
+            /** Connector */
+            connector: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
+            /** Connector Config */
+            connector_config: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Preset Key */
+            preset_key: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** VendorSummary */
+        VendorSummary: {
+            /** Awaiting Amount Days */
+            awaiting_amount_days: string[];
+            /** Balance Micros */
+            balance_micros?: number | null;
+            /** Category */
+            category: string;
+            /** Ceiling Basis Micros */
+            ceiling_basis_micros: number | null;
+            /** Ceiling Micros */
+            ceiling_micros: number | null;
+            /** Ceiling Pct */
+            ceiling_pct: number | null;
+            /** Connector */
+            connector: string | null;
+            /** Connector Status */
+            connector_status?: string | null;
+            /** Credential Status */
+            credential_status?: string | null;
+            /** Expected Lag Hours */
+            expected_lag_hours: number | null;
+            /** Foreign Currency Days */
+            foreign_currency_days: string[];
+            /** Id */
+            id: string;
+            /** Last Month Micros */
+            last_month_micros: number | null;
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Month To Date Micros */
+            month_to_date_micros: number | null;
+            /** Name */
+            name: string;
+            /** Newest Complete Day */
+            newest_complete_day: string | null;
+            /** Oldest Covered Day */
+            oldest_covered_day: string | null;
+            /** Provenance */
+            provenance: string;
+            /** Status */
+            status: string;
+            /** Status Reason */
+            status_reason: string | null;
+            /** Today Micros */
+            today_micros: number | null;
+            /** Uncovered Days */
+            uncovered_days: string[] | null;
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Yesterday Micros */
+            yesterday_micros: number | null;
+        };
+        /** VendorUpdate */
+        VendorUpdate: {
+            /** Category */
+            category?: ("ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other") | null;
+            /** Connector */
+            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
+            /** Connector Config */
+            connector_config?: {
+                [key: string]: unknown;
+            } | null;
+            /** Name */
+            name?: string | null;
+            /** Preset Key */
+            preset_key?: string | null;
+        };
+        /** VendorsItem */
+        VendorsItem: {
+            /** Can Edit */
+            can_edit: boolean;
+            item: components["schemas"]["VendorRead"];
+        };
+        /** VendorsList */
+        VendorsList: {
+            /** Can Edit */
+            can_edit: boolean;
+            /** Degraded */
+            degraded?: string | null;
+            /** Items */
+            items: components["schemas"]["VendorRead"][];
+            /** Total */
+            total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * VerificationPhaseResult
@@ -63750,12 +64855,24 @@ export interface operations {
                 refresh?: boolean;
                 /** @description Max gates in the page (coord orders OPEN-first, so the actionable + ETA-bearing gates surface within the cap). */
                 limit?: number;
-                /** @description Optional verdict filter; omit for all (still open-first). */
+                /** @description Optional verdict filter; omit for all (still open-first, and not pageable). With a verdict, coord pages newest first by keyset cursor. */
                 verdict?: string | null;
                 /** @description Include reaper-archived (archived_at IS NOT NULL) gates in the page. Omitted/false ⇒ live gates only (the default hot path). */
                 include_archived?: boolean;
                 /** @description Restrict to the Tier-4 SHADOW would-reap set (shadow_reap_signal IS NOT NULL) — the gates the reaper would reap if armed live, each carrying its cited abandonment signal. Omitted/false ⇒ no shadow filter. */
                 would_reap?: boolean;
+                /** @description Keyset cursor: the `next_cursor` of a previous answer of the SAME query (coord's CURSOR_MAX_TOKEN_LEN is 1024). Coord refuses a cursor minted under other filters with 400 `cursor_malformed`. */
+                cursor?: string | null;
+                /** @description Read one gate by full id, or the gates whose id starts with a hex prefix. This pattern admits 8 to 36 characters, each a hex digit or a hyphen; coord validates the shape and refuses fewer than 8 hex digits with 400 `gate_id_malformed`. Ignores every other filter, so a cleared or archived gate is returned. */
+                gate_id?: string | null;
+                /** @description Server-side search: id prefix, plan, phase, resource, claim kind, work unit id, an approval's question and continuation text. */
+                q?: string | null;
+                /** @description Filter on the gate's clearance audience. */
+                audience?: string | null;
+                /** @description Filter on the gate predicate's kind tag (coord validates membership). */
+                predicate_kind?: string | null;
+                /** @description true = only muted gates, false = only unmuted; omit for both. */
+                muted?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -63965,37 +65082,6 @@ export interface operations {
             };
         };
     };
-    api_v1_admin_analytics_summary_get: {
-        parameters: {
-            query?: {
-                days?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_admin_cleanup_run_post: {
         parameters: {
             query?: never;
@@ -64156,46 +65242,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RedisHealth"];
-                };
-            };
-        };
-    };
-    api_v1_admin_health_security_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityWarnings"];
-                };
-            };
-        };
-    };
-    api_v1_admin_health_sessions_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionStats"];
                 };
             };
         };
@@ -92455,6 +93501,701 @@ export interface operations {
             };
         };
     };
+    api_v1_overview_spend_alert_preferences_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertPreferences"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_alert_preferences_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertPreferences"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertPreferences"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_connectors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_connectors_connector_credential_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connector: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_connectors_connector_credential_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connector: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_connectors_connector_credential_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connector: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_import_tokens_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_import_tokens_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportTokenCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_import_tokens_token_id_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_ingest_connector_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connector: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_ingest_connector_freshness_get: {
+        parameters: {
+            query: {
+                vendor_id: string;
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                connector: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreshnessRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_renewals_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenewalsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendRulesList"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_rules_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpendRuleCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendRulesItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_rules_record_id_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendRulesItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_rules_record_id_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_rules_record_id_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpendRuleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendRulesItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_summary_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                vendor?: string | null;
+                group_by?: "day" | "month" | "scope" | "sku";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_vendors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorsList"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_vendors_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorsItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_vendors_record_id_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorsItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_vendors_record_id_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_spend_vendors_record_id_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorsItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_phase_results_get: {
         parameters: {
             query: {
@@ -99768,6 +101509,192 @@ export interface operations {
                         [key: string]: unknown;
                     };
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_saved_session_lists_get: {
+        parameters: {
+            query?: {
+                /** @description Only this device's lists. */
+                device_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSessionListSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_saved_session_lists_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedSessionListCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSessionListDetail"];
+                };
+            };
+            /** @description The device is not paired to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The runner's build predates /terminal-layout, or its egress gate refused the read. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The runner's layout is over the relay's 8 MiB cap. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A malformed request: device_id is not a UUID, an unknown field (such as runner_port), or a title that is too long or holds control characters. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This backend's own fault: the device lookup failed (device_lookup_failed), or the relay refused the capture's own request (relay_request_rejected). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The runner answered an error or an invalid layout. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The device's runner is not connected to the relay. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The runner did not answer in time. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    api_v1_saved_session_lists_list_id_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSessionListDetail"];
+                };
+            };
+            /** @description Missing, expired, or not the caller's. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_saved_session_lists_list_id_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, expired, or not the caller's. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
