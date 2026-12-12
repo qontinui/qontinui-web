@@ -1,7 +1,7 @@
 """coord.device_resource_samples.cgroup_slices — COMMENT names the CPU keys
 
 Revision ID: slice_tel_02
-Revises: pr_events_escalate_matched_idx_01
+Revises: saved_session_lists_01
 Create Date: 2026-11-12
 
 Follow-up to ``slice_tel_01`` (plan
@@ -63,7 +63,7 @@ added, and it changes nothing a database serves; this COMMENT is what
 test checks it against that revision's source, its one author.
 
 Head choice: ``down_revision`` is the single alembic head on ``origin/main`` at
-``cc97af7df`` (``scripts/ci/count_alembic_heads.py``: ``HEAD_COUNT=1``). If
+``a62a460af`` (``scripts/ci/count_alembic_heads.py``: ``HEAD_COUNT=1``). If
 another alembic PR lands first, re-point ``down_revision``, the ``Revises:``
 header and ``_PARENT_REVISION_ID`` in the companion test together. No
 ``alembic merge``. Hand-authored; ``--autogenerate`` is never run against
@@ -76,7 +76,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "slice_tel_02"
-down_revision: str | Sequence[str] | None = "pr_events_escalate_matched_idx_01"
+down_revision: str | Sequence[str] | None = "saved_session_lists_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -47,7 +47,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "slice_tel_02"
-_PARENT_REVISION_ID = "pr_events_escalate_matched_idx_01"
+_PARENT_REVISION_ID = "saved_session_lists_01"
 _REVISION_FILENAME = "slice_tel_02_cgroup_slices_comment_names_cpu_keys.py"
 _PRIOR_REVISION_FILENAME = "slice_tel_01_slice_memory_and_psi_on_resource_sample.py"
 
