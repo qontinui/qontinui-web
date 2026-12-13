@@ -1,7 +1,7 @@
 """coord.webhook_deliveries - durable pre-envelope record of every verified GitHub webhook delivery
 
 Revision ID: coord_webhook_deliveries_01
-Revises: coord_maint_agent_req_01
+Revises: coord_forecast_scored_idx_01
 Create Date: 2026-11-22
 
 Phase 1 of plan
@@ -66,8 +66,8 @@ that reads or writes the table merges.
 
 ## Head choice
 
-``down_revision`` is ``coord_maint_agent_req_01``, the single head of
-``origin/main`` at ``db58436f3`` (``scripts/ci/count_alembic_heads.py``
+``down_revision`` is ``coord_forecast_scored_idx_01``, the single head of
+``origin/main`` at ``8afdd653b`` (``scripts/ci/count_alembic_heads.py``
 reported ``HEAD_COUNT=1``). If main has moved before this lands, re-point
 ``down_revision`` and the ``Revises:`` header onto the new single head. Do not
 add an ``alembic merge``. ``coord_ci_job_queue_waits_01`` chains off this
@@ -87,7 +87,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_webhook_deliveries_01"
-down_revision: str | Sequence[str] | None = "coord_maint_agent_req_01"
+down_revision: str | Sequence[str] | None = "coord_forecast_scored_idx_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
