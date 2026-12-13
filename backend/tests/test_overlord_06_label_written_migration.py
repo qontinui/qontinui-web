@@ -6,8 +6,8 @@ Phase 1 of plan ``2026-11-22-overlord-intervention-label-written-marker`` adds
 
 1. **The column's NAME and TYPE are an interface.** coord's Phase 2 names it in
    its INSERT and its freshness read, so the live walk asserts both.
-2. **Nullable with no DEFAULT and no backfill.** NULL means "written before the
-   marker, unknown"; a pre-migration row keeps NULL.
+2. **Nullable with no DEFAULT and no backfill.** NULL means "unknown: written
+   by a coord build that predates the marker"; a pre-migration row keeps NULL.
 3. **The CHECK refuses ``label_written = true`` with ``label_source`` NULL**
    and admits ``false`` (and NULL) with ``label_source`` NULL.
 4. **Every ``op.execute`` is one static literal**, and DROPs live only in
@@ -36,14 +36,19 @@ from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
     admin_database_url,
+    alter_statement,
     backend_root,
+    backfill_statements,
     can_connect,
     column_comment,
     column_info,
     comment_body_from_source,
     declared_parent_revision_id,
+    drop_statements,
     ephemeral_database,
+    forbidden_add_clauses,
     load_revision_module,
+    recorded_sql,
     run_alembic,
     scalar,
 )
@@ -131,17 +136,7 @@ def test_the_revision_names_what_coord_reads_from_its_constants() -> None:
 
 
 def _recorded_sql(monkeypatch: pytest.MonkeyPatch, step: str) -> list[str]:
-    module = _revision_module()
-    executed: list[str] = []
-
-    class _RecordingOp:
-        @staticmethod
-        def execute(sql: object) -> None:
-            executed.append(str(sql))
-
-    monkeypatch.setattr(module, "op", _RecordingOp)
-    getattr(module, step)()
-    return executed
+    return recorded_sql(_revision_module(), step, monkeypatch)
 
 
 def _collapsed(sql: str) -> str:
@@ -184,15 +179,16 @@ def test_upgrade_never_drops_backfills_or_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     statements = _recorded_sql(monkeypatch, "upgrade")
-    up = "\n".join(statements)
-    assert not re.search(r"\bDROP\b", up)
-    assert not re.search(r"\b(UPDATE|INSERT|DELETE)\b", up, re.I), (
+    # The shared harness scans skip COMMENT bodies, so the column's prose can
+    # never trip them; the statement count pinned above keeps any other DML out.
+    assert not drop_statements(statements), drop_statements(statements)
+    assert not backfill_statements(statements), (
         "the revision backfills; the Design decision rejected a backfill (D)"
     )
-    add = next(_collapsed(s) for s in statements if "ADD COLUMN" in s)
-    assert not re.search(r"\bNOT NULL\b|\bDEFAULT\b|\bREFERENCES\b", add, re.I), (
-        "the ADD carries NOT NULL / DEFAULT / a FK; NULL means 'written before "
-        "the marker, unknown' and pre-migration rows must stay NULL"
+    found = forbidden_add_clauses(alter_statement(statements, _SCHEMA, _TABLE, "ADD"))
+    assert not found, (
+        f"the ADD carries {found}; NULL means 'unknown: written by a coord build "
+        "that predates the marker' and pre-migration rows must stay NULL"
     )
 
 
@@ -200,8 +196,11 @@ def test_the_column_comment_states_its_contract() -> None:
     comment = _expected_comment()
     assert "true = this row wrote its label" in comment
     assert "false = it inherited" in comment
-    assert "NULL = written before this revision" in comment
-    assert "counted as a decision" in comment
+    assert "NULL = unknown" in comment
+    assert "predates the marker" in comment, (
+        "NULL also covers rows written before coord stores the marker"
+    )
+    assert "counts it as a decision" in comment
 
 
 def test_every_op_execute_takes_a_static_string_literal() -> None:
