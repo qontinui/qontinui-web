@@ -35,7 +35,7 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
@@ -44,10 +44,12 @@ from tests._alembic_harness import (
     backend_root,
     backfill_statements,
     can_connect,
+    collapsed,
     column_comment,
     column_info,
     comment_body_from_source,
     declared_parent_revision_id,
+    destructive_words_outside_downgrade,
     drop_statements,
     ephemeral_database,
     forbidden_add_clauses,
@@ -127,6 +129,13 @@ def test_the_chain_has_one_head_and_this_revision_is_on_it() -> None:
 
 
 def test_no_file_of_this_change_is_named_after_a_security_glob() -> None:
+    """No file of this change is named after one of the four word globs in the
+    security-surface list coord applies: ``DEFAULT_SECURITY_GLOBS`` in
+    qontinui-coord ``crates/coord/src/pr_merge/expedite/predicate/security.rs``,
+    which coord's consumers pass as of ``ee172cc05`` (its fifth glob names one
+    Rust file). Each is read as a substring, which is stricter than the glob.
+    A glob added only to the served ``security-and-autonomy``
+    ``security-surface-globs`` clause is outside what this pins."""
     for name in (_REVISION_FILENAME, Path(__file__).name):
         lowered = name.lower()
         for glob_word in ("token", "jwt", "auth", "credential"):
@@ -143,16 +152,12 @@ def _recorded_sql(monkeypatch: pytest.MonkeyPatch, step: str) -> list[str]:
     return recorded_sql(_revision_module(), step, monkeypatch)
 
 
-def _collapsed(sql: str) -> str:
-    return " ".join(sql.split())
-
-
 def test_upgrade_emits_the_column_comment_and_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = _revision_module()
     table, column, sql_type = module._ADDED_COLUMN
-    statements = [_collapsed(s) for s in _recorded_sql(monkeypatch, "upgrade")]
+    statements = [collapsed(s) for s in _recorded_sql(monkeypatch, "upgrade")]
     assert statements[0] == _LOCK_BOUND, statements
     # Names-as-data: the constants and the static SQL agree. The guards are
     # pinned too: coord's migration classifier refuses an ADD COLUMN without
@@ -175,7 +180,7 @@ def test_upgrade_emits_the_column_comment_and_check(
 def test_downgrade_drops_check_then_column(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    statements = [_collapsed(s) for s in _recorded_sql(monkeypatch, "downgrade")]
+    statements = [collapsed(s) for s in _recorded_sql(monkeypatch, "downgrade")]
     assert statements == [
         _LOCK_BOUND,
         f"ALTER TABLE {_SCHEMA}.{_TABLE} DROP CONSTRAINT IF EXISTS {_CHECK}",
@@ -232,21 +237,24 @@ def test_every_op_execute_takes_a_static_string_literal() -> None:
         )
 
 
-def test_no_drop_text_outside_downgrade() -> None:
-    tree = ast.parse(_revision_source())
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == "downgrade":
-            continue
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-            continue  # the module docstring is prose
-        for literal in (
-            n.value
-            for n in ast.walk(node)
-            if isinstance(n, ast.Constant) and isinstance(n.value, str)
-        ):
-            assert not re.search(r"\bDROP\b", literal.upper()), (
-                "a DROP template appeared OUTSIDE downgrade()"
-            )
+def test_no_destructive_words_outside_downgrade() -> None:
+    """If main's alembic head moves before this revision lands, coord re-points
+    it, and its E6 clause refuses destructive SQL forms outside ``downgrade()``.
+    The harness scan is stricter than E6: any word beginning drop, delete or
+    truncate, in names and in every literal except a docstring E6 also blanks,
+    COMMENT bodies included. E6 reads prose the scan skips only when the module
+    holds an f- or t-string; the revision carries none, so none can."""
+    tree = ast.parse(_revision_source(), filename=str(_revision_path()))
+    template_kinds = tuple(
+        kind
+        for kind in (ast.JoinedStr, getattr(ast, "TemplateStr", None))
+        if kind is not None
+    )
+    assert not any(isinstance(node, template_kinds) for node in ast.walk(tree)), (
+        "an f-string or t-string can make E6 read prose this scan skips; "
+        "see the harness"
+    )
+    assert destructive_words_outside_downgrade(_revision_source()) == []
 
 
 def test_the_docstring_is_the_columns_authority() -> None:
@@ -262,6 +270,10 @@ def test_the_docstring_is_the_columns_authority() -> None:
     assert "backfill" in doc
     assert "8d4f3678" in doc
     assert "schema.manifest" in doc, "the deploy-ordering note names coord's pin"
+    assert "schema_object_exists" in doc, (
+        "the deploy-ordering note names the gate that holds Phase 2 until "
+        "production has the column"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -304,7 +316,8 @@ def _row(tid: uuid.UUID, *, labelled: bool, written: bool | None) -> dict[str, o
 def _admin_url_or_skip() -> str:
     url = admin_database_url()
     if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG")
+        shown = make_url(url).render_as_string(hide_password=True)
+        pytest.skip(f"no reachable Postgres at {shown}; set QONTINUI_TEST_PG")
     return url
 
 
