@@ -12,7 +12,7 @@ repos:
         # route-sweep report is a CI artifact committed byte-for-byte as the
         # record of one run (frontend/design/reports/route-sweep-<date>.md says
         # which); one entry per static route makes it ~1 MB.
-        exclude: 'frontend/design/reports/route-sweep-[0-9-]+\.json$|tests/spec-ci/schemas\.json$|frontend/src/lib/api-client/openapi-schema(\.base)?\.json$|frontend/src/lib/api-client/generated-types\.ts$|frontend/vendor/qontinui-studio-scenes-[0-9.]+\.tgz$'
+        exclude: '^frontend/design/reports/route-sweep-[0-9-]+\.json$|tests/spec-ci/schemas\.json$|frontend/src/lib/api-client/openapi-schema(\.base)?\.json$|frontend/src/lib/api-client/generated-types\.ts$|frontend/vendor/qontinui-studio-scenes-[0-9.]+\.tgz$'
       - id: check-merge-conflict
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
