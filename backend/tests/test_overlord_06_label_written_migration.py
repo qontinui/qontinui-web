@@ -9,7 +9,11 @@ Phase 1 of plan ``2026-11-22-overlord-intervention-label-written-marker`` adds
 2. **Nullable with no DEFAULT and no backfill.** NULL means "unknown: written
    by a coord build that predates the marker"; a pre-migration row keeps NULL.
 3. **The CHECK refuses ``label_written = true`` with ``label_source`` NULL**
-   and admits ``false`` (and NULL) with ``label_source`` NULL.
+   and admits ``false`` (and NULL) with ``label_source`` NULL. It is added
+   ``NOT VALID``, which skips only the existing-row scan: it is still enforced
+   on every row written after the upgrade, and the live walk proves both.
+   ``ADD COLUMN IF NOT EXISTS`` and ``ADD CONSTRAINT ... NOT VALID`` are the
+   forms coord's migration classifier proves additive-safe.
 4. **Every ``op.execute`` is one static literal**, and DROPs live only in
    ``downgrade()``.
 5. **Up -> down -> up leaves no residue and keeps pre-existing rows.**
@@ -150,15 +154,19 @@ def test_upgrade_emits_the_column_comment_and_check(
     table, column, sql_type = module._ADDED_COLUMN
     statements = [_collapsed(s) for s in _recorded_sql(monkeypatch, "upgrade")]
     assert statements[0] == _LOCK_BOUND, statements
-    # Names-as-data: the constants and the static SQL agree.
-    assert f"ALTER TABLE {_SCHEMA}.{table} ADD COLUMN {column} {sql_type}" in statements
+    # Names-as-data: the constants and the static SQL agree. The guards are
+    # pinned too: coord's migration classifier refuses an ADD COLUMN without
+    # IF NOT EXISTS and an ADD CONSTRAINT without NOT VALID, and holds the PR.
+    assert (
+        f"ALTER TABLE {_SCHEMA}.{table} ADD COLUMN IF NOT EXISTS {column} {sql_type}"
+    ) in statements
     assert any(
         s.startswith(f"COMMENT ON COLUMN {_SCHEMA}.{table}.{column} IS")
         for s in statements
     ), statements
     assert (
         f"ALTER TABLE {_SCHEMA}.{table} ADD CONSTRAINT {module._CHECK_NAME} CHECK "
-        f"({column} IS NOT TRUE OR label_source IS NOT NULL)"
+        f"({column} IS NOT TRUE OR label_source IS NOT NULL) NOT VALID"
     ) in statements
     assert sum("ADD COLUMN" in s for s in statements) == 1
     assert len(statements) == 4, statements  # lock, add, comment, check
@@ -314,6 +322,20 @@ def _constraint_count(engine: Engine) -> int:
     return count
 
 
+def _constraint_validated(engine: Engine) -> bool:
+    validated = scalar(
+        engine,
+        """
+            SELECT convalidated FROM pg_constraint
+             WHERE conname = :name
+               AND conrelid = 'coord.overlord_interventions'::regclass
+            """,
+        name=_CHECK,
+    )
+    assert isinstance(validated, bool), f"convalidated was {validated!r}, not a bool"
+    return validated
+
+
 def _assert_present(engine: Engine) -> None:
     info = column_info(engine, _TABLE, _COLUMN)
     assert info is not None, "label_written missing after upgrade"
@@ -323,6 +345,10 @@ def _assert_present(engine: Engine) -> None:
     assert default is None, default
     assert column_comment(engine, _TABLE, _COLUMN) == _expected_comment()
     assert _constraint_count(engine) == 1
+    assert _constraint_validated(engine) is False, (
+        "the CHECK must be added NOT VALID: coord's classifier refuses an "
+        "ADD CONSTRAINT that validates every existing row under the lock"
+    )
 
 
 def _assert_absent(engine: Engine) -> None:
@@ -351,7 +377,9 @@ def test_up_down_up_constraint_and_existing_rows() -> None:
             is None
         ), "a pre-migration row must read NULL (unknown), not a default"
 
-        # The CHECK refuses "wrote a label" with no stored source.
+        # The CHECK refuses "wrote a label" with no stored source. It is NOT
+        # VALID (asserted in _assert_present), so this refusal is the proof
+        # that NOT VALID skipped only the existing-row scan, not enforcement.
         with pytest.raises(IntegrityError) as caught, engine.begin() as conn:
             conn.execute(_INSERT, _row(tenant, labelled=False, written=True))
         assert _CHECK in str(caught.value), str(caught.value)
