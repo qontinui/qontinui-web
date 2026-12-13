@@ -1,7 +1,7 @@
 """coord.overlord_interventions.label_written — did this row write its own label
 
 Revision ID: overlord_06_label_written
-Revises: ci_measure_01_dispatch_measurement
+Revises: coord_forecast_scored_idx_01
 Create Date: 2026-11-22
 
 Phase 1 of plan ``2026-11-22-overlord-intervention-label-written-marker``.
@@ -115,7 +115,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "overlord_06_label_written"
-down_revision: str | Sequence[str] | None = "ci_measure_01_dispatch_measurement"
+down_revision: str | Sequence[str] | None = "coord_forecast_scored_idx_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
