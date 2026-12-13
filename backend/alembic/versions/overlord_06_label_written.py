@@ -71,6 +71,10 @@ The column (this docstring is its authority)
     The marker is never inherited from the predecessor row, the same rule
     ``overlord_05_label_question_id`` applies to ``label_question_id``.
 
+    The NULL definition departs from the plan's Phase 1 COMMENT text, which
+    calls a NULL row one "written before this revision". That is false for the
+    reverse window, so the COMMENT uses the definition above.
+
 Why no DEFAULT and no backfill
 ==============================
 
@@ -114,10 +118,13 @@ is new, so every existing row holds NULL, which satisfies the CHECK.
 Safety
 ======
 
-Everything runs in one transaction under ``SET LOCAL lock_timeout = '3s'``
-(``alembic/env.py`` restores lock_timeout after each revision). The ``ADD
-COLUMN`` takes ACCESS EXCLUSIVE briefly and is catalog-only: nullable, no
-DEFAULT, so no row is rewritten. The ``NOT VALID`` CHECK scans nothing.
+The statements run in alembic's transaction, bounded by
+``SET LOCAL lock_timeout = '3s'``: ``alembic/env.py`` runs a whole upgrade
+batch in one transaction and resets lock_timeout after each revision. The
+``ADD COLUMN`` is catalog-only: nullable, no DEFAULT, so no row is rewritten.
+It takes ACCESS EXCLUSIVE on the table, held until the batch commits: brief
+when this revision is the last in its batch, longer when slower revisions run
+after it in the same batch. The ``NOT VALID`` CHECK scans nothing.
 
 Every ``op.execute`` is one static literal, and the upgrade uses only forms
 coord's migration classifier (qontinui-coord
@@ -125,7 +132,10 @@ coord's migration classifier (qontinui-coord
 The classifier refuses an ``ADD COLUMN`` without ``IF NOT EXISTS``, and an
 ``ADD CONSTRAINT`` without ``NOT VALID``, which validates every existing row
 under the lock. A refused revision is held on coord's escalate path until a
-reviewer clears it.
+reviewer clears it. The plan's Phase 1 spells the ``ADD COLUMN`` without
+``IF NOT EXISTS`` and the CHECK without ``NOT VALID``; this revision adds both
+because the classifier refuses those forms. The plan's design is unchanged:
+nullable, no DEFAULT, no backfill, and a CHECK every new write must pass.
 
 Re-runs: the column is ``IF NOT EXISTS``. PostgreSQL cannot guard a constraint
 with ``IF NOT EXISTS``, but the CHECK commits in the same transaction as the
@@ -136,10 +146,14 @@ Ordering
 ========
 
 This revision must be APPLIED in production before the coord PR (Phase 2)
-that stores and reads the column deploys; that coord PR's ``schema.manifest``
-bump to this revision is gated on it being the migrator head. The reverse
-window (column live, old coord) is safe: old coord neither writes nor reads
-the column, so its rows store NULL, and once Phase 2 deploys NULL fails closed.
+that stores and reads the column deploys. That coord PR's ``schema.manifest``
+bump to this revision is gated on it being the migrator head, which coord's CI
+checks against a database its pinned migrator image builds, not against
+production. What holds Phase 2 until production has the column is the plan's
+``schema_object_exists`` gate on ``coord.overlord_interventions.label_written``,
+which coord evaluates against its own serving database. The reverse window
+(column live, old coord) is safe: old coord neither writes nor reads the
+column, so its rows store NULL, and once Phase 2 deploys NULL fails closed.
 ``down_revision`` is the local single head at authoring time and is re-pointed,
 not merged, if another revision lands first.
 """
@@ -182,8 +196,8 @@ def upgrade() -> None:
             'predecessor''s label columns, or wrote none; NULL = unknown: '
             'written by a coord build that predates the marker (every row '
             'before this revision, and rows written before coord stores it); '
-            'coord''s freshness rule (plan Phase 2) counts it as a decision. '
-            'Never inherited.'
+            'once plan Phase 2 deploys, coord''s freshness rule counts it as a '
+            'decision. Never inherited.'
         """
     )
     op.execute(
