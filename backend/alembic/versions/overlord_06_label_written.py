@@ -58,12 +58,15 @@ The column (this docstring is its authority)
     * ``false`` -- the row inherited its predecessor's label columns
       (``inherited_label``), or wrote none at all (an unlabelled root, or a
       class change that resets the label to empty).
-    * ``NULL`` -- the row was written before this revision (or by a coord
-      build that predates the marker). The marker is UNKNOWN, and coord's
-      freshness rule counts such a row as a decision
-      (``label_written IS NOT FALSE``), so the rule keeps failing closed: it
-      may refuse an answer that is in fact newer, and it never accepts an
-      older one.
+    * ``NULL`` -- the row was written by a coord build that predates the
+      marker: every row written before this revision, and every row written
+      before coord's Phase 2 deploys (the reverse window under Ordering). The
+      marker is UNKNOWN. Once Phase 2 deploys, coord's freshness rule counts
+      such a row as a decision (``label_written IS NOT FALSE``), so the rule
+      keeps failing closed: it may refuse an answer that is in fact newer,
+      and it never accepts an older one. Until then coord reads no
+      ``label_written`` at all, and dd229f0f5's rule (above) applies to every
+      row.
 
     The marker is never inherited from the predecessor row, the same rule
     ``overlord_05_label_question_id`` applies to ``label_question_id``.
@@ -89,9 +92,9 @@ The plan's Design decision weighed four shapes and resolved on this one
   rows), none labelled by any source, on 2026-11-16 (finding
   ``8d4f3678-2064-49d8-b7f6-f03fd8adb9ef``). Rejected.
 
-NULL is therefore not a permanent shim: once every new row carries the marker,
-NULL rows are exactly the legacy rows that cannot be re-derived, and the NULL
-arm of coord's query is their fail-closed path.
+NULL is therefore not a permanent shim: once coord stores the marker on every
+new row (Phase 2), NULL rows are exactly the rows written before it did, and the
+NULL arm of coord's query is their fail-closed path.
 
 The CHECK
 =========
@@ -118,10 +121,10 @@ Ordering
 This revision must be APPLIED in production before the coord PR (Phase 2)
 that stores and reads the column deploys; that coord PR's ``schema.manifest``
 bump to this revision is gated on it being the migrator head. The reverse
-window (column live, old coord) is safe: old coord omits the column, rows
-store NULL, and NULL fails closed. ``down_revision`` is the local single head
-at authoring time and is re-pointed, not merged, if another revision lands
-first.
+window (column live, old coord) is safe: old coord neither writes nor reads
+the column, so its rows store NULL, and once Phase 2 deploys NULL fails closed.
+``down_revision`` is the local single head at authoring time and is re-pointed,
+not merged, if another revision lands first.
 """
 
 from collections.abc import Sequence
@@ -159,9 +162,11 @@ def upgrade() -> None:
             'Whether THIS row wrote its own label (plan 2026-11-22-overlord-'
             'intervention-label-written-marker). true = this row wrote its '
             'label (operator page, agent or relay); false = it inherited its '
-            'predecessor''s label columns, or wrote none; NULL = written before '
-            'this revision, unknown, and counted as a decision by coord''s '
-            'freshness rule. Never inherited.'
+            'predecessor''s label columns, or wrote none; NULL = unknown: '
+            'written by a coord build that predates the marker (every row '
+            'before this revision, and rows written before coord stores it); '
+            'coord''s freshness rule (plan Phase 2) counts it as a decision. '
+            'Never inherited.'
         """
     )
     op.execute(
