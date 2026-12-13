@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import fs from "fs";
 import path from "path";
 import { presentationReadiness } from "./src/test/readinessReporter";
+import { ShardSequencer } from "./src/test/shardSequencer";
 
 // Mirror of the switch in `next.config.mjs`: the optional
 // `@qontinui/cloud-control` overlay is present (composed cloud build) or it is
@@ -72,6 +73,16 @@ export default defineConfig({
     // under `playwright test`, not vitest) but NOT the `*.test.ts` unit tests
     // included above.
     exclude: ["node_modules", "tests/e2e/**/*.spec.ts"],
+    // Frontend CI runs each lane's suite as `--shard` jobs. This sequencer
+    // packs the shards by the durations in test-durations.json rather than by
+    // file count, keeps the readiness test and its proofs in one shard, and
+    // runs a shard longest first, or shuffled under VITEST_SHUFFLE_FILES_SEED
+    // (which replaces --sequence.shuffle.files: a configured sequencer
+    // overrides that flag). A run without --shard keeps every file, and with
+    // no seed vitest's own order. See src/test/shardSequencer.ts.
+    sequence: {
+      sequencer: ShardSequencer,
+    },
     server: {
       deps: {
         // `@qontinui/cloud-control` is the optional composed-cloud-build

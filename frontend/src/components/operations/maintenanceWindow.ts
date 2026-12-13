@@ -92,7 +92,11 @@ export type LabelOutcomeKind =
   | "skipped_not_drawable"
   | "failed"
   | "restored"
-  | "restore_failed";
+  | "restore_failed"
+  // The window ended on a machine whose dispatch role closes the `ci` lane:
+  // coord kept the label OFF on purpose, and restores it when the role
+  // reopens `ci` (fleet machine roles Phase 4, qontinui-coord#5099).
+  | "held_by_role";
 
 /** One `(label, repo)` the window acted on. */
 export interface LabelOutcome {
@@ -232,6 +236,7 @@ const LABEL_OUTCOMES: readonly LabelOutcomeKind[] = [
   "failed",
   "restored",
   "restore_failed",
+  "held_by_role",
 ];
 
 /**
@@ -970,6 +975,8 @@ export function labelOutcomeLabel(o: LabelOutcome): string {
       return "label restored";
     case "restore_failed":
       return "restore failed — coord keeps retrying";
+    case "held_by_role":
+      return "kept off — this machine's role closes CI; restored when the role reopens CI";
     case null:
       return `${UNKNOWN_LABEL} (${o.rawOutcome ?? "no outcome"})`;
   }
