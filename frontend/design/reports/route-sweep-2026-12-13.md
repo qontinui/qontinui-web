@@ -46,7 +46,7 @@ Total failures: 19268 on 254 routes.
 
 **What stands out:**
 - 458 of the 654 `palette-color` failures report a computed colour of `rgba(0, 0, 0, 0)` (transparent text). That is an instrument or element-selection question before it is a palette one.
-- 7 `palette-color` failures carry one of `theme.ts`'s zinc text greys: 5 `#A1A1AA` on 2 routes, 2 `#E4E4E7` on 1 route. None carry `#71717A` or `#52525B`.
+- No `palette-color` failure carries one of `theme.ts`'s grey literals (`#E4E4E7`, `#A1A1AA`, `#71717A`, `#52525B`), in `rgb()` or any other form. 7 failures carry Tailwind v4 zinc *utility* colours that sit near them: 5 `zinc-400` (`oklch(0.705 0.015 286.067)`, about `#9F9FA9`, not `#A1A1AA`) on 2 routes and 2 `zinc-200` (`oklch(0.92 0.004 286.32)`, `#E4E4E7`) on 1 route, from `dark:text-zinc-*` classes on `/demo` and `/build/workflows`, not from `theme.ts`. `theme.ts`'s greys reach charts drawn from its values, which this DOM sweep does not attribute.
 - `font-size-on-scale` fails on 5393 elements on 254 routes. The guide's scale is the package `typeScale` at `type.unit` 0.5 (11, 12, 14, 22, 28, 32 px); the app's Tailwind utilities render 12-36 px.
 
 ## UNKNOWN (exit 3)
