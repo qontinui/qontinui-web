@@ -2207,7 +2207,11 @@ states only what the package does not: the type-scale unit, the spacing and
 radius scales, breakpoints, depth, weights, leading and tracking, the state
 contract and the density budget, each `authored(<notification_ref>)`. Colour
 and the type family are identity values: they are resolved from the package
-or left `undeclared`, never authored. `design-kit compile` (from
+or left `undeclared`, never authored. A colour the tenant's visual system
+states (`declared`) may also stand in the source: the light `color.logo.*` /
+`color.landing.*` groups, and `color.text.tertiary` / `color.text.disabled`,
+which alias the package's `text.muted` (domain_spec `visual-system`, "Decided
+by policy 2026-12-04"). `design-kit compile` (from
 `qontinui/qontinui-design-kit`, pinned by `frontend/design/kit/package-lock.json`)
 writes the guide and its siblings (`tokens.css`, `tokens.ts`, `theme.css`,
 `compile-report.json`, `design-budgets.json`, `visual-system.thresholds.json`)
@@ -2257,8 +2261,10 @@ bite, not that a console page conforms — and today most pages would not:
   kit-shaped (palette, type scale, radius scale, kit state matrices), and the
   source has no way to state a per-class rule.
 
-Running `validate-guide` over a route, and deciding the type scale and the
-greys, are follow-ups, not claims this section makes. The UI Bridge SDK still
+Running `validate-guide` over a route, and bringing `theme.ts`'s greys onto
+the package's, are follow-ups, not claims this section makes. The tertiary and
+disabled roles are decided (they resolve to `text.muted`), and `theme.ts` has
+not followed yet. The UI Bridge SDK still
 discovers the file by its filename convention
 (`STYLE_GUIDE_FILE_EXTENSION` in `ui-bridge/packages/ui-bridge/src/specs/style-types.ts`),
 so the path is load-bearing; `vision-audit` (`style-gate.yml`) still does not

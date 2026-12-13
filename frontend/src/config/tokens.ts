@@ -121,10 +121,12 @@ export const tokens = {
       "raised": "#1E1E22"
     },
     "text": {
+      "disabled": "#8A8A8A",
       "inverse": "#111115",
       "muted": "#8A8A8A",
       "primary": "#FFFFFF",
-      "secondary": "#B4B4B4"
+      "secondary": "#B4B4B4",
+      "tertiary": "#8A8A8A"
     }
   },
   "layout": {
@@ -360,10 +362,12 @@ export const vars = {
       "raised": "var(--dk-color-surface-raised)"
     },
     "text": {
+      "disabled": "var(--dk-color-text-disabled)",
       "inverse": "var(--dk-color-text-inverse)",
       "muted": "var(--dk-color-text-muted)",
       "primary": "var(--dk-color-text-primary)",
-      "secondary": "var(--dk-color-text-secondary)"
+      "secondary": "var(--dk-color-text-secondary)",
+      "tertiary": "var(--dk-color-text-tertiary)"
     }
   },
   "layout": {
@@ -491,8 +495,6 @@ export const undeclared = [
   "color.role.muted",
   "color.role.surface",
   "color.role.text",
-  "color.text.disabled",
-  "color.text.tertiary",
   "layout.shell.bar",
   "type.family.mono",
   "type.family.sans"
