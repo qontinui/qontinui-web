@@ -105,9 +105,15 @@ jobs:
     # 35 → 55: on a contended nawa host (2026-12-11) `Build frontend` took
     # 10.8-11.8 min instead of ~5 and the crawl was still passing route by route
     # when the 35-min budget cancelled it (runs 48815329249, 48814741192),
-    # so every candidate timed out without a verdict. Keep in step with
+    # so every candidate timed out without a verdict.
+    # 55 → 70 for the end-of-crawl re-sample of crawl navigation timeouts
+    # (plan 2026-12-05-spec-ci-crawl-nav-timeouts-resampled-at-end-of-crawl,
+    # D4): the re-sample pass is bounded at 10 min on top of the first pass,
+    # can overrun that by one 60 s navigation plus its re-probes, and a
+    # job-level timeout ends the job `cancelled` with no report, which
+    # is a worse red than the one the re-sample removes. Keep in step with
     # JOB_TIMEOUT_MINUTES in the timeout-explainer step below.
-    timeout-minutes: 55
+    timeout-minutes: 70
 
     services:
       postgres:
@@ -836,7 +842,11 @@ jobs:
         run: |
           if [ -f frontend/spec-ci-report.json ]; then
             echo "## Spec CI Summary" >> "$GITHUB_STEP_SUMMARY"
+            # `nv` renders a missing value as n/a, never as 0: a report written
+            # before the crawl re-sample existed has no `.crawl.resample`, and
+            # that is UNKNOWN, not "no timeouts".
             jq -r '
+              def nv: if . == null then "n/a" else tostring end;
               "- specs: \(.specCount)",
               "- full_match: \(.summary.fullMatch)",
               "- partial_match: \(.summary.partialMatch)",
@@ -849,6 +859,7 @@ jobs:
               "- serverErrors: \(.summary.serverErrors.total)",
               "- apiAssertionPassRate: \(.summary.apiAssertionPassRate)",
               "- crawl: \(.crawl.visited) routes visited, \(.crawl.gatingFindings) gating findings (passRate \(.crawl.passRate))\(if .crawl.sessionLost then " — SESSION-LOST mid-crawl (\(.crawl.sessionLostRoutes) routes bounced to /login; environmental auth/rate-limit, re-run)" else "" end)",
+              (if .crawl.resample == null then "- crawl re-sample: n/a (report predates re-sample)" else (.crawl.resample | "- crawl re-sample: \(.resampledRoutes | nv) re-visited, \(.clearedOnResample | nv) cleared, \(.failedBothAttempts | nv) failed twice, \(.cappedRoutes | nv) over cap, \(.budgetSkippedRoutes | nv) over budget; stall \(.firstPassTimeouts | nv) first-pass timeouts, max \(.maxConsecutiveTimeouts | nv) consecutive\(if .stallStartedAt != null then " (\(.stallStartedAt)..\(.stallEndedAt))" else "" end)") end),
               "- diagnostics (Phase 0): \(.diagnostics.totalResponses) responses, \(.diagnostics.notableResponses | length) notable (5xx/4xx-not-401), auth{login=\(.diagnostics.auth.loginAttempts) refresh=\(.diagnostics.auth.refreshRotations) 429=\(.diagnostics.auth.authEndpoint429s)}, concurrency \(if .diagnostics.concurrencyAtStart.available then "\(.diagnostics.concurrencyAtStart.inProgressRuns | length) overlapping run(s)" else "unavailable (\(.diagnostics.concurrencyAtStart.reason))" end), runId \(.diagnostics.run.githubRunId) attempt \(.diagnostics.run.githubRunAttempt)"
             ' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY"
             echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -867,8 +878,11 @@ jobs:
             echo "Specs with failing API assertions:" >> "$GITHUB_STEP_SUMMARY"
             jq -r '.specs[] | select((.apiAssertions // []) | length > 0) | .specId as $s | .apiAssertions[] | select(.passed == false) | "- \($s) [\(.endpoint)] \(.error // (.assertionResults[] | select(.passed == false) | .reason))"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Re-sampled crawl routes (navigation timeouts re-visited at end of crawl; the second visit decides):" >> "$GITHUB_STEP_SUMMARY"
+            jq -r 'def outcome: if .navigatedOk then "ok" elif .sessionLost then "SESSION-LOST" else "NAV-FAIL" end; if .crawl.resample == null then "- n/a (report predates re-sample)" else (.crawl.routes[]? | if .resampled == true then "- \(.route): first=\(.attempts[0] | outcome)(\(.attempts[0].durationMs)ms @\(.attempts[0].startedAt)) second=\(.attempts[1] | outcome)(\(.attempts[1].durationMs)ms @\(.attempts[1].startedAt))" elif .resampleSkippedReason != null then "- \(.route): not re-sampled (\(.resampleSkippedReason)); gates on its first visit" else empty end) end' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Crawl routes with GATING findings (NEW, post-waiver):" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.crawl.routes[]? | select(((.unwaivedConsoleErrors // []) | length > 0) or ((.unwaivedServerErrors // []) | length > 0) or (.healthFail == true)) | .route as $r | ((.unwaivedConsoleErrors[]? | "- \($r) console [\(.level)] \(.text)"), (.unwaivedServerErrors[]? | "- \($r) server [\(.method) \(.status)] \(.url)"), (if .healthFail then "- \($r) health: navigation failed (\(.error))" else empty end))' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            jq -r '.crawl.routes[]? | select(((.unwaivedConsoleErrors // []) | length > 0) or ((.unwaivedServerErrors // []) | length > 0) or (.healthFail == true)) | .route as $r | ((.unwaivedConsoleErrors[]? | "- \($r) console [\(.level)] \(.text)"), (.unwaivedServerErrors[]? | "- \($r) server [\(.method) \(.status)] \(.url)"), (if .healthFail then (if .resampled == true and ((.attempts // []) | length) == 2 then "- \($r) health: navigation failed on both attempts (\(.attempts[0].error) @\(.attempts[0].startedAt); \(.attempts[1].error) @\(.attempts[1].startedAt))" else "- \($r) health: navigation failed (\(.error))" end) else empty end))' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
           fi
 
       # ----------------------------------------------------------------------
@@ -921,7 +935,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JOB_STATUS: ${{ job.status }}
           # declared at this job's `timeout-minutes`.
-          JOB_TIMEOUT_MINUTES: '55'
+          JOB_TIMEOUT_MINUTES: '70'
           EXTERNAL_CANCEL_NOTE: >-
             this workflow's `concurrency:` block sets `cancel-in-progress` from the expression `github.event_name == 'pull_request' && github.run_attempt == 1`, so whether GitHub auto-supersedes is decided per run and cannot be stated as fixed here - on a first-attempt pull_request run a newer push to the same PR supersedes it (and a reopen supersedes the same-head run it re-does); every other run (push, schedule, dispatch, any re-run) is alone in a per-run group and is never auto-superseded or reaped while pending, so a manual cancel or coord's merge train reaping a merge-candidate/* ref are the remaining external causes
           # `<step name>|<outcome>|<conclusion>` per apt-dependent step in this
