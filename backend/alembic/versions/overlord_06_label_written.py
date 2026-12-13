@@ -16,21 +16,35 @@ The gap
 ``verify_relay_is_fresh`` (qontinui-coord
 ``crates/coord/src/overlord_interventions.rs``) refuses a relayed operator
 answer with ``RELAY_NOT_NEWER`` when the answer is not newer than the chain's
-newest operator decision. Its ``operator_page`` arm counts every row with
-``label_source = 'operator_page' AND recorded_by_user_id IS NOT NULL``. The
-label columns are INHERITED by a row that writes no label, and
-``recorded_by_user_id`` is bound from the writer, so an unlabelled
-operator-page successor (an outcome row, say) counts as a decision dated at
-its own ``recorded_at``. A genuinely newer answer is then refused.
+newest operator decision. The label columns are INHERITED by a row that writes
+no label, while ``recorded_by_user_id`` is bound from the writer, so an
+unlabelled operator-page successor (an outcome row, say) carries
+``label_source = 'operator_page'`` and a user exactly as a labelling row does.
+No stored column tells the two apart, so the rule's ``operator_page`` arm has
+to guess, and each guess so far is wrong for one of them:
 
-The cheap fix -- skip a row whose label equals its predecessor's -- was
-rejected (qontinui-coord ``verify_relay_is_fresh`` docstring at bb4cf4a6a,
-recorded on qontinui-coord#4319 as a Coord-Handoff-Rejected line): an operator who
-RE-AFFIRMS the same label writes a row identical in its label columns to an
-inheriting one, and dropping it would let an older answer overwrite the
-re-affirmation. The two cases differ only in whether the write path chose the
-label, which ``resolve_label`` knows at write time and never stored. This
-column stores it.
+* Until qontinui-coord dd229f0f5 (landed 2026-11-25) the arm counted every row
+  with ``label_source = 'operator_page' AND recorded_by_user_id IS NOT NULL``.
+  An outcome row then counted as a decision dated at its own ``recorded_at``,
+  and a genuinely newer answer was refused.
+* Since dd229f0f5 the arm also requires the row to have written or changed
+  the label: its predecessor's ``label_source`` is not ``operator_page``, or
+  its ``label_kind`` or ``operator_label`` differs from the predecessor's. An
+  outcome row no longer counts. This is the cheap fix -- skip a row whose label
+  equals its predecessor's -- that was rejected at qontinui-coord bb4cf4a6a
+  (the ``verify_relay_is_fresh`` docstring, recorded on qontinui-coord#4319 as
+  a Coord-Handoff-Rejected line), and it has the cost that rejection named: an
+  operator who RE-AFFIRMS the same label writes a row identical in its label
+  columns to an inheriting one, so the re-affirmation no longer counts either.
+  An answer older than the re-affirmation, but newer than the label it
+  re-affirms, is accepted and overwrites it. For that row the rule no longer
+  fails closed. (The function's own docstring at dd229f0f5 still describes the
+  earlier rule; the SQL is what runs.)
+
+The two cases differ only in whether the write path chose the label, which
+``resolve_label`` knows at write time and never stored. This column stores it,
+so the freshness rule can count exactly the rows that wrote their label (plan
+Phase 2) and fail closed again.
 
 The column (this docstring is its authority)
 ============================================
