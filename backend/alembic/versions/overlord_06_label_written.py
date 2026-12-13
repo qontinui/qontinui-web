@@ -106,14 +106,31 @@ labelling branch, so the CHECK refuses only a writer bug. ``false`` and NULL
 are unconstrained: an unlabelled row has no source. ``label_source`` and its
 value set are ``overlord_02_four_class_vocabulary``'s.
 
+The CHECK is added ``NOT VALID``. PostgreSQL then skips only the scan that
+checks the rows already in the table, and it enforces the CHECK on every row
+inserted or updated from then on. That scan could find nothing here: the column
+is new, so every existing row holds NULL, which satisfies the CHECK.
+
 Safety
 ======
 
 Everything runs in one transaction under ``SET LOCAL lock_timeout = '3s'``
 (``alembic/env.py`` restores lock_timeout after each revision). The ``ADD
-COLUMN`` takes ACCESS EXCLUSIVE briefly; the new column is NULL on every row,
-so the CHECK validates trivially over a ledger of a few hundred rows.
-Nullable, no DEFAULT. Every ``op.execute`` is one static literal.
+COLUMN`` takes ACCESS EXCLUSIVE briefly and is catalog-only: nullable, no
+DEFAULT, so no row is rewritten. The ``NOT VALID`` CHECK scans nothing.
+
+Every ``op.execute`` is one static literal, and the upgrade uses only forms
+coord's migration classifier (qontinui-coord
+``crates/coord/src/pr_merge/migration_classifier.rs``) proves additive-safe.
+The classifier refuses an ``ADD COLUMN`` without ``IF NOT EXISTS``, and an
+``ADD CONSTRAINT`` without ``NOT VALID``, which validates every existing row
+under the lock. A refused revision is held on coord's escalate path until a
+reviewer clears it.
+
+Re-runs: the column is ``IF NOT EXISTS``. PostgreSQL cannot guard a constraint
+with ``IF NOT EXISTS``, but the CHECK commits in the same transaction as the
+version stamp. A run that died partway therefore leaves neither, and re-runs
+cleanly.
 
 Ordering
 ========
@@ -148,12 +165,12 @@ _CHECK_NAME = "ck_overlord_interventions_label_written_has_source"
 
 
 def upgrade() -> None:
-    """Add the column, its comment and its CHECK."""
+    """Add the column, its comment and its NOT VALID CHECK. Catalog-only."""
     op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute(
         """
         ALTER TABLE coord.overlord_interventions
-            ADD COLUMN label_written BOOLEAN
+            ADD COLUMN IF NOT EXISTS label_written BOOLEAN
         """
     )
     op.execute(
@@ -173,7 +190,7 @@ def upgrade() -> None:
         """
         ALTER TABLE coord.overlord_interventions
             ADD CONSTRAINT ck_overlord_interventions_label_written_has_source
-            CHECK (label_written IS NOT TRUE OR label_source IS NOT NULL)
+            CHECK (label_written IS NOT TRUE OR label_source IS NOT NULL) NOT VALID
         """
     )
 
