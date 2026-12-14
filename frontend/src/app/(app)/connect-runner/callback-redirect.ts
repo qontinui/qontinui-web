@@ -5,6 +5,39 @@
  * page component (and route config).
  */
 
+/** The one path the runner's local callback handler serves. */
+const RUNNER_CALLBACK_PATH = "/auth/runner-token-callback";
+
+/**
+ * The runner's callback as `http://127.0.0.1:<port>/auth/runner-token-callback`,
+ * or `null` when `raw` is not the runner's own loopback callback.
+ *
+ * Accepted: protocol `http:`, hostname `127.0.0.1` or `localhost`, an
+ * all-digit port, exactly the callback path, and no username, password,
+ * query or hash. `localhost` is accepted because Next's `NextURL` rewrites
+ * the first loopback literal anywhere in a URL, the query included, so a
+ * pairing link opened while signed out comes back from the sign-in redirect
+ * with its `127.0.0.1` callback spelled `localhost`. The result always names
+ * `127.0.0.1`: the runner listens on the IPv4 loopback only, and no other
+ * destination is ever returned.
+ */
+export function canonicalRunnerCallback(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:") return null;
+  if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+    return null;
+  }
+  if (!/^\d+$/.test(url.port)) return null;
+  if (url.pathname !== RUNNER_CALLBACK_PATH) return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  return `http://127.0.0.1:${url.port}${RUNNER_CALLBACK_PATH}`;
+}
+
 /** Response of `POST /api/v1/devices/pair-confirm` (the fields this page reads). */
 export interface PairConfirmResult {
   device_id: string;
