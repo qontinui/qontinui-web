@@ -646,7 +646,13 @@ jobs:
         # conservative by construction - it is sized for the MISS.
         timeout-minutes: 10
         working-directory: ./frontend
-        run: npx playwright install-deps chromium
+        # The hosted image's packages.microsoft.com source has answered 403 /
+        # "no longer signed" (runs 48923821938, 49181924206), failing `apt-get update`
+        # with exit 100 before any install. Playwright's deps come from the
+        # Ubuntu archive alone, so that source is dropped first.
+        run: |
+          { sudo grep -rlZ 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true; } | xargs -0 -r sudo rm -fv
+          npx playwright install-deps chromium
 
       # Hand whatever apt downloaded back across the privilege boundary so the
       # `actions/cache/save` step below (unprivileged) can save it. Local disk
@@ -815,7 +821,13 @@ jobs:
         if: runner.environment == 'github-hosted' && inputs.design_guide_sweep
         timeout-minutes: 5
         working-directory: ${{ runner.temp }}/design-kit
-        run: npx playwright install-deps chromium
+        # The hosted image's packages.microsoft.com source has answered 403 /
+        # "no longer signed" (runs 48923821938, 49181924206), failing `apt-get update`
+        # with exit 100 before any install. Playwright's deps come from the
+        # Ubuntu archive alone, so that source is dropped first.
+        run: |
+          { sudo grep -rlZ 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true; } | xargs -0 -r sudo rm -fv
+          npx playwright install-deps chromium
 
       # The CDN half, for the KIT's Playwright version (the one its wrapper
       # launches), not frontend's. On the self-hosted pool the shared browser
