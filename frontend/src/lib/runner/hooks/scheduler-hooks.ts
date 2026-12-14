@@ -107,8 +107,10 @@ export async function runScheduledTaskNow(
 
 /**
  * Turn the runner's scheduler on or off as a whole. While it is off no task
- * fires, whatever its own `enabled` says. The runner reads this body without
- * camelCase renaming; `enabled` has the same spelling in both cases.
+ * fires, whatever its own `enabled` says. The runner reads this body as
+ * camelCase (the spelling `GET /scheduler/settings` serves; snake_case is still
+ * accepted as an alias and an unknown key is refused with 422). `enabled` has
+ * the same spelling in both cases.
  */
 export async function setSchedulerEnabled(
   target: RunnerTarget,

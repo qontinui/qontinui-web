@@ -25,7 +25,7 @@ const PAGE_FILES = ["page.tsx", "page.ts", "page.jsx", "page.js"] as const;
 /**
  * Default fixture values for common dynamic-segment parameter names.
  * Used to construct concrete URLs for dynamic routes during crawl.
- * The demo-detail UUID is the same one already used in run-spec-ci.ts:650.
+ * The demo-detail UUID is the same one already used in run-spec-ci.ts (`routeForSpec`).
  */
 const DYNAMIC_FIXTURES: Record<string, string> = {
   id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",

@@ -12,21 +12,22 @@ export default function PrivacyPolicy() {
       <div className="max-w-4xl mx-auto px-4 py-12">
         <h1 className="text-4xl font-bold mb-2">Privacy Policy</h1>
         <p className="text-sm text-text-muted mb-8">
-          Last updated: 2026-06-03
+          Last updated: 2026-12-14
         </p>
 
         <div className="space-y-8 text-muted-foreground">
-          <section>
+          <section data-testid="privacy-overview-section">
             <h2 className="text-2xl font-semibold mb-4">Overview</h2>
             <p>
-              qontinui.io is a web application for building and running browser
-              and desktop automations. This page explains how qontinui.io
-              handles your data, with a particular focus on the technical
-              error and security telemetry described below. The privacy terms
-              governing your account and your use of the product are part of
-              the agreement under which we provide the service; this notice
-              describes the automatic technical reporting our site performs and
-              your choices about it.
+              Qontinui is an open-source software factory: a fleet of AI agents
+              that plans, writes, tests and merges changes to your own codebase.
+              qontinui.io is its website and web console. This page explains how
+              qontinui.io handles your data, with a particular focus on the
+              technical error and security telemetry described below. The
+              privacy terms governing your account and your use of the product
+              are part of the agreement under which we provide the service; this
+              notice describes the automatic technical reporting our site
+              performs and your choices about it.
             </p>
           </section>
 

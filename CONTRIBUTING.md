@@ -2,6 +2,8 @@
 
 ## License & contributions
 
+**Outside pull requests are not accepted at present.** Every change to this repository comes from a branch of this repository, pushed by the maintainer or the maintainer's automation, and a pull request from a fork will not be merged. The terms and steps below are the ones that apply if outside contributions open.
+
 This project is licensed under the **GNU Affero General Public License v3.0 or later** (`AGPL-3.0-or-later`). See [`LICENSE`](LICENSE) for the full text. Contributors should be aware:
 
 - AGPL is a strong copyleft license. Anyone who runs a modified version of this project as a network service must offer its users the Corresponding Source under AGPL too.
@@ -33,7 +35,7 @@ We use GitHub to host code, to track issues and feature requests, as well as acc
 
 ## We Use Github Flow
 
-Pull requests are the best way to propose changes to the codebase. We actively welcome your pull requests:
+Pull requests are the best way to propose changes to the codebase. If outside contributions open, these are the steps:
 
 1. Fork the repo and create your branch from `main`
 2. If you've added code that should be tested, add tests

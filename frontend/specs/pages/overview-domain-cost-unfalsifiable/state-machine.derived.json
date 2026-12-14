@@ -14,7 +14,6 @@
       "second-ratchet",
       "route-stub"
     ],
-    "extraSettleMs": 2500,
     "settleUntilPresent": [
       {
         "id": "overview.summary.domain-cost.comparison-0.verdict-sentence"

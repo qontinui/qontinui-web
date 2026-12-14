@@ -5,7 +5,7 @@
  */
 
 import { expect, afterEach, beforeAll, vi } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { loadReadinessTargets } from "./readinessTargets";
 
@@ -18,6 +18,19 @@ expect.extend(matchers);
 // component from a stand-in. Every other file: nothing. readinessTargets.ts
 // imports no app module, so it cannot pre-empt a test file's vi.mock calls.
 beforeAll(loadReadinessTargets);
+
+// Testing Library's async utilities -- waitFor, findBy*, findAllBy* -- give up
+// after asyncUtilTimeout, 1000 ms by default. A page that debounces its input
+// before fetching (the coord gates list waits SEARCH_DEBOUNCE_MS) leaves well
+// under a second for the fetch and the re-render, and under parallel CPU
+// contention that is not enough: the assertion reads the pre-search state and
+// fails while the same file passes in isolation. 5s absorbs the contention
+// slowdown, the same reason vitest.config.ts raises testTimeout to 20s; with
+// real timers a condition that never comes true still fails, well inside
+// testTimeout. (Under vi.useFakeTimers() the bound is a faked timer, so it
+// fires only as the test advances time -- as it did at 1000 ms.)
+// src/test/asyncUtilTimeout.test.ts pins the value.
+configure({ asyncUtilTimeout: 5000 });
 
 // Cleanup after each test
 afterEach(() => {
