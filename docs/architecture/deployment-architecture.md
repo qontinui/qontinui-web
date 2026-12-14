@@ -20,8 +20,7 @@ graph TB
         subgraph "Backend - AWS ECS Fargate"
             ALB[Application Load Balancer]
             subgraph "ECS Service - Fargate Tasks"
-                Uvicorn1[Uvicorn ASGI Server<br/>Task 1]
-                Uvicorn2[Uvicorn ASGI Server<br/>Task 2]
+                Uvicorn1[Uvicorn ASGI Server<br/>Fargate task<br/>desiredCount 1]
                 FastAPI[FastAPI Application]
             end
         end
@@ -45,10 +44,8 @@ graph TB
     Client -->|HTTPS| CDN
     CDN -->|Static Assets| NextJS
     NextJS -->|API Requests| ALB
-    ALB -->|Load Balance| Uvicorn1
-    ALB -->|Load Balance| Uvicorn2
+    ALB -->|Route| Uvicorn1
     Uvicorn1 --> FastAPI
-    Uvicorn2 --> FastAPI
     FastAPI -->|Read/Write| RDS
     FastAPI -->|Store/Retrieve| S3
     FastAPI -->|Send Emails| SES
@@ -197,7 +194,7 @@ sequenceDiagram
 
 #### AWS ECS Fargate
 - **Container Runtime**: The backend image runs as Fargate tasks in an ECS service
-- **Load Balancing**: An Application Load Balancer spreads traffic across the tasks
+- **Load Balancing**: An Application Load Balancer routes traffic to the service's tasks (desiredCount 1)
 - **Health Monitoring**: Load balancer target health checks replace unhealthy tasks
 - **Rolling Deployments**: ECS service updates replace tasks without downtime
 
@@ -287,7 +284,7 @@ sequenceDiagram
 | Email | Mailpit (Docker) | AWS SES |
 | ASGI Server | Uvicorn (single worker) | Uvicorn (multi-worker) |
 | SSL | None (HTTP) | Automatic (HTTPS) |
-| Scaling | Fixed single instance | Auto-scaling instances |
+| Scaling | Fixed single instance | ECS service (desiredCount 1) |
 | Monitoring | Console logs | CloudWatch + APM |
 
 ## Communication Protocols
