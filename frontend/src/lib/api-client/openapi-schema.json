@@ -88120,26 +88120,6 @@
         ]
       }
     },
-    "/api/v1/analytics/download": {
-      "post": {
-        "description": "Track runner download events (public endpoint, no auth required)\n\nPrivacy-friendly approach:\n- IP addresses are anonymized (last octet removed for IPv4)\n- A separate hash is stored for counting unique downloads\n- User agent is captured for browser/OS statistics\n- No cookies or fingerprinting used",
-        "operationId": "api_v1_analytics_download_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Track Download",
-        "tags": [
-          "analytics"
-        ]
-      }
-    },
     "/api/v1/analytics/metrics": {
       "get": {
         "description": "Get detailed metrics for the current user\n\nQuery params:\n    - metric_type: Filter by metric type (api_call, project_created, etc.)\n    - days: Number of days to look back (default 7)\n\nReturns:\n    List of metrics with timestamps and values",
