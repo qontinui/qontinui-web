@@ -473,17 +473,20 @@ two to disagree; that disagreement is the signal to bump.
 
 Vercel reads `vercel.json` from the project's **Root Directory**, and this repo
 has both a `frontend/` and a `backend/`. That setting is recorded nowhere in the
-tree and no Vercel credential is reachable from a dev session (the CLI's
-`auth.json` has been an empty `{}` since 2026-07-12), so it was an open question
-when this landed. It is not any more: **the Root Directory is `frontend`**, so
-`frontend/vercel.json` is the file that carries the install command.
+tree, so it was an open question when this landed. It is not any more: **the
+Root Directory is `frontend`**, so `frontend/vercel.json` is the file that
+carries the install command.
 
-The read that settled it needs no credential. Vercel's GitHub App posts a
-comment on every PR whose body begins `[vc]: #<hash>:<base64>`, and that payload
-is the project config as Vercel itself sees it:
+The read that settled it needs no Vercel credential: Vercel's GitHub App posts a
+comment on a PR it builds, whose body begins `[vc]: #<hash>:<base64>`, and that
+payload is the project config as Vercel itself sees it. Since the repo-root `vercel.json` set
+`git.deploymentEnabled` to `{"main": true, "**": false}`, Vercel builds no PR
+branch, so PRs opened after that change get no Vercel comment. The recipe is
+therefore pinned to PR #2509, a merged PR from before the change that carries
+the comment:
 
 ```console
-$ gh pr view <n> --repo qontinui/qontinui-web --json comments \
+$ gh pr view 2509 --repo qontinui/qontinui-web --json comments \
     --jq '.comments[]|select(.author.login=="vercel")|.body' \
   | head -1 | sed 's/^\[vc\]: #[^:]*://' | base64 -d
 {"isMonorepo":true,...,"rootDirectory":"frontend"}
