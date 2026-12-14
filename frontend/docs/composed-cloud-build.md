@@ -479,7 +479,7 @@ carries the install command.
 
 The read that settled it needs no Vercel credential: Vercel's GitHub App posts a
 comment on a PR it builds, whose body begins `[vc]: #<hash>:<base64>`, and that
-payload is the project config as Vercel itself sees it. Since the repo-root `vercel.json` set
+payload is the project config as Vercel itself sees it. Since `frontend/vercel.json` set
 `git.deploymentEnabled` to `{"main": true, "**": false}`, Vercel builds no PR
 branch, so PRs opened after that change get no Vercel comment. The recipe is
 therefore pinned to PR #2509, a merged PR from before the change that carries
@@ -492,15 +492,19 @@ $ gh pr view 2509 --repo qontinui/qontinui-web --json comments \
 {"isMonorepo":true,...,"rootDirectory":"frontend"}
 ```
 
-Worth keeping, because the obvious evidence points the other way and is not
-wrong — it is answering a different question. The **repo-root** `vercel.json`
-demonstrably steers Vercel: `39cb6f87` set `git.deploymentEnabled: false` there
-on 2026-05-02 and `aabaaf39` set it back on 2026-05-17, and Vercel created zero
-deployments for main commits inside that window (`08db0242`, `4fb69ed1`,
-`26519749`, `0b83f939`, `12de6861`, `80ae61bd`) against `Production/vercel[bot]`
-deployments for `f2b72d06` just before and `096c7eb0` just after. So the Git
-integration reads the repository root while the **build** settings come from the
-Root Directory. Both files matter; they do not matter for the same keys.
+Worth keeping, because older evidence seems to point the other way. The
+**repo-root** `vercel.json` once steered Vercel: `39cb6f87` set
+`git.deploymentEnabled: false` there on 2026-05-02 and `aabaaf39` set it back on
+2026-05-17, and Vercel created zero deployments for main commits inside that
+window (`08db0242`, `4fb69ed1`, `26519749`, `0b83f939`, `12de6861`, `80ae61bd`)
+against `Production/vercel[bot]` deployments for `f2b72d06` just before and
+`096c7eb0` just after. That window predates `frontend/vercel.json`, and the Root
+Directory was already `frontend` (PRs #18-#22), so Vercel read the root file
+then because the Root Directory had none. With `frontend/vercel.json` present,
+Vercel reads that file for every key, `git` included: the root-only map that
+landed in `b8cd1a517` on 2026-12-14 stopped no preview (finding `f8d411f4`),
+which is why the map is in `frontend/vercel.json`. A backend test keeps the root
+copy equal; it applies only if `frontend/vercel.json` is removed.
 
 ### Reading a deployment's shape back
 

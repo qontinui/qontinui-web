@@ -601,8 +601,8 @@ jobs:
           package-manager-cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-path: frontend/package-lock.json
 
-      # Invoked exactly as the root `vercel.json` invokes it (from the repo
-      # root), so a path that only resolves from `frontend/` fails here.
+      # Invoked from the repo root, not from `frontend/` where Vercel runs it,
+      # so a path that only resolves from `frontend/` fails here.
       - name: Run the deploy install command
         run: bash frontend/scripts/vercel-install.sh --config-source ci
 
