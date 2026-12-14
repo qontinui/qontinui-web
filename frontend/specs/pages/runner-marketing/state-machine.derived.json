@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "runner-marketing",
   "name": "Runner marketing page (/runner)",
-  "description": "Public Qontinui Runner marketing page. Adoption-sweep port of marketing.spec.ts 'Runner Page (/runner)' describe block (structural half: hero title, feature cards, How-It-Works, security/code-signing section, download CTA). 'loads without 500' is covered by the C8 crawl + the run-level HTTP-500 invariant; this spec adds the structural element-presence assertions. Element ids captured from a ci-bot CI element-dump: heading-1-qontinui-runner is the hero H1; the AI-assisted-development features H2, How-It-Works H2, and Security/Code-Signing H2 are the stable section anchors; the hero download CTA links resolve. Public page (renders authed or unauth). Read-only; structural only.",
+  "description": "Public Qontinui Runner marketing page. Adoption-sweep port of marketing.spec.ts 'Runner Page (/runner)' describe block (structural half: hero title, feature cards, How-It-Works, security/code-signing section, download CTA). 'loads without 500' is covered by the run-level same-origin HTTP-500 invariant while this spec loads the page (the C8 crawl skips routes that have a spec); this spec adds the structural element-presence assertions. Element ids captured from a ci-bot CI element-dump: heading-1-qontinui-runner is the hero H1; the AI-assisted-development features H2, How-It-Works H2, and Security/Code-Signing H2 are the stable section anchors; the hero download CTA links resolve. Public page (renders authed or unauth). Read-only; structural only.",
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": { "tags": ["marketing", "runner", "public", "smoke-parity", "adoption-sweep"] },
   "states": [
