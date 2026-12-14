@@ -7,7 +7,6 @@
   "metadata": {
     "tags": ["recording", "detail", "route-stub"],
     "expectedConsoleErrors": ["Failed to load state structure"],
-    "extraSettleMs": 4000,
     "routeStubs": [
       {
         "urlPattern": "**/api/v1/recordings/spec-ci-sentinel-recording**",

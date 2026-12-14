@@ -94,6 +94,16 @@ on:
       # `test_ci_timeout_marker.py` asserts every MARKER_WORKFLOWS entry
       # appears in BOTH filters, so adding a marker workflow without adding it
       # here is now a test failure rather than a silent hole.
+      #
+      # The same module also censuses the soft-budget tripwire, the "Warn if
+      # the job is approaching its budget" step (its TRIPWIRE_WORKFLOWS), and
+      # pins each carrier's `run:` body, `if:`, labels and budget against its
+      # own job, so every tripwire carrier is listed here too. frontend-ci.yml
+      # carries the tripwire and no marker (plan
+      # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+      # F3): without this entry a PR that edits only Frontend CI runs no
+      # Backend CI, and the census would first fail after the merge, the
+      # `62ffe43ee` hole above. backend-coverage-producer.yml carries both.
       - '.github/workflows/backend-coverage-producer.yml'
       - '.github/workflows/cross-browser-survey.yml'
       # e2e-playwright-stack.yml carries the marker; e2e-tests.yml calls it,
@@ -105,6 +115,8 @@ on:
       - '.github/workflows/spec-ci.yml'
       - '.github/workflows/style-gate.yml'
       - '.github/workflows/verify-frontend-run.yml'
+      # Carries the soft-budget tripwire, not the marker (see above).
+      - '.github/workflows/frontend-ci.yml'
       # The setup-death declarer (plan
       # 2026-11-11-web-setup-step-deaths-declare-not-a-verdict), and the one
       # carrier workflow no entry above covers. tests/test_declare_setup_death.py
@@ -159,6 +171,8 @@ on:
       - '.github/workflows/spec-ci.yml'
       - '.github/workflows/style-gate.yml'
       - '.github/workflows/verify-frontend-run.yml'
+      # See the pull_request filter above (the soft-budget tripwire).
+      - '.github/workflows/frontend-ci.yml'
       # See the pull_request filter above (the setup-death declarer).
       - '.github/scripts/declare-setup-death.sh'
       - '.github/scripts/harness-diff-guard.sh'
@@ -405,11 +419,23 @@ jobs:
           bash .github/scripts/declare-setup-death.sh || echo "declare-setup-death.sh exited $?; nothing was declared."
 
   test:
-    name: Run Tests (shard ${{ matrix.shard }}/6)
-    # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-16g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_BACKEND_CI || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-16g"]' || '"ubuntu-latest"') }}
-    # SHARDED SIX WAYS (plan
+    name: Run Tests (shard ${{ matrix.shard }}/10)
+    # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-4g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_BACKEND_CI || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-4g"]' || '"ubuntu-latest"') }}
+    # SHARDED TEN WAYS (six from plan
     # 2026-09-12-web-gating-run-tests-fills-its-budget-so-the-suite-is-sharded).
+    #
+    # 6 -> 10 on 2026-12-02 (coord finding 3b41cf85): the scheduled run
+    # 46833483959 on main went red on `Run Tests shard headroom` with shard
+    # walls of 22.3-34.2 min against the 70% margin of this job's 45-min budget
+    # (31.5 min), and forced run 46898346048 measured 33.8-42.0 min (shard 2 at
+    # 93.4%) with the shards balanced (skew 1.24x) -- the headroom job's own
+    # "the suite has outgrown the matrix" verdict. Sized from the WORSE run:
+    # 224.3 min of job wall, of which ~4.3 min a shard is fixed setup that more
+    # shards do not divide (~199 min of pytest). Worst shard ~= 4.3 +
+    # 199 * 1.24 / N: ~35 min at N=8 (still over the margin), ~29 min at N=10.
+    # A projection, not a measurement: the next nightly's headroom line
+    # settles it. The rationale below was written for six and holds per shard.
     #
     # Why: this job's wall time was O(total tests) with a fixed ceiling, and the
     # suite grows ~600 tests/week. Measured on main's nightly runs 09-01..09-12,
@@ -445,9 +471,9 @@ jobs:
       matrix:
         # Kept in lockstep with the `--shards` value the select step passes;
         # backend/tests/test_pytest_shard_split.py asserts they are equal,
-        # because a 5-entry matrix against `--shards 6` silently never runs a
-        # sixth of the suite and every job still reports green.
-        shard: [1, 2, 3, 4, 5, 6]
+        # because a 9-entry matrix against `--shards 10` silently never runs a
+        # tenth of the suite and every job still reports green.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     # This job holds an apt-dependent step and, until now, declared no
     # job-level bound at all -- so its ceiling was GitHub's DEFAULT 360
     # minutes, a number this repo never chose. Plan Phase 1 asks for a cap on
@@ -826,8 +852,8 @@ jobs:
           # The floor is the on-disk FILE COUNT, not a constant. A hardcoded
           # node-id floor is decoration: measured on this tree, 32 of 231 test
           # files already clear 500 node ids, so a collection truncated to a
-          # seventh of the suite would pass it and six green shards would cover
-          # ~14% of the tests. Deriving it means it cannot go stale as the suite
+          # seventh of the suite would pass it and every green shard together
+          # would cover ~14% of the tests. Deriving it means it cannot go stale as the suite
           # grows, and it makes the invariant the honest one: every `test_*.py`
           # pytest would collect must actually appear in the collection.
           expected_files=$(find tests -name 'test_*.py' -type f | wc -l)
@@ -880,7 +906,7 @@ jobs:
           fi
 
       # The split is a pure function of the collected set (see the script's
-      # docstring): complete, disjoint and order-independent, so the six shards
+      # docstring): complete, disjoint and order-independent, so the ten shards
       # partition the suite exactly. backend/tests/test_pytest_shard_split.py
       # pins those properties AND pins `--shards` against the matrix length.
       #
@@ -908,7 +934,7 @@ jobs:
         run: |
           python ../scripts/ci/split_pytest_shards.py \
             --nodeids collected-nodeids.txt \
-            --shards 6 \
+            --shards 10 \
             --shard ${{ matrix.shard }} \
             --durations tests/shard-durations.json \
             --out shard-files.txt
@@ -938,7 +964,7 @@ jobs:
             echo "::error::shard-files.txt is empty; refusing to invoke pytest without an explicit file list."
             exit 1
           fi
-          echo "shard ${{ matrix.shard }}/6 runs ${#SHARD_FILES[@]} test files"
+          echo "shard ${{ matrix.shard }}/10 runs ${#SHARD_FILES[@]} test files"
           poetry run pytest "${SHARD_FILES[@]}" -v \
             --cov=app \
             --cov-context=test \
@@ -992,7 +1018,7 @@ jobs:
           # sites would start the same drift over again at a smaller scale.
           JOB_LABEL: Backend CI tests
           BUDGET_STAKES: >-
-            This is the GATING lane, so a timeout here does not just red a baseline - it blocks every PR behind it.
+            This is the GATING lane, so a timeout here does not just red a baseline - it blocks every PR behind it. This repo has already paid for a budget set below this suite's own median: every main push then produced a 'cancelled' run and no coverage export, which coord discards without writing, so main's baseline froze on its last conclusive verdict and no later run could clear it. To make the suite faster, sharding is the obvious lever.
         run: |
           set -uo pipefail
 
@@ -1021,7 +1047,7 @@ jobs:
           echo "Job wall-clock: ${elapsed_min} min (soft budget ${SOFT_BUDGET_MINUTES} min, job budget ${JOB_TIMEOUT_MINUTES} min)."
 
           if [ "$elapsed_min" -ge "$SOFT_BUDGET_MINUTES" ]; then
-            echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: this repo has already paid for a budget set below this suite's own median - every main push then produced a 'cancelled' run and no coverage export, which coord discards without writing, so main's baseline froze on its last conclusive verdict and no later run could clear it. Either make the suite faster (sharding is the obvious lever) or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
+            echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: either make the job faster or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
           fi
 
       - name: Upload coverage to Codecov
@@ -1040,10 +1066,10 @@ jobs:
         uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4.6.0
         with:
           files: ./backend/coverage.xml
-          # One flag, six partial uploads: Codecov merges uploads per commit, so
-          # the flag stays `backend` and the union is the suite's coverage. The
-          # NAME is shard-scoped so the six uploads are distinguishable in
-          # Codecov's own UI rather than six rows called the same thing.
+          # One flag, one partial upload per shard: Codecov merges uploads per
+          # commit, so the flag stays `backend` and the union is the suite's
+          # coverage. The NAME is shard-scoped so the uploads are distinguishable
+          # in Codecov's own UI rather than N rows called the same thing.
           # `fail_ci_if_error: false` (below), together with `continue-on-error`
           # above, is why a merge surprise here cannot red the lane.
           flags: backend
@@ -1432,7 +1458,7 @@ jobs:
         working-directory: ${{ github.workspace }}
         timeout-minutes: 3
         env:
-          DECLARE_JOB: Run Tests (shard ${{ matrix.shard }}/6)
+          DECLARE_JOB: Run Tests (shard ${{ matrix.shard }}/10)
           SETUP_STEPS: |
             Self-hosted: host provisioned|${{ steps.host_provisioned.outcome }}|${{ steps.host_provisioned.conclusion }}
             Free disk space|${{ steps.free_disk.outcome }}|${{ steps.free_disk.conclusion }}
@@ -1651,7 +1677,7 @@ jobs:
 
   # Keeps `backend/tests/shard-durations.json` from rotting (plan
   # 2026-09-20-web-run-tests-shards-are-balanced-by-test-count-so-one-shard-carries-the-migration-tests-back-to-the-budget,
-  # Phase 2). On the nightly (and a manual dispatch), it turns the six shards'
+  # Phase 2). On the nightly (and a manual dispatch), it turns the ten shards'
   # junit timings into a proposed replacement map and uploads it, so a refresh
   # is a download and a reviewed commit. It writes nothing to the tree itself.
   #
@@ -1675,7 +1701,7 @@ jobs:
     env:
       # The `test` job's matrix length, pinned equal by
       # backend/tests/test_pytest_shard_split.py.
-      EXPECTED_SHARDS: '6'
+      EXPECTED_SHARDS: '10'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -1736,7 +1762,7 @@ jobs:
 
   # The `Run Tests` check name, preserved across the shard split.
   #
-  # The suite's work now runs as `Run Tests (shard N/6)`, six separate check
+  # The suite's work now runs as `Run Tests (shard N/10)`, ten separate check
   # runs. This job keeps the ORIGINAL context name on every head, because the
   # name is load-bearing independently of the work: coord waits on every check
   # run it has observed on a head, and anything keyed on this specific context
@@ -1767,7 +1793,7 @@ jobs:
       # The `test` job's matrix length, pinned equal by
       # backend/tests/test_shard_headroom.py and
       # backend/tests/test_aggregate_setup_death.py.
-      EXPECTED_SHARDS: '6'
+      EXPECTED_SHARDS: '10'
     steps:
       - name: Assert every shard succeeded
         env:
@@ -1778,7 +1804,7 @@ jobs:
           echo "Run Tests shard matrix result: ${SHARDS_RESULT}"
           case "${SHARDS_RESULT}" in
             success)
-              echo "All six Run Tests shards passed."
+              echo "All ten Run Tests shards passed."
               ;;
             skipped)
               # A skipped matrix with a green aggregate would be a vacuous
@@ -1787,7 +1813,7 @@ jobs:
               exit 1
               ;;
             *)
-              echo "::error title=A Run Tests shard did not pass::The shard matrix concluded '${SHARDS_RESULT}'. Open the 'Run Tests (shard N/6)' checks to see which shard, and read its own budget/cancel marker before assuming a test regression - a shard cancelled at its job budget concludes 'cancelled' with zero failing steps."
+              echo "::error title=A Run Tests shard did not pass::The shard matrix concluded '${SHARDS_RESULT}'. Open the 'Run Tests (shard N/10)' checks to see which shard, and read its own budget/cancel marker before assuming a test regression - a shard cancelled at its job budget concludes 'cancelled' with zero failing steps."
               exit 1
               ;;
           esac
@@ -1850,8 +1876,8 @@ jobs:
     # Own override first: WEB_CI_DB_LANE_BACKEND_CI_BUILD_TEST=hosted sends only this job back to
     # hosted. On #2091's run it started in the PR's fan-out burst and hit its 15-min cap (job 127450115878)
     # while the shards on the same pool stayed in budget.
-    # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-16g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_BACKEND_CI_BUILD_TEST || vars.WEB_CI_DB_LANE_BACKEND_CI || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-16g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_BACKEND_CI_BUILD_TEST || vars.WEB_CI_DB_LANE_BACKEND_CI || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-2g"]' || '"ubuntu-latest"') }}
     defaults:
       run:
         working-directory: ./backend
@@ -1959,7 +1985,7 @@ jobs:
       # backend/tests/test_shard_headroom.py.
       JOB_TIMEOUT_MINUTES: '45'
       # The `test` job's matrix length, pinned equal by the same test.
-      EXPECTED_SHARDS: '6'
+      EXPECTED_SHARDS: '10'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

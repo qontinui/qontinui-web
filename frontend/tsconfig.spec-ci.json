@@ -1,0 +1,16 @@
+// Type-check for frontend/tests/spec-ci. tsconfig.json excludes tests/, so no
+// other gate type-checks the spec-ci harness. Run: `npm run type-check:spec-ci`.
+// Same strict flags as the app; only the include set differs.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false,
+    // Harness code indexes arrays it has just bounds-checked; the app-wide
+    // noUncheckedIndexedAccess would need a ! on each. Everything else is
+    // inherited.
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["tests/spec-ci/**/*.ts"],
+  "exclude": ["node_modules"]
+}

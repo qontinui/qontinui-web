@@ -41,7 +41,27 @@ describe("useDomainCost", () => {
   it("a partial body is the answered-without-a-ledger error, never data", async () => {
     httpGet.mockResolvedValue({
       ...compounded,
-      comparison: { ...compounded.comparison, dimensions: undefined },
+      comparisons: [{ ...compounded.comparisons[0], dimensions: undefined }],
+    });
+    const { result } = renderHook(() => useDomainCost("t-1", false));
+    await waitFor(() =>
+      expect(result.current.error).toBe(
+        "coord answered without a domain cost ledger"
+      )
+    );
+    expect(result.current.data).toBeNull();
+  });
+
+  it("a body with no comparisons list is the same error, not a ledger with no verdict", async () => {
+    const {
+      comparisons: _list,
+      comparisons_reason: _reason,
+      ...rest
+    } = compounded;
+    httpGet.mockResolvedValue({
+      ...rest,
+      comparison: compounded.comparisons[0],
+      comparison_reason: null,
     });
     const { result } = renderHook(() => useDomainCost("t-1", false));
     await waitFor(() =>

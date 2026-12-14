@@ -56,6 +56,7 @@ vi.mock("@/lib/ui-bridge/relay", async () => {
     relay,
     handlers: sdk.createRelayHandlers(relay, { version: "test" }),
     getRelayBusStatus: () => "in-memory",
+    getRelayBusDetail: () => null,
   };
 });
 

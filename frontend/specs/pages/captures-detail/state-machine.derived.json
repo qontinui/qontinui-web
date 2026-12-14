@@ -5,8 +5,7 @@
   "description": "Capture session detail page in its resolved not-found state (/captures/[sessionId]). Without a routeStub the sentinel session ID 404s naturally and the page renders its 'Session not found' error view with a 'Back to Captures' button. This mirrors the demo-detail pattern: a dynamic [id] route with a fixed sentinel that 404s to a deterministic resolved view. The not-found branch is the safe, API-free baseline. The populated variant (with routeStub for the session + video endpoints) is deferred — the VideoPlayer issues a media GET that a JSON stub cannot satisfy, and the console-error behavior of a 404'd video needs verification. Ports captures-recordings.spec.ts non-existent session test. Read-only; structural only.",
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
-    "tags": ["captures", "detail", "not-found"],
-    "extraSettleMs": 6000
+    "tags": ["captures", "detail", "not-found"]
   },
   "states": [
     {

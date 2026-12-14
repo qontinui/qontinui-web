@@ -620,7 +620,7 @@ function QueueCounts({
           }
           what="the gates list"
           q={gates}
-          href="/admin/coord/gates"
+          href="/admin/coord/gates?view=needs-operator"
           page="Gates"
           testId="coord-home.needs-you.count.gates"
         />

@@ -5,7 +5,7 @@
  */
 
 import { expect, afterEach, beforeAll, vi } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { loadReadinessTargets } from "./readinessTargets";
 
@@ -19,10 +19,54 @@ expect.extend(matchers);
 // imports no app module, so it cannot pre-empt a test file's vi.mock calls.
 beforeAll(loadReadinessTargets);
 
+// Testing Library's async utilities -- waitFor, findBy*, findAllBy* -- give up
+// after asyncUtilTimeout, 1000 ms by default. A page that debounces its input
+// before fetching (the coord gates list waits SEARCH_DEBOUNCE_MS) leaves well
+// under a second for the fetch and the re-render, and under parallel CPU
+// contention that is not enough: the assertion reads the pre-search state and
+// fails while the same file passes in isolation. 5s absorbs the contention
+// slowdown, the same reason vitest.config.ts raises testTimeout to 20s; with
+// real timers a condition that never comes true still fails, well inside
+// testTimeout. (Under vi.useFakeTimers() the bound is a faked timer, so it
+// fires only as the test advances time -- as it did at 1000 ms.)
+// src/test/asyncUtilTimeout.test.ts pins the value.
+configure({ asyncUtilTimeout: 5000 });
+
 // Cleanup after each test
 afterEach(() => {
   cleanup();
 });
+
+// Pin the DEFAULT locale of number formatting to en-US: Intl.NumberFormat and
+// Number/BigInt.prototype.toLocaleString. Production formats with the reader's
+// locale (`Intl.NumberFormat(undefined, …)`, `n.toLocaleString()`), and the
+// tests assert en-US output ("$19.28", "1.5"). Node takes its default from the
+// host's ICU locale, which on Windows ignores LANG/LC_ALL, so on a non-en-US
+// box (measured: en-DE, "US$19.28", "1,5") those assertions failed for no code
+// reason. Only the "runtime default" spellings are pinned -- an omitted locale
+// or `[]`; an explicit locale passes through, and `null` still throws as it
+// does natively. A Proxy keeps the constructor faithful (new.target,
+// subclassing, `name`, `length`, statics).
+const TEST_NUMBER_LOCALE = "en-US";
+const pinLocale = (locales: unknown) =>
+  locales === undefined || (Array.isArray(locales) && locales.length === 0)
+    ? TEST_NUMBER_LOCALE
+    : locales;
+Intl.NumberFormat = new Proxy(Intl.NumberFormat, {
+  construct: (target, [locales, options], newTarget) =>
+    Reflect.construct(target, [pinLocale(locales), options], newTarget),
+  apply: (target, self, [locales, options]) =>
+    Reflect.apply(target, self, [pinLocale(locales), options]),
+});
+for (const proto of [Number.prototype, BigInt.prototype] as const) {
+  const native = proto.toLocaleString;
+  Object.defineProperty(proto, "toLocaleString", {
+    ...Object.getOwnPropertyDescriptor(proto, "toLocaleString"),
+    value: function (this: unknown, locales?: unknown, options?: unknown) {
+      return Reflect.apply(native, this, [pinLocale(locales), options]);
+    },
+  });
+}
 
 // Mock window.matchMedia (required by many UI components)
 Object.defineProperty(window, "matchMedia", {

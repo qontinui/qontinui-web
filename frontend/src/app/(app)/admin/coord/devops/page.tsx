@@ -23,15 +23,16 @@
  *     shared `CiNodeConfigPanel` as a per-row disclosure on the machine list,
  *     collapsed, rather than as a fourth section: the knob and the telemetry
  *     that says what to set it to belong in one viewport. Each row also
- *     carries its drain state and the Drain/Undrain lever (plan
- *     `2026-09-01-device-drain-does-not-reach-agent-session-spawning`
- *     Phase 4b) on the same principle.
+ *     carries its maintenance badge and a link to the Machine Maintenance
+ *     page (plan
+ *     `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place` §D7)
+ *     — the badge only: the levers live on that one page, so no machine has
+ *     two controls over one state.
  *  5. **Who changed it** — the operator audit feed, last and collapsed (plan
  *     `2026-08-20-fleet-page-runner-enable-disable-switch` Phase 5). It is
- *     history rather than liveness, and it is HERE rather than on a sibling
- *     route because the writes it explains are on this page: the drain lever
- *     shows the drain in force now, and this is the durable answer to "who
- *     took this host out, when, and why".
+ *     history rather than liveness. It is tenant-wide here; the Machine
+ *     Maintenance page mounts the same panel scoped to one machine, beside
+ *     the levers whose writes it records.
  *
  * ## The page answers THREE questions, not one
  *
@@ -78,11 +79,12 @@
  * reaches it, not that work has stopped being sent, because coord's dispatchers
  * rank machines by load and only prefer (`ci_dispatch.rs`).
  *
- * Beside the device-status stream's own reads, it opens SEVEN POLLS, each of a
+ * Beside the device-status stream's own reads, it opens NINE POLLS, each of a
  * DIFFERENT route: `/fleet/health` here at
  * 10 s, `/fleet/resource-samples` inside `FleetResourcesSection` (which passes
- * the same rows to both the strip and the CI panel), `/fleet/drain` here at
- * 30 s, `/fleet/dispatch-roles` inside `FleetRolesSection` at 30 s (plan
+ * the same rows to both the strip and the CI panel), `/fleet/machines` here at
+ * 15 s, `/fleet/drain` here at 30 s (the raw drain beside the windows),
+ * `/fleet/dispatch-roles` inside `FleetRolesSection` at 30 s (plan
  * `2026-10-02-fleet-machine-roles-workhorse-bench-ci-node` Phase 6),
  * `/fleet/ci-runners` here at coord's own registrar cadence,
  * `/fleet/worktree-slots` here at 30 s (plan
@@ -100,16 +102,21 @@
  * looks like right now; one poll per route is one read per fact, which is the
  * shape this page is built on — worktree-slot occupancy is a fact from a
  * DIFFERENT coord route than resource samples, so it gets its own poll
- * rather than folding into `FleetResourcesSection`'s.
+ * rather than folding into `FleetResourcesSection`'s. The eighth and ninth
+ * are the Capacity section's (plan
+ * `2026-11-05-one-free-resource-model-places-sessions-builds-and-ci`
+ * Phase 11): `/fleet/capacity` at 30 s (coord caches one answer per tenant
+ * for 15 s) and the capacity-model dial `/fleet/capacity-model` at 60 s,
+ * re-read at once after a write from this page.
  *
- * The drain poll (plan
- * `2026-09-01-device-drain-does-not-reach-agent-session-spawning` Phase 4b)
- * is the one read here that is NOT a telemetry cadence — a drain changes
- * on an operator action. It polls anyway, and slowly, because a drain also
- * **expires by itself**: coord evaluates `until` on read and runs no sweeper,
- * so a machine re-enters the fleet with nothing writing anything anywhere. A
- * once-only read would leave "Drained until 14:03" on screen at 15:00, which
- * is a false claim rather than a stale one.
+ * The machines poll (plan
+ * `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place` §D7) is
+ * the one read here that is NOT a telemetry cadence — a maintenance window
+ * changes on an operator action. It polls anyway because a window also
+ * **expires by itself**: coord evaluates `until` on read, so a machine
+ * re-enters the fleet with nothing writing anything anywhere. A once-only
+ * read would leave "In maintenance until 14:03" on screen at 15:00, which is
+ * a false claim rather than a stale one.
  *
  * The CI-runner mirror poll was added by plan
  * `2026-08-20-fleet-page-runner-enable-disable-switch` Phase 2 and is not a
@@ -159,6 +166,7 @@ import {
   FleetOverview,
   FleetResourcesSection,
   FleetRolesSection,
+  FleetCapacitySection,
   FleetWorktreeSlotsSection,
   OperatorAuditPanel,
 } from "@/components/operations";
@@ -169,6 +177,7 @@ import {
 } from "@/components/operations/devOpsHeadline";
 import { QUESTION_QUEUE_HREF } from "@/components/operations/fleetConditions";
 import { useFleetWorktreeSlots } from "@/components/operations/useFleetWorktreeSlots";
+import { useFleetCapacity } from "@/components/operations/useFleetCapacity";
 import { presentedFailureReason } from "@/components/operations/presentedFailure";
 import { summarizeCoordCredentials } from "@/components/operations/coordCredentialStatus";
 import { isLiveMachine } from "@/components/admin/coord/machineHealth";
@@ -177,6 +186,7 @@ import { fleetPartitionRatioLine } from "@/components/operations/fleetPartitionR
 import { useCiRunnerMirror } from "@/components/operations/useCiRunnerMirror";
 import { useDeviceStatusStream } from "@/components/operations/useDeviceStatusStream";
 import { useDevenvMachines } from "@/components/operations/useDevenvMachines";
+import { useFleetMachines } from "@/components/operations/useMaintenanceWindow";
 import { useFleetDrain } from "@/components/operations/useFleetDrain";
 import { useFleetHealth } from "@/components/operations/useFleetHealth";
 import { useAuth } from "@/contexts/auth-context";
@@ -212,10 +222,13 @@ export default function CoordDevOpsPage() {
   // never a fetch per machine row. It carries no CI-node configuration of its
   // own: that is `CiNodeConfigPanel`'s, inside the disclosure.
   const ciMachines = useDevenvMachines();
-  // Which machines coord is holding out of the fleet. Owned here for the same
-  // reason the two reads above are: one read for the whole list, so no two
-  // rows can disagree about what is drained. Its `refresh` is handed down so a
-  // drain or undrain is visible immediately rather than on the next tick.
+  // Which machines are in maintenance. Owned here for the same reason the two
+  // reads above are: one read for the whole list, so no two rows can disagree
+  // about what is paused. The levers themselves live on the Machine
+  // Maintenance page; each row only shows the badge and links there.
+  const machines = useFleetMachines();
+  // The raw drain read, beside it: a drain set outside any window is still a
+  // hold, and a card must not read "in service" over it.
   const drain = useFleetDrain();
   // The live device-status stream. The hook opens a REST seed, a WebSocket and
   // a slow re-read behind it PER CALL, so it is subscribed exactly once, here, and shared: the machine
@@ -234,6 +247,10 @@ export default function CoordDevOpsPage() {
   // section's table and the presentation headline's workspace figure read
   // the SAME answer, so they cannot disagree about which machines count.
   const worktreeSlotsRead = useFleetWorktreeSlots();
+  // Each machine's free capacity and the capacity-model dial (plan
+  // `2026-11-05-one-free-resource-model-places-sessions-builds-and-ci`
+  // Phase 11): two routes, two polls, owned here like every other read.
+  const fleetCapacity = useFleetCapacity();
   // The presentation lens (plan `2026-10-23-console-presentation-spaces`).
   // Rendering only — every read above runs the same in both modes.
   const { presenting } = usePresentationMode();
@@ -737,14 +754,15 @@ export default function CoordDevOpsPage() {
           facts read `unknown`, rather than vanishing or rendering as zero.
           4. CI capacity rides on each row as a collapsed disclosure, resolved
           from `ciMachines` — one read, no per-row fetch. Each row also carries
-          its drain state and the Drain/Undrain lever, resolved from `drain` —
-          the one read, again, never one per card. `deviceStatus` is the page's
+          its maintenance badge and a link to the Machine Maintenance page,
+          resolved from `machines` — the one read, again, never one per card. `deviceStatus` is the page's
           one device-status subscription, shared with the strip above.
           `ciRunnerMirror` is coord's CI-runner label mirror, one poll. */}
       <FleetOverview
         health={fleet}
         ciMachines={ciMachines}
         ciRunnerMirror={ciRunnerMirror}
+        machines={machines.read}
         drain={drain}
         deviceStatus={deviceStatus}
         nowMs={nowMs}
@@ -777,19 +795,29 @@ export default function CoordDevOpsPage() {
           rendered unknown rather than dropped. */}
       <FleetWorktreeSlotsSection devices={devices} slots={worktreeSlots} />
 
+      {/* Capacity — each machine's FREE capacity as the one resource model
+          serves it (plan
+          `2026-11-05-one-free-resource-model-places-sessions-builds-and-ci`
+          Phase 11): free CPU and RAM, the binding resource, slots per work
+          class with their cost basis, every UNKNOWN with its reason, and the
+          legacy-versus-model parity, plus the capacity-model dial. It is the
+          page's one capacity surface; the separate Placement panel plan
+          `2026-10-17-fleet-work-placement-minimizes-time-to-merged-pr` Phase 8
+          described is superseded by it. Its spine is coord's capacity plan
+          rather than `devices`: a machine the plan does not carry has no
+          slot counts to show, and the Resources section above still lists it. */}
+      <FleetCapacitySection capacity={fleetCapacity} />
+
       {/* 5. Who changed what. Plan
           `2026-08-20-fleet-page-runner-enable-disable-switch` Phase 5.
 
-          It belongs on THIS page because the writes it explains are on this
-          page: each row's Drain/Undrain lever shows the drain in force NOW,
-          and this panel is the durable record of who set or released it, when,
-          and with what reach. Putting the record of an action on a
-          different page from the action is the shape the merge kill switch was
-          deliberately moved out of.
+          Tenant-wide here: the durable record of who changed what across the
+          fleet, when, and with what reach. The Machine Maintenance page mounts
+          the same panel scoped to one machine, beside the levers it records.
 
           Last, and collapsed: it is history, not liveness, so it must not
           compete with the three sections above that answer "what is happening
-          right now". Unlike the drain dialog it persists being open — it is
+          right now". Unlike a lever dialog it persists being open — it is
           read-only, so there is no consent surface to keep out from under a
           cursor. `devices` lets presentation mode recognise the rows whose
           resource or actor is a machine, and name it by its alias. */}
