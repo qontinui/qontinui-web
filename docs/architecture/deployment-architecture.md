@@ -17,11 +17,11 @@ graph TB
             VercelEdge[Vercel Edge Functions]
         end
 
-        subgraph "Backend - AWS Elastic Beanstalk"
+        subgraph "Backend - AWS ECS Fargate"
             ALB[Application Load Balancer]
-            subgraph "EC2 Instances"
-                Uvicorn1[Uvicorn ASGI Server<br/>Instance 1]
-                Uvicorn2[Uvicorn ASGI Server<br/>Instance 2]
+            subgraph "ECS Service - Fargate Tasks"
+                Uvicorn1[Uvicorn ASGI Server<br/>Task 1]
+                Uvicorn2[Uvicorn ASGI Server<br/>Task 2]
                 FastAPI[FastAPI Application]
             end
         end
@@ -33,7 +33,7 @@ graph TB
         end
 
         subgraph "Cache Layer"
-            RedisCloud[(Redis Cloud<br/>Caching & Sessions)]
+            RedisCloud[(Upstash Redis<br/>rediss:// DSN<br/>Caching & Sessions)]
         end
 
         subgraph "External Services"
@@ -70,11 +70,11 @@ graph TB
 graph TB
     subgraph "Development Environment - Docker Compose"
         subgraph "Developer Machine"
-            Browser[Developer Browser<br/>localhost:3000]
+            Browser[Developer Browser<br/>localhost:3001]
         end
 
         subgraph "Frontend Container"
-            NextDev[Next.js Dev Server<br/>Port 3000<br/>Hot Reload]
+            NextDev[Next.js Dev Server<br/>Port 3001<br/>Hot Reload]
         end
 
         subgraph "Backend Container"
@@ -95,7 +95,7 @@ graph TB
         end
 
         subgraph "Email Container"
-            Mailhog[Mailhog<br/>Port 1025/8025<br/>Email Testing]
+            Mailpit[Mailpit<br/>Port 1025/8025<br/>Email Testing]
         end
 
         subgraph "External Development"
@@ -109,7 +109,7 @@ graph TB
     UvicornDev --> FastAPIDev
     FastAPIDev -->|Query| PostgresLocal
     FastAPIDev -->|Store| ObjStore
-    FastAPIDev -->|Send| Mailhog
+    FastAPIDev -->|Send| Mailpit
     FastAPIDev -->|Cache| RedisLocal
     FastAPIDev -->|ML API| QontinuiAPIDev
     NextDev -->|Cache| RedisLocal
@@ -119,7 +119,7 @@ graph TB
     style PostgresLocal fill:#336791
     style RedisLocal fill:#DC382D
     style ObjStore fill:#C72E49
-    style Mailhog fill:#6F42C1
+    style Mailpit fill:#6F42C1
 ```
 
 ## Cross-Service Communication Patterns
@@ -195,13 +195,11 @@ sequenceDiagram
 
 ### Backend Layer
 
-#### AWS Elastic Beanstalk
-- **Container Management**: Docker container orchestration
-- **Auto-scaling**: Dynamic instance scaling
-- **Load Balancing**: Traffic distribution across instances
-- **Health Monitoring**: Instance health checks
-- **Rolling Deployments**: Zero-downtime updates
-- **Environment Management**: Dev/Staging/Prod isolation
+#### AWS ECS Fargate
+- **Container Runtime**: The backend image runs as Fargate tasks in an ECS service
+- **Load Balancing**: An Application Load Balancer spreads traffic across the tasks
+- **Health Monitoring**: Load balancer target health checks replace unhealthy tasks
+- **Rolling Deployments**: ECS service updates replace tasks without downtime
 
 #### Uvicorn ASGI Server
 - **ASGI Protocol**: Async server gateway interface
@@ -265,7 +263,7 @@ sequenceDiagram
 - **PostgreSQL**: Local database instance
 - **Redis**: Local caching instance
 - **versitygw**: S3-compatible local storage (replaced MinIO)
-- **Mailhog**: Email testing and inspection
+- **Mailpit**: Email testing and inspection
 - **Hot Reload**: Automatic code reloading
 
 ### External Integration
@@ -281,12 +279,12 @@ sequenceDiagram
 
 | Component | Development | Production |
 |-----------|------------|------------|
-| Frontend | Next.js Dev Server (localhost:3000) | Vercel + CDN (HTTPS) |
-| Backend | Uvicorn Dev (localhost:8000) | AWS Elastic Beanstalk + ALB |
+| Frontend | Next.js Dev Server (localhost:3001) | Vercel + CDN (HTTPS) |
+| Backend | Uvicorn Dev (localhost:8000) | AWS ECS Fargate + ALB |
 | Database | PostgreSQL (Docker) | AWS RDS PostgreSQL |
-| Cache | Redis (Docker) | Redis Cloud/ElastiCache |
+| Cache | Redis (Docker) | Upstash Redis (`rediss://` DSN) |
 | Storage | versitygw (Docker) | AWS S3 |
-| Email | Mailhog (Docker) | AWS SES |
+| Email | Mailpit (Docker) | AWS SES |
 | ASGI Server | Uvicorn (single worker) | Uvicorn (multi-worker) |
 | SSL | None (HTTP) | Automatic (HTTPS) |
 | Scaling | Fixed single instance | Auto-scaling instances |
