@@ -5,8 +5,9 @@
  * and every refusal names the next action.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import ConnectRunnerPage from "./page";
 
 let query = "";
@@ -54,6 +55,60 @@ describe("ConnectRunnerPage — after the sign-in redirect", () => {
     expect(screen.getByText(CANONICAL)).toBeInTheDocument();
     expect(screen.queryByText(/localhost:9876/)).toBeNull();
   });
+
+  describe("Connect", () => {
+    const originalLocation = window.location;
+    const fetchMock = vi.fn();
+
+    beforeEach(() => {
+      fetchMock.mockReset();
+      vi.stubGlobal("fetch", fetchMock);
+      Object.defineProperty(window, "location", {
+        value: {
+          ...originalLocation,
+          href: "https://qontinui.io/connect-runner",
+        },
+        writable: true,
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      Object.defineProperty(window, "location", {
+        value: originalLocation,
+        writable: true,
+      });
+    });
+
+    it("sends the browser to the 127.0.0.1 callback when the link carried localhost", async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          device_id: DEVICE_ID,
+          state: STATE,
+          collect: true,
+        }),
+      });
+      renderWith({
+        callback: "http://localhost:9876/auth/runner-token-callback",
+      });
+
+      await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+      await waitFor(() =>
+        expect(window.location.href).toMatch(/^http:\/\/127\.0\.0\.1:9876\//)
+      );
+      const target = new URL(window.location.href);
+      expect(`${target.origin}${target.pathname}`).toBe(CANONICAL);
+      expect(target.searchParams.get("state")).toBe(STATE);
+      expect(target.searchParams.get("collect")).toBe("1");
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/devices/pair-confirm",
+        expect.objectContaining({ method: "POST" })
+      );
+    });
+  });
 });
 
 describe("ConnectRunnerPage — refusal states", () => {
@@ -87,10 +142,12 @@ describe("ConnectRunnerPage — refusal states", () => {
       callback: "http://evil.example:9876/auth/runner-token-callback",
     });
 
-    const refusal = screen.getByText(
-      "This link's callback address is not your runner's. Go back to the runner's Settings and click Connect with web login again."
-    );
-    expect(refusal.textContent).not.toContain("127.0.0.1");
-    expect(refusal.textContent).not.toMatch(/only/i);
+    // getByText matches the element's whole text, so this exact string is the
+    // assertion: the refusal names the next action and no allowed host.
+    expect(
+      screen.getByText(
+        "This link's callback address is not your runner's. Go back to the runner's Settings and click Connect with web login again."
+      )
+    ).toBeInTheDocument();
   });
 });

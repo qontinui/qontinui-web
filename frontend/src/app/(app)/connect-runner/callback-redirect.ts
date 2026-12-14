@@ -13,8 +13,10 @@ const RUNNER_CALLBACK_PATH = "/auth/runner-token-callback";
  * or `null` when `raw` is not the runner's own loopback callback.
  *
  * Accepted: protocol `http:`, hostname `127.0.0.1` or `localhost`, an
- * all-digit port, exactly the callback path, and no username, password,
- * query or hash. `localhost` is accepted because Next's `NextURL` rewrites
+ * explicit all-digit port, exactly the callback path, and no username,
+ * password, query or hash. Port 80 is refused too: the URL parser drops a
+ * scheme's default port, so `url.port` reads empty for `:80`. The runner binds
+ * an ephemeral port, never 80. `localhost` is accepted because Next's `NextURL` rewrites
  * the first loopback literal anywhere in a URL, the query included, so a
  * pairing link opened while signed out comes back from the sign-in redirect
  * with its `127.0.0.1` callback spelled `localhost`. The result always names
