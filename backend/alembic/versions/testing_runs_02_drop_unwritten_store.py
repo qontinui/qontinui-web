@@ -196,8 +196,10 @@ END $$;
 """
 
 #: The exact DDL of everything ``upgrade()`` removes, taken from ``pg_dump
-#: --schema-only`` of a database at the parent revision (Postgres 17) and
-#: diffed against one at this revision: the 8 enum types, then the 14
+#: --schema-only`` of a database at ``repair_rerun_01_partial_idx`` (Postgres 17)
+#: and diffed against one after this revision. The later parents up to
+#: ``coord_forecast_scored_idx_01`` touch none of these objects or the tables
+#: their FKs point at, and the live drop/restore walk test checks this: the 8 enum types, then the 14
 #: tables with their sequences, defaults, constraints, indexes, FKs and
 #: comments, in that order. Only ``downgrade()`` reaches it.
 _RESTORE_SQL = """
