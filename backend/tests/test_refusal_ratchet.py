@@ -67,8 +67,9 @@ from pathlib import Path
 #: mock-execute and PDF report routes. A deletion, not a conversion.
 #: 782 (from 785), plan 2026-11-19-design-surface-defects-and-stale-records-
 #: found-by-the-design-loop-study Phase 2: the three bare refusals of the
-#: design-policy routes left with them when the design_policies table and its
-#: routes were dropped. A deletion, not a conversion. (Measured as 786 from
+#: design-policy routes left with them when the routes were deleted (the
+#: design_policies table itself is dropped by a later revision, once this
+#: code removal is deployed). A deletion, not a conversion. (Measured as 786 from
 #: 789 on #2324's own base; rebased onto main's 785 by its adoption.)
 BASELINE = 782
 
