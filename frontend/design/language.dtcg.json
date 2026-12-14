@@ -24,19 +24,21 @@
     "text": {
       "tertiary": {
         "$type": "color",
+        "$value": "{color.text.muted}",
+        "$description": "Resolves to the declared role text.muted. Every tertiary use on this app is a chart label, tick or fallback series colour, which is a label role. Policy decision 2026-12-04 (session 14f25445, finding 3a1e62fc), recorded in coord domain_spec/visual-system section 'Decided by policy 2026-12-04': the palette authority @qontinui/design-tokens has no tertiary role, and its text.muted is documented as 'labels, hints, disabled'. Known divergence: src/config/theme.ts still renders #A1A1AA, so the app has not followed yet (domain_spec/visual-system, Known divergence item 4).",
         "$extensions": {
           "qontinui": {
-            "source": "undeclared",
-            "reason": "no role in @qontinui/design-tokens; qontinui-web theme.ts renders #A1A1AA (theme.ts:55); owner decision pending (plan 2026-11-21-design-kit-compiler-gaps-and-the-unrequired-design-guide-check Phase 8)"
+            "source": "declared"
           }
         }
       },
       "disabled": {
         "$type": "color",
+        "$value": "{color.text.muted}",
+        "$description": "Resolves to the declared role text.muted, deliberately the same grey as muted text: a disabled control is told apart by non-colour cues (aria-disabled, cursor, the kit's state contract), and WCAG 1.4.3 exempts inactive controls from the contrast floor. Policy decision 2026-12-04 (session 14f25445, finding 3a1e62fc), recorded in coord domain_spec/visual-system section 'Decided by policy 2026-12-04': the palette authority @qontinui/design-tokens has no disabled role, and its text.muted is documented as 'labels, hints, disabled'. Known divergence: src/config/theme.ts still renders #52525B, so the app has not followed yet (domain_spec/visual-system, Known divergence item 4).",
         "$extensions": {
           "qontinui": {
-            "source": "undeclared",
-            "reason": "no role in @qontinui/design-tokens; qontinui-web theme.ts renders #52525B (theme.ts:57); owner decision pending (plan 2026-11-21-design-kit-compiler-gaps-and-the-unrequired-design-guide-check Phase 8)"
+            "source": "declared"
           }
         }
       }

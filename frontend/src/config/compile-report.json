@@ -6,11 +6,11 @@
       "state": "mixed",
       "leaves": 75,
       "counts": {
-        "declared": 21,
+        "declared": 23,
         "resolved": 52,
         "authored": 0,
         "derived": 0,
-        "undeclared": 2
+        "undeclared": 0
       }
     },
     "type": {
@@ -185,14 +185,6 @@
     {
       "path": "color.role.text",
       "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "color.text.disabled",
-      "reason": "no role in @qontinui/design-tokens; qontinui-web theme.ts renders #52525B (theme.ts:57); owner decision pending (plan 2026-11-21-design-kit-compiler-gaps-and-the-unrequired-design-guide-check Phase 8)"
-    },
-    {
-      "path": "color.text.tertiary",
-      "reason": "no role in @qontinui/design-tokens; qontinui-web theme.ts renders #A1A1AA (theme.ts:55); owner decision pending (plan 2026-11-21-design-kit-compiler-gaps-and-the-unrequired-design-guide-check Phase 8)"
     },
     {
       "path": "layout.shell.bar",
