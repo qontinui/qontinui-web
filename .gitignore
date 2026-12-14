@@ -125,9 +125,6 @@ backend/fix_*.py
 # Testing scripts
 test_*.sh
 
-# AWS Elastic Beanstalk config (contains sensitive credentials)
-backend/eb-env-*.json
-
 # Migration reports
 migration_report_*.json
 uploads_backup_*.tar.gz

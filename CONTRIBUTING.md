@@ -100,7 +100,7 @@ This repo has six workflows. They split into tiers by trigger type and load-bear
 
 **Not merge gates** (validated separately, not on PR):
 
-- `backend-deploy-production.yml` — `workflow_dispatch` only (see `backend-deploy-production.yml:3-4`). Uses `environment: production`. Runs on demand to deploy to AWS Elastic Beanstalk. The matching sibling-clone step (`Checkout sibling repos` at `backend-deploy-production.yml:31-35`) clones public repos `qontinui/qontinui-schemas` and `qontinui/qontinui` to satisfy `backend/pyproject.toml`'s path-deps on a clean GH runner. Because the trigger is now manual, its run count on `main` is no longer a merge-readiness signal; check it before promoting a release, not before merging a PR.
+- `deploy-web.yml` — runs on a push to `main` touching `backend/**`, the workflow itself or `frontend/cloud-control.pin`, on a nightly schedule, and on `workflow_dispatch`. It builds the backend image and rolls it onto the `web` ECS service, whose deployment circuit breaker rolls a crash-looping image back. It runs after a merge, so its result is not a merge-readiness signal; check it before relying on a release.
 
 ### Hidden-red discipline
 

@@ -432,8 +432,8 @@ export async function readAnswerJson<T>(response: Response): Promise<T> {
 }
 
 /**
- * Default client-side fetch timeout. Sized to cover an Elastic Beanstalk
- * cold-start (~10-15s) plus normal request latency, but small enough that a
+ * Default client-side fetch timeout. Sized to cover a slow backend answer
+ * plus normal request latency, but small enough that a
  * truly stuck request fails fast. Per-request `timeoutMs` overrides this.
  */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;

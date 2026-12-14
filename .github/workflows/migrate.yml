@@ -382,7 +382,7 @@ jobs:
 
       # The migrator Dockerfile uses qontinui-root as build context (one
       # level up from any sibling repo's checkout). Sibling-checkout pattern
-      # mirrors backend-deploy-production.yml and the runner CI.
+      # mirrors the runner CI.
       # The `rm -rf` matters on a persistent self-hosted runner: the parent of
       # the workspace survives between jobs (actions/checkout cleans only the
       # workspace itself), so the second run's clone would fail on an existing

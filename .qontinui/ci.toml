@@ -654,10 +654,11 @@ working_dir = "backend"
 [[steps]]
 name = "openapi-export-base"
 # Same workflow step, second export: the BASE spec
-# (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1), the surface prod api.qontinui.io
-# actually serves and the one coord's route-serving observer reads for that
-# host. Two exports need two PROCESSES — the app is built at import time, so
-# one process cannot re-import it with different env.
+# (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1), the OSS surface. Prod serves the
+# extended spec, and coord's route-serving observer reads the extended one
+# (route_serving_observer.rs OPENAPI_RAW_URL). Two exports need two
+# PROCESSES — the app is built at import time, so one process cannot
+# re-import it with different env.
 command = ["poetry", "run", "python", "scripts/export_openapi.py", "--base"]
 working_dir = "backend"
 

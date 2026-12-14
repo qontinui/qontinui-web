@@ -19,8 +19,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 # QONTINUI_DISABLE_CLOUD_EXTENSIONS=1 skips the import even where the package
 # IS installed (e.g. CI installs the sibling for tests) — used by
 # scripts/export_openapi.py --base to compute the BASE (OSS-only) declared
-# surface, which is what prod api.qontinui.io actually serves and what coord's
-# route-serving observer reads as its declared-route source.
+# surface. Production composes cloud-control and serves the EXTENDED spec,
+# which is also what coord's route-serving observer reads as its
+# declared-route source (route_serving_observer.rs OPENAPI_RAW_URL names
+# openapi-schema.json, not the .base variant).
 if os.environ.get("QONTINUI_DISABLE_CLOUD_EXTENSIONS") != "1":
     try:
         import qontinui_cloud_control  # noqa: F401  -- side-effect: registers extension hooks
@@ -237,10 +239,10 @@ app.add_middleware(RequestIDMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 logger.info("security_headers_middleware_enabled", environment=settings.ENVIRONMENT)
 
-# Response compression. Nothing else in the stack does it: the Elastic
-# Beanstalk nginx overlay (`backend/.platform/nginx/conf.d/`) sets timeouts
-# only, an ALB does not compress at all, and the CloudFront distribution's
-# `Compress` behaviour is scoped to `images/*` served from S3 — not this API.
+# Response compression. Nothing else in the stack does it: the backend runs
+# as the `web` ECS service behind an ALB, which does not compress at all;
+# and the CloudFront distribution's `Compress` behaviour is scoped to
+# `images/*` served from S3 — not this API.
 #
 # It earns its place on the fleet's `.claude/` corpus, which the runner fetches
 # on the spawn critical path inside a 4 s budget and resolves FAIL-SOFT, so a

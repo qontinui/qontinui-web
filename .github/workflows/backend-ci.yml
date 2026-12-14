@@ -706,9 +706,9 @@ jobs:
           # Two snapshots, two processes (the app is built at import time, so
           # one process cannot re-import with different env): the extended spec
           # (with the cloud-control sibling CI installs) and the BASE spec
-          # (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1 — the surface prod
-          # api.qontinui.io actually serves; coord's route-serving observer
-          # reads this one).
+          # (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1 — the OSS surface). Prod
+          # serves the extended spec, and coord's route-serving observer reads
+          # the extended one (route_serving_observer.rs OPENAPI_RAW_URL).
           poetry run python scripts/export_openapi.py
           poetry run python scripts/export_openapi.py --base
           if ! git -C "$GITHUB_WORKSPACE" diff --exit-code \

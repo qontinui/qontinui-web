@@ -325,7 +325,7 @@ graph LR
     C -->|Frontend| D[Vercel Build]
     C -->|Backend| E[Docker Build]
     D --> F[Vercel Deploy]
-    E --> G[AWS EB Deploy]
+    E --> G[ECS Deploy - deploy-web.yml]
     F --> H[CDN Invalidation]
     G --> I[Health Check]
     I --> J[Rolling Update]
