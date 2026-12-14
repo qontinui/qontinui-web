@@ -5,11 +5,15 @@
 #
 # PARITY IS A REVIEW-TIME INVARIANT: the steps below mirror the gate commands of
 # .github/workflows/frontend-ci.yml's `lint-and-typecheck` AND
-# `composed-cloud-build` jobs, and .github/workflows/backend-ci.yml's `lint` job
-# plus that workflow's "Check OpenAPI snapshot is up to date" step. When those gates change, update
-# this file in the SAME PR. Actions steps are referenced by NAME below, never by
-# line number — line numbers in those files move constantly and a stale citation
-# makes the invariant unauditable.
+# `composed-cloud-build` jobs and of its unit-test shards (`unit-oss` and
+# `unit-composed`), and .github/workflows/backend-ci.yml's `lint` job
+# plus that workflow's "Check OpenAPI snapshot is up to date" step. The Actions
+# lane splits each shape's `npm test` into four shards under one aggregate per
+# shape (`Unit tests (OSS)`, `Unit tests (composed)`); this lane runs that same
+# `npm test` once per shape, which is the union of the four. When those gates
+# change, update this file in the SAME PR. Actions steps are referenced by NAME
+# below, never by line number — line numbers in those files move constantly and
+# a stale citation makes the invariant unauditable.
 #
 # The script-backed gates are stronger than "mirrored": web-boundary-lint,
 # forbid-public-schema, alembic-single-head, coord-column-drop-guard,
@@ -413,8 +417,10 @@ command = ["python", "scripts/ci/check_fixed_sleeps_in_e2e.py"]
 
 # ---------------------------------------------------------------------------
 # FRONTEND — mirrors frontend-ci.yml's `lint-and-typecheck` job, step for step
-# and in its order. Cheapest gates first: lint and typecheck fail fast before
-# the test suite is paid for.
+# and in its order, then its `unit-oss` shards as ONE `npm test`: the Actions
+# lane splits that suite four ways under the aggregate `Unit tests (OSS)`, and
+# the single run here is the union of the four. Cheapest gates first: lint and
+# typecheck fail fast before the test suite is paid for.
 # ---------------------------------------------------------------------------
 
 [[steps]]
@@ -464,7 +470,9 @@ command = ["python", "scripts/ci/fetch_pinned_schemas_commits.py"]
 
 [[steps]]
 name = "frontend-test"
-# frontend-ci.yml "Unit tests" → package.json `test` = `vitest run`. Reads the
+# frontend-ci.yml's `unit-oss` shards ("Unit tests (this shard)", aggregate
+# `Unit tests (OSS)`) → package.json `test` = `vitest run`. The Actions lane
+# runs it as four `--shard=<k>/4` runs; this one run is their union. Reads the
 # spawn contract and fleet-noun vocabulary at their pins, which the step above
 # made readable.
 command = ["npm", "test"]
@@ -472,11 +480,13 @@ working_dir = "frontend"
 
 # ---------------------------------------------------------------------------
 # FRONTEND, COMPOSED CLOUD SHAPE — mirrors frontend-ci.yml's
-# `composed-cloud-build` job, step for step and in its order.
+# `composed-cloud-build` job, step for step and in its order, with its
+# `unit-composed` shards (aggregate `Unit tests (composed)`) as ONE `npm test`
+# where that job's unit step used to run: the union of the four shards.
 #
 # ONE TREE, TWO SHAPES, IN SEQUENCE. The Actions lane needs two jobs for this
 # because each job gets a fresh checkout; this lane has one worktree, so it gets
-# both shapes by ORDERING: the four steps above run before the overlay exists
+# both shapes by ORDERING: the five steps above run before the overlay exists
 # and are therefore genuinely the OSS shape, and the five below run from
 # `composed-cloud-install` onward and are genuinely the composed one.
 # `frontend/node_modules/@qontinui/cloud-control` is the only switch — every
@@ -488,9 +498,10 @@ working_dir = "frontend"
 # THE SIBLING IS ALREADY DECLARED — the `qontinui/qontinui-cloud-control`
 # `[[siblings]]` entry above, provisioned for the BACKEND half of this same
 # composition, is the same tree the frontend half needs. `pin =
-# "default-branch"` also matches what the Actions job does (its
-# `actions/checkout` for the sibling passes no `ref:`), so the two lanes gate
-# the same pair.
+# "default-branch"` also matches what the Actions jobs do (they check out the
+# default branch's head, which frontend-ci.yml's `cloud-control-head` job reads
+# once per run so the composed build and its shards share one commit), so the
+# two lanes gate the same pair.
 # ---------------------------------------------------------------------------
 
 [[steps]]
@@ -555,7 +566,9 @@ working_dir = "frontend"
 
 [[steps]]
 name = "composed-test"
-# frontend-ci.yml "Unit tests (composed)" -> package.json `test`.
+# frontend-ci.yml's `unit-composed` shards ("Unit tests (this shard)", aggregate
+# `Unit tests (composed)`) -> package.json `test`. The Actions lane runs it as
+# four `--shard=<k>/4` runs; this one run is their union.
 #
 # NOT a re-run of `frontend-test`: two suites change behaviour with the overlay
 # present. `cloud-extensions-boot.registration.test.tsx` has a composed half

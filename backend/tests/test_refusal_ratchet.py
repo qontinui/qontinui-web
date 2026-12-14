@@ -55,12 +55,22 @@ from pathlib import Path
 #: ``endpoints/historical.py`` left with the file when every
 #: ``/api/v1/testing/historical`` route was deleted. A deletion, not a
 #: conversion.
-#: 763 (from 789), the same plan's Phase 3: the 26 bare refusals of the deleted
+#: 788 (from 789), plan 2026-11-08-save-per-tab-runner-session-lists-on-sessions-
+#: page-kept-14-days: the runner HTTP relay moved out of
+#: ``endpoints/device_bridge_ws.py`` into ``app/services/runner_relay.py``. That
+#: is NOT a conversion: the 413 "request body exceeds relay size cap" refusal is
+#: still free text, but it now reaches the response through
+#: ``InvalidRequest.detail``, a dataclass attribute this syntactic detector does
+#: not count (device_bridge_ws.py 8 -> 7, runner_relay.py 0). Moving it to
+#: ``refusal_error`` belongs in its own change.
+#: 785 is the count main reached through changes not recorded above.
+#: 759 (from 785), plan 2026-11-06-verification-stores-nothing-writes-are-
+#: deleted-and-their-open-write-doors-close Phase 3: the 26 bare refusals of the deleted
 #: writer-less testing store (``endpoints/testing/deps.py`` 4,
 #: ``query_endpoints.py`` 1, ``runner_endpoints.py`` 2, ``visual_baselines.py``
 #: 11, ``visual_comparison.py`` 8) left with their files. A deletion, not a
 #: conversion.
-BASELINE = 763
+BASELINE = 759
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

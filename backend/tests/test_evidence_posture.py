@@ -84,8 +84,15 @@ from app.core.evidence_posture import (
 #:   phase progress and ids, this plan;
 #: * ``DELETE /overview/files/{record_id}`` — the stored bytes, this plan.
 #:
+#: One more with the stakeholder reports (2026-11-08, plan
+#: ``2026-11-07-interactive-stakeholder-reports-in-the-project-overview``):
+#:
+#: * ``DELETE /overview/reports/{record_id}`` [what a re-create loses] — the
+#:   narrative's earlier versions and every snapshot's document, which cascade
+#:   with the report while the change log keeps neither, owned by that plan.
+#:
 #: Then -3 when the testing-runs store and its three Gaps were deleted.
-GAP_COUNT_PIN = 7
+GAP_COUNT_PIN = 8
 
 #: The number of declared closed fields whose schema serves no ``enum``.
 #: Same ratchet rules. At landing: ``POST /events/workflow`` ``event_type``;

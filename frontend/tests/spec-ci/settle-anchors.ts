@@ -5,8 +5,7 @@
  * every state's assertion criteria present in it at once. Until plan
  * 2026-12-05-spec-ci-default-settle-until-present, only the 10 specs that
  * declared `metadata.settleUntilPresent` waited for content. The other 60 were
- * scored after a fixed settle (2.5 s after `domcontentloaded`, widened by
- * `metadata.extraSettleMs` on 15 of them) and the spec-ci hook wait, which
+ * scored after a fixed settle (a fixed 2.5 s after `domcontentloaded`) and the spec-ci hook wait, which
  * waits for the hook rather than the content. On a loaded runner the
  * matcher found `no_candidates` for elements the same code rendered on a
  * re-run (dossier `spec-ci-reads-page-before-ready`: Spec CI run 47429806772

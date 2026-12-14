@@ -449,36 +449,3 @@ export interface ExecutionTrendResponse {
     total_issues: number;
   };
 }
-
-// =============================================================================
-// Historical Playback Types
-// =============================================================================
-
-export interface HistoricalActionQuery {
-  action_type?: ActionType;
-  action_name?: string;
-  state_name?: string;
-  success_only?: boolean;
-  project_id?: string;
-  workflow_id?: string;
-  limit?: number;
-}
-
-export interface HistoricalActionResult {
-  id: string;
-  action_type: ActionType;
-  action_name: string;
-  status: ActionStatus;
-  from_state?: string;
-  to_state?: string;
-  input_data: Record<string, unknown>;
-  output_data: Record<string, unknown>;
-  duration_ms: number;
-  screenshot_url?: string;
-  has_screenshot: boolean;
-}
-
-export interface PlaybackFrameRequest {
-  action_ids: string[];
-  include_screenshots?: boolean;
-}

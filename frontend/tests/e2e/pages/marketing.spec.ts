@@ -2,7 +2,7 @@
  * End-to-end tests for marketing/public pages
  *
  * Tests the public-facing marketing pages:
- * - Homepage (/) - branding, sign-in button, feature cards
+ * - Homepage (/) - branding, sign-in button, the two products, runner links
  * - Runner page (/runner) - hero section, features, download CTAs
  * - Runner download page (/runner/download) - platform detection, download buttons, system requirements
  *
@@ -14,8 +14,8 @@ import { test, expect } from "@playwright/test";
 import { stubRunnerRelease } from "../helpers/runner-release-stub";
 
 test.describe("Homepage (/)", () => {
-  // The homepage's AuthProvider auto-redirects authenticated users away from
-  // `/` (superusers go to `/admin`, normal users to `/build/workflows`). The
+  // An authenticated visitor to `/` is forwarded to `/admin/coord`
+  // (src/app/_landing/signed-in-redirect.tsx). The
   // chromium storageState carries an admin session, so the marketing page is
   // never rendered without clearing auth. Override storageState for the whole
   // describe block so all tests see the marketing landing.
@@ -40,13 +40,10 @@ test.describe("Homepage (/)", () => {
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
 
-    // The header contains "ontinui" text next to the logo
+    // The header's home link carries the logo and the wordmark.
     const pageContent = await page.content();
     expect(pageContent).toContain("ontinui");
-
-    // Logo image should be present
-    const logo = page.locator('img[alt="Qontinui"]');
-    await expect(logo).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: "Qontinui home" })).toBeVisible({ timeout: 10000 });
   });
 
   test.describe("when unauthenticated", () => {
@@ -72,49 +69,36 @@ test.describe("Homepage (/)", () => {
     });
   });
 
-  test("shows feature cards in key features section", async ({ page }) => {
+  test("shows the two products the factory built", async ({ page }) => {
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
 
-    // Verify key feature cards are present. Use heading roles to avoid
-    // matching ambient prose ("error monitoring", "running application", etc.)
-    // in adjacent sections — `getByText` runs in strict mode.
-    await expect(
-      page.getByRole("heading", { name: "Orchestrated Workflows" })
-    ).toBeVisible({
-      timeout: 10000,
-    });
-    await expect(
-      page.getByRole("heading", { name: "Self-Correcting AI" })
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Error Monitoring" })
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "UI Bridge Feedback" })
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Persistent Knowledge" })
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Portofino Pizzeria" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "B2B trade portal" })).toBeVisible({ timeout: 10000 });
   });
 
-  test("has download button in hero section", async ({ page }) => {
+  test("keeps the runner's Download link one step away", async ({ page }) => {
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
 
-    // The hero section has a Download button
-    const downloadButton = page
-      .getByRole("button", { name: /download/i })
-      .first();
-    await expect(downloadButton).toBeVisible({ timeout: 10000 });
+    const download = page.getByRole("link", { name: /^download$/i }).first();
+    await expect(download).toBeVisible({ timeout: 10000 });
+    await expect(download).toHaveAttribute("href", "/runner/download");
   });
 
-  test("has View on GitHub link", async ({ page }) => {
+  test("has a GitHub link", async ({ page }) => {
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
 
-    const githubButton = page.getByRole("button", { name: /github/i }).first();
-    await expect(githubButton).toBeVisible({ timeout: 10000 });
+    const github = page.getByRole("link", { name: /github/i }).first();
+    await expect(github).toBeVisible({ timeout: 10000 });
+  });
+
+  test("offers a way to start a project", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForLoadState("domcontentloaded");
+
+    await expect(page.getByText("contact@qontinui.com", { exact: true })).toBeVisible({ timeout: 10000 });
   });
 
   test("shows the How the factory works section", async ({ page }) => {

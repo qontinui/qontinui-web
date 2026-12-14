@@ -596,8 +596,8 @@ async def build_summary(
     range_end = end if end < today else today
     last_runs = await _last_runs(db, tenant_id, ids)
     # The vault's answer per connector, read concurrently (one call per
-    # connector, cached; a vault failure is remembered briefly). Status only —
-    # never a value.
+    # connector, cached: a value for 5 minutes, an absence for 60 s; a vault
+    # failure is remembered briefly). Status only — never a value.
     keys = sorted({str(v.connector) for v in vendors if connector_spec(v.connector)})
     vault = dict(
         zip(

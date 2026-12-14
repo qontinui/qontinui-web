@@ -83,6 +83,11 @@ frontend/scripts/*
 !frontend/scripts/generate-api-types.ts
 !frontend/scripts/generate-image-slots.mjs
 !frontend/scripts/lighthouse-marketing.mjs
+# Frontend CI's unit shards: the durations writer (which the vitest config's
+# shard sequencer imports) and the per-lane shard checker with its test.
+!frontend/scripts/test-durations.mjs
+!frontend/scripts/verify-unit-shards.mjs
+!frontend/scripts/verify-unit-shards.test.mjs
 # Full Lighthouse reports; only the summaries beside them are committed.
 frontend/docs/lighthouse/*.reports/
 !frontend/scripts/prod-probes/
