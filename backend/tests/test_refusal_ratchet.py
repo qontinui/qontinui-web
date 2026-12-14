@@ -63,7 +63,14 @@ from pathlib import Path
 #: ``InvalidRequest.detail``, a dataclass attribute this syntactic detector does
 #: not count (device_bridge_ws.py 8 -> 7, runner_relay.py 0). Moving it to
 #: ``refusal_error`` belongs in its own change.
-BASELINE = 785
+#: 785 (from 788), f69c1a00c: the three bare refusals of the deleted
+#: mock-execute and PDF report routes. A deletion, not a conversion.
+#: 782 (from 785), plan 2026-11-19-design-surface-defects-and-stale-records-
+#: found-by-the-design-loop-study Phase 2: the three bare refusals of the
+#: design-policy routes left with them when the design_policies table and its
+#: routes were dropped. A deletion, not a conversion. (Measured as 786 from
+#: 789 on #2324's own base; rebased onto main's 785 by its adoption.)
+BASELINE = 782
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
