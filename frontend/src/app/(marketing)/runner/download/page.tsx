@@ -436,7 +436,7 @@ export default function DownloadPage() {
             <InstallInstructions
               platform="Windows"
               steps={[
-                "Download the .msi installer",
+                "Download the Windows installer (…_x64-setup.exe)",
                 "Run the installer",
                 "Windows SmartScreen warning will appear (app not yet signed)",
                 "Click 'More info' → 'Run anyway'",
