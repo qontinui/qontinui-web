@@ -30,7 +30,11 @@ describe("canonicalRunnerCallback", () => {
     ["https", "https://127.0.0.1:1/auth/runner-token-callback"],
     ["another path", "http://localhost:1/other"],
     ["a username", "http://user@localhost:1/auth/runner-token-callback"],
-    ["a password", "http://user:pw@127.0.0.1:1/auth/runner-token-callback"],
+    ["a password", "http://:pw@127.0.0.1:1/auth/runner-token-callback"],
+    [
+      "port 80, which the parser drops",
+      "http://127.0.0.1:80/auth/runner-token-callback",
+    ],
     ["IPv6 loopback", "http://[::1]:1/auth/runner-token-callback"],
     ["no port", "http://127.0.0.1/auth/runner-token-callback"],
     ["a query", "http://127.0.0.1:1/auth/runner-token-callback?x=1"],

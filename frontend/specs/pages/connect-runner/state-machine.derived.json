@@ -52,7 +52,7 @@
     {
       "id": "connect-runner-instructions",
       "name": "Pairing instructions",
-      "description": "Explanatory paragraph naming the next action: open a runner's Settings and click Connect with web login, which opens this page with the right details. Its id, content-paragraph-to-pair-a-runner-ope-0, was not captured from a dump: UI Bridge derives it from the paragraph text (content-<type>-<slug of the first 20 characters>-<sibling index>), so rewording the paragraph renames the anchor. The paragraph read 'This page is opened by your device's Settings panel ... there's nothing to do.' until the refusal states named the next action.",
+      "description": "Explanatory paragraph naming the next action: open a runner's Settings and click Connect with web login, which opens this page with the right details. Its id, content-paragraph-to-pair-a-runner-ope-0, was not captured from a dump: UI Bridge derives it from the paragraph text as content-<type>-<slugify(text, 20)>-<sibling index>: the whole text is slugified and the slug is then cut to 20 characters, unless a parent data-testid or id supplies the name instead. So rewording the paragraph renames the anchor. The paragraph read 'This page is opened by your device's Settings panel ... there's nothing to do.' until the refusal states named the next action.",
       "assertions": [
         {
           "id": "connect-runner-instructions-elem-0",
