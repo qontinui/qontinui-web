@@ -17,9 +17,19 @@ finding 218f2eee-39d9-42d9-9b09-56162e73925c.
 That export is a dated reading, so ``upgrade`` re-checks at run time and refuses
 the drop when any row is tenant-authored or was edited after seeding.
 
-This revision lands AFTER the change that removed the code reading the table
-(qontinui-web#2578) is deployed: migrations run before the new image serves and
-must stay compatible with the image that is live.
+PRECONDITION: this revision must not be applied before the change that removed
+the code reading the table (qontinui-web#2578, ``f69f6a6c9``) is SERVING.
+``migrate.yml`` applies a revision on the push that lands it, before the image of
+that push serves, so a migration must stay compatible with the image that is
+live. Nothing in alembic enforces that order, so the PR carrying this revision
+must be held until a deploy of ``f69f6a6c9`` or later is healthy.
+
+A refusal below rolls back the migration transaction: nothing is dropped and
+``alembic_version`` does not reach this revision (revisions an earlier
+``autocommit_block`` in the same batch committed stay applied), and
+``deploy-web.yml`` then refuses every non-rollback deploy until the batch
+applies. That is deliberate: a tenant-authored row has no other home and must be
+exported before the store goes.
 
 The downgrade recreates the table exactly as ``design_policies_01`` created it
 (empty; the built-ins were seeded lazily by the deleted CRUD layer).
@@ -38,15 +48,21 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+# ``<>`` rather than ``>``: created_at is stamped by the database clock and the
+# deleted model's onupdate stamped updated_at with the app server's clock, so an
+# edit made on a lagging app clock can read as updated_at < created_at. Every
+# production row read updated_at = created_at on 2026-11-21.
 _AUTHORED_ROWS_SQL = """
 SELECT count(*)
 FROM project.design_policies
-WHERE NOT is_built_in OR updated_at > created_at
+WHERE NOT is_built_in OR updated_at <> created_at
 """
 
 
 def upgrade() -> None:
     bind = op.get_bind()
+    # Bound every lock wait below, the count's included.
+    op.execute("SET LOCAL lock_timeout = '3s'")
     # IF EXISTS and the to_regclass probe: a replay after `alembic stamp`
     # re-runs this revision on a database where it has already run, and the
     # table is then already gone.
@@ -54,14 +70,17 @@ def upgrade() -> None:
         sa.text("SELECT to_regclass('project.design_policies')")
     ).scalar()
     if present is not None:
+        # Take the lock the drop needs BEFORE counting, so no writer can commit
+        # a row between the count and the drop: a plain SELECT holds only
+        # ACCESS SHARE, and a concurrent insert would be dropped uncounted.
+        op.execute("LOCK TABLE project.design_policies IN ACCESS EXCLUSIVE MODE")
         authored = bind.execute(sa.text(_AUTHORED_ROWS_SQL)).scalar()
         if authored:
             raise RuntimeError(
-                "refusing to DROP TABLE project.design_policies: "
+                "refusing to drop project.design_policies: "
                 f"{authored} row(s) are tenant-authored or were edited after "
                 "seeding. Export them first, then delete them or re-decide the drop."
             )
-    op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute("DROP TABLE IF EXISTS project.design_policies")
     op.execute("RESET lock_timeout")
 
