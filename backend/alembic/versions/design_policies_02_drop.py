@@ -31,7 +31,10 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.drop_table("design_policies", schema="project")
+    # IF EXISTS, as every other project.* drop in this tree: on a database
+    # built from empty the table is already gone by this revision, and a
+    # plain DROP TABLE fails the whole `alembic upgrade head`.
+    op.execute("DROP TABLE IF EXISTS project.design_policies")
 
 
 def downgrade() -> None:
