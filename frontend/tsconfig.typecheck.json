@@ -42,8 +42,16 @@
 // IDE reports `@cloud/*` as unresolved in the route shims. They are
 // two-line re-exports, `npm run type-check` and CI cover them, and the
 // alternative is a paths entry that breaks the composed build.
+//
+// `files` names one module `tsconfig.json` excludes with the rest of
+// `src/test/**`: the SubspaceDetail matrix cases module. It is shared by test
+// files only, so no included module pulls it in, and its exhaustive switch
+// over the kinds of case is checked nowhere else (vitest does not type-check).
+// `files` entries are compiled whatever `exclude` says. The matrix census test
+// holds this entry in place.
 {
   "extends": "./tsconfig.json",
+  "files": ["src/test/subspaceDetailMatrixCases.tsx"],
   "compilerOptions": {
     "paths": {
       "@/*": ["./src/*"],
