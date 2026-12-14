@@ -54,7 +54,7 @@ from app.middleware.error_handler import (
     validation_exception_handler,
 )
 from app.middleware.logging_middleware import LoggingMiddleware
-from app.middleware.metrics_middleware import MetricsMiddleware
+from app.middleware.metrics_middleware import DbPoolSamplerMiddleware
 from app.middleware.rate_limit import (
     limiter,
     log_trusted_proxy_ranges,
@@ -111,11 +111,11 @@ if settings.ENVIRONMENT == "development":
 #
 # Registered FIRST, so it is the INNERMOST user middleware — the one nearest
 # the routes. Every layer outside it (trusted-host, query timing, logging,
-# metrics, request-id, security headers, gzip, CORS) passes the body stream
+# pool sampler, request-id, security headers, gzip, CORS) passes the body stream
 # through without reading it, so the cap still runs before anything parses the
 # body. And every one of them wraps it: the request-id layer adds X-Request-ID
-# to its 413 and binds the id its log line carries, and the logging and
-# metrics layers record the 413 the client receives — outside them, a chunked
+# to its 413 and binds the id its log line carries, and the logging layer
+# records the 413 the client receives — outside it, a chunked
 # overflow was recorded as the 400 their inner ExceptionGroup produced while
 # the client got a 413. CORS stays outermost, so the 413 still carries the
 # CORS headers a browser needs to read it.
@@ -221,8 +221,8 @@ if settings.ENABLE_QUERY_LOGGING:
 app.add_middleware(LoggingMiddleware)
 logger.info("http_request_logging_enabled")
 
-# Add metrics tracking middleware
-app.add_middleware(MetricsMiddleware)
+# Sample DB pool occupancy on every request
+app.add_middleware(DbPoolSamplerMiddleware)
 
 # NOTE: the sliding-window session middleware was removed with the local
 # FastAPI-Users token stack — it re-minted local HS256 access tokens
@@ -700,20 +700,6 @@ async def shutdown_event():
         except (ConnectionError, OSError) as e:
             logger.warning("arq_close_error", error=str(e), error_type=type(e).__name__)
 
-    # Flush any pending metrics before shutdown
-    from app.db.session import AsyncSessionLocal
-    from app.services.metrics_service import metrics_service
-
-    if AsyncSessionLocal is not None:
-        async with AsyncSessionLocal() as db:
-            try:
-                await metrics_service.force_flush(db)
-                logger.info("metrics_flushed")
-            except (ConnectionError, TimeoutError) as e:
-                logger.error(
-                    "error_flushing_metrics", error=str(e), error_type=type(e).__name__
-                )
-
 
 @app.get("/")
 def root():
@@ -762,7 +748,7 @@ async def health_check():
         health_status["redis"] = "disabled"
 
     # DB connection-pool gauges (checked-out / overflow / capacity /
-    # occupancy) — the same snapshot MetricsMiddleware samples per request,
+    # occupancy) — the same snapshot DbPoolSamplerMiddleware samples per request,
     # exposed here for pollers (ELB health checks, CloudWatch scrapes).
     try:
         from app.core.db_pool_metrics import observe_async_engine_pool
