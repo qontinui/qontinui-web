@@ -1396,32 +1396,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/analytics/download": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Track Download
-         * @description Track runner download events (public endpoint, no auth required)
-         *
-         *     Privacy-friendly approach:
-         *     - IP addresses are anonymized (last octet removed for IPv4)
-         *     - A separate hash is stored for counting unique downloads
-         *     - User agent is captured for browser/OS statistics
-         *     - No cookies or fingerprinting used
-         */
-        post: operations["api_v1_analytics_download_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/analytics/metrics": {
         parameters: {
             query?: never;
@@ -67127,26 +67101,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_analytics_download_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
         };

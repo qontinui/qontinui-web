@@ -58,41 +58,6 @@ class MetricsService:
         ):
             await self._flush_batch(db)
 
-    async def track_event(
-        self,
-        db: AsyncSession,
-        user_id: UUID,
-        event_type: str,
-        value: float = 1,
-        metadata: dict[str, Any] | None = None,
-    ) -> None:
-        """
-        Track custom events like project_created, state_created, image_uploaded
-
-        Args:
-            db: Database session
-            user_id: User ID
-            event_type: Type of event (project_created, state_created, image_uploaded)
-            value: Numeric value for the metric (default 1 for count)
-            metadata: Additional metadata
-        """
-        metric_data = {
-            "user_id": user_id,
-            "metric_type": event_type,
-            "value": value,
-            "metric_metadata": metadata,
-            "timestamp": datetime.now(UTC),
-        }
-
-        self._batch_buffer.append(metric_data)
-
-        # Check if we should flush
-        if (
-            len(self._batch_buffer) >= self._batch_size
-            or datetime.now(UTC) - self._last_flush >= self._flush_interval
-        ):
-            await self._flush_batch(db)
-
     async def _flush_batch(self, db: AsyncSession) -> None:
         """Flush the batch buffer to the database"""
         if not self._batch_buffer:
