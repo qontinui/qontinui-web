@@ -1,12 +1,48 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCallbackRedirect,
+  canonicalRunnerCallback,
   pairConfirmErrorMessage,
 } from "./callback-redirect";
 
 const CALLBACK = "http://127.0.0.1:43210/auth/runner-token-callback";
 const STATE = "a".repeat(64);
 const DEVICE_ID = "00000000-0000-0000-0000-deadbeefcafe";
+
+describe("canonicalRunnerCallback", () => {
+  it("keeps the runner's own 127.0.0.1 callback", () => {
+    expect(canonicalRunnerCallback(CALLBACK)).toBe(CALLBACK);
+  });
+
+  it("canonicalises the localhost form Next's sign-in redirect produces", () => {
+    expect(
+      canonicalRunnerCallback(
+        "http://localhost:43210/auth/runner-token-callback"
+      )
+    ).toBe(CALLBACK);
+  });
+
+  it.each([
+    [
+      "a host that only starts with 127.0.0.1",
+      "http://127.0.0.1.evil.example:1/auth/runner-token-callback",
+    ],
+    ["https", "https://127.0.0.1:1/auth/runner-token-callback"],
+    ["another path", "http://localhost:1/other"],
+    ["a username", "http://user@localhost:1/auth/runner-token-callback"],
+    ["a password", "http://user:pw@127.0.0.1:1/auth/runner-token-callback"],
+    ["IPv6 loopback", "http://[::1]:1/auth/runner-token-callback"],
+    ["no port", "http://127.0.0.1/auth/runner-token-callback"],
+    ["a query", "http://127.0.0.1:1/auth/runner-token-callback?x=1"],
+    ["a hash", "http://127.0.0.1:1/auth/runner-token-callback#x"],
+    ["a trailing slash", "http://127.0.0.1:1/auth/runner-token-callback/"],
+    ["an outside host", "http://evil.example:1/auth/runner-token-callback"],
+    ["not a URL", "not a url"],
+    ["empty", ""],
+  ])("refuses %s", (_label, raw) => {
+    expect(canonicalRunnerCallback(raw)).toBeNull();
+  });
+});
 
 describe("buildCallbackRedirect", () => {
   it("legacy flow carries state, token and token_id", () => {
