@@ -94,7 +94,7 @@ export default function TroubleshootingPage() {
 
             <TroubleshootingCard
               severity="error"
-              problem="Windows: Missing WebView2 Runtime (Development mode)"
+              problem="Windows: Missing WebView2 Runtime"
               errorCode="INSTALL_002"
               symptoms={[
                 "App won&apos;t launch after installation",
@@ -104,7 +104,6 @@ export default function TroubleshootingPage() {
                 "Download WebView2 Runtime from Microsoft: https://go.microsoft.com/fwlink/p/?LinkId=2124703",
                 "Run the installer",
                 "Restart Qontinui Runner",
-                "Note: Production .msi bundles WebView2, this only affects dev builds",
               ]}
             />
 
