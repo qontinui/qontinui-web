@@ -1,7 +1,7 @@
 """coord.overlord_interventions.label_written — did this row write its own label
 
 Revision ID: overlord_06_label_written
-Revises: coord_forecast_scored_idx_01
+Revises: design_policies_02_drop
 Create Date: 2026-11-22
 
 Phase 1 of plan ``2026-11-22-overlord-intervention-label-written-marker``.
@@ -154,8 +154,8 @@ production. What holds Phase 2 until production has the column is the plan's
 which coord evaluates against its own serving database. The reverse window
 (column live, old coord) is safe: old coord neither writes nor reads the
 column, so its rows store NULL, and once Phase 2 deploys NULL fails closed.
-``down_revision`` is the local single head at authoring time and is re-pointed,
-not merged, if another revision lands first.
+``down_revision`` names main's single head as of this revision's last rebase,
+and is re-pointed, not merged, if another revision lands first.
 """
 
 from collections.abc import Sequence
@@ -163,7 +163,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "overlord_06_label_written"
-down_revision: str | Sequence[str] | None = "coord_forecast_scored_idx_01"
+down_revision: str | Sequence[str] | None = "design_policies_02_drop"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
