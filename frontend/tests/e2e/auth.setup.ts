@@ -36,7 +36,20 @@ import { test as setup, type BrowserContext, type Page } from "@playwright/test"
 import { STORAGE_STATE_PATH } from "./auth.constants";
 
 /**
- * Replaces the old `waitForTimeout(1000)` after the authenticated reload
+ * Where the seeded session is hydrated. NOT a reload of `/`: an authenticated
+ * load of `/` is soft-redirected by `SignedInRedirect` to the signed-in home,
+ * and that soft navigation off a marketing entry path makes
+ * `MarketingAnalytics` (its D5 exit guard) call `window.location.reload()`,
+ * which races `page.reload()`'s wait for "load" and aborts it with
+ * `net::ERR_ABORTED; maybe frame was detached?`. Entering the signed-in home
+ * directly is a document entered on a non-marketing path, so nothing reloads
+ * it. Keep in sync with `SIGNED_IN_HOME` in
+ * `src/app/_landing/signed-in-redirect.tsx`.
+ */
+const HYDRATE_PATH = "/admin/coord";
+
+/**
+ * Replaces the old `waitForTimeout(1000)` after the authenticated hydrate
  * (plan 2026-09-05-web-e2e-fixed-sleeps-red-main-one-test-at-a-time).
  */
 const HYDRATE_TIMEOUT = 5000;
@@ -168,16 +181,16 @@ async function seedAndVerifyToken(
       // localStorage unavailable — best effort.
     }
   });
-  // The reload hydrates authenticated: checkAuth's `getCurrentUser()` round-
-  // trip (GET /api/v1/auth/users/me) is what the state used to be given a
-  // fixed second for. Register the wait before the reload so it cannot be
+  // Loading HYDRATE_PATH hydrates authenticated: checkAuth's `getCurrentUser()`
+  // round-trip (GET /api/v1/auth/users/me) is what the state used to be given a
+  // fixed second for. Register the wait before navigating so it cannot be
   // missed; tolerated, since the probe above already verified the token.
   const meRoundTrip = page
     .waitForResponse((r) => r.url().includes("/api/v1/auth/users/me"), {
       timeout: HYDRATE_TIMEOUT,
     })
     .catch(() => null);
-  await page.reload();
+  await page.goto(HYDRATE_PATH);
   await page.waitForLoadState("domcontentloaded");
   await meRoundTrip;
 
@@ -245,7 +258,7 @@ setup("authenticate", async ({ page, context }) => {
   const origin = new URL(page.url()).origin;
   // Seed the access_token cookie (backend routes it to the Cognito verifier by
   // `iss`) + the client-side `is_authenticated` flag the route guard reads,
-  // then reload so the app hydrates authenticated.
+  // then load HYDRATE_PATH so the app hydrates authenticated.
   await context.addCookies([
     { name: "access_token", value: idToken, url: origin },
   ]);
@@ -258,7 +271,7 @@ setup("authenticate", async ({ page, context }) => {
       timeout: HYDRATE_TIMEOUT,
     })
     .catch(() => null);
-  await page.reload();
+  await page.goto(HYDRATE_PATH);
   await page.waitForLoadState("domcontentloaded");
   await meRoundTrip;
 
