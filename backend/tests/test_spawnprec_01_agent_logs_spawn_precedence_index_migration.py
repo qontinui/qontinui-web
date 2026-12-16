@@ -4,7 +4,7 @@ Phase 3 of plan
 ``2026-12-12-merge-train-sessions-take-precedence-over-other-spawns``
 (qontinui/qontinui-coord#5246) builds
 ``coord.idx_agent_logs_spawn_precedence_device`` on
-``coord.agent_logs (device_id, tenant_id, occurred_at DESC)``, PARTIAL on
+``coord.agent_logs (tenant_id, device_id, occurred_at DESC)``, PARTIAL on
 ``event = 'spawn_precedence'``, for coord's per-take jump-count read.
 
 What is asserted, and the mutation each assertion catches
@@ -72,7 +72,7 @@ _REVISION_FILENAME = "spawnprec_01_agent_logs_spawn_precedence_index.py"
 
 _INDEX_NAME = "idx_agent_logs_spawn_precedence_device"
 _PRECEDENCE_EVENT = "spawn_precedence"
-_KEY = "ON COORD.AGENT_LOGS (DEVICE_ID, TENANT_ID, OCCURRED_AT DESC)"
+_KEY = "ON COORD.AGENT_LOGS (TENANT_ID, DEVICE_ID, OCCURRED_AT DESC)"
 
 
 def _path() -> Path:
@@ -267,7 +267,7 @@ def _assert_index_present(engine: Engine) -> None:
     assert valid, "the precedence index is INVALID"
     assert not unique
     assert _PRECEDENCE_EVENT in predicate, predicate
-    assert "(device_id, tenant_id, occurred_at DESC)" in index_definition(
+    assert "(tenant_id, device_id, occurred_at DESC)" in index_definition(
         engine, _INDEX_NAME
     )
 
