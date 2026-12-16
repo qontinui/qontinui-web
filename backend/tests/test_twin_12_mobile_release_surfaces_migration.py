@@ -53,7 +53,7 @@ from tests._alembic_harness import (
 
 _REVISION_ID = "twin_12_mobile_release_surfaces"
 _REVISION_FILENAME = "twin_12_mobile_release_surfaces.py"
-_PARENT_REVISION_ID = "design_policies_02_drop"
+_PARENT_REVISION_ID = "fpl_03"
 
 _REPO = "qontinui/qontinui-mobile"
 _PLAY_PACKAGE = "io.qontinui.mobile"
