@@ -1,7 +1,7 @@
 """coord.verification_runs - one row per Rust verification-wrapper invocation
 
 Revision ID: fpl_03
-Revises: runmem_01
+Revises: design_policies_02_drop
 Create Date: 2026-10-17
 
 Phase 4 of plan
@@ -93,8 +93,9 @@ revision.
 Head resolution
 ===============
 
-``down_revision = "runmem_01"`` - main's single head when this revision was
-re-parented (2026-11-14, measured on main 2542a5ae7). That head chains
+``down_revision = "design_policies_02_drop"`` - main's single head when this
+revision was last re-parented (2026-12-16, measured on main d673aeb96). The
+previous parent, ``runmem_01`` (2026-11-14, main 2542a5ae7), chains
 ``runmem_01`` -> ``coord_ci_runs_head_sha_idx_01`` -> ``repair_rerun_01_partial_idx`` ->
 ``fpl_02b``, the ``coord.fleet_machine_hourly`` tenant-key revision (plan Phase 3,
 landed via qontinui-web#2174). Earlier adoptions of this revision (qontinui-web#1930,
@@ -113,7 +114,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "fpl_03"
-down_revision: str | Sequence[str] | None = "runmem_01"
+down_revision: str | Sequence[str] | None = "design_policies_02_drop"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
