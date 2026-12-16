@@ -43,8 +43,8 @@ import { STORAGE_STATE_PATH } from "./auth.constants";
  * which races `page.reload()`'s wait for "load" and aborts it with
  * `net::ERR_ABORTED; maybe frame was detached?`. Entering the signed-in home
  * directly is a document entered on a non-marketing path, so nothing reloads
- * it. Keep in sync with `SIGNED_IN_HOME` in
- * `src/app/_landing/signed-in-redirect.tsx`.
+ * it. Any authenticated, non-marketing path works; this is the one `/` would
+ * have forwarded to (`SIGNED_IN_HOME` in `src/app/_landing/signed-in-redirect.tsx`).
  */
 const HYDRATE_PATH = "/admin/coord";
 
@@ -262,8 +262,14 @@ setup("authenticate", async ({ page, context }) => {
   await context.addCookies([
     { name: "access_token", value: idToken, url: origin },
   ]);
+  // `token_expiry` too, for the reason `seedAndVerifyToken` gives: without it
+  // checkAuth takes the refresh path, which fails with no refresh cookie.
   await page.addInitScript(() => {
     window.localStorage.setItem("is_authenticated", "true");
+    window.localStorage.setItem(
+      "token_expiry",
+      (Date.now() + 3600 * 1000).toString(),
+    );
   });
   // Same hydration round-trip as `seedAndVerifyToken`, tolerated.
   const meRoundTrip = page
