@@ -1,7 +1,7 @@
 """twin targets — admit the play and eas_update surfaces, seed qontinui-mobile's rows
 
 Revision ID: twin_12_mobile_release_surfaces
-Revises: design_policies_02_drop
+Revises: fpl_03
 Create Date: 2026-12-16
 
 Phase 2 of plan ``2026-12-07-coord-release-state-reads-play-and-eas-update``.
@@ -68,7 +68,7 @@ from alembic import op
 revision: str = "twin_12_mobile_release_surfaces"
 # One line, unannotated — see plan_library_06_scan_root_slug_census for why a
 # wrapped down_revision blocked coord deploys.
-down_revision = "design_policies_02_drop"
+down_revision = "fpl_03"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
