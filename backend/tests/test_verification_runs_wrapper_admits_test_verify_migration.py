@@ -7,7 +7,7 @@ so a ``scripts/test-verify.sh`` run can be stored. Pinned here:
    ``verification_runs_wrapper_check``.
 2. **After**: all three wrappers are accepted, any other word (``cargo``,
    ``pytest``) is still refused by the same NAMED constraint, and the column
-   carries its vocabulary comment.
+   and the table carry comments naming test-verify (restored on downgrade).
 3. **Only the wrapper CHECK moved**: every other constraint on the table keeps
    the exact definition the parent gave it.
 4. **Downgrade refuses while a test-verify row exists**, leaving the widened
@@ -104,6 +104,13 @@ def _constraints(engine: Engine) -> dict[str, str]:
     return {str(name): str(definition) for name, definition in rows}
 
 
+def _table_comment(engine: Engine) -> object:
+    return scalar(
+        engine,
+        "SELECT obj_description('coord.verification_runs'::regclass, 'pg_class')",
+    )
+
+
 def _test_verify_count(engine: Engine) -> int:
     count = scalar(
         engine,
@@ -133,6 +140,11 @@ def test_wrapper_check_admits_test_verify_and_nothing_else_moves() -> None:
         # 1. Parent: the two-wrapper CHECK refuses test-verify.
         run_alembic(root, url, "upgrade", _PARENT_REVISION_ID)
         before = _constraints(engine)
+        table_comment_before = _table_comment(engine)
+        assert table_comment_before == (
+            "One row per Rust verification-wrapper invocation (cargo-guard.sh / "
+            "cargo-verify.sh) and how it ended. Owned by coord; append-only."
+        )
         _accepted(engine, _row("cargo-verify", sub="test"))
         _refused(engine, _row("test-verify"))
 
@@ -144,6 +156,9 @@ def test_wrapper_check_admits_test_verify_and_nothing_else_moves() -> None:
         _refused(engine, _row("pytest"))
         comment = column_comment(engine, "verification_runs", "wrapper")
         assert comment is not None and "test-verify" in comment
+        table_comment = _table_comment(engine)
+        assert isinstance(table_comment, str) and "test-verify.sh" in table_comment
+        assert "Rust" not in table_comment
 
         # 3. Only the wrapper CHECK changed.
         after = _constraints(engine)
@@ -175,6 +190,7 @@ def test_wrapper_check_admits_test_verify_and_nothing_else_moves() -> None:
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert _constraints(engine) == before
         assert column_comment(engine, "verification_runs", "wrapper") is None
+        assert _table_comment(engine) == table_comment_before
         _refused(engine, _row("test-verify"))
 
 

@@ -10,9 +10,10 @@ Phase 9 of plan
 vocabulary to the two Rust wrappers (``cargo-guard``, ``cargo-verify``), so a
 run of ``qontinui-claude-config/scripts/test-verify.sh`` (the pytest / vitest
 wrapper, Phase 2 of the same plan) could never be stored. This revision widens
-``verification_runs_wrapper_check`` to admit ``test-verify``. Nothing else on
-the table changes: not the ``outcome`` vocabulary, not any other column or
-CHECK.
+``verification_runs_wrapper_check`` to admit ``test-verify``, and re-words the two
+comments that named only the Rust wrappers (the table's, and a new one on
+``wrapper``). Nothing else on the table changes: not the ``outcome``
+vocabulary, not any other column or CHECK.
 
 Deploy order - load-bearing
 ===========================
@@ -84,6 +85,14 @@ def upgrade() -> None:
         '(pytest / vitest). Closed by verification_runs_wrapper_check.'
         """
     )
+    op.execute(
+        """
+        COMMENT ON TABLE coord.verification_runs IS
+        'One row per verification-wrapper invocation (cargo-guard.sh / '
+        'cargo-verify.sh / test-verify.sh) and how it ended. Owned by coord; '
+        'append-only.'
+        """
+    )
 
 
 def downgrade() -> None:
@@ -108,6 +117,14 @@ def downgrade() -> None:
         """
     )
     op.execute("COMMENT ON COLUMN coord.verification_runs.wrapper IS NULL")
+    # fpl_03's table comment, verbatim.
+    op.execute(
+        """
+        COMMENT ON TABLE coord.verification_runs IS
+        'One row per Rust verification-wrapper invocation (cargo-guard.sh / '
+        'cargo-verify.sh) and how it ended. Owned by coord; append-only.'
+        """
+    )
     op.execute(
         "ALTER TABLE coord.verification_runs "
         "DROP CONSTRAINT IF EXISTS verification_runs_wrapper_check"
