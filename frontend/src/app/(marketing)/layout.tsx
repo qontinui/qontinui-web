@@ -1,6 +1,5 @@
 import React from "react";
 import type { Metadata } from "next";
-import { Analytics } from "@vercel/analytics/next";
 import { Header } from "@/components/marketing/header";
 import { Footer } from "@/components/marketing/footer";
 import "./marketing.css";
@@ -70,7 +69,6 @@ export default function MarketingLayout({
           boundary. */}
       <main className="flex-1 pt-16">{children}</main>
       <Footer />
-      <Analytics />
     </div>
   );
 }
