@@ -6,7 +6,6 @@
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
     "tags": ["testing", "run-detail", "route-stub"],
-    "extraSettleMs": 4000,
     "routeStubs": [
       {
         "urlPattern": "**/api/v1/execution/runs/spec-ci-sentinel-run/actions**",

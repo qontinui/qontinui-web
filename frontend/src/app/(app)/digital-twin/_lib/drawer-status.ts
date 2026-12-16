@@ -33,7 +33,8 @@
  * an earlier one: a failed refetch keeps its data, and that is not an answer.
  *
  * Pure functions (unit-tested in `drawer-status.test.ts`; the whole drawer
- * over every state in `SubspaceDetail.matrix.test.tsx`).
+ * over every state in the `SubspaceDetail.matrix` slices
+ * (`src/test/subspaceDetailMatrixCases.tsx`)).
  */
 
 import { statusSuffix } from "./failure-text";
@@ -52,7 +53,12 @@ import type { CellStatus, ResolvedSubspace } from "./types";
 /** The fields of a row the drawer's Status reads. */
 export type DrawerStatusRow = Pick<
   ResolvedSubspace,
-  "cellStatus" | "ask_via" | "unknownReason" | "liveProbed" | "error"
+  | "cellStatus"
+  | "ask_via"
+  | "ask_scope"
+  | "unknownReason"
+  | "liveProbed"
+  | "error"
 > &
   Partial<Pick<ResolvedSubspace, "metrics">>;
 

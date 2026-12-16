@@ -113,6 +113,10 @@ jobs:
     # 2026-11-14-devops-coord-deploy-drift-gate-fails-while-web-migrator-waits-in-hosted-queue).
     timeout-minutes: 25
     name: Build, push, run migrator
+    # DEPLOY_TARGET=nilan: production is on Nilan, where deploy-web.yml's
+    # `deploy-nilan` job builds the migrator and deploy.sh runs it against the
+    # local Postgres before rolling web. Unset keeps this RDS path.
+    if: ${{ vars.DEPLOY_TARGET != 'nilan' }}
     # Release lane — same switch and same reasoning as deploy-web.yml's
     # runs-on (plan
     # 2026-11-06-devops-the-production-web-deploy-waits-fifo-behind-branch-ci-on-the-github-hosted-queue
@@ -382,7 +386,7 @@ jobs:
 
       # The migrator Dockerfile uses qontinui-root as build context (one
       # level up from any sibling repo's checkout). Sibling-checkout pattern
-      # mirrors backend-deploy-production.yml and the runner CI.
+      # mirrors the runner CI.
       # The `rm -rf` matters on a persistent self-hosted runner: the parent of
       # the workspace survives between jobs (actions/checkout cleans only the
       # workspace itself), so the second run's clone would fail on an existing

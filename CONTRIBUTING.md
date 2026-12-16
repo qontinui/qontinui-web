@@ -2,6 +2,8 @@
 
 ## License & contributions
 
+**Outside pull requests are not accepted at present.** Every change to this repository comes from a branch of this repository, pushed by the maintainer or the maintainer's automation, and a pull request from a fork will not be merged. The terms and steps below are the ones that apply if outside contributions open.
+
 This project is licensed under the **GNU Affero General Public License v3.0 or later** (`AGPL-3.0-or-later`). See [`LICENSE`](LICENSE) for the full text. Contributors should be aware:
 
 - AGPL is a strong copyleft license. Anyone who runs a modified version of this project as a network service must offer its users the Corresponding Source under AGPL too.
@@ -33,7 +35,7 @@ We use GitHub to host code, to track issues and feature requests, as well as acc
 
 ## We Use Github Flow
 
-Pull requests are the best way to propose changes to the codebase. We actively welcome your pull requests:
+Pull requests are the best way to propose changes to the codebase. If outside contributions open, these are the steps:
 
 1. Fork the repo and create your branch from `main`
 2. If you've added code that should be tested, add tests
@@ -98,7 +100,7 @@ This repo has six workflows. They split into tiers by trigger type and load-bear
 
 **Not merge gates** (validated separately, not on PR):
 
-- `backend-deploy-production.yml` — `workflow_dispatch` only (see `backend-deploy-production.yml:3-4`). Uses `environment: production`. Runs on demand to deploy to AWS Elastic Beanstalk. The matching sibling-clone step (`Checkout sibling repos` at `backend-deploy-production.yml:31-35`) clones public repos `qontinui/qontinui-schemas` and `qontinui/qontinui` to satisfy `backend/pyproject.toml`'s path-deps on a clean GH runner. Because the trigger is now manual, its run count on `main` is no longer a merge-readiness signal; check it before promoting a release, not before merging a PR.
+- `deploy-web.yml` — runs on a push to `main` touching `backend/**`, the workflow itself or `frontend/cloud-control.pin`, on a nightly schedule, and on `workflow_dispatch`. It builds the backend image and rolls it onto the `web` ECS service, whose deployment circuit breaker rolls a crash-looping image back. It runs after a merge, so its result is not a merge-readiness signal; check it before relying on a release.
 
 ### Hidden-red discipline
 

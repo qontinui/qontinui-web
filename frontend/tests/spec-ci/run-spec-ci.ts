@@ -37,6 +37,7 @@ import {
   type Browser,
   type BrowserContext,
   type Page,
+  type Request as PwRequest,
 } from "@playwright/test";
 import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
@@ -47,8 +48,13 @@ import {
   type ConsoleLevel,
 } from "./console-policy";
 import {
+  assignToIssuer,
   compileExpectedServerErrors,
+  createRequestAttributor,
+  groupTailByIssuer,
+  isHarnessReprobe,
   isSameOriginServerError,
+  REPROBE_HEADER,
   type ServerErrorEntry,
 } from "./server-error-policy";
 import { reportServerErrorsToCoord } from "./report-server-errors-to-coord";
@@ -73,6 +79,19 @@ import {
 } from "./settle-anchors";
 import { isRunnableSpecDoc } from "./spec-doc";
 import { applyCrawlWaivers, isGloballyWaivedServerUrl } from "./crawl-baseline";
+import {
+  classifyNavError,
+  foldResample,
+  healthGateMessage,
+  isGatewayClass,
+  routeFindings,
+  runResamplePass,
+  stallRun,
+  summarizeResample,
+  type NavErrorKind,
+  type ResampleSkipReason,
+  type ResampleSummary,
+} from "./crawl-resample";
 import {
   DiagnosticsCollector,
   snapshotConcurrency,
@@ -165,16 +184,20 @@ function readExpectedConsoleErrors(doc: Record<string, unknown>): RegExp[] {
 // the harness drives (the shared authed page AND each fresh unauthPage) — that
 // records any response whose origin === the page's base origin (the
 // localhost:3001 Next proxy, i.e. a same-origin app/API call) with status >=
-// 500. Per-spec attribution is the SAME array-length-diff slicing used for
-// consoleErrors (see main()); transitionId stays "initial-load" because the
-// transition walk runs inside page.evaluate, opaque to the outer listener.
+// 500. Each entry carries the capture context its REQUEST went out under
+// (createRequestAttributor). The spec lane slices those entries the SAME way it
+// slices consoleErrors, by array length (see main()). The crawl lane slices
+// with a running cursor and hands a late 5xx back to the route that issued it
+// (assignToIssuer). transitionId stays "initial-load" in the spec lane because
+// the transition walk runs inside page.evaluate, opaque to the outer listener.
 // Scoped to same-origin so it does NOT double-count the network-layer aborts
 // the console NETWORK_NOISE_DENYLIST handles — those are not 500 RESPONSES.
 // ---------------------------------------------------------------------------
 
 /**
  * Attach a `response` listener to a page, pushing any same-origin HTTP-5xx
- * (per `isSameOriginServerError`) into `sink`, attributed via `getCtx()`.
+ * (per `isSameOriginServerError`) into `sink`, stamped with the `getCtx()`
+ * context its request went out under (see the body).
  * A factory (not inline) because there are two page sites to cover, mirroring
  * `attachConsoleCapture`.
  */
@@ -184,11 +207,26 @@ function attachResponseCapture(
   getCtx: () => CaptureCtx,
   sink: ServerErrorEntry[]
 ): void {
+  // Attribute each response to the context current when its REQUEST event
+  // reached the harness, not the one current when Playwright delivers the
+  // `response` event: that event can arrive after the harness has moved on to
+  // the next spec/route, and a finding stamped with the next route's id gates
+  // a page that never made the request (Spec CI run 48795118014: a registry
+  // 502 gated /admin/coord/agent-skills, which never calls that endpoint).
+  // What the snapshot does and does not cover is on createRequestAttributor.
+  const attributor = createRequestAttributor<PwRequest>(getCtx);
+  page.on("request", (request) => {
+    attributor.noteRequest(request);
+  });
   page.on("response", (response) => {
     const status = response.status();
     const url = response.url();
     if (!isSameOriginServerError(url, status, baseOrigin)) return;
-    const ctx = getCtx();
+    const request = response.request();
+    // The harness's own gateway re-probe is not an app request; see
+    // REPROBE_HEADER for how recording it misattributed a finding.
+    if (isHarnessReprobe(request.headers())) return;
+    const ctx = attributor.ctxFor(request);
     sink.push({
       specId: ctx.specId ?? "(unattributed)",
       transitionId: ctx.transitionId,
@@ -236,8 +274,6 @@ function readExpectedServerErrors(doc: Record<string, unknown>): RegExp[] {
 // inherits the page's cookies / auth, matching the original failing request.
 // ---------------------------------------------------------------------------
 
-const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
-
 async function confirmGatewayPersistence(
   page: Page,
   entries: ServerErrorEntry[]
@@ -245,23 +281,27 @@ async function confirmGatewayPersistence(
   const kept: ServerErrorEntry[] = [];
   const dropped: ServerErrorEntry[] = [];
   for (const e of entries) {
-    if (!GATEWAY_STATUSES.has(e.status) || e.method !== "GET") {
+    if (!isGatewayClass(e)) {
       kept.push(e);
       continue;
     }
     let reprobed: number;
     try {
-      reprobed = await page.evaluate(async (url: string) => {
-        try {
-          const r = await fetch(url, {
-            credentials: "include",
-            cache: "no-store",
-          });
-          return r.status;
-        } catch {
-          return 0;
-        }
-      }, e.url);
+      reprobed = await page.evaluate(
+        async ({ url, header }) => {
+          try {
+            const r = await fetch(url, {
+              credentials: "include",
+              cache: "no-store",
+              headers: { [header]: "1" },
+            });
+            return r.status;
+          } catch {
+            return 0;
+          }
+        },
+        { url: e.url, header: REPROBE_HEADER }
+      );
     } catch {
       kept.push(e);
       continue;
@@ -623,32 +663,9 @@ function requiresUnauthenticated(doc: Record<string, unknown>): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Per-spec extra settle (smoke-parity / demo-detail)
-//
-// A few pages resolve their stable, assertable content only AFTER a data fetch
-// that the default fixed settle (2500ms below) is too short for. The clearest
-// case is /demo/[id] for a non-existent project: react-query retries the 404
-// fetch 3x with exponential backoff (~1s+2s+4s) before settling to the
-// Not-Found render, so the matcher would otherwise snapshot the transient
-// "Loading project..." flash. A spec opts into a longer settle via
-// `metadata.extraSettleMs` (added to the fixed 2500ms). The flag travels with
-// the spec (trivially auditable in the JSON) and is purely additive — specs
-// without it are unchanged. Clamped so a typo can't hang the run.
-// ---------------------------------------------------------------------------
-
-const MAX_EXTRA_SETTLE_MS = 15_000;
-
-function extraSettleMs(doc: Record<string, unknown>): number {
-  const meta = (doc as { metadata?: { extraSettleMs?: unknown } }).metadata;
-  const raw = meta?.extraSettleMs;
-  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return 0;
-  return Math.min(raw, MAX_EXTRA_SETTLE_MS);
-}
-
-// ---------------------------------------------------------------------------
 // Settle until the spec's anchors are present (every spec)
 //
-// The fixed settle in evaluateSpec (2500ms, widened by `extraSettleMs` above)
+// The fixed settle in evaluateSpec (2500ms)
 // is a guess, and a guess races: a data fetch slower than the window snapshots
 // an unrendered page, and the matcher reports `no_candidates` for elements
 // still loading. A fixed settle is the wrong tool for that — it
@@ -1013,9 +1030,19 @@ interface SpecResult {
 // Crawl result (Phase 4: spec-less route crawl)
 // ---------------------------------------------------------------------------
 
-interface CrawlResult {
+/** One crawl visit of one route (see visitCrawlRoute). */
+interface CrawlAttempt {
   route: string;
   navigatedOk: boolean;
+  /**
+   * Why `goto` threw, by error class: "timeout" iff `errors.TimeoutError`,
+   * "session_lost" for the /login bounce, else "other"; null when it did not
+   * throw. Only "timeout" is eligible for the end-of-crawl re-sample
+   * (crawl-resample.ts, D2).
+   */
+  navErrorKind: NavErrorKind;
+  /** The route is `allowNavFail`-waived (crawl-baseline.ts). */
+  navFailWaived: boolean;
   /**
    * The navigation was interrupted by a client-side redirect to `/login` — the
    * signature of a torn-down authed session (NOT a route defect). Counted into
@@ -1045,6 +1072,22 @@ interface CrawlResult {
   healthFail: boolean;
   durationMs: number;
   error: string | null;
+  /** ISO timestamps of this visit. */
+  startedAt: string;
+  endedAt: string;
+}
+
+/**
+ * A crawl route's final entry. For a re-sampled route the verdict fields are
+ * the SECOND visit's and `attempts` holds `[first, second]`
+ * (crawl-resample.ts, D3).
+ */
+interface CrawlResult extends CrawlAttempt {
+  /** True iff the route was visited again at the end of the crawl. */
+  resampled: boolean;
+  attempts?: CrawlAttempt[];
+  /** A first-pass timeout that was NOT re-visited, and why. */
+  resampleSkippedReason?: ResampleSkipReason;
 }
 
 /**
@@ -1268,7 +1311,7 @@ async function evaluateSpec(
     // (is_authenticated flag + refresh cookie). The data-driven content is
     // waited for by settleUntilPresent below, not by this guess.
     await page.goto(route, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await page.waitForTimeout(2500 + extraSettleMs(spec.doc));
+    await page.waitForTimeout(2500);
     // Both settleUntilPresent and the executor below read the spec-ci hook, which
     // arrives after hydration (see waitForSpecCiHook). Wait for it before either.
     const hook = await waitForSpecCiHook(page);
@@ -1663,6 +1706,12 @@ interface FullReport {
     gatingFindings: number;
     /** Fraction of crawled routes with ZERO gating findings (1.0 = all clean). */
     passRate: number;
+    /**
+     * End-of-crawl re-sample of navigation timeouts (crawl-resample.ts). The
+     * stall fields describe the FIRST pass and are diagnostic only: no gate
+     * reads them. Absent on reports written before the re-sample existed.
+     */
+    resample: ResampleSummary;
     routes: CrawlResult[];
   };
   summary: {
@@ -2120,21 +2169,81 @@ async function main(): Promise<number> {
     `[spec-ci] crawl: ${allRoutes.length} total routes, ${specRoutes.size} spec-covered, ${unspecRoutes.length} unspec'd (${unspecRoutes.filter((r) => r.isDynamic).length} dynamic — skipped)\n`
   );
 
-  const crawlResults: CrawlResult[] = [];
-  for (const route of unspecRoutes) {
-    // Skip dynamic routes for now — they would need fixture parameter injection
-    // and the resulting 404-heavy crawl adds noise without signal.
-    if (route.isDynamic) continue;
+  // Each crawl route's LATEST attempt by the specId its requests were stamped
+  // with, so a 5xx delivered after its route took its slice can be handed back
+  // to that route. A re-visit reuses its route's specId and replaces the entry.
+  const crawlAttemptBySpecId = new Map<string, CrawlAttempt>();
+  let lastRouteSpecId: string | null = null;
+  // Each route's server slice starts where the previous route's slice ended,
+  // not at the route's own start. A response can land while the previous route
+  // is still being processed (its gateway re-probe, its waivers), and starting
+  // at the route's own start would leave it in no route's slice at all.
+  let serverCursor = serverErrors.length;
+  // Hand late 5xx back to the crawl route that issued them, through THAT
+  // route's waivers, so one that gates, gates the route that caused it.
+  const returnLateServerErrors = (
+    late: Map<string, ServerErrorEntry[]>,
+    deliveredDuring: string
+  ): void => {
+    for (const [specId, entries] of late) {
+      // assignToIssuer groups only specIds taken from this map.
+      const owner = crawlAttemptBySpecId.get(specId)!;
+      const { unwaivedServer } = applyCrawlWaivers(owner.route, [], entries);
+      owner.serverErrors.push(...entries);
+      owner.unwaivedServerErrors.push(...unwaivedServer);
+      for (const e of entries) {
+        process.stderr.write(
+          `[spec-ci] crawl ${owner.route} late 5xx, delivered during ${deliveredDuring}: ` +
+            `${e.method} ${e.status} ${e.url} ${unwaivedServer.includes(e) ? "GATING" : "waived"}\n`
+        );
+      }
+    }
+  };
+  // Take everything captured since the last slice, re-probe its gateway-class
+  // entries, and hand each back to the crawl route that issued it; an entry
+  // with no crawl issuer goes to `orphanOwner`, as it would have in that
+  // route's own slice. Call it only while the page is on an app route: the
+  // re-probe fetches from the page.
+  const drainServerErrorsToIssuers = async (
+    deliveredDuring: string,
+    orphanOwner: string
+  ): Promise<void> => {
+    const sliceEnd = serverErrors.length;
+    const { kept, dropped } = await confirmGatewayPersistence(
+      page,
+      serverErrors.slice(serverCursor, sliceEnd)
+    );
+    serverCursor = sliceEnd;
+    for (const d of dropped) {
+      process.stderr.write(
+        `[spec-ci] crawl (${deliveredDuring}) gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
+      );
+    }
+    returnLateServerErrors(
+      groupTailByIssuer(
+        kept,
+        orphanOwner,
+        new Set(crawlAttemptBySpecId.keys())
+      ),
+      deliveredDuring
+    );
+  };
 
-    const url = `${args.baseUrl.replace(/\/$/, "")}${route.path}`;
+  // One visit of one crawl route. The crawl loop calls it once per route, and
+  // the end-of-crawl re-sample pass calls it again for a route whose first
+  // `goto` timed out (crawl-resample.ts). Each call slices its OWN console and
+  // server findings, so a re-visit is judged on its own evidence.
+  const visitCrawlRoute = async (routePath: string): Promise<CrawlAttempt> => {
+    const url = `${args.baseUrl.replace(/\/$/, "")}${routePath}`;
     const started = Date.now();
-    captureCtx.specId = `crawl:${route.path}`;
+    const routeSpecId = `crawl:${routePath}`;
+    captureCtx.specId = routeSpecId;
     captureCtx.transitionId = "crawl";
     const consoleBefore = criticalConsole.length;
-    const serverBefore = serverErrors.length;
 
     let navigatedOk = true;
     let navError: string | null = null;
+    let navTimedOut = false;
     try {
       // 60 s, matching the spec lane's goto (line ~1130): on a loaded runner
       // the dev server can stall past 15 s on first compile of a route, which
@@ -2146,7 +2255,10 @@ async function main(): Promise<number> {
     } catch (e) {
       navigatedOk = false;
       navError = e instanceof Error ? e.message : String(e);
+      // Classified by error CLASS, never by message text (crawl-resample.ts D2).
+      navTimedOut = e instanceof errors.TimeoutError;
     }
+    const endedAtMs = Date.now();
 
     // Session-lost detection. A navigation INTERRUPTED by a client-side redirect
     // to `/login` is NOT a route health defect — it is the unmistakable
@@ -2165,50 +2277,173 @@ async function main(): Promise<number> {
     // NOT a /login bounce) still sets `healthFail` and gates per-route.
     const sessionLost =
       !navigatedOk && navError !== null && /\/login(\?|"|$)/.test(navError);
+    const navErrorKind: NavErrorKind = classifyNavError({
+      threw: !navigatedOk,
+      isTimeoutError: navTimedOut,
+      landedOnLogin: sessionLost,
+    });
     const crawlConsole = criticalConsole.slice(consoleBefore);
     // Re-probe gateway-class (502/503/504) entries before they reach the
     // waiver registry — same rationale as the spec lane: transient upstream
     // blips on shared background calls drop; real persistent app/upstream
     // failures stay and gate.
-    const { kept: crawlServer, dropped: crawlServerDropped } =
-      await confirmGatewayPersistence(page, serverErrors.slice(serverBefore));
+    const serverSliceEnd = serverErrors.length;
+    const { kept: crawlServerKept, dropped: crawlServerDropped } =
+      await confirmGatewayPersistence(
+        page,
+        serverErrors.slice(serverCursor, serverSliceEnd)
+      );
+    serverCursor = serverSliceEnd;
     for (const d of crawlServerDropped) {
       process.stderr.write(
-        `[spec-ci] crawl ${route.path} gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
+        `[spec-ci] crawl ${routePath} gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
       );
     }
+    // A response to a request an EARLIER route issued can be delivered during
+    // this route (see attachResponseCapture). It is that route's finding, not
+    // this one's, so it goes back to that route rather than gating this one.
+    const { current: crawlServer, late: lateServer } = assignToIssuer(
+      crawlServerKept,
+      routeSpecId,
+      new Set(crawlAttemptBySpecId.keys())
+    );
+    returnLateServerErrors(lateServer, routePath);
     // Fold the raw findings through the crawl waiver registry (crawl-baseline
     // .ts): global CI-env URL classes (/coord-api/*, /api/vga/*) + per-route
     // waivers. Whatever survives GATES, attributed to this route.
-    const waived = applyCrawlWaivers(route.path, crawlConsole, crawlServer);
+    const waived = applyCrawlWaivers(routePath, crawlConsole, crawlServer);
     // A real health failure = navigation failed, NOT waived, AND not a
     // session-lost /login bounce (those are the run-level auth signal, not a
     // per-route defect).
     const healthFail = !navigatedOk && !waived.navFailWaived && !sessionLost;
 
-    crawlResults.push({
-      route: route.path,
+    const attempt: CrawlAttempt = {
+      route: routePath,
       navigatedOk,
+      navErrorKind,
+      navFailWaived: waived.navFailWaived,
       sessionLost,
       consoleErrors: crawlConsole,
       serverErrors: crawlServer,
       unwaivedConsoleErrors: waived.unwaivedConsole,
       unwaivedServerErrors: waived.unwaivedServer,
       healthFail,
-      durationMs: Date.now() - started,
+      durationMs: endedAtMs - started,
       error: navError,
-    });
+      startedAt: new Date(started).toISOString(),
+      endedAt: new Date(endedAtMs).toISOString(),
+    };
+    crawlAttemptBySpecId.set(routeSpecId, attempt);
+    lastRouteSpecId = routeSpecId;
+    return attempt;
+  };
 
-    const last = crawlResults[crawlResults.length - 1]!;
-    const findingCount =
-      last.unwaivedConsoleErrors.length +
-      last.unwaivedServerErrors.length +
-      (last.healthFail ? 1 : 0);
+  const navLabel = (a: CrawlAttempt) =>
+    a.navigatedOk ? "ok" : a.sessionLost ? "SESSION-LOST" : "NAV-FAIL";
+
+  const firstPass: CrawlAttempt[] = [];
+  for (const route of unspecRoutes) {
+    // Skip dynamic routes for now — they would need fixture parameter injection
+    // and the resulting 404-heavy crawl adds noise without signal.
+    if (route.isDynamic) continue;
+
+    const last = await visitCrawlRoute(route.path);
+    firstPass.push(last);
+    const findingCount = routeFindings(last).total;
     process.stderr.write(
-      `[spec-ci] crawl ${route.path} ${last.navigatedOk ? "ok" : last.sessionLost ? "SESSION-LOST" : "NAV-FAIL"}` +
+      `[spec-ci] crawl ${route.path} ${navLabel(last)}` +
         `${findingCount > 0 ? ` GATING(${findingCount})` : ""} (${last.durationMs}ms)\n`
     );
   }
+
+  // Responses delivered after the last first-pass route took its slice. Each
+  // goes back to the route that issued it; one with no crawl issuer stays with
+  // the last route, as it would have in a route's own slice. Drained BEFORE the
+  // re-sample so the first pass is complete when re-sampled routes are folded.
+  if (lastRouteSpecId !== null) {
+    await drainServerErrorsToIssuers(
+      "the end of the first pass",
+      lastRouteSpecId
+    );
+  }
+
+  // End-of-crawl re-sample (crawl-resample.ts). A route whose first `goto`
+  // threw a TimeoutError is visited again at least RESAMPLE_MIN_SEPARATION_MS
+  // after that first attempt ended, and its final verdict is the second
+  // visit's. A host-wide stall (ci-runners.slice MemoryHigh throttling) then
+  // cannot red page health on its own, while a route that fails twice still
+  // gates. The first pass stays in the report and in the stall line below.
+  const stall = stallRun(firstPass);
+  if (stall.firstPassTimeouts > 0) {
+    process.stderr.write(
+      `[spec-ci] crawl stall: ${stall.firstPassTimeouts} first-pass timeouts, ` +
+        `max ${stall.maxConsecutiveTimeouts} consecutive (${stall.runStartedAt}..${stall.runEndedAt})\n`
+    );
+  }
+  const resamplePass = await runResamplePass(firstPass, {
+    revisit: (first) => visitCrawlRoute(first.route),
+    sleep: async (ms) => {
+      // Park the page on about:blank so the last crawled route runs nothing
+      // during the separation sleep. A 5xx captured in this window is NOT
+      // drained here: a gateway re-probe from about:blank always fails, so it
+      // could never clear a transient 502/503/504. It stays past the server
+      // cursor, and the first re-visit's slice takes it — re-probed from that
+      // visit's page (a real app page when the re-visit navigates) and handed
+      // back to its issuing route by assignToIssuer.
+      // Console errors here land in no route's slice; they are counted and
+      // logged.
+      const consoleAtSleep = criticalConsole.length;
+      const serverAtSleep = serverErrors.length;
+      captureCtx.specId = "crawl:resample-sleep";
+      await page.goto("about:blank").catch((e: unknown) => {
+        process.stderr.write(
+          `[spec-ci] crawl RESAMPLE: about:blank before the sleep failed: ${e instanceof Error ? e.message : String(e)}\n`
+        );
+      });
+      process.stderr.write(
+        `[spec-ci] crawl RESAMPLE: waiting ${ms}ms so each re-visit is >= the minimum separation after its first attempt\n`
+      );
+      await new Promise<void>((resolve) => setTimeout(resolve, ms));
+      const sleepConsole = criticalConsole.length - consoleAtSleep;
+      const sleepServer = serverErrors.length - serverAtSleep;
+      if (sleepConsole > 0 || sleepServer > 0) {
+        process.stderr.write(
+          `[spec-ci] crawl RESAMPLE sleep-window events: ${sleepConsole} console ${sleepServer} server\n`
+        );
+      }
+    },
+    now: () => Date.now(),
+  });
+  // Late 5xx delivered after the last re-visit took its slice go back to their
+  // issuing attempt like the first pass's did. A late 5xx is pushed onto the
+  // ATTEMPT it belongs to, so each re-sampled route is folded again here: the
+  // fold copies its attempts' findings, and a push after the pass's own fold
+  // would otherwise reach `attempts` but not the entry that gates.
+  if (
+    resamplePass.results.some((r) => r.resampled) &&
+    lastRouteSpecId !== null
+  ) {
+    await drainServerErrorsToIssuers("the end of the crawl", lastRouteSpecId);
+  }
+  const crawlResults: CrawlResult[] = resamplePass.results.map((r) =>
+    r.resampled && r.attempts?.length === 2
+      ? foldResample(r.attempts[0]!, r.attempts[1]!)
+      : r
+  );
+  for (const r of crawlResults) {
+    const [first, second] = r.attempts ?? [];
+    if (r.resampled && first && second) {
+      process.stderr.write(
+        `[spec-ci] crawl RESAMPLE ${r.route} first=${navLabel(first)}(${first.durationMs}ms @${first.startedAt})` +
+          ` second=${navLabel(second)}(${second.durationMs}ms @${second.startedAt})\n`
+      );
+    } else if (r.resampleSkippedReason) {
+      process.stderr.write(
+        `[spec-ci] crawl RESAMPLE ${r.route} skipped (${r.resampleSkippedReason}); gates on its first visit\n`
+      );
+    }
+  }
+  const crawlResample = summarizeResample(crawlResults, stall);
 
   await browser.close();
 
@@ -2290,18 +2525,13 @@ async function main(): Promise<number> {
 
   // Per-route gating attribution EXCLUDES session-lost routes (their console
   // errors are TOKEN_MISSING auth artifacts, not route defects).
-  const crawlUnwaivedConsole = crawlResults.reduce(
-    (s, r) => s + (r.sessionLost ? 0 : r.unwaivedConsoleErrors.length),
-    0
-  );
-  const crawlUnwaivedServer = crawlResults.reduce(
-    (s, r) => s + (r.sessionLost ? 0 : r.unwaivedServerErrors.length),
-    0
-  );
-  const crawlHealthFails = crawlResults.reduce(
-    (s, r) => s + (r.healthFail ? 1 : 0),
-    0
-  );
+  // A re-sampled route carries the union of both attempts' findings
+  // (crawl-resample.ts foldResample), so first-attempt evidence still gates,
+  // and the raw totals above count both attempts exactly once.
+  const crawlFindings = crawlResults.map(routeFindings);
+  const crawlUnwaivedConsole = crawlFindings.reduce((s, f) => s + f.console, 0);
+  const crawlUnwaivedServer = crawlFindings.reduce((s, f) => s + f.server, 0);
+  const crawlHealthFails = crawlFindings.reduce((s, f) => s + f.health, 0);
   // The crawl gates iff there is a real per-route finding OR the session was
   // lost during the crawl (re-run signal).
   const crawlGatingFindings =
@@ -2310,11 +2540,7 @@ async function main(): Promise<number> {
     crawlHealthFails +
     (crawlSessionLost ? 1 : 0);
   const crawlCleanRoutes = crawlResults.filter(
-    (r) =>
-      !r.sessionLost &&
-      r.unwaivedConsoleErrors.length === 0 &&
-      r.unwaivedServerErrors.length === 0 &&
-      !r.healthFail
+    (r, i) => !r.sessionLost && crawlFindings[i]!.total === 0
   ).length;
   const crawlPassRate =
     crawlResults.length === 0 ? 1 : crawlCleanRoutes / crawlResults.length;
@@ -2346,6 +2572,7 @@ async function main(): Promise<number> {
       sessionLostRoutes: crawlSessionLostRoutes,
       gatingFindings: crawlGatingFindings,
       passRate: crawlPassRate,
+      resample: crawlResample,
       routes: crawlResults,
     },
     summary: {
@@ -2437,7 +2664,7 @@ async function main(): Promise<number> {
       }
       if (r.healthFail) {
         process.stderr.write(
-          `[spec-ci] CRAWL-GATE health ${r.route}: navigation failed (${r.error})\n`
+          `[spec-ci] CRAWL-GATE health ${r.route}: ${healthGateMessage(r)}\n`
         );
       }
     }

@@ -88,7 +88,14 @@ from app.core.evidence_posture import (
 #: on ``POST /design-refs/capture-jobs``, ``…/capture-jobs/batch``,
 #: ``PATCH …/capture-jobs/{job_id}`` and ``POST …/{job_id}/complete``; a
 #: fifth on ``POST …/{job_id}/retry``, whose re-queued job can end the same way.
-GAP_COUNT_PIN = 15
+#:
+#: One more with the stakeholder reports (2026-11-08, plan
+#: ``2026-11-07-interactive-stakeholder-reports-in-the-project-overview``):
+#:
+#: * ``DELETE /overview/reports/{record_id}`` [what a re-create loses] — the
+#:   narrative's earlier versions and every snapshot's document, which cascade
+#:   with the report while the change log keeps neither, owned by that plan.
+GAP_COUNT_PIN = 16
 
 #: The number of declared closed fields whose schema serves no ``enum``.
 #: Same ratchet rules. At landing: ``POST /events/workflow`` ``event_type``;

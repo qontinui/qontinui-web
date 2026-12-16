@@ -295,11 +295,7 @@ describe("<ConnectInstalledOrg> pending-installation pre-check", () => {
     await userEvent.type(input, "acme-org");
     await userEvent.tab();
 
-    const verdict = await screen.findByTestId(
-      "connect-installed-org-precheck",
-      {},
-      { timeout: 3000 }
-    );
+    const verdict = await screen.findByTestId("connect-installed-org-precheck");
     await waitFor(() => expect(verdict).toHaveAttribute("data-kind", "pending"));
     expect(verdict).toHaveTextContent(/coord saw the App installed on acme-org \(3 repos\)/);
     expect(verdict).toHaveTextContent(/not connected to a tenant yet\. Connect it\./);

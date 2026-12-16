@@ -262,7 +262,7 @@ The database timing middleware integrates seamlessly with existing middleware:
 2. SecurityHeadersMiddleware
 3. RequestIDMiddleware (adds X-Request-ID)
 4. SlidingWindowSessionMiddleware
-5. MetricsMiddleware
+5. DbPoolSamplerMiddleware
 6. DatabaseTimingMiddleware (executes before request processing)
 ```
 
