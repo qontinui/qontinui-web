@@ -6,8 +6,11 @@ and seed qontinui-mobile's two rows for the tenant that owns that repo.
 
 Without a database (always runs):
 
-1. Chain wiring: the parent is the single head the chain had when this revision
-   was written, and the ``Revises:`` header agrees.
+1. Chain wiring: ``down_revision`` names ``fpl_03``, exactly one revision file
+   declares that id, and the ``Revises:`` header agrees. That the chain has a
+   single head, so that ``fpl_03`` was the head this revision chained onto, is
+   CI's check (``scripts/ci/count_alembic_heads.py``), not this test's: a head
+   assertion here would fail once a later revision chains onto this one.
 2. ``upgrade()`` and ``downgrade()`` are each one static ``op.execute`` that
    sets ``lock_timeout`` first and resets it last, as the plan specifies.
    (``env.py``'s ``on_version_apply`` hook also resets it after every
@@ -125,7 +128,7 @@ def _flat(sql: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def test_revision_ids_are_wired_onto_the_current_head() -> None:
+def test_revision_chains_onto_its_declared_parent() -> None:
     module = load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
     assert module.revision == _REVISION_ID
     assert module.down_revision == _PARENT_REVISION_ID
