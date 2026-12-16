@@ -171,7 +171,8 @@ jobs:
     # keeps a non-rollback run off main from deploying: the `production`
     # environment's deployment_branch_policy is protected_branches=true (read
     # 2026-11-06), which admits any protected branch, not only main.
-    if: ${{ inputs.rollback != 'true' && github.ref == 'refs/heads/main' }}
+    # DEPLOY_TARGET=nilan moves deploys to the `deploy-nilan` job below.
+    if: ${{ vars.DEPLOY_TARGET != 'nilan' && inputs.rollback != 'true' && github.ref == 'refs/heads/main' }}
     # WAIT_CAP_MIN in the script MUST equal this: the script ends itself 3 min
     # before it, so a timeout here is never the verdict.
     timeout-minutes: 120
@@ -433,7 +434,7 @@ jobs:
     # protected branch). A ROLLBACK dispatched from another protected branch
     # still reaches this job: the wait is skipped in rollback mode, and its
     # artifact is the explicit input, not that branch's code.
-    if: ${{ !cancelled() && (needs.schema-order.result == 'success' || (needs.schema-order.result == 'skipped' && inputs.rollback == 'true')) }}
+    if: ${{ !cancelled() && vars.DEPLOY_TARGET != 'nilan' && (needs.schema-order.result == 'success' || (needs.schema-order.result == 'skipped' && inputs.rollback == 'true')) }}
     # One web deploy at a time. Cancel-in-progress is OFF: cancelling a deploy
     # mid-flight (after image push, before ECS stabilize) risks a
     # half-registered task-def or a service stuck draining with no
@@ -1782,3 +1783,196 @@ jobs:
           fi
           rm -rf "${RUNNER_TEMP}/docker"
           echo "Removed this job's image tags and its docker config (build cache left for the runner reaper)."
+
+  # ── Production on Nilan (plan 2026-12-15-production-moves-off-aws-onto-nilan-by-dump-and-restore, D6) ──
+  # Runs INSTEAD of `schema-order` + `deploy` when the repo variable
+  # DEPLOY_TARGET is `nilan` (unset = the ECR/ECS path above, unchanged).
+  # Builds both images on the host, with the same Dockerfiles, build args and
+  # contexts as the ECR builds (web: this file's `deploy` job; migrator:
+  # migrate.yml), then hands off to the host's root-owned deploy.sh, which reads
+  # production secrets itself, runs the migrator (`alembic upgrade head` on the
+  # local Postgres) before rolling web, probes it through the local edge, and
+  # rolls back to the previous tag on failure. This job holds no production
+  # secret and no AWS credential. The previous image tags are kept for rollback;
+  # only dangling layers are pruned.
+  # Main code only: push to main or a dispatch from main. The runner is a
+  # dedicated repo-scoped one on Nilan with NOPASSWD sudo for deploy.sh. It
+  # also reaches the rootful docker daemon, which is root-equivalent, so the
+  # main-only `if` below and the runner's own admission rule are the boundary,
+  # not the sudo scope. Schedule is not admitted, so with DEPLOY_TARGET=nilan
+  # the nightly schemas-drift rebuild does not run (every job here skips).
+  # A tag that already exists on the host is reused, never rebuilt over: that
+  # would move the tag deploy.sh rolls back to onto the new image. So on this
+  # path a workflow_dispatch does NOT force a fresh schemas pull for a sha
+  # already built here; only a new web commit picks up schemas changes.
+  deploy-nilan:
+    if: ${{ vars.DEPLOY_TARGET == 'nilan' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    name: Build and deploy web backend on Nilan
+    # Same lock as `deploy`: one web rollout at a time, never cancelled mid-flight.
+    concurrency:
+      group: deploy-web
+      cancel-in-progress: false
+    timeout-minutes: 45
+    # Gated (`?`): the qontinui-prod-deploy runner is registered by qontinui-stack.
+    # coord-pools: ?[self-hosted, qontinui-prod-deploy]
+    runs-on: [self-hosted, qontinui-prod-deploy]
+    environment: production
+    permissions:
+      # actions/checkout only; no OIDC, this path holds no cloud credential.
+      contents: read
+    steps:
+      # coord's deploy_rollback dispatches rollback=true expecting a prior
+      # artifact to be redeployed without a build. The ECR digest/tag forms it
+      # sends do not exist on Nilan, and deploy.sh would run an older migrator
+      # against a newer schema, so refuse loudly rather than rebuild main.
+      - name: Refuse rollback mode
+        if: ${{ inputs.rollback == 'true' }}
+        run: |
+          echo "::error::rollback mode is not implemented on the Nilan path. On Nilan, as root: /opt/qontinui-prod/local/prod/scripts/deploy.sh web <prior-sha> --migrator-tag <current MIGRATOR_TAG>"
+          exit 1
+
+      - name: Check out qontinui-web
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # The images must land in the daemon root's deploy.sh reads, so a
+      # rootless docker context on the runner user would build where deploy.sh
+      # cannot see.
+      - name: Verify Nilan toolchain
+        run: |
+          set -uo pipefail
+          missing=""
+          for t in docker git curl python3 sudo; do
+            command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
+          done
+          docker buildx version >/dev/null 2>&1 || missing="$missing docker-buildx"
+          if [ -n "$missing" ]; then
+            echo "::error::Nilan runner ${RUNNER_NAME:-?} lacks:${missing}"
+            exit 1
+          fi
+          if ! info=$(docker info --format '{{json .SecurityOptions}}'); then
+            echo "::error::docker info failed on ${RUNNER_NAME:-?}; the runner user cannot reach the docker daemon"
+            exit 1
+          fi
+          if printf '%s' "$info" | grep -q rootless; then
+            echo "::error::docker on ${RUNNER_NAME:-?} is rootless; deploy.sh (root) would not see the images built here"
+            exit 1
+          fi
+
+      - name: Resolve qontinui-schemas main SHA
+        id: schemas
+        run: |
+          SHA=$(git ls-remote https://github.com/qontinui/qontinui-schemas.git refs/heads/main | cut -f1)
+          if [ -z "$SHA" ]; then echo "::error::could not resolve qontinui-schemas main SHA"; exit 1; fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "qontinui-schemas main = $SHA"
+
+      - name: Resolve qontinui-cloud-control pin
+        id: cloudcontrol
+        run: |
+          PIN_FILE=frontend/cloud-control.pin
+          if [ ! -f "$PIN_FILE" ]; then
+            echo "::error::$PIN_FILE is missing — the composed backend cannot be pinned"; exit 1
+          fi
+          SHA=$(grep -vE '^\s*(#|$)' "$PIN_FILE" | head -n1 | tr -d '[:space:]')
+          if [ -z "$SHA" ]; then
+            echo "::error::$PIN_FILE has no pin line"; exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "qontinui-cloud-control pin = $SHA"
+
+      - name: Build web image
+        env:
+          SCHEMAS_SHA: ${{ steps.schemas.outputs.sha }}
+          CLOUD_CONTROL_SHA: ${{ steps.cloudcontrol.outputs.sha }}
+        run: |
+          if docker image inspect "qontinui-prod-web:${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "qontinui-prod-web:${GITHUB_SHA} already on this host; reusing it (not rebuilding over a rollback target)"
+            exit 0
+          fi
+          docker buildx build \
+            --platform linux/amd64 \
+            -f backend/Dockerfile \
+            --build-arg SCHEMAS_SHA="${SCHEMAS_SHA}" \
+            --build-arg CLOUD_CONTROL_SHA="${CLOUD_CONTROL_SHA}" \
+            --build-arg BUILD_SHA="${GITHUB_SHA}" \
+            --label "org.qontinui.schemas-sha=${SCHEMAS_SHA}" \
+            -t "qontinui-prod-web:${GITHUB_SHA}" \
+            --load \
+            backend
+
+      # As migrate.yml: the migrator Dockerfile's context is the parent of this
+      # checkout, holding qontinui-web/, qontinui-stack/ and qontinui-schemas/.
+      # `rm -rf` because that parent survives between jobs on a persistent host.
+      # qontinui-schemas is pinned to the commit the web image was built at
+      # (its label, when the image was reused from an earlier run).
+      - name: Check out qontinui-stack + qontinui-schemas siblings
+        working-directory: ${{ github.workspace }}/..
+        env:
+          SCHEMAS_SHA: ${{ steps.schemas.outputs.sha }}
+        run: |
+          pin=$(docker image inspect -f '{{ index .Config.Labels "org.qontinui.schemas-sha" }}' "qontinui-prod-web:${GITHUB_SHA}" 2>/dev/null || true)
+          case "$pin" in ''|'<no value>') pin="${SCHEMAS_SHA}" ;; esac
+          echo "migrator qontinui-schemas = $pin"
+          rm -rf qontinui-stack qontinui-schemas
+          git clone --depth 1 https://github.com/qontinui/qontinui-stack.git
+          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
+          git -C qontinui-schemas fetch --depth 1 origin "$pin"
+          git -C qontinui-schemas checkout --detach FETCH_HEAD
+
+      - name: Build migrator image
+        working-directory: ${{ github.workspace }}/..
+        run: |
+          if docker image inspect "qontinui-prod-migrator:${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "qontinui-prod-migrator:${GITHUB_SHA} already on this host; reusing it"
+            exit 0
+          fi
+          docker buildx build \
+            --platform linux/amd64 \
+            -f qontinui-stack/migrator/Dockerfile \
+            -t "qontinui-prod-migrator:${GITHUB_SHA}" \
+            --load \
+            .
+
+      # Migrates, recreates web, probes it through the local edge, and rolls
+      # back to the previous tag itself on failure (non-zero exit).
+      - name: Deploy on Nilan
+        run: sudo -n /opt/qontinui-prod/local/prod/scripts/deploy.sh web "${GITHUB_SHA}"
+
+      # a-deployed-sha-is-fully-verified: the PUBLIC URL must serve this commit
+      # (api.qontinui.io reaches Nilan through the Cloudflare Tunnel). Same
+      # check as the ECS path's "Assert served build sha".
+      - name: Assert served build sha
+        run: |
+          set -uo pipefail
+          URL="${API_BASE}/meta/served-routes"
+          OUT="${RUNNER_TEMP}/served_routes"
+          got=""
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s --max-time 20 -o "$OUT" -w '%{http_code}' "$URL") || code=000
+            if [ "$code" = "200" ]; then
+              got=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("build_sha",""))' "$OUT" 2>/dev/null || echo "")
+            else
+              got=""
+            fi
+            echo "  attempt $i: GET $URL -> $code build_sha=${got:-<none>} (want ${GITHUB_SHA})"
+            if [ "$got" = "$GITHUB_SHA" ]; then
+              echo "Serving image carries ${GITHUB_SHA}."
+              exit 0
+            fi
+            if [ "$code" != "200" ] && [ "$code" != "000" ] && [ "${code:0:1}" != "5" ]; then
+              break
+            fi
+            sleep 10
+          done
+          echo "::error::GET $URL answered ${code} with build_sha=${got:-<none>}, not ${GITHUB_SHA}: deploy.sh reported healthy through the local edge, so check the tunnel route for api.qontinui.io and the BUILD_SHA build-arg."
+          head -c 300 "$OUT" 2>/dev/null || true; echo
+          exit 1
+
+      # Tags are kept (deploy.sh rolls back to the previous one); only
+      # dangling images (intermediate build leftovers) are removed.
+      - name: Prune dangling images
+        if: ${{ always() }}
+        continue-on-error: true
+        run: docker image prune -f
