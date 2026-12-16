@@ -1,7 +1,7 @@
 """coord agent_logs: a partial index for the spawn_precedence jump counts
 
 Revision ID: spawnprec_01_agent_logs_precedence_index
-Revises: design_policies_02_drop
+Revises: twin_12_mobile_release_surfaces
 Create Date: 2026-12-16
 
 Phase 3 of plan
@@ -43,16 +43,13 @@ applies. The ``payload->>'decision'`` filter is a recheck; it is deliberately
 not in the predicate, so a later decision value counted by a sibling read
 still plans on the same index.
 
-What the ``occurred_at`` column does and does not do: as #5246 writes it, the
-window bound is ``COALESCE($4::timestamptz, clock_timestamp()) - ...``, and
-``clock_timestamp()`` is VOLATILE, so Postgres cannot use that comparison as
-an index condition. For that spelling the index narrows on the two equalities
-only and applies the window as a filter over ONE device's precedence rows in
-one tenant -- bounded by that device's precedence history, not by the log.
-The trailing ``occurred_at DESC`` makes the window a true index range the
-moment the bound is non-volatile (a bound parameter, or ``now()``, which is
-STABLE), with no further migration. The migration test EXPLAINs both
-spellings and asserts each one's index condition.
+What the ``occurred_at`` column does: #5246 binds the window's anchor as a
+parameter (``$4::timestamptz - ...``), never the VOLATILE ``clock_timestamp()``,
+so the comparison is an index condition and the trailing ``occurred_at DESC``
+makes the window a true index range. A volatile bound could only be applied as
+a filter over ONE device's precedence rows in one tenant; the migration test
+EXPLAINs that spelling too, as a guard that a regression to it still plans on
+this index, and asserts each spelling's index condition.
 
 Build posture (same as ``lacap_01``)
 ====================================
@@ -93,7 +90,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "spawnprec_01_agent_logs_precedence_index"
-down_revision: str = "design_policies_02_drop"
+down_revision: str = "twin_12_mobile_release_surfaces"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
