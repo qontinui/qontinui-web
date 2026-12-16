@@ -19,6 +19,9 @@ self-hosted-runner:
     - ram-4g
     - ram-16g
     - ram-40g
+    # Nilan's production deploy runner (deploy-web.yml `deploy-nilan`), registered
+    # by qontinui-stack.
+    - qontinui-prod-deploy
 
 # shellcheck findings actionlint relays from `run:` bodies, ignored by code.
 # Each entry is a whole-code ignore with its reason; nothing else is muted.

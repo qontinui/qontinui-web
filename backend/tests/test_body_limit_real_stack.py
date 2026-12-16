@@ -67,7 +67,11 @@ async def test_the_cap_is_the_innermost_user_middleware() -> None:
     outermost-first)."""
     names = [m.cls.__name__ for m in _real_app().user_middleware]
     assert names[-1] == "BodyLimitMiddleware", names
-    for wrapper in ("RequestIDMiddleware", "LoggingMiddleware", "MetricsMiddleware"):
+    for wrapper in (
+        "RequestIDMiddleware",
+        "LoggingMiddleware",
+        "DbPoolSamplerMiddleware",
+    ):
         assert names.index(wrapper) < names.index("BodyLimitMiddleware"), names
 
 

@@ -6,6 +6,11 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-ci.yml'
+      # Read by tests/test_vercel_deploys_main_only.py: Vercel reads
+      # frontend/vercel.json, the Root Directory's file, for
+      # git.deploymentEnabled, and the repo-root copy only when that file is absent.
+      - 'vercel.json'
+      - 'frontend/vercel.json'
       # Read by tests/test_secret_scan_download_guard.py and
       # tests/test_gitleaks_harness_guard.py: the gitleaks fetch script, its
       # harness-diff guard and the workflow that pins and runs them.
@@ -94,6 +99,16 @@ on:
       # `test_ci_timeout_marker.py` asserts every MARKER_WORKFLOWS entry
       # appears in BOTH filters, so adding a marker workflow without adding it
       # here is now a test failure rather than a silent hole.
+      #
+      # The same module also censuses the soft-budget tripwire, the "Warn if
+      # the job is approaching its budget" step (its TRIPWIRE_WORKFLOWS), and
+      # pins each carrier's `run:` body, `if:`, labels and budget against its
+      # own job, so every tripwire carrier is listed here too. frontend-ci.yml
+      # carries the tripwire and no marker (plan
+      # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+      # F3): without this entry a PR that edits only Frontend CI runs no
+      # Backend CI, and the census would first fail after the merge, the
+      # `62ffe43ee` hole above. backend-coverage-producer.yml carries both.
       - '.github/workflows/backend-coverage-producer.yml'
       - '.github/workflows/cross-browser-survey.yml'
       # e2e-playwright-stack.yml carries the marker; e2e-tests.yml calls it,
@@ -105,6 +120,8 @@ on:
       - '.github/workflows/spec-ci.yml'
       - '.github/workflows/style-gate.yml'
       - '.github/workflows/verify-frontend-run.yml'
+      # Carries the soft-budget tripwire, not the marker (see above).
+      - '.github/workflows/frontend-ci.yml'
       # The setup-death declarer (plan
       # 2026-11-11-web-setup-step-deaths-declare-not-a-verdict), and the one
       # carrier workflow no entry above covers. tests/test_declare_setup_death.py
@@ -124,6 +141,11 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-ci.yml'
+      # Read by tests/test_vercel_deploys_main_only.py: Vercel reads
+      # frontend/vercel.json, the Root Directory's file, for
+      # git.deploymentEnabled, and the repo-root copy only when that file is absent.
+      - 'vercel.json'
+      - 'frontend/vercel.json'
       # Read by tests/test_secret_scan_download_guard.py and
       # tests/test_gitleaks_harness_guard.py: the gitleaks fetch script, its
       # harness-diff guard and the workflow that pins and runs them.
@@ -159,6 +181,8 @@ on:
       - '.github/workflows/spec-ci.yml'
       - '.github/workflows/style-gate.yml'
       - '.github/workflows/verify-frontend-run.yml'
+      # See the pull_request filter above (the soft-budget tripwire).
+      - '.github/workflows/frontend-ci.yml'
       # See the pull_request filter above (the setup-death declarer).
       - '.github/scripts/declare-setup-death.sh'
       - '.github/scripts/harness-diff-guard.sh'
@@ -682,9 +706,9 @@ jobs:
           # Two snapshots, two processes (the app is built at import time, so
           # one process cannot re-import with different env): the extended spec
           # (with the cloud-control sibling CI installs) and the BASE spec
-          # (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1 — the surface prod
-          # api.qontinui.io actually serves; coord's route-serving observer
-          # reads this one).
+          # (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1 — the OSS surface). Prod
+          # serves the extended spec, and coord's route-serving observer reads
+          # the extended one (route_serving_observer.rs OPENAPI_RAW_URL).
           poetry run python scripts/export_openapi.py
           poetry run python scripts/export_openapi.py --base
           if ! git -C "$GITHUB_WORKSPACE" diff --exit-code \
@@ -1004,7 +1028,7 @@ jobs:
           # sites would start the same drift over again at a smaller scale.
           JOB_LABEL: Backend CI tests
           BUDGET_STAKES: >-
-            This is the GATING lane, so a timeout here does not just red a baseline - it blocks every PR behind it.
+            This is the GATING lane, so a timeout here does not just red a baseline - it blocks every PR behind it. This repo has already paid for a budget set below this suite's own median: every main push then produced a 'cancelled' run and no coverage export, which coord discards without writing, so main's baseline froze on its last conclusive verdict and no later run could clear it. To make the suite faster, sharding is the obvious lever.
         run: |
           set -uo pipefail
 
@@ -1033,34 +1057,8 @@ jobs:
           echo "Job wall-clock: ${elapsed_min} min (soft budget ${SOFT_BUDGET_MINUTES} min, job budget ${JOB_TIMEOUT_MINUTES} min)."
 
           if [ "$elapsed_min" -ge "$SOFT_BUDGET_MINUTES" ]; then
-            echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: this repo has already paid for a budget set below this suite's own median - every main push then produced a 'cancelled' run and no coverage export, which coord discards without writing, so main's baseline froze on its last conclusive verdict and no later run could clear it. Either make the suite faster (sharding is the obvious lever) or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
+            echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: either make the job faster or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
           fi
-
-      - name: Upload coverage to Codecov
-        # `continue-on-error`, not only `fail_ci_if_error: false` below: that
-        # input covers an UPLOAD the uploader reports as failed, but NOT the
-        # action crashing before it uploads. Measured on the 2026-10-05 nightly
-        # (run 37280089560): Codecov's endpoint refused the TLS handshake
-        # (`write EPROTO ... SSL alert number 40`), the action threw, and all
-        # six shards concluded `failure` with every test passing -- which reds
-        # the `Run Tests` aggregate and turns the `shard-headroom` alarm to
-        # `unknown` (a failed shard is not a measurement). This upload is
-        # coverage telemetry, never a verdict on the suite, so it must not be
-        # able to fail the job. Pinned by
-        # backend/tests/test_codecov_upload_cannot_red_a_shard.py.
-        continue-on-error: true
-        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4.6.0
-        with:
-          files: ./backend/coverage.xml
-          # One flag, one partial upload per shard: Codecov merges uploads per
-          # commit, so the flag stays `backend` and the union is the suite's
-          # coverage. The NAME is shard-scoped so the uploads are distinguishable
-          # in Codecov's own UI rather than N rows called the same thing.
-          # `fail_ci_if_error: false` (below), together with `continue-on-error`
-          # above, is why a merge surprise here cannot red the lane.
-          flags: backend
-          name: backend-coverage-shard-${{ matrix.shard }}
-          fail_ci_if_error: false
 
       - name: Upload coverage artifacts
         if: always()

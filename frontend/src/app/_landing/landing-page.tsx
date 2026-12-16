@@ -1,0 +1,767 @@
+import type { CSSProperties, ReactNode } from "react";
+import Image from "next/image";
+import Link from "next/link";
+
+import { contactMailto } from "./contact";
+import { CopyEmail } from "./copy-email";
+import { ProductionTape } from "./production-tape";
+import { SignedInRedirect } from "./signed-in-redirect";
+import { SignInButton } from "./sign-in-button";
+import { TAPE_FIGURES, count, longDate, shortDate } from "./tape-stats";
+// The compiled design-token layer (design/language.dtcg.json → design-kit compile). The page's
+// colours are its `color.landing` and `color.logo` groups; landing.css reads only those variables.
+import "@/config/tokens.css";
+import "./landing.css";
+
+/**
+ * The public landing page at `/`: Qontinui as a software producer, shown through the record of two
+ * products the factory built. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products
+ * (qontinui-dev-notes) carries the audience derivation every section answers to, and decisions
+ * D1–D8 behind the copy: no customer is named but Portofino, no number appears without its source,
+ * and the B2B demo is offered as a walkthrough because each demo access is the operator's go.
+ */
+
+type Hue = "cyan" | "blue" | "indigo" | "violet" | "magenta";
+const INK: Record<Hue, string> = {
+  cyan: "var(--ql-cyan-ink)",
+  blue: "var(--ql-blue)",
+  indigo: "var(--ql-indigo)",
+  violet: "var(--ql-violet)",
+  magenta: "var(--ql-magenta-ink)",
+};
+const BRIGHT: Record<Hue, string> = {
+  cyan: "var(--ql-cyan)",
+  blue: "var(--ql-blue)",
+  indigo: "var(--ql-indigo)",
+  violet: "var(--ql-violet)",
+  magenta: "var(--ql-magenta)",
+};
+
+function hueStyle(hue: Hue, bright = false): CSSProperties {
+  return { "--c": bright ? BRIGHT[hue] : INK[hue] } as CSSProperties;
+}
+
+function Pin({ n, x, y, hue }: { n: number; x: string; y: string; hue: Hue }) {
+  return (
+    <span className="ql-pin" style={{ "--x": x, "--y": y, ...hueStyle(hue) } as CSSProperties} aria-hidden="true">
+      {n}
+    </span>
+  );
+}
+
+function Browser({ address, children }: { address: string; children: ReactNode }) {
+  return (
+    <div className="ql-browser">
+      <div className="ql-browser-bar">
+        <span className="ql-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="ql-address">{address}</span>
+      </div>
+      <div className="ql-pinned">{children}</div>
+    </div>
+  );
+}
+
+function External({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+  return (
+    <a className={`ql-ext${className ? ` ${className}` : ""}`} href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+      <span className="ql-visually-hidden"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
+const F = TAPE_FIGURES;
+const AS_OF = shortDate(F.asOf);
+const CODE_WINDOW = `${longDate(F.firstCommit, false)} to ${longDate(F.lastCommit)}`;
+const WIDE = "(max-width: 900px) 100vw, 880px";
+const HALF = "(max-width: 560px) 100vw, (max-width: 900px) 50vw, 430px";
+
+export function LandingPage() {
+  return (
+    <div className="qn-landing">
+      <SignedInRedirect />
+
+      <header className="ql-top">
+        <div className="ql-wrap">
+          <Link className="ql-brand" href="/" aria-label="Qontinui home">
+            <Image src="/q-logo.png" width={152} height={177} alt="" priority />
+            <span className="ql-wordmark">Qontinui</span>
+          </Link>
+          {/* Per width (plan D1): every item above 860 px; How it works, Download, Sign in and the call to
+              action from 601 to 860 px; Download, Sign in and the call to action at 600 px and below, where
+              the hero's runner line and the footer carry Docs and GitHub. */}
+          <nav className="ql-nav" aria-label="Main">
+            <a className="ql-hide-md" href="#portofino">
+              Work
+            </a>
+            <Link className="ql-hide-sm" href="/how-it-works">
+              How it works
+            </Link>
+            <Link className="ql-hide-md" href="/docs">
+              Docs
+            </Link>
+            <Link href="/runner/download">Download</Link>
+            <SignInButton />
+            <a className="ql-btn ql-btn-primary" href="#contact" data-ui-bridge-id="landing-header-start-project">
+              Start a project
+            </a>
+          </nav>
+        </div>
+      </header>
+
+      <main>
+        <section className="ql-hero" aria-labelledby="ql-hero-title">
+          <div className="ql-wrap">
+            <h1 id="ql-hero-title" data-ui-bridge-id="landing-hero-title">
+              We build software with a factory of AI agents.
+            </h1>
+            <div className="ql-hero-row">
+              <p className="ql-lede">
+                You decide what it should do. The agents plan it, write it, test it in the running app and ship it,
+                around the clock. You see it working early, with a record of every change.
+              </p>
+              <div className="ql-actions">
+                <a className="ql-btn ql-btn-primary" href="#contact" data-ui-bridge-id="landing-hero-start-project">
+                  Start a project
+                </a>
+                <a className="ql-btn ql-btn-plain" href="#portofino">
+                  See the work
+                </a>
+              </div>
+            </div>
+            <div className="ql-hero-notes">
+              <p>
+                Live now:{" "}
+                <External href="https://portofino-essen.com/">
+                  Portofino Pizzeria&apos;s ordering site, portofino-essen.com
+                </External>
+              </p>
+              <p>
+                Looking for the open-source runner? <Link href="/runner">About the runner</Link> ·{" "}
+                <Link href="/runner/download">Download</Link> · <Link href="/docs">Docs</Link> ·{" "}
+                <External href="https://github.com/qontinui">GitHub</External>
+              </p>
+            </div>
+          </div>
+
+          <figure className="ql-tape" aria-labelledby="ql-tape-title">
+            <div className="ql-wrap">
+              <div className="ql-tape-head">
+                <div>
+                  <p className="ql-tape-title" id="ql-tape-title">
+                    One product on the factory floor: the B2B trade portal, hour by hour.
+                  </p>
+                  <p className="ql-tape-note">
+                    A showcase build on sample data; no retailer uses it yet. Counted from its private repository, as
+                    of {AS_OF}; it has no public build record yet.
+                  </p>
+                </div>
+                <dl className="ql-tape-stats">
+                  <div>
+                    <dt>pull requests merged</dt>
+                    <dd>{count(F.mergedPullRequests)}</dd>
+                  </div>
+                  <div>
+                    <dt>acceptance criteria run as checks in the real interface</dt>
+                    <dd>{count(F.acceptanceSpecs)}</dd>
+                  </div>
+                  <div>
+                    <dt>days with commits</dt>
+                    <dd>
+                      {F.activeDays} of {F.days}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+              <ProductionTape />
+              <figcaption className="ql-tape-cap">
+                Every commit to the portal&apos;s main branch ({count(F.commits)} commits in{" "}
+                {count(F.mergedPullRequests)} merged pull requests), by the time it was written, {CODE_WINDOW};{" "}
+                {F.nightPercent}% of them were written between 22:00 and 06:00 Berlin time. On a wide
+                screen each bar is an hour and the shaded bands are nights; on a phone each bar is a day and the
+                shading marks weekends. Point at a bar, tap it, or focus the chart and use the arrow keys to see what
+                was written then.
+              </figcaption>
+            </div>
+          </figure>
+        </section>
+
+        <section className="ql-case" id="portofino" aria-labelledby="ql-pf-title">
+          <div className="ql-wrap">
+            <p className="ql-kind">Restaurant ordering, Essen, Germany</p>
+            <h2 id="ql-pf-title" data-ui-bridge-id="landing-portofino-title">
+              Portofino Pizzeria
+            </h2>
+            <p className="ql-spec">
+              <span>
+                <External className="ql-live" href="https://portofino-essen.com/">
+                  live at portofino-essen.com
+                </External>
+              </span>
+              <span>the web version is live; the same code builds iOS and Android apps</span>
+              <span>80 pull requests merged, July to October 2026</span>
+            </p>
+            <p className="ql-intro">
+              Online ordering for a pizzeria. Diners browse the menu, order for delivery and pay online. The kitchen
+              sees orders arrive, and the owner runs the menu, opening hours and legal pages without calling a
+              developer.
+            </p>
+
+            <div className="ql-annotated">
+              <div className="ql-shots">
+                <figure className="ql-shot">
+                  <Browser address="portofino-essen.com">
+                    <Image
+                      src="/landing/portofino-desktop.webp"
+                      width={1600}
+                      height={1000}
+                      sizes={WIDE}
+                      alt="Portofino's live home page: the restaurant's illustrated mascot, a status line saying ordering is closed until 12:00 tomorrow, and the menu's category tabs."
+                    />
+                    <Pin n={1} x="19.6%" y="43.2%" hue="cyan" />
+                    <Pin n={2} x="19.6%" y="81.6%" hue="blue" />
+                  </Browser>
+                </figure>
+                <figure className="ql-shot">
+                  <Browser address="portofino-essen.com · Speisekarte">
+                    <Image
+                      src="/landing/portofino-desktop-menu.webp"
+                      width={1600}
+                      height={780}
+                      sizes={WIDE}
+                      alt="Portofino's menu: pizzas with photos, toppings, allergen labels and a button for each size and price."
+                    />
+                    <Pin n={3} x="18.6%" y="29.7%" hue="indigo" />
+                    <Pin n={4} x="18.6%" y="36.4%" hue="violet" />
+                  </Browser>
+                </figure>
+              </div>
+              <div className="ql-notes-col">
+                <h3>What the agents built, on Portofino&apos;s screens</h3>
+                <ol className="ql-notes">
+                  <li style={hueStyle("cyan")}>
+                    <span>
+                      <strong>Live opening status.</strong> Open or closed, and when ordering starts again, worked out
+                      from the hours the owner sets.
+                    </span>
+                  </li>
+                  <li style={hueStyle("blue")}>
+                    <span>
+                      <strong>The restaurant&apos;s menu.</strong> Categories, dishes and prices come from data the
+                      owner edits, not from code.
+                    </span>
+                  </li>
+                  <li style={hueStyle("indigo")}>
+                    <span>
+                      <strong>Allergen labels</strong> on every dish, in the format German menus use.
+                    </span>
+                  </li>
+                  <li style={hueStyle("violet")}>
+                    <span>
+                      <strong>One button per size,</strong> each with its own price, straight into the cart.
+                    </span>
+                  </li>
+                </ol>
+                <div>
+                  <div className="ql-phone">
+                    <Image
+                      src="/landing/portofino-phone-menu.webp"
+                      width={780}
+                      height={1688}
+                      sizes="210px"
+                      alt="The same menu on a phone."
+                    />
+                  </div>
+                  <p className="ql-small-cap">The same site on a phone</p>
+                </div>
+              </div>
+            </div>
+
+            <dl className="ql-also" aria-label="Also built for Portofino">
+              <div>
+                <dt>Online payment</dt>
+                <dd>Checkout on Stripe&apos;s hosted page, so card details never reach the restaurant&apos;s servers.</dd>
+              </div>
+              <div>
+                <dt>Kitchen dashboard</dt>
+                <dd>Incoming orders, moved through their stages as they are made and sent out.</dd>
+              </div>
+              <div>
+                <dt>Owner editor</dt>
+                <dd>Menu, opening hours, holidays and special days, address and the legal notice (Impressum).</dd>
+              </div>
+              <div>
+                <dt>Order status</dt>
+                <dd>After paying, diners follow their order from a confirmation page.</dd>
+              </div>
+              <div>
+                <dt>Deploys that check themselves</dt>
+                <dd>
+                  Each landed change deploys itself. Then the live site is checked for that exact version, and again
+                  every 30 minutes.
+                </dd>
+              </div>
+              <div>
+                <dt>One codebase</dt>
+                <dd>
+                  Expo and React Native, so the same code can ship as iOS and Android apps, on a TypeScript API with
+                  Postgres, hosted on AWS.
+                </dd>
+              </div>
+            </dl>
+
+            <div className="ql-confess">
+              <div>
+                <p className="ql-confess-lead">
+                  The privacy policy was written against what the app actually does. Where the two disagreed, the
+                  agents changed the app first.
+                </p>
+                <p className="ql-confess-foot">
+                  Before the main change was proposed, an independent reviewer, a separate AI agent that saw the change
+                  but not its author&apos;s reasoning, raised 13 findings. All 13 were fixed before it merged.
+                </p>
+              </div>
+              <ul className="ql-fixes" aria-label="What the privacy work changed in the app">
+                <li>Order details are readable only with the order&apos;s own access token.</li>
+                <li>Server logs keep as little as possible and expire after 14 days.</li>
+                <li>Order data expires on a schedule, and erasure works.</li>
+                <li>The owner&apos;s editor finds, exports and erases one person&apos;s data on request.</li>
+              </ul>
+            </div>
+
+            <figure className="ql-ledger">
+              <div className="ql-ledger-head">
+                <h3>From Portofino&apos;s public build record</h3>
+                <p>One line per change: what it did, when it landed, how long its checks ran, how many attempts it took.</p>
+              </div>
+              <div className="ql-scroll-x">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Landed (UTC)</th>
+                      <th scope="col">Change</th>
+                      <th scope="col">Where</th>
+                      <th scope="col" className="ql-num">
+                        Checks ran for
+                      </th>
+                      <th scope="col" className="ql-num">
+                        Attempts
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {LEDGER.map((row) => (
+                      <tr key={row.where}>
+                        <td className="ql-when">{row.landed}</td>
+                        <td className="ql-change">{row.change}</td>
+                        <td>{row.where}</td>
+                        <td className="ql-num">{row.ci}</td>
+                        <td className="ql-num">{row.runs}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="ql-foot-note">
+                <External href="https://build.qontinui.io/">Read the whole record at build.qontinui.io</External>,
+                including what it could not establish, or{" "}
+                <External href="https://github.com/portofino-pizzeria">the source on GitHub</External>.
+              </p>
+            </figure>
+          </div>
+        </section>
+
+        <section className="ql-case ql-tint" id="b2b" aria-labelledby="ql-b2b-title">
+          <div className="ql-wrap">
+            <p className="ql-kind">B2B commerce, showcase build</p>
+            <h2 id="ql-b2b-title" data-ui-bridge-id="landing-b2b-title">
+              B2B trade portal
+            </h2>
+            <p className="ql-spec">
+              <span>for a building-materials retailer&apos;s trade customers</span>
+              <span>no retailer uses it yet</span>
+              <span>{F.codeDays} days of code</span>
+              <span>{count(F.mergedPullRequests)} pull requests merged</span>
+              <span>{count(F.acceptanceSpecs)} acceptance checks</span>
+              <span>private repository, as of {AS_OF}</span>
+            </p>
+            <p className="ql-intro">
+              A self-service portal for the building firms that buy from a retailer. They manage their people and
+              roles, follow each building site&apos;s orders and costs, find every invoice and delivery note, and
+              reorder materials.
+            </p>
+            <p className="ql-intro">
+              It was built to a real tender specification and runs on made-up sample data. It has not been connected
+              to a retailer&apos;s systems; it is designed so that connecting one means writing adapters, not
+              rebuilding modules. Planning started on 16 October 2026; the code was written from {CODE_WINDOW}, as
+              the tape at the top of this page shows.
+            </p>
+
+            <div className="ql-annotated">
+              <div className="ql-shots">
+                <figure className="ql-shot">
+                  <Browser address="Übersicht">
+                    <Image
+                      src="/landing/b2b-hero.webp"
+                      width={1600}
+                      height={1000}
+                      sizes={WIDE}
+                      alt="The portal's overview for a sample building firm: overdue and open invoices, each building site's missing material, and recent orders."
+                    />
+                    <Pin n={1} x="24.4%" y="23.6%" hue="cyan" />
+                    <Pin n={2} x="25.4%" y="34.5%" hue="blue" />
+                  </Browser>
+                </figure>
+                <div className="ql-shots-2">
+                  <figure className="ql-shot">
+                    <Browser address="Rechnungen und Belege">
+                      <Image
+                        src="/landing/b2b-documents.webp"
+                        width={1600}
+                        height={1000}
+                        sizes={HALF}
+                        alt="The documents table: invoices, delivery notes and credit notes with payment status, e-invoice format and PDF links."
+                      />
+                      <Pin n={3} x="81.6%" y="22.8%" hue="indigo" />
+                      <Pin n={4} x="76.2%" y="40.5%" hue="violet" />
+                    </Browser>
+                  </figure>
+                  <figure className="ql-shot">
+                    <Browser address="Analysen & Reports">
+                      <Image
+                        src="/landing/b2b-analytics.webp"
+                        width={1600}
+                        height={1000}
+                        sizes={HALF}
+                        alt="Analytics: invoiced amounts per month across all projects, then per project and month."
+                      />
+                      <Pin n={5} x="24.4%" y="41.3%" hue="magenta" />
+                    </Browser>
+                  </figure>
+                </div>
+              </div>
+              <div className="ql-notes-col">
+                <h3>What the agents built, on the portal&apos;s screens</h3>
+                <ol className="ql-notes">
+                  <li style={hueStyle("cyan")}>
+                    <span>
+                      <strong>What needs attention:</strong> overdue and open invoices and pending invitations, counted
+                      for this firm.
+                    </span>
+                  </li>
+                  <li style={hueStyle("blue")}>
+                    <span>
+                      <strong>Material per building site:</strong> what is still to order, what is on its way and what
+                      has arrived, with a one-click reorder.
+                    </span>
+                  </li>
+                  <li style={hueStyle("indigo")}>
+                    <span>
+                      <strong>E-invoices</strong> in XRechnung and ZUGFeRD wherever the source provides them, beside
+                      every PDF.
+                    </span>
+                  </li>
+                  <li style={hueStyle("violet")}>
+                    <span>
+                      <strong>Payment status</strong> on every invoice, with CSV and ZIP export of any selection.
+                    </span>
+                  </li>
+                  <li style={hueStyle("magenta")}>
+                    <span>
+                      <strong>Invoiced costs</strong> by month and by building site, each row linked to its documents.
+                    </span>
+                  </li>
+                </ol>
+                <p className="ql-small-cap">
+                  Screens from the portal running on its synthetic sample data. The sample firm is &ldquo;Musterbau
+                  GmbH&rdquo;.
+                </p>
+              </div>
+            </div>
+
+            <table className="ql-modules">
+              <caption>Four parts of the portal</caption>
+              <tbody>
+                {MODULES.map((m) => (
+                  <tr key={m.de}>
+                    <th scope="row">
+                      <span className="ql-de">{m.de}</span>
+                      <span className="ql-en">{m.en}</span>
+                    </th>
+                    <td>{m.does}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="ql-foot-note">
+              Each of the {count(F.acceptanceSpecs)} acceptance criteria is an executable check that drives the real
+              interface, alongside {count(F.testFiles)} test files. A hosted demo runs in Frankfurt.{" "}
+              <a href={contactMailto("Walkthrough: B2B trade portal")}>
+                Ask us for a walkthrough.
+              </a>
+            </p>
+          </div>
+        </section>
+
+        <section className="ql-method" id="method" aria-labelledby="ql-method-title">
+          <div className="ql-wrap">
+            <h2 id="ql-method-title" data-ui-bridge-id="landing-method-title">
+              How the factory works
+            </h2>
+            <p className="ql-intro">
+              A person sets the goals, makes the business decisions and reviews the results. Many agents do the rest
+              at once, each on its own branch; a coordinator keeps them out of each other&apos;s way, and nothing lands
+              until its checks pass.
+            </p>
+            <div className="ql-diagram">
+              <MethodDiagram />
+            </div>
+            <ol className="ql-stages">
+              {STAGES.map((s) => (
+                <li key={s.title} style={hueStyle(s.hue, true)}>
+                  <h3>{s.title}</h3>
+                  <p>{s.text}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        <section className="ql-contact" id="contact" aria-labelledby="ql-contact-title">
+          <div className="ql-wrap">
+            <h2 id="ql-contact-title" data-ui-bridge-id="landing-contact-title">
+              Tell us what you want built.
+            </h2>
+            <p className="ql-intro">
+              Write a few lines: who will use it, what it must do, and when you need it. Ordering and booking apps,
+              customer portals and business tools are all good starting points.
+            </p>
+            <CopyEmail />
+          </div>
+        </section>
+      </main>
+
+      <footer className="ql-footer">
+        <div className="ql-wrap">
+          <div className="ql-foot-row">
+            <span>Qontinui builds software with AI agents.</span>
+            <nav className="ql-foot-links" aria-label="More from Qontinui">
+              <Link href="/how-it-works">How it works</Link>
+              <Link href="/runner">The runner</Link>
+              <Link href="/runner/download">Download the runner</Link>
+              <Link href="/docs">Docs</Link>
+              <External href="https://build.qontinui.io/">Build records</External>
+              <External href="https://github.com/qontinui">GitHub</External>
+              <Link href="/privacy">Privacy</Link>
+              <Link href="/terms">Terms</Link>
+              <Link href="/acceptable-use">Acceptable use</Link>
+              <Link href="/responsible-use">Responsible use</Link>
+            </nav>
+          </div>
+          <p className="ql-foundations">
+            The <External href="https://github.com/qontinui/qontinui-runner">runner</External>,{" "}
+            <External href="https://github.com/qontinui/ui-bridge">UI Bridge</External> and the{" "}
+            <External href="https://qontinui.github.io/multistate/">multistate</External> library behind the factory
+            are open source. The model-based approach to GUI automation they build on is published in Springer&apos;s{" "}
+            <External href="https://link.springer.com/article/10.1007/s10270-025-01319-9">
+              <i>Software and Systems Modeling</i>
+            </External>{" "}
+            (2025).
+          </p>
+          <p className="ql-sources">
+            Sources, as of {AS_OF}. Tape: author times of all {count(F.commits)} commits on the B2B portal&apos;s
+            main branch; night is 22:00 to 06:00 and weekend is Saturday and Sunday, Berlin time. B2B portal: merged
+            pull requests, commit dates, acceptance specs and test files in its private repository, which has no
+            public build record yet; planning started with the first commit of its private planning repository on
+            16 October 2026. Portofino: merged pull requests in portofino-pizzeria/mobile (44), backend (26),
+            infra (9) and web (1) on GitHub; the change table is from build record &ldquo;portofino&rdquo; v1 at
+            build.qontinui.io, published 18 Nov 2026 (content sha256 8b0ed000…ab22f2); the privacy work, its 13
+            review findings and the 14-day log expiry are from the privacy plan in portofino-pizzeria/mobile
+            (plans/2026-09-20-portofino-privacy-policy-and-the-data-it-describes.md); the 30-minute live-site check
+            is the web-site-current workflow described in that repository&apos;s README. Screens: the live Portofino
+            site, captured 8 Dec 2026; the B2B portal running locally on its synthetic reference data. No customer
+            data was used to build or show the B2B portal.
+          </p>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+export const LEDGER = [
+  {
+    landed: "19 Sep 23:50",
+    change: "fix(seed): seed the menu once per database; boot never erases owner edits",
+    where: "backend #19",
+    ci: "10m 58s",
+    runs: 2,
+  },
+  {
+    landed: "20 Sep 04:34",
+    change: "feat(admin): the restaurant editor and the Impressum",
+    where: "mobile #32",
+    ci: "2m 24s",
+    runs: 2,
+  },
+  {
+    landed: "20 Sep 07:35",
+    change: "feat(shop): the owner edits hours, special days, address and the Impressum",
+    where: "backend #22",
+    ci: "12m 58s",
+    runs: 2,
+  },
+  {
+    landed: "20 Sep 13:15",
+    change: "docs(plans): the privacy policy, and fixing the four things it would otherwise confess",
+    where: "mobile #33",
+    ci: "5m 30s",
+    runs: 4,
+  },
+  {
+    landed: "25 Sep 15:45",
+    change: "fix(privacy): the Bridge phone search goes through the screen's own search",
+    where: "mobile #44",
+    ci: "8m 33s",
+    runs: 4,
+  },
+];
+
+const MODULES = [
+  {
+    de: "Firmenkonto & Rollen",
+    en: "Company account and roles",
+    does: "Company profile, users and email invitations, and owner, purchasing and accounting roles that decide who may order and who sees invoices.",
+  },
+  {
+    de: "Projekte",
+    en: "Projects and building sites",
+    does: "Each site with its delivery address and reference, the orders and documents assigned to it, and its costs.",
+  },
+  {
+    de: "Rechnungen & Belege",
+    en: "Invoices and documents",
+    does: "Search, filter and download invoices, credit notes and delivery notes, with e-invoices where the source provides them and CSV export.",
+  },
+  {
+    de: "Nachbestellung",
+    en: "Reorder",
+    does: "Order history, reorder from history or a building site, and shopping lists, handed over to the retailer's existing cart and checkout.",
+  },
+];
+
+const STAGES: Array<{ title: string; hue: Hue; text: string }> = [
+  {
+    title: "Intent",
+    hue: "cyan",
+    text: "You tell us who the software is for and what counts as done. We write it down as plans and acceptance criteria you can read and change.",
+  },
+  {
+    title: "Build",
+    hue: "blue",
+    text: "Agents build in parallel, each on its own branch. A coordinator tracks who is changing what, so their work does not collide.",
+  },
+  {
+    title: "Check",
+    hue: "indigo",
+    text: "Agents operate the running app the way a user does, through UI Bridge: they click, type and read the screen. Every acceptance criterion runs as a check.",
+  },
+  {
+    title: "Land",
+    hue: "violet",
+    text: "A merge queue lands changes one at a time, only with their checks green. A failed check goes back to an agent to fix.",
+  },
+  {
+    title: "Review",
+    hue: "magenta",
+    text: "You see the product working, early and often, with a record of every change: when it landed, what checked it, and what is still unknown.",
+  },
+];
+
+/** The method as the branch graph the agents work in, drawn in the logo gradient. */
+function MethodDiagram() {
+  const lanes = [
+    { fork: 250, y: 74, end: 900, merge: 990 },
+    { fork: 270, y: 128, end: 850, merge: 934 },
+    { fork: 290, y: 182, end: 800, merge: 878 },
+    { fork: 310, y: 230, end: 750, merge: 822 },
+  ];
+  return (
+    <svg viewBox="0 0 1200 350" role="img" aria-labelledby="ql-diagram-title">
+      <title id="ql-diagram-title">
+        Intent becomes a plan; the plan fans out into parallel agent branches; each branch passes checks in the running
+        app; branches merge one at a time into the product; you review it.
+      </title>
+      <defs>
+        <linearGradient id="ql-logo-gradient" x1="70" y1="0" x2="1130" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0" style={{ stopColor: "var(--ql-cyan)" }} />
+          <stop offset="0.3" style={{ stopColor: "var(--ql-blue)" }} />
+          <stop offset="0.58" style={{ stopColor: "var(--ql-indigo)" }} />
+          <stop offset="0.78" style={{ stopColor: "var(--ql-violet)" }} />
+          <stop offset="1" style={{ stopColor: "var(--ql-magenta)" }} />
+        </linearGradient>
+      </defs>
+      <g fill="none" stroke="url(#ql-logo-gradient)" strokeWidth={4} strokeLinecap="round">
+        <path d="M90 262 H1120" />
+        {lanes.map((l) => {
+          const rise = l.fork + 90;
+          return (
+            <path
+              key={l.y}
+              d={`M${l.fork} 262 C${l.fork + 50} 262 ${l.fork + 40} ${l.y} ${rise} ${l.y} H${l.end} C${l.end + 50} ${l.y} ${l.end + 40} 262 ${l.merge} 262`}
+            />
+          );
+        })}
+      </g>
+      <g stroke="url(#ql-logo-gradient)" strokeWidth={4} style={{ fill: "var(--ql-paper)" }}>
+        <circle cx={90} cy={262} r={13} />
+        <circle cx={210} cy={262} r={10} />
+        {lanes.map((l) => (
+          <circle key={`check-${l.y}`} cx={620} cy={l.y} r={10} />
+        ))}
+        {lanes.map((l) => (
+          <circle key={`merge-${l.y}`} cx={l.merge} cy={262} r={7} />
+        ))}
+        <circle cx={1120} cy={262} r={13} />
+      </g>
+      <g
+        fill="none"
+        style={{ stroke: "var(--ql-indigo-ink)" }}
+        strokeWidth={2.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {lanes.map((l) => (
+          <path key={`tick-${l.y}`} d={`M614 ${l.y} l4 5 l8 -10`} />
+        ))}
+      </g>
+      <text x={90} y={312} textAnchor="middle">
+        Intent
+      </text>
+      <text x={210} y={312} textAnchor="middle" className="ql-sub">
+        plan
+      </text>
+      <text x={470} y={44} textAnchor="middle">
+        Build
+      </text>
+      <text x={470} y={64} textAnchor="middle" className="ql-sub">
+        one branch per agent
+      </text>
+      <text x={620} y={44} textAnchor="middle">
+        Check
+      </text>
+      <text x={906} y={312} textAnchor="middle">
+        Land
+      </text>
+      <text x={906} y={338} textAnchor="middle" className="ql-sub">
+        one at a time
+      </text>
+      <text x={1120} y={312} textAnchor="middle">
+        Review
+      </text>
+    </svg>
+  );
+}

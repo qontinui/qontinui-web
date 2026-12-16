@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "docs-hub",
   "name": "Docs hub (/docs)",
-  "description": "Public documentation hub. Adoption-sweep port of docs-hub.spec.ts 'Docs Hub (/docs)' describe block (structural half: main heading + description, the 4 documentation-section cards, the quick-start section). 'loads without 500' is covered by the C8 crawl + run-level HTTP-500 invariant; this spec adds the structural element-presence assertions. Element ids captured from a ci-bot CI element-dump: heading-1-qontinui-documentation is the page H1; the 'New to Qontinui?', 'Documentation Sections', and 'Additional Resources' H2s plus the four section H3s (Qontinui Web / Runner / Python API / Core Concepts) are the stable anchors. Public page. Read-only; structural only.",
+  "description": "Public documentation hub. Adoption-sweep port of docs-hub.spec.ts 'Docs Hub (/docs)' describe block (structural half: main heading + description, the 4 documentation-section cards, the quick-start section). 'loads without 500' is covered by the run-level same-origin HTTP-500 invariant while this spec loads the page (the C8 crawl skips routes that have a spec); this spec adds the structural element-presence assertions. Element ids captured from a ci-bot CI element-dump: heading-1-qontinui-documentation is the page H1; the 'New to Qontinui?', 'Documentation Sections', and 'Additional Resources' H2s plus the four section H3s (Qontinui Web / Runner / Python API / Core Concepts) are the stable anchors. Public page. Read-only; structural only.",
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": { "tags": ["docs", "public", "smoke-parity", "adoption-sweep"] },
   "states": [
