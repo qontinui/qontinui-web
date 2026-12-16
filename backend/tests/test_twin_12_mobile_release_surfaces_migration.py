@@ -20,12 +20,18 @@ harness then falls back to ``localhost:5432``.
 
 3. After upgrade a ``play`` row inserts, and a ``bogus`` surface raises
    ``CheckViolation``.
-4. With exactly one ``owner`` row for ``qontinui/qontinui-mobile`` the upgrade
-   seeds two rows for that tenant: ``play`` / ``io.qontinui.mobile`` /
-   ``internal`` and ``eas_update`` / the EAS project id / ``NULL``. With zero
-   owners, or two, it seeds none. An ``observer`` row is not an owner.
-5. Re-running the upgrade statement is a no-op.
-6. Downgrade removes both rows, and a ``play`` insert then raises
+4. With exactly one owner of ``qontinui/qontinui-mobile`` the upgrade seeds
+   two rows for that tenant: ``play`` / ``io.qontinui.mobile`` / ``internal``
+   and ``eas_update`` / the EAS project id / ``NULL``. With zero owners, or two
+   owner tenants that nothing governs, it seeds none. An ``observer`` row is
+   not an owner.
+5. The owner is read under coord's governing-tenant rule: with the org bound
+   to tenant A, a lone ``owner`` row of tenant B seeds nothing, and ``owner``
+   rows of A and B seed A alone; a ``coord.repo_tenant_bindings`` row naming B
+   overrides the org's A, and with only A's ``owner`` row it seeds nothing;
+   two case-variant ``owner`` rows of one tenant are one owner.
+6. Re-running the upgrade statement is a no-op.
+7. Downgrade removes both rows, and a ``play`` insert then raises
    ``CheckViolation``.
 """
 
@@ -162,8 +168,30 @@ def test_upgrade_widens_the_check_and_seeds_for_a_single_owner() -> None:
         "'ecs', 'npm', 'play', 'eas_update'));"
     ) in sql
     assert "INSERT INTO coord.twin_targets" in sql
-    assert f"lower(repo) = '{_REPO}' AND role = 'owner'" in sql
-    assert ") = 1" in sql, "the seed must require exactly one owner"
+    # coord's governing-tenant rule (crates/coord/src/data/tenant_repos.rs,
+    # governing_tenant_of_repo_sql): the per-repo binding, else the org's
+    # bound tenant. The ORDER of the two arms is the rule.
+    binding = (
+        "(SELECT rtb.tenant_id FROM coord.repo_tenant_bindings rtb "
+        f"WHERE rtb.repo = '{_REPO}')"
+    )
+    org = (
+        "(SELECT tga.tenant_id FROM coord.tenant_github_accounts tga "
+        "WHERE lower(tga.account_login) = 'qontinui' "
+        "ORDER BY tga.created_at, tga.tenant_id LIMIT 1)"
+    )
+    assert f"SELECT COALESCE( {binding}, {org}) AS tenant_id" in sql
+    # An owner row counts only when its tenant governs the repo, or nobody
+    # does (owner_tenant_sql), and the seed counts owner TENANTS, not rows.
+    assert (
+        "SELECT DISTINCT tr.tenant_id FROM coord.tenant_repos tr CROSS JOIN "
+        f"governing g WHERE lower(tr.repo) = '{_REPO}' AND tr.role = 'owner' "
+        "AND (g.tenant_id IS NULL OR tr.tenant_id = g.tenant_id)"
+    ) in sql
+    assert "FROM owners AS o" in sql
+    assert "WHERE (SELECT count(*) FROM owners) = 1" in sql, (
+        "the seed must require exactly one owner tenant"
+    )
     assert f"('play', '{_PLAY_PACKAGE}', 'internal')" in sql
     assert f"('eas_update', '{_EAS_PROJECT_ID}', NULL)" in sql
     assert "ON CONFLICT (tenant_id, surface, target) DO NOTHING;" in sql
@@ -212,6 +240,37 @@ def _add_repo(engine: Engine, tenant: uuid.UUID, repo: str, role: str) -> None:
             ),
             {"t": tenant, "r": repo, "role": role},
         )
+
+
+def _bind_org(engine: Engine, tenant: uuid.UUID, login: str) -> None:
+    """Bind a GitHub account to ``tenant``, as an App installation does."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO coord.tenant_github_accounts "
+                "(tenant_id, account_login, account_type, installation_id) "
+                "VALUES (:t, :login, 'Organization', :inst)"
+            ),
+            {"t": tenant, "login": login, "inst": uuid.uuid4().int % (2**62)},
+        )
+
+
+def _bind_repo(engine: Engine, tenant: uuid.UUID, repo: str) -> None:
+    """Bind one repo to ``tenant``, overriding its org's tenant."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO coord.repo_tenant_bindings "
+                "(repo, tenant_id, bound_by, reason) "
+                "VALUES (:r, :t, 'twin12-test', 'twin12 governing-rule test')"
+            ),
+            {"r": repo, "t": tenant},
+        )
+
+
+def _seeded_tenants(engine: Engine) -> list[str]:
+    """The tenant of each seeded row, in ``_mobile_rows`` order."""
+    return [str(row[0]) for row in _mobile_rows(engine)]
 
 
 def _mobile_rows(engine: Engine) -> list[tuple[object, ...]]:
@@ -312,6 +371,98 @@ def test_two_owners_seed_nothing() -> None:
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
 
         assert _mobile_rows(engine) == []
+
+
+@_needs_pg
+def test_a_lone_owner_row_the_org_binding_contradicts_seeds_nothing() -> None:
+    with ephemeral_database(admin_database_url(), "twin12_foreign") as (
+        engine,
+        db_url,
+    ):
+        run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
+        governing = _add_tenant(engine, "twin12-org")
+        # GitHub's canonical spelling: the org match is case-insensitive.
+        _bind_org(engine, governing, "Qontinui")
+        foreign = _add_tenant(engine, "twin12-foreign")
+        _add_repo(engine, foreign, _REPO, "owner")
+
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+
+        assert _mobile_rows(engine) == []
+
+
+@_needs_pg
+def test_the_governing_owner_beside_a_foreign_owner_is_seeded() -> None:
+    with ephemeral_database(admin_database_url(), "twin12_govern") as (
+        engine,
+        db_url,
+    ):
+        run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
+        governing = _add_tenant(engine, "twin12-org")
+        _bind_org(engine, governing, "Qontinui")
+        _add_repo(engine, governing, _REPO, "owner")
+        foreign = _add_tenant(engine, "twin12-foreign")
+        _add_repo(engine, foreign, _REPO, "owner")
+
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+
+        assert _seeded_tenants(engine) == [str(governing)] * 2
+
+
+@_needs_pg
+def test_a_repo_binding_overrides_the_org_binding() -> None:
+    with ephemeral_database(admin_database_url(), "twin12_bound") as (
+        engine,
+        db_url,
+    ):
+        run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
+        org_tenant = _add_tenant(engine, "twin12-org")
+        _bind_org(engine, org_tenant, "qontinui")
+        _add_repo(engine, org_tenant, _REPO, "owner")
+        bound = _add_tenant(engine, "twin12-bound")
+        _bind_repo(engine, bound, _REPO)
+        _add_repo(engine, bound, _REPO, "owner")
+
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+
+        assert _seeded_tenants(engine) == [str(bound)] * 2
+
+
+@_needs_pg
+def test_a_repo_binding_excludes_the_org_tenants_lone_owner_row() -> None:
+    with ephemeral_database(admin_database_url(), "twin12_exclude") as (
+        engine,
+        db_url,
+    ):
+        run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
+        org_tenant = _add_tenant(engine, "twin12-org")
+        _bind_org(engine, org_tenant, "qontinui")
+        _add_repo(engine, org_tenant, _REPO, "owner")
+        bound = _add_tenant(engine, "twin12-bound")
+        _bind_repo(engine, bound, _REPO)
+
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+
+        assert _mobile_rows(engine) == []
+
+
+@_needs_pg
+def test_case_variant_owner_rows_of_one_tenant_are_one_owner() -> None:
+    with ephemeral_database(admin_database_url(), "twin12_variant") as (
+        engine,
+        db_url,
+    ):
+        run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
+        owner = _add_tenant(engine, "twin12-owner")
+        _add_repo(engine, owner, _REPO, "owner")
+        _add_repo(engine, owner, "Qontinui/Qontinui-Mobile", "owner")
+
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+
+        assert [row[:6] for row in _mobile_rows(engine)] == [
+            (str(owner), "eas_update", _EAS_PROJECT_ID, _REPO, "master", None),
+            (str(owner), "play", _PLAY_PACKAGE, _REPO, "master", "internal"),
+        ]
 
 
 @_needs_pg
