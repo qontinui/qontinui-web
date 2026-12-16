@@ -27,9 +27,9 @@ Live (skip without a reachable Postgres; a skip proves nothing -- set
 * after upgrade the index is VALID and keyed as pinned; up -> down -> up leaves
   no residue and keeps rows; a stamp-back re-run converges;
 * an INVALID index is rebuilt on a stamp-back re-run (superuser only);
-* coord's jump-count read plans on the index: with #5246's volatile window
-  bound the Index Cond is the two equalities; with a bound parameter it also
-  ranges on ``occurred_at``.
+* coord's jump-count read plans on the index: with #5246's bound parameter
+  the Index Cond ranges on ``occurred_at`` too; a regression to a volatile
+  window bound still plans on it, narrowing on the two equalities.
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ from tests._alembic_harness import (
 # cannot silently change what this test walks. MUST equal the revision's own
 # down_revision (the first test enforces it); re-point BOTH together.
 _REVISION_ID = "spawnprec_01_agent_logs_precedence_index"
-_PARENT_REVISION_ID = "design_policies_02_drop"
+_PARENT_REVISION_ID = "twin_12_mobile_release_surfaces"
 _REVISION_FILENAME = "spawnprec_01_agent_logs_spawn_precedence_index.py"
 
 _INDEX_NAME = "idx_agent_logs_spawn_precedence_device"
@@ -353,8 +353,9 @@ def test_live_rerun_repairs_an_invalid_index() -> None:
 
 # coord's jump-count read (qontinui-coord#5246, JUMP_COUNTS_SQL's agent_logs
 # arm), with its window parameters folded in. ``{bound}`` is the window's
-# anchor: #5246's ``COALESCE(..., clock_timestamp())`` is VOLATILE, so the
-# window is a Filter there; a bound parameter makes it an Index Cond.
+# anchor: #5246 binds it as a parameter, which makes the window an Index Cond;
+# a VOLATILE ``clock_timestamp()`` bound is kept as the regression guard, where
+# the window can only be a Filter.
 _JUMP_COUNT_READ = """
     SELECT count(*) FROM coord.agent_logs a
      WHERE a.device_id = :d AND a.tenant_id = :t
@@ -437,13 +438,13 @@ def test_live_the_jump_count_read_plans_on_the_index() -> None:
                 text(bound), {**params, "anchor": anchor}
             ).scalar_one()
 
-        # #5246's spelling: the index narrows on both equalities; the volatile
-        # window cannot be an index condition, so it is a Filter.
+        # Regression guard (a volatile bound, not #5246's spelling): the index
+        # still narrows on both equalities; the window can only be a Filter.
         assert _INDEX_NAME in volatile_plan, volatile_plan
         cond = _index_cond(volatile_plan)
         assert "device_id" in cond and "tenant_id" in cond, volatile_plan
         assert "occurred_at" not in cond, volatile_plan
-        # A non-volatile bound: the trailing occurred_at column is a true range.
+        # #5246's spelling, a bound parameter: occurred_at is a true range.
         assert _INDEX_NAME in bound_plan, bound_plan
         cond = _index_cond(bound_plan)
         assert all(c in cond for c in ("device_id", "tenant_id", "occurred_at"))
