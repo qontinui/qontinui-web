@@ -54,6 +54,22 @@ const HYDRATE_PATH = "/admin/coord";
  */
 const HYDRATE_TIMEOUT = 5000;
 
+/**
+ * Let HYDRATE_PATH's own fetches finish before storageState is captured. A 403
+ * among them makes the http client clear the auth markers and hard-navigate to
+ * /login (http-client.ts maybeHandleAuthRejection); capturing while they are in
+ * flight would race that. Bounded and tolerated: a page that never goes idle
+ * (polling, websockets) must not fail the setup project, which every browser
+ * project depends on.
+ */
+async function settleHydration(page: Page): Promise<void> {
+  await page
+    .waitForLoadState("networkidle", { timeout: HYDRATE_TIMEOUT })
+    .catch(() =>
+      console.warn("[Auth Setup] network did not idle; capturing storageState anyway"),
+    );
+}
+
 // Cognito CI app client — see `frontend/tests/spec-ci/run-spec-ci.ts`. The id
 // is a public app-client id (USER_PASSWORD_AUTH, no secret), not a secret.
 const COGNITO_CI_CLIENT_ID =
@@ -193,6 +209,7 @@ async function seedAndVerifyToken(
   await page.goto(HYDRATE_PATH);
   await page.waitForLoadState("domcontentloaded");
   await meRoundTrip;
+  await settleHydration(page);
 
   await page.context().storageState({ path: STORAGE_STATE_PATH });
   console.log(
@@ -280,6 +297,7 @@ setup("authenticate", async ({ page, context }) => {
   await page.goto(HYDRATE_PATH);
   await page.waitForLoadState("domcontentloaded");
   await meRoundTrip;
+  await settleHydration(page);
 
   await page.context().storageState({ path: STORAGE_STATE_PATH });
   console.log(
