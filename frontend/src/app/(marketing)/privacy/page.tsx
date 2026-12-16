@@ -11,9 +11,7 @@ export default function PrivacyPolicy() {
     <div className="min-h-screen bg-white">
       <div className="max-w-4xl mx-auto px-4 py-12">
         <h1 className="text-4xl font-bold mb-2">Privacy Policy</h1>
-        <p className="text-sm text-text-muted mb-8">
-          Last updated: 2026-12-16
-        </p>
+        <p className="text-sm text-text-muted mb-8">Last updated: 2026-12-16</p>
 
         <div className="space-y-8 text-muted-foreground">
           <section data-testid="privacy-overview-section">
@@ -47,8 +45,8 @@ export default function PrivacyPolicy() {
               emails or account identifiers, no form input, no message text, no
               full web addresses (only the site area, e.g. /users/:id), and no
               cookies or identifiers stored on your device. Your IP address is
-              used only to transport the report and is discarded on receipt,
-              not stored. Raw reports are kept for at most 30 days (aggregate,
+              used only to transport the report and is discarded on receipt, not
+              stored. Raw reports are kept for at most 30 days (aggregate,
               non-identifying statistics longer) and are processed on our behalf
               by Sentry (Functional Software, Inc.), acting under a
               data-processing agreement with data stored in the European Union.
@@ -68,18 +66,18 @@ export default function PrivacyPolicy() {
               pages, and the legal pages — load analytics from two other
               companies. Neither loads on the sign-in page, on the page you
               return to after signing in, or anywhere inside the application.
-              The Sign In button on the home page opens a box over that page,
-              where Google Analytics is still running; you then type your
-              sign-in details on Amazon Cognito&apos;s sign-in page, not on
-              qontinui.io.
+              The Sign In button at the top of our public pages opens a box over
+              the page you are on, where Google Analytics is still running; you
+              then type your sign-in details on Amazon Cognito&apos;s sign-in
+              page, not on qontinui.io.
             </p>
             <p className="mt-4">
               Vercel Web Analytics, from Vercel, which hosts this site, counts
               visits to these pages, except the home page. It sets no cookies.
-              Vercel says that it recognises a visitor by a hash of the
-              request, which it discards after 24 hours, and that it records the
-              page address, the referring page, the browser, the operating
-              system, the device type and an approximate location.
+              Vercel says that it recognises a visitor by a hash of the request,
+              which it discards after 24 hours, and that it records the page
+              address, the referring page, the browser, the operating system,
+              the device type and an approximate location.
             </p>
             <p className="mt-4">
               Google Analytics, from Google, runs on all of these pages. It
