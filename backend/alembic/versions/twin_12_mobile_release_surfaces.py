@@ -41,8 +41,8 @@ What it does
 * **Exactly one owner, or nothing.** Two ``owner`` rows for the repo are
   ambiguous, so the seed writes nothing. An ``observer`` row is not an owner.
 * **A zero match is silent.** A fresh database has no ``tenant_repos`` row
-  for qontinui-mobile, so it gets no seed, and the chain never writes
-  qontinui-shaped data into another deployment. Nothing here reports a zero
+  for qontinui-mobile, so it gets no seed: this revision writes no
+  qontinui-mobile row into another deployment. Nothing here reports a zero
   match; the plan's post-land R1 read does.
 * **Idempotent.** ``ON CONFLICT DO NOTHING`` leaves an existing row, hand
   edits included, as it is, and re-adding the ``CHECK`` changes nothing.
