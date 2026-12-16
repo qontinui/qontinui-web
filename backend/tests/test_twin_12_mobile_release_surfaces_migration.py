@@ -9,8 +9,9 @@ Without a database (always runs):
 1. Chain wiring: the parent is the single head the chain had when this revision
    was written, and the ``Revises:`` header agrees.
 2. ``upgrade()`` and ``downgrade()`` are each one static ``op.execute`` that
-   sets ``lock_timeout`` first and resets it last, so the ``SET LOCAL`` cannot
-   leak into a later revision of the same upgrade.
+   sets ``lock_timeout`` first and resets it last, as the plan specifies.
+   (``env.py``'s ``on_version_apply`` hook also resets it after every
+   revision.)
 
 With a database (skipped when none is reachable; a skip proves nothing). Point
 the tests at a disposable database with ``QONTINUI_TEST_PG_DSN`` (for example
