@@ -32,11 +32,14 @@ harness then falls back to ``localhost:5432``.
    names. With a second, OLDER ``owner`` row for ``qontinui/ui-bridge`` under
    another tenant, plus a ``coord.repo_tenant_bindings`` row (or an org row in
    ``coord.tenant_github_accounts``) naming the first tenant, that repo is
-   still seeded under the first tenant. A repo whose only ``owner`` row
-   contradicts its binding is not seeded, and the other repo still is. Two
-   further cases pin the revision's docstring: with nobody governing a repo,
-   the oldest ``owner`` row's tenant is seeded, ties going to the lower
-   ``tenant_id``; and a database built through the chain gets no ``pypi`` row.
+   still seeded under the first tenant. A repo binding beats an org binding:
+   with the repo bound to one tenant and its org bound to another that holds
+   the older ``owner`` row, the repo binding's tenant is seeded. A repo whose
+   only ``owner`` row contradicts its binding is not seeded, and the other repo
+   still is. Two further cases pin the revision's docstring: with nobody
+   governing a repo, the oldest ``owner`` row's tenant is seeded, ties going to
+   the lower ``tenant_id``; and a database built through the chain gets no
+   ``pypi`` row.
 5. Plan assertion 3: re-running the upgrade statement is a no-op, and leaves a
    hand edit to a seeded row in place.
 6. Plan assertion 4: downgrade removes every ``pypi`` row and restores the
@@ -305,7 +308,8 @@ def _govern(engine: Engine, governed_by: str, tenant: uuid.UUID) -> None:
     if governed_by == "repo_binding":
         _bind_repo(engine, tenant, _PYTHON_REPO)
     else:
-        # GitHub's canonical spelling: the org match is case-insensitive.
+        # Stored in another case than the repo's org (qontinui): the org match
+        # is case-insensitive.
         _bind_org(engine, tenant, "Qontinui")
 
 
@@ -441,6 +445,29 @@ def test_an_older_foreign_owner_row_does_not_displace_the_governing_owner(
             (str(first), *_MCP_ROW),
             (str(first), *_PYTHON_ROW),
         ]
+
+
+@_needs_pg
+def test_a_repo_binding_overrides_the_org_binding() -> None:
+    with ephemeral_database(admin_database_url(), "twin13_bound") as (
+        engine,
+        db_url,
+    ):
+        run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
+        # The org's tenant owns qontinui/ui-bridge with the OLDER row: the org
+        # arm read first would seed it, and so would oldest-first alone.
+        org_tenant = _add_tenant(engine, "twin13-org")
+        _bind_org(engine, org_tenant, "qontinui")
+        _add_repo(engine, org_tenant, _PYTHON_REPO, "owner", created_at=_LONG_AGO)
+        bound = _add_tenant(engine, "twin13-bound")
+        _bind_repo(engine, bound, _PYTHON_REPO)
+        _add_repo(engine, bound, _PYTHON_REPO, "owner")
+
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+
+        # The repo binding governs qontinui/ui-bridge. qontinui/ui-bridge-mcp
+        # has no owner row, so it gets no row.
+        assert _seeded(engine) == [(str(bound), *_PYTHON_ROW)]
 
 
 @_needs_pg

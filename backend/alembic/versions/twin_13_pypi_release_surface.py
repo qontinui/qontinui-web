@@ -33,14 +33,15 @@ What it does
 
 * **Each row's tenant is the one coord's repo→tenant resolver answers.** Each
   row describes one repo's package, so it belongs to the tenant that owns that
-  repo, chosen the way ``owner_tenant_for_repo`` chooses it (qontinui-coord
-  ``crates/coord/src/data/tenant_repos.rs:924-937``, ``:974``). That means the
-  ``owner`` rows of ``coord.tenant_repos``
-  (``pr_merge_02_tenant_settings.py:76-86``) that the governing-tenant rule
-  does not contradict, oldest first, then by ``tenant_id``. The rule
-  (``tenant_repos.rs:241-255``) is: the repo's ``coord.repo_tenant_bindings``
-  tenant, else the tenant whose ``coord.tenant_github_accounts`` login is the
-  repo's org, compared case-insensitively. When neither exists, the rule
+  repo, chosen the way ``owner_tenant_for_repo`` chooses it through its
+  ``owner_tenant_sql!`` statement (qontinui-coord
+  ``crates/coord/src/data/tenant_repos.rs``). That means the ``owner`` rows of
+  ``coord.tenant_repos`` (``pr_merge_02_tenant_settings.py:76-86``) that the
+  governing-tenant rule does not contradict, oldest first, then by
+  ``tenant_id``. The rule (``governing_tenant_of_repo_sql!`` in the same file)
+  is: the repo's ``coord.repo_tenant_bindings`` tenant, else the tenant whose
+  ``coord.tenant_github_accounts`` login is the repo's org, compared
+  case-insensitively. When neither exists, the rule
   contradicts no ``owner`` row. So a legacy foreign ``owner`` row is neither
   counted nor seeded, and a repo whose only ``owner`` row is foreign is not
   seeded. An ``observer`` row is not an owner. Each repo is resolved on its
