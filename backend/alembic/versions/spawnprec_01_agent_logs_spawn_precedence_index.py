@@ -1,7 +1,7 @@
 """coord agent_logs: a partial index for the spawn_precedence jump counts
 
 Revision ID: spawnprec_01_agent_logs_precedence_index
-Revises: twin_12_mobile_release_surfaces
+Revises: twin_13_pypi_release_surface
 Create Date: 2026-12-16
 
 Phase 3 of plan
@@ -95,7 +95,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "spawnprec_01_agent_logs_precedence_index"
-down_revision: str = "twin_12_mobile_release_surfaces"
+down_revision: str = "twin_13_pypi_release_surface"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

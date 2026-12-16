@@ -67,7 +67,7 @@ from tests._alembic_harness import (
 # cannot silently change what this test walks. MUST equal the revision's own
 # down_revision (the first test enforces it); re-point BOTH together.
 _REVISION_ID = "spawnprec_01_agent_logs_precedence_index"
-_PARENT_REVISION_ID = "twin_12_mobile_release_surfaces"
+_PARENT_REVISION_ID = "twin_13_pypi_release_surface"
 _REVISION_FILENAME = "spawnprec_01_agent_logs_spawn_precedence_index.py"
 
 _INDEX_NAME = "idx_agent_logs_spawn_precedence_device"
