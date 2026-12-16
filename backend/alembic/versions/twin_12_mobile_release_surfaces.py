@@ -27,15 +27,17 @@ What it does
   - ``play`` / ``io.qontinui.mobile``, with ``production_environment`` =
     ``internal``. On a ``play`` row that column names the Play track whose
     state counts as deployed. The operator uploads to internal testing
-    (``/build-mobile-aab``), and coord reads a NULL value as ``production``.
+    (``/build-mobile-aab``). coord defaults a NULL value to ``production``
+    (plan Phase 3).
   - ``eas_update`` / ``5574e7d7-b8b3-402d-b4a3-98502d47d9c2``, the EAS
     project id, with no track.
 
 * **The tenant comes from ``coord.tenant_repos``.** The rows describe one
   repo's release surfaces, so they belong to the tenant that owns the repo:
   its single ``owner`` row, matched case-insensitively. Plan Problem §7
-  records the one bound tenant coord named, and the plan's R1 read confirms
-  after the land that the seed matched it.
+  records the one bound tenant coord named. After the land, the plan's R1
+  step 1 confirms that the seed matched a single ``owner`` row; it does not
+  check which tenant that row names.
 * **Exactly one owner, or nothing.** Two ``owner`` rows for the repo are
   ambiguous, so the seed writes nothing. An ``observer`` row is not an owner.
 * **A zero match is silent.** A fresh database has no ``tenant_repos`` row
@@ -44,9 +46,10 @@ What it does
   match; the plan's post-land R1 read does.
 * **Idempotent.** ``ON CONFLICT DO NOTHING`` leaves an existing row, hand
   edits included, as it is, and re-adding the ``CHECK`` changes nothing.
-* **``lock_timeout`` is set first and reset last.** ``env.py`` runs every
-  revision of one upgrade in a single transaction, so an unreset
-  ``SET LOCAL`` would leak into the revisions after this one.
+* **``lock_timeout`` is set first and reset last**, as the plan specifies.
+  ``env.py``'s ``on_version_apply`` hook also runs ``RESET lock_timeout``
+  after every applied revision, so the setting cannot reach a later
+  revision either way.
 
 Downgrade
 =========
@@ -64,7 +67,7 @@ from alembic import op
 # revision identifiers, used by Alembic.
 revision: str = "twin_12_mobile_release_surfaces"
 # One line, unannotated — see plan_library_06_scan_root_slug_census for why a
-# wrapped down_revision blocks coord deploys.
+# wrapped down_revision blocked coord deploys.
 down_revision = "design_policies_02_drop"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
