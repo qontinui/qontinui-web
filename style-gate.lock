@@ -1,5 +1,5 @@
 {
-  "qontinui_schemas_sha": "836d1f180dc971c98c630bf613679b00c94516b4",
+  "qontinui_schemas_sha": "151c437da695c9ce796c237c489436e46fd1eef5",
   "crate": "rust-vision-core",
   "bin": "vision-audit",
   "note": "Pins the qontinui-schemas commit the `vision-audit` analyzer is built from for the CI style gate (.github/workflows/style-gate.yml reads this file to know what to checkout). Bump = its own reviewable PR; the gate never changes behavior silently under a green check."

@@ -13,7 +13,8 @@
 
 import { describe, expect, it } from "vitest";
 import { paletteDisagreements } from "@/components/console";
-import type { RepoCiRow } from "@/components/operations/types";
+import type { MainCiVerdict, RepoCiRow } from "@/components/operations/types";
+import { MAIN_VERDICT_WORDING } from "@/components/operations/ciVerdictStatus";
 import {
   CI_POOL_ATTENTION_BY_KIND,
   CI_POOL_PALETTE,
@@ -809,6 +810,98 @@ describe("deriveCiHealth — green is unreachable on ignorance", () => {
     expect(h.level).toBe("unknown");
   });
 
+  it("a deploy_red main is red, named, and scopes its merge claim to the deploy", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([ciRow({ main_verdict: "deploy_red" })]),
+      NOW
+    );
+    expect(h.level).toBe("red");
+    expect(h.headline).toMatch(/^Deploy workflow red on /);
+    expect(h.headline).toMatch(/this deploy failure does not block merges$/);
+    // The count's tooltip is scoped to the count, never the per-repo sentence.
+    expect(h.badges.find((b) => b.key === "deploy-red")?.title).toBe(
+      "1 repo with a push-only deploy workflow red on main; that deploy " +
+        "failure does not block merges, and its fix may be outside that repo"
+    );
+    // Never an unscoped "merges are not blocked": the ignorance-floor arms
+    // below this one have not been asked.
+    expect(h.headline).not.toMatch(/— merges are not blocked/);
+    expect(h.badges.some((b) => b.key === "deploy-red")).toBe(true);
+    expect(h.badges.some((b) => b.key === "main-red")).toBe(false);
+  });
+
+  it("a deploy_red main on a failed CI-status refresh is UNKNOWN, not red", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([ciRow({ main_verdict: "deploy_red" })], { error: "boom" }),
+      NOW
+    );
+    expect(h.level).toBe("unknown");
+    expect(h.headline).toMatch(/not current/);
+  });
+
+  it("a deploy_red main on an unseeded CI-status read is UNKNOWN, not red", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([ciRow({ main_verdict: "deploy_red" })], { seeded: false }),
+      NOW
+    );
+    expect(h.level).toBe("unknown");
+    expect(h.headline).toMatch(/deploy workflow red .* not current/);
+  });
+
+  it("names the count when several repos are deploy red", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([
+        ciRow({ main_verdict: "deploy_red" }),
+        ciRow({ repo: "qontinui/qontinui-coord", main_verdict: "deploy_red" }),
+      ]),
+      NOW
+    );
+    expect(h.headline).toBe(
+      "Deploy workflow red on 2 repos — these deploy failures do not block merges"
+    );
+    expect(h.badges.find((b) => b.key === "deploy-red")?.title).toBe(
+      "2 repos with a push-only deploy workflow red on main; those deploy " +
+        "failures do not block merges, and their fixes may be outside those repos"
+    );
+  });
+
+  it("a red main, which counts toward merging, outranks a deploy_red main", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([
+        ciRow({ main_verdict: "deploy_red" }),
+        ciRow({ repo: "qontinui/qontinui-coord", main_verdict: "red" }),
+      ]),
+      NOW
+    );
+    expect(h.level).toBe("red");
+    expect(h.headline).toMatch(/^Main is red on /);
+    expect(h.badges.some((b) => b.key === "main-red")).toBe(true);
+    expect(h.badges.some((b) => b.key === "deploy-red")).toBe(true);
+  });
+
+  it("a main verdict this build does not know is UNKNOWN, never green", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([
+        ciRow({ main_verdict: "future_token" as unknown as MainCiVerdict }),
+      ]),
+      NOW
+    );
+    expect(h.level).toBe("unknown");
+    expect(
+      repoRowStatus(
+        "a/b",
+        ciRow({ main_verdict: "future_token" as unknown as MainCiVerdict }),
+        repo()
+      ).kind
+    ).toBe("main_unknown");
+  });
+
   it("a vacuously-green main disqualifies green", () => {
     const h = deriveCiHealth(
       read(overview()),
@@ -1181,6 +1274,81 @@ describe("repo rows", () => {
       ECON
     );
     expect(row.mainVerdict.text).toBe(DASH);
+  });
+
+  it("deploy_red main is an author row with a known verdict, not unknown", () => {
+    const s = repoRowStatus(
+      "a/b",
+      ciRow({ main_verdict: "deploy_red" }),
+      repo()
+    );
+    expect(s.kind).toBe("main_deploy_red");
+    expect(s.attention).toBe("author");
+    expect(s.reason).toMatch(/merges are not blocked/);
+    const [row] = buildRepoRows(
+      overview(),
+      [ciRow({ main_verdict: "deploy_red" })],
+      ECON
+    );
+    expect(row.mainVerdict).toEqual({
+      text: "deploy: red",
+      known: true,
+      reason: null,
+    });
+    // No muted "main" before it: "main deploy red" reads as "main is red".
+    expect(row.mainVerdictSubject).toBeNull();
+  });
+
+  it("takes the verdict cell's knownness from one table, unknown tokens included", () => {
+    const cell = (main_verdict: MainCiVerdict) =>
+      buildRepoRows(overview(), [ciRow({ main_verdict })], ECON)[0].mainVerdict;
+    expect(cell("red")).toEqual({ text: "red", known: true, reason: null });
+    expect(cell("unknown").known).toBe(false);
+    expect(cell("unknown").text).toBe(DASH);
+    const future = cell("future_token" as unknown as MainCiVerdict);
+    expect(future.known).toBe(false);
+    expect(future.text).toBe(DASH);
+    // Coord read main and sent it; only this build has no words for it.
+    expect(future.reason).toContain("no words for");
+    expect(cell("unknown").reason).toContain("could not read");
+    expect(
+      repoRowStatus(
+        "a/b",
+        ciRow({ main_verdict: "future_token" as unknown as MainCiVerdict }),
+        repo()
+      ).reason
+    ).toContain("no words for");
+    // An inherited key is not a token.
+    expect(cell("toString" as unknown as MainCiVerdict).known).toBe(false);
+    // The SAME words `CiRepoStrip`'s badge reads (one table, two surfaces).
+    expect(cell("deploy_red").text).toBe(MAIN_VERDICT_WORDING.deploy_red.badge);
+    expect(cell("vacuously_green").reason).toBe(
+      MAIN_VERDICT_WORDING.vacuously_green.reason
+    );
+    expect(cell("vacuously_green").reason).not.toContain("vacuously");
+  });
+
+  it("a red main's reason does not claim a required check it may not have read", () => {
+    // Coord counts ANY workflow red when the required set is empty or
+    // unreadable (`CountedBecause::RequiredSetEmptyOrUnreadable`), and with a
+    // readable set it still counts a failure whose jobs it cannot read
+    // (`JobsUnreadable`) or pin to a named job (`FailureNotAttributable`), so
+    // "failing a required check" over-claims.
+    const s = repoRowStatus("a/b", ciRow({ main_verdict: "red" }), repo());
+    expect(s.kind).toBe("main_red");
+    expect(s.reason).toContain("red for merging");
+    expect(s.reason).toContain("the required set is empty or unreadable");
+    // A workflow coord HAS proven push-only is moved out (it reads deploy_red).
+    expect(s.reason).toContain("a failing workflow is not proven push-only");
+    expect(s.reason).toContain(
+      "a failure's jobs cannot be read or pinned to a named job"
+    );
+    expect(s.reason).not.toMatch(/failing a required check/);
+    // Not a land freeze: a candidate whose own rebased CI is green lands.
+    expect(s.reason).toContain("PRs read main-red");
+    expect(s.reason).not.toMatch(
+      /cannot land|nothing lands|until it is fixed|only a fix|blocked behind|while it is red/i
+    );
   });
 
   it("main green with unmeasured outcomes is amber, not healthy", () => {

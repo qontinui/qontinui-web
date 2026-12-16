@@ -442,11 +442,7 @@ describe("Phase 2 — server-side search", () => {
     await screen.findByTestId("coord-plan-reconciliation-row");
     await user.type(screen.getByTestId("coord-plans-search"), "merge");
     expect(
-      await screen.findByTestId(
-        "coord-plans-search-mismatch",
-        {},
-        { timeout: 4000 }
-      )
+      await screen.findByTestId("coord-plans-search-mismatch")
     ).toBeInTheDocument();
     expect(screen.queryByTestId("coord-plans-search-empty")).toBeNull();
     expect(screen.getByTestId("coord-plans-empty")).toBeInTheDocument();
@@ -481,14 +477,12 @@ describe("Phase 2 — server-side search", () => {
       screen.getByTestId("coord-plans-search"),
       "devops-unfiltered-push-trigger"
     );
-    await waitFor(
-      () =>
-        expect(
-          reconciliationCalls().some((u) =>
-            u.includes("q=devops-unfiltered-push-trigger")
-          )
-        ).toBe(true),
-      { timeout: 4000 }
+    await waitFor(() =>
+      expect(
+        reconciliationCalls().some((u) =>
+          u.includes("q=devops-unfiltered-push-trigger")
+        )
+      ).toBe(true)
     );
     const searched = reconciliationCalls().filter((u) => u.includes("q="));
     // Debounced: one search request for ~30 keystrokes, not one per key.
@@ -497,11 +491,7 @@ describe("Phase 2 — server-side search", () => {
     expect(searched.every((u) => !u.includes("cursor="))).toBe(true);
 
     expect(
-      await screen.findByTestId(
-        "coord-plans-search-echo",
-        {},
-        { timeout: 4000 }
-      )
+      await screen.findByTestId("coord-plans-search-echo")
     ).toHaveTextContent("devops-unfiltered-push-trigger");
   });
 
@@ -514,11 +504,7 @@ describe("Phase 2 — server-side search", () => {
     await screen.findByTestId("coord-plan-reconciliation-row");
     await user.type(screen.getByTestId("coord-plans-search"), "merge");
     expect(
-      await screen.findByTestId(
-        "coord-plans-search-not-applied",
-        {},
-        { timeout: 4000 }
-      )
+      await screen.findByTestId("coord-plans-search-not-applied")
     ).toHaveTextContent("NOT filtered");
   });
 });

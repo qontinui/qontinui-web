@@ -323,13 +323,13 @@ describe("AgentClaimsDashboard (D5; raw fetch, so no retry layer to assert)", ()
     const wire = stubHangingFetch();
     render(<AgentClaimsDashboard />);
     await advance(30_000);
-    // Five poll effects. Two of them (the top-level gates read and the gates
-    // section's own) ask for the same route; every other route once.
+    // Every poll effect asks its route once. The gates list is read only by
+    // the gates section: the Active claims gate column reads per held anchor
+    // (plan 2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200
+    // Phase 3), and with the claims read hanging no anchor is held.
     const counts = wire.counts();
     expect(counts.size).toBeGreaterThan(0);
-    for (const [url, n] of counts) {
-      expect(n, url).toBe(url.includes("/gates/list") ? 2 : 1);
-    }
+    for (const [url, n] of counts) expect(n, url).toBe(1);
 
     const before = wire.total();
     await act(async () => {

@@ -599,10 +599,23 @@ class CiNodeConfigResponse(BaseSchema):
     # applied — the runner sends no ack for settings.
     dispatched_at: IsoDatetime | None = None
     reachability: CiNodeReachabilityT
+    # True when the machine's dispatch role closes the ``ci`` lane (the role,
+    # not this config, decides whether the machine runs CI — plan
+    # fleet-machine-roles D8). ``None`` = UNKNOWN (not read / coord could not
+    # say) and is NEVER rendered as "open". Populated on GET only.
+    role_closes_ci_lane: bool | None = None
     # Result of THIS request's dispatch attempt. ``None`` on a read (nothing
     # was attempted), so a UI can never mistake a GET for a successful push.
     dispatched: bool | None = None
     # WHY the dispatch did not happen, in the words of whoever refused it.
+    #
+    # On a PUT these are THIS request's verdict. On a read (``dispatched`` is
+    # ``None``) they are the stored verdict of the LAST save's dispatch: every
+    # save clears it, and only that save's own dispatch may fill it. All three
+    # ``None`` on a read means no verdict was recorded for that save
+    # (delivered, coord unreachable, not paired, or never saved), never
+    # "delivered" by itself; ``dispatched_at`` against ``requested_at`` says
+    # whether it was handed off.
     #
     # These three carry coord's own answer through instead of flattening it to
     # "HTTP 4xx". The distinction is load-bearing for the reader: a wildcard in
@@ -626,8 +639,8 @@ class CiNodeConfigResponse(BaseSchema):
     # * ``dispatch_detail`` — the human sentence, coord's ``message`` verbatim
     #   when it sent one. This is what the panel shows the user.
     #
-    # None of them upgrade a refusal into a success: ``dispatched`` stays
-    # ``False`` and the save is still reported as saved-but-not-delivered.
+    # None of them upgrade a refusal into a success: on a PUT ``dispatched``
+    # stays ``False`` and the save is still reported as saved-but-not-delivered.
     dispatch_status: int | None = None
     dispatch_error: str | None = None
     dispatch_detail: str | None = None

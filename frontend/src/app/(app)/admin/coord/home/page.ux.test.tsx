@@ -972,7 +972,7 @@ describe("/admin/coord/home — the 2026-10-31 UX pass", () => {
       );
       expect(within(gates).getByRole("link")).toHaveAttribute(
         "href",
-        "/admin/coord/gates"
+        "/admin/coord/gates?view=needs-operator"
       );
       expect(within(questions).getByRole("link")).toHaveAttribute(
         "href",

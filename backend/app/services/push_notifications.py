@@ -2,9 +2,12 @@
 
 Sends push notifications to mobile devices via the Expo Push API.
 Called as a background task after workflow events are ingested
-(:func:`dispatch_push_for_event`, fire-and-forget), and by coord through
+(:func:`dispatch_push_for_event`, fire-and-forget), by coord through
 ``POST /api/v1/internal/coord-push`` (:func:`send_push_notifications_with_result`,
-which reports per-request counts so coord can record the item's push state).
+which reports per-request counts so coord can record the item's push state),
+and by the spend alerts (:func:`send_push_tickets` plus
+:func:`get_push_receipts`, which keep each message's ticket so a later tick can
+learn from Expo's receipt whether the phone was reached).
 """
 
 from dataclasses import dataclass, field
@@ -20,6 +23,7 @@ from app.models.workflow_event import WorkflowEvent, is_telemetry
 logger = structlog.get_logger(__name__)
 
 EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts"
 
 # Map event types to human-readable titles and notification categories
 EVENT_DISPLAY = {
@@ -131,13 +135,35 @@ def _build_messages(
     return messages
 
 
+@dataclass(frozen=True)
+class PushTicket:
+    """Expo's answer for ONE message — accepted for delivery, or refused.
+
+    ``status == "ok"`` means Expo ACCEPTED the message (it carries
+    ``ticket_id``); it does not mean a phone showed it. Only a receipt
+    (:func:`get_push_receipts`) says that. ``error`` is Expo's
+    ``details.error`` (``DeviceNotRegistered``…), or this module's own
+    ``transport`` / ``http_<status>`` / ``no_ticket`` when no ticket came back.
+    """
+
+    token: str
+    status: str
+    ticket_id: str | None = None
+    error: str | None = None
+    message: str | None = None
+
+
 def _add_error(result: PushResult, message: str) -> None:
     if len(result.errors) < MAX_REPORTED_ERRORS:
         result.errors.append(message)
 
 
-async def _deactivate_tokens(db: AsyncSession, tokens: list[str]) -> int:
-    """Set ``is_active = False`` on every still-active row for ``tokens``."""
+async def deactivate_push_tokens(db: AsyncSession, tokens: list[str]) -> int:
+    """Set ``is_active = False`` on every still-active row for ``tokens``, in
+    the caller's transaction (no commit) — Expo said the device is no longer
+    registered, so sending to it again only spends a ticket."""
+    if not tokens:
+        return 0
     result = await db.execute(
         update(PushDevice)
         .where(
@@ -146,8 +172,14 @@ async def _deactivate_tokens(db: AsyncSession, tokens: list[str]) -> int:
         )
         .values(is_active=False)
     )
-    await db.commit()
     return int(getattr(result, "rowcount", 0) or 0)
+
+
+async def _deactivate_tokens(db: AsyncSession, tokens: list[str]) -> int:
+    """:func:`deactivate_push_tokens`, committed."""
+    count = await deactivate_push_tokens(db, tokens)
+    await db.commit()
+    return count
 
 
 async def _send_chunk(
@@ -156,9 +188,22 @@ async def _send_chunk(
     messages: list[dict],
     result: PushResult,
     dead_tokens: list[str],
+    tickets_out: list[PushTicket] | None = None,
 ) -> None:
     """POST one chunk (<= :data:`EXPO_MAX_MESSAGES_PER_REQUEST`) and fold its
-    tickets into ``result``. Tickets are positional WITHIN the chunk."""
+    tickets into ``result``. Tickets are positional WITHIN the chunk.
+
+    ``tickets_out`` — when given, one :class:`PushTicket` per token is
+    appended to it, in token order, whatever happened (a refused chunk is an
+    ``error`` ticket for each of its tokens)."""
+
+    def refuse_all(error: str, message: str) -> None:
+        if tickets_out is not None:
+            tickets_out.extend(
+                PushTicket(token=t, status="error", error=error, message=message)
+                for t in tokens
+            )
+
     try:
         response = await client.post(
             EXPO_PUSH_URL,
@@ -170,6 +215,7 @@ async def _send_chunk(
         )
     except Exception as e:
         result.failed += len(tokens)
+        refuse_all("transport", type(e).__name__)
         _add_error(result, f"expo request failed: {type(e).__name__}: {e}")
         logger.warning(
             "push_notification_send_failed", error=str(e), token_count=len(tokens)
@@ -178,6 +224,7 @@ async def _send_chunk(
 
     if response.status_code != 200:
         result.failed += len(tokens)
+        refuse_all(f"http_{response.status_code}", response.text[:200])
         _add_error(
             result, f"expo answered HTTP {response.status_code}: {response.text[:200]}"
         )
@@ -195,6 +242,7 @@ async def _send_chunk(
     tickets = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(tickets, list):
         result.failed += len(tokens)
+        refuse_all("no_ticket", "expo answered 200 without a ticket list")
         request_errors = (
             payload.get("errors") if isinstance(payload, dict) else None
         ) or []
@@ -212,13 +260,36 @@ async def _send_chunk(
         ticket = tickets[index] if index < len(tickets) else None
         if isinstance(ticket, dict) and ticket.get("status") == "ok":
             result.accepted += 1
+            if tickets_out is not None:
+                ticket_id = ticket.get("id")
+                tickets_out.append(
+                    PushTicket(
+                        token=token,
+                        status="ok",
+                        ticket_id=str(ticket_id) if ticket_id else None,
+                    )
+                )
             continue
         result.failed += 1
         if not isinstance(ticket, dict):
+            if tickets_out is not None:
+                tickets_out.append(
+                    PushTicket(token=token, status="error", error="no_ticket")
+                )
             _add_error(result, "expo returned no ticket for a message")
             continue
         details = ticket.get("details")
         error_code = details.get("error") if isinstance(details, dict) else None
+        if tickets_out is not None:
+            message = ticket.get("message")
+            tickets_out.append(
+                PushTicket(
+                    token=token,
+                    status="error",
+                    error=str(error_code) if error_code else "error",
+                    message=str(message) if message else None,
+                )
+            )
         _add_error(
             result, str(ticket.get("message") or error_code or "expo ticket error")
         )
@@ -304,6 +375,99 @@ async def send_push_notifications_with_result(
     else:
         logger.info("push_notifications_sent", count=len(tokens))
     return result
+
+
+async def send_push_tickets(
+    tokens: list[str],
+    title: str,
+    body: str,
+    data: dict | None = None,
+    priority: str = "default",
+    collapse_id: str | None = None,
+) -> list[PushTicket]:
+    """Send via the Expo Push API and return ONE ticket per token, in token
+    order — for a caller that keeps the tickets to poll their receipts later
+    (the spend alerts). Chunked like
+    :func:`send_push_notifications_with_result`; never raises: a transport
+    failure or a non-200 answer comes back as an ``error`` ticket for each
+    token of that chunk, so a caller can record honestly that nothing was
+    accepted. Writes nothing: deactivating a ``DeviceNotRegistered`` token is
+    the caller's (:func:`deactivate_push_tokens`)."""
+    tickets: list[PushTicket] = []
+    if not tokens:
+        return tickets
+    result = PushResult(devices=len(tokens))
+    messages = _build_messages(tokens, title, body, data, priority, collapse_id)
+    dead_tokens: list[str] = []
+    step = EXPO_MAX_MESSAGES_PER_REQUEST
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        for start in range(0, len(tokens), step):
+            await _send_chunk(
+                client,
+                tokens[start : start + step],
+                messages[start : start + step],
+                result,
+                dead_tokens,
+                tickets,
+            )
+    if result.failed:
+        logger.warning(
+            "push_notification_partial_failure",
+            total=len(tokens),
+            errors=result.failed,
+            error_details=result.errors,
+        )
+    else:
+        logger.info("push_notifications_sent", count=len(tokens))
+    return tickets
+
+
+#: Expo's getReceipts takes at most this many ids per call.
+EXPO_MAX_RECEIPT_IDS = 1000
+
+
+async def get_push_receipts(ticket_ids: list[str]) -> dict[str, dict] | None:
+    """Expo's receipts for these tickets: ``{ticket_id: {"status": "ok"}}`` or
+    ``{"status": "error", "error": "DeviceNotRegistered", "message": …}``.
+
+    A ticket absent from the answer has no receipt YET (Expo publishes them
+    within minutes and keeps them about a day). ``None`` means the poll itself
+    failed — UNKNOWN, not "no receipts". At most
+    :data:`EXPO_MAX_RECEIPT_IDS` ids per call.
+    """
+    if not ticket_ids:
+        return {}
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.post(
+                EXPO_RECEIPTS_URL,
+                json={"ids": ticket_ids},
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                },
+            )
+        if response.status_code != 200:
+            logger.warning("push_receipts_api_error", status=response.status_code)
+            return None
+        payload = response.json()
+    except Exception as e:  # noqa: BLE001 — UNKNOWN, retried next tick
+        logger.warning("push_receipts_failed", error=type(e).__name__)
+        return None
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        return None
+    out: dict[str, dict] = {}
+    for ticket_id, receipt in data.items():
+        if not isinstance(receipt, dict):
+            continue
+        details = receipt.get("details") or {}
+        out[ticket_id] = {
+            "status": receipt.get("status"),
+            "error": details.get("error") if isinstance(details, dict) else None,
+            "message": receipt.get("message"),
+        }
+    return out
 
 
 async def send_push_notifications(

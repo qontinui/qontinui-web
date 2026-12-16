@@ -789,7 +789,6 @@ describe("HttpClient X-Qontinui-Active-Tenant forwarding", () => {
     // (backend/tests/test_active_tenant_prefix_drift_guard.py): each resolves
     // the caller's tenant, so a missing entry serves the home project.
     "https://api.test/api/v1/admin/prompt-injections?limit=50",
-    "https://api.test/api/v1/design-policies",
     "https://api.test/api/v1/digital-twin/subspaces",
     "https://api.test/api/v1/memory/records",
     // The image store: rows and object keys are the active tenant's.
@@ -813,6 +812,9 @@ describe("HttpClient X-Qontinui-Active-Tenant forwarding", () => {
     // The presentation scope: its row is the selected project's, so a missing
     // entry would redact a presentation of one project by another's lists.
     "https://api.test/api/v1/presentation/scope",
+    // The CI-node switch: its role read is the selected project's roster, so
+    // a missing entry would read a multi-tenant operator's home roster.
+    "https://api.test/api/v1/devenv/machines/00000000-0000-0000-0000-000000000001/ci-node",
   ];
 
   for (const url of SCOPED_URLS) {

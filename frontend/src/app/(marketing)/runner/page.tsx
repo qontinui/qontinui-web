@@ -120,43 +120,25 @@ export default function RunnerPage() {
         </div>
       </section>
 
-      {/* Code Signing Info */}
+      {/* Security and verification */}
       <section className="container mx-auto px-4 py-16">
         <div className="max-w-4xl mx-auto bg-primary/10 border border-primary/30 rounded-lg p-8">
           <h2 className="text-2xl font-bold mb-4 text-foreground">
-            Security & Code Signing
+            Security & verification
           </h2>
-          <p className="text-muted-foreground mb-4">
-            All Windows installers for Qontinui Runner are digitally signed by
-            the{" "}
-            <a
-              href="https://signpath.io/"
+          <p className="text-muted-foreground">
+            Windows and macOS installers are not yet platform code-signed, so
+            SmartScreen and Gatekeeper warn on first install (see the{" "}
+            <Link
+              href="/docs/runner/installation"
               className="text-primary hover:underline"
-              target="_blank"
-              rel="noopener noreferrer"
             >
-              SignPath Foundation
-            </a>
-            , a non-profit organization providing free code signing for open
-            source projects.
+              installation guide
+            </Link>
+            ). Each release publishes SHA-256 checksums (checksums-*.txt).
+            Windows update packages are signed with the Runner&apos;s updater
+            key, which the app verifies before installing an update.
           </p>
-          <p className="text-muted-foreground mb-4">
-            macOS releases are signed and notarized by Apple using our Developer
-            ID certificate to ensure authenticity and security.
-          </p>
-          <details className="text-sm text-muted-foreground">
-            <summary className="cursor-pointer font-semibold hover:text-foreground">
-              View certificate details
-            </summary>
-            <div className="mt-4 bg-card p-4 rounded border border-border">
-              <p className="font-mono text-xs">
-                Subject: CN=SignPath Foundation, O=SignPath Foundation, L=Lewes,
-                S=Delaware, C=US
-              </p>
-              <p className="font-mono text-xs mt-2">Issuer: DigiCert</p>
-              <p className="font-mono text-xs mt-2">Algorithm: SHA256</p>
-            </div>
-          </details>
         </div>
       </section>
 

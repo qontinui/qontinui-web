@@ -562,9 +562,10 @@ function handleCspViolation(ev: SecurityPolicyViolationEvent): void {
  * failures is this beacon's stated purpose — a CORS block is the worked
  * example in its own header, and `beacon.test.ts` pins that behaviour. So the
  * rule cannot be "only our own hosts". What is actually noise is the analytics
- * the app itself embeds (`@next/third-parties/google` in `app/layout.tsx`):
- * those requests are blocked by ad-blockers and tracking protection on a large
- * fraction of loads, which says nothing about this app's health.
+ * the app itself embeds (`components/marketing-analytics.tsx`, mounted only in
+ * documents entered on a marketing page): those requests are blocked by
+ * ad-blockers and tracking protection on a large fraction of loads, which says
+ * nothing about this app's health.
  *
  * Suffix-matched so regional shards (`region1.google-analytics.com`) are
  * covered without enumerating them. Extend per-deployment with

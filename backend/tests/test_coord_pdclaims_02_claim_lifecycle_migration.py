@@ -11,8 +11,9 @@ chain is WELL-FORMED instead.
 
 Without a database (always runs): chain wiring, the two-value vocabulary, no
 backfill DML and no removal on the upgrade path, nothing coord's re-point
-planner refuses (its clause E6 — the refusal that stranded qontinui-web#1624),
-and the column-drop guard reading the upgrade as dropping nothing.
+planner refuses (its clause E6 — the refusal that stranded qontinui-web#1624,
+read by the shared harness's pinned scan, stricter than E6), and the
+column-drop guard reading the upgrade as dropping nothing.
 
 With a database (``QONTINUI_TEST_PG=host:port`` or ``QONTINUI_TEST_PG_DSN``;
 skipped otherwise): column shape, existing rows land ``aspirational`` with no
@@ -37,10 +38,13 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    declared_parent_revision_id,
+    destructive_words_outside_downgrade,
     ephemeral_database,
     load_revision_module,
     run_alembic,
     scalar,
+    statement_shape,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -62,22 +66,6 @@ _NEW_COLUMNS: tuple[tuple[str, str, bool, str | None], ...] = (
     ("established_by", "text", True, None),
 )
 
-# A Python transcription of coord's E6 destructive-token regex
-# (qontinui-coord crates/coord/src/alembic_repoint_plan.rs DESTRUCTIVE_TOKENS),
-# matched over lowercased, whitespace-collapsed text outside downgrade(). It
-# omits that module's index-retry excuse, so it is at least as strict.
-_E6_TOKENS = re.compile(
-    r"\.drop_"
-    r"|\bdrop_(?:table|column|index|constraint|schema)\("
-    r"|\bdrop(?:table|index|constraint|schema|column|sequence)\b"
-    r"|\bdrop (?:materialized view|table|column|schema|index|constraint|type|view"
-    r"|sequence|function|procedure|trigger|extension|database)\b"
-    r"|\btruncate\b"
-    r"|\bdelete from\b"
-    r"|\bdelete ?\("
-    r"|\balter table\b[^;]{0,300}?\bdrop\b"
-)
-
 _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),
     reason=(
@@ -95,12 +83,12 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _declared_parent() -> str:
-    parent = load_revision_module(
-        _revision_path(), "_test_coord_pdclaims_02_parent"
-    ).down_revision
-    assert isinstance(parent, str) and parent, f"down_revision is {parent!r}"
-    return parent
+def _parent_revision_id() -> str:
+    """This revision's one ``down_revision``, read by the head gate's parser.
+
+    Never hardcoded: coord re-points ``down_revision`` at land time.
+    """
+    return declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
 
 
 def _function(name: str) -> ast.FunctionDef:
@@ -109,34 +97,6 @@ def _function(name: str) -> ast.FunctionDef:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             return node
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
-
-
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
-def _outside_downgrade(source: str) -> str:
-    """The text coord's E6 scans: everything but the column-0 downgrade() body."""
-    out: list[str] = []
-    in_downgrade = False
-    for line in source.splitlines():
-        if in_downgrade:
-            if not line[:1] or line[0].isspace() or line.startswith("#"):
-                continue
-            in_downgrade = False
-        # Same predicate as coord's is_downgrade_def: `def downgrade` then `(`.
-        if re.match(r"(?:async )?def downgrade\s*\(", line):
-            in_downgrade = True
-            continue
-        out.append(line)
-    return "\n".join(out)
 
 
 # ---------------------------------------------------------------------------
@@ -152,7 +112,7 @@ def test_revision_id_is_wired() -> None:
 
 
 def test_the_declared_parent_is_exactly_one_real_sibling() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     pattern = re.compile(
         rf'^revision(?:: str)?\s*=\s*["\']{re.escape(parent)}["\']', re.M
     )
@@ -168,11 +128,11 @@ def test_the_declared_parent_is_exactly_one_real_sibling() -> None:
 def test_docstring_header_agrees_with_the_declared_parent() -> None:
     source = _revision_source()
     assert re.search(rf"^Revision ID: {re.escape(_REVISION_ID)}$", source, re.M)
-    assert re.search(rf"^Revises: {re.escape(_declared_parent())}$", source, re.M)
+    assert re.search(rf"^Revises: {re.escape(_parent_revision_id())}$", source, re.M)
 
 
 def test_upgrade_adds_the_three_columns_and_nothing_else() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
+    up = "\n".join(statement_shape(_function("upgrade")))
     assert not re.search(r"\b(DROP|UPDATE|DELETE|INSERT|TRUNCATE)\b", up, re.I)
     added = re.findall(r"ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+(\w+)", up, re.I)
     assert added == [c[0] for c in _NEW_COLUMNS], added
@@ -187,19 +147,28 @@ def test_upgrade_adds_the_three_columns_and_nothing_else() -> None:
 
 
 def test_downgrade_reverses_every_column_and_the_invariant() -> None:
-    down = "\n".join(_sql_literals(_function("downgrade")))
+    down = "\n".join(statement_shape(_function("downgrade")))
     for name, _, _, _ in _NEW_COLUMNS:
         assert re.search(rf"DROP\s+COLUMN\s+IF\s+EXISTS\s+{name}\b", down), name
     assert re.search(rf"DROP\s+CONSTRAINT\s+IF\s+EXISTS\s+{_CK_ESTABLISHED}\b", down)
 
 
 def test_nothing_outside_downgrade_trips_coords_repoint_e6() -> None:
-    normalized = " ".join(_outside_downgrade(_revision_source()).lower().split())
-    hits = [
-        normalized[max(0, m.start() - 40) : m.end() + 20]
-        for m in _E6_TOKENS.finditer(normalized)
-    ]
-    assert not hits, hits
+    """The shared harness scan, pinned per E6 token form by
+    ``test_alembic_harness_revision_scans.py``. Its one named exception is a
+    module with an f-string quoting inside a replacement field, so this
+    revision carries no f-string (nor, on Python 3.14+, t-string) at all."""
+    tree = ast.parse(_revision_source(), filename=str(_revision_path()))
+    template_kinds = tuple(
+        kind
+        for kind in (ast.JoinedStr, getattr(ast, "TemplateStr", None))
+        if kind is not None
+    )
+    assert not any(isinstance(node, template_kinds) for node in ast.walk(tree)), (
+        "an f-string or t-string can make E6 read prose this scan skips; "
+        "see the harness"
+    )
+    assert destructive_words_outside_downgrade(_revision_source()) == []
 
 
 def test_the_drop_guard_reads_the_upgrade_path_as_dropping_nothing() -> None:
@@ -252,7 +221,7 @@ def _set(engine: Engine, claim_id: str, assignments: str) -> None:
 
 @_needs_pg
 def test_shape_existing_rows_and_both_checks() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "pdclaims02_shape") as (
         engine,
         db_url,
@@ -333,7 +302,7 @@ def test_shape_existing_rows_and_both_checks() -> None:
 
 @_needs_pg
 def test_up_down_up_leaves_no_residue() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "pdclaims02_rt") as (
         engine,
         db_url,
