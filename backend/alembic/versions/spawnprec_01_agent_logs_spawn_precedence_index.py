@@ -9,7 +9,7 @@ Phase 3 of plan
 (qontinui/qontinui-coord#5246). coord authors zero DDL
 (``[policy: alembic-sole-authorship]``), so the index its jump-count read plans
 on lands here first, and this revision should deploy BEFORE that coord PR, whose
-read runs on every spawn take. Hand-authored; ``alembic revision
+read runs inside the spawn take. Hand-authored; ``alembic revision
 --autogenerate`` was not run and is never run against ``coord.*``.
 
 The read it serves
@@ -18,7 +18,8 @@ The read it serves
 A reserve hold records its contested decision as a ``spawn_precedence`` row in
 ``coord.agent_logs`` (typed ``device_id``, ``payload->>'decision'``). coord's
 ``JUMP_COUNTS_SQL`` then counts the recent ones for one device, INSIDE the
-device-locked spawn take, on every take::
+device-locked spawn take for a tenant with a jump-tagged item or an armed
+reserve, and from the scan and pull readings outside it::
 
     SELECT count(*) FROM coord.agent_logs a
      WHERE a.device_id = $1 AND a.tenant_id = $3
@@ -29,19 +30,23 @@ device-locked spawn take, on every take::
 ``coord.agent_logs`` is the fleet-wide structured log of every agent run. No
 existing index on it serves this read: the general ones
 (``idx_agent_logs_agent``, ``_session``, ``_recent``, ``_tenant_id``) do not
-lead on ``device_id``; the partial ones are for other events
+lead on ``(tenant_id, device_id)``; the partial ones are for other events
 (``coord_subprojects_02``'s ``session_reported`` index, and ``lacap_01`` /
 ``cfo_02``'s ``idx_agent_logs_deferred_load_retire_device`` for the
 deferred-load refusal events). Without this index the count is a scan of the
 log while the device's spawn lock is held.
 
-The index is ``(device_id, tenant_id, occurred_at DESC)`` PARTIAL on
+The index is ``(tenant_id, device_id, occurred_at DESC)`` PARTIAL on
 ``event = 'spawn_precedence'``, so it is the size of the precedence population,
 not of the log. The query's ``event = 'spawn_precedence'`` matches the
 predicate exactly, which is what lets the planner prove the partial index
 applies. The ``payload->>'decision'`` filter is a recheck; it is deliberately
 not in the predicate, so a later decision value counted by a sibling read
-still plans on the same index.
+still plans on the same index. The key leads on ``tenant_id`` so #5246's
+second reader, the per-tenant hourly ``launch_budget`` read
+(``tenant_id = $1 AND device_id IS NOT NULL``, grouped by device), ranges on
+the same index; the jump count has equalities on both leading columns, so the
+order costs it nothing.
 
 What the ``occurred_at`` column does: #5246 binds the window's anchor as a
 parameter (``$4::timestamptz - ...``), never the VOLATILE ``clock_timestamp()``,
@@ -151,7 +156,7 @@ def upgrade() -> None:
             """
             CREATE INDEX CONCURRENTLY IF NOT EXISTS
                 idx_agent_logs_spawn_precedence_device
-            ON coord.agent_logs (device_id, tenant_id, occurred_at DESC)
+            ON coord.agent_logs (tenant_id, device_id, occurred_at DESC)
             WHERE event = 'spawn_precedence'
             """
         )
