@@ -239,8 +239,14 @@ jobs:
   dag-snapshot:
     # Best-effort reporter: a parse + one POST. Same cap as alembic-heads.
     timeout-minutes: 5
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_ALEMBIC_GRAPH_CHECK || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    # COORD_INGEST_TOKEN is a `production` ENVIRONMENT secret (as it was for
+    # migrate.yml's migrate job), so this job names the environment. Hosted
+    # only, never the shared self-hosted light lane: a production-environment
+    # secret is not handed to a shared pool. The environment admits main only,
+    # and this workflow runs only on main pushes and dispatches.
+    environment: production
+    # coord-pools: [ubuntu-latest]
+    runs-on: ubuntu-latest
     # This job only reads the tree.
     permissions:
       contents: read
@@ -269,6 +275,10 @@ jobs:
           # Scratch files live in the per-job $RUNNER_TEMP, not /tmp: on a
           # persistent self-hosted runner /tmp is shared across jobs.
           export SNAP_DIR="${RUNNER_TEMP:-/tmp}"
+          if [ -z "${COORD_INGEST_TOKEN:-}" ]; then
+            echo "::warning::COORD_INGEST_TOKEN is empty (is this job still on the production environment?); DAG snapshot not reported"
+            exit 0
+          fi
           # Map each version file to its INTRODUCING commit (the one that ADDED
           # it) + that commit's date, in ONE git pass (newest-first). Powers
           # per-revision authored_in_sha / authored_at below. Best-effort: a
