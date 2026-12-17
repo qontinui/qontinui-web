@@ -62,7 +62,7 @@ on:
         required: false
         default: ""
       target_environment:
-        description: "Rollback declare metadata (staging/production)"
+        description: "Rollback metadata coord's rollback dispatch sends (unused: rollback mode is refused on the Nilan path)"
         required: false
         default: "production"
       correlation_id:
