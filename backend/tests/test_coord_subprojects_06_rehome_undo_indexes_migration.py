@@ -59,7 +59,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "coord_subprojects_06_rehome_undo_indexes"
-_PARENT_REVISION_ID = "twin_12_mobile_release_surfaces"
+_PARENT_REVISION_ID = "spawnprec_01_agent_logs_precedence_index"
 _REVISION_FILE = (
     Path(__file__).resolve().parent.parent
     / "alembic"

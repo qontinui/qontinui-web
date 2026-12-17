@@ -1,7 +1,7 @@
 """coord.subproject_members: two indexes for the subprojects re-home-undo read
 
 Revision ID: coord_subprojects_06_rehome_undo_indexes
-Revises: twin_12_mobile_release_surfaces
+Revises: spawnprec_01_agent_logs_precedence_index
 Create Date: 2026-12-16
 
 Phase 2 (web half) of plan
@@ -99,7 +99,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_subprojects_06_rehome_undo_indexes"
-down_revision = "twin_12_mobile_release_surfaces"
+down_revision = "spawnprec_01_agent_logs_precedence_index"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
