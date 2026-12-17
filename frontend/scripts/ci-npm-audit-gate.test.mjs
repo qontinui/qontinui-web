@@ -575,11 +575,54 @@ describe("arm 6 — an unparseable audit report fails as UNKNOWN", () => {
   });
 
   it("names the side that could not be audited, so a BASE outage is not read as HEAD's fault", async () => {
-    const r = await runGate(changed("{not json", report([high("left-pad")])).deps);
-    expect(r.exitCode).toBe(EXIT.noVerdict);
-    expect(r.lines.join("\n")).toMatch(/could not audit: the report is not JSON .*\(the BASE audit\)/);
     const head = await runGate(unchanged("{not json").deps);
-    expect(head.lines.join("\n")).toContain("(the HEAD audit)");
+    expect(head.lines).toHaveLength(1);
+    expect(head.lines[0]).toMatch(/could not audit: the report is not JSON .*\(the HEAD audit\) \(UNKNOWN; /);
+    expect(head.lines[0]).toContain("This is not a clean result: the tree was not judged, and no advisory is listed because none was read.");
+  });
+
+  it("with BASE's audit unreadable and nothing failing at HEAD, ends with no verdict and says HEAD's audit was read", async () => {
+    // HEAD's one high is waived, so the absolute arm fires on nothing.
+    const h = changed("{not json", report([high("left-pad")]), [waiver(G.a, "left-pad")]);
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(EXIT.noVerdict);
+    expect(r.verdict).toBe("unknown");
+    expect(r.fired).toEqual([]);
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0]).toMatch(
+      /^npm-audit-gate: FAIL \(no verdict\) — could not audit: the report is not JSON .*\(the BASE audit\) \(UNKNOWN; re-run the job, and if the npm registry is down, wait for it\)\. /,
+    );
+    expect(r.lines[0]).toContain(
+      "This is not a clean result: HEAD's audit was read and the absolute arm fired on nothing, but the diff arm, which compares HEAD's advisories with BASE's, could not be judged, so no advisory is listed.",
+    );
+    expect(r.lines[0]).not.toMatch(/GHSA-|left-pad/);
+    expect(r.annotations).toEqual([expect.stringMatching(/^::error title=npm audit gate::could not audit: .*\(the BASE audit\)/)]);
+    // HEAD's audit read at once, then BASE's tried twice.
+    expect(h.audited.map((f) => f["package-lock.json"])).toEqual([LOCK_B, LOCK_A, LOCK_A]);
+  });
+
+  it("with BASE's audit unreadable, still fails on the absolute arm, listing what fails, with the diff arm shown UNKNOWN", async () => {
+    const r = await runGate(changed("{not json", report([high("left-pad")])).deps);
+    expect(r.exitCode).toBe(EXIT.absolute);
+    expect(r.fired).toEqual(["absolute"]);
+    expect(linesWith(r, "left-pad", G.a, STATE.pastGrace)).toHaveLength(1);
+    const unknown = r.lines.filter((l) => l.startsWith("  UNKNOWN: "));
+    expect(unknown).toHaveLength(1);
+    expect(unknown[0]).toMatch(
+      /^  UNKNOWN: could not audit: the report is not JSON .*\(the BASE audit\) \(UNKNOWN; re-run the job, and if the npm registry is down, wait for it\); this arm was not judged\.$/,
+    );
+    expect(r.lines.join("\n")).not.toContain("skipped: ");
+    expect(r.lines).toContain("FAIL: arm(s) fired: absolute (exit 4).");
+    expect(r.lines.at(-1)).toBe("The diff arm was not judged (UNKNOWN, above): with these fixed, the run has no verdict until the BASE audit can be read.");
+    expect(r.annotations).toContainEqual(
+      expect.stringMatching(/^::warning title=npm audit gate \(diff arm\)::could not audit: .*\(the BASE audit\) .*; this arm was not judged$/),
+    );
+  });
+
+  it("with BASE's audit unreadable and none of the waived pairs reported at HEAD, ends on the waivers' check", async () => {
+    const r = await runGate(changed("{not json", report([]), [waiver(G.a, "left-pad")]).deps);
+    expect(r.exitCode).toBe(EXIT.noVerdict);
+    expect(r.verdict).toBe("waived-pairs-absent");
   });
 
   it("passes when the second attempt reads a report", async () => {
@@ -908,13 +951,33 @@ function fakeGit({ head = "1".repeat(40), mergeBases = {}, ancestors = [], paren
 }
 
 describe("resolveBase — BASE for each Actions event", () => {
-  it.each(["schedule", "workflow_dispatch"])("has no BASE for a %s run, says why, and touches no git", (eventName) => {
+  it("has no BASE for a schedule run, says why, and touches no git", () => {
     const git = fakeGit();
-    const r = resolveBase({ eventName, ref: "refs/heads/main" }, git);
-    expect(r.base).toBeNull();
-    expect(r.how).toContain(`a ${eventName} run has no change to compare`);
-    expect(r.how).toContain("the diff arm is skipped");
+    expect(resolveBase({ eventName: "schedule", ref: "refs/heads/main" }, git)).toEqual({
+      base: null,
+      how: "a schedule run has no change to compare: it judges the tree as it stands, so the diff arm is skipped and only the absolute arm runs.",
+    });
     expect(git.calls).toEqual([]);
+  });
+
+  it("refuses an event or a ref frontend-npm-audit.yml does not run on, before any git call (exit 2)", () => {
+    // Literals: the workflow runs on pull_request, a push to main and schedule only.
+    for (const [ctx, named] of [
+      [{ eventName: "workflow_dispatch", ref: "refs/heads/main" }, "workflow_dispatch on refs/heads/main"],
+      [{ eventName: "push", ref: "refs/heads/develop", before: "4".repeat(40) }, "push on refs/heads/develop"],
+      [{ eventName: "push", ref: "refs/heads/merge-candidate/x" }, "push on refs/heads/merge-candidate/x"],
+      [{ eventName: "push", ref: "refs/tags/main" }, "push on refs/tags/main"],
+      [{ eventName: "push" }, "push on no ref"],
+      [{ eventName: "merge_group", ref: "refs/heads/gh-readonly-queue/main/pr-1" }, "merge_group on refs/heads/gh-readonly-queue/main/pr-1"],
+      [{ ref: "refs/heads/main" }, "an unnamed event on refs/heads/main"],
+    ]) {
+      const git = fakeGit();
+      const e = thrown(() => resolveBase(ctx, git));
+      expect(e).toBeInstanceOf(GateUsageError);
+      expect(exitForError(e)).toBe(2);
+      expect(e.message).toBe(`this gate runs on pull_request, a push to main and schedule (frontend-npm-audit.yml); ${named} is none of them`);
+      expect(git.calls).toEqual([]);
+    }
   });
 
   it("uses the merge-base with the PR base on pull_request", () => {
@@ -929,15 +992,17 @@ describe("resolveBase — BASE for each Actions event", () => {
     expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before }, fakeGit({ ancestors: [before] })).base).toBe(before);
   });
 
-  it("refuses an unknown BASE on a non-trunk ref rather than comparing the last commit, and ends the run with no verdict when main's fetch fails", () => {
-    const ref = "refs/heads/merge-candidate/x";
+  it("falls back to HEAD^ on a push to main when origin names no main, and ends the run with no verdict when main's fetch fails", () => {
+    const push = { eventName: "push", ref: "refs/heads/main", before: "0".repeat(40) };
     const tip = "6".repeat(40);
-    // origin has no refs/heads/main: BASE is UNKNOWN, a usage-class failure (exit 2).
-    const unread = thrown(() => resolveBase({ eventName: "push", ref }, fakeGit({ mainTip: null })));
-    expect(unread).toBeInstanceOf(GateUsageError);
-    expect(unread.message).toBe(`UNKNOWN BASE for ${ref}: origin has no refs/heads/main`);
+    // origin has no refs/heads/main: no merge-base to take, so the push's LAST RESORT.
+    const logs = [];
+    const unread = fakeGit({ mainTip: null });
+    expect(resolveBase(push, unread, (l) => logs.push(l))).toEqual({ base: "2".repeat(40), how: "HEAD^ (LAST RESORT)" });
+    expect(unread.calls.some((x) => x[0] === "mergeBase")).toBe(false);
+    expect(logs.some((l) => l.startsWith("::warning title=npm audit gate::BASE fell back to HEAD^"))).toBe(true);
     // origin named main's tip and fetching it failed: git's failure, not an answer (exit 1).
-    const failed = thrown(() => resolveBase({ eventName: "push", ref }, fakeGit({ fetchOk: (shas) => !shas.includes(tip) })));
+    const failed = thrown(() => resolveBase(push, fakeGit({ fetchOk: (shas) => !shas.includes(tip) })));
     expect(failed).toBeInstanceOf(Error);
     expect(failed).not.toBeInstanceOf(GateUsageError);
     expect(failed.message).toBe(`git fetch of origin/main ${tip} failed`);
@@ -948,7 +1013,7 @@ describe("resolveBase — BASE for each Actions event", () => {
     const tip = "6".repeat(40);
     const m = "5".repeat(40);
     const git = fakeGit({ mergeBases: { [tip]: m } });
-    expect(resolveBase({ eventName: "push", ref: "refs/heads/merge-candidate/x" }, git)).toEqual({ base: m, how: `merge-base of HEAD with origin/main ${tip}` });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: "0".repeat(40) }, git)).toEqual({ base: m, how: `merge-base of HEAD with origin/main ${tip}` });
     expect(git.calls.filter((x) => x[0] !== "revParse")).toEqual([
       ["fetch", ["1".repeat(40)], { depth: 2, refetch: true }],
       ["remoteTip", "refs/heads/main"],
@@ -1230,9 +1295,10 @@ describe("resolveBase — what a shallow CI clone has to fetch", () => {
   });
 
   it("fetches main's tip by the sha `git ls-remote` reads for it, deepening with that sha as a tip", () => {
+    // A push that created main (an all-zero `before`), with origin's main since moved to another line.
     const parents = { ...chain("m", 10), "x-0": ["m-6"], "x-1": ["x-0"] };
     const git = shallowClone(parents, { head: "x-1", main: "m-9" });
-    expect(resolveBase({ eventName: "push", ref: "refs/heads/merge-candidate/x" }, git)).toEqual({
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: "0".repeat(40) }, git)).toEqual({
       base: shaOf("m-6"),
       how: `merge-base of HEAD with origin/main ${shaOf("m-9")}`,
     });
@@ -1245,11 +1311,15 @@ describe("resolveBase — what a shallow CI clone has to fetch", () => {
     expect(git.fetches().flatMap(([shas]) => shas).every((s) => SHA_RE.test(s))).toBe(true);
   });
 
-  it("refuses a non-trunk ref whose history shares no commit with main, after deepening as far as it goes", () => {
+  it("falls back to HEAD^, with a warning, when a pushed main shares no commit with origin's main, after deepening as far as it goes", () => {
+    const logs = [];
     const git = shallowClone({ ...chain("m", 5), ...chain("x", 5) }, { head: "x-4", main: "m-4" });
-    expect(() => resolveBase({ eventName: "push", ref: "refs/heads/merge-candidate/x" }, git)).toThrow(
-      "UNKNOWN BASE for refs/heads/merge-candidate/x: no merge-base between HEAD and origin/main, with the history deepened as far as it goes",
-    );
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: "0".repeat(40) }, git, (l) => logs.push(l))).toEqual({
+      base: shaOf("x-3"),
+      how: "HEAD^ (LAST RESORT)",
+    });
+    expect(git.calls.filter((x) => x[0] === "remoteTip")).toEqual([["remoteTip", "refs/heads/main"]]);
+    expect(logs.some((l) => l.startsWith("::warning title=npm audit gate::BASE fell back to HEAD^"))).toBe(true);
   });
 });
 
@@ -1302,21 +1372,20 @@ describe("resolveBase — a fetch that git runs and that fails ends the run with
     expect(git.fetches().at(-1)).toEqual([[shaOf("m-11")], { depth: 1 }]);
   });
 
-  it("throws at a failed fetch of origin/main's tip, on a trunk ref and on a non-trunk ref alike", () => {
+  it("throws at a failed fetch of origin/main's tip, rather than falling back to HEAD^", () => {
     const failMain = (shas) => shas.includes(shaOf("m-9"));
-    // A trunk ref used to fall back to HEAD^ here, and a non-trunk ref to refuse BASE as a usage error (exit 2).
-    const develop = shallowClone({ ...chain("m", 10), ...chain("d", 4, "m-5") }, { head: "d-3", main: "m-9", failFetch: failMain });
-    expect(failure(() => resolveBase({ eventName: "push", ref: "refs/heads/develop", before: "0".repeat(40) }, develop))).toBe(
+    // A push used to fall back to HEAD^ here.
+    const git = shallowClone({ ...chain("m", 10), ...chain("d", 4, "m-5") }, { head: "d-3", main: "m-9", failFetch: failMain });
+    expect(failure(() => resolveBase({ eventName: "push", ref: "refs/heads/main", before: "0".repeat(40) }, git))).toBe(
       `git fetch of origin/main ${shaOf("m-9")} failed`,
     );
-    const candidate = shallowClone({ ...chain("m", 10), "x-0": ["m-6"], "x-1": ["x-0"] }, { head: "x-1", main: "m-9", failFetch: failMain });
-    expect(failure(() => resolveBase({ eventName: "push", ref: "refs/heads/merge-candidate/x" }, candidate))).toBe(`git fetch of origin/main ${shaOf("m-9")} failed`);
   });
 
   it("reads a push's `before` that cannot be fetched as gone, as after a force push, and takes the merge-base with main instead", () => {
     const logs = [];
+    // origin's main has since moved to another line (m-9), so the merge-base with it is below HEAD.
     const git = shallowClone({ ...chain("m", 10), ...chain("d", 4, "m-5") }, { head: "d-3", main: "m-9", failFetch: (shas) => shas.includes(shaOf("d-1")) });
-    expect(resolveBase({ eventName: "push", ref: "refs/heads/develop", before: shaOf("d-1") }, git, (l) => logs.push(l))).toEqual({
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: shaOf("d-1") }, git, (l) => logs.push(l))).toEqual({
       base: shaOf("m-5"),
       how: `merge-base of HEAD with origin/main ${shaOf("m-9")}`,
     });

@@ -8,10 +8,10 @@
  *       fails, with the state `new at HEAD`: this change introduced it.
  *       Skipped, with no audit of BASE, when frontend/package.json and
  *       frontend/package-lock.json are byte-identical at BASE and HEAD, and
- *       skipped when the run has no BASE (a `schedule` or `workflow_dispatch`
- *       run judges the tree as it stands; the output says so). Waivers do NOT
- *       cover this arm: a change that adds a vulnerable dependency is stopped
- *       at that change.
+ *       skipped when the run has no BASE (a `schedule` run judges the tree as
+ *       it stands; the output says so). Waivers do NOT cover this arm: a
+ *       change that adds a vulnerable dependency is stopped at that change.
+ *       When BASE's audit cannot run, this arm is UNKNOWN (the audit, below).
  *   (b) ABSOLUTE arm, always run — any advisory at HEAD that no valid waiver
  *       covers fails once its grace has ended (a waiver covers an advisory
  *       only in the dependency scope it was judged in: Waivers, below):
@@ -148,7 +148,12 @@
  * Each audit is tried twice. An
  * audit that cannot run (registry unreachable, lock unreadable, report
  * unparseable, count check failed) is UNKNOWN, never clean: the gate prints
- * `could not audit: <reason>`, lists no advisory, and exits 1.
+ * `could not audit: <reason>`, naming the side (the HEAD audit or the BASE
+ * audit), lists no advisory, and exits 1. BASE's is audited after HEAD's,
+ * so when it cannot run, HEAD's was read and only the diff arm, which
+ * compares the two, is UNKNOWN: a run the absolute arm fails keeps that
+ * verdict (exit 4), lists what it fails on and shows the diff arm UNKNOWN,
+ * and any other run ends as above, saying that HEAD's audit was read.
  * So is a run that would pass while the audit at HEAD reports none of the
  * (package, GHSA) pairs the valid waivers name: each waiver names a pair an
  * audit reported when it was written, and an answer that came back empty
@@ -194,9 +199,11 @@
  *        holds it (the push's `before`, the PR base, or main's tip, which
  *        `git ls-remote` reads), then the shallow history deepened by 50 and
  *        by 1000 commits, and the whole history only when those do not reach
- *        the comparison point; a `schedule` or `workflow_dispatch` run has no
- *        BASE. A git command that fails there (it did not run, was killed, or
- *        exited with a status that is not one of its command's answers) ends
+ *        the comparison point; a `schedule` run has no BASE, and an event
+ *        the workflow does not run on (any but pull_request, a push to main
+ *        and schedule) is refused. A git command that fails there (it did
+ *        not run, was killed, or exited with a status that is not one of its
+ *        command's answers) ends
  *        the run with no verdict (exit 1) instead of falling back to a weaker
  *        BASE; the one fetch whose failure is an answer is the push's
  *        `before` (branchBase says why). Outside Actions it is
@@ -218,15 +225,16 @@
  *
  * Exit codes:
  *   0  pass: neither arm fired
- *   1  no verdict, which FAILS the gate: the audit could not be performed,
- *      or a run that would pass reported none of the pairs the valid
- *      waivers name (`could not audit`, UNKNOWN), the waivers file is not a
- *      JSON array,
+ *   1  no verdict, which FAILS the gate: the audit could not be performed
+ *      (at BASE, only when the absolute arm does not fire: a run it fails
+ *      exits 4), or a run that would pass reported none of the pairs the
+ *      valid waivers name (`could not audit`, UNKNOWN), the waivers file is
+ *      not a JSON array,
  *      the run budget ran out (RUN_BUDGET_MS), or an unexpected error such as
  *      a failed git read or BASE fetch
  *   2  bad usage, an unresolvable revision, an event sha that is not 40
- *      lowercase hex characters, or BASE could not be determined (UNKNOWN —
- *      never a pass)
+ *      lowercase hex characters, an event or ref the workflow does not run
+ *      on, or BASE could not be determined (UNKNOWN — never a pass)
  *   3  the DIFF arm fired (only)
  *   4  the ABSOLUTE arm fired (only) — an unwaived advisory past its grace,
  *      an invalid waiver, or an advisory that a valid waiver names but does
@@ -293,13 +301,12 @@ export const STATE = {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SEVERITY_ORDER = ["critical", "high", "moderate", "low", "info"];
 const MAX_NODES_SHOWN = 3;
-const TRUNK_BRANCHES = new Set(["main", "develop"]);
 /** The clone's own view of main: a local run's merge-base reads it, and nothing fetches it. */
 const MAIN_REF = "refs/remotes/origin/main";
 /** A full commit sha as git prints it: the only form an event sha may take, and the only thing the gate fetches. */
 const SHA_RE = /^[0-9a-f]{40}$/;
-/** Events with no change to compare: the diff arm is skipped and only the absolute arm runs. */
-const NO_BASE_EVENTS = new Set(["schedule", "workflow_dispatch"]);
+/** The ref of the one push frontend-npm-audit.yml runs on; resolveBase refuses a push to any other. */
+const MAIN_PUSH_REF = "refs/heads/main";
 // Case-insensitive, as the matchers that compare a waiver with an advisory are.
 const GHSA_RE = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/i;
 const GHSA_URL_RE = /^https:\/\/github\.com\/advisories\/(GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\/?$/i;
@@ -850,8 +857,21 @@ function failingTail(a, reason, now) {
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 const none = (rows) => (rows.length ? rows : ["  (none)"]);
 
-/** Pure verdict over the two arms. `diff` is null when the arm was skipped. */
-export function decide({ diff, absolute, head, now, diffSkippedWhy, unreadableDates = [], waiversNote = "" }) {
+/**
+ * Pure verdict over the two arms. `diff` is null when the arm was skipped,
+ * or when it is UNKNOWN: `diffUnknownWhy` then says why. An arm that fires
+ * decides the run whatever the other is; with nothing fired, an UNKNOWN arm
+ * leaves the run with no verdict, and no advisory is listed.
+ */
+export function decide({ diff, absolute, head, now, diffSkippedWhy, diffUnknownWhy = "", unreadableDates = [], waiversNote = "" }) {
+  if (diffUnknownWhy && !absolute.fired) {
+    return noVerdict(
+      "unknown",
+      couldNotAudit(diffUnknownWhy),
+      "HEAD's audit was read and the absolute arm fired on nothing, but the diff arm, which compares HEAD's advisories with BASE's, " +
+        "could not be judged, so no advisory is listed",
+    );
+  }
   const judged = [...head.values()].filter((a) => isJudged(a.severity)).length;
   const lines = [
     `npm-audit-gate: HEAD has ${head.size} advisories ((package, GHSA) pairs, every scope): ${judged} high/critical judged, ` +
@@ -864,10 +884,10 @@ export function decide({ diff, absolute, head, now, diffSkippedWhy, unreadableDa
     lines.push(datesWarning.line);
     annotations.push(datesWarning.annotation);
   }
-  const diffReport = diffArmReport(diff, diffSkippedWhy, now);
+  const diffReport = diffArmReport(diff, diffSkippedWhy, diffUnknownWhy, now);
   lines.push(...diffReport.lines, ...absoluteArmLines(absolute, now));
   annotations.push(...diffReport.annotations, ...absoluteArmAnnotations(absolute, now));
-  return renderVerdict({ diff, absolute, lines, annotations });
+  return renderVerdict({ diff, absolute, diffUnknownWhy, lines, annotations });
 }
 
 /** The warning, as a line and an annotation, for the advisory dates that could not be read; null when there are none. */
@@ -881,10 +901,16 @@ function unreadableDatesWarning(unreadableDates) {
   return { line: `npm-audit-gate: WARNING — ${msg}`, annotation: `::warning title=npm audit gate::${msg}` };
 }
 
-/** The DIFF arm's lines and annotations: what the change introduces and fixes, or why the arm was skipped. */
-function diffArmReport(diff, diffSkippedWhy, now) {
+/** The DIFF arm's lines and annotations: what the change introduces and fixes, or why the arm was skipped or is UNKNOWN. */
+function diffArmReport(diff, diffSkippedWhy, diffUnknownWhy, now) {
   const lines = ["", "(a) DIFF arm — high/critical advisories this change introduces (waivers do not cover this arm):"];
   const annotations = [];
+  if (diffUnknownWhy) {
+    const msg = `${couldNotAudit(diffUnknownWhy)}; this arm was not judged`;
+    lines.push(`  UNKNOWN: ${msg}.`);
+    annotations.push(`::warning title=npm audit gate (diff arm)::${msg}`);
+    return { lines, annotations };
+  }
   if (diff === null) {
     lines.push(`  skipped: ${diffSkippedWhy}`);
     return { lines, annotations };
@@ -967,7 +993,7 @@ function absoluteArmAnnotations(absolute, now) {
 }
 
 /** The verdict over the arms that fired, with its closing lines, and the exit code: the renderer decide() ends in. */
-function renderVerdict({ diff, absolute, lines, annotations }) {
+function renderVerdict({ diff, absolute, diffUnknownWhy, lines, annotations }) {
   const diffFired = diff !== null && diff.fired;
   const fired = [diffFired && "diff", absolute.fired && "absolute"].filter(Boolean);
   lines.push("");
@@ -982,6 +1008,9 @@ function renderVerdict({ diff, absolute, lines, annotations }) {
       `An advisory past its grace with no fix yet may be waived in ${WAIVERS_FILE} for at most ${WAIVER_MAX_DAYS} days, ` +
       "by a waiver that names the plan and phase that fix it.",
   );
+  if (diffUnknownWhy) {
+    lines.push("The diff arm was not judged (UNKNOWN, above): with these fixed, the run has no verdict until the BASE audit can be read.");
+  }
   return { exitCode, verdict: fired.join("+"), fired, lines, annotations, diff, absolute };
 }
 
@@ -1126,14 +1155,20 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
   throw new AuditUnreadable(`${lastErr.message}${side}`);
 }
 
-function noVerdict(verdict, message, why = "no advisory is listed because none was read") {
+/** A run with no verdict: `message` says why, and `judged` what was judged and why no advisory is listed. */
+function noVerdict(verdict, message, judged = "the tree was not judged, and no advisory is listed because none was read") {
   return {
     exitCode: EXIT.noVerdict,
     verdict,
     fired: [],
-    lines: [`npm-audit-gate: FAIL (no verdict) — ${message}. This is not a clean result: the tree was not judged, and ${why}.`],
+    lines: [`npm-audit-gate: FAIL (no verdict) — ${message}. This is not a clean result: ${judged}.`],
     annotations: [`::error title=npm audit gate::${message}`],
   };
+}
+
+/** The message for an audit that could not run, with its remedy. */
+function couldNotAudit(reason) {
+  return `could not audit: ${reason} (UNKNOWN; re-run the job, and if the npm registry is down, wait for it)`;
 }
 
 /**
@@ -1166,19 +1201,17 @@ export async function runGate({
   if (inputs.result) return inputs.result;
   const { headFiles, baseFiles, waivers, waiversSource, waiversNote } = inputs;
   try {
-    const { headAdvisories, diff, diffSkippedWhy } = await runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, log, pause });
+    const { headAdvisories, diff, diffSkippedWhy, diffUnknownWhy } = await runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, log, pause });
     const unreadableDates = await readDates(headAdvisories, diff, waivers, readDate);
     const absolute = absoluteArm(headAdvisories, waivers, now);
-    const result = decide({ diff, absolute, head: headAdvisories, now, diffSkippedWhy, unreadableDates, waiversNote });
-    // Only a pass is checked against the waivers: a run an arm failed lists what the audit did report.
-    const absent = result.exitCode === EXIT.pass ? waivedPairsAbsent(headAdvisories, waivers, waiversSource) : null;
-    return absent ? noVerdict("waived-pairs-absent", absent, "no advisory is listed because the audit's answer is in doubt") : result;
+    const result = decide({ diff, absolute, head: headAdvisories, now, diffSkippedWhy, diffUnknownWhy, unreadableDates, waiversNote });
+    // Only a run no arm failed is checked against the waivers: a run an arm failed lists what the audit did report.
+    const absent = result.fired.length ? null : waivedPairsAbsent(headAdvisories, waivers, waiversSource);
+    return absent ? noVerdict("waived-pairs-absent", absent, "the tree was not judged, and no advisory is listed because the audit's answer is in doubt") : result;
   } catch (e) {
+    // Only HEAD's audit ends the run here: one at BASE leaves HEAD's read (runAudits).
     if (!(e instanceof AuditUnreadable)) throw e;
-    return noVerdict(
-      "unknown",
-      `could not audit: ${e.message} (UNKNOWN; re-run the job, and if the npm registry is down, wait for it)`,
-    );
+    return noVerdict("unknown", couldNotAudit(e.message));
   }
 }
 
@@ -1227,9 +1260,11 @@ function readGateInputs({ base, head, noBaseWhy, resolveRev, readFile, now, log,
 }
 
 /**
- * runGate's audits: HEAD's always, BASE's only when the gated files differ
- * and BASE has both. Returns { headAdvisories, diff, diffSkippedWhy }, diff
- * null when the arm is skipped. Throws AuditUnreadable.
+ * runGate's audits: HEAD's always, then BASE's only when the gated files
+ * differ and BASE has both. Returns { headAdvisories, diff, diffSkippedWhy,
+ * diffUnknownWhy }, diff null when the arm is skipped, or UNKNOWN because
+ * BASE's audit could not run (diffUnknownWhy says why; HEAD's was read, so
+ * the absolute arm can still be judged). Throws AuditUnreadable for HEAD's.
  */
 async function runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, log, pause }) {
   const toAudit = (files) => ({ "package.json": files[MANIFEST_FILE], "package-lock.json": files[LOCK_FILE] });
@@ -1244,7 +1279,12 @@ async function runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, l
     log(`npm-audit-gate: ${GATED_FILES.join(" or ")} is absent at ${base}; every HEAD advisory counts as introduced.`);
     baseAdvisories = new Map();
   } else {
-    baseAdvisories = await auditWithRetry(toAudit(baseFiles), audit, log, "base", pause);
+    try {
+      baseAdvisories = await auditWithRetry(toAudit(baseFiles), audit, log, "base", pause);
+    } catch (e) {
+      if (!(e instanceof AuditUnreadable)) throw e;
+      return { headAdvisories, diff: null, diffSkippedWhy: "", diffUnknownWhy: e.message };
+    }
   }
   return { headAdvisories, diff: diffArm(baseAdvisories, headAdvisories), diffSkippedWhy: "" };
 }
@@ -1314,18 +1354,27 @@ export const DEEPEN_STEPS = Object.freeze([50, 1000]);
  * the run with no verdict (a plain Error, exit 1) rather than reading as
  * history that does not reach BASE; only the push's `before` fetch takes its
  * false as an answer (branchBase says why).
- * ctx = { eventName, ref, prBaseSha, prHeadSha, before }: each sha that is
- * present must be 40 lowercase hex characters. Returns { base, how }, with
- * base null for a `schedule` or `workflow_dispatch` run (no change to
- * compare); throws GateUsageError for a malformed sha, or when no BASE can be
- * determined.
+ * ctx = { eventName, ref, prBaseSha, prHeadSha, before }: one of the events
+ * frontend-npm-audit.yml runs on (pull_request, a push to main, schedule),
+ * with each sha that is present 40 lowercase hex characters. Returns
+ * { base, how }, with base null for a `schedule` run (no change to compare);
+ * throws GateUsageError for any other event or ref, for a malformed sha, or
+ * when no BASE can be determined.
  */
 export function resolveBase(ctx, git, log = () => {}) {
-  if (NO_BASE_EVENTS.has(ctx.eventName)) {
+  if (ctx.eventName === "schedule") {
     return {
       base: null,
-      how: `a ${ctx.eventName} run has no change to compare: it judges the tree as it stands, so the diff arm is skipped and only the absolute arm runs.`,
+      how: "a schedule run has no change to compare: it judges the tree as it stands, so the diff arm is skipped and only the absolute arm runs.",
     };
+  }
+  // No trigger of the workflow produces any other event or ref: a BASE for one
+  // would be a guess no run has tested, so it is refused rather than made.
+  if (ctx.eventName !== "pull_request" && !(ctx.eventName === "push" && ctx.ref === MAIN_PUSH_REF)) {
+    throw new GateUsageError(
+      "this gate runs on pull_request, a push to main and schedule (frontend-npm-audit.yml); " +
+        `${printable(ctx.eventName ?? "an unnamed event")} on ${printable(ctx.ref ?? "no ref")} is none of them`,
+    );
   }
   checkEventShas(ctx);
   const head = git.revParse("HEAD");
@@ -1415,16 +1464,13 @@ function prBase(ctx, git, deep, log) {
 }
 
 /**
- * BASE for any run but a pull_request's: a push to a trunk branch compares
- * with its `before` when HEAD descends from it; otherwise BASE is HEAD's
- * merge-base with origin's main, and on a trunk branch HEAD^ when that
+ * BASE for a push to main: the push's `before` when HEAD descends from it;
+ * otherwise HEAD's merge-base with origin's main, and HEAD^ when that
  * merge-base is HEAD itself or cannot be found.
  */
 function branchBase(ctx, git, head, deep, log) {
-  const branch = (ctx.ref ?? "").replace(/^refs\/heads\//, "");
-  const trunk = TRUNK_BRANCHES.has(branch);
   const before = ctx.before ?? "";
-  if (ctx.eventName === "push" && trunk && before && !ZERO_SHA.test(before)) {
+  if (before && !ZERO_SHA.test(before)) {
     // The one fetch whose false is an answer, not an error. After a force
     // push origin may no longer serve `before`, and git fetch exits 128 both
     // for that and for a transport failure, so its exit code cannot tell them
@@ -1440,22 +1486,15 @@ function branchBase(ctx, git, head, deep, log) {
     }
   }
   const main = mainMergeBase(git, deep);
-  if (!trunk) {
-    // A non-trunk ref (merge-candidate*) may carry several commits, so HEAD^
-    // would compare only the last one: no fallback, the BASE is UNKNOWN.
-    if (main.unread) throw new GateUsageError(`UNKNOWN BASE for ${ctx.ref ?? "this ref"}: ${main.unread}`);
-    if (!main.base) throw new GateUsageError(`UNKNOWN BASE for ${ctx.ref ?? "this ref"}: no merge-base between HEAD and origin/main, with the history deepened as far as it goes`);
-    return { base: main.base, how: main.how };
-  }
   if (main.base && main.base !== head) return { base: main.base, how: main.how };
-  return headParentBase(ctx, git, deep, branch, log);
+  return headParentBase(git, deep, log);
 }
 
 /**
  * HEAD's merge-base with main as origin has it now: the tip is read with
  * `git ls-remote` and fetched by its sha. Returns { base, how }, base null
- * when there is no merge-base, or { unread: "<why>" } when origin has no
- * refs/heads/main. A failed ls-remote throws (makeRealGit), and so does a
+ * when there is no merge-base or origin has no refs/heads/main. A failed
+ * ls-remote throws (makeRealGit), and so does a
  * failed fetch of the tip: origin has just named that sha, so its fetch
  * failing is an error, not an answer. When the tip is HEAD's child, that
  * fetch cuts HEAD's own history back (resolveBase's git contract), so the
@@ -1463,22 +1502,15 @@ function branchBase(ctx, git, head, deep, log) {
  */
 function mainMergeBase(git, deep) {
   const tip = git.remoteTip("refs/heads/main");
-  if (!tip) return { unread: "origin has no refs/heads/main" };
+  if (!tip) return { base: null, how: "origin has no refs/heads/main" };
   if (!git.fetch([tip], { depth: 2 })) throw new Error(`git fetch of origin/main ${tip} failed`);
   return { base: deep.mergeBase(tip, [tip]), how: `merge-base of HEAD with origin/main ${tip}` };
 }
 
-/** The trunk fallback, HEAD^: the expected comparison on a run that is not a push, and a LAST RESORT, with a warning, on a push. */
-function headParentBase(ctx, git, deep, branch, log) {
+/** A push's LAST RESORT, HEAD^, with a warning. */
+function headParentBase(git, deep, log) {
   const parent = deep.deepened(() => git.revParse("HEAD^"), []);
   if (!parent) throw new GateUsageError("UNKNOWN BASE: no usable before, no merge-base with main, no HEAD^");
-  if (ctx.eventName !== "push") {
-    // Any other event on a trunk branch: HEAD is that branch's tip, so its
-    // merge-base with main is HEAD itself, and HEAD^ is the expected
-    // comparison point rather than a fallback.
-    log(`npm-audit-gate: ${ctx.eventName ?? "this"} run on ${branch}; BASE is HEAD^ (the diff arm compares the tip commit only).`);
-    return { base: parent, how: `HEAD^ (${ctx.eventName ?? "non-push"} run on trunk)` };
-  }
   log(
     "::warning title=npm audit gate::BASE fell back to HEAD^ (no usable push 'before' and no merge-base with main below HEAD). " +
       "Only the LAST commit's dependency changes are compared by the diff arm.",
