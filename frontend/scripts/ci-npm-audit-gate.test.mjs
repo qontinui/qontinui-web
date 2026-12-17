@@ -1951,6 +1951,55 @@ describe("the run budget — the gate ends itself, red, before the job's timeout
     expect(most).toBe(6);
   });
 
+  it("resolves BASE in at most seven git fetches and one `git ls-remote`, as the workflow's comment states: the two pushes that reach seven", () => {
+    const prose = readFileSync(WORKFLOW, "utf8")
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*#\s?/, ""))
+      .join(" ")
+      .replace(/\s+/g, " ");
+    expect(prose).toContain("resolving BASE makes at most seven fetches and one `git ls-remote`");
+    const lsRemotes = (git) => git.calls.filter((x) => x[0] === "remoteTip").length;
+
+    // 1. `before` is fetched on its retry and is not an ancestor of HEAD after deepening by 50, by 1000 and unshallowing;
+    // then main's tip, which the now-full clone does not hold, is fetched whole.
+    let failed = 0;
+    const once = (shas) => shas.length === 1 && shas[0] === shaOf("x-2") && failed++ === 0;
+    const g1 = shallowClone({ ...chain("m", 1300), ...chain("x", 3, "m-5"), ...chain("n", 2, "m-1299") }, { head: "m-1299", main: "n-1", failFetch: once });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: shaOf("x-2") }, g1, () => {})).toEqual({
+      base: shaOf("m-1298"),
+      how: "HEAD^ (LAST RESORT)",
+    });
+    expect(g1.fetches()).toEqual([
+      [[shaOf("m-1299")], { depth: 2, refetch: true }],
+      [[shaOf("x-2")], { depth: 1 }],
+      [[shaOf("x-2")], { depth: 1 }],
+      [[shaOf("m-1299"), shaOf("x-2")], { deepen: 50 }],
+      [[shaOf("m-1299"), shaOf("x-2")], { deepen: 1000 }],
+      [[shaOf("m-1299"), shaOf("x-2")], { depth: "unshallow" }],
+      [[shaOf("n-1")], { depth: 2 }],
+    ]);
+    expect(lsRemotes(g1)).toBe(1);
+
+    // 2. `before` is gone (both fetches fail); main's tip is fetched at depth 2, and its merge-base with HEAD is found
+    // only after deepening by 50, by 1000 and unshallowing.
+    const gone = "e".repeat(40);
+    const g2 = shallowClone({ ...chain("m", 1300), ...chain("d", 3, "m-100") }, { head: "d-2", main: "m-1299" });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: gone }, g2, () => {})).toEqual({
+      base: shaOf("m-100"),
+      how: `merge-base of HEAD with origin/main ${shaOf("m-1299")}`,
+    });
+    expect(g2.fetches()).toEqual([
+      [[shaOf("d-2")], { depth: 2, refetch: true }],
+      [[gone], { depth: 1 }],
+      [[gone], { depth: 1 }],
+      [[shaOf("m-1299")], { depth: 2 }],
+      [[shaOf("d-2"), shaOf("m-1299")], { deepen: 50 }],
+      [[shaOf("d-2"), shaOf("m-1299")], { deepen: 1000 }],
+      [[shaOf("d-2"), shaOf("m-1299")], { depth: "unshallow" }],
+    ]);
+    expect(lsRemotes(g2)).toBe(1);
+  });
+
   it("makeDeadline: check() passes before the end and throws RunOutOfTime at and after it; cap() is a whole number of ms, at least 1 and at most the time left", () => {
     let t = 1000;
     const d = makeDeadline(() => t);

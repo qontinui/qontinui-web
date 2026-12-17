@@ -64,7 +64,7 @@ jobs:
     # min at worst); each advisory date read is bounded at 20 s, tried twice
     # with a 3 s pause, 6 at a time (about 5 min if all 37 waived advisories
     # lost their waivers at once); each git call is bounded at 3 min, and
-    # resolving BASE makes at most six fetches and one `git ls-remote`. This
+    # resolving BASE makes at most seven fetches and one `git ls-remote`. This
     # cap sits above the budget, with room for checkout and setup-node,
     # because a job killed here concludes `cancelled`, which coord's main
     # baseline does not read as red. NO run of this job has been measured yet
