@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * ci-npm-audit-gate.mjs — the `npm audit gate` job of
  * .github/workflows/frontend-npm-audit.yml. It fails on HIGH and CRITICAL npm
@@ -102,8 +101,10 @@
  * own with `waiver expired`; the expired entry itself is only a warning, so
  * an unchanged tree never goes red for bookkeeping alone.
  * A valid waiver that names no advisory at HEAD is a warning (delete it), and
- * so is a valid waiver within 7 days of its expiry. An absent waivers file at
- * HEAD is an empty list, and the output says so.
+ * so is a valid waiver within 7 days of its expiry. When NO valid waiver
+ * names a pair the audit reported, a run that would pass has no verdict
+ * instead (the audit, below). An absent waivers file at HEAD is an empty
+ * list, and the output says so.
  *
  * The audit. A temp dir (under $RUNNER_TEMP when set) holds ONLY the judged
  * revision's package.json and package-lock.json, and
@@ -119,8 +120,8 @@
  * definitions), so the audit drops the dev scope, while the report's
  * dependency count is computed from the whole tree's inventory and does not
  * move, so the count check below cannot see it.
- * Two inputs reach npm that the gate cannot empty, so the command line, npm's
- * top config layer, settles both:
+ * Two inputs reach npm that the gate cannot empty. The command line is npm's
+ * top config layer, so a key it names is settled whatever they say:
  *   - npm's builtin config file, `<npm install dir>/npmrc`, which belongs to
  *     the machine (a self-hosted runner, a developer's box). `--offline=false`:
  *     with `offline` set there, npm asks no registry and prints a well-formed
@@ -134,12 +135,29 @@
  *     stops the walk too but then audits only the packages a dependency edge
  *     reaches (measured: an extraneous lodash 4.17.20 went unreported, the
  *     count unchanged).
+ * A key the command line does not name still applies from the builtin file.
+ * `audit=false` there is harmless: npm's audit command sets `audit` on itself
+ * (lib/commands/audit.js, npm 10.9 and 11.21). `workspaces=false` narrows the
+ * audit as that flag would; with no workspaces declared, as here, it drops
+ * only entries no dependency edge reaches, which npm prunes before an install,
+ * and on this lock it changes nothing (measured at 17f3e346d, npm 11.21.2:
+ * the same 87 (package, GHSA) pairs and the same total, 1166). An answer
+ * emptied some other way is what the waivers' check, below, catches.
  * npm audit exits 1 when any vulnerability is at or above `audit-level`
  * (default `low`), so its exit code is NOT the verdict; the parsed report is.
  * Each audit is tried twice. An
  * audit that cannot run (registry unreachable, lock unreadable, report
  * unparseable, count check failed) is UNKNOWN, never clean: the gate prints
  * `could not audit: <reason>`, lists no advisory, and exits 1.
+ * So is a run that would pass while the audit at HEAD reports none of the
+ * (package, GHSA) pairs the valid waivers name: each waiver names a pair an
+ * audit reported when it was written, and an answer that came back empty
+ * prints a well-formed report the count check accepts. Either a fix resolved
+ * every waived advisory, and its waivers go with it, a waiver names its pair
+ * wrongly, or the answer is short and the job is re-run; the output names
+ * all three. A run an arm failed keeps its verdict: it lists what the audit
+ * did report, and a short answer cannot add an advisory. The check stands on
+ * a valid waiver: with none, an empty answer reads as a clean tree.
  * The count check: the report's `metadata.dependencies.total` must be at
  * least the number of packages the lock's `packages` map lists (its root and
  * any `link` entry left out); measured equal, 1166 and 1166, at 17f3e346d.
@@ -200,8 +218,10 @@
  *
  * Exit codes:
  *   0  pass: neither arm fired
- *   1  no verdict, which FAILS the gate: the audit could not be performed
- *      (`could not audit`, UNKNOWN), the waivers file is not a JSON array,
+ *   1  no verdict, which FAILS the gate: the audit could not be performed,
+ *      or a run that would pass reported none of the pairs the valid
+ *      waivers name (`could not audit`, UNKNOWN), the waivers file is not a
+ *      JSON array,
  *      the run budget ran out (RUN_BUDGET_MS), or an unexpected error such as
  *      a failed git read or BASE fetch
  *   2  bad usage, an unresolvable revision, an event sha that is not 40
@@ -755,6 +775,30 @@ export function absoluteArm(head, waivers, now) {
 }
 
 /**
+ * Pure: the valid waivers' check on a run that would pass. Each waiver names
+ * a (package, GHSA) pair an audit reported when it was written, so when the
+ * file holds a valid waiver and HEAD's audit reports none of their pairs, in
+ * any scope and any severity, a fix resolved every waived advisory, a waiver
+ * names its pair wrongly, or the audit's answer is short: an answer that
+ * came back empty is a well-formed report the count check accepts. Returns
+ * the no-verdict message, naming the three remedies, or null when a waived
+ * pair is present or no waiver is valid (there is then nothing to check the
+ * answer against). runGate asks it only of a pass: a run an arm failed lists
+ * what the audit did report, and a short answer cannot add an advisory.
+ */
+function waivedPairsAbsent(head, waivers, source) {
+  if (!waivers.valid.length) return null;
+  const reported = [...head.values()];
+  if (waivers.valid.some((w) => reported.some((a) => names(w, a)))) return null;
+  return (
+    `could not audit: the audit at HEAD reported ${head.size} advisories and none of the ${waivers.valid.length} ` +
+    `(package, GHSA) pair(s) the valid waivers in ${source} name, so this pass cannot be told from an answer that ` +
+    "came back short (the count check cannot see one). If this change fixed every waived advisory, delete those " +
+    "waivers; if a waiver names its pair wrongly, correct it; otherwise re-run the job"
+  );
+}
+
+/**
  * The advisory's dates as a line prints them, with the age beside the date the
  * grace runs from: `published P (Nd ago)`, or `published P, reviewed R (Nd
  * ago)` when GitHub reviewed it later, then `, updated U` when an update moved
@@ -1082,15 +1126,12 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
   throw new AuditUnreadable(`${lastErr.message}${side}`);
 }
 
-function noVerdict(verdict, message) {
+function noVerdict(verdict, message, why = "no advisory is listed because none was read") {
   return {
     exitCode: EXIT.noVerdict,
     verdict,
     fired: [],
-    lines: [
-      `npm-audit-gate: FAIL (no verdict) — ${message}. ` +
-        "This is not a clean result: the tree was not judged, and no advisory is listed because none was read.",
-    ],
+    lines: [`npm-audit-gate: FAIL (no verdict) — ${message}. This is not a clean result: the tree was not judged, and ${why}.`],
     annotations: [`::error title=npm audit gate::${message}`],
   };
 }
@@ -1123,12 +1164,15 @@ export async function runGate({
 }) {
   const inputs = readGateInputs({ base, head, noBaseWhy, resolveRev, readFile, now, log, waiversOverride });
   if (inputs.result) return inputs.result;
-  const { headFiles, baseFiles, waivers, waiversNote } = inputs;
+  const { headFiles, baseFiles, waivers, waiversSource, waiversNote } = inputs;
   try {
     const { headAdvisories, diff, diffSkippedWhy } = await runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, log, pause });
     const unreadableDates = await readDates(headAdvisories, diff, waivers, readDate);
     const absolute = absoluteArm(headAdvisories, waivers, now);
-    return decide({ diff, absolute, head: headAdvisories, now, diffSkippedWhy, unreadableDates, waiversNote });
+    const result = decide({ diff, absolute, head: headAdvisories, now, diffSkippedWhy, unreadableDates, waiversNote });
+    // Only a pass is checked against the waivers: a run an arm failed lists what the audit did report.
+    const absent = result.exitCode === EXIT.pass ? waivedPairsAbsent(headAdvisories, waivers, waiversSource) : null;
+    return absent ? noVerdict("waived-pairs-absent", absent, "no advisory is listed because the audit's answer is in doubt") : result;
   } catch (e) {
     if (!(e instanceof AuditUnreadable)) throw e;
     return noVerdict(
@@ -1179,7 +1223,7 @@ function readGateInputs({ base, head, noBaseWhy, resolveRev, readFile, now, log,
   for (const n of GATED_FILES) {
     if (headFiles[n] === null) return { result: noVerdict("no-lockfile", `could not audit: ${n} is absent at ${head}`) };
   }
-  return { headFiles, baseFiles, waivers, waiversNote };
+  return { headFiles, baseFiles, waivers, waiversSource, waiversNote };
 }
 
 /**
@@ -1254,7 +1298,10 @@ export const DEEPEN_STEPS = Object.freeze([50, 1000]);
  *        every item is a full commit sha: makeRealGit's fetch throws on
  *        anything else, a refspec included. depth: N holds N commits from
  *        each sha, and a sha already held is left out unless `refetch`, since
- *        git cuts a held commit's history back to the depth; deepen: N holds
+ *        git cuts a held commit's history back to the depth. The cut reaches
+ *        a held commit inside the depth too: a depth-2 fetch of main's tip
+ *        when the tip is HEAD's child makes HEAD a boundary commit, so HEAD^
+ *        then costs a deepen step (measured, git 2.53.0); deepen: N holds
  *        N more commits below the shallow boundary; depth "unshallow" holds
  *        the whole history below the shas. On a clone that is not shallow, a
  *        depth fetch holds the shas' whole history, and a deepen or an
@@ -1410,7 +1457,9 @@ function branchBase(ctx, git, head, deep, log) {
  * when there is no merge-base, or { unread: "<why>" } when origin has no
  * refs/heads/main. A failed ls-remote throws (makeRealGit), and so does a
  * failed fetch of the tip: origin has just named that sha, so its fetch
- * failing is an error, not an answer.
+ * failing is an error, not an answer. When the tip is HEAD's child, that
+ * fetch cuts HEAD's own history back (resolveBase's git contract), so the
+ * HEAD^ read after it costs one deepen step.
  */
 function mainMergeBase(git, deep) {
   const tip = git.remoteTip("refs/heads/main");
