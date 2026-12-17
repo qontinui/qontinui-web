@@ -54,18 +54,22 @@ concurrency:
 jobs:
   npm-audit-gate:
     name: npm audit gate
-    # Job cap: NO run of this job has been measured yet (it is new). Each npm
-    # audit attempt is killed at 180 s and tried twice with a 15 s pause, for
-    # HEAD and for BASE (12.5 min at worst); each advisory date read is bounded
-    # at 20 s, tried twice with a 3 s pause, 6 at a time (about 5 min if all 37
-    # open advisories lost their waivers at once); each git call is bounded at
-    # 3 min, and resolving BASE makes at most six fetches (HEAD's parents, the
-    # push's `before` or the PR base, two bounded deepenings, the whole
-    # history, main). 25 covers the audits and the date reads at their worst,
-    # with room for fetches that answer; a run whose fetches all hang to their
-    # bound reaches this kill instead, which is red as well. Re-size it from
-    # measured runs.
-    timeout-minutes: 25
+    # Job cap. The gate keeps a run budget, RUN_BUDGET_MS (20 min from its
+    # start): no git or npm child, retry pause or date read starts once it is
+    # spent, every child is killed at the smaller of its own bound and the
+    # time left, and a run cut short that way ends with exit 1, no verdict,
+    # which is red (a date read already in flight keeps its own 20 s bound).
+    # Its own bounds alone can pass 20 min: each npm audit attempt is killed
+    # at 180 s and tried twice with a 15 s pause, for HEAD and for BASE (12.5
+    # min at worst); each advisory date read is bounded at 20 s, tried twice
+    # with a 3 s pause, 6 at a time (about 5 min if all 37 waived advisories
+    # lost their waivers at once); each git call is bounded at 3 min, and
+    # resolving BASE makes at most six fetches and one `git ls-remote`. This
+    # cap sits above the budget, with room for checkout and setup-node,
+    # because a job killed here concludes `cancelled`, which coord's main
+    # baseline does not read as red. NO run of this job has been measured yet
+    # (it is new): re-size the cap and the budget from measured runs.
+    timeout-minutes: 30
     # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
     runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_NPM_AUDIT || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
 
@@ -94,7 +98,9 @@ jobs:
           # Reads advisory dates from api.github.com (read-only, public data).
           GITHUB_TOKEN: ${{ github.token }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
-        # Exit 0 passes; 1 (could not audit), 2 (BASE unknown), 3, 4 and 5
-        # (the arms that fired) all fail the step. Never `|| true`.
+        # Exit 0 passes; 1 (no verdict: could not audit, or the run budget ran
+        # out), 2 (BASE unknown, or a malformed event sha), 3, 4 and 5 (the
+        # arms that fired) all fail the step. Never `|| true`.
         run: node scripts/ci-npm-audit-gate.mjs

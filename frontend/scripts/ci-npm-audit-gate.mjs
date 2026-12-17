@@ -138,12 +138,18 @@
  * Usage (from frontend/; git paths are repo-relative, so any cwd works):
  *   node scripts/ci-npm-audit-gate.mjs
  *        In GitHub Actions, BASE is resolved from GITHUB_EVENT_NAME,
- *        GITHUB_REF, PR_BASE_SHA and PUSH_BEFORE, fetching what it needs:
- *        HEAD's parents, then the shallow history deepened by 50 and by 1000
- *        commits, and the whole history only when those do not reach the
- *        comparison point; a `schedule` or `workflow_dispatch` run has no
+ *        GITHUB_REF, PR_BASE_SHA, PR_HEAD_SHA and PUSH_BEFORE (resolveBase
+ *        says how), fetching what it needs, every fetch by commit sha:
+ *        HEAD's parents, the commit BASE is taken from unless the clone
+ *        holds it (the push's `before`, the PR base, or main's tip, which
+ *        `git ls-remote` reads), then the shallow history deepened by 50 and
+ *        by 1000 commits, and the whole history only when those do not reach
+ *        the comparison point; a `schedule` or `workflow_dispatch` run has no
  *        BASE. Outside Actions it is `git merge-base <head> origin/main` from
  *        the local clone (no fetch), else exit 2.
+ *        Once RUN_BUDGET_MS has passed since the run started, no git or npm
+ *        child, retry pause or date read starts, and a child still running
+ *        is killed: a run cut short that way has no verdict (exit 1, below).
  * Local evidence doors (refused when GITHUB_ACTIONS=true, exit 2: each
  * changes what is judged or when):
  *   --base <rev>       judge against this BASE instead of the resolved one
@@ -157,10 +163,12 @@
  * Exit codes:
  *   0  pass: neither arm fired
  *   1  no verdict, which FAILS the gate: the audit could not be performed
- *      (`could not audit`, UNKNOWN), the waivers file is not a JSON array, or
- *      an unexpected error such as a failed git read
- *   2  bad usage, an unresolvable revision, or BASE could not be determined
- *      (UNKNOWN — never a pass)
+ *      (`could not audit`, UNKNOWN), the waivers file is not a JSON array,
+ *      the run budget ran out (RUN_BUDGET_MS), or an unexpected error such as
+ *      a failed git read
+ *   2  bad usage, an unresolvable revision, an event sha that is not 40
+ *      lowercase hex characters, or BASE could not be determined (UNKNOWN —
+ *      never a pass)
  *   3  the DIFF arm fired (only)
  *   4  the ABSOLUTE arm fired (only) — an unwaived advisory past its grace,
  *      or an invalid waiver
@@ -219,8 +227,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SEVERITY_ORDER = ["critical", "high", "moderate", "low", "info"];
 const MAX_NODES_SHOWN = 3;
 const TRUNK_BRANCHES = new Set(["main", "develop"]);
-const MAIN_REFSPEC = "+refs/heads/main:refs/remotes/origin/main";
+/** The clone's own view of main: a local run's merge-base reads it, and nothing fetches it. */
 const MAIN_REF = "refs/remotes/origin/main";
+/** A full commit sha as git prints it: the only form an event sha may take, and the only thing the gate fetches. */
+const SHA_RE = /^[0-9a-f]{40}$/;
 /** Events with no change to compare: the diff arm is skipped and only the absolute arm runs. */
 const NO_BASE_EVENTS = new Set(["schedule", "workflow_dispatch"]);
 // Case-insensitive, as the matchers that compare a waiver with an advisory are.
@@ -300,14 +310,16 @@ function withoutBom(text) {
 
 /** The audit could not be performed, or its output is not a report: UNKNOWN, exit 1. */
 export class AuditUnreadable extends Error {}
-/** A usage-class failure: bad rev, unresolvable BASE. Exit 2. */
+/** A usage-class failure: bad rev, malformed event sha, unresolvable BASE. Exit 2. */
 export class GateUsageError extends Error {}
+/** The run budget (RUN_BUDGET_MS) is spent: the run ends with no verdict, exit 1. */
+export class RunOutOfTime extends Error {}
 
 /**
  * The exit code for an exception that escaped the gate: 2 (usage / BASE
  * unresolved) only for a GateUsageError, which is what 2 is documented to
- * mean; anything else (a git read that failed, say) is 1, no verdict. Either
- * way the run fails closed.
+ * mean; anything else (a RunOutOfTime, or a git read that failed) is 1, no
+ * verdict. Either way the run fails closed.
  */
 export function exitForError(e) {
   return e instanceof GateUsageError ? EXIT.usage : EXIT.noVerdict;
@@ -336,6 +348,15 @@ function canonicalGhsa(id) {
  * report's dependency count as `dependencyCount`.
  */
 export function parseAudit(text) {
+  const { vulnerabilities, dependencyCount } = readAuditReport(text);
+  const out = new Map();
+  for (const [entryName, v] of Object.entries(vulnerabilities)) addAuditEntry(out, entryName, v);
+  out.dependencyCount = dependencyCount;
+  return out;
+}
+
+/** parseAudit's first half: the report's `vulnerabilities` and its dependency count, or AuditUnreadable. */
+function readAuditReport(text) {
   let report;
   try {
     report = JSON.parse(text);
@@ -360,66 +381,72 @@ export function parseAudit(text) {
   const deps = metadata.dependencies;
   const dependencyCount = typeof deps === "number" ? deps : isObject(deps) && typeof deps.total === "number" ? deps.total : null;
   if (dependencyCount === null) throw new AuditUnreadable("the report's metadata carries no dependency count");
+  return { vulnerabilities, dependencyCount };
+}
 
-  const out = new Map();
-  for (const [entryName, v] of Object.entries(vulnerabilities)) {
-    if (!isObject(v) || !Array.isArray(v.via)) {
-      throw new AuditUnreadable(`the report's entry for ${printable(entryName, 214)} has no \`via\` list`);
-    }
-    const nodes = Array.isArray(v.nodes) ? v.nodes.filter((n) => typeof n === "string") : [];
-    for (const via of v.via) {
-      // A string names another vulnerable package this one depends on; that
-      // package's own entry carries the advisory object.
-      if (typeof via === "string") continue;
-      if (!isObject(via)) {
-        throw new AuditUnreadable(`the report's entry for ${printable(entryName, 214)} has a \`via\` item that is neither a package name nor an advisory`);
-      }
-      const pkg = typeof via.name === "string" && via.name ? via.name : entryName;
-      // Kept verbatim (lowercased); an unrecognised or missing severity is judged.
-      const severity = typeof via.severity === "string" && via.severity ? via.severity.toLowerCase() : "unknown";
-      const ghsa = typeof via.url === "string" ? GHSA_URL_RE.exec(via.url) : null;
-      let advisoryId;
-      if (ghsa) {
-        advisoryId = canonicalGhsa(ghsa[1]);
-      } else if (isJudged(severity)) {
-        throw new AuditUnreadable(
-          `a ${printable(severity)} advisory for ${printable(pkg, 214)} (npm source ${printable(via.source ?? "?")}, url ${printable(via.url ?? "none", 200)}) ` +
-            "carries no GHSA id, so it can be neither dated nor waived",
-        );
-      } else {
-        // Not judged: counted under whatever identifies it, never dropped.
-        advisoryId = `npm-advisory ${printable(via.url ?? via.source ?? "?", 200)}`;
-      }
-      const key = `${pkg}\u0000${advisoryId}`;
-      const range = typeof via.range === "string" && via.range ? via.range : "?";
-      const prev = out.get(key);
-      if (prev) {
-        // npm lists one via object per vulnerable range of the same advisory:
-        // one advisory, every range kept, the most severe severity kept.
-        if (!prev.ranges.includes(range)) prev.ranges.push(range);
-        prev.vulnerable = prev.ranges.join(" || ");
-        if (severityRank(severity) < severityRank(prev.severity)) prev.severity = severity;
-        for (const n of nodes) if (!prev.nodes.includes(n)) prev.nodes.push(n);
-        continue;
-      }
-      out.set(key, {
-        key,
-        module: pkg,
-        advisoryId,
-        severity,
-        title: typeof via.title === "string" ? via.title : "",
-        vulnerable: range,
-        ranges: [range],
-        nodes: [...nodes],
-        scope: "?",
-        dateState: "not read",
-        created: null,
-        updated: null,
-      });
-    }
+/** One `vulnerabilities` entry: each advisory OBJECT in its `via` list, added to `out`. */
+function addAuditEntry(out, entryName, v) {
+  if (!isObject(v) || !Array.isArray(v.via)) {
+    throw new AuditUnreadable(`the report's entry for ${printable(entryName, 214)} has no \`via\` list`);
   }
-  out.dependencyCount = dependencyCount;
-  return out;
+  const nodes = Array.isArray(v.nodes) ? v.nodes.filter((n) => typeof n === "string") : [];
+  for (const via of v.via) {
+    // A string names another vulnerable package this one depends on; that
+    // package's own entry carries the advisory object.
+    if (typeof via === "string") continue;
+    if (!isObject(via)) {
+      throw new AuditUnreadable(`the report's entry for ${printable(entryName, 214)} has a \`via\` item that is neither a package name nor an advisory`);
+    }
+    addAdvisory(out, via, entryName, nodes);
+  }
+}
+
+/** The id an advisory object is keyed and waived by: its GHSA; an unjudged one without a GHSA is counted under its url. */
+function advisoryIdOf(via, pkg, severity) {
+  const ghsa = typeof via.url === "string" ? GHSA_URL_RE.exec(via.url) : null;
+  if (ghsa) return canonicalGhsa(ghsa[1]);
+  if (isJudged(severity)) {
+    throw new AuditUnreadable(
+      `a ${printable(severity)} advisory for ${printable(pkg, 214)} (npm source ${printable(via.source ?? "?")}, url ${printable(via.url ?? "none", 200)}) ` +
+        "carries no GHSA id, so it can be neither dated nor waived",
+    );
+  }
+  // Not judged: counted under whatever identifies it, never dropped.
+  return `npm-advisory ${printable(via.url ?? via.source ?? "?", 200)}`;
+}
+
+/** One advisory object, added to `out` under (package, advisory id), or folded into the one already there. */
+function addAdvisory(out, via, entryName, nodes) {
+  const pkg = typeof via.name === "string" && via.name ? via.name : entryName;
+  // Kept verbatim (lowercased); an unrecognised or missing severity is judged.
+  const severity = typeof via.severity === "string" && via.severity ? via.severity.toLowerCase() : "unknown";
+  const advisoryId = advisoryIdOf(via, pkg, severity);
+  const key = `${pkg}\u0000${advisoryId}`;
+  const range = typeof via.range === "string" && via.range ? via.range : "?";
+  const prev = out.get(key);
+  if (prev) {
+    // npm lists one via object per vulnerable range of the same advisory:
+    // one advisory, every range kept, the most severe severity kept.
+    if (!prev.ranges.includes(range)) prev.ranges.push(range);
+    prev.vulnerable = prev.ranges.join(" || ");
+    if (severityRank(severity) < severityRank(prev.severity)) prev.severity = severity;
+    for (const n of nodes) if (!prev.nodes.includes(n)) prev.nodes.push(n);
+    return;
+  }
+  out.set(key, {
+    key,
+    module: pkg,
+    advisoryId,
+    severity,
+    title: typeof via.title === "string" ? via.title : "",
+    vulnerable: range,
+    ranges: [range],
+    nodes: [...nodes],
+    scope: "?",
+    dateState: "not read",
+    created: null,
+    updated: null,
+  });
 }
 
 /**
@@ -661,12 +688,13 @@ function dateNote(a, now) {
 }
 
 /**
- * A severity as a line prints it: npm's own lowercase words only, anything
- * else `?`. The value comes from the registry and opens a table line, and the
- * runner trims leading spaces before it matches `::command::`.
+ * A severity as a line prints it: one of npm's own words (SEVERITY_ORDER)
+ * only, anything else `?`, the parser's own `unknown` included. The value
+ * comes from the registry and opens a table line, and the runner trims
+ * leading spaces before it matches `::command::`.
  */
 export function shownSeverity(s) {
-  return typeof s === "string" && /^[a-z]+$/.test(s) ? s : "?";
+  return SEVERITY_ORDER.includes(s) ? s : "?";
 }
 
 /** One advisory as a table line: severity, GHSA, package, state, date, then the detail. */
@@ -691,36 +719,54 @@ export function decide({ diff, absolute, head, now, diffSkippedWhy, unreadableDa
   ];
   if (waiversNote) lines.push(`npm-audit-gate: ${waiversNote}`);
   const annotations = [];
-
-  if (unreadableDates.length) {
-    const shown = unreadableDates.slice(0, 5).map(({ advisory: a, why }) => `${printable(a.advisoryId)}: ${printable(why, 200)}`);
-    const more = unreadableDates.length > 5 ? `; +${unreadableDates.length - 5} more` : "";
-    const msg =
-      `could not read the date of ${unreadableDates.length} advisory(ies) from api.github.com (${shown.join("; ")}${more}). ` +
-      'Each counts as past its grace and is marked "date unreadable"; this is a date read failure, not an extra advisory.';
-    lines.push(`npm-audit-gate: WARNING — ${msg}`);
-    annotations.push(`::warning title=npm audit gate::${msg}`);
+  const datesWarning = unreadableDatesWarning(unreadableDates);
+  if (datesWarning) {
+    lines.push(datesWarning.line);
+    annotations.push(datesWarning.annotation);
   }
+  const diffReport = diffArmReport(diff, diffSkippedWhy, now);
+  lines.push(...diffReport.lines, ...absoluteArmLines(absolute, now));
+  annotations.push(...diffReport.annotations, ...absoluteArmAnnotations(absolute, now));
+  return renderVerdict({ diff, absolute, lines, annotations });
+}
 
-  lines.push("", "(a) DIFF arm — high/critical advisories this change introduces (waivers do not cover this arm):");
+/** The warning, as a line and an annotation, for the advisory dates that could not be read; null when there are none. */
+function unreadableDatesWarning(unreadableDates) {
+  if (!unreadableDates.length) return null;
+  const shown = unreadableDates.slice(0, 5).map(({ advisory: a, why }) => `${printable(a.advisoryId)}: ${printable(why, 200)}`);
+  const more = unreadableDates.length > 5 ? `; +${unreadableDates.length - 5} more` : "";
+  const msg =
+    `could not read the date of ${unreadableDates.length} advisory(ies) from api.github.com (${shown.join("; ")}${more}). ` +
+    'Each counts as past its grace and is marked "date unreadable"; this is a date read failure, not an extra advisory.';
+  return { line: `npm-audit-gate: WARNING — ${msg}`, annotation: `::warning title=npm audit gate::${msg}` };
+}
+
+/** The DIFF arm's lines and annotations: what the change introduces and fixes, or why the arm was skipped. */
+function diffArmReport(diff, diffSkippedWhy, now) {
+  const lines = ["", "(a) DIFF arm — high/critical advisories this change introduces (waivers do not cover this arm):"];
+  const annotations = [];
   if (diff === null) {
     lines.push(`  skipped: ${diffSkippedWhy}`);
-  } else {
-    lines.push(`  introduced: ${diff.introduced.length}`, ...none(diff.introduced.map((a) => advisoryLine(a, STATE.newAtHead, now))));
-    lines.push(`  fixed by this change: ${diff.fixed.length}`, ...none(diff.fixed.map((a) => advisoryLine(a, "fixed at HEAD", now))));
-    for (const a of diff.introduced) {
-      annotations.push(
-        `::error title=npm audit gate (diff arm)::${a.module} ${a.advisoryId} ${shownSeverity(a.severity)} (${dateNote(a, now)}): ${STATE.newAtHead}; vulnerable ${a.vulnerable}`,
-      );
-    }
+    return { lines, annotations };
   }
+  lines.push(`  introduced: ${diff.introduced.length}`, ...none(diff.introduced.map((a) => advisoryLine(a, STATE.newAtHead, now))));
+  lines.push(`  fixed by this change: ${diff.fixed.length}`, ...none(diff.fixed.map((a) => advisoryLine(a, "fixed at HEAD", now))));
+  for (const a of diff.introduced) {
+    annotations.push(
+      `::error title=npm audit gate (diff arm)::${a.module} ${a.advisoryId} ${shownSeverity(a.severity)} (${dateNote(a, now)}): ${STATE.newAtHead}; vulnerable ${a.vulnerable}`,
+    );
+  }
+  return { lines, annotations };
+}
 
-  lines.push(
+/** The ABSOLUTE arm's lines: what fails, the waiver problems, the expired waivers, what is waived and what is in grace. */
+function absoluteArmLines(absolute, now) {
+  const lines = [
     "",
     `(b) ABSOLUTE arm — high/critical advisories past their grace (${GRACE_DAYS} days from the later of published and updated, ` +
       `at most ${GRACE_CAP_DAYS} from published; an advisory GitHub reviewed after publishing it counts as published at its review) ` +
       "with no valid waiver:",
-  );
+  ];
   lines.push(
     `  failing: ${absolute.failing.length}`,
     ...none(
@@ -747,7 +793,12 @@ export function decide({ diff, absolute, head, now, diffSkippedWhy, unreadableDa
     `  in the grace window (warning only): ${absolute.inGrace.length}`,
     ...none(absolute.inGrace.map((a) => advisoryLine(a, `in grace until ${day(graceEndsAt(a))}`, now))),
   );
+  return lines;
+}
 
+/** The ABSOLUTE arm's annotations: an error per failure and per invalid waiver, then its warnings. */
+function absoluteArmAnnotations(absolute, now) {
+  const annotations = [];
   for (const { advisory: a, state } of absolute.failing) {
     annotations.push(
       `::error title=npm audit gate (absolute arm)::${a.module} ${a.advisoryId} ${shownSeverity(a.severity)} (${dateNote(a, now)}): ${state}; vulnerable ${a.vulnerable}`,
@@ -776,7 +827,11 @@ export function decide({ diff, absolute, head, now, diffSkippedWhy, unreadableDa
       annotations.push(`::warning title=npm audit gate::waiver ${w.ghsa} (${w.package}) expires ${w.expires}, in ${left} day(s); owner ${owner(w)}: land the fix or renew it`);
     }
   }
+  return annotations;
+}
 
+/** The verdict over the arms that fired, with its closing lines, and the exit code: the renderer decide() ends in. */
+function renderVerdict({ diff, absolute, lines, annotations }) {
   const diffFired = diff !== null && diff.fired;
   const fired = [diffFired && "diff", absolute.fired && "absolute"].filter(Boolean);
   lines.push("");
@@ -812,8 +867,9 @@ function timeoutSignal(ms) {
  * or unreadable), updated = updated_at, and created = the later of published
  * and reviewed, the date the grace runs from (the header says why). A
  * github_reviewed_at that cannot be read is ignored, which can only shorten
- * the grace. Never throws, and never prints a header: the token is in
- * `headers`.
+ * the grace. A RunOutOfTime (the run budget spent before a request or a
+ * pause) is thrown on; every other failure of a request is an { unreadable }
+ * answer. Never prints a header: the token is in `headers`.
  */
 export async function readAdvisoryDate(ghsa, { fetch, headers, pause = () => {}, timeoutMs = DATE_TIMEOUT_MS }) {
   let why = "not tried";
@@ -845,6 +901,7 @@ export async function readAdvisoryDate(ghsa, { fetch, headers, pause = () => {},
         updated: typeof body.updated_at === "string" ? body.updated_at : null,
       };
     } catch (e) {
+      if (e instanceof RunOutOfTime) throw e;
       const name = e?.name;
       why =
         name === "TimeoutError" || name === "AbortError"
@@ -957,7 +1014,7 @@ function noVerdict(verdict, message) {
  * `base` null runs the absolute arm only, saying `noBaseWhy`. `waiversOverride`
  * ({text, source}) replaces the waivers file at HEAD (a local evidence door).
  * Returns { exitCode, verdict, fired, lines, annotations, diff?, absolute? }.
- * Throws GateUsageError.
+ * Throws GateUsageError, and RunOutOfTime when the run budget is spent.
  */
 export async function runGate({
   base,
@@ -972,6 +1029,29 @@ export async function runGate({
   pause = () => {},
   waiversOverride = null,
 }) {
+  const inputs = readGateInputs({ base, head, noBaseWhy, resolveRev, readFile, now, log, waiversOverride });
+  if (inputs.result) return inputs.result;
+  const { headFiles, baseFiles, waivers, waiversNote } = inputs;
+  try {
+    const { headAdvisories, diff, diffSkippedWhy } = await runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, log, pause });
+    const unreadableDates = await readDates(headAdvisories, diff, waivers, readDate);
+    const absolute = absoluteArm(headAdvisories, waivers, now);
+    return decide({ diff, absolute, head: headAdvisories, now, diffSkippedWhy, unreadableDates, waiversNote });
+  } catch (e) {
+    if (!(e instanceof AuditUnreadable)) throw e;
+    return noVerdict(
+      "unknown",
+      `could not audit: ${e.message} (UNKNOWN; re-run the job, and if the npm registry is down, wait for it)`,
+    );
+  }
+}
+
+/**
+ * runGate's files and waivers: the gated files at HEAD and BASE, read by sha,
+ * and the waivers at HEAD (or the override). Returns those, or { result }, a
+ * no-verdict answer, when the waivers or a file HEAD needs cannot be read.
+ */
+function readGateInputs({ base, head, noBaseWhy, resolveRev, readFile, now, log, waiversOverride }) {
   const resolveOrThrow = (rev) => {
     const sha = resolveRev(rev);
     if (!sha) throw new GateUsageError(`revision ${rev} does not resolve to a commit`);
@@ -990,72 +1070,75 @@ export async function runGate({
   const read = (sha) => Object.fromEntries(GATED_FILES.map((n) => [n, readFile(sha, n)]));
   const headFiles = read(headSha);
   const baseFiles = baseSha === null ? null : read(baseSha);
-  const toAudit = (files) => ({ "package.json": files[MANIFEST_FILE], "package-lock.json": files[LOCK_FILE] });
 
   const waiversSource = waiversOverride ? waiversOverride.source : WAIVERS_FILE;
   let waivers;
   try {
     waivers = parseWaivers(waiversOverride ? waiversOverride.text : readFile(headSha, WAIVERS_FILE), now, waiversSource);
   } catch (e) {
-    return noVerdict("waivers-unreadable", e.message);
+    // The budget running out is not a waivers fault: it ends the run as itself.
+    if (e instanceof RunOutOfTime) throw e;
+    return { result: noVerdict("waivers-unreadable", e.message) };
   }
   const waiversNote = waivers.absent
     ? `no ${WAIVERS_FILE} at ${head}: the waiver list is empty.`
     : `waivers from ${waiversSource}: ${waivers.valid.length} valid, ${waivers.expired.length} expired, ${waivers.problems.length} invalid.`;
 
   for (const n of GATED_FILES) {
-    if (headFiles[n] === null) return noVerdict("no-lockfile", `could not audit: ${n} is absent at ${head}`);
+    if (headFiles[n] === null) return { result: noVerdict("no-lockfile", `could not audit: ${n} is absent at ${head}`) };
   }
+  return { headFiles, baseFiles, waivers, waiversNote };
+}
 
-  try {
-    const headAdvisories = await auditWithRetry(toAudit(headFiles), audit, log, "head", pause);
-    let diff = null;
-    let diffSkippedWhy = "";
-    if (base === null) {
-      diffSkippedWhy = noBaseWhy;
-    } else if (GATED_FILES.every((n) => baseFiles[n] === headFiles[n])) {
-      diffSkippedWhy = `${GATED_FILES.join(" and ")} are byte-identical at ${base} and ${head} (BASE not audited).`;
+/**
+ * runGate's audits: HEAD's always, BASE's only when the gated files differ
+ * and BASE has both. Returns { headAdvisories, diff, diffSkippedWhy }, diff
+ * null when the arm is skipped. Throws AuditUnreadable.
+ */
+async function runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, log, pause }) {
+  const toAudit = (files) => ({ "package.json": files[MANIFEST_FILE], "package-lock.json": files[LOCK_FILE] });
+  const headAdvisories = await auditWithRetry(toAudit(headFiles), audit, log, "head", pause);
+  if (base === null) return { headAdvisories, diff: null, diffSkippedWhy: noBaseWhy };
+  if (GATED_FILES.every((n) => baseFiles[n] === headFiles[n])) {
+    const diffSkippedWhy = `${GATED_FILES.join(" and ")} are byte-identical at ${base} and ${head} (BASE not audited).`;
+    return { headAdvisories, diff: null, diffSkippedWhy };
+  }
+  let baseAdvisories;
+  if (GATED_FILES.some((n) => baseFiles[n] === null)) {
+    log(`npm-audit-gate: ${GATED_FILES.join(" or ")} is absent at ${base}; every HEAD advisory counts as introduced.`);
+    baseAdvisories = new Map();
+  } else {
+    baseAdvisories = await auditWithRetry(toAudit(baseFiles), audit, log, "base", pause);
+  }
+  return { headAdvisories, diff: diffArm(baseAdvisories, headAdvisories), diffSkippedWhy: "" };
+}
+
+/**
+ * runGate's date reads: dates only where they decide a verdict or fill a
+ * failure line. Sets each such advisory's dates and dateState, and returns
+ * the ones whose date could not be read, each with why.
+ */
+async function readDates(headAdvisories, diff, waivers, readDate) {
+  const introduced = new Set((diff?.introduced ?? []).map((a) => a.key));
+  const needDates = [...headAdvisories.values()].filter((a) => isJudged(a.severity) && (introduced.has(a.key) || !coveringWaiver(waivers, a)));
+  const dates = await readAdvisoryDates(
+    needDates.map((a) => a.advisoryId),
+    readDate,
+  );
+  const unreadableDates = [];
+  for (const a of needDates) {
+    const d = dates.get(a.advisoryId);
+    if (d && !d.unreadable) {
+      a.created = d.created;
+      a.published = d.published ?? null;
+      a.updated = d.updated;
+      a.dateState = "read";
     } else {
-      let baseAdvisories;
-      if (GATED_FILES.some((n) => baseFiles[n] === null)) {
-        log(`npm-audit-gate: ${GATED_FILES.join(" or ")} is absent at ${base}; every HEAD advisory counts as introduced.`);
-        baseAdvisories = new Map();
-      } else {
-        baseAdvisories = await auditWithRetry(toAudit(baseFiles), audit, log, "base", pause);
-      }
-      diff = diffArm(baseAdvisories, headAdvisories);
+      a.dateState = "unreadable";
+      unreadableDates.push({ advisory: a, why: d?.unreadable ?? "no answer" });
     }
-
-    // Dates only where they decide a verdict or fill a failure line.
-    const introduced = new Set((diff?.introduced ?? []).map((a) => a.key));
-    const needDates = [...headAdvisories.values()].filter((a) => isJudged(a.severity) && (introduced.has(a.key) || !coveringWaiver(waivers, a)));
-    const dates = await readAdvisoryDates(
-      needDates.map((a) => a.advisoryId),
-      readDate,
-    );
-    const unreadableDates = [];
-    for (const a of needDates) {
-      const d = dates.get(a.advisoryId);
-      if (d && !d.unreadable) {
-        a.created = d.created;
-        a.published = d.published ?? null;
-        a.updated = d.updated;
-        a.dateState = "read";
-      } else {
-        a.dateState = "unreadable";
-        unreadableDates.push({ advisory: a, why: d?.unreadable ?? "no answer" });
-      }
-    }
-
-    const absolute = absoluteArm(headAdvisories, waivers, now);
-    return decide({ diff, absolute, head: headAdvisories, now, diffSkippedWhy, unreadableDates, waiversNote });
-  } catch (e) {
-    if (!(e instanceof AuditUnreadable)) throw e;
-    return noVerdict(
-      "unknown",
-      `could not audit: ${e.message} (UNKNOWN; re-run the job, and if the npm registry is down, wait for it)`,
-    );
   }
+  return unreadableDates;
 }
 
 // ---------------------------------------------------------------- BASE
@@ -1066,23 +1149,32 @@ const ZERO_SHA = /^0+$/;
  * How far the shallow history below HEAD is deepened, step by step, before
  * the whole history is fetched: a push of a few commits, or a PR base that
  * moved past the merge ref's first parent, is reached by the first step, and
- * an unshallow (every object reachable from origin/main) is the last resort.
+ * an unshallow (the whole history below the commits it names) is the last
+ * resort.
  */
 export const DEEPEN_STEPS = Object.freeze([50, 1000]);
 
 /**
  * Decide BASE for a CI run, with git injected:
  *   git.revParse(rev)             -> sha | null
- *   git.fetch(refspecs, {depth?, deepen?, refetch?}) -> boolean
- *        depth: N holds N commits from each tip, and is never applied to a
- *        commit already held unless `refetch`; deepen: N holds N more commits
- *        below the shallow boundary; depth "unshallow" holds everything
+ *   git.remoteTip(ref)            -> the sha `ref` names on origin | null
+ *   git.fetch(shas, {depth?, deepen?, refetch?}) -> boolean
+ *        every item is a full commit sha: makeRealGit's fetch throws on
+ *        anything else, a refspec included. depth: N holds N commits from
+ *        each sha, and a sha already held is left out unless `refetch`, since
+ *        git cuts a held commit's history back to the depth; deepen: N holds
+ *        N more commits below the shallow boundary; depth "unshallow" holds
+ *        the whole history below the shas. On a clone that is not shallow, a
+ *        depth fetch holds the shas' whole history, and a deepen or an
+ *        unshallow fetches nothing.
  *   git.isShallow()               -> boolean
  *   git.mergeBase(a, b)           -> sha | null
  *   git.isAncestor(a, b)          -> boolean
- * ctx = { eventName, ref, prBaseSha, before }. Returns { base, how }, with
+ * ctx = { eventName, ref, prBaseSha, prHeadSha, before }: each sha that is
+ * present must be 40 lowercase hex characters. Returns { base, how }, with
  * base null for a `schedule` or `workflow_dispatch` run (no change to
- * compare); throws GateUsageError when no BASE can be determined.
+ * compare); throws GateUsageError for a malformed sha, or when no BASE can be
+ * determined.
  */
 export function resolveBase(ctx, git, log = () => {}) {
   if (NO_BASE_EVENTS.has(ctx.eventName)) {
@@ -1091,72 +1183,138 @@ export function resolveBase(ctx, git, log = () => {}) {
       how: `a ${ctx.eventName} run has no change to compare: it judges the tree as it stands, so the diff arm is skipped and only the absolute arm runs.`,
     };
   }
+  checkEventShas(ctx);
   const head = git.revParse("HEAD");
   if (!head) throw new GateUsageError("HEAD does not resolve");
-  // HEAD and its parents: enough for a PR merge commit, whose first parent IS
-  // the base tip, and for a single-commit push. `refetch`: HEAD is already
-  // present (at depth 1), and this fetch exists to deepen it.
+  // HEAD and its parents: enough for a PR merge commit, whose parents are the
+  // base tip and the PR head, and for a single-commit push. `refetch`: HEAD is
+  // already present (at depth 1), and this fetch exists to deepen it.
   git.fetch([head], { depth: 2, refetch: true });
+  const deep = makeDeepener(git, head, log);
+  if (ctx.eventName === "pull_request") return prBase(ctx, git, deep, log);
+  return branchBase(ctx, git, head, deep, log);
+}
 
-  // The shallow history is deepened by each of DEEPEN_STEPS, then
-  // unshallowed, each step at most once per run and only while the clone is
-  // still shallow: a multi-commit push puts `before` below HEAD^, and the
-  // whole history for every such push would cost each one a full clone.
+/** Refuse an event sha that is present but not a full lowercase commit sha. A new branch's all-zero `before` is one. */
+function checkEventShas(ctx) {
+  const shas = [
+    ["PR_BASE_SHA", ctx.prBaseSha],
+    ["PR_HEAD_SHA", ctx.prHeadSha],
+    ["PUSH_BEFORE", ctx.before],
+  ];
+  for (const [name, value] of shas) {
+    if (value === undefined || value === null || value === "") continue;
+    if (typeof value !== "string" || !SHA_RE.test(value)) {
+      throw new GateUsageError(`${name} ${printable(value)} is not a full commit sha (40 lowercase hex characters)`);
+    }
+  }
+}
+
+/**
+ * resolveBase's deepening, shared by its paths so that each step runs at most
+ * once per run: the shallow history is deepened by each of DEEPEN_STEPS, then
+ * unshallowed, only while the clone is still shallow. A multi-commit push puts
+ * `before` below HEAD^, and the whole history for every such push would cost
+ * each one a full clone. deepened(probe, tips) is probe()'s answer, asked
+ * again after each step until it answers or the history is whole, each step
+ * fetching HEAD and `tips`; mergeBase(other, tips) is HEAD's merge-base with
+ * `other`, found that way.
+ */
+function makeDeepener(git, head, log) {
   let step = 0;
-  const deepenOnce = (refspecs) => {
+  const deepenOnce = (tips) => {
     if (step > DEEPEN_STEPS.length || !git.isShallow()) return false;
-    const tips = [head, ...refspecs];
+    const shas = [head, ...tips];
     if (step < DEEPEN_STEPS.length) {
       const n = DEEPEN_STEPS[step++];
       log(`npm-audit-gate: the shallow history does not reach the comparison point; deepening it by ${n} commits.`);
-      git.fetch(tips, { deepen: n });
+      git.fetch(shas, { deepen: n });
     } else {
       step++;
       log(`npm-audit-gate: deepening by ${DEEPEN_STEPS.join(" and ")} commits did not reach the comparison point; unshallowing.`);
-      git.fetch(tips, { depth: "unshallow" });
+      git.fetch(shas, { depth: "unshallow" });
     }
     return true;
   };
-  /** probe()'s answer, asked again after each deepening step until it answers or the history is whole. */
-  const deepened = (probe, refspecs) => {
+  const deepened = (probe, tips) => {
     let answer = probe();
-    while (!answer && deepenOnce(refspecs)) answer = probe();
+    while (!answer && deepenOnce(tips)) answer = probe();
     return answer;
   };
-  const mergeBaseDeep = (other, refspecs) => deepened(() => git.mergeBase(head, other), refspecs);
+  return { deepened, mergeBase: (other, tips) => deepened(() => git.mergeBase(head, other), tips) };
+}
 
-  if (ctx.eventName === "pull_request") {
-    if (!ctx.prBaseSha) throw new GateUsageError("pull_request event without a base sha");
-    git.fetch([ctx.prBaseSha], { depth: 1 });
-    const m = mergeBaseDeep(ctx.prBaseSha, [ctx.prBaseSha]);
-    if (!m) throw new GateUsageError(`no merge-base between HEAD and PR base ${ctx.prBaseSha}`);
-    return { base: m, how: `merge-base of HEAD with PR base ${ctx.prBaseSha}` };
+/**
+ * BASE for a pull_request run. HEAD is GitHub's merge commit for the PR, so
+ * when its second parent is the PR head, BASE is its first parent: the base
+ * branch's tip the PR was merged onto, held since HEAD's depth-2 fetch, which
+ * can be newer than the event's base sha. Otherwise BASE is HEAD's merge-base
+ * with the event's base sha.
+ */
+function prBase(ctx, git, deep, log) {
+  if (ctx.prHeadSha) {
+    const second = git.revParse("HEAD^2");
+    const first = second === ctx.prHeadSha ? git.revParse("HEAD^1") : null;
+    if (first) {
+      const payload = ctx.prBaseSha && ctx.prBaseSha !== first ? `; the event's base sha is ${ctx.prBaseSha}` : "";
+      return { base: first, how: `HEAD^1 ${first}, the first parent of the merge commit whose second parent is the PR head${payload}` };
+    }
+    const why = second === ctx.prHeadSha ? "HEAD^1 does not resolve" : `HEAD^2 is ${second ?? "absent"}, not the PR head ${ctx.prHeadSha}`;
+    log(`npm-audit-gate: BASE is not HEAD^1: ${why}; using the merge-base with the PR base.`);
   }
+  if (!ctx.prBaseSha) throw new GateUsageError("pull_request event without a base sha");
+  git.fetch([ctx.prBaseSha], { depth: 1 });
+  const m = deep.mergeBase(ctx.prBaseSha, [ctx.prBaseSha]);
+  if (!m) throw new GateUsageError(`no merge-base between HEAD and PR base ${ctx.prBaseSha}`);
+  return { base: m, how: `merge-base of HEAD with PR base ${ctx.prBaseSha}` };
+}
 
+/**
+ * BASE for any run but a pull_request's: a push to a trunk branch compares
+ * with its `before` when HEAD descends from it; otherwise BASE is HEAD's
+ * merge-base with origin's main, and on a trunk branch HEAD^ when that
+ * merge-base is HEAD itself or cannot be found.
+ */
+function branchBase(ctx, git, head, deep, log) {
   const branch = (ctx.ref ?? "").replace(/^refs\/heads\//, "");
   const trunk = TRUNK_BRANCHES.has(branch);
   const before = ctx.before ?? "";
   if (ctx.eventName === "push" && trunk && before && !ZERO_SHA.test(before)) {
     if (git.fetch([before], { depth: 1 })) {
-      if (deepened(() => git.isAncestor(before, head), [before])) return { base: before, how: `push 'before' ${before}` };
+      if (deep.deepened(() => git.isAncestor(before, head), [before])) return { base: before, how: `push 'before' ${before}` };
       log(`npm-audit-gate: push 'before' ${before} is not an ancestor of HEAD (force push?); using merge-base with main.`);
     } else {
       log(`npm-audit-gate: push 'before' ${before} could not be fetched; using merge-base with main.`);
     }
   }
-
-  const fetchedMain = git.fetch([MAIN_REFSPEC], { depth: 2 });
-  const m = fetchedMain ? mergeBaseDeep(MAIN_REF, [MAIN_REFSPEC]) : null;
+  const main = mainMergeBase(git, deep);
   if (!trunk) {
     // A non-trunk ref (merge-candidate*) may carry several commits, so HEAD^
     // would compare only the last one: no fallback, the BASE is UNKNOWN.
-    if (!fetchedMain) throw new GateUsageError(`UNKNOWN BASE for ${ctx.ref ?? "this ref"}: could not fetch origin/main`);
-    if (!m) throw new GateUsageError(`UNKNOWN BASE for ${ctx.ref ?? "this ref"}: no merge-base between HEAD and origin/main, with the history deepened as far as it goes`);
-    return { base: m, how: "merge-base of HEAD with origin/main" };
+    if (main.unread) throw new GateUsageError(`UNKNOWN BASE for ${ctx.ref ?? "this ref"}: ${main.unread}`);
+    if (!main.base) throw new GateUsageError(`UNKNOWN BASE for ${ctx.ref ?? "this ref"}: no merge-base between HEAD and origin/main, with the history deepened as far as it goes`);
+    return { base: main.base, how: main.how };
   }
-  if (m && m !== head) return { base: m, how: "merge-base of HEAD with origin/main" };
+  if (main.base && main.base !== head) return { base: main.base, how: main.how };
+  return headParentBase(ctx, git, deep, branch, log);
+}
 
-  const parent = deepened(() => git.revParse("HEAD^"), []);
+/**
+ * HEAD's merge-base with main as origin has it now: the tip is read with
+ * `git ls-remote` and fetched by its sha. Returns { base, how }, base null
+ * when there is no merge-base, or { unread: "<why>" } when the tip could not
+ * be read or fetched.
+ */
+function mainMergeBase(git, deep) {
+  const tip = git.remoteTip("refs/heads/main");
+  if (!tip) return { unread: "could not read origin's refs/heads/main (git ls-remote)" };
+  if (!git.fetch([tip], { depth: 2 })) return { unread: `could not fetch origin/main ${tip}` };
+  return { base: deep.mergeBase(tip, [tip]), how: `merge-base of HEAD with origin/main ${tip}` };
+}
+
+/** The trunk fallback, HEAD^: the expected comparison on a run that is not a push, and a LAST RESORT, with a warning, on a push. */
+function headParentBase(ctx, git, deep, branch, log) {
+  const parent = deep.deepened(() => git.revParse("HEAD^"), []);
   if (!parent) throw new GateUsageError("UNKNOWN BASE: no usable before, no merge-base with main, no HEAD^");
   if (ctx.eventName !== "push") {
     // Any other event on a trunk branch: HEAD is that branch's tip, so its
@@ -1176,11 +1334,15 @@ export function resolveBase(ctx, git, log = () => {}) {
 
 /**
  * Bounds on the gate's child processes, so a hang ends the gate's own run
- * with no verdict (exit 1, never a pass): each git call at most
- * GIT_TIMEOUT_MS, each audit attempt at most AUDIT_TIMEOUT_MS. A git call
+ * with no verdict (exit 1, never a pass): each git call is killed at
+ * GIT_TIMEOUT_MS, and each audit attempt at AUDIT_TIMEOUT_MS. A git call
  * killed at its bound throws, whichever git operation it was; a timed-out
- * audit is unreadable and retried once, after AUDIT_RETRY_DELAY_MS. The job's
- * timeout-minutes stays the outer bound; a kill there is red as well.
+ * audit is unreadable and retried once, after AUDIT_RETRY_DELAY_MS. Those
+ * bounds alone do not keep the run inside the job's timeout-minutes, and a
+ * job killed there concludes `cancelled`, which coord's main baseline does
+ * not count as red. So the gate ends itself first, red: once RUN_BUDGET_MS is
+ * spent budgeted() starts nothing more, and it kills each child at the
+ * smaller of its bound and the time left.
  */
 const GIT_TIMEOUT_MS = 3 * 60 * 1000;
 const AUDIT_TIMEOUT_MS = 180 * 1000;
@@ -1261,24 +1423,8 @@ export function makeRealGit(spawn = spawnSync) {
   const git = {
     revParse: (rev) => gitResolveRev(rev, spawn),
     isShallow: () => run(["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true",
-    fetch(refspecs, { depth, deepen, refetch = false }) {
-      // A --depth fetch of a commit that is already present RE-TRUNCATES its
-      // history (measured: fetching main == HEAD at depth 1 dropped HEAD^), so a
-      // sha we already hold is never re-fetched with a depth. A deepen or an
-      // unshallow only adds history below what is held (measured: --deepen=50
-      // naming a held HEAD kept HEAD^), so it keeps every tip it is given.
-      const relative = deepen !== undefined || depth === "unshallow";
-      if (!relative && !refetch) {
-        refspecs = refspecs.filter((r) => !/^[0-9a-f]{40}$/.test(r) || run(["cat-file", "-e", `${r}^{commit}`]).status !== 0);
-        if (!refspecs.length) return true;
-      }
-      const args = ["fetch", "--no-tags", "--quiet"];
-      // History flags only on an already-shallow clone: --depth on a full
-      // clone would MAKE it shallow, and a full clone has nothing to deepen.
-      if (git.isShallow()) args.push(depth === "unshallow" ? "--unshallow" : deepen !== undefined ? `--deepen=${deepen}` : `--depth=${depth}`);
-      else if (relative) return true;
-      return run([...args, "origin", ...refspecs], { stdio: ["ignore", "inherit", "inherit"] }).status === 0;
-    },
+    fetch: (shas, opts) => gitFetch(run, () => git.isShallow(), shas, opts),
+    remoteTip: (ref) => gitRemoteTip(run, ref),
     mergeBase(a, b) {
       const r = run(["merge-base", a, b]);
       return r.status === 0 ? r.stdout.trim() : null;
@@ -1286,6 +1432,52 @@ export function makeRealGit(spawn = spawnSync) {
     isAncestor: (a, b) => run(["merge-base", "--is-ancestor", a, b]).status === 0,
   };
   return git;
+}
+
+/**
+ * makeRealGit's fetch: `shas`, full commit shas only, from origin with no
+ * tags. Anything else, a refspec included, throws before git runs, as does an
+ * empty list. True when git fetch exits 0, or when there is nothing to fetch.
+ */
+function gitFetch(run, isShallow, shas, { depth, deepen, refetch = false }) {
+  if (!Array.isArray(shas) || !shas.length) throw new Error("git fetch: no commit to fetch");
+  const bad = shas.find((s) => typeof s !== "string" || !SHA_RE.test(s));
+  if (bad !== undefined) throw new Error(`git fetch: ${printable(bad)} is not a full commit sha; the gate fetches commits by sha only`);
+  // A --depth fetch of a commit that is already present RE-TRUNCATES its
+  // history (measured: fetching main == HEAD at depth 1 dropped HEAD^), so a
+  // sha we already hold is never re-fetched with a depth. A deepen or an
+  // unshallow only adds history below what is held (measured: --deepen=50
+  // naming a held HEAD kept HEAD^), so it keeps every tip it is given.
+  const relative = deepen !== undefined || depth === "unshallow";
+  if (!relative && !refetch) {
+    shas = shas.filter((s) => run(["cat-file", "-e", `${s}^{commit}`]).status !== 0);
+    if (!shas.length) return true;
+  }
+  const args = ["fetch", "--no-tags", "--quiet"];
+  // History flags only on an already-shallow clone: --depth on a full
+  // clone would MAKE it shallow, and a full clone has nothing to deepen.
+  if (isShallow()) args.push(depth === "unshallow" ? "--unshallow" : deepen !== undefined ? `--deepen=${deepen}` : `--depth=${depth}`);
+  else if (relative) return true;
+  return run([...args, "origin", ...shas], { stdio: ["ignore", "inherit", "inherit"] }).status === 0;
+}
+
+/**
+ * The sha `ref` names on origin, from `git ls-remote --exit-code`: the line
+ * whose ref is exactly `ref`, since ls-remote matches its pattern against the
+ * tail of every ref (`refs/heads/main` also lists `refs/x/refs/heads/main`).
+ * Null when git exits non-zero (2: no such ref) or lists no exact line; throws
+ * when git did not run or was killed, or that line's sha is not a full sha.
+ */
+function gitRemoteTip(run, ref) {
+  const r = run(["ls-remote", "--exit-code", "origin", ref], { stdio: ["ignore", "pipe", "inherit"] });
+  if (r.status !== 0) return null;
+  for (const line of String(r.stdout ?? "").split("\n")) {
+    const [sha, name] = line.replace(/\r$/, "").split("\t");
+    if (name !== ref) continue;
+    if (!SHA_RE.test(sha)) throw new Error(`git ls-remote: origin's ${ref} is ${printable(sha)}, not a full commit sha`);
+    return sha;
+  }
+  return null;
 }
 
 /**
@@ -1325,12 +1517,83 @@ export function sleepMs(ms) {
   return new Promise((done) => setTimeout(done, ms));
 }
 
+// ---------------------------------------------------------------- run budget
+
+/**
+ * The whole run's budget, counted from main()'s start. Once it is spent, no
+ * git or npm child, retry pause or advisory date read starts, and a child
+ * still running is killed; a run cut short that way ends with RunOutOfTime,
+ * no verdict (exit 1, red). A date read already in flight keeps its own
+ * DATE_TIMEOUT_MS bound. The workflow's timeout-minutes sits above the
+ * budget, and the workflow says why.
+ */
+export const RUN_BUDGET_MS = 20 * 60 * 1000;
+
+/**
+ * A deadline `budgetMs` after `clock()` now: left() is the time remaining;
+ * spent(what) is the RunOutOfTime that says the budget ran out before `what`;
+ * check(what) throws it once no time is left; cap(ms) is the most of `ms`
+ * that fits, a whole number of milliseconds and at least 1 (a spawnSync
+ * timeout of 0 is no timeout at all).
+ */
+export function makeDeadline(clock, budgetMs = RUN_BUDGET_MS) {
+  const end = clock() + budgetMs;
+  const minutes = budgetMs / 60000;
+  const budget = Number.isInteger(minutes) ? `${minutes}-minute` : `${budgetMs} ms`;
+  const deadline = {
+    left: () => end - clock(),
+    spent: (what) => new RunOutOfTime(`the gate's ${budget} run budget ran out before ${what}; no verdict`),
+    check(what) {
+      if (deadline.left() <= 0) throw deadline.spent(what);
+    },
+    cap: (ms) => Math.max(1, Math.floor(Math.min(ms, deadline.left()))),
+  };
+  return deadline;
+}
+
+/**
+ * `prims` with every child, pause and date read held inside `deadline`: none
+ * starts once the budget is spent (RunOutOfTime), and each child is killed at
+ * the smaller of its own timeout and the time left. A child killed at the
+ * time left (a timeout the budget set below its own) throws RunOutOfTime, as
+ * does a child that was killed or did not run once the budget is spent;
+ * every other child is returned unchanged.
+ */
+export function budgeted(prims, deadline) {
+  return {
+    ...prims,
+    spawn(cmd, args = [], opts = {}) {
+      // npm's Windows command is one string (auditCommand): it is named, never printed.
+      const what = cmd === "git" ? `git ${args[0]}` : "npm audit";
+      deadline.check(what);
+      const own = opts.timeout ?? RUN_BUDGET_MS;
+      const timeout = deadline.cap(own);
+      const r = prims.spawn(cmd, args, { ...opts, timeout });
+      // spawnSync times its child on libuv's monotonic clock, not on clock(),
+      // so clock() can still read short of the end when the budget's kill
+      // comes: a timeout kill at a cut timeout is the budget's all the same.
+      if (timeout < own && r.error?.code === "ETIMEDOUT") throw deadline.spent(`${what} finished`);
+      if (r.error || r.signal) deadline.check(`${what} finished`);
+      return r;
+    },
+    sleep(ms) {
+      deadline.check("a retry pause");
+      return prims.sleep(deadline.cap(ms));
+    },
+    fetch(url, init) {
+      deadline.check("an advisory date read");
+      return prims.fetch(url, init);
+    },
+  };
+}
+
 /**
  * The primitives main() and realDeps() build on: `spawn` (every git and npm
  * child), `sleep` (the retry pauses), `env` (the process environment),
- * `write` (stdout), `fetch` (the advisory dates) and `readLocal` (the
- * --waivers file). Each one `deps` does not name takes its production value,
- * and this is the only place those values are written.
+ * `write` (stdout), `fetch` (the advisory dates), `readLocal` (the --waivers
+ * file) and `clock` (the run budget's, in milliseconds). Each one `deps` does
+ * not name takes its production value, and this is the only place those
+ * values are written.
  */
 export function primitives({
   spawn = spawnSync,
@@ -1339,8 +1602,9 @@ export function primitives({
   write = (t) => process.stdout.write(t),
   fetch = globalThis.fetch,
   readLocal = (path) => readFileSync(path, "utf8"),
+  clock = () => Date.now(),
 } = {}) {
-  return { spawn, sleep, env, write, fetch, readLocal };
+  return { spawn, sleep, env, write, fetch, readLocal, clock };
 }
 
 /** runGate's real dependencies (everything but base and head), over primitives(deps). */
@@ -1373,11 +1637,15 @@ const LOCAL_ONLY_FLAGS = ["base", "no-base", "waivers", "now"];
 
 /**
  * The CLI. It builds its git and runGate dependencies itself, from
- * primitives(deps): a test replaces any of them through `deps`.
+ * primitives(deps): a test replaces any of them through `deps`. It starts the
+ * run budget before any I/O, and every git and npm child, retry pause and
+ * date read after that runs over budgeted().
  */
 export async function main(argv, deps = {}) {
-  const { spawn, sleep, env, write, fetch, readLocal } = primitives(deps);
-  const git = makeRealGit(spawn);
+  const unbudgeted = primitives(deps);
+  const deadline = makeDeadline(unbudgeted.clock);
+  const prims = budgeted(unbudgeted, deadline);
+  const { env, write } = prims;
   // Every line goes out through logLine(): the boundary that keeps a value
   // inside a line (a JSON parse error quoting the waivers file, an npm error)
   // from forming a workflow-command line of its own.
@@ -1386,6 +1654,33 @@ export async function main(argv, deps = {}) {
     say(escapeAnnotation(`::error title=npm audit gate::${msg}`));
     return EXIT.usage;
   };
+  const cli = cliOptions(argv, env, prims.readLocal, say);
+  if (cli.usage) return usage(cli.usage);
+
+  let result;
+  try {
+    const chosen = chooseBase(cli, env, makeRealGit(prims.spawn), say);
+    if (chosen.usage) return usage(chosen.usage);
+    const { base, noBaseWhy } = chosen;
+    result = await runGate({ base, head: cli.values.head, noBaseWhy, now: cli.now, waiversOverride: cli.waiversOverride, ...realDeps(say, prims) });
+  } catch (e) {
+    const code = exitForError(e);
+    say(escapeAnnotation(`::error title=npm audit gate::${e.message}`));
+    writeSummary([`npm-audit-gate: no verdict (exit ${code}): ${e.message}`], env);
+    return code;
+  }
+  for (const l of result.lines) say(l);
+  for (const a of result.annotations) say(escapeAnnotation(a));
+  writeSummary(result.lines, env);
+  return result.exitCode;
+}
+
+/**
+ * main()'s command line, parsed and checked: { values, inActions, now,
+ * waiversOverride }, or { usage: "<why>" } when it is refused. A local
+ * evidence door that is open says so.
+ */
+function cliOptions(argv, env, readLocal, say) {
   let values;
   try {
     ({ values } = parseArgs({
@@ -1399,60 +1694,65 @@ export async function main(argv, deps = {}) {
       },
     }));
   } catch (e) {
-    return usage(e.message);
+    return { usage: e.message };
   }
   const inActions = env.GITHUB_ACTIONS === "true";
   const local = LOCAL_ONLY_FLAGS.filter((k) => values[k] !== undefined && values[k] !== false);
   if (values.head !== "HEAD") local.push("head");
   if (inActions && local.length) {
-    return usage(`--${local.join(", --")} is a local evidence door and is refused in GitHub Actions`);
+    return { usage: `--${local.join(", --")} is a local evidence door and is refused in GitHub Actions` };
   }
-  if (values.base !== undefined && values["no-base"]) return usage("--base and --no-base exclude each other");
-  let now = new Date();
-  if (values.now !== undefined) {
-    const t = Date.parse(values.now);
-    if (Number.isNaN(t)) return usage(`--now ${values.now} is not a date`);
-    now = new Date(t);
-    say(`npm-audit-gate: the clock is ${now.toISOString()} (--now, a local evidence door)`);
-  }
-  let waiversOverride = null;
-  if (values.waivers !== undefined) {
-    try {
-      waiversOverride = { text: readLocal(values.waivers), source: values.waivers };
-    } catch (e) {
-      return usage(`--waivers ${values.waivers} cannot be read: ${e.message}`);
-    }
-    say(`npm-audit-gate: waivers are read from ${values.waivers} (--waivers, a local evidence door), not from ${WAIVERS_FILE} at ${values.head}`);
-  }
+  if (values.base !== undefined && values["no-base"]) return { usage: "--base and --no-base exclude each other" };
+  const clock = localClock(values, say);
+  if (clock.usage) return clock;
+  const waivers = localWaivers(values, readLocal, say);
+  if (waivers.usage) return waivers;
+  return { values, inActions, now: clock.now, waiversOverride: waivers.waiversOverride };
+}
 
-  let result;
+/** The grace and waiver clock: now, or --now (a local evidence door). */
+function localClock(values, say) {
+  if (values.now === undefined) return { now: new Date() };
+  const t = Date.parse(values.now);
+  if (Number.isNaN(t)) return { usage: `--now ${values.now} is not a date` };
+  const now = new Date(t);
+  say(`npm-audit-gate: the clock is ${now.toISOString()} (--now, a local evidence door)`);
+  return { now };
+}
+
+/** The waivers override: none, or the --waivers file (a local evidence door). */
+function localWaivers(values, readLocal, say) {
+  if (values.waivers === undefined) return { waiversOverride: null };
+  let text;
   try {
-    let base = values.base ?? null;
-    let noBaseWhy = "";
-    if (values["no-base"]) {
-      noBaseWhy = "--no-base (a local evidence door): only the absolute arm runs.";
-    } else if (base === null && inActions) {
-      const r = resolveBase({ eventName: env.GITHUB_EVENT_NAME, ref: env.GITHUB_REF, prBaseSha: env.PR_BASE_SHA, before: env.PUSH_BEFORE }, git, say);
-      base = r.base;
-      if (base === null) noBaseWhy = r.how;
-      else say(`npm-audit-gate: BASE=${r.base} (${r.how})`);
-    } else if (base === null) {
-      // Local run: no fetch into the caller's clone, only what it already holds.
-      base = git.mergeBase(values.head, MAIN_REF);
-      if (!base) return usage("no local origin/main to take a merge-base with; pass --base <rev> or --no-base");
-      say(`npm-audit-gate: BASE=${base} (local merge-base of ${values.head} with origin/main, not fetched)`);
-    }
-    result = await runGate({ base, head: values.head, noBaseWhy, now, waiversOverride, ...realDeps(say, { sleep, spawn, env, fetch }) });
+    text = readLocal(values.waivers);
   } catch (e) {
-    const code = exitForError(e);
-    say(escapeAnnotation(`::error title=npm audit gate::${e.message}`));
-    writeSummary([`npm-audit-gate: no verdict (exit ${code}): ${e.message}`], env);
-    return code;
+    return { usage: `--waivers ${values.waivers} cannot be read: ${e.message}` };
   }
-  for (const l of result.lines) say(l);
-  for (const a of result.annotations) say(escapeAnnotation(a));
-  writeSummary(result.lines, env);
-  return result.exitCode;
+  say(`npm-audit-gate: waivers are read from ${values.waivers} (--waivers, a local evidence door), not from ${WAIVERS_FILE} at ${values.head}`);
+  return { waiversOverride: { text, source: values.waivers } };
+}
+
+/**
+ * This run's BASE: { base, noBaseWhy }, or { usage: "<why>" }. --no-base and
+ * --base say it; in Actions resolveBase() decides it; a local run takes the
+ * merge-base with the clone's own origin/main, with no fetch.
+ */
+function chooseBase({ values, inActions }, env, git, say) {
+  if (values["no-base"]) return { base: null, noBaseWhy: "--no-base (a local evidence door): only the absolute arm runs." };
+  if (values.base !== undefined) return { base: values.base, noBaseWhy: "" };
+  if (inActions) {
+    const ctx = { eventName: env.GITHUB_EVENT_NAME, ref: env.GITHUB_REF, prBaseSha: env.PR_BASE_SHA, prHeadSha: env.PR_HEAD_SHA, before: env.PUSH_BEFORE };
+    const r = resolveBase(ctx, git, say);
+    if (r.base === null) return { base: null, noBaseWhy: r.how };
+    say(`npm-audit-gate: BASE=${r.base} (${r.how})`);
+    return { base: r.base, noBaseWhy: "" };
+  }
+  // Local run: no fetch into the caller's clone, only what it already holds.
+  const base = git.mergeBase(values.head, MAIN_REF);
+  if (!base) return { usage: "no local origin/main to take a merge-base with; pass --base <rev> or --no-base" };
+  say(`npm-audit-gate: BASE=${base} (local merge-base of ${values.head} with origin/main, not fetched)`);
+  return { base, noBaseWhy: "" };
 }
 
 /**
