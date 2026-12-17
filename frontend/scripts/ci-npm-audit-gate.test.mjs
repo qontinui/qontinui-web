@@ -544,6 +544,7 @@ describe("arm 6 — an unparseable audit report fails as UNKNOWN", () => {
     const text = r.lines.join("\n");
     expect(text).toContain("could not audit: ");
     expect(text).not.toMatch(/GHSA-|left-pad|lodash/);
+    expect(text).toContain("This is not a clean result: the tree was not judged, and no advisory is listed because none was read.");
     expect(r.annotations).toEqual([expect.stringMatching(/^::error title=npm audit gate::could not audit: /)]);
     expect(h.audited).toHaveLength(2);
     expect(h.pauses).toBe(1);
@@ -596,6 +597,62 @@ describe("arm 6 — an unparseable audit report fails as UNKNOWN", () => {
     expect(bad.audited).toEqual([]);
     const absent = harness({ headLock: null, audits: {} });
     expect((await runGate(absent.deps)).lines.join("\n")).toContain("could not audit: frontend/package-lock.json is absent at HEAD");
+  });
+});
+
+describe("arm 6b — an audit that reports none of the waived pairs is UNKNOWN, never clean", () => {
+  it("turns a pass into no verdict (exit 1), names the three remedies, and reads no date", async () => {
+    const h = unchanged(report([]), [waiver(G.a, "left-pad"), waiver(G.b, "lodash")]);
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(EXIT.noVerdict);
+    expect(r.verdict).toBe("waived-pairs-absent");
+    expect(r.lines).toEqual([
+      "npm-audit-gate: FAIL (no verdict) — could not audit: the audit at HEAD reported 0 advisories and none of the 2 " +
+        "(package, GHSA) pair(s) the valid waivers in frontend/npm-audit-waivers.json name, so this pass cannot be told from " +
+        "an answer that came back short (the count check cannot see one). If this change fixed every waived advisory, delete " +
+        "those waivers; if a waiver names its pair wrongly, correct it; otherwise re-run the job. This is not a clean result: " +
+        "the tree was not judged, and no advisory is listed because the audit's answer is in doubt.",
+    ]);
+    expect(r.annotations).toEqual([expect.stringMatching(/^::error title=npm audit gate::could not audit: the audit at HEAD reported 0 advisories/)]);
+    expect(h.dateCalls).toEqual([]);
+  });
+
+  it("counts only a waived pair: other advisories at HEAD do not anchor the audit", async () => {
+    const moderate = vuln("lodash", "moderate", [via("lodash", G.c, "moderate")]);
+    const r = await runGate(unchanged(report([moderate]), [waiver(G.a, "left-pad")]).deps);
+    expect(r.exitCode).toBe(EXIT.noVerdict);
+    expect(r.lines.join("\n")).toContain("reported 1 advisories and none of the 1 (package, GHSA) pair(s)");
+  });
+
+  it("judges only a pass: a run an arm failed keeps its verdict and lists what the audit reported", async () => {
+    const r = await runGate(unchanged(report([high("lodash", G.c)]), [waiver(G.a, "left-pad")]).deps);
+    expect(r.exitCode).toBe(EXIT.absolute);
+    expect(linesWith(r, G.c, "lodash", STATE.pastGrace)).toHaveLength(1);
+    const misnamed = await runGate(unchanged(report([high("left-pad", G.c)]), [waiver(G.c, "Left-Pad")]).deps);
+    expect(misnamed.exitCode).toBe(EXIT.absolute);
+    expect(linesWith(misnamed, G.c, "left-pad", STATE.pastGrace)).toHaveLength(1);
+  });
+
+  it("one waived pair present anchors it, in any severity and any scope", async () => {
+    const moderate = vuln("left-pad", "moderate", [via("left-pad", G.a, "moderate")]);
+    const r = await runGate(unchanged(report([moderate]), [waiver(G.a, "left-pad"), waiver(G.b, "lodash")]).deps);
+    expect(r.exitCode).toBe(EXIT.pass);
+    expect(r.absolute.unusedWaivers.map((w) => w.package)).toEqual(["left-pad", "lodash"]);
+    const narrow = await runGate(unchanged(report([high("left-pad")]), [waiver(G.a, "left-pad", { scope: "dev" })]).deps);
+    expect(narrow.exitCode).toBe(EXIT.absolute);
+    expect(narrow.absolute.failing.map(({ state }) => state)).toEqual([STATE.waiverInvalid]);
+  });
+
+  it("is not a fix the diff arm reports: a change whose HEAD audit lost every waived pair has no verdict", async () => {
+    const r = await runGate(changed(report([high("left-pad")]), report([]), [waiver(G.a, "left-pad")]).deps);
+    expect(r.exitCode).toBe(EXIT.noVerdict);
+    expect(r.verdict).toBe("waived-pairs-absent");
+  });
+
+  it("stands on a valid waiver: with none, an empty answer reads as a clean tree (the documented limit)", async () => {
+    expect((await runGate(unchanged(report([]), []).deps)).exitCode).toBe(EXIT.pass);
+    const expiredOnly = await runGate(unchanged(report([]), [waiver(G.a, "left-pad", { expires: daysAhead(-1) })]).deps);
+    expect(expiredOnly.exitCode).toBe(EXIT.pass);
   });
 });
 
@@ -729,6 +786,24 @@ describe("advisory dates — GET api.github.com/advisories/<GHSA>, twice tried",
       unreadable: "the answer has no readable published_at",
     });
   });
+
+  it.skipIf(typeof AbortSignal === "undefined" || typeof AbortSignal.timeout !== "function")(
+    "bounds each request in flight: one that never answers ends at the timeout, twice, as unreadable",
+    async () => {
+      const inits = [];
+      // A request that answers only by rejecting when its signal aborts, as fetch does.
+      const fetch = (_url, init) =>
+        new Promise((_resolve, reject) => {
+          inits.push(init);
+          init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+        });
+      const d = await readAdvisoryDate(G.a, { fetch, headers: {}, timeoutMs: 50 });
+      expect(d.unreadable).toMatch(/^no answer within \d+ s$/);
+      expect(inits).toHaveLength(2);
+      expect(inits.map((init) => init.signal.reason?.name)).toEqual(["TimeoutError", "TimeoutError"]);
+    },
+    3000,
+  );
 
   it("dates the advisory from GitHub's review when that came after publication, and from publication otherwise", async () => {
     const read = (extra) =>
@@ -1133,6 +1208,24 @@ describe("resolveBase — what a shallow CI clone has to fetch", () => {
       how: "HEAD^ (LAST RESORT)",
     });
     expect(logs.some((l) => l.includes(`push 'before' ${shaOf("old-5")} is not an ancestor of HEAD (force push?)`))).toBe(true);
+    expect(logs.some((l) => l.startsWith("::warning title=npm audit gate::BASE fell back to HEAD^"))).toBe(true);
+  });
+
+  it("deepens once more when main's tip is HEAD's child: the tip's depth-2 fetch cuts HEAD's own history back", () => {
+    // Measured, git 2.53.0: after `git fetch --depth=2 <HEAD's child>`, HEAD is
+    // a boundary commit and HEAD^ no longer resolves; one --deepen brings it back.
+    const logs = [];
+    const git = shallowClone(chain("m", 11), { head: "m-9", main: "m-10", failFetch: (shas) => shas.includes(shaOf("m-7")) });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: shaOf("m-7") }, git, (l) => logs.push(l))).toEqual({
+      base: shaOf("m-8"),
+      how: "HEAD^ (LAST RESORT)",
+    });
+    expect(git.fetches()).toEqual([
+      [[shaOf("m-9")], { depth: 2, refetch: true }],
+      [[shaOf("m-7")], { depth: 1 }],
+      [[shaOf("m-10")], { depth: 2 }],
+      [[shaOf("m-9")], { deepen: 50 }],
+    ]);
     expect(logs.some((l) => l.startsWith("::warning title=npm audit gate::BASE fell back to HEAD^"))).toBe(true);
   });
 
@@ -1971,6 +2064,17 @@ describe("git reads — repo-relative paths whatever the cwd", () => {
     expect(() => answer({ status: 128, stdout: "", stderr: null })).toThrow(/^git ls-remote failed: exit 128$/);
     expect(() => answer({ status: null, signal: "SIGKILL", stdout: "" })).toThrow(/git ls-remote failed: killed by SIGKILL/);
     expect(() => answer({ status: 0, stdout: "abc123\trefs/heads/main\n" })).toThrow("git ls-remote: origin's refs/heads/main is abc123, not a full commit sha");
+  });
+});
+
+describe("the script file — what a CRLF copy loads", () => {
+  it("starts with no hashbang: in a CRLF copy, vite hoists the imports above one, which does not parse", () => {
+    // Measured, vite 7.3.5 under vitest 4.1.8: the SSR transform of a CRLF copy put
+    // `#!/usr/bin/env node` below the hoisted imports, and this file could not load.
+    // .gitattributes checks the script out LF, but a script or an editor can write it
+    // CRLF. It is run as `node scripts/ci-npm-audit-gate.mjs` (mode 100644), so it needs none.
+    const text = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "ci-npm-audit-gate.mjs"), "utf8");
+    expect(text.startsWith("#!")).toBe(false);
   });
 });
 
