@@ -1938,7 +1938,8 @@ describe("git reads — repo-relative paths whatever the cwd", () => {
     expect(answer({ status: 0, stdout: `${decoy}\trefs/x/refs/heads/main\n` }).tip).toBeNull();
     // Exit 2: origin has no such ref, an answer. 128: git could not ask, which is no answer.
     expect(answer({ status: 2, stdout: "" }).tip).toBeNull();
-    expect(() => answer({ status: 128, stdout: "", stderr: "fatal: unable to access origin" })).toThrow("git ls-remote failed: exit 128: fatal: unable to access origin");
+    // Its stderr goes to the log (`inherit`), so the failure carries none to quote, and its status stands alone.
+    expect(() => answer({ status: 128, stdout: "", stderr: null })).toThrow(/^git ls-remote failed: exit 128$/);
     expect(() => answer({ status: null, signal: "SIGKILL", stdout: "" })).toThrow(/git ls-remote failed: killed by SIGKILL/);
     expect(() => answer({ status: 0, stdout: "abc123\trefs/heads/main\n" })).toThrow("git ls-remote: origin's refs/heads/main is abc123, not a full commit sha");
   });

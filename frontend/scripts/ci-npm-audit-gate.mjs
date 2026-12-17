@@ -1466,10 +1466,17 @@ export function gitRun(args, opts = {}, spawn = spawnSync) {
   return spawn("git", args, { ...GIT_SPAWN_OPTIONS, ...opts });
 }
 
+/**
+ * Why a git run failed, for an error message: the error that kept it from
+ * running, the signal that killed it, or its exit status and stderr. A run
+ * whose stderr went to the log (`inherit`, as ls-remote's does) has none to
+ * quote here, so its status stands alone.
+ */
 function gitFailure(r) {
   if (r.error) return String(r.error.message ?? r.error);
   if (r.signal) return `killed by ${r.signal}`;
-  return `exit ${r.status}: ${printable(String(r.stderr ?? "").trim(), 400)}`;
+  const stderr = printable(String(r.stderr ?? "").trim(), 400);
+  return stderr ? `exit ${r.status}: ${stderr}` : `exit ${r.status}`;
 }
 
 /**
