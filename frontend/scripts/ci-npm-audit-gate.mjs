@@ -16,14 +16,26 @@
  *   (b) ABSOLUTE arm, always run — any advisory at HEAD that no valid waiver
  *       covers fails once its grace has ended:
  *         grace end = min(max(created, updated) + 7d, created + 14d)
- *       created = the advisory's `published_at`, updated = its `updated_at`,
- *       both read from GitHub's global advisory API (npm's report carries no
- *       date). An `updated` extends the grace only while the advisory is less
- *       than 14 days old, so repeated edits cannot keep postponing it. An
- *       advisory still inside its grace prints as a warning: the grace keeps an
- *       advisory published overnight from failing an unchanged tree, while a
- *       deadline still lands on existing debt (a diff-only gate never fails on
- *       that, which is how the lock reached 89 open advisories).
+ *       with both dates read from GitHub's global advisory API (npm's report
+ *       carries none): created = the later of the advisory's `published_at`
+ *       and its `github_reviewed_at`, updated = its `updated_at`. The review
+ *       counts because GitHub maps an advisory to its package at review
+ *       ("GitHub-reviewed advisories are mapped to packages", docs.github.com
+ *       "About the GitHub Advisory Database") and npm audit matches by
+ *       package: from `published_at` alone, an advisory reviewed weeks later
+ *       would have its grace end before any run could see it, as for
+ *       GHSA-68fv-2mgg-jv7q (source-map-js) and GHSA-mrhx-c7xc-m3w5 (zod),
+ *       reviewed 17 and 22 days after they were published. An `updated`
+ *       extends the grace only while the advisory is less than 14 days past
+ *       `created`, so repeated edits cannot keep postponing it. The cost of
+ *       that cap, accepted: an affected range widened onto a version the lock
+ *       already holds gets less than 7 days of grace when the widening comes
+ *       more than 7 days after `created`, and none after 14; the response is
+ *       the fix or a waiver PR. An advisory still inside its grace prints as a
+ *       warning: the grace keeps an advisory published overnight from failing
+ *       an unchanged tree, while a deadline still lands on existing debt,
+ *       which a diff-only gate would never fail on (no check gated the
+ *       frontend lock before this one).
  *       A failing advisory's state is `waiver invalid` when a waiver names it
  *       but is invalid, else `waiver expired` when an expired waiver names it,
  *       else `past grace, no waiver`.
@@ -86,9 +98,10 @@
  * NODE_ENV and no GITHUB_TOKEN, and its user and global rc files point at two
  * DISTINCT empty temp files (npm refuses to load one file as both: measured,
  * "double-loading config"). The `--include` flags and the NODE_ENV strip are
- * one guard: measured with npm 11.21.2, NODE_ENV=production made the audit
- * drop the dev scope (37 vulnerable packages fell to 17) while the report's
- * dependency count stayed 1166, so the count check below cannot see it.
+ * one guard: under NODE_ENV=production npm defaults `omit` to dev (its config
+ * definitions), so the audit drops the dev scope, while the report's
+ * dependency count is computed from the whole tree's inventory and does not
+ * move, so the count check below cannot see it.
  * npm audit exits non-zero whenever vulnerabilities exist, so its exit code
  * is NOT the verdict; the parsed report is. Each audit is tried twice. An
  * audit that cannot run (registry unreachable, lock unreadable, report
@@ -114,7 +127,7 @@
  *     second line here, as in the original.
  *
  * Ported from qontinui-runner scripts/ci-pnpm-audit-gate.mjs at origin/main
- * b5aa206462d0. The plan cites the PR head bd4bbc899 (#3498), which closed
+ * b5aa206462d0. The plan cites the PR head bd4bbc899 (#3498), which is
  * unmerged; its design landed as e378be3ce plus 13 hardening commits, and
  * this port keeps all of them that apply to npm (BASE resolution, the
  * twice-tried audit, the count check, the log/annotation/summary
@@ -125,13 +138,17 @@
  * Usage (from frontend/; git paths are repo-relative, so any cwd works):
  *   node scripts/ci-npm-audit-gate.mjs
  *        In GitHub Actions, BASE is resolved from GITHUB_EVENT_NAME,
- *        GITHUB_REF, PR_BASE_SHA and PUSH_BEFORE, fetching (and unshallowing)
- *        as needed; a `schedule` or `workflow_dispatch` run has no BASE.
- *        Outside Actions it is `git merge-base <head> origin/main` from the
- *        local clone (no fetch), else exit 2.
- *   node scripts/ci-npm-audit-gate.mjs --base <rev> [--head <rev>]
- *        Judge <head> (default HEAD) against an explicit BASE.
- * Local evidence doors (refused when GITHUB_ACTIONS=true, exit 2):
+ *        GITHUB_REF, PR_BASE_SHA and PUSH_BEFORE, fetching what it needs:
+ *        HEAD's parents, then the shallow history deepened by 50 and by 1000
+ *        commits, and the whole history only when those do not reach the
+ *        comparison point; a `schedule` or `workflow_dispatch` run has no
+ *        BASE. Outside Actions it is `git merge-base <head> origin/main` from
+ *        the local clone (no fetch), else exit 2.
+ * Local evidence doors (refused when GITHUB_ACTIONS=true, exit 2: each
+ * changes what is judged or when):
+ *   --base <rev>       judge against this BASE instead of the resolved one
+ *   --head <rev>       judge this revision instead of HEAD (`--head HEAD` is
+ *                      allowed anywhere)
  *   --no-base          run the absolute arm only (no BASE, no diff arm)
  *   --waivers <path>   judge with this waivers file instead of
  *                      frontend/npm-audit-waivers.json at <head>
@@ -626,15 +643,30 @@ export function absoluteArm(head, waivers, now) {
   };
 }
 
-/** The advisory's date as a failure line prints it: `date unreadable` when it could not be read. */
+/**
+ * The advisory's dates as a line prints them, with the age beside the date the
+ * grace runs from: `published P (Nd ago)`, or `published P, reviewed R (Nd
+ * ago)` when GitHub reviewed it later, then `, updated U` when an update moved
+ * it; `date unreadable` when they could not be read.
+ */
 function dateNote(a, now) {
   if (a.dateState === "unreadable") return "date unreadable";
   if (a.dateState !== "read") return "date not read";
   const c = parseTime(a.created);
-  const published = new Date(c).toISOString().slice(0, 10);
+  const p = parseTime(a.published);
+  const age = `(${Math.floor((now.getTime() - c) / DAY_MS)}d ago)`;
+  const from = !Number.isNaN(p) && day(p) !== day(c) ? `published ${day(p)}, reviewed ${day(c)} ${age}` : `published ${day(c)} ${age}`;
   const later = advisoryDate(a).slice(0, 10);
-  const updated = later !== published ? `, updated ${later}` : "";
-  return `published ${published}${updated} (${Math.floor((now.getTime() - c) / DAY_MS)}d ago)`;
+  return later !== day(c) ? `${from}, updated ${later}` : from;
+}
+
+/**
+ * A severity as a line prints it: npm's own lowercase words only, anything
+ * else `?`. The value comes from the registry and opens a table line, and the
+ * runner trims leading spaces before it matches `::command::`.
+ */
+export function shownSeverity(s) {
+  return typeof s === "string" && /^[a-z]+$/.test(s) ? s : "?";
 }
 
 /** One advisory as a table line: severity, GHSA, package, state, date, then the detail. */
@@ -642,7 +674,7 @@ function advisoryLine(a, state, now, tail = "") {
   const shown = a.nodes.slice(0, MAX_NODES_SHOWN).map((n) => printable(n, 400)).join(", ") || "?";
   const more = a.nodes.length > MAX_NODES_SHOWN ? ` (+${a.nodes.length - MAX_NODES_SHOWN} more)` : "";
   return (
-    `  ${printable(a.severity).padEnd(8)} ${printable(a.advisoryId, 200)}  ${printable(a.module, 214)}  ${state}  ${dateNote(a, now)}` +
+    `  ${shownSeverity(a.severity).padEnd(8)} ${printable(a.advisoryId, 200)}  ${printable(a.module, 214)}  ${state}  ${dateNote(a, now)}` +
     `  scope ${printable(a.scope)}  vulnerable ${printable(a.vulnerable, 2000)}  at ${shown}${more}  "${printable(a.title || "?", 200)}"${tail}`
   );
 }
@@ -678,7 +710,7 @@ export function decide({ diff, absolute, head, now, diffSkippedWhy, unreadableDa
     lines.push(`  fixed by this change: ${diff.fixed.length}`, ...none(diff.fixed.map((a) => advisoryLine(a, "fixed at HEAD", now))));
     for (const a of diff.introduced) {
       annotations.push(
-        `::error title=npm audit gate (diff arm)::${a.module} ${a.advisoryId} ${a.severity} (${dateNote(a, now)}): ${STATE.newAtHead}; vulnerable ${a.vulnerable}`,
+        `::error title=npm audit gate (diff arm)::${a.module} ${a.advisoryId} ${shownSeverity(a.severity)} (${dateNote(a, now)}): ${STATE.newAtHead}; vulnerable ${a.vulnerable}`,
       );
     }
   }
@@ -686,7 +718,8 @@ export function decide({ diff, absolute, head, now, diffSkippedWhy, unreadableDa
   lines.push(
     "",
     `(b) ABSOLUTE arm — high/critical advisories past their grace (${GRACE_DAYS} days from the later of published and updated, ` +
-      `at most ${GRACE_CAP_DAYS} from published) with no valid waiver:`,
+      `at most ${GRACE_CAP_DAYS} from published; an advisory GitHub reviewed after publishing it counts as published at its review) ` +
+      "with no valid waiver:",
   );
   lines.push(
     `  failing: ${absolute.failing.length}`,
@@ -717,14 +750,14 @@ export function decide({ diff, absolute, head, now, diffSkippedWhy, unreadableDa
 
   for (const { advisory: a, state } of absolute.failing) {
     annotations.push(
-      `::error title=npm audit gate (absolute arm)::${a.module} ${a.advisoryId} ${a.severity} (${dateNote(a, now)}): ${state}; vulnerable ${a.vulnerable}`,
+      `::error title=npm audit gate (absolute arm)::${a.module} ${a.advisoryId} ${shownSeverity(a.severity)} (${dateNote(a, now)}): ${state}; vulnerable ${a.vulnerable}`,
     );
   }
   for (const p of absolute.problems) annotations.push(`::error title=npm audit gate (absolute arm)::waiver invalid: ${p}`);
   for (const a of absolute.inGrace) {
     const left = Math.max(0, Math.ceil((graceEndsAt(a) - now.getTime()) / DAY_MS));
     annotations.push(
-      `::warning title=npm audit gate::${a.severity} ${a.advisoryId} in ${a.module} fails this gate in ${left} day(s) unless fixed or waived (${dateNote(a, now)})`,
+      `::warning title=npm audit gate::${shownSeverity(a.severity)} ${a.advisoryId} in ${a.module} fails this gate in ${left} day(s) unless fixed or waived (${dateNote(a, now)})`,
     );
   }
   for (const w of absolute.unusedWaivers) {
@@ -774,9 +807,13 @@ function timeoutSignal(ms) {
 
 /**
  * Read one advisory's dates from GitHub's global advisory API, tried twice.
- * Returns { created, updated } (created = published_at, updated =
- * updated_at) or { unreadable: "<why>" }. Never throws, and never prints a
- * header: the token is in `headers`.
+ * Returns { created, published, reviewed, updated } or { unreadable: "<why>" }:
+ * published = published_at, reviewed = github_reviewed_at (null when absent
+ * or unreadable), updated = updated_at, and created = the later of published
+ * and reviewed, the date the grace runs from (the header says why). A
+ * github_reviewed_at that cannot be read is ignored, which can only shorten
+ * the grace. Never throws, and never prints a header: the token is in
+ * `headers`.
  */
 export async function readAdvisoryDate(ghsa, { fetch, headers, pause = () => {}, timeoutMs = DATE_TIMEOUT_MS }) {
   let why = "not tried";
@@ -800,7 +837,13 @@ export async function readAdvisoryDate(ghsa, { fetch, headers, pause = () => {},
         why = "the answer has no readable published_at";
         continue;
       }
-      return { created: body.published_at, updated: typeof body.updated_at === "string" ? body.updated_at : null };
+      const reviewed = parseTime(body.github_reviewed_at);
+      return {
+        created: !Number.isNaN(reviewed) && reviewed > parseTime(body.published_at) ? body.github_reviewed_at : body.published_at,
+        published: body.published_at,
+        reviewed: Number.isNaN(reviewed) ? null : body.github_reviewed_at,
+        updated: typeof body.updated_at === "string" ? body.updated_at : null,
+      };
     } catch (e) {
       const name = e?.name;
       why =
@@ -908,7 +951,7 @@ function noVerdict(verdict, message) {
  *   resolveRev(rev)     -> commit sha | null   (null = unresolvable: exit 2)
  *   readFile(rev, path) -> string | null       (null = absent at that rev)
  *   audit(files)        -> { stdout, stderr?, error? }  files = { name: content }
- *   readDate(ghsa)      -> Promise<{created, updated} | {unreadable}>
+ *   readDate(ghsa)      -> Promise<{created, published?, updated} | {unreadable}>
  *   now                 -> Date                (the grace and waiver clock)
  *   log(line), pause()  -> the audit retry's wait
  * `base` null runs the absolute arm only, saying `noBaseWhy`. `waiversOverride`
@@ -935,21 +978,24 @@ export async function runGate({
     return sha;
   };
   const headSha = resolveOrThrow(head);
-  // The commits judged, by sha: a verdict names the tree it read.
+  const baseSha = base === null ? null : resolveOrThrow(base);
+  // The commits judged, by sha: a verdict names the tree it read, and every
+  // file below is read by these shas, so a ref that moves during the run (a
+  // local `--head main` in a shared checkout) cannot mix two commits.
   if (base === null) {
     log(`npm-audit-gate: auditing HEAD ${headSha} (${head}); no BASE: ${noBaseWhy}`);
   } else {
-    log(`npm-audit-gate: auditing HEAD ${headSha} (${head}) against BASE ${resolveOrThrow(base)} (${base})`);
+    log(`npm-audit-gate: auditing HEAD ${headSha} (${head}) against BASE ${baseSha} (${base})`);
   }
-  const read = (rev) => Object.fromEntries(GATED_FILES.map((n) => [n, readFile(rev, n)]));
-  const headFiles = read(head);
-  const baseFiles = base === null ? null : read(base);
+  const read = (sha) => Object.fromEntries(GATED_FILES.map((n) => [n, readFile(sha, n)]));
+  const headFiles = read(headSha);
+  const baseFiles = baseSha === null ? null : read(baseSha);
   const toAudit = (files) => ({ "package.json": files[MANIFEST_FILE], "package-lock.json": files[LOCK_FILE] });
 
   const waiversSource = waiversOverride ? waiversOverride.source : WAIVERS_FILE;
   let waivers;
   try {
-    waivers = parseWaivers(waiversOverride ? waiversOverride.text : readFile(head, WAIVERS_FILE), now, waiversSource);
+    waivers = parseWaivers(waiversOverride ? waiversOverride.text : readFile(headSha, WAIVERS_FILE), now, waiversSource);
   } catch (e) {
     return noVerdict("waivers-unreadable", e.message);
   }
@@ -992,6 +1038,7 @@ export async function runGate({
       const d = dates.get(a.advisoryId);
       if (d && !d.unreadable) {
         a.created = d.created;
+        a.published = d.published ?? null;
         a.updated = d.updated;
         a.dateState = "read";
       } else {
@@ -1016,9 +1063,20 @@ export async function runGate({
 const ZERO_SHA = /^0+$/;
 
 /**
+ * How far the shallow history below HEAD is deepened, step by step, before
+ * the whole history is fetched: a push of a few commits, or a PR base that
+ * moved past the merge ref's first parent, is reached by the first step, and
+ * an unshallow (every object reachable from origin/main) is the last resort.
+ */
+export const DEEPEN_STEPS = Object.freeze([50, 1000]);
+
+/**
  * Decide BASE for a CI run, with git injected:
  *   git.revParse(rev)             -> sha | null
- *   git.fetch(refspecs, {depth, refetch?}) -> boolean  (depth: number | "unshallow")
+ *   git.fetch(refspecs, {depth?, deepen?, refetch?}) -> boolean
+ *        depth: N holds N commits from each tip, and is never applied to a
+ *        commit already held unless `refetch`; deepen: N holds N more commits
+ *        below the shallow boundary; depth "unshallow" holds everything
  *   git.isShallow()               -> boolean
  *   git.mergeBase(a, b)           -> sha | null
  *   git.isAncestor(a, b)          -> boolean
@@ -1040,21 +1098,32 @@ export function resolveBase(ctx, git, log = () => {}) {
   // present (at depth 1), and this fetch exists to deepen it.
   git.fetch([head], { depth: 2, refetch: true });
 
-  let deepened = false;
-  const deepen = (refspecs) => {
-    if (deepened || !git.isShallow()) return;
-    deepened = true;
-    log("npm-audit-gate: shallow history does not reach the comparison point; unshallowing.");
-    git.fetch([head, ...refspecs], { depth: "unshallow" });
-  };
-  const mergeBaseDeep = (other, refspecs) => {
-    let m = git.mergeBase(head, other);
-    if (!m) {
-      deepen(refspecs);
-      m = git.mergeBase(head, other);
+  // The shallow history is deepened by each of DEEPEN_STEPS, then
+  // unshallowed, each step at most once per run and only while the clone is
+  // still shallow: a multi-commit push puts `before` below HEAD^, and the
+  // whole history for every such push would cost each one a full clone.
+  let step = 0;
+  const deepenOnce = (refspecs) => {
+    if (step > DEEPEN_STEPS.length || !git.isShallow()) return false;
+    const tips = [head, ...refspecs];
+    if (step < DEEPEN_STEPS.length) {
+      const n = DEEPEN_STEPS[step++];
+      log(`npm-audit-gate: the shallow history does not reach the comparison point; deepening it by ${n} commits.`);
+      git.fetch(tips, { deepen: n });
+    } else {
+      step++;
+      log(`npm-audit-gate: deepening by ${DEEPEN_STEPS.join(" and ")} commits did not reach the comparison point; unshallowing.`);
+      git.fetch(tips, { depth: "unshallow" });
     }
-    return m;
+    return true;
   };
+  /** probe()'s answer, asked again after each deepening step until it answers or the history is whole. */
+  const deepened = (probe, refspecs) => {
+    let answer = probe();
+    while (!answer && deepenOnce(refspecs)) answer = probe();
+    return answer;
+  };
+  const mergeBaseDeep = (other, refspecs) => deepened(() => git.mergeBase(head, other), refspecs);
 
   if (ctx.eventName === "pull_request") {
     if (!ctx.prBaseSha) throw new GateUsageError("pull_request event without a base sha");
@@ -1069,12 +1138,7 @@ export function resolveBase(ctx, git, log = () => {}) {
   const before = ctx.before ?? "";
   if (ctx.eventName === "push" && trunk && before && !ZERO_SHA.test(before)) {
     if (git.fetch([before], { depth: 1 })) {
-      let anc = git.isAncestor(before, head);
-      if (!anc) {
-        deepen([before]);
-        anc = git.isAncestor(before, head);
-      }
-      if (anc) return { base: before, how: `push 'before' ${before}` };
+      if (deepened(() => git.isAncestor(before, head), [before])) return { base: before, how: `push 'before' ${before}` };
       log(`npm-audit-gate: push 'before' ${before} is not an ancestor of HEAD (force push?); using merge-base with main.`);
     } else {
       log(`npm-audit-gate: push 'before' ${before} could not be fetched; using merge-base with main.`);
@@ -1087,16 +1151,12 @@ export function resolveBase(ctx, git, log = () => {}) {
     // A non-trunk ref (merge-candidate*) may carry several commits, so HEAD^
     // would compare only the last one: no fallback, the BASE is UNKNOWN.
     if (!fetchedMain) throw new GateUsageError(`UNKNOWN BASE for ${ctx.ref ?? "this ref"}: could not fetch origin/main`);
-    if (!m) throw new GateUsageError(`UNKNOWN BASE for ${ctx.ref ?? "this ref"}: no merge-base between HEAD and origin/main (even after unshallowing)`);
+    if (!m) throw new GateUsageError(`UNKNOWN BASE for ${ctx.ref ?? "this ref"}: no merge-base between HEAD and origin/main, with the history deepened as far as it goes`);
     return { base: m, how: "merge-base of HEAD with origin/main" };
   }
   if (m && m !== head) return { base: m, how: "merge-base of HEAD with origin/main" };
 
-  let parent = git.revParse("HEAD^");
-  if (!parent) {
-    deepen([]);
-    parent = git.revParse("HEAD^");
-  }
+  const parent = deepened(() => git.revParse("HEAD^"), []);
   if (!parent) throw new GateUsageError("UNKNOWN BASE: no usable before, no merge-base with main, no HEAD^");
   if (ctx.eventName !== "push") {
     // Any other event on a trunk branch: HEAD is that branch's tip, so its
@@ -1117,8 +1177,7 @@ export function resolveBase(ctx, git, log = () => {}) {
 /**
  * Bounds on the gate's child processes, so a hang ends the gate's own run
  * with no verdict (exit 1, never a pass): each git call at most
- * GIT_TIMEOUT_MS, each audit attempt at most AUDIT_TIMEOUT_MS (measured
- * locally: a cold audit of this lock took 71 s, a warm one 2-3 s). A git call
+ * GIT_TIMEOUT_MS, each audit attempt at most AUDIT_TIMEOUT_MS. A git call
  * killed at its bound throws, whichever git operation it was; a timed-out
  * audit is unreadable and retried once, after AUDIT_RETRY_DELAY_MS. The job's
  * timeout-minutes stays the outer bound; a kill there is red as well.
@@ -1202,19 +1261,22 @@ export function makeRealGit(spawn = spawnSync) {
   const git = {
     revParse: (rev) => gitResolveRev(rev, spawn),
     isShallow: () => run(["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true",
-    fetch(refspecs, { depth, refetch = false }) {
+    fetch(refspecs, { depth, deepen, refetch = false }) {
       // A --depth fetch of a commit that is already present RE-TRUNCATES its
       // history (measured: fetching main == HEAD at depth 1 dropped HEAD^), so a
-      // sha we already hold is never re-fetched with a depth.
-      if (depth !== "unshallow" && !refetch) {
+      // sha we already hold is never re-fetched with a depth. A deepen or an
+      // unshallow only adds history below what is held (measured: --deepen=50
+      // naming a held HEAD kept HEAD^), so it keeps every tip it is given.
+      const relative = deepen !== undefined || depth === "unshallow";
+      if (!relative && !refetch) {
         refspecs = refspecs.filter((r) => !/^[0-9a-f]{40}$/.test(r) || run(["cat-file", "-e", `${r}^{commit}`]).status !== 0);
         if (!refspecs.length) return true;
       }
       const args = ["fetch", "--no-tags", "--quiet"];
-      // Depth flags only on an already-shallow clone: --depth on a full clone
-      // would MAKE it shallow.
-      if (git.isShallow()) args.push(depth === "unshallow" ? "--unshallow" : `--depth=${depth}`);
-      else if (depth === "unshallow") return true;
+      // History flags only on an already-shallow clone: --depth on a full
+      // clone would MAKE it shallow, and a full clone has nothing to deepen.
+      if (git.isShallow()) args.push(depth === "unshallow" ? "--unshallow" : deepen !== undefined ? `--deepen=${deepen}` : `--depth=${depth}`);
+      else if (relative) return true;
       return run([...args, "origin", ...refspecs], { stdio: ["ignore", "inherit", "inherit"] }).status === 0;
     },
     mergeBase(a, b) {
@@ -1303,8 +1365,11 @@ function writeSummary(lines, env) {
   }
 }
 
-/** The flags only a local run may use: each changes what is judged or when. */
-const LOCAL_ONLY_FLAGS = ["no-base", "waivers", "now"];
+/**
+ * The flags only a local run may use: each changes what is judged or when.
+ * `--head` is one too, unless it names HEAD itself (main() adds it).
+ */
+const LOCAL_ONLY_FLAGS = ["base", "no-base", "waivers", "now"];
 
 /**
  * The CLI. It builds its git and runGate dependencies itself, from
@@ -1338,6 +1403,7 @@ export async function main(argv, deps = {}) {
   }
   const inActions = env.GITHUB_ACTIONS === "true";
   const local = LOCAL_ONLY_FLAGS.filter((k) => values[k] !== undefined && values[k] !== false);
+  if (values.head !== "HEAD") local.push("head");
   if (inActions && local.length) {
     return usage(`--${local.join(", --")} is a local evidence door and is refused in GitHub Actions`);
   }
