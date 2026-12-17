@@ -153,9 +153,10 @@
  * audit) and a remedy that fits the cause, lists no advisory, and exits 1.
  * A cause in the registry or the network may pass on a re-run: that audit
  * is tried twice, and the remedy is a re-run. A cause a re-run meets again
- * (the lock, a report npm shaped wrongly, an advisory with no GHSA, the
- * count check, an npm that is missing) is tried once: at HEAD the remedy is
- * to fix it, and at BASE, where the diff arm cannot then be judged, a person
+ * (the lock, an override that changes the spec of a dependency package.json
+ * names, a report npm shaped wrongly, an advisory with no GHSA, the count
+ * check, an npm that is missing) is tried once: at HEAD the remedy is to
+ * fix it, and at BASE, where the diff arm cannot then be judged, a person
  * judges what the change introduces. BASE's is audited after HEAD's,
  * so when it cannot run, HEAD's was read and only the diff arm, which
  * compares the two, is UNKNOWN: a run the absolute arm fails keeps that
@@ -407,6 +408,16 @@ export class AuditUnreadable extends Error {
 }
 /** An AuditUnreadable a re-run meets again. */
 const repeating = (message) => new AuditUnreadable(message, { repeats: true });
+/**
+ * npm error codes whose cause is in the files judged, so a re-run meets them
+ * again. EOVERRIDE: an override in package.json changes the spec of one of
+ * package.json's own dependencies (a `$name` reference excepted). npm reads
+ * package.json for the project root even with --package-lock-only, and checks
+ * those overrides as it loads the tree from the lock (arborist's loadVirtual
+ * and assertRootOverrides, in npm 10.9.9 and 11.21.2). Measured on 11.21.2:
+ * exit 1, with the error object on stdout.
+ */
+const REPEATING_NPM_CODES = new Set(["EOVERRIDE"]);
 /** A usage-class failure: bad rev, malformed event sha, unresolvable BASE. Exit 2. */
 export class GateUsageError extends Error {}
 /** The run budget (RUN_BUDGET_MS) is spent: the run ends with no verdict, exit 1. */
@@ -469,7 +480,9 @@ function readAuditReport(text) {
     const err = report.error;
     const parts = isObject(err) ? [err.code, err.summary, report.message] : [err, report.message];
     const detail = parts.filter((p) => typeof p === "string" && p.trim()).join(": ") || "no detail";
-    throw new AuditUnreadable(`npm reported an error: ${printable(detail, 400)}`);
+    // An error npm finds in the files judged repeats on a re-run; any other may be the registry's.
+    const repeats = isObject(err) && REPEATING_NPM_CODES.has(err.code);
+    throw new AuditUnreadable(`npm reported an error: ${printable(detail, 400)}`, { repeats });
   }
   if (report.auditReportVersion !== 2) {
     throw repeating(`the report's auditReportVersion is ${printable(JSON.stringify(report.auditReportVersion) ?? "absent")}, not 2`);
@@ -1168,34 +1181,7 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
     // A registry 429 or 503 is usually brief: wait before the second attempt rather than retrying into it.
     if (attempt > 1) await pause();
     try {
-      const res = await audit(files);
-      if (res.error) {
-        // npm missing (ENOENT) or not executable (EACCES) stays so on a re-run; a child killed at its timeout may not.
-        const missing = res.error.code === "ENOENT" || res.error.code === "EACCES";
-        throw new AuditUnreadable(`npm did not run: ${printable(res.error.message ?? res.error, 300)}`, { repeats: missing });
-      }
-      let parsed;
-      try {
-        parsed = parseAudit(res.stdout ?? "");
-      } catch (e) {
-        // npm writes a usage-class refusal (an unknown option, say) to stderr, with no JSON on stdout.
-        const stderr = String(res.stderr ?? "").trim();
-        if (e instanceof AuditUnreadable && stderr) {
-          throw new AuditUnreadable(`${e.message}; npm stderr: ${printable(stderr, 400)}`, { repeats: e.repeats });
-        }
-        throw e;
-      }
-      // npm counts every package the lock lists. Fewer means it audited some
-      // other tree, or only part of this one. npm takes the count from the tree
-      // it loads from the lock, not from the registry, so a re-run counts the same.
-      if (!(parsed.dependencyCount >= listed)) {
-        throw repeating(
-          `the report counts ${parsed.dependencyCount} dependencies but ${LOCK_FILE} lists ${listed} packages, ` +
-            "so npm audited some other tree or only part of this one",
-        );
-      }
-      for (const a of parsed.values()) a.scope = scopeOf(a.nodes, packages);
-      return parsed;
+      return await auditOnce(files, audit, packages, listed);
     } catch (e) {
       if (!(e instanceof AuditUnreadable)) throw e;
       lastErr = e;
@@ -1204,6 +1190,42 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
     }
   }
   throw new AuditUnreadable(`${lastErr.message}${side}`, { repeats: lastErr.repeats });
+}
+
+/**
+ * One attempt of auditWithRetry: npm's report over `files`, its dependency
+ * count checked against the `listed` packages of the lock's `packages` map,
+ * with each advisory's scope read from that map; or AuditUnreadable.
+ */
+async function auditOnce(files, audit, packages, listed) {
+  const res = await audit(files);
+  if (res.error) {
+    // npm missing (ENOENT) or not executable (EACCES) stays so on a re-run; a child killed at its timeout may not.
+    const missing = res.error.code === "ENOENT" || res.error.code === "EACCES";
+    throw new AuditUnreadable(`npm did not run: ${printable(res.error.message ?? res.error, 300)}`, { repeats: missing });
+  }
+  let parsed;
+  try {
+    parsed = parseAudit(res.stdout ?? "");
+  } catch (e) {
+    // npm writes a usage-class refusal (an unknown option, say) to stderr, with no JSON on stdout.
+    const stderr = String(res.stderr ?? "").trim();
+    if (e instanceof AuditUnreadable && stderr) {
+      throw new AuditUnreadable(`${e.message}; npm stderr: ${printable(stderr, 400)}`, { repeats: e.repeats });
+    }
+    throw e;
+  }
+  // npm counts every package the lock lists. Fewer means it audited some
+  // other tree, or only part of this one. npm takes the count from the tree
+  // it loads from the lock, not from the registry, so a re-run counts the same.
+  if (!(parsed.dependencyCount >= listed)) {
+    throw repeating(
+      `the report counts ${parsed.dependencyCount} dependencies but ${LOCK_FILE} lists ${listed} packages, ` +
+        "so npm audited some other tree or only part of this one",
+    );
+  }
+  for (const a of parsed.values()) a.scope = scopeOf(a.nodes, packages);
+  return parsed;
 }
 
 /** A run with no verdict: `message` says why, and `judged` what was judged and why no advisory is listed. */
@@ -1551,12 +1573,16 @@ function branchBase(ctx, git, head, deep, log) {
     // apart. An origin that cannot be reached fails the very next git command
     // too, mainMergeBase's ls-remote, which exits 128 and throws; only a
     // failure that has cleared by then reads as `before` gone, as after a
-    // force push.
-    if (git.fetch([before], { depth: 1 })) {
+    // force push. So the fetch is tried once more first, at once: a failure
+    // that clears before the ls-remote clears for that retry too, which meets
+    // origin when the ls-remote would. A pause before it would only give an
+    // outage still on at that moment time to end: such a run now ends at the
+    // ls-remote with no verdict, which is not a wrong BASE.
+    if (git.fetch([before], { depth: 1 }) || git.fetch([before], { depth: 1 })) {
       if (deep.deepened(() => git.isAncestor(before, head), [before])) return { base: before, how: `push 'before' ${before}` };
       log(`npm-audit-gate: push 'before' ${before} is not an ancestor of HEAD (force push?); using merge-base with main.`);
     } else {
-      log(`npm-audit-gate: push 'before' ${before} could not be fetched; using merge-base with main.`);
+      log(`npm-audit-gate: push 'before' ${before} could not be fetched, twice; using merge-base with main.`);
     }
   }
   const main = mainMergeBase(git, deep);
@@ -1645,9 +1671,8 @@ export function gitRun(args, opts = {}, spawn = spawnSync) {
 
 /**
  * Why a git run failed, for an error message: the error that kept it from
- * running, the signal that killed it, or its exit status and stderr. A run
- * whose stderr went to the log (`inherit`, as ls-remote's does) has none to
- * quote here, so its status stands alone.
+ * running, the signal that killed it, or its exit status and stderr (its
+ * status alone when stderr is empty).
  */
 function gitFailure(r) {
   if (r.error) return String(r.error.message ?? r.error);
@@ -1704,9 +1729,11 @@ export function gitReadFile(rev, path, spawn = spawnSync) {
  * other signal), or ran and exited with any other status is not a negative
  * answer: it throws, so the run ends with no verdict instead of falling back
  * to a weaker BASE. A fetch answers true or false (gitFetch), and resolveBase
- * decides what its false means.
+ * decides what its false means; git's own words from a fetch go to `log`
+ * (relayGitOutput). No git child inherits the job's stdout or stderr: every
+ * byte git prints reaches the log through main()'s logLine(), or not at all.
  */
-export function makeRealGit(spawn = spawnSync) {
+export function makeRealGit(spawn = spawnSync, log = () => {}) {
   // Every command: a git that did not run or was killed throws here.
   const run = (args, opts = {}) => {
     const r = gitRun(args, opts, spawn);
@@ -1716,7 +1743,7 @@ export function makeRealGit(spawn = spawnSync) {
   const git = {
     revParse: (rev) => gitResolveRev(rev, spawn),
     isShallow: () => gitIsShallow(run),
-    fetch: (shas, opts) => gitFetch(run, () => git.isShallow(), shas, opts),
+    fetch: (shas, opts) => gitFetch(run, () => git.isShallow(), log, shas, opts),
     remoteTip: (ref) => gitRemoteTip(run, ref),
     mergeBase(a, b) {
       const r = run(["merge-base", a, b]);
@@ -1740,9 +1767,10 @@ function gitIsShallow(run) {
  * makeRealGit's fetch: `shas`, full commit shas only, from origin with no
  * tags. Anything else, a refspec included, throws before git runs, as does an
  * empty list. True when git fetch exits 0, or when there is nothing to fetch;
- * a git that fails while reading which shas are held throws.
+ * a git that fails while reading which shas are held throws. What git fetch
+ * prints goes to `log`, so a false comes with git's reason for it.
  */
-function gitFetch(run, isShallow, shas, { depth, deepen, refetch = false }) {
+function gitFetch(run, isShallow, log, shas, { depth, deepen, refetch = false }) {
   if (!Array.isArray(shas) || !shas.length) throw new Error("git fetch: no commit to fetch");
   const bad = shas.find((s) => typeof s !== "string" || !SHA_RE.test(s));
   if (bad !== undefined) throw new Error(`git fetch: ${printable(bad)} is not a full commit sha; the gate fetches commits by sha only`);
@@ -1766,7 +1794,23 @@ function gitFetch(run, isShallow, shas, { depth, deepen, refetch = false }) {
   // clone would MAKE it shallow, and a full clone has nothing to deepen.
   if (isShallow()) args.push(depth === "unshallow" ? "--unshallow" : deepen !== undefined ? `--deepen=${deepen}` : `--depth=${depth}`);
   else if (relative) return true;
-  return run([...args, "origin", ...shas], { stdio: ["ignore", "inherit", "inherit"] }).status === 0;
+  const r = run([...args, "origin", ...shas], { stdio: ["ignore", "pipe", "pipe"] });
+  relayGitOutput(log, "git fetch", r.stdout, r.stderr);
+  return r.status === 0;
+}
+
+/**
+ * What a git command printed, one log line per line of it, each behind a
+ * prefix and through printable(): no line of git's can start a physical line,
+ * where `::` would begin a workflow command, and main() prints each through
+ * logLine() like every other line.
+ */
+function relayGitOutput(log, what, ...texts) {
+  for (const text of texts) {
+    for (const line of String(text ?? "").split(/\r?\n/)) {
+      if (line.trim()) log(`npm-audit-gate: ${what} said: ${printable(line, 400)}`);
+    }
+  }
 }
 
 /**
@@ -1778,7 +1822,8 @@ function gitFetch(run, isShallow, shas, { depth, deepen, refetch = false }) {
  * or that line's sha is not a full sha.
  */
 function gitRemoteTip(run, ref) {
-  const r = run(["ls-remote", "--exit-code", "origin", ref], { stdio: ["ignore", "pipe", "inherit"] });
+  // stderr is captured, not inherited: a failure quotes it (gitFailure), through the error line.
+  const r = run(["ls-remote", "--exit-code", "origin", ref], { stdio: ["ignore", "pipe", "pipe"] });
   if (isNegative(r, 2, "git ls-remote")) return null;
   for (const line of String(r.stdout ?? "").split("\n")) {
     const [sha, name] = line.replace(/\r$/, "").split("\t");
@@ -1968,7 +2013,7 @@ export async function main(argv, deps = {}) {
 
   let result;
   try {
-    const chosen = chooseBase(cli, env, makeRealGit(prims.spawn), say);
+    const chosen = chooseBase(cli, env, makeRealGit(prims.spawn, say), say);
     if (chosen.usage) return usage(chosen.usage);
     const { base, noBaseWhy } = chosen;
     result = await runGate({ base, head: cli.values.head, noBaseWhy, now: cli.now, waiversOverride: cli.waiversOverride, ...realDeps(say, prims) });

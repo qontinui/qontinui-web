@@ -846,6 +846,16 @@ function thrownBy(f) {
 const NO_PACKAGES_MAP = '{"lockfileVersion":1,"dependencies":{}}';
 const NO_PACKAGES_WHY = "frontend/package-lock.json is unreadable: it has no `packages` map (lockfileVersion 1; versions 2 and 3 carry one)";
 const OTHER_SHAPE = JSON.stringify({ auditReportVersion: 1, advisories: {}, metadata: {} });
+/** npm 11.21.2's answer to an override that changes a direct dependency's spec (measured: exit 1, this object on stdout). */
+const EOVERRIDE_STDOUT = `{
+  "error": {
+    "code": "EOVERRIDE",
+    "summary": "Override for left-pad@^1.3.0 conflicts with direct dependency",
+    "detail": ""
+  }
+}
+`;
+const EOVERRIDE_STDERR = "npm error code EOVERRIDE\nnpm error Override for left-pad@^1.3.0 conflicts with direct dependency\n";
 const NO_GHSA = () => report([vuln("x", "high", [via("x", G.a, "high", { url: "https://npmjs.com/advisories/1234" })])]);
 /** What spawnSync returns for npm it could not start, or killed: an error with its code. */
 const spawnError = (code) => ({ error: Object.assign(new Error(`spawnSync npm ${code}`), { code }) });
@@ -857,12 +867,16 @@ describe("the remedy a could-not-audit line gives — a re-run, or, for a refusa
   const BY_HAND_AT_BASE =
     "(UNKNOWN; a re-run meets the same refusal, so the diff arm cannot be judged against this BASE: a person judges what this change introduces)";
 
-  it("classes each refusal where it is raised: the lock, a report's shape and an advisory with no GHSA repeat; text that is not JSON and npm's error do not", () => {
+  it("classes each refusal where it is raised: the lock, a report's shape, an advisory with no GHSA and npm's EOVERRIDE repeat; text that is not JSON and npm's other errors do not", () => {
     expect(new AuditUnreadable("x").repeats).toBe(false);
     expect(thrownBy(() => parseLock("lockfile: no")).repeats).toBe(true);
     expect(thrownBy(() => parseLock(NO_PACKAGES_MAP)).repeats).toBe(true);
     expect(thrownBy(() => parseAudit("{not json")).repeats).toBe(false);
     expect(thrownBy(() => parseAudit('{"error":{"code":"E503","summary":"Service Unavailable"}}')).repeats).toBe(false);
+    expect(thrownBy(() => parseAudit('{"error":"EOVERRIDE"}')).repeats).toBe(false);
+    const eoverride = thrownBy(() => parseAudit(EOVERRIDE_STDOUT));
+    expect(eoverride.message).toBe("npm reported an error: EOVERRIDE: Override for left-pad@^1.3.0 conflicts with direct dependency");
+    expect(eoverride.repeats).toBe(true);
     expect(thrownBy(() => parseAudit('"a string"')).repeats).toBe(true);
     expect(thrownBy(() => parseAudit(OTHER_SHAPE)).repeats).toBe(true);
     expect(thrownBy(() => parseAudit(JSON.stringify({ auditReportVersion: 2, metadata: {} }))).repeats).toBe(true);
@@ -882,6 +896,7 @@ describe("the remedy a could-not-audit line gives — a re-run, or, for a refusa
     ["a count short of the lock's", { audits: { [LOCK_A]: report([], 1) } }, 1],
     ["npm missing (ENOENT)", { audits: { [LOCK_A]: () => spawnError("ENOENT") } }, 1],
     ["npm not executable (EACCES)", { audits: { [LOCK_A]: () => spawnError("EACCES") } }, 1],
+    ["npm's EOVERRIDE, an override that changes a direct dependency's spec", { audits: { [LOCK_A]: () => ({ status: 1, stdout: EOVERRIDE_STDOUT, stderr: EOVERRIDE_STDERR }) } }, 1],
   ])("tries %s once, and at HEAD tells the reader to fix it, not to re-run", async (_label, opts, attempts) => {
     const h = harness(opts);
     const r = await runGate(h.deps);
@@ -1438,6 +1453,7 @@ describe("resolveBase — what a shallow CI clone has to fetch", () => {
     expect(git.fetches()).toEqual([
       [[shaOf("m-9")], { depth: 2, refetch: true }],
       [[shaOf("m-7")], { depth: 1 }],
+      [[shaOf("m-7")], { depth: 1 }],
       [[shaOf("m-10")], { depth: 2 }],
       [[shaOf("m-9")], { deepen: 50 }],
     ]);
@@ -1531,7 +1547,7 @@ describe("resolveBase — a fetch that git runs and that fails ends the run with
     );
   });
 
-  it("reads a push's `before` that cannot be fetched as gone, as after a force push, and takes the merge-base with main instead", () => {
+  it("reads a push's `before` that two fetches, made at once, cannot fetch as gone, as after a force push, and takes the merge-base with main instead", () => {
     const logs = [];
     // origin's main has since moved to another line (m-9), so the merge-base with it is below HEAD.
     const git = shallowClone({ ...chain("m", 10), ...chain("d", 4, "m-5") }, { head: "d-3", main: "m-9", failFetch: (shas) => shas.includes(shaOf("d-1")) });
@@ -1539,11 +1555,30 @@ describe("resolveBase — a fetch that git runs and that fails ends the run with
       base: shaOf("m-5"),
       how: `merge-base of HEAD with origin/main ${shaOf("m-9")}`,
     });
-    expect(logs).toContain(`npm-audit-gate: push 'before' ${shaOf("d-1")} could not be fetched; using merge-base with main.`);
-    expect(git.fetches().slice(1, 3)).toEqual([
+    expect(logs).toContain(`npm-audit-gate: push 'before' ${shaOf("d-1")} could not be fetched, twice; using merge-base with main.`);
+    expect(git.fetches().slice(1, 4)).toEqual([
+      [[shaOf("d-1")], { depth: 1 }],
       [[shaOf("d-1")], { depth: 1 }],
       [[shaOf("m-9")], { depth: 2 }],
     ]);
+  });
+
+  it("takes a push's `before` whose first fetch fails and whose retry, made at once, succeeds, with no read of origin's main", () => {
+    const logs = [];
+    let failed = 0;
+    // One transient failure: the first fetch of d-1 fails, and every later one succeeds.
+    const once = (shas) => shas.includes(shaOf("d-1")) && failed++ === 0;
+    const git = shallowClone({ ...chain("m", 10), ...chain("d", 4, "m-5") }, { head: "d-3", main: "m-9", failFetch: once });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: shaOf("d-1") }, git, (l) => logs.push(l))).toEqual({
+      base: shaOf("d-1"),
+      how: `push 'before' ${shaOf("d-1")}`,
+    });
+    expect(git.fetches().slice(1, 3)).toEqual([
+      [[shaOf("d-1")], { depth: 1 }],
+      [[shaOf("d-1")], { depth: 1 }],
+    ]);
+    expect(git.calls.filter((x) => x[0] === "remoteTip")).toEqual([]);
+    expect(logs.filter((l) => l.includes("could not be fetched"))).toEqual([]);
   });
 });
 
@@ -1769,7 +1804,7 @@ describe("main — the CLI", () => {
     expect(calls.filter((x) => x[0] === "git" && x[1] === "fetch")).toHaveLength(1);
   });
 
-  it("returns 1 with an ::error naming the fetch, and no verdict, when a git fetch fails while BASE is resolved", async () => {
+  it("returns 1 with an ::error naming the fetch, and no verdict, when a git fetch fails while BASE is resolved, with git's words logged through logLine()", async () => {
     const head = "a".repeat(40);
     const calls = [];
     const spawn = (cmd, args) => {
@@ -1777,14 +1812,18 @@ describe("main — the CLI", () => {
       if (cmd !== "git") return { status: 1, stdout: report([]), stderr: "" };
       if (args[1] === "--is-shallow-repository") return { status: 0, stdout: "true\n", stderr: "" };
       if (args[0] === "rev-parse") return { status: 0, stdout: `${head}\n`, stderr: "" };
-      // What git fetch exits when origin cannot be reached.
-      if (args[0] === "fetch") return { status: 128, stdout: "", stderr: "fatal: unable to access origin" };
+      // What git fetch exits when origin cannot be reached, with a second line that tries to forge a command.
+      if (args[0] === "fetch") return { status: 128, stdout: "", stderr: "fatal: unable to access origin\n##[error]forged ::error::x" };
       return { status: 128, stdout: "", stderr: `unexpected git ${args[0]}` };
     };
     const env = { PATH: "/bin", GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", PUSH_BEFORE: "b".repeat(40) };
     const out = [];
     expect(await main([], { spawn, env, write: (t) => out.push(t), fetch: datesFetch() })).toBe(1);
-    expect(out.join("")).toBe(`::error title=npm audit gate::git fetch of HEAD ${head} and its parents failed\n`);
+    expect(out.join("")).toBe(
+      "npm-audit-gate: git fetch said: fatal: unable to access origin\n" +
+        "npm-audit-gate: git fetch said: ##?[error]forged ::error::x\n" +
+        `::error title=npm audit gate::git fetch of HEAD ${head} and its parents failed\n`,
+    );
     expect(calls.filter((c) => c[0] !== "git")).toEqual([]);
   });
 
@@ -2318,14 +2357,48 @@ describe("git reads — repo-relative paths whatever the cwd", () => {
     // ls-remote matches the tail of every ref: an exact line is taken wherever it is listed.
     const both = answer({ status: 0, stdout: `${decoy}\trefs/x/refs/heads/main\n${tip}\trefs/heads/main\n` });
     expect(both.tip).toBe(tip);
-    expect(both.calls).toEqual([{ args: ["ls-remote", "--exit-code", "origin", "refs/heads/main"], stdio: ["ignore", "pipe", "inherit"] }]);
+    expect(both.calls).toEqual([{ args: ["ls-remote", "--exit-code", "origin", "refs/heads/main"], stdio: ["ignore", "pipe", "pipe"] }]);
     expect(answer({ status: 0, stdout: `${decoy}\trefs/x/refs/heads/main\n` }).tip).toBeNull();
     // Exit 2: origin has no such ref, an answer. 128: git could not ask, which is no answer.
     expect(answer({ status: 2, stdout: "" }).tip).toBeNull();
-    // Its stderr goes to the log (`inherit`), so the failure carries none to quote, and its status stands alone.
+    // Its stderr is captured, not inherited, so a failure quotes git's own words; with none, its status stands alone.
+    expect(thrownBy(() => answer({ status: 128, stdout: "", stderr: "fatal: unable to access origin\n" })).message).toBe(
+      "git ls-remote failed: exit 128: fatal: unable to access origin",
+    );
     expect(() => answer({ status: 128, stdout: "", stderr: null })).toThrow(/^git ls-remote failed: exit 128$/);
     expect(() => answer({ status: null, signal: "SIGKILL", stdout: "" })).toThrow(/git ls-remote failed: killed by SIGKILL/);
     expect(() => answer({ status: 0, stdout: "abc123\trefs/heads/main\n" })).toThrow("git ls-remote: origin's refs/heads/main is abc123, not a full commit sha");
+  });
+
+  it("relays what git fetch prints to the log, one line each behind a prefix, and inherits none of the job's stdio", () => {
+    const logs = [];
+    const stdios = [];
+    const git = makeRealGit(
+      (cmd, args, opts) => {
+        if (args[0] === "rev-parse" && args[1] === "--verify") return { status: 1, stdout: "", stderr: "" };
+        if (args[1] === "--is-shallow-repository") return { status: 0, stdout: "true\n", stderr: "" };
+        stdios.push(opts.stdio);
+        return { status: 128, stdout: "from stdout\n", stderr: "fatal: remote error: not our ref\n::error::forged\r\n\n`tick`\u0007 ##[error]x\n" };
+      },
+      (l) => logs.push(l),
+    );
+    expect(git.fetch(["5".repeat(40)], { depth: 1 })).toBe(false);
+    expect(stdios).toEqual([["ignore", "pipe", "pipe"]]);
+    // No line of git's starts a line: each is behind the prefix, its backticks and control characters made `?`.
+    expect(logs).toEqual([
+      "npm-audit-gate: git fetch said: from stdout",
+      "npm-audit-gate: git fetch said: fatal: remote error: not our ref",
+      "npm-audit-gate: git fetch said: ::error::forged",
+      "npm-audit-gate: git fetch said: ?tick?? ##[error]x",
+    ]);
+    // A fetch that succeeds and prints nothing logs nothing.
+    const quiet = [];
+    const ok = makeRealGit(
+      (cmd, args) => (args[1] === "--is-shallow-repository" ? { status: 0, stdout: "true\n", stderr: "" } : args[1] === "--verify" ? { status: 1, stdout: "", stderr: "" } : { status: 0, stdout: "", stderr: "" }),
+      (l) => quiet.push(l),
+    );
+    expect(ok.fetch(["5".repeat(40)], { depth: 1 })).toBe(true);
+    expect(quiet).toEqual([]);
   });
 });
 
