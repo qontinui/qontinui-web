@@ -81,18 +81,20 @@ concurrency:
   group: alembic-graph-check-${{ github.ref }}
   cancel-in-progress: false
 
-permissions:
-  contents: read
-  pull-requests: write   # so the job can comment on the just-merged PR
-  issues: write          # the notifier EDITS its own comment via
-                         # PATCH /repos/{repo}/issues/comments/{id}, which is
-                         # addressed by comment id — GitHub cannot tell it
-                         # targets a PR, so `pull-requests: write` alone may
-                         # not carry it. Cheap insurance against every land
-                         # after the first notice failing.
+# Per job: alembic-heads writes PR comments, dag-snapshot only reads the tree.
+permissions: {}
 
 jobs:
   alembic-heads:
+    permissions:
+      contents: read
+      pull-requests: write   # so the job can comment on the just-merged PR
+      issues: write          # the notifier EDITS its own comment via
+                             # PATCH /repos/{repo}/issues/comments/{id}, which is
+                             # addressed by comment id — GitHub cannot tell it
+                             # targets a PR, so `pull-requests: write` alone may
+                             # not carry it. Cheap insurance against every land
+                             # after the first notice failing.
     # Job cap (plan 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2): 40 green runs measured 2026-09-23,
     # p50 0.23 / p90 0.44 / max 0.57 min; cap = max(5, 2x max). Replaces the 360-min default.
     timeout-minutes: 5
@@ -222,3 +224,200 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python scripts/ci/notify_forked_open_prs.py
+
+  # ── Φ_Schema authored-DAG snapshot (moved here from migrate.yml) ─────────
+  # Phase 3 of the coord migration/drift/provenance plan: the SOLE
+  # declared-side report to coord. It POSTs the FULL authored alembic DAG so
+  # coord can render per-revision provenance (parents, the objects each
+  # revision touches, reversibility, merge points); coord upserts one row per
+  # revision into coord.migration_revisions. Stdlib-only scan, bearer-gated,
+  # fail-open — observes, never gates. It rode migrate.yml's ECS migrator job
+  # until that workflow was removed with the AWS teardown (plan
+  # 2026-12-17-tear-down-the-aws-production-stack; production migrations now
+  # run inside deploy.sh on Nilan), so it lives here, on the same land of a
+  # versions-dir change, with no cloud credential.
+  dag-snapshot:
+    # Best-effort reporter: a parse + one POST. Same cap as alembic-heads.
+    timeout-minutes: 5
+    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_ALEMBIC_GRAPH_CHECK || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    # This job only reads the tree.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Full history so the snapshot can resolve each migration file's
+          # INTRODUCING commit (`git log --diff-filter=A`) into
+          # `authored_in_sha` — the join key coord's lifecycle view uses against
+          # `commit_lineage`. Shallow (default depth-1) would leave it null.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Report alembic DAG snapshot to coord
+        continue-on-error: true
+        env:
+          COORD_INGEST_TOKEN: ${{ secrets.COORD_INGEST_TOKEN }}
+        run: |
+          set -uo pipefail
+          # Scratch files live in the per-job $RUNNER_TEMP, not /tmp: on a
+          # persistent self-hosted runner /tmp is shared across jobs.
+          export SNAP_DIR="${RUNNER_TEMP:-/tmp}"
+          # Map each version file to its INTRODUCING commit (the one that ADDED
+          # it) + that commit's date, in ONE git pass (newest-first). Powers
+          # per-revision authored_in_sha / authored_at below. Best-effort: a
+          # shallow clone or git failure yields an empty map → authored_in_sha
+          # stays null (the prior behavior), never a hard fail.
+          git log --diff-filter=A --name-only --format='C|%H|%cI' \
+            -- backend/alembic/versions/ > "$SNAP_DIR/addmap.txt" 2>/dev/null || : > "$SNAP_DIR/addmap.txt"
+          # `|| :` because GitHub runs this step under `bash -e {0}` and
+          # `set -uo pipefail` above does NOT clear `-e`: without it a python
+          # that dies (a bad import, an unparseable file) aborts the step at
+          # this line and the best-effort `::warning::` below never prints —
+          # a red X with a traceback instead of the one-line reason. The step
+          # is continue-on-error either way; what is at stake is the diagnostic.
+          python3 - <<'PY' > "$SNAP_DIR/snap.json" || :
+          import json, os, re, sys
+
+          # The revision/parent parse is DELEGATED to scripts/ci/_alembic_graph.py,
+          # the module the BLOCKING head gate already uses, so this lane cannot drift
+          # from the one that fails a PR. It had its own line-scoped copy until
+          # 2026-09-16, when a ruff-wrapped `down_revision` parsed as zero parents
+          # here and the snapshot reported a parent as a head — a fork alembic did
+          # not see. That module masks docstrings and reads a wrapped right-hand
+          # side; keeping a second parser in this file is what made the drift
+          # possible.
+          sys.path.insert(0, "scripts/ci")
+          import _alembic_graph as G
+
+          D = "backend/alembic/versions"
+          GITHUB_SHA = os.environ.get("GITHUB_SHA")
+
+          # filename (basename) -> (introducing_sha, committer_date_iso). Parsed
+          # from the `git log --diff-filter=A --name-only` dump above: each
+          # `C|<sha>|<date>` line sets the current commit, each subsequent path
+          # line attributes that file's ADD. Newest-first, so the FIRST add seen
+          # per file wins (the most recent add if a file was ever re-added).
+          add_map = {}
+          try:
+              cur_sha = cur_date = None
+              with open(os.path.join(os.environ["SNAP_DIR"], "addmap.txt"), encoding="utf-8") as fh:
+                  for line in fh:
+                      line = line.rstrip("\n")
+                      if line.startswith("C|"):
+                          parts = line.split("|", 2)
+                          cur_sha = parts[1] if len(parts) > 1 else None
+                          cur_date = parts[2] if len(parts) > 2 else None
+                      elif line.endswith(".py") and cur_sha:
+                          base = os.path.basename(line)
+                          add_map.setdefault(base, (cur_sha, cur_date))
+          except OSError:
+              add_map = {}
+
+
+          def parse_revision_and_parents(src):
+              # (revision, parents) in ONE pass — `parse_source` tokenizes the
+              # file to mask docstrings, so asking it twice per file doubles the
+              # step's parse time for nothing. Parents: `None` -> [], a single
+              # id -> [id], a tuple -> every id, in any spelling the gate
+              # accepts (including a formatter-wrapped right-hand side).
+              parsed = G.parse_source(src)
+              if not parsed:
+                  return None, []
+              return parsed[0], G.parent_refs(parsed[1])
+
+
+          def block_after(src, header_regex):
+              # Return the source from the matched def header to the next
+              # top-level `def ` (or EOF). Good enough for our flat migration
+              # files.
+              m = re.search(header_regex, src, re.M)
+              if not m:
+                  return ""
+              start = m.end()
+              nxt = re.search(r"^def ", src[start:], re.M)
+              return src[start: start + nxt.start()] if nxt else src[start:]
+
+
+          def parse_reversible(src):
+              body = block_after(src, r"^def downgrade\s*\(")
+              # Reversible iff the downgrade body actually does DDL (`op.`),
+              # i.e. it is not just pass / comments / `...`.
+              return bool(re.search(r"\bop\.", body))
+
+
+          def parse_objects_touched(src):
+              body = block_after(src, r"^def upgrade\s*\(")
+              objs = []
+              for name in re.findall(r"op\.create_table\(\s*[\"']([^\"']+)", body):
+                  objs.append({"op": "created", "object_type": "table", "name": name})
+              for name in re.findall(r"op\.drop_table\(\s*[\"']([^\"']+)", body):
+                  objs.append({"op": "dropped", "object_type": "table", "name": name})
+              for name in re.findall(r"op\.create_index\(\s*[\"']([^\"']+)", body):
+                  objs.append({"op": "created", "object_type": "index", "name": name})
+              for name in re.findall(r"op\.drop_index\(\s*[\"']([^\"']+)", body):
+                  objs.append({"op": "dropped", "object_type": "index", "name": name})
+              # add_column: best-effort grab of the sa.Column("c") first arg in
+              # the same call. If not easily grabbable, skip (empty is fine).
+              for chunk in re.findall(r"op\.add_column\((.*?)\)\s*$", body, re.M | re.S):
+                  cm = re.search(r"sa\.Column\(\s*[\"']([^\"']+)", chunk)
+                  if cm:
+                      objs.append(
+                          {"op": "created", "object_type": "column", "name": cm.group(1)}
+                      )
+              return objs
+
+
+          revisions = []
+          try:
+              files = sorted(f for f in os.listdir(D) if f.endswith(".py"))
+          except OSError:
+              files = []
+          for f in files:
+              try:
+                  src = open(os.path.join(D, f), encoding="utf-8").read()
+                  rev, downs = parse_revision_and_parents(src)
+                  if not rev:
+                      continue
+                  authored_in_sha, authored_at = add_map.get(f, (None, None))
+                  revisions.append({
+                      "revision": rev,
+                      "down_revisions": downs,
+                      "objects_touched": parse_objects_touched(src),
+                      "reversible": parse_reversible(src),
+                      "is_merge_point": len(downs) > 1,
+                      "authored_in_sha": authored_in_sha,
+                      "authored_at": authored_at,
+                  })
+              except Exception as e:  # best-effort — never crash the step
+                  print(f"# skip {f}: {e}")
+
+          print(json.dumps({
+              "repo": "qontinui/qontinui-web",
+              "source_sha": GITHUB_SHA,
+              "revisions": revisions,
+          }))
+          PY
+          N=$(python3 -c "import json,os;print(len(json.load(open(os.path.join(os.environ['SNAP_DIR'], 'snap.json')))['revisions']))" 2>/dev/null || echo 0)
+          if [ "${N:-0}" = "0" ]; then
+            echo "::warning::DAG snapshot parsed 0 revisions — skipping (best-effort)"
+            exit 0
+          fi
+          echo "DAG snapshot: $N revisions"
+          CODE=$(curl -s -o "$SNAP_DIR/snap_resp" -w '%{http_code}' --max-time 20 \
+            -X POST "https://coord.qontinui.io/coord/schema/revisions-snapshot" \
+            -H "Authorization: Bearer $COORD_INGEST_TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d @"$SNAP_DIR/snap.json" || echo 000)
+          if [ "$CODE" = "200" ]; then
+            echo "snapshot reported: $(head -c 200 "$SNAP_DIR/snap_resp")"
+          else
+            echo "::warning::revisions-snapshot returned $CODE (best-effort): $(head -c 300 "$SNAP_DIR/snap_resp" 2>/dev/null)"
+          fi
+          exit 0
