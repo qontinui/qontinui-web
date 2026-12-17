@@ -19,6 +19,11 @@ on:
       # here, not fail a later frontend PR. The test asserts this entry
       # appears in BOTH filters.
       - "backend/app/api/admin_deps.py"
+      # The npm audit workflow, which frontend/scripts/ci-npm-audit-gate.test.mjs
+      # reads (its job's timeout-minutes, the PR_HEAD_SHA it passes): a PR that
+      # edits only that workflow must run those tests here. The test asserts
+      # this entry appears in BOTH filters.
+      - ".github/workflows/frontend-npm-audit.yml"
   push:
     branches: [main, develop]
     paths:
@@ -34,6 +39,8 @@ on:
       - ".github/actions/spawn-contract/**"
       # Read by src/lib/api/fleet.test.ts; see the pull_request filter above.
       - "backend/app/api/admin_deps.py"
+      # Read by scripts/ci-npm-audit-gate.test.mjs; see the pull_request filter above.
+      - ".github/workflows/frontend-npm-audit.yml"
   workflow_dispatch:
     inputs:
       # The seeded randomized-order run (plan
