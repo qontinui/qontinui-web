@@ -172,9 +172,10 @@
  * any `link` entry left out); measured equal, 1166 and 1166, at 17f3e346d.
  *
  * What the pnpm original guards that npm needs no analog for:
- *   - `pnpm.configDependencies`: pnpm installs those and runs their hooks
- *     inside any command; npm has no such step, and `--package-lock-only`
- *     installs nothing and runs no script.
+ *   - `pnpm.configDependencies`: pnpm would install those and run a
+ *     pnpm-plugin's pnpmfile `updateConfig` hook inside the audit; npm has
+ *     no such step, and `--package-lock-only` installs nothing and runs no
+ *     script.
  *   - `pnpm.auditConfig` drift: npm has no in-manifest audit-ignore list (npm
  *     audit has no ignore mechanism at all), so the waivers file is the only
  *     exemption door and there is nothing in package.json to watch.
@@ -554,6 +555,11 @@ export function lockPackageCount(packages) {
  * The dependency scope of an advisory's installed copies, from the lock's
  * flags: `prod` when any copy is a production dependency, else the scopes
  * found (dev, optional, dev/optional, peer). `?` when no copy is in the lock.
+ * An approximation: `nodes` is npm's per-package list, the union of the
+ * copies every advisory against that package reaches, so an advisory that
+ * reaches only some of them takes the scope of all. It can only widen a
+ * scope, never narrow one: a `dev` waiver may then fail as invalid, but no
+ * `dev` waiver covers a production copy.
  */
 export function scopeOf(nodes, packages) {
   const labels = new Set();
@@ -841,6 +847,11 @@ export function shownSeverity(s) {
   return SEVERITY_ORDER.includes(s) ? s : "?";
 }
 
+/** An advisory's package and GHSA in an annotation, bounded as advisoryLine bounds them. */
+function annotated(a) {
+  return `${printable(a.module, 214)} ${printable(a.advisoryId, 200)}`;
+}
+
 /**
  * One advisory as a table line: severity, GHSA, package, state, date, then the
  * detail. `judged`, the scope a covering waiver was judged in, prints beside
@@ -928,7 +939,7 @@ function diffArmReport(diff, diffSkippedWhy, diffUnknownWhy, now) {
   lines.push(`  fixed by this change: ${diff.fixed.length}`, ...none(diff.fixed.map((a) => advisoryLine(a, "fixed at HEAD", now))));
   for (const a of diff.introduced) {
     annotations.push(
-      `::error title=npm audit gate (diff arm)::${a.module} ${a.advisoryId} ${shownSeverity(a.severity)} (${dateNote(a, now)}): ${STATE.newAtHead}; vulnerable ${a.vulnerable}`,
+      `::error title=npm audit gate (diff arm)::${annotated(a)} ${shownSeverity(a.severity)} (${dateNote(a, now)}): ${STATE.newAtHead}; vulnerable ${printable(a.vulnerable, 2000)}`,
     );
   }
   return { lines, annotations };
@@ -972,14 +983,14 @@ function absoluteArmAnnotations(absolute, now) {
   for (const { advisory: a, state, reason } of absolute.failing) {
     const why = reason ? ` (not covered: ${reason})` : "";
     annotations.push(
-      `::error title=npm audit gate (absolute arm)::${a.module} ${a.advisoryId} ${shownSeverity(a.severity)} (${dateNote(a, now)}): ${state}${why}; vulnerable ${a.vulnerable}`,
+      `::error title=npm audit gate (absolute arm)::${annotated(a)} ${shownSeverity(a.severity)} (${dateNote(a, now)}): ${state}${why}; vulnerable ${printable(a.vulnerable, 2000)}`,
     );
   }
   for (const p of absolute.problems) annotations.push(`::error title=npm audit gate (absolute arm)::waiver invalid: ${p}`);
   for (const a of absolute.inGrace) {
     const left = Math.max(0, Math.ceil((graceEndsAt(a) - now.getTime()) / DAY_MS));
     annotations.push(
-      `::warning title=npm audit gate::${shownSeverity(a.severity)} ${a.advisoryId} in ${a.module} fails this gate in ${left} day(s) unless fixed or waived (${dateNote(a, now)})`,
+      `::warning title=npm audit gate::${shownSeverity(a.severity)} ${printable(a.advisoryId, 200)} in ${printable(a.module, 214)} fails this gate in ${left} day(s) unless fixed or waived (${dateNote(a, now)})`,
     );
   }
   for (const w of absolute.unusedWaivers) {
@@ -1014,8 +1025,8 @@ function renderVerdict({ diff, absolute, diffUnknownWhy, lines, annotations }) {
   lines.push(
     `FAIL: arm(s) fired: ${fired.join(", ")} (exit ${exitCode}).`,
     "Fix: move the package to a patched version (a direct bump, a scoped npm update, or an overrides entry for a transitive), or drop it. " +
-      `An advisory past its grace with no fix yet may be waived in ${WAIVERS_FILE} for at most ${WAIVER_MAX_DAYS} days, ` +
-      "by a waiver that names the plan and phase that fix it.",
+      `Until that fix lands, a waiver in ${WAIVERS_FILE} may own the advisory for at most ${WAIVER_MAX_DAYS} days: ` +
+      "it names the plan and phase that fix it, and the scope it was judged in. A waiver does not cover the diff arm.",
   );
   if (diffUnknownWhy) {
     lines.push("The diff arm was not judged (UNKNOWN, above): with these fixed, the run has no verdict until the BASE audit can be read.");
@@ -1175,6 +1186,16 @@ function noVerdict(verdict, message, judged = "the tree was not judged, and no a
   };
 }
 
+/** Why a run the waivers' check ends lists nothing, though its arms ran. */
+const WITHHELD = "the pass is withheld because the audit's answer is in doubt, so no advisory is listed";
+
+/** Which arms ran in a run no arm failed: the absolute arm always; the diff arm ran, was skipped, or is UNKNOWN. */
+function armsThatRan(diff, diffUnknownWhy) {
+  if (diffUnknownWhy) return "the absolute arm ran and fired on nothing, and the diff arm could not be judged";
+  if (diff === null) return "the absolute arm ran and fired on nothing, and the diff arm was skipped";
+  return "both arms ran and fired on nothing";
+}
+
 /** The message for an audit that could not run, with its remedy. */
 function couldNotAudit(reason) {
   return `could not audit: ${reason} (UNKNOWN; re-run the job, and if the npm registry is down, wait for it)`;
@@ -1219,7 +1240,7 @@ export async function runGate({
     if (!absent) return result;
     // A run whose diff arm is UNKNOWN (BASE's audit could not run) keeps that cause beside this one.
     const baseToo = diffUnknownWhy ? `; separately, ${couldNotAudit(diffUnknownWhy)}` : "";
-    return noVerdict("waived-pairs-absent", `${absent}${baseToo}`, "the tree was not judged, and no advisory is listed because the audit's answer is in doubt");
+    return noVerdict("waived-pairs-absent", `${absent}${baseToo}`, `${armsThatRan(diff, diffUnknownWhy)}; ${WITHHELD}`);
   } catch (e) {
     // Only HEAD's audit ends the run here: one at BASE leaves HEAD's read (runAudits).
     if (!(e instanceof AuditUnreadable)) throw e;

@@ -275,6 +275,17 @@ describe("arm 2 — a high older than its grace with no waiver fails", () => {
     expect(r.absolute.failing.map(({ advisory, state }) => [advisory.module, state])).toEqual([["left-pad", STATE.pastGrace]]);
   });
 
+  it("ends with the fix, and with a waiver's terms: an owner record for any open advisory, not only one with no fix", async () => {
+    const r = await runGate(unchanged(report([high("left-pad")])).deps);
+    expect(r.lines.slice(-2)).toEqual([
+      "FAIL: arm(s) fired: absolute (exit 4).",
+      "Fix: move the package to a patched version (a direct bump, a scoped npm update, or an overrides entry for a transitive), or drop it. " +
+        "Until that fix lands, a waiver in frontend/npm-audit-waivers.json may own the advisory for at most 30 days: " +
+        "it names the plan and phase that fix it, and the scope it was judged in. A waiver does not cover the diff arm.",
+    ]);
+    expect(r.lines.join("\n")).not.toContain("no fix yet");
+  });
+
   it("fails a critical and an unrecognised severity too, and never a moderate or low", async () => {
     const r = await runGate(
       unchanged(
@@ -632,7 +643,7 @@ describe("arm 6 — an unparseable audit report fails as UNKNOWN", () => {
     expect(r.verdict).toBe("waived-pairs-absent");
     expect(r.lines).toHaveLength(1);
     expect(r.lines[0]).toMatch(
-      /^npm-audit-gate: FAIL \(no verdict\) — could not audit: the audit at HEAD reported 0 advisories and none of the \(package, GHSA\) pairs the 1 waiver\(s\) in frontend\/npm-audit-waivers\.json name \(1 valid, 0 expired\), .*otherwise re-run the job; separately, could not audit: the report is not JSON .*\(the BASE audit\) \(UNKNOWN; re-run the job, and if the npm registry is down, wait for it\)\. This is not a clean result: the tree was not judged, and no advisory is listed because the audit's answer is in doubt\.$/,
+      /^npm-audit-gate: FAIL \(no verdict\) — could not audit: the audit at HEAD reported 0 advisories and none of the \(package, GHSA\) pairs the 1 waiver\(s\) in frontend\/npm-audit-waivers\.json name \(1 valid, 0 expired\), .*otherwise re-run the job; separately, could not audit: the report is not JSON .*\(the BASE audit\) \(UNKNOWN; re-run the job, and if the npm registry is down, wait for it\)\. This is not a clean result: the absolute arm ran and fired on nothing, and the diff arm could not be judged; the pass is withheld because the audit's answer is in doubt, so no advisory is listed\.$/,
     );
     expect(r.annotations).toEqual([
       expect.stringMatching(/^::error title=npm audit gate::could not audit: the audit at HEAD reported 0 advisories .*; separately, could not audit: .*\(the BASE audit\) \(UNKNOWN; /),
@@ -668,7 +679,7 @@ describe("arm 6b — an audit that reports none of the waived pairs is UNKNOWN, 
         "(package, GHSA) pairs the 2 waiver(s) in frontend/npm-audit-waivers.json name (2 valid, 0 expired), so HEAD's " +
         "answer cannot be told from one that came back short (the count check cannot see one). If this change fixed every " +
         "waived advisory, delete those waivers; if a waiver names its pair wrongly, correct it; otherwise re-run the job. " +
-        "This is not a clean result: the tree was not judged, and no advisory is listed because the audit's answer is in doubt.",
+        "This is not a clean result: the absolute arm ran and fired on nothing, and the diff arm was skipped; the pass is withheld because the audit's answer is in doubt, so no advisory is listed.",
     ]);
     expect(r.annotations).toEqual([expect.stringMatching(/^::error title=npm audit gate::could not audit: the audit at HEAD reported 0 advisories/)]);
     expect(h.dateCalls).toEqual([]);
@@ -706,6 +717,10 @@ describe("arm 6b — an audit that reports none of the waived pairs is UNKNOWN, 
     const r = await runGate(changed(report([high("left-pad")]), report([]), [waiver(G.a, "left-pad")]).deps);
     expect(r.exitCode).toBe(EXIT.noVerdict);
     expect(r.verdict).toBe("waived-pairs-absent");
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0].endsWith(
+      "This is not a clean result: both arms ran and fired on nothing; the pass is withheld because the audit's answer is in doubt, so no advisory is listed.",
+    )).toBe(true);
   });
 
   it("stands on an expired waiver as on a valid one, so the check does not lapse when the waivers expire", async () => {
@@ -1445,6 +1460,25 @@ describe("output sanitizing — no value can forge a workflow command", () => {
     const block = summaryBlock(["a ````` b"]);
     expect(block.startsWith("### npm audit gate\n\n``````\n")).toBe(true);
     expect(block.endsWith("\n``````\n")).toBe(true);
+  });
+
+  it("bounds the package and range the registry sent in each arm's annotation, as the log line does", async () => {
+    // A package name with a backtick, 309 characters long, and a range of 2501.
+    const name = `left-pad\`${"x".repeat(300)}`;
+    const wide = vuln("left-pad", "high", [via(name, G.a, "high", { range: `<${"9".repeat(2500)}` })]);
+    const shownName = `left-pad?${"x".repeat(205)}…`;
+    const shownRange = `<${"9".repeat(1999)}…`;
+    const r = await runGate(changed(report([]), report([wide])).deps);
+    expect(r.exitCode).toBe(EXIT.both);
+    expect(r.annotations.filter((a) => a.startsWith("::error "))).toEqual([
+      `::error title=npm audit gate (diff arm)::${shownName} GHSA-2222-3333-4444 high (published 2026-11-17 (30d ago)): new at HEAD; vulnerable ${shownRange}`,
+      `::error title=npm audit gate (absolute arm)::${shownName} GHSA-2222-3333-4444 high (published 2026-11-17 (30d ago)): past grace, no waiver; vulnerable ${shownRange}`,
+    ]);
+    const young = await runGate(unchanged(report([wide]), undefined, { [G.a]: { created: daysAgo(1) } }).deps);
+    expect(young.exitCode).toBe(EXIT.pass);
+    expect(young.annotations).toEqual([
+      `::warning title=npm audit gate::high GHSA-2222-3333-4444 in ${shownName} fails this gate in 6 day(s) unless fixed or waived (published 2026-12-16 (1d ago))`,
+    ]);
   });
 
   it("escapeAnnotation() escapes %, CR and LF in a command's message only", () => {
