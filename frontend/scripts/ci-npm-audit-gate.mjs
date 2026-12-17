@@ -1,0 +1,1405 @@
+#!/usr/bin/env node
+/**
+ * ci-npm-audit-gate.mjs — the `npm audit gate` job of
+ * .github/workflows/frontend-npm-audit.yml. It fails on HIGH and CRITICAL npm
+ * advisories against frontend/package-lock.json, in every dependency scope
+ * (prod, dev, optional, peer), through two arms:
+ *
+ *   (a) DIFF arm — an advisory (package, GHSA) at HEAD that is absent at BASE
+ *       fails, with the state `new at HEAD`: this change introduced it.
+ *       Skipped, with no audit of BASE, when frontend/package.json and
+ *       frontend/package-lock.json are byte-identical at BASE and HEAD, and
+ *       skipped when the run has no BASE (a `schedule` or `workflow_dispatch`
+ *       run judges the tree as it stands; the output says so). Waivers do NOT
+ *       cover this arm: a change that adds a vulnerable dependency is stopped
+ *       at that change.
+ *   (b) ABSOLUTE arm, always run — any advisory at HEAD that no valid waiver
+ *       covers fails once its grace has ended:
+ *         grace end = min(max(created, updated) + 7d, created + 14d)
+ *       created = the advisory's `published_at`, updated = its `updated_at`,
+ *       both read from GitHub's global advisory API (npm's report carries no
+ *       date). An `updated` extends the grace only while the advisory is less
+ *       than 14 days old, so repeated edits cannot keep postponing it. An
+ *       advisory still inside its grace prints as a warning: the grace keeps an
+ *       advisory published overnight from failing an unchanged tree, while a
+ *       deadline still lands on existing debt (a diff-only gate never fails on
+ *       that, which is how the lock reached 89 open advisories).
+ *       A failing advisory's state is `waiver invalid` when a waiver names it
+ *       but is invalid, else `waiver expired` when an expired waiver names it,
+ *       else `past grace, no waiver`.
+ *
+ * Every failure line names the package, the GHSA, the severity, the
+ * advisory's date (or `date unreadable`) and exactly one of those four states.
+ *
+ * Advisory identity. npm's `auditReportVersion` 2 report lists vulnerable
+ * packages; each one's `via` holds advisory OBJECTS (the advisories against
+ * that package) and package-name STRINGS (another vulnerable package it
+ * depends on, whose own entry carries that advisory). The gate keys on
+ * (package, GHSA) from the objects only; the strings are skipped, because
+ * counting them would list one advisory under every package above it. The
+ * GHSA comes from the object's `url` (https://github.com/advisories/GHSA-...),
+ * the severity is the object's own `severity` (an entry's top-level severity
+ * is the worst over its whole `via` chain), and one GHSA listed for several
+ * vulnerable ranges of a package is one advisory with every range kept. A
+ * high, critical or unrecognised-severity object whose url carries no GHSA
+ * is NOT dropped: the audit is refused as `could not audit` and the object is
+ * named, because an advisory with no GHSA can be neither dated nor waived, and
+ * passing it would be silence. (moderate/low/info ones are not judged and are
+ * counted under their url.) The threshold is high and critical; an
+ * unrecognised or missing severity is judged too, because it needs a human.
+ *
+ * Dates. `GET https://api.github.com/advisories/<GHSA>` with the workflow's
+ * own GITHUB_TOKEN, each GHSA read once per run (deduplicated) and tried
+ * twice. They are read only where a date decides a verdict or fills a
+ * failure line: a judged advisory no valid waiver covers, and every advisory
+ * the diff arm finds new. A valid waiver covers an advisory whatever its age,
+ * so its date would change no verdict, and GITHUB_TOKEN's REST budget (1,000
+ * requests an hour per repository) is shared with every other workflow.
+ * A date that cannot be read counts as OLD (plan D3): that advisory prints
+ * `date unreadable`, and a separate warning line says how many dates could
+ * not be read and why, so an API outage is never read as an extra advisory.
+ *
+ * Waivers: frontend/npm-audit-waivers.json is a JSON array of
+ *   {"ghsa": "GHSA-xxxx-xxxx-xxxx", "package": "<npm name>",
+ *    "reason": "<one line: the exposure and what fixes it>",
+ *    "expires": "YYYY-MM-DD", "plan": "<YYYY-MM-DD-slug plan stem>",
+ *    "phase": <positive integer>}
+ * `plan` and `phase` name the carrier that fixes the advisory, so a waiver is
+ * an owner record, not only a deferral; each covered advisory prints its owner.
+ * A waiver is valid through its `expires` date (UTC). It is INVALID — and
+ * fires the absolute arm on its own — when a field is missing or malformed,
+ * when its `expires` is more than 30 days after today, or when its `reason`
+ * is not one line of text without backticks (it is printed into the log and
+ * the step summary). An EXPIRED waiver covers nothing, so the advisory it
+ * covered fails on its own with `waiver expired`; the expired entry itself is
+ * only a warning, so an unchanged tree never goes red for bookkeeping alone.
+ * A waiver that covers nothing at HEAD is a warning (delete it), and so is a
+ * valid waiver within 7 days of its expiry. An absent waivers file at HEAD is
+ * an empty list, and the output says so.
+ *
+ * The audit. A temp dir (under $RUNNER_TEMP when set) holds ONLY the judged
+ * revision's package.json and package-lock.json, and
+ *   npm audit --package-lock-only --json --include=dev --include=optional
+ *     --include=peer --registry=https://registry.npmjs.org/
+ * runs there: every scope, nothing installed, no lifecycle script run. The
+ * child process gets no inherited `npm_config_*` variable (any case), no
+ * NODE_ENV and no GITHUB_TOKEN, and its user and global rc files point at two
+ * DISTINCT empty temp files (npm refuses to load one file as both: measured,
+ * "double-loading config"). The `--include` flags and the NODE_ENV strip are
+ * one guard: measured with npm 11.21.2, NODE_ENV=production made the audit
+ * drop the dev scope (37 vulnerable packages fell to 17) while the report's
+ * dependency count stayed 1166, so the count check below cannot see it.
+ * npm audit exits non-zero whenever vulnerabilities exist, so its exit code
+ * is NOT the verdict; the parsed report is. Each audit is tried twice. An
+ * audit that cannot run (registry unreachable, lock unreadable, report
+ * unparseable, count check failed) is UNKNOWN, never clean: the gate prints
+ * `could not audit: <reason>`, lists no advisory, and exits 1.
+ * The count check: the report's `metadata.dependencies.total` must be at
+ * least the number of packages the lock's `packages` map lists (its root and
+ * any `link` entry left out); measured equal, 1166 and 1166, at 17f3e346d.
+ *
+ * What the pnpm original guards that npm needs no analog for:
+ *   - `pnpm.configDependencies`: pnpm installs those and runs their hooks
+ *     inside any command; npm has no such step, and `--package-lock-only`
+ *     installs nothing and runs no script.
+ *   - `pnpm.auditConfig` drift: npm has no in-manifest audit-ignore list (npm
+ *     audit has no ignore mechanism at all), so the waivers file is the only
+ *     exemption door and there is nothing in package.json to watch.
+ *   - .npmrc drift warnings: the repo's .npmrc (none today) never reaches the
+ *     audit. The temp dir holds no .npmrc, and the user and global rc files
+ *     are empty, so there is no repo-side audit configuration to watch.
+ *   - `--ignore-workspace`: npm's project root is the temp dir (it holds the
+ *     package.json), and that dir sits under $RUNNER_TEMP or the OS temp dir,
+ *     below no package.json that declares workspaces. The count check is the
+ *     second line here, as in the original.
+ *
+ * Ported from qontinui-runner scripts/ci-pnpm-audit-gate.mjs at origin/main
+ * b5aa206462d0. The plan cites the PR head bd4bbc899 (#3498), which closed
+ * unmerged; its design landed as e378be3ce plus 13 hardening commits, and
+ * this port keeps all of them that apply to npm (BASE resolution, the
+ * twice-tried audit, the count check, the log/annotation/summary
+ * sanitization, waiver validation, the exit codes, injected I/O).
+ *
+ * Plan: 2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes (Phase 2).
+ *
+ * Usage (from frontend/; git paths are repo-relative, so any cwd works):
+ *   node scripts/ci-npm-audit-gate.mjs
+ *        In GitHub Actions, BASE is resolved from GITHUB_EVENT_NAME,
+ *        GITHUB_REF, PR_BASE_SHA and PUSH_BEFORE, fetching (and unshallowing)
+ *        as needed; a `schedule` or `workflow_dispatch` run has no BASE.
+ *        Outside Actions it is `git merge-base <head> origin/main` from the
+ *        local clone (no fetch), else exit 2.
+ *   node scripts/ci-npm-audit-gate.mjs --base <rev> [--head <rev>]
+ *        Judge <head> (default HEAD) against an explicit BASE.
+ * Local evidence doors (refused when GITHUB_ACTIONS=true, exit 2):
+ *   --no-base          run the absolute arm only (no BASE, no diff arm)
+ *   --waivers <path>   judge with this waivers file instead of
+ *                      frontend/npm-audit-waivers.json at <head>
+ *   --now <ISO time>   the clock for grace and waiver expiry, instead of now
+ *
+ * Exit codes:
+ *   0  pass: neither arm fired
+ *   1  no verdict, which FAILS the gate: the audit could not be performed
+ *      (`could not audit`, UNKNOWN), the waivers file is not a JSON array, or
+ *      an unexpected error such as a failed git read
+ *   2  bad usage, an unresolvable revision, or BASE could not be determined
+ *      (UNKNOWN — never a pass)
+ *   3  the DIFF arm fired (only)
+ *   4  the ABSOLUTE arm fired (only) — an unwaived advisory past its grace,
+ *      or an invalid waiver
+ *   5  BOTH arms fired
+ *
+ * Imports Node built-ins only, so CI runs it with no install step. On Windows
+ * (local evidence) npm is npm.cmd, which needs a shell: the audit command is
+ * built from constant strings only.
+ */
+
+import { spawnSync } from "node:child_process";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+/** Repo-relative paths, read from git at the judged revisions. */
+export const MANIFEST_FILE = "frontend/package.json";
+export const LOCK_FILE = "frontend/package-lock.json";
+/** The two files whose identity decides "tree unchanged", and the only two audited. */
+export const GATED_FILES = [MANIFEST_FILE, LOCK_FILE];
+export const WAIVERS_FILE = "frontend/npm-audit-waivers.json";
+export const AUDIT_REGISTRY = "https://registry.npmjs.org/";
+/** The audit's arguments: constant strings only, because on Windows they pass through a shell. */
+export const AUDIT_ARGS = Object.freeze([
+  "audit",
+  "--package-lock-only",
+  "--json",
+  "--include=dev",
+  "--include=optional",
+  "--include=peer",
+  `--registry=${AUDIT_REGISTRY}`,
+]);
+export const ADVISORY_API = "https://api.github.com/advisories/";
+/**
+ * Severities that are NOT judged (moderate, low, info). Every other severity
+ * is judged, including an unrecognised or missing one (it needs a human).
+ */
+export const IGNORED_SEVERITIES = new Set(["moderate", "low", "info"]);
+export const GRACE_DAYS = 7;
+/** The grace window never runs past this many days after `created`, however often `updated` moves. */
+export const GRACE_CAP_DAYS = 14;
+export const WAIVER_MAX_DAYS = 30;
+/** A valid waiver this close to its expiry is announced, with its owner. */
+export const WAIVER_SOON_DAYS = 7;
+export const EXIT = { pass: 0, noVerdict: 1, usage: 2, diff: 3, absolute: 4, both: 5 };
+/** The four failure states, exactly one per failure line. */
+export const STATE = {
+  newAtHead: "new at HEAD",
+  pastGrace: "past grace, no waiver",
+  waiverExpired: "waiver expired",
+  waiverInvalid: "waiver invalid",
+};
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SEVERITY_ORDER = ["critical", "high", "moderate", "low", "info"];
+const MAX_NODES_SHOWN = 3;
+const TRUNK_BRANCHES = new Set(["main", "develop"]);
+const MAIN_REFSPEC = "+refs/heads/main:refs/remotes/origin/main";
+const MAIN_REF = "refs/remotes/origin/main";
+/** Events with no change to compare: the diff arm is skipped and only the absolute arm runs. */
+const NO_BASE_EVENTS = new Set(["schedule", "workflow_dispatch"]);
+// Case-insensitive, as the matchers that compare a waiver with an advisory are.
+const GHSA_RE = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/i;
+const GHSA_URL_RE = /^https:\/\/github\.com\/advisories\/(GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\/?$/i;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** An npm package name, optionally scoped. */
+const NPM_NAME_RE = /^(@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/i;
+/** A plan stem: a real date, then lowercase words joined by single hyphens. */
+const PLAN_STEM_RE = /^(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** A control character or a backtick: never printed raw (workflow commands, the summary's code fence). */
+const UNPRINTABLE_RE = /[\u0000-\u001f\u007f`]/g;
+const HAS_UNPRINTABLE_RE = /[\u0000-\u001f\u007f`]/;
+/** Variables the audit child never inherits (any case): npm configuration, the scope switch, the token. */
+const STRIPPED_ENV_RE = /^(npm_config_.*|node_env|github_token)$/i;
+
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * A value as it may be printed (a waiver field, a package name, an npm error):
+ * one line, no backticks, at most `max` characters, and a cut is marked with
+ * a trailing `…`.
+ */
+export function printable(v, max = 120) {
+  const s = String(v).replace(UNPRINTABLE_RE, "?");
+  return s.length > max ? `${s.slice(0, max)}…` : s;
+}
+
+const CONTROL_RE = /[\u0000-\u001f\u007f]/g;
+
+/**
+ * One log line as it may reach the runner. actions/runner reads a workflow
+ * command in two forms: `::cmd::data`, which must begin its (trimmed) line,
+ * and the legacy `##[cmd]data`, which it finds ANYWHERE in a line. So:
+ *   - every control character (CR and LF above all) becomes `?`, and no value
+ *     inside the line can start a physical line of its own;
+ *   - every `##[` becomes `##?[`, and no value inside the line can carry a
+ *     legacy command. The gate itself never prints `##[`.
+ * main() prints every stdout line through this; printable() is the per-value
+ * guard. Neither covers what an EARLIER step writes to $GITHUB_ENV or
+ * $GITHUB_PATH, which is outside this script.
+ */
+export function logLine(l) {
+  let s = String(l).replace(CONTROL_RE, "?");
+  while (s.includes("##[")) s = s.replaceAll("##[", "##?[");
+  return s;
+}
+
+/**
+ * The step-summary block for these lines. The code fence is one backtick
+ * longer than the longest backtick run in the content (at least three), so no
+ * line can close it early (CommonMark's own rule for fences).
+ */
+export function summaryBlock(lines) {
+  const body = lines.map(logLine).join("\n");
+  // reduce, not Math.max(...runs): a spread of ~100k runs overflows the call stack.
+  const longest = (body.match(/`+/g) ?? []).reduce((m, run) => Math.max(m, run.length), 0);
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `### npm audit gate\n\n${fence}\n${body}\n${fence}\n`;
+}
+
+/**
+ * Escape the message part of a workflow command (`::cmd props::message`) so a
+ * `%`, CR or LF inside it (git stderr, for example) is not cut short or
+ * garbled in the annotation. Lines that are not workflow commands pass through.
+ */
+export function escapeAnnotation(line) {
+  const m = /^(::[a-z-]+(?: [^:]*)?::)([\s\S]*)$/.exec(line);
+  if (!m) return line;
+  return m[1] + m[2].replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+}
+
+/** Text without a leading UTF-8 BOM, which npm strips before parsing and JSON.parse rejects. */
+function withoutBom(text) {
+  return typeof text === "string" && text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+/** The audit could not be performed, or its output is not a report: UNKNOWN, exit 1. */
+export class AuditUnreadable extends Error {}
+/** A usage-class failure: bad rev, unresolvable BASE. Exit 2. */
+export class GateUsageError extends Error {}
+
+/**
+ * The exit code for an exception that escaped the gate: 2 (usage / BASE
+ * unresolved) only for a GateUsageError, which is what 2 is documented to
+ * mean; anything else (a git read that failed, say) is 1, no verdict. Either
+ * way the run fails closed.
+ */
+export function exitForError(e) {
+  return e instanceof GateUsageError ? EXIT.usage : EXIT.noVerdict;
+}
+
+/** Is this severity one the gate judges (high, critical, or unrecognised)? */
+export const isJudged = (severity) => !IGNORED_SEVERITIES.has(severity);
+
+/** Unrecognised severities rank FIRST (most severe): they need a human. */
+function severityRank(s) {
+  const r = SEVERITY_ORDER.indexOf(s);
+  return r < 0 ? -1 : r;
+}
+
+/** A GHSA id in one spelling (upper-case prefix, lower-case body), so keys from two reports compare. */
+function canonicalGhsa(id) {
+  return `GHSA${id.slice(4).toLowerCase()}`;
+}
+
+/**
+ * Parse `npm audit --json` (auditReportVersion 2) into Map<key, advisory>,
+ * keyed on (package, GHSA). Throws AuditUnreadable on anything that is not
+ * such a report — npm's error object, truncated JSON, an empty string, an
+ * other report version — because reading such output as "no advisories" is
+ * exactly the false-clean this gate exists to refuse. The map carries the
+ * report's dependency count as `dependencyCount`.
+ */
+export function parseAudit(text) {
+  let report;
+  try {
+    report = JSON.parse(text);
+  } catch (e) {
+    throw new AuditUnreadable(`the report is not JSON (${printable(e.message, 200)})`);
+  }
+  if (!isObject(report)) throw new AuditUnreadable("the report is not a JSON object");
+  if (report.error !== undefined) {
+    // npm's error shape: {"error": {"code", "summary", "detail"}}, with the cause
+    // in a top-level `message` when the registry could not be reached.
+    const err = report.error;
+    const parts = isObject(err) ? [err.code, err.summary, report.message] : [err, report.message];
+    const detail = parts.filter((p) => typeof p === "string" && p.trim()).join(": ") || "no detail";
+    throw new AuditUnreadable(`npm reported an error: ${printable(detail, 400)}`);
+  }
+  if (report.auditReportVersion !== 2) {
+    throw new AuditUnreadable(`the report's auditReportVersion is ${printable(JSON.stringify(report.auditReportVersion) ?? "absent")}, not 2`);
+  }
+  const { vulnerabilities, metadata } = report;
+  if (!isObject(vulnerabilities)) throw new AuditUnreadable("the report has no `vulnerabilities` object");
+  if (!isObject(metadata)) throw new AuditUnreadable("the report has no `metadata` object");
+  const deps = metadata.dependencies;
+  const dependencyCount = typeof deps === "number" ? deps : isObject(deps) && typeof deps.total === "number" ? deps.total : null;
+  if (dependencyCount === null) throw new AuditUnreadable("the report's metadata carries no dependency count");
+
+  const out = new Map();
+  for (const [entryName, v] of Object.entries(vulnerabilities)) {
+    if (!isObject(v) || !Array.isArray(v.via)) {
+      throw new AuditUnreadable(`the report's entry for ${printable(entryName, 214)} has no \`via\` list`);
+    }
+    const nodes = Array.isArray(v.nodes) ? v.nodes.filter((n) => typeof n === "string") : [];
+    for (const via of v.via) {
+      // A string names another vulnerable package this one depends on; that
+      // package's own entry carries the advisory object.
+      if (typeof via === "string") continue;
+      if (!isObject(via)) {
+        throw new AuditUnreadable(`the report's entry for ${printable(entryName, 214)} has a \`via\` item that is neither a package name nor an advisory`);
+      }
+      const pkg = typeof via.name === "string" && via.name ? via.name : entryName;
+      // Kept verbatim (lowercased); an unrecognised or missing severity is judged.
+      const severity = typeof via.severity === "string" && via.severity ? via.severity.toLowerCase() : "unknown";
+      const ghsa = typeof via.url === "string" ? GHSA_URL_RE.exec(via.url) : null;
+      let advisoryId;
+      if (ghsa) {
+        advisoryId = canonicalGhsa(ghsa[1]);
+      } else if (isJudged(severity)) {
+        throw new AuditUnreadable(
+          `a ${printable(severity)} advisory for ${printable(pkg, 214)} (npm source ${printable(via.source ?? "?")}, url ${printable(via.url ?? "none", 200)}) ` +
+            "carries no GHSA id, so it can be neither dated nor waived",
+        );
+      } else {
+        // Not judged: counted under whatever identifies it, never dropped.
+        advisoryId = `npm-advisory ${printable(via.url ?? via.source ?? "?", 200)}`;
+      }
+      const key = `${pkg}\u0000${advisoryId}`;
+      const range = typeof via.range === "string" && via.range ? via.range : "?";
+      const prev = out.get(key);
+      if (prev) {
+        // npm lists one via object per vulnerable range of the same advisory:
+        // one advisory, every range kept, the most severe severity kept.
+        if (!prev.ranges.includes(range)) prev.ranges.push(range);
+        prev.vulnerable = prev.ranges.join(" || ");
+        if (severityRank(severity) < severityRank(prev.severity)) prev.severity = severity;
+        for (const n of nodes) if (!prev.nodes.includes(n)) prev.nodes.push(n);
+        continue;
+      }
+      out.set(key, {
+        key,
+        module: pkg,
+        advisoryId,
+        severity,
+        title: typeof via.title === "string" ? via.title : "",
+        vulnerable: range,
+        ranges: [range],
+        nodes: [...nodes],
+        scope: "?",
+        dateState: "not read",
+        created: null,
+        updated: null,
+      });
+    }
+  }
+  out.dependencyCount = dependencyCount;
+  return out;
+}
+
+/**
+ * The `packages` map of a package-lock.json (lockfileVersion 2 or 3). Throws
+ * AuditUnreadable ("lock unreadable") when the text is not such a lock.
+ */
+export function parseLock(text) {
+  let lock;
+  try {
+    lock = JSON.parse(withoutBom(text));
+  } catch (e) {
+    throw new AuditUnreadable(`${LOCK_FILE} is unreadable: not JSON (${printable(e.message, 200)})`);
+  }
+  if (!isObject(lock) || !isObject(lock.packages)) {
+    const version = isObject(lock) ? printable(JSON.stringify(lock.lockfileVersion) ?? "absent") : "?";
+    throw new AuditUnreadable(`${LOCK_FILE} is unreadable: it has no \`packages\` map (lockfileVersion ${version}; versions 2 and 3 carry one)`);
+  }
+  return lock.packages;
+}
+
+/** How many packages a lock's `packages` map lists: its root ("") and `link` entries left out. */
+export function lockPackageCount(packages) {
+  return Object.entries(packages).filter(([path, p]) => path !== "" && !(isObject(p) && p.link === true)).length;
+}
+
+/**
+ * The dependency scope of an advisory's installed copies, from the lock's
+ * flags: `prod` when any copy is a production dependency, else the scopes
+ * found (dev, optional, dev/optional, peer). `?` when no copy is in the lock.
+ */
+export function scopeOf(nodes, packages) {
+  const labels = new Set();
+  for (const n of nodes) {
+    const p = packages?.[n];
+    if (!isObject(p)) continue;
+    labels.add(p.dev ? "dev" : p.devOptional ? "dev/optional" : p.optional ? "optional" : p.peer ? "peer" : "prod");
+  }
+  if (labels.has("prod")) return "prod";
+  return labels.size ? [...labels].sort().join("+") : "?";
+}
+
+function bySeverity(a, b) {
+  return severityRank(a.severity) - severityRank(b.severity) || a.module.localeCompare(b.module) || a.advisoryId.localeCompare(b.advisoryId);
+}
+
+// ---------------------------------------------------------------- waivers
+
+/** UTC midnight of a YYYY-MM-DD string, or NaN. */
+function utcDay(s) {
+  if (typeof s !== "string" || !DATE_RE.test(s)) return NaN;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  // Reject roll-over dates such as 2026-02-31.
+  return Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== s ? NaN : t;
+}
+
+function todayUtc(now) {
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+}
+
+/** Whole days from today (UTC) to a waiver's `expires` day: 0 on the day itself. */
+function daysLeft(w, now) {
+  return Math.round((utcDay(w.expires) - todayUtc(now)) / DAY_MS);
+}
+
+/**
+ * Parse and judge a waivers file against `now`. Returns
+ *   { valid, expired: [{ghsa, package, reason, expires, plan, phase}],
+ *     invalid: [{ghsa, package}]  (invalid entries whose ghsa and package parse),
+ *     problems: [string], absent: boolean }
+ * Throws a plain Error when the text is not a JSON array at all (exit 1).
+ * `text === null` (file absent) is an empty list.
+ */
+export function parseWaivers(text, now, source = WAIVERS_FILE) {
+  if (text === null || text === undefined) return { valid: [], expired: [], invalid: [], problems: [], absent: true };
+  let list;
+  try {
+    list = JSON.parse(withoutBom(text));
+  } catch (e) {
+    throw new Error(`${source} is not JSON (${printable(e.message, 200)})`);
+  }
+  if (!Array.isArray(list)) throw new Error(`${source} must be a JSON array`);
+  const today = todayUtc(now);
+  const valid = [];
+  const expired = [];
+  const invalid = [];
+  const problems = [];
+  list.forEach((w, i) => {
+    const at = `${source}[${i}]`;
+    if (!isObject(w)) {
+      problems.push(`${at} is not an object`);
+      return;
+    }
+    const label = `${at} (${printable(w.ghsa ?? "?")} ${printable(w.package ?? "?", 214)})`;
+    const ghsaOk = typeof w.ghsa === "string" && GHSA_RE.test(w.ghsa);
+    const packageOk = typeof w.package === "string" && NPM_NAME_RE.test(w.package);
+    const bad = (why) => {
+      problems.push(`${label}: ${why}`);
+      // An invalid waiver that still names an advisory marks that advisory `waiver invalid`.
+      if (ghsaOk && packageOk) invalid.push({ ghsa: w.ghsa, package: w.package });
+    };
+    if (!ghsaOk) return bad("`ghsa` must be a GHSA id (GHSA-xxxx-xxxx-xxxx)");
+    if (!packageOk) return bad("`package` must be the npm package name the advisory is against");
+    if (typeof w.reason !== "string" || !w.reason.trim()) return bad("`reason` must name the exposure and what fixes it");
+    if (HAS_UNPRINTABLE_RE.test(w.reason)) return bad("`reason` must be one line of text with no backticks");
+    const stem = typeof w.plan === "string" ? PLAN_STEM_RE.exec(w.plan) : null;
+    if (!stem || Number.isNaN(utcDay(stem[1]))) return bad("`plan` must be the stem of the plan that fixes the advisory (YYYY-MM-DD-slug)");
+    if (!Number.isInteger(w.phase) || w.phase < 1) return bad("`phase` must be the number of that plan's phase that fixes it, a positive integer");
+    const exp = utcDay(w.expires);
+    if (Number.isNaN(exp)) return bad("`expires` must be a real date written YYYY-MM-DD");
+    const entry = { ghsa: w.ghsa, package: w.package, reason: w.reason, expires: w.expires, plan: w.plan, phase: w.phase };
+    const daysOut = Math.round((exp - today) / DAY_MS);
+    if (daysOut < 0) {
+      expired.push(entry);
+      return;
+    }
+    if (daysOut > WAIVER_MAX_DAYS) return bad(`expires ${w.expires}, ${daysOut} days out; a waiver may run at most ${WAIVER_MAX_DAYS} days`);
+    valid.push(entry);
+  });
+  return { valid, expired, invalid, problems, absent: false };
+}
+
+/** Does this waiver name this advisory? (GHSA case-insensitively, the package exactly.) */
+const names = (w, a) => w.ghsa.toLowerCase() === a.advisoryId.toLowerCase() && w.package === a.module;
+
+/** The valid waiver that covers this advisory, or undefined. */
+export function coveringWaiver(waivers, a) {
+  return waivers.valid.find((w) => names(w, a));
+}
+
+/** The owner a waiver names, as printed beside what it covers. */
+function owner(w) {
+  return `${printable(w.plan, 200)} phase ${w.phase}`;
+}
+
+// ---------------------------------------------------------------- the arms
+
+/** Pure: the DIFF arm. Which judged advisories HEAD introduces and which it fixes, relative to BASE. */
+export function diffArm(base, head) {
+  const introduced = [...head.values()].filter((a) => !base.has(a.key) && isJudged(a.severity)).sort(bySeverity);
+  const fixed = [...base.values()].filter((a) => !head.has(a.key) && isJudged(a.severity)).sort(bySeverity);
+  return { introduced, fixed, fired: introduced.length > 0 };
+}
+
+function parseTime(s) {
+  if (typeof s !== "string") return NaN;
+  return Date.parse(s);
+}
+
+/**
+ * The date the grace window runs from: the later of `created` and `updated`,
+ * as an ISO string, or null when `created` is missing or unreadable (the
+ * advisory is then treated as old). An unreadable `updated` is ignored.
+ */
+export function advisoryDate(a) {
+  const c = parseTime(a.created);
+  if (Number.isNaN(c)) return null;
+  const u = parseTime(a.updated);
+  return new Date(!Number.isNaN(u) && u > c ? u : c).toISOString();
+}
+
+/**
+ * When the advisory's grace window ends, in epoch ms, or null when `created`
+ * is unreadable (the advisory is then old):
+ *   min(advisoryDate + GRACE_DAYS, created + GRACE_CAP_DAYS)
+ * The cap closes the loophole a bare max(created, updated) would open: every
+ * edit to an advisory would otherwise restart its window, so one edited weekly
+ * would never fail.
+ */
+export function graceEndsAt(a) {
+  const d = advisoryDate(a);
+  if (d === null) return null;
+  return Math.min(Date.parse(d) + GRACE_DAYS * DAY_MS, parseTime(a.created) + GRACE_CAP_DAYS * DAY_MS);
+}
+
+/** The state of an unwaived advisory past its grace: exactly one of three. */
+export function failureState(a, waivers) {
+  if (waivers.invalid.some((w) => names(w, a))) return STATE.waiverInvalid;
+  if (waivers.expired.some((w) => names(w, a))) return STATE.waiverExpired;
+  return STATE.pastGrace;
+}
+
+/**
+ * Pure: the ABSOLUTE arm over HEAD's advisories.
+ *   failing — [{advisory, state}]: judged, no valid waiver, past its grace
+ *             (or its date unreadable)
+ *   inGrace — judged, no valid waiver, inside its grace window (warnings)
+ *   waived  — [{advisory, waiver}]: judged, covered by a valid waiver, whatever
+ *             its age (a valid waiver is checked first, so its date is not needed)
+ *   unusedWaivers — valid waivers that cover nothing at HEAD (warnings)
+ *   expiredWaivers — expired waivers (warnings: they cover nothing, so an
+ *                    advisory one used to cover is failing on its own)
+ * An invalid waiver (waivers.problems) fires the arm on its own; an expired one does not.
+ */
+export function absoluteArm(head, waivers, now) {
+  const failing = [];
+  const inGrace = [];
+  const waived = [];
+  const used = new Set();
+  for (const a of [...head.values()].filter((x) => isJudged(x.severity)).sort(bySeverity)) {
+    const w = coveringWaiver(waivers, a);
+    if (w) {
+      used.add(w);
+      waived.push({ advisory: a, waiver: w });
+      continue;
+    }
+    const end = graceEndsAt(a);
+    if (end !== null && now.getTime() <= end) {
+      inGrace.push(a);
+      continue;
+    }
+    failing.push({ advisory: a, state: failureState(a, waivers) });
+  }
+  return {
+    failing,
+    inGrace,
+    waived,
+    unusedWaivers: waivers.valid.filter((w) => !used.has(w)),
+    expiredWaivers: waivers.expired,
+    problems: waivers.problems,
+    fired: failing.length > 0 || waivers.problems.length > 0,
+  };
+}
+
+/** The advisory's date as a failure line prints it: `date unreadable` when it could not be read. */
+function dateNote(a, now) {
+  if (a.dateState === "unreadable") return "date unreadable";
+  if (a.dateState !== "read") return "date not read";
+  const c = parseTime(a.created);
+  const published = new Date(c).toISOString().slice(0, 10);
+  const later = advisoryDate(a).slice(0, 10);
+  const updated = later !== published ? `, updated ${later}` : "";
+  return `published ${published}${updated} (${Math.floor((now.getTime() - c) / DAY_MS)}d ago)`;
+}
+
+/** One advisory as a table line: severity, GHSA, package, state, date, then the detail. */
+function advisoryLine(a, state, now, tail = "") {
+  const shown = a.nodes.slice(0, MAX_NODES_SHOWN).map((n) => printable(n, 400)).join(", ") || "?";
+  const more = a.nodes.length > MAX_NODES_SHOWN ? ` (+${a.nodes.length - MAX_NODES_SHOWN} more)` : "";
+  return (
+    `  ${printable(a.severity).padEnd(8)} ${printable(a.advisoryId, 200)}  ${printable(a.module, 214)}  ${state}  ${dateNote(a, now)}` +
+    `  scope ${printable(a.scope)}  vulnerable ${printable(a.vulnerable, 2000)}  at ${shown}${more}  "${printable(a.title || "?", 200)}"${tail}`
+  );
+}
+
+const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+const none = (rows) => (rows.length ? rows : ["  (none)"]);
+
+/** Pure verdict over the two arms. `diff` is null when the arm was skipped. */
+export function decide({ diff, absolute, head, now, diffSkippedWhy, unreadableDates = [], waiversNote = "" }) {
+  const judged = [...head.values()].filter((a) => isJudged(a.severity)).length;
+  const lines = [
+    `npm-audit-gate: HEAD has ${head.size} advisories ((package, GHSA) pairs, every scope): ${judged} high/critical judged, ` +
+      `${head.size - judged} moderate/low/info not judged.`,
+  ];
+  if (waiversNote) lines.push(`npm-audit-gate: ${waiversNote}`);
+  const annotations = [];
+
+  if (unreadableDates.length) {
+    const shown = unreadableDates.slice(0, 5).map(({ advisory: a, why }) => `${printable(a.advisoryId)}: ${printable(why, 200)}`);
+    const more = unreadableDates.length > 5 ? `; +${unreadableDates.length - 5} more` : "";
+    const msg =
+      `could not read the date of ${unreadableDates.length} advisory(ies) from api.github.com (${shown.join("; ")}${more}). ` +
+      'Each counts as past its grace and is marked "date unreadable"; this is a date read failure, not an extra advisory.';
+    lines.push(`npm-audit-gate: WARNING — ${msg}`);
+    annotations.push(`::warning title=npm audit gate::${msg}`);
+  }
+
+  lines.push("", "(a) DIFF arm — high/critical advisories this change introduces (waivers do not cover this arm):");
+  if (diff === null) {
+    lines.push(`  skipped: ${diffSkippedWhy}`);
+  } else {
+    lines.push(`  introduced: ${diff.introduced.length}`, ...none(diff.introduced.map((a) => advisoryLine(a, STATE.newAtHead, now))));
+    lines.push(`  fixed by this change: ${diff.fixed.length}`, ...none(diff.fixed.map((a) => advisoryLine(a, "fixed at HEAD", now))));
+    for (const a of diff.introduced) {
+      annotations.push(
+        `::error title=npm audit gate (diff arm)::${a.module} ${a.advisoryId} ${a.severity} (${dateNote(a, now)}): ${STATE.newAtHead}; vulnerable ${a.vulnerable}`,
+      );
+    }
+  }
+
+  lines.push(
+    "",
+    `(b) ABSOLUTE arm — high/critical advisories past their grace (${GRACE_DAYS} days from the later of published and updated, ` +
+      `at most ${GRACE_CAP_DAYS} from published) with no valid waiver:`,
+  );
+  lines.push(
+    `  failing: ${absolute.failing.length}`,
+    ...none(
+      absolute.failing.map(({ advisory: a, state }) => {
+        const end = graceEndsAt(a);
+        return advisoryLine(a, state, now, end === null ? "" : `  grace ended ${day(end)}`);
+      }),
+    ),
+  );
+  lines.push(`  waiver problems: ${absolute.problems.length}`, ...none(absolute.problems.map((p) => `  ${p}`)));
+  lines.push(
+    `  expired waivers (warning only; they cover nothing): ${absolute.expiredWaivers.length}`,
+    ...absolute.expiredWaivers.map((w) => `  ${printable(w.ghsa)} ${printable(w.package, 214)} expired ${w.expires}, owner ${owner(w)}`),
+  );
+  lines.push(
+    `  waived: ${absolute.waived.length} (a waived advisory's date is not read: a valid waiver covers it whatever its age)`,
+    ...none(
+      absolute.waived.map(({ advisory: a, waiver: w }) =>
+        advisoryLine(a, `waived until ${w.expires} (${daysLeft(w, now)}d left), owner ${owner(w)}`, now, `  reason: ${printable(w.reason, 300)}`),
+      ),
+    ),
+  );
+  lines.push(
+    `  in the grace window (warning only): ${absolute.inGrace.length}`,
+    ...none(absolute.inGrace.map((a) => advisoryLine(a, `in grace until ${day(graceEndsAt(a))}`, now))),
+  );
+
+  for (const { advisory: a, state } of absolute.failing) {
+    annotations.push(
+      `::error title=npm audit gate (absolute arm)::${a.module} ${a.advisoryId} ${a.severity} (${dateNote(a, now)}): ${state}; vulnerable ${a.vulnerable}`,
+    );
+  }
+  for (const p of absolute.problems) annotations.push(`::error title=npm audit gate (absolute arm)::waiver invalid: ${p}`);
+  for (const a of absolute.inGrace) {
+    const left = Math.max(0, Math.ceil((graceEndsAt(a) - now.getTime()) / DAY_MS));
+    annotations.push(
+      `::warning title=npm audit gate::${a.severity} ${a.advisoryId} in ${a.module} fails this gate in ${left} day(s) unless fixed or waived (${dateNote(a, now)})`,
+    );
+  }
+  for (const w of absolute.unusedWaivers) {
+    annotations.push(`::warning title=npm audit gate::waiver ${w.ghsa} (${w.package}, owner ${owner(w)}) covers no advisory at HEAD; delete it from ${WAIVERS_FILE}`);
+  }
+  for (const w of absolute.expiredWaivers) {
+    const still = absolute.failing.some(({ advisory: a }) => names(w, a));
+    annotations.push(
+      `::warning title=npm audit gate::waiver ${w.ghsa} (${w.package}, owner ${owner(w)}) EXPIRED on ${w.expires} and covers nothing; ` +
+        (still ? "the advisory it covered fails this run. Land the fix, or renew the waiver with a new expiry" : `delete it from ${WAIVERS_FILE}`),
+    );
+  }
+  for (const { waiver: w } of absolute.waived) {
+    const left = daysLeft(w, now);
+    if (left <= WAIVER_SOON_DAYS) {
+      annotations.push(`::warning title=npm audit gate::waiver ${w.ghsa} (${w.package}) expires ${w.expires}, in ${left} day(s); owner ${owner(w)}: land the fix or renew it`);
+    }
+  }
+
+  const diffFired = diff !== null && diff.fired;
+  const fired = [diffFired && "diff", absolute.fired && "absolute"].filter(Boolean);
+  lines.push("");
+  if (!fired.length) {
+    lines.push("PASS: neither arm fired.");
+    return { exitCode: EXIT.pass, verdict: "pass", fired, lines, annotations, diff, absolute };
+  }
+  const exitCode = fired.length === 2 ? EXIT.both : diffFired ? EXIT.diff : EXIT.absolute;
+  lines.push(
+    `FAIL: arm(s) fired: ${fired.join(", ")} (exit ${exitCode}).`,
+    "Fix: move the package to a patched version (a direct bump, a scoped npm update, or an overrides entry for a transitive), or drop it. " +
+      `An advisory past its grace with no fix yet may be waived in ${WAIVERS_FILE} for at most ${WAIVER_MAX_DAYS} days, ` +
+      "by a waiver that names the plan and phase that fix it.",
+  );
+  return { exitCode, verdict: fired.join("+"), fired, lines, annotations, diff, absolute };
+}
+
+// ------------------------------------------------------------------ dates
+
+/** Each date read is bounded; a GHSA is tried twice, with a pause between. */
+export const DATE_TIMEOUT_MS = 20 * 1000;
+export const DATE_RETRY_DELAY_MS = 3 * 1000;
+const DATE_CONCURRENCY = 6;
+
+function timeoutSignal(ms) {
+  return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined;
+}
+
+/**
+ * Read one advisory's dates from GitHub's global advisory API, tried twice.
+ * Returns { created, updated } (created = published_at, updated =
+ * updated_at) or { unreadable: "<why>" }. Never throws, and never prints a
+ * header: the token is in `headers`.
+ */
+export async function readAdvisoryDate(ghsa, { fetch, headers, pause = () => {}, timeoutMs = DATE_TIMEOUT_MS }) {
+  let why = "not tried";
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    if (attempt > 1) await pause();
+    try {
+      const res = await fetch(`${ADVISORY_API}${ghsa}`, { headers, signal: timeoutSignal(timeoutMs) });
+      if (!res.ok) {
+        const limited = res.headers?.get?.("x-ratelimit-remaining") === "0";
+        why = `HTTP ${res.status}${limited ? " (rate limit exhausted)" : ""}`;
+        // Drain the body so the connection is released; its text is not printed.
+        await res.text?.().catch(() => "");
+        continue;
+      }
+      const body = await res.json();
+      if (!isObject(body) || typeof body.ghsa_id !== "string" || body.ghsa_id.toLowerCase() !== ghsa.toLowerCase()) {
+        why = "the answer is not this advisory";
+        continue;
+      }
+      if (Number.isNaN(parseTime(body.published_at))) {
+        why = "the answer has no readable published_at";
+        continue;
+      }
+      return { created: body.published_at, updated: typeof body.updated_at === "string" ? body.updated_at : null };
+    } catch (e) {
+      const name = e?.name;
+      why =
+        name === "TimeoutError" || name === "AbortError"
+          ? `no answer within ${Math.round(timeoutMs / 1000)} s`
+          : `request failed (${printable(e?.cause?.code ?? e?.message ?? e, 120)})`;
+    }
+  }
+  return { unreadable: why };
+}
+
+/** Read each GHSA once (deduplicated), a few at a time. Returns Map<GHSA, result>. */
+export async function readAdvisoryDates(ghsas, readOne, concurrency = DATE_CONCURRENCY) {
+  const unique = [...new Set(ghsas)];
+  const out = new Map();
+  let next = 0;
+  const worker = async () => {
+    while (next < unique.length) {
+      const g = unique[next++];
+      out.set(g, await readOne(g));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, unique.length) }, worker));
+  return out;
+}
+
+/** The real date reader: GitHub's REST headers, the token only when it is set. */
+export function makeDateReader({ fetch, env, pause }) {
+  const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "npm-audit-gate" };
+  if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
+  return (ghsa) => readAdvisoryDate(ghsa, { fetch, headers, pause });
+}
+
+// ------------------------------------------------------------------- gate
+
+/** The audited files, by the names npm reads them under. */
+const AUDITED_FILES = ["package.json", "package-lock.json"];
+
+/**
+ * Run one side's audit, tried twice; returns a Map or throws AuditUnreadable.
+ * `files` = { "package.json": text, "package-lock.json": text }.
+ */
+export async function auditWithRetry(files, audit, log, label, pause = () => {}) {
+  // Which side failed, in the reason: an outage at BASE is not a fault of HEAD's lock.
+  const side = ` (the ${label.toUpperCase()} audit)`;
+  let packages;
+  try {
+    // A lock that does not parse is unreadable on every attempt: refused at once.
+    packages = parseLock(files["package-lock.json"]);
+  } catch (e) {
+    if (e instanceof AuditUnreadable) throw new AuditUnreadable(`${e.message}${side}`);
+    throw e;
+  }
+  const listed = lockPackageCount(packages);
+  let lastErr;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    // A registry 429 or 503 is usually brief: wait before the second attempt rather than retrying into it.
+    if (attempt > 1) await pause();
+    try {
+      const res = await audit(files);
+      if (res.error) throw new AuditUnreadable(`npm did not run: ${printable(res.error.message ?? res.error, 300)}`);
+      let parsed;
+      try {
+        parsed = parseAudit(res.stdout ?? "");
+      } catch (e) {
+        // npm writes a usage-class refusal (an unknown option, say) to stderr, with no JSON on stdout.
+        const stderr = String(res.stderr ?? "").trim();
+        if (e instanceof AuditUnreadable && stderr) throw new AuditUnreadable(`${e.message}; npm stderr: ${printable(stderr, 400)}`);
+        throw e;
+      }
+      // npm counts every package the lock lists. Fewer means it audited some
+      // other tree, or only part of this one.
+      if (!(parsed.dependencyCount >= listed)) {
+        throw new AuditUnreadable(
+          `the report counts ${parsed.dependencyCount} dependencies but ${LOCK_FILE} lists ${listed} packages, ` +
+            "so npm audited some other tree or only part of this one",
+        );
+      }
+      for (const a of parsed.values()) a.scope = scopeOf(a.nodes, packages);
+      return parsed;
+    } catch (e) {
+      if (!(e instanceof AuditUnreadable)) throw e;
+      lastErr = e;
+      log(`npm-audit-gate: ${label} audit attempt ${attempt} unreadable: ${e.message}`);
+    }
+  }
+  throw new AuditUnreadable(`${lastErr.message}${side}`);
+}
+
+function noVerdict(verdict, message) {
+  return {
+    exitCode: EXIT.noVerdict,
+    verdict,
+    fired: [],
+    lines: [
+      `npm-audit-gate: FAIL (no verdict) — ${message}. ` +
+        "This is not a clean result: the tree was not judged, and no advisory is listed because none was read.",
+    ],
+    annotations: [`::error title=npm audit gate::${message}`],
+  };
+}
+
+/**
+ * The gate, with its I/O injected:
+ *   resolveRev(rev)     -> commit sha | null   (null = unresolvable: exit 2)
+ *   readFile(rev, path) -> string | null       (null = absent at that rev)
+ *   audit(files)        -> { stdout, stderr?, error? }  files = { name: content }
+ *   readDate(ghsa)      -> Promise<{created, updated} | {unreadable}>
+ *   now                 -> Date                (the grace and waiver clock)
+ *   log(line), pause()  -> the audit retry's wait
+ * `base` null runs the absolute arm only, saying `noBaseWhy`. `waiversOverride`
+ * ({text, source}) replaces the waivers file at HEAD (a local evidence door).
+ * Returns { exitCode, verdict, fired, lines, annotations, diff?, absolute? }.
+ * Throws GateUsageError.
+ */
+export async function runGate({
+  base,
+  head,
+  noBaseWhy = "",
+  resolveRev,
+  readFile,
+  audit,
+  readDate,
+  now = new Date(),
+  log = () => {},
+  pause = () => {},
+  waiversOverride = null,
+}) {
+  const resolveOrThrow = (rev) => {
+    const sha = resolveRev(rev);
+    if (!sha) throw new GateUsageError(`revision ${rev} does not resolve to a commit`);
+    return sha;
+  };
+  const headSha = resolveOrThrow(head);
+  // The commits judged, by sha: a verdict names the tree it read.
+  if (base === null) {
+    log(`npm-audit-gate: auditing HEAD ${headSha} (${head}); no BASE: ${noBaseWhy}`);
+  } else {
+    log(`npm-audit-gate: auditing HEAD ${headSha} (${head}) against BASE ${resolveOrThrow(base)} (${base})`);
+  }
+  const read = (rev) => Object.fromEntries(GATED_FILES.map((n) => [n, readFile(rev, n)]));
+  const headFiles = read(head);
+  const baseFiles = base === null ? null : read(base);
+  const toAudit = (files) => ({ "package.json": files[MANIFEST_FILE], "package-lock.json": files[LOCK_FILE] });
+
+  const waiversSource = waiversOverride ? waiversOverride.source : WAIVERS_FILE;
+  let waivers;
+  try {
+    waivers = parseWaivers(waiversOverride ? waiversOverride.text : readFile(head, WAIVERS_FILE), now, waiversSource);
+  } catch (e) {
+    return noVerdict("waivers-unreadable", e.message);
+  }
+  const waiversNote = waivers.absent
+    ? `no ${WAIVERS_FILE} at ${head}: the waiver list is empty.`
+    : `waivers from ${waiversSource}: ${waivers.valid.length} valid, ${waivers.expired.length} expired, ${waivers.problems.length} invalid.`;
+
+  for (const n of GATED_FILES) {
+    if (headFiles[n] === null) return noVerdict("no-lockfile", `could not audit: ${n} is absent at ${head}`);
+  }
+
+  try {
+    const headAdvisories = await auditWithRetry(toAudit(headFiles), audit, log, "head", pause);
+    let diff = null;
+    let diffSkippedWhy = "";
+    if (base === null) {
+      diffSkippedWhy = noBaseWhy;
+    } else if (GATED_FILES.every((n) => baseFiles[n] === headFiles[n])) {
+      diffSkippedWhy = `${GATED_FILES.join(" and ")} are byte-identical at ${base} and ${head} (BASE not audited).`;
+    } else {
+      let baseAdvisories;
+      if (GATED_FILES.some((n) => baseFiles[n] === null)) {
+        log(`npm-audit-gate: ${GATED_FILES.join(" or ")} is absent at ${base}; every HEAD advisory counts as introduced.`);
+        baseAdvisories = new Map();
+      } else {
+        baseAdvisories = await auditWithRetry(toAudit(baseFiles), audit, log, "base", pause);
+      }
+      diff = diffArm(baseAdvisories, headAdvisories);
+    }
+
+    // Dates only where they decide a verdict or fill a failure line.
+    const introduced = new Set((diff?.introduced ?? []).map((a) => a.key));
+    const needDates = [...headAdvisories.values()].filter((a) => isJudged(a.severity) && (introduced.has(a.key) || !coveringWaiver(waivers, a)));
+    const dates = await readAdvisoryDates(
+      needDates.map((a) => a.advisoryId),
+      readDate,
+    );
+    const unreadableDates = [];
+    for (const a of needDates) {
+      const d = dates.get(a.advisoryId);
+      if (d && !d.unreadable) {
+        a.created = d.created;
+        a.updated = d.updated;
+        a.dateState = "read";
+      } else {
+        a.dateState = "unreadable";
+        unreadableDates.push({ advisory: a, why: d?.unreadable ?? "no answer" });
+      }
+    }
+
+    const absolute = absoluteArm(headAdvisories, waivers, now);
+    return decide({ diff, absolute, head: headAdvisories, now, diffSkippedWhy, unreadableDates, waiversNote });
+  } catch (e) {
+    if (!(e instanceof AuditUnreadable)) throw e;
+    return noVerdict(
+      "unknown",
+      `could not audit: ${e.message} (UNKNOWN; re-run the job, and if the npm registry is down, wait for it)`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------- BASE
+
+const ZERO_SHA = /^0+$/;
+
+/**
+ * Decide BASE for a CI run, with git injected:
+ *   git.revParse(rev)             -> sha | null
+ *   git.fetch(refspecs, {depth, refetch?}) -> boolean  (depth: number | "unshallow")
+ *   git.isShallow()               -> boolean
+ *   git.mergeBase(a, b)           -> sha | null
+ *   git.isAncestor(a, b)          -> boolean
+ * ctx = { eventName, ref, prBaseSha, before }. Returns { base, how }, with
+ * base null for a `schedule` or `workflow_dispatch` run (no change to
+ * compare); throws GateUsageError when no BASE can be determined.
+ */
+export function resolveBase(ctx, git, log = () => {}) {
+  if (NO_BASE_EVENTS.has(ctx.eventName)) {
+    return {
+      base: null,
+      how: `a ${ctx.eventName} run has no change to compare: it judges the tree as it stands, so the diff arm is skipped and only the absolute arm runs.`,
+    };
+  }
+  const head = git.revParse("HEAD");
+  if (!head) throw new GateUsageError("HEAD does not resolve");
+  // HEAD and its parents: enough for a PR merge commit, whose first parent IS
+  // the base tip, and for a single-commit push. `refetch`: HEAD is already
+  // present (at depth 1), and this fetch exists to deepen it.
+  git.fetch([head], { depth: 2, refetch: true });
+
+  let deepened = false;
+  const deepen = (refspecs) => {
+    if (deepened || !git.isShallow()) return;
+    deepened = true;
+    log("npm-audit-gate: shallow history does not reach the comparison point; unshallowing.");
+    git.fetch([head, ...refspecs], { depth: "unshallow" });
+  };
+  const mergeBaseDeep = (other, refspecs) => {
+    let m = git.mergeBase(head, other);
+    if (!m) {
+      deepen(refspecs);
+      m = git.mergeBase(head, other);
+    }
+    return m;
+  };
+
+  if (ctx.eventName === "pull_request") {
+    if (!ctx.prBaseSha) throw new GateUsageError("pull_request event without a base sha");
+    git.fetch([ctx.prBaseSha], { depth: 1 });
+    const m = mergeBaseDeep(ctx.prBaseSha, [ctx.prBaseSha]);
+    if (!m) throw new GateUsageError(`no merge-base between HEAD and PR base ${ctx.prBaseSha}`);
+    return { base: m, how: `merge-base of HEAD with PR base ${ctx.prBaseSha}` };
+  }
+
+  const branch = (ctx.ref ?? "").replace(/^refs\/heads\//, "");
+  const trunk = TRUNK_BRANCHES.has(branch);
+  const before = ctx.before ?? "";
+  if (ctx.eventName === "push" && trunk && before && !ZERO_SHA.test(before)) {
+    if (git.fetch([before], { depth: 1 })) {
+      let anc = git.isAncestor(before, head);
+      if (!anc) {
+        deepen([before]);
+        anc = git.isAncestor(before, head);
+      }
+      if (anc) return { base: before, how: `push 'before' ${before}` };
+      log(`npm-audit-gate: push 'before' ${before} is not an ancestor of HEAD (force push?); using merge-base with main.`);
+    } else {
+      log(`npm-audit-gate: push 'before' ${before} could not be fetched; using merge-base with main.`);
+    }
+  }
+
+  const fetchedMain = git.fetch([MAIN_REFSPEC], { depth: 2 });
+  const m = fetchedMain ? mergeBaseDeep(MAIN_REF, [MAIN_REFSPEC]) : null;
+  if (!trunk) {
+    // A non-trunk ref (merge-candidate*) may carry several commits, so HEAD^
+    // would compare only the last one: no fallback, the BASE is UNKNOWN.
+    if (!fetchedMain) throw new GateUsageError(`UNKNOWN BASE for ${ctx.ref ?? "this ref"}: could not fetch origin/main`);
+    if (!m) throw new GateUsageError(`UNKNOWN BASE for ${ctx.ref ?? "this ref"}: no merge-base between HEAD and origin/main (even after unshallowing)`);
+    return { base: m, how: "merge-base of HEAD with origin/main" };
+  }
+  if (m && m !== head) return { base: m, how: "merge-base of HEAD with origin/main" };
+
+  let parent = git.revParse("HEAD^");
+  if (!parent) {
+    deepen([]);
+    parent = git.revParse("HEAD^");
+  }
+  if (!parent) throw new GateUsageError("UNKNOWN BASE: no usable before, no merge-base with main, no HEAD^");
+  if (ctx.eventName !== "push") {
+    // Any other event on a trunk branch: HEAD is that branch's tip, so its
+    // merge-base with main is HEAD itself, and HEAD^ is the expected
+    // comparison point rather than a fallback.
+    log(`npm-audit-gate: ${ctx.eventName ?? "this"} run on ${branch}; BASE is HEAD^ (the diff arm compares the tip commit only).`);
+    return { base: parent, how: `HEAD^ (${ctx.eventName ?? "non-push"} run on trunk)` };
+  }
+  log(
+    "::warning title=npm audit gate::BASE fell back to HEAD^ (no usable push 'before' and no merge-base with main below HEAD). " +
+      "Only the LAST commit's dependency changes are compared by the diff arm.",
+  );
+  return { base: parent, how: "HEAD^ (LAST RESORT)" };
+}
+
+// ---------------------------------------------------------------- real I/O
+
+/**
+ * Bounds on the gate's child processes, so a hang ends the gate's own run
+ * with no verdict (exit 1, never a pass): each git call at most
+ * GIT_TIMEOUT_MS, each audit attempt at most AUDIT_TIMEOUT_MS (measured
+ * locally: a cold audit of this lock took 71 s, a warm one 2-3 s). A git call
+ * killed at its bound throws, whichever git operation it was; a timed-out
+ * audit is unreadable and retried once, after AUDIT_RETRY_DELAY_MS. The job's
+ * timeout-minutes stays the outer bound; a kill there is red as well.
+ */
+const GIT_TIMEOUT_MS = 3 * 60 * 1000;
+const AUDIT_TIMEOUT_MS = 180 * 1000;
+export const AUDIT_RETRY_DELAY_MS = 15 * 1000;
+
+export const GIT_SPAWN_OPTIONS = Object.freeze({ encoding: "utf8", maxBuffer: 256 * 1024 * 1024, timeout: GIT_TIMEOUT_MS, killSignal: "SIGKILL" });
+
+/**
+ * The npm command for this platform. On Windows npm is npm.cmd, which only a
+ * shell runs, and Node deprecates passing an argument list with `shell: true`
+ * (DEP0190): the command is one string built from AUDIT_ARGS, which are
+ * constants. Everywhere else npm runs with no shell.
+ */
+export function auditCommand(platform = process.platform) {
+  return platform === "win32"
+    ? { command: `npm ${AUDIT_ARGS.join(" ")}`, args: [], shell: true }
+    : { command: "npm", args: [...AUDIT_ARGS], shell: false };
+}
+
+/** The `npm audit` child's spawn options (cwd `dir`, environment `env`). */
+export function auditSpawnOptions(dir, env, platform = process.platform) {
+  return {
+    cwd: dir,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+    shell: auditCommand(platform).shell,
+    env,
+    // A stalled registry connection surfaces as res.error, which auditWithRetry treats as unreadable.
+    timeout: AUDIT_TIMEOUT_MS,
+    killSignal: "SIGKILL",
+  };
+}
+
+/** Run git under GIT_SPAWN_OPTIONS. `spawn` is injectable for tests. */
+export function gitRun(args, opts = {}, spawn = spawnSync) {
+  return spawn("git", args, { ...GIT_SPAWN_OPTIONS, ...opts });
+}
+
+function gitFailure(r) {
+  if (r.error) return String(r.error.message ?? r.error);
+  if (r.signal) return `killed by ${r.signal}`;
+  return `exit ${r.status}: ${printable(String(r.stderr ?? "").trim(), 400)}`;
+}
+
+/** The commit `rev` names, or null when it names none. `spawn` is injectable for tests. */
+export function gitResolveRev(rev, spawn = spawnSync) {
+  const r = gitRun(["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], {}, spawn);
+  // A git that did not run, or was killed (a timeout, say), is not "no such revision".
+  if (r.error || r.signal) throw new Error(`git rev-parse ${rev} failed: ${gitFailure(r)}`);
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/**
+ * `path` (repo-relative, whatever the cwd: `--full-tree` and `rev:path` both
+ * read from the root) at `rev`, or null when `rev` has no such path. Absence
+ * is read from `git ls-tree` (exit 0 with no output), so any other git
+ * failure throws: an error is UNKNOWN, never "no lock at BASE".
+ */
+export function gitReadFile(rev, path, spawn = spawnSync) {
+  const ls = gitRun(["ls-tree", "--full-tree", "-z", rev, "--", path], {}, spawn);
+  if (ls.error || ls.status !== 0) throw new Error(`git ls-tree ${rev} -- ${path} failed: ${gitFailure(ls)}`);
+  if (!ls.stdout) return null;
+  const show = gitRun(["show", `${rev}:${path}`], {}, spawn);
+  if (show.error || show.status !== 0) throw new Error(`git show ${rev}:${path} failed: ${gitFailure(show)}`);
+  return show.stdout;
+}
+
+/** resolveBase's git operations, every one through gitRun. `spawn` is injectable for tests. */
+export function makeRealGit(spawn = spawnSync) {
+  // A git that did not run or was killed (at its timeout, or by any other
+  // signal) is not a negative answer: it throws, so the run ends with no
+  // verdict instead of falling back to a weaker BASE.
+  const run = (args, opts = {}) => {
+    const r = gitRun(args, opts, spawn);
+    if (r.error || r.signal) throw new Error(`git ${args[0]} failed: ${gitFailure(r)}`);
+    return r;
+  };
+  const git = {
+    revParse: (rev) => gitResolveRev(rev, spawn),
+    isShallow: () => run(["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true",
+    fetch(refspecs, { depth, refetch = false }) {
+      // A --depth fetch of a commit that is already present RE-TRUNCATES its
+      // history (measured: fetching main == HEAD at depth 1 dropped HEAD^), so a
+      // sha we already hold is never re-fetched with a depth.
+      if (depth !== "unshallow" && !refetch) {
+        refspecs = refspecs.filter((r) => !/^[0-9a-f]{40}$/.test(r) || run(["cat-file", "-e", `${r}^{commit}`]).status !== 0);
+        if (!refspecs.length) return true;
+      }
+      const args = ["fetch", "--no-tags", "--quiet"];
+      // Depth flags only on an already-shallow clone: --depth on a full clone
+      // would MAKE it shallow.
+      if (git.isShallow()) args.push(depth === "unshallow" ? "--unshallow" : `--depth=${depth}`);
+      else if (depth === "unshallow") return true;
+      return run([...args, "origin", ...refspecs], { stdio: ["ignore", "inherit", "inherit"] }).status === 0;
+    },
+    mergeBase(a, b) {
+      const r = run(["merge-base", a, b]);
+      return r.status === 0 ? r.stdout.trim() : null;
+    },
+    isAncestor: (a, b) => run(["merge-base", "--is-ancestor", a, b]).status === 0,
+  };
+  return git;
+}
+
+/**
+ * The audit child's environment: the parent's, minus every npm_config_*
+ * variable (any case), NODE_ENV and GITHUB_TOKEN, with the user and global
+ * rc files pointed at two distinct empty files under `scratch` (one file for
+ * both makes npm refuse to start: "double-loading config").
+ */
+export function auditEnv(parentEnv, scratch) {
+  const env = Object.fromEntries(Object.entries(parentEnv).filter(([k]) => !STRIPPED_ENV_RE.test(k)));
+  env.npm_config_userconfig = join(scratch, "empty-user-npmrc");
+  env.npm_config_globalconfig = join(scratch, "empty-global-npmrc");
+  env.npm_config_update_notifier = "false";
+  return env;
+}
+
+/** Audit `files` (name -> content) with npm in a fresh temp dir. `spawn`, `env` and `platform` are injectable for tests. */
+export function npmAudit(files, spawn = spawnSync, env = process.env, platform = process.platform) {
+  const root = mkdtempSync(join(env.RUNNER_TEMP || tmpdir(), "npm-audit-gate-"));
+  try {
+    const dir = join(root, "tree");
+    mkdirSync(dir);
+    writeFileSync(join(root, "empty-user-npmrc"), "");
+    writeFileSync(join(root, "empty-global-npmrc"), "");
+    // Only the two audited files reach the tree: no .npmrc, no node_modules.
+    for (const name of AUDITED_FILES) writeFileSync(join(dir, name), files[name]);
+    const { command, args } = auditCommand(platform);
+    const res = spawn(command, args, auditSpawnOptions(dir, auditEnv(env, root), platform));
+    return { stdout: res.stdout, stderr: res.stderr, error: res.error };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+/** Wait `ms` without blocking the event loop. */
+export function sleepMs(ms) {
+  return new Promise((done) => setTimeout(done, ms));
+}
+
+/**
+ * The primitives main() and realDeps() build on: `spawn` (every git and npm
+ * child), `sleep` (the retry pauses), `env` (the process environment),
+ * `write` (stdout), `fetch` (the advisory dates) and `readLocal` (the
+ * --waivers file). Each one `deps` does not name takes its production value,
+ * and this is the only place those values are written.
+ */
+export function primitives({
+  spawn = spawnSync,
+  sleep = sleepMs,
+  env = process.env,
+  write = (t) => process.stdout.write(t),
+  fetch = globalThis.fetch,
+  readLocal = (path) => readFileSync(path, "utf8"),
+} = {}) {
+  return { spawn, sleep, env, write, fetch, readLocal };
+}
+
+/** runGate's real dependencies (everything but base and head), over primitives(deps). */
+export function realDeps(log, deps = {}) {
+  const { sleep, spawn, env, fetch } = primitives(deps);
+  return {
+    resolveRev: (rev) => gitResolveRev(rev, spawn),
+    readFile: (rev, path) => gitReadFile(rev, path, spawn),
+    audit: (files) => npmAudit(files, spawn, env),
+    readDate: makeDateReader({ fetch, env, pause: () => sleep(DATE_RETRY_DELAY_MS) }),
+    log,
+    pause: () => sleep(AUDIT_RETRY_DELAY_MS),
+  };
+}
+
+function writeSummary(lines, env) {
+  if (!env.GITHUB_STEP_SUMMARY) return;
+  try {
+    appendFileSync(env.GITHUB_STEP_SUMMARY, summaryBlock(lines));
+  } catch {
+    // The summary is a convenience; the log carries the verdict.
+  }
+}
+
+/** The flags only a local run may use: each changes what is judged or when. */
+const LOCAL_ONLY_FLAGS = ["no-base", "waivers", "now"];
+
+/**
+ * The CLI. It builds its git and runGate dependencies itself, from
+ * primitives(deps): a test replaces any of them through `deps`.
+ */
+export async function main(argv, deps = {}) {
+  const { spawn, sleep, env, write, fetch, readLocal } = primitives(deps);
+  const git = makeRealGit(spawn);
+  // Every line goes out through logLine(): the boundary that keeps a value
+  // inside a line (a JSON parse error quoting the waivers file, an npm error)
+  // from forming a workflow-command line of its own.
+  const say = (l) => write(`${logLine(l)}\n`);
+  const usage = (msg) => {
+    say(escapeAnnotation(`::error title=npm audit gate::${msg}`));
+    return EXIT.usage;
+  };
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: {
+        base: { type: "string" },
+        head: { type: "string", default: "HEAD" },
+        "no-base": { type: "boolean", default: false },
+        waivers: { type: "string" },
+        now: { type: "string" },
+      },
+    }));
+  } catch (e) {
+    return usage(e.message);
+  }
+  const inActions = env.GITHUB_ACTIONS === "true";
+  const local = LOCAL_ONLY_FLAGS.filter((k) => values[k] !== undefined && values[k] !== false);
+  if (inActions && local.length) {
+    return usage(`--${local.join(", --")} is a local evidence door and is refused in GitHub Actions`);
+  }
+  if (values.base !== undefined && values["no-base"]) return usage("--base and --no-base exclude each other");
+  let now = new Date();
+  if (values.now !== undefined) {
+    const t = Date.parse(values.now);
+    if (Number.isNaN(t)) return usage(`--now ${values.now} is not a date`);
+    now = new Date(t);
+    say(`npm-audit-gate: the clock is ${now.toISOString()} (--now, a local evidence door)`);
+  }
+  let waiversOverride = null;
+  if (values.waivers !== undefined) {
+    try {
+      waiversOverride = { text: readLocal(values.waivers), source: values.waivers };
+    } catch (e) {
+      return usage(`--waivers ${values.waivers} cannot be read: ${e.message}`);
+    }
+    say(`npm-audit-gate: waivers are read from ${values.waivers} (--waivers, a local evidence door), not from ${WAIVERS_FILE} at ${values.head}`);
+  }
+
+  let result;
+  try {
+    let base = values.base ?? null;
+    let noBaseWhy = "";
+    if (values["no-base"]) {
+      noBaseWhy = "--no-base (a local evidence door): only the absolute arm runs.";
+    } else if (base === null && inActions) {
+      const r = resolveBase({ eventName: env.GITHUB_EVENT_NAME, ref: env.GITHUB_REF, prBaseSha: env.PR_BASE_SHA, before: env.PUSH_BEFORE }, git, say);
+      base = r.base;
+      if (base === null) noBaseWhy = r.how;
+      else say(`npm-audit-gate: BASE=${r.base} (${r.how})`);
+    } else if (base === null) {
+      // Local run: no fetch into the caller's clone, only what it already holds.
+      base = git.mergeBase(values.head, MAIN_REF);
+      if (!base) return usage("no local origin/main to take a merge-base with; pass --base <rev> or --no-base");
+      say(`npm-audit-gate: BASE=${base} (local merge-base of ${values.head} with origin/main, not fetched)`);
+    }
+    result = await runGate({ base, head: values.head, noBaseWhy, now, waiversOverride, ...realDeps(say, { sleep, spawn, env, fetch }) });
+  } catch (e) {
+    const code = exitForError(e);
+    say(escapeAnnotation(`::error title=npm audit gate::${e.message}`));
+    writeSummary([`npm-audit-gate: no verdict (exit ${code}): ${e.message}`], env);
+    return code;
+  }
+  for (const l of result.lines) say(l);
+  for (const a of result.annotations) say(escapeAnnotation(a));
+  writeSummary(result.lines, env);
+  return result.exitCode;
+}
+
+/**
+ * Whether the module at `moduleUrl` is the process entry `argv1`. Real paths
+ * on both sides: import.meta.url is already resolved through symlinks and
+ * junctions, and argv[1] is not, so comparing the raw path would skip main()
+ * and exit 0, silently, when the script is run through a linked path.
+ */
+export function isEntryPath(argv1, moduleUrl, real = realpathSync) {
+  return Boolean(argv1) && real(resolve(argv1)) === real(fileURLToPath(moduleUrl));
+}
+
+if (isEntryPath(process.argv[1], import.meta.url)) {
+  // exitCode, not exit(): stdout is a pipe in CI, and exit() can cut its tail.
+  process.exitCode = await main(process.argv.slice(2));
+}
