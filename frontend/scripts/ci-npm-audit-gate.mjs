@@ -98,13 +98,14 @@
  * more than 30 days after today, or when its `reason` is not one line of
  * text without backticks (it is printed into the log and the step summary).
  * An EXPIRED waiver covers nothing, so the advisory it covered fails on its
- * own with `waiver expired`; the expired entry itself is only a warning, so
- * an unchanged tree never goes red for bookkeeping alone.
+ * own with `waiver expired`; the expired entry itself is only a warning (it
+ * still anchors the audit's answer, below), so an unchanged tree whose audit
+ * reports a waived pair never goes red for bookkeeping alone.
  * A valid waiver that names no advisory at HEAD is a warning (delete it), and
- * so is a valid waiver within 7 days of its expiry. When NO valid waiver
- * names a pair the audit reported, a run that would pass has no verdict
- * instead (the audit, below). An absent waivers file at HEAD is an empty
- * list, and the output says so.
+ * so is a valid waiver within 7 days of its expiry. What does go red is an
+ * answer in doubt: when NO waiver, valid or expired, names a pair the audit
+ * reported, a run no arm failed has no verdict instead (the audit, below).
+ * An absent waivers file at HEAD is an empty list, and the output says so.
  *
  * The audit. A temp dir (under $RUNNER_TEMP when set) holds ONLY the judged
  * revision's package.json and package-lock.json, and
@@ -154,15 +155,18 @@
  * compares the two, is UNKNOWN: a run the absolute arm fails keeps that
  * verdict (exit 4), lists what it fails on and shows the diff arm UNKNOWN,
  * and any other run ends as above, saying that HEAD's audit was read.
- * So is a run that would pass while the audit at HEAD reports none of the
- * (package, GHSA) pairs the valid waivers name: each waiver names a pair an
- * audit reported when it was written, and an answer that came back empty
- * prints a well-formed report the count check accepts. Either a fix resolved
- * every waived advisory, and its waivers go with it, a waiver names its pair
- * wrongly, or the answer is short and the job is re-run; the output names
- * all three. A run an arm failed keeps its verdict: it lists what the audit
- * did report, and a short answer cannot add an advisory. The check stands on
- * a valid waiver: with none, an empty answer reads as a clean tree.
+ * So is a run no arm failed (a pass, or a run whose diff arm is UNKNOWN,
+ * which then names both causes) while the audit at HEAD reports none of the
+ * (package, GHSA) pairs the waivers name, valid or expired: each waiver
+ * names a pair an audit reported when it was written, and an answer that
+ * came back empty prints a well-formed report the count check accepts.
+ * Either a fix resolved every waived advisory, and its waivers go with it, a
+ * waiver names its pair wrongly, or the answer is short and the job is
+ * re-run; the output names all three. A run an arm failed keeps its verdict:
+ * it lists what the audit did report, and a short answer cannot add an
+ * advisory. The check stands on any waiver, valid or expired, so it does not
+ * lapse on the day the waivers expire; with none, an empty answer reads as a
+ * clean tree.
  * The count check: the report's `metadata.dependencies.total` must be at
  * least the number of packages the lock's `packages` map lists (its root and
  * any `link` entry left out); measured equal, 1166 and 1166, at 17f3e346d.
@@ -227,9 +231,9 @@
  *   0  pass: neither arm fired
  *   1  no verdict, which FAILS the gate: the audit could not be performed
  *      (at BASE, only when the absolute arm does not fire: a run it fails
- *      exits 4), or a run that would pass reported none of the pairs the
- *      valid waivers name (`could not audit`, UNKNOWN), the waivers file is
- *      not a JSON array,
+ *      exits 4), or a run no arm failed reported none of the pairs the
+ *      waivers name, valid or expired (`could not audit`, UNKNOWN), the
+ *      waivers file is not a JSON array,
  *      the run budget ran out (RUN_BUDGET_MS), or an unexpected error such as
  *      a failed git read or BASE fetch
  *   2  bad usage, an unresolvable revision, an event sha that is not 40
@@ -782,26 +786,31 @@ export function absoluteArm(head, waivers, now) {
 }
 
 /**
- * Pure: the valid waivers' check on a run that would pass. Each waiver names
- * a (package, GHSA) pair an audit reported when it was written, so when the
- * file holds a valid waiver and HEAD's audit reports none of their pairs, in
- * any scope and any severity, a fix resolved every waived advisory, a waiver
- * names its pair wrongly, or the audit's answer is short: an answer that
- * came back empty is a well-formed report the count check accepts. Returns
- * the no-verdict message, naming the three remedies, or null when a waived
- * pair is present or no waiver is valid (there is then nothing to check the
- * answer against). runGate asks it only of a pass: a run an arm failed lists
- * what the audit did report, and a short answer cannot add an advisory.
+ * Pure: the waivers' check on a run no arm failed. Each waiver, valid or
+ * expired, names a (package, GHSA) pair an audit reported when it was
+ * written, so when the file holds one and HEAD's audit reports none of their
+ * pairs, in any scope and any severity, a fix resolved every waived advisory,
+ * a waiver names its pair wrongly, or the audit's answer is short: an answer
+ * that came back empty is a well-formed report the count check accepts. An
+ * expired waiver anchors the check as a valid one does, so the check does
+ * not lapse on the day every waiver has expired. Returns the no-verdict
+ * message, naming the three remedies, or null when a waived pair is present
+ * or the file holds no valid or expired waiver (there is then nothing to
+ * check the answer against). runGate asks it of every run no arm failed: a
+ * pass, and a run whose diff arm is UNKNOWN because BASE's audit could not
+ * run (runGate then keeps that cause beside this one). A run an arm failed
+ * lists what the audit did report, and a short answer cannot add an advisory.
  */
 function waivedPairsAbsent(head, waivers, source) {
-  if (!waivers.valid.length) return null;
+  const anchors = [...waivers.valid, ...waivers.expired];
+  if (!anchors.length) return null;
   const reported = [...head.values()];
-  if (waivers.valid.some((w) => reported.some((a) => names(w, a)))) return null;
+  if (anchors.some((w) => reported.some((a) => names(w, a)))) return null;
   return (
-    `could not audit: the audit at HEAD reported ${head.size} advisories and none of the ${waivers.valid.length} ` +
-    `(package, GHSA) pair(s) the valid waivers in ${source} name, so this pass cannot be told from an answer that ` +
-    "came back short (the count check cannot see one). If this change fixed every waived advisory, delete those " +
-    "waivers; if a waiver names its pair wrongly, correct it; otherwise re-run the job"
+    `could not audit: the audit at HEAD reported ${head.size} advisories and none of the (package, GHSA) pairs ` +
+    `the ${anchors.length} waiver(s) in ${source} name (${waivers.valid.length} valid, ${waivers.expired.length} expired), ` +
+    "so HEAD's answer cannot be told from one that came back short (the count check cannot see one). If this change " +
+    "fixed every waived advisory, delete those waivers; if a waiver names its pair wrongly, correct it; otherwise re-run the job"
   );
 }
 
@@ -1207,7 +1216,10 @@ export async function runGate({
     const result = decide({ diff, absolute, head: headAdvisories, now, diffSkippedWhy, diffUnknownWhy, unreadableDates, waiversNote });
     // Only a run no arm failed is checked against the waivers: a run an arm failed lists what the audit did report.
     const absent = result.fired.length ? null : waivedPairsAbsent(headAdvisories, waivers, waiversSource);
-    return absent ? noVerdict("waived-pairs-absent", absent, "the tree was not judged, and no advisory is listed because the audit's answer is in doubt") : result;
+    if (!absent) return result;
+    // A run whose diff arm is UNKNOWN (BASE's audit could not run) keeps that cause beside this one.
+    const baseToo = diffUnknownWhy ? `; separately, ${couldNotAudit(diffUnknownWhy)}` : "";
+    return noVerdict("waived-pairs-absent", `${absent}${baseToo}`, "the tree was not judged, and no advisory is listed because the audit's answer is in doubt");
   } catch (e) {
     // Only HEAD's audit ends the run here: one at BASE leaves HEAD's read (runAudits).
     if (!(e instanceof AuditUnreadable)) throw e;
