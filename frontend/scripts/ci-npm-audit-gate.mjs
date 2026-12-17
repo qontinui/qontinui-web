@@ -141,16 +141,22 @@
  * (lib/commands/audit.js, npm 10.9 and 11.21). `workspaces=false` narrows the
  * audit as that flag would; with no workspaces declared, as here, it drops
  * only entries no dependency edge reaches, which npm prunes before an install,
- * and on this lock it changes nothing (measured at 17f3e346d, npm 11.21.2:
- * the same 87 (package, GHSA) pairs and the same total, 1166). An answer
- * emptied some other way is what the waivers' check, below, catches.
+ * and on this lock it changes nothing: each of the 1166 entries of the lock
+ * at 17f3e346d is reachable from its root by a dependency edge, so it drops
+ * none. An answer emptied some other way is what the waivers' check, below,
+ * catches.
  * npm audit exits 1 when any vulnerability is at or above `audit-level`
  * (default `low`), so its exit code is NOT the verdict; the parsed report is.
- * Each audit is tried twice. An
- * audit that cannot run (registry unreachable, lock unreadable, report
+ * An audit that cannot run (registry unreachable, lock unreadable, report
  * unparseable, count check failed) is UNKNOWN, never clean: the gate prints
  * `could not audit: <reason>`, naming the side (the HEAD audit or the BASE
- * audit), lists no advisory, and exits 1. BASE's is audited after HEAD's,
+ * audit) and a remedy that fits the cause, lists no advisory, and exits 1.
+ * A cause in the registry or the network may pass on a re-run: that audit
+ * is tried twice, and the remedy is a re-run. A cause a re-run meets again
+ * (the lock, a report npm shaped wrongly, an advisory with no GHSA, the
+ * count check, an npm that is missing) is tried once: at HEAD the remedy is
+ * to fix it, and at BASE, where the diff arm cannot then be judged, a person
+ * judges what the change introduces. BASE's is audited after HEAD's,
  * so when it cannot run, HEAD's was read and only the diff arm, which
  * compares the two, is UNKNOWN: a run the absolute arm fails keeps that
  * verdict (exit 4), lists what it fails on and shows the diff arm UNKNOWN,
@@ -387,8 +393,20 @@ function withoutBom(text) {
   return typeof text === "string" && text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
-/** The audit could not be performed, or its output is not a report: UNKNOWN, exit 1. */
-export class AuditUnreadable extends Error {}
+/**
+ * The audit could not be performed, or its output is not a report: UNKNOWN, exit 1.
+ * `repeats`: a re-run meets the same refusal, because its cause is in the files
+ * judged, in the advisory data or in the npm the job runs, not in the registry
+ * or the network. Such a refusal is tried once, and its remedy is not a re-run.
+ */
+export class AuditUnreadable extends Error {
+  constructor(message, { repeats = false } = {}) {
+    super(message);
+    this.repeats = repeats;
+  }
+}
+/** An AuditUnreadable a re-run meets again. */
+const repeating = (message) => new AuditUnreadable(message, { repeats: true });
 /** A usage-class failure: bad rev, malformed event sha, unresolvable BASE. Exit 2. */
 export class GateUsageError extends Error {}
 /** The run budget (RUN_BUDGET_MS) is spent: the run ends with no verdict, exit 1. */
@@ -442,7 +460,9 @@ function readAuditReport(text) {
   } catch (e) {
     throw new AuditUnreadable(`the report is not JSON (${printable(e.message, 200)})`);
   }
-  if (!isObject(report)) throw new AuditUnreadable("the report is not a JSON object");
+  // Text that is not JSON may be an answer cut off, so it is tried again. A JSON
+  // report of the wrong shape is how the npm the job runs shapes it: a re-run repeats it.
+  if (!isObject(report)) throw repeating("the report is not a JSON object");
   if (report.error !== undefined) {
     // npm's error shape: {"error": {"code", "summary", "detail"}}, with the cause
     // in a top-level `message` when the registry could not be reached.
@@ -452,21 +472,21 @@ function readAuditReport(text) {
     throw new AuditUnreadable(`npm reported an error: ${printable(detail, 400)}`);
   }
   if (report.auditReportVersion !== 2) {
-    throw new AuditUnreadable(`the report's auditReportVersion is ${printable(JSON.stringify(report.auditReportVersion) ?? "absent")}, not 2`);
+    throw repeating(`the report's auditReportVersion is ${printable(JSON.stringify(report.auditReportVersion) ?? "absent")}, not 2`);
   }
   const { vulnerabilities, metadata } = report;
-  if (!isObject(vulnerabilities)) throw new AuditUnreadable("the report has no `vulnerabilities` object");
-  if (!isObject(metadata)) throw new AuditUnreadable("the report has no `metadata` object");
+  if (!isObject(vulnerabilities)) throw repeating("the report has no `vulnerabilities` object");
+  if (!isObject(metadata)) throw repeating("the report has no `metadata` object");
   const deps = metadata.dependencies;
   const dependencyCount = typeof deps === "number" ? deps : isObject(deps) && typeof deps.total === "number" ? deps.total : null;
-  if (dependencyCount === null) throw new AuditUnreadable("the report's metadata carries no dependency count");
+  if (dependencyCount === null) throw repeating("the report's metadata carries no dependency count");
   return { vulnerabilities, dependencyCount };
 }
 
 /** One `vulnerabilities` entry: each advisory OBJECT in its `via` list, added to `out`. */
 function addAuditEntry(out, entryName, v) {
   if (!isObject(v) || !Array.isArray(v.via)) {
-    throw new AuditUnreadable(`the report's entry for ${printable(entryName, 214)} has no \`via\` list`);
+    throw repeating(`the report's entry for ${printable(entryName, 214)} has no \`via\` list`);
   }
   const nodes = Array.isArray(v.nodes) ? v.nodes.filter((n) => typeof n === "string") : [];
   for (const via of v.via) {
@@ -474,7 +494,7 @@ function addAuditEntry(out, entryName, v) {
     // package's own entry carries the advisory object.
     if (typeof via === "string") continue;
     if (!isObject(via)) {
-      throw new AuditUnreadable(`the report's entry for ${printable(entryName, 214)} has a \`via\` item that is neither a package name nor an advisory`);
+      throw repeating(`the report's entry for ${printable(entryName, 214)} has a \`via\` item that is neither a package name nor an advisory`);
     }
     addAdvisory(out, via, entryName, nodes);
   }
@@ -485,7 +505,8 @@ function advisoryIdOf(via, pkg, severity) {
   const ghsa = typeof via.url === "string" ? GHSA_URL_RE.exec(via.url) : null;
   if (ghsa) return canonicalGhsa(ghsa[1]);
   if (isJudged(severity)) {
-    throw new AuditUnreadable(
+    // The advisory data, which a re-run reads again.
+    throw repeating(
       `a ${printable(severity)} advisory for ${printable(pkg, 214)} (npm source ${printable(via.source ?? "?")}, url ${printable(via.url ?? "none", 200)}) ` +
         "carries no GHSA id, so it can be neither dated nor waived",
     );
@@ -537,11 +558,11 @@ export function parseLock(text) {
   try {
     lock = JSON.parse(withoutBom(text));
   } catch (e) {
-    throw new AuditUnreadable(`${LOCK_FILE} is unreadable: not JSON (${printable(e.message, 200)})`);
+    throw repeating(`${LOCK_FILE} is unreadable: not JSON (${printable(e.message, 200)})`);
   }
   if (!isObject(lock) || !isObject(lock.packages)) {
     const version = isObject(lock) ? printable(JSON.stringify(lock.lockfileVersion) ?? "absent") : "?";
-    throw new AuditUnreadable(`${LOCK_FILE} is unreadable: it has no \`packages\` map (lockfileVersion ${version}; versions 2 and 3 carry one)`);
+    throw repeating(`${LOCK_FILE} is unreadable: it has no \`packages\` map (lockfileVersion ${version}; versions 2 and 3 carry one)`);
   }
   return lock.packages;
 }
@@ -879,7 +900,8 @@ const none = (rows) => (rows.length ? rows : ["  (none)"]);
 
 /**
  * Pure verdict over the two arms. `diff` is null when the arm was skipped,
- * or when it is UNKNOWN: `diffUnknownWhy` then says why. An arm that fires
+ * or when it is UNKNOWN: `diffUnknownWhy`, BASE's could-not-audit message,
+ * then says why. An arm that fires
  * decides the run whatever the other is; with nothing fired, an UNKNOWN arm
  * leaves the run with no verdict, and no advisory is listed.
  */
@@ -887,7 +909,7 @@ export function decide({ diff, absolute, head, now, diffSkippedWhy, diffUnknownW
   if (diffUnknownWhy && !absolute.fired) {
     return noVerdict(
       "unknown",
-      couldNotAudit(diffUnknownWhy),
+      diffUnknownWhy,
       "HEAD's audit was read and the absolute arm fired on nothing, but the diff arm, which compares HEAD's advisories with BASE's, " +
         "could not be judged, so no advisory is listed",
     );
@@ -926,7 +948,7 @@ function diffArmReport(diff, diffSkippedWhy, diffUnknownWhy, now) {
   const lines = ["", "(a) DIFF arm — high/critical advisories this change introduces (waivers do not cover this arm):"];
   const annotations = [];
   if (diffUnknownWhy) {
-    const msg = `${couldNotAudit(diffUnknownWhy)}; this arm was not judged`;
+    const msg = `${diffUnknownWhy}; this arm was not judged`;
     lines.push(`  UNKNOWN: ${msg}.`);
     annotations.push(`::warning title=npm audit gate (diff arm)::${msg}`);
     return { lines, annotations };
@@ -1125,7 +1147,8 @@ export function makeDateReader({ fetch, env, pause }) {
 const AUDITED_FILES = ["package.json", "package-lock.json"];
 
 /**
- * Run one side's audit, tried twice; returns a Map or throws AuditUnreadable.
+ * Run one side's audit, tried twice unless its refusal repeats (AuditUnreadable's
+ * `repeats`); returns a Map or throws AuditUnreadable.
  * `files` = { "package.json": text, "package-lock.json": text }.
  */
 export async function auditWithRetry(files, audit, log, label, pause = () => {}) {
@@ -1136,7 +1159,7 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
     // A lock that does not parse is unreadable on every attempt: refused at once.
     packages = parseLock(files["package-lock.json"]);
   } catch (e) {
-    if (e instanceof AuditUnreadable) throw new AuditUnreadable(`${e.message}${side}`);
+    if (e instanceof AuditUnreadable) throw new AuditUnreadable(`${e.message}${side}`, { repeats: e.repeats });
     throw e;
   }
   const listed = lockPackageCount(packages);
@@ -1146,20 +1169,27 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
     if (attempt > 1) await pause();
     try {
       const res = await audit(files);
-      if (res.error) throw new AuditUnreadable(`npm did not run: ${printable(res.error.message ?? res.error, 300)}`);
+      if (res.error) {
+        // npm missing (ENOENT) or not executable (EACCES) stays so on a re-run; a child killed at its timeout may not.
+        const missing = res.error.code === "ENOENT" || res.error.code === "EACCES";
+        throw new AuditUnreadable(`npm did not run: ${printable(res.error.message ?? res.error, 300)}`, { repeats: missing });
+      }
       let parsed;
       try {
         parsed = parseAudit(res.stdout ?? "");
       } catch (e) {
         // npm writes a usage-class refusal (an unknown option, say) to stderr, with no JSON on stdout.
         const stderr = String(res.stderr ?? "").trim();
-        if (e instanceof AuditUnreadable && stderr) throw new AuditUnreadable(`${e.message}; npm stderr: ${printable(stderr, 400)}`);
+        if (e instanceof AuditUnreadable && stderr) {
+          throw new AuditUnreadable(`${e.message}; npm stderr: ${printable(stderr, 400)}`, { repeats: e.repeats });
+        }
         throw e;
       }
       // npm counts every package the lock lists. Fewer means it audited some
-      // other tree, or only part of this one.
+      // other tree, or only part of this one. npm takes the count from the tree
+      // it loads from the lock, not from the registry, so a re-run counts the same.
       if (!(parsed.dependencyCount >= listed)) {
-        throw new AuditUnreadable(
+        throw repeating(
           `the report counts ${parsed.dependencyCount} dependencies but ${LOCK_FILE} lists ${listed} packages, ` +
             "so npm audited some other tree or only part of this one",
         );
@@ -1170,9 +1200,10 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
       if (!(e instanceof AuditUnreadable)) throw e;
       lastErr = e;
       log(`npm-audit-gate: ${label} audit attempt ${attempt} unreadable: ${e.message}`);
+      if (e.repeats) break;
     }
   }
-  throw new AuditUnreadable(`${lastErr.message}${side}`);
+  throw new AuditUnreadable(`${lastErr.message}${side}`, { repeats: lastErr.repeats });
 }
 
 /** A run with no verdict: `message` says why, and `judged` what was judged and why no advisory is listed. */
@@ -1196,9 +1227,18 @@ function armsThatRan(diff, diffUnknownWhy) {
   return "both arms ran and fired on nothing";
 }
 
-/** The message for an audit that could not run, with its remedy. */
-function couldNotAudit(reason) {
-  return `could not audit: ${reason} (UNKNOWN; re-run the job, and if the npm registry is down, wait for it)`;
+/**
+ * The message for an AuditUnreadable `e` on `side` ("head" or "base"), with the
+ * remedy that fits it: a re-run, or, for a refusal a re-run meets again, fixing
+ * its cause (HEAD) or judging by hand what the change introduces (BASE).
+ */
+function couldNotAudit(e, side) {
+  const remedy = !e.repeats
+    ? "re-run the job, and if the npm registry is down, wait for it"
+    : side === "base"
+      ? "a re-run meets the same refusal, so the diff arm cannot be judged against this BASE: a person judges what this change introduces"
+      : "a re-run meets the same refusal, so fix what it names first";
+  return `could not audit: ${e.message} (UNKNOWN; ${remedy})`;
 }
 
 /**
@@ -1239,12 +1279,12 @@ export async function runGate({
     const absent = result.fired.length ? null : waivedPairsAbsent(headAdvisories, waivers, waiversSource);
     if (!absent) return result;
     // A run whose diff arm is UNKNOWN (BASE's audit could not run) keeps that cause beside this one.
-    const baseToo = diffUnknownWhy ? `; separately, ${couldNotAudit(diffUnknownWhy)}` : "";
+    const baseToo = diffUnknownWhy ? `; separately, ${diffUnknownWhy}` : "";
     return noVerdict("waived-pairs-absent", `${absent}${baseToo}`, `${armsThatRan(diff, diffUnknownWhy)}; ${WITHHELD}`);
   } catch (e) {
     // Only HEAD's audit ends the run here: one at BASE leaves HEAD's read (runAudits).
     if (!(e instanceof AuditUnreadable)) throw e;
-    return noVerdict("unknown", couldNotAudit(e.message));
+    return noVerdict("unknown", couldNotAudit(e, "head"));
   }
 }
 
@@ -1296,7 +1336,8 @@ function readGateInputs({ base, head, noBaseWhy, resolveRev, readFile, now, log,
  * runGate's audits: HEAD's always, then BASE's only when the gated files
  * differ and BASE has both. Returns { headAdvisories, diff, diffSkippedWhy,
  * diffUnknownWhy }, diff null when the arm is skipped, or UNKNOWN because
- * BASE's audit could not run (diffUnknownWhy says why; HEAD's was read, so
+ * BASE's audit could not run (diffUnknownWhy, its could-not-audit message,
+ * says why; HEAD's was read, so
  * the absolute arm can still be judged). Throws AuditUnreadable for HEAD's.
  */
 async function runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, log, pause }) {
@@ -1316,7 +1357,7 @@ async function runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, l
       baseAdvisories = await auditWithRetry(toAudit(baseFiles), audit, log, "base", pause);
     } catch (e) {
       if (!(e instanceof AuditUnreadable)) throw e;
-      return { headAdvisories, diff: null, diffSkippedWhy: "", diffUnknownWhy: e.message };
+      return { headAdvisories, diff: null, diffSkippedWhy: "", diffUnknownWhy: couldNotAudit(e, "base") };
     }
   }
   return { headAdvisories, diff: diffArm(baseAdvisories, headAdvisories), diffSkippedWhy: "" };
