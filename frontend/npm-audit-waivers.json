@@ -2,7 +2,8 @@
   {
     "ghsa": "GHSA-3pq3-5fj3-cg6v",
     "package": "axios",
-    "reason": "prod scope: Axios: HTTP/2 adapter bypasses configured DNS lookup and proxy controls; fixed by phase 3 (axios to ^1.20.0).",
+    "scope": "prod",
+    "reason": "Axios: HTTP/2 adapter bypasses configured DNS lookup and proxy controls; fixed by phase 3 (axios to ^1.20.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 3
@@ -10,7 +11,8 @@
   {
     "ghsa": "GHSA-542g-h47m-68v8",
     "package": "axios",
-    "reason": "prod scope: Axios: Denial of Service via Unhandled 'error' Event in HTTP/2 ClientHttp2Session Initialization; fixed by phase 3 (axios to ^1.20.0).",
+    "scope": "prod",
+    "reason": "Axios: Denial of Service via Unhandled 'error' Event in HTTP/2 ClientHttp2Session Initialization; fixed by phase 3 (axios to ^1.20.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 3
@@ -18,7 +20,8 @@
   {
     "ghsa": "GHSA-c29m-xwm3-cm6r",
     "package": "axios",
-    "reason": "prod scope: Axios: ReDoS in fromDataURI data: URL parser freezes the Node event loop (DoS); fixed by phase 3 (axios to ^1.20.0).",
+    "scope": "prod",
+    "reason": "Axios: ReDoS in fromDataURI data: URL parser freezes the Node event loop (DoS); fixed by phase 3 (axios to ^1.20.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 3
@@ -26,7 +29,8 @@
   {
     "ghsa": "GHSA-gcfj-64vw-6mp9",
     "package": "axios",
-    "reason": "prod scope: Axios Node HTTP adapter can use an inherited proxy after interceptor config cloning; fixed by phase 3 (axios to ^1.20.0).",
+    "scope": "prod",
+    "reason": "Axios Node HTTP adapter can use an inherited proxy after interceptor config cloning; fixed by phase 3 (axios to ^1.20.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 3
@@ -34,7 +38,8 @@
   {
     "ghsa": "GHSA-m8m8-qj5v-23w3",
     "package": "axios",
-    "reason": "prod scope: Axios: Node HTTP adapter prototype-pollution gadget allows request socket hijack via inherited...; fixed by phase 3 (axios to ^1.20.0).",
+    "scope": "prod",
+    "reason": "Axios: Node HTTP adapter prototype-pollution gadget allows request socket hijack via inherited...; fixed by phase 3 (axios to ^1.20.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 3
@@ -42,7 +47,8 @@
   {
     "ghsa": "GHSA-mghh-pgcx-3jjj",
     "package": "axios",
-    "reason": "prod scope: Axios: ReDoS (O(N²)) in shouldBypassProxy host normalization, reachable via untrusted redirect Location; fixed by phase 3 (axios to ^1.20.0).",
+    "scope": "prod",
+    "reason": "Axios: ReDoS (O(N²)) in shouldBypassProxy host normalization, reachable via untrusted redirect Location; fixed by phase 3 (axios to ^1.20.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 3
@@ -50,7 +56,8 @@
   {
     "ghsa": "GHSA-r4gj-5m52-g5wh",
     "package": "axios",
-    "reason": "prod scope: Axios: maxRedirects: 0 is not enforced by the fetch adapter, allowing redirect-based SSRF; fixed by phase 3 (axios to ^1.20.0).",
+    "scope": "prod",
+    "reason": "Axios: maxRedirects: 0 is not enforced by the fetch adapter, allowing redirect-based SSRF; fixed by phase 3 (axios to ^1.20.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 3
@@ -58,7 +65,8 @@
   {
     "ghsa": "GHSA-x97p-jq2g-jp4f",
     "package": "axios",
-    "reason": "prod scope: Axios: Prototype Pollution Gadget in axios toFormData Options; fixed by phase 3 (axios to ^1.20.0).",
+    "scope": "prod",
+    "reason": "Axios: Prototype Pollution Gadget in axios toFormData Options; fixed by phase 3 (axios to ^1.20.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 3
@@ -66,7 +74,8 @@
   {
     "ghsa": "GHSA-8r9p-f939-6h3c",
     "package": "follow-redirects",
-    "reason": "prod scope: follow-redirects sensitiveHeaders regex escaping can expose credential headers; fixed by phase 3 (follow-redirects with axios ^1.20.0).",
+    "scope": "prod",
+    "reason": "follow-redirects sensitiveHeaders regex escaping can expose credential headers; fixed by phase 3 (follow-redirects with axios ^1.20.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 3
@@ -74,7 +83,8 @@
   {
     "ghsa": "GHSA-mrwp-f3q8-3g9p",
     "package": "follow-redirects",
-    "reason": "prod scope: follow-redirects: Cross-realm sensitiveHeaders arrays are discarded and custom credentials can follow...; fixed by phase 3 (follow-redirects with axios ^1.20.0).",
+    "scope": "prod",
+    "reason": "follow-redirects: Cross-realm sensitiveHeaders arrays are discarded and custom credentials can follow...; fixed by phase 3 (follow-redirects with axios ^1.20.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 3
@@ -82,7 +92,8 @@
   {
     "ghsa": "GHSA-q3jh-wrc6-jgq8",
     "package": "follow-redirects",
-    "reason": "prod scope: follow-redirects array-form headers bypass cross-origin credential stripping; fixed by phase 3 (follow-redirects with axios ^1.20.0).",
+    "scope": "prod",
+    "reason": "follow-redirects array-form headers bypass cross-origin credential stripping; fixed by phase 3 (follow-redirects with axios ^1.20.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 3
@@ -90,7 +101,8 @@
   {
     "ghsa": "GHSA-3jxr-9vmj-r5cp",
     "package": "brace-expansion",
-    "reason": "prod scope: brace-expansion: DoS via exponential-time expansion of consecutive non-expanding {} groups; fixed by phase 4 (in-range refresh of brace-expansion).",
+    "scope": "prod",
+    "reason": "brace-expansion: DoS via exponential-time expansion of consecutive non-expanding {} groups; fixed by phase 4 (in-range refresh of brace-expansion).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -98,7 +110,8 @@
   {
     "ghsa": "GHSA-6j4f-fj2g-mc7p",
     "package": "brace-expansion",
-    "reason": "prod scope: brace-expansion: DoS via uncontrolled recursion in parseCommaParts causing stack exhaustion; fixed by phase 4 (in-range refresh of brace-expansion).",
+    "scope": "prod",
+    "reason": "brace-expansion: DoS via uncontrolled recursion in parseCommaParts causing stack exhaustion; fixed by phase 4 (in-range refresh of brace-expansion).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -106,7 +119,8 @@
   {
     "ghsa": "GHSA-mh99-v99m-4gvg",
     "package": "brace-expansion",
-    "reason": "prod scope: brace-expansion: DoS via unbounded expansion length causing an out-of-memory process crash; fixed by phase 4 (in-range refresh of brace-expansion).",
+    "scope": "prod",
+    "reason": "brace-expansion: DoS via unbounded expansion length causing an out-of-memory process crash; fixed by phase 4 (in-range refresh of brace-expansion).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -114,7 +128,8 @@
   {
     "ghsa": "GHSA-qhr7-859c-m2p7",
     "package": "brace-expansion",
-    "reason": "prod scope: brace-expansion: DoS via uncontrolled recursion on nested brace groups causing stack exhaustion; fixed by phase 4 (in-range refresh of brace-expansion).",
+    "scope": "prod",
+    "reason": "brace-expansion: DoS via uncontrolled recursion on nested brace groups causing stack exhaustion; fixed by phase 4 (in-range refresh of brace-expansion).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -122,7 +137,8 @@
   {
     "ghsa": "GHSA-rgw5-rvv9-x895",
     "package": "brace-expansion",
-    "reason": "prod scope: brace-expansion: DoS via unbounded intermediate arrays, bypassing the CVE-2026-14257 mitigation; fixed by phase 4 (in-range refresh of brace-expansion).",
+    "scope": "prod",
+    "reason": "brace-expansion: DoS via unbounded intermediate arrays, bypassing the CVE-2026-14257 mitigation; fixed by phase 4 (in-range refresh of brace-expansion).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -130,7 +146,8 @@
   {
     "ghsa": "GHSA-73wf-gq98-2v4g",
     "package": "browserslist",
-    "reason": "dev scope: Browserslist: Uncaught crash / prototype write via untrusted browserslist-stats.json custom stats...; fixed by phase 4 (in-range refresh of browserslist).",
+    "scope": "dev",
+    "reason": "Browserslist: Uncaught crash / prototype write via untrusted browserslist-stats.json custom stats...; fixed by phase 4 (in-range refresh of browserslist).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -138,7 +155,8 @@
   {
     "ghsa": "GHSA-c83g-rgw3-j3cx",
     "package": "browserslist",
-    "reason": "dev scope: Browserslist: Unbounded memory growth (no cache eviction) via distinct query results, leading to eventual OOM; fixed by phase 4 (in-range refresh of browserslist).",
+    "scope": "dev",
+    "reason": "Browserslist: Unbounded memory growth (no cache eviction) via distinct query results, leading to eventual OOM; fixed by phase 4 (in-range refresh of browserslist).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -146,7 +164,8 @@
   {
     "ghsa": "GHSA-4c8g-83qw-93j6",
     "package": "fast-uri",
-    "reason": "dev scope: fast-uri vulnerable to host confusion via failed IDN canonicalization; fixed by phase 4 (in-range refresh of fast-uri).",
+    "scope": "dev",
+    "reason": "fast-uri vulnerable to host confusion via failed IDN canonicalization; fixed by phase 4 (in-range refresh of fast-uri).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -154,7 +173,8 @@
   {
     "ghsa": "GHSA-7p8r-x3mc-p8w7",
     "package": "fast-uri",
-    "reason": "dev scope: fast-uri vulnerable to host confusion via backslash authority introducer; fixed by phase 4 (in-range refresh of fast-uri).",
+    "scope": "dev",
+    "reason": "fast-uri vulnerable to host confusion via backslash authority introducer; fixed by phase 4 (in-range refresh of fast-uri).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -162,7 +182,8 @@
   {
     "ghsa": "GHSA-f65p-4m7j-42xc",
     "package": "fast-uri",
-    "reason": "dev scope: fast-uri vulnerable to server-side request forgery via malformed IPv6 normalization; fixed by phase 4 (in-range refresh of fast-uri).",
+    "scope": "dev",
+    "reason": "fast-uri vulnerable to server-side request forgery via malformed IPv6 normalization; fixed by phase 4 (in-range refresh of fast-uri).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -170,7 +191,8 @@
   {
     "ghsa": "GHSA-fph4-wmhf-6fwf",
     "package": "fast-uri",
-    "reason": "dev scope: fast-uri vulnerable to server-side request forgery via repeated hostname percent-decoding; fixed by phase 4 (in-range refresh of fast-uri).",
+    "scope": "dev",
+    "reason": "fast-uri vulnerable to server-side request forgery via repeated hostname percent-decoding; fixed by phase 4 (in-range refresh of fast-uri).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -178,7 +200,8 @@
   {
     "ghsa": "GHSA-jqff-g426-hqxp",
     "package": "fast-uri",
-    "reason": "dev scope: fast-uri vulnerable to host confusion via percent-encoded scheme normalization; fixed by phase 4 (in-range refresh of fast-uri).",
+    "scope": "dev",
+    "reason": "fast-uri vulnerable to host confusion via percent-encoded scheme normalization; fixed by phase 4 (in-range refresh of fast-uri).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -186,7 +209,8 @@
   {
     "ghsa": "GHSA-qw65-cvwx-89v3",
     "package": "fast-uri",
-    "reason": "dev scope: fast-uri vulnerable to authority injection via an unvalidated port in serialize; fixed by phase 4 (in-range refresh of fast-uri).",
+    "scope": "dev",
+    "reason": "fast-uri vulnerable to authority injection via an unvalidated port in serialize; fixed by phase 4 (in-range refresh of fast-uri).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -194,7 +218,8 @@
   {
     "ghsa": "GHSA-v2hh-gcrm-f6hx",
     "package": "fast-uri",
-    "reason": "dev scope: fast-uri vulnerable to host confusion via literal backslash authority delimiter; fixed by phase 4 (in-range refresh of fast-uri).",
+    "scope": "dev",
+    "reason": "fast-uri vulnerable to host confusion via literal backslash authority delimiter; fixed by phase 4 (in-range refresh of fast-uri).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -202,7 +227,8 @@
   {
     "ghsa": "GHSA-2883-xcg3-v3hh",
     "package": "js-yaml",
-    "reason": "dev scope: js-yaml: maxTotalMergeKeys does not limit CPU use for empty merge sources; fixed by phase 4 (in-range refresh of js-yaml).",
+    "scope": "dev",
+    "reason": "js-yaml: maxTotalMergeKeys does not limit CPU use for empty merge sources; fixed by phase 4 (in-range refresh of js-yaml).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -210,7 +236,8 @@
   {
     "ghsa": "GHSA-52cp-r559-cp3m",
     "package": "js-yaml",
-    "reason": "dev scope: js-yaml: YAML merge-key chains can force quadratic CPU consumption; fixed by phase 4 (in-range refresh of js-yaml).",
+    "scope": "dev",
+    "reason": "js-yaml: YAML merge-key chains can force quadratic CPU consumption; fixed by phase 4 (in-range refresh of js-yaml).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -218,7 +245,8 @@
   {
     "ghsa": "GHSA-5p4m-2wfm-xmqj",
     "package": "js-yaml",
-    "reason": "dev scope: JS-YAML: Quadratic CPU consumption in !!omap resolution (3.x and 4.x) — CVE-2026-59870 fix not backported; fixed by phase 4 (in-range refresh of js-yaml).",
+    "scope": "dev",
+    "reason": "JS-YAML: Quadratic CPU consumption in !!omap resolution (3.x and 4.x) — CVE-2026-59870 fix not backported; fixed by phase 4 (in-range refresh of js-yaml).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -226,7 +254,8 @@
   {
     "ghsa": "GHSA-28wg-ghj8-5hjv",
     "package": "nanoid",
-    "reason": "prod scope: nanoid: non-secure generators can loop indefinitely with negative size; fixed by phase 4 (in-range refresh of nanoid).",
+    "scope": "prod",
+    "reason": "nanoid: non-secure generators can loop indefinitely with negative size; fixed by phase 4 (in-range refresh of nanoid).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -234,7 +263,8 @@
   {
     "ghsa": "GHSA-2v37-7h3g-55p8",
     "package": "nanoid",
-    "reason": "prod scope: nanoid: custom generators can loop indefinitely when size is zero; fixed by phase 4 (in-range refresh of nanoid).",
+    "scope": "prod",
+    "reason": "nanoid: custom generators can loop indefinitely when size is zero; fixed by phase 4 (in-range refresh of nanoid).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -242,7 +272,8 @@
   {
     "ghsa": "GHSA-r28c-9q8g-f849",
     "package": "postcss",
-    "reason": "prod scope: PostCSS: Path Traversal in Previous Source Map Auto-Loading (sourceMappingURL) leads to Arbitrary .map File...; fixed by phase 4 (in-range refresh of postcss).",
+    "scope": "prod",
+    "reason": "PostCSS: Path Traversal in Previous Source Map Auto-Loading (sourceMappingURL) leads to Arbitrary .map File...; fixed by phase 4 (in-range refresh of postcss).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -250,7 +281,8 @@
   {
     "ghsa": "GHSA-68fv-2mgg-jv7q",
     "package": "source-map-js",
-    "reason": "prod scope: source-map-js allows event-loop denial of service through indexed source-map section offsets; fixed by phase 4 (in-range refresh of source-map-js).",
+    "scope": "prod",
+    "reason": "source-map-js allows event-loop denial of service through indexed source-map section offsets; fixed by phase 4 (in-range refresh of source-map-js).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -258,7 +290,8 @@
   {
     "ghsa": "GHSA-587h-7wmj-h5pm",
     "package": "vite",
-    "reason": "dev scope: launch-editor: fs.existsSync() existence check can be bypassed on Windows; fixed by phase 4 (in-range refresh of vite).",
+    "scope": "dev",
+    "reason": "launch-editor: fs.existsSync() existence check can be bypassed on Windows; fixed by phase 4 (in-range refresh of vite).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -266,7 +299,8 @@
   {
     "ghsa": "GHSA-p4f5-76q4-ffq7",
     "package": "vite",
-    "reason": "dev scope: Vite: Network-exposed development server permits remote code execution; fixed by phase 4 (in-range refresh of vite).",
+    "scope": "dev",
+    "reason": "Vite: Network-exposed development server permits remote code execution; fixed by phase 4 (in-range refresh of vite).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -274,7 +308,8 @@
   {
     "ghsa": "GHSA-37g9-w4hg-h9qr",
     "package": "ws",
-    "reason": "prod scope: ws: Memory exhaustion DoS via unbounded automatic pong responses; fixed by phase 4 (in-range refresh of ws).",
+    "scope": "prod",
+    "reason": "ws: Memory exhaustion DoS via unbounded automatic pong responses; fixed by phase 4 (in-range refresh of ws).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 4
@@ -282,7 +317,8 @@
   {
     "ghsa": "GHSA-hrxw-jjj6-2g2j",
     "package": "dompurify",
-    "reason": "prod scope: DOMPurify SAFE_FOR_TEMPLATES bypass: nested <form> makes a template expression reassemble when sanitized...; fixed by phase 6 (dompurify ^3.5.0).",
+    "scope": "prod",
+    "reason": "DOMPurify SAFE_FOR_TEMPLATES bypass: nested <form> makes a template expression reassemble when sanitized...; fixed by phase 6 (dompurify ^3.5.0).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 6
@@ -290,7 +326,8 @@
   {
     "ghsa": "GHSA-mrhx-c7xc-m3w5",
     "package": "zod",
-    "reason": "prod scope: Zod can exhaust memory while validating oversized constrained collections; fixed by phase 8 (zod 4).",
+    "scope": "prod",
+    "reason": "Zod can exhaust memory while validating oversized constrained collections; fixed by phase 8 (zod 4).",
     "expires": "2027-01-16",
     "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
     "phase": 8

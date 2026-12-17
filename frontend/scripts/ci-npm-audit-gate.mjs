@@ -14,7 +14,8 @@
  *       cover this arm: a change that adds a vulnerable dependency is stopped
  *       at that change.
  *   (b) ABSOLUTE arm, always run — any advisory at HEAD that no valid waiver
- *       covers fails once its grace has ended:
+ *       covers fails once its grace has ended (a waiver covers an advisory
+ *       only in the dependency scope it was judged in: Waivers, below):
  *         grace end = min(max(created, updated) + 7d, created + 14d)
  *       with both dates read from GitHub's global advisory API (npm's report
  *       carries none): created = the later of the advisory's `published_at`
@@ -34,11 +35,16 @@
  *       the fix or a waiver PR. An advisory still inside its grace prints as a
  *       warning: the grace keeps an advisory published overnight from failing
  *       an unchanged tree, while a deadline still lands on existing debt,
- *       which a diff-only gate would never fail on (no check gated the
- *       frontend lock before this one).
+ *       which a diff-only gate would never fail on (no audit gated the
+ *       frontend lock before this one; frontend/scripts/security-floor.test.mjs
+ *       holds only next and sharp to version floors).
+ *       An advisory that a valid waiver names but does not cover (the waiver
+ *       was judged in dev scope, and at HEAD the advisory's scope is not
+ *       exactly dev) fails at once, inside its grace or not, with the state
+ *       `waiver invalid`, and its line says why.
  *       A failing advisory's state is `waiver invalid` when a waiver names it
- *       but is invalid, else `waiver expired` when an expired waiver names it,
- *       else `past grace, no waiver`.
+ *       but is invalid or does not cover its scope, else `waiver expired` when
+ *       an expired waiver names it, else `past grace, no waiver`.
  *
  * Every failure line names the package, the GHSA, the severity, the
  * advisory's date (or `date unreadable`) and exactly one of those four states.
@@ -73,21 +79,31 @@
  *
  * Waivers: frontend/npm-audit-waivers.json is a JSON array of
  *   {"ghsa": "GHSA-xxxx-xxxx-xxxx", "package": "<npm name>",
+ *    "scope": "dev" | "prod",
  *    "reason": "<one line: the exposure and what fixes it>",
  *    "expires": "YYYY-MM-DD", "plan": "<YYYY-MM-DD-slug plan stem>",
  *    "phase": <positive integer>}
  * `plan` and `phase` name the carrier that fixes the advisory, so a waiver is
  * an owner record, not only a deferral; each covered advisory prints its owner.
+ * `scope` is the dependency scope the waiver's judgment was made in, and a
+ * waiver covers an advisory only when that scope covers the advisory's scope
+ * at HEAD (scopeOf, from the lock's flags): `prod` covers every scope, and
+ * `dev` covers only an advisory whose scope is exactly `dev`. No other scope
+ * is provably dev-only (prod, optional, peer, dev/optional, a `+` mix, or
+ * `?`), so a dev waiver does not cover it: a change that gives a dev-judged
+ * advisory a path in any other scope fails it (above). Each waived advisory
+ * prints the waiver's judged scope beside its own.
  * A waiver is valid through its `expires` date (UTC). It is INVALID — and
- * fires the absolute arm on its own — when a field is missing or malformed,
- * when its `expires` is more than 30 days after today, or when its `reason`
- * is not one line of text without backticks (it is printed into the log and
- * the step summary). An EXPIRED waiver covers nothing, so the advisory it
- * covered fails on its own with `waiver expired`; the expired entry itself is
- * only a warning, so an unchanged tree never goes red for bookkeeping alone.
- * A waiver that covers nothing at HEAD is a warning (delete it), and so is a
- * valid waiver within 7 days of its expiry. An absent waivers file at HEAD is
- * an empty list, and the output says so.
+ * fires the absolute arm on its own — when a field is missing or malformed
+ * (a `scope` other than "dev" or "prod" among them), when its `expires` is
+ * more than 30 days after today, or when its `reason` is not one line of
+ * text without backticks (it is printed into the log and the step summary).
+ * An EXPIRED waiver covers nothing, so the advisory it covered fails on its
+ * own with `waiver expired`; the expired entry itself is only a warning, so
+ * an unchanged tree never goes red for bookkeeping alone.
+ * A valid waiver that names no advisory at HEAD is a warning (delete it), and
+ * so is a valid waiver within 7 days of its expiry. An absent waivers file at
+ * HEAD is an empty list, and the output says so.
  *
  * The audit. A temp dir (under $RUNNER_TEMP when set) holds ONLY the judged
  * revision's package.json and package-lock.json, and
@@ -145,8 +161,14 @@
  *        `git ls-remote` reads), then the shallow history deepened by 50 and
  *        by 1000 commits, and the whole history only when those do not reach
  *        the comparison point; a `schedule` or `workflow_dispatch` run has no
- *        BASE. Outside Actions it is `git merge-base <head> origin/main` from
- *        the local clone (no fetch), else exit 2.
+ *        BASE. A git command that fails there (it did not run, was killed, or
+ *        exited with a status that is not one of its command's answers) ends
+ *        the run with no verdict (exit 1) instead of falling back to a weaker
+ *        BASE; the one fetch whose failure is an answer is the push's
+ *        `before` (branchBase says why). Outside Actions it is
+ *        `git merge-base <head> origin/main` from the local clone (no fetch),
+ *        else exit 2 (no origin/main in the clone, no merge-base with it, or
+ *        a --head that names no commit).
  *        Once RUN_BUDGET_MS has passed since the run started, no git or npm
  *        child, retry pause or date read starts, and a child still running
  *        is killed: a run cut short that way has no verdict (exit 1, below).
@@ -165,13 +187,14 @@
  *   1  no verdict, which FAILS the gate: the audit could not be performed
  *      (`could not audit`, UNKNOWN), the waivers file is not a JSON array,
  *      the run budget ran out (RUN_BUDGET_MS), or an unexpected error such as
- *      a failed git read
+ *      a failed git read or BASE fetch
  *   2  bad usage, an unresolvable revision, an event sha that is not 40
  *      lowercase hex characters, or BASE could not be determined (UNKNOWN —
  *      never a pass)
  *   3  the DIFF arm fired (only)
  *   4  the ABSOLUTE arm fired (only) — an unwaived advisory past its grace,
- *      or an invalid waiver
+ *      an invalid waiver, or an advisory that a valid waiver names but does
+ *      not cover (its scope at HEAD is outside the waiver's)
  *   5  BOTH arms fired
  *
  * Imports Node built-ins only, so CI runs it with no install step. On Windows
@@ -215,6 +238,8 @@ export const GRACE_CAP_DAYS = 14;
 export const WAIVER_MAX_DAYS = 30;
 /** A valid waiver this close to its expiry is announced, with its owner. */
 export const WAIVER_SOON_DAYS = 7;
+/** The dependency scopes a waiver's judgment may be made in (its `scope`); scopeCovers() says what each covers. */
+const WAIVER_SCOPES = Object.freeze(["dev", "prod"]);
 export const EXIT = { pass: 0, noVerdict: 1, usage: 2, diff: 3, absolute: 4, both: 5 };
 /** The four failure states, exactly one per failure line. */
 export const STATE = {
@@ -318,8 +343,8 @@ export class RunOutOfTime extends Error {}
 /**
  * The exit code for an exception that escaped the gate: 2 (usage / BASE
  * unresolved) only for a GateUsageError, which is what 2 is documented to
- * mean; anything else (a RunOutOfTime, or a git read that failed) is 1, no
- * verdict. Either way the run fails closed.
+ * mean; anything else (a RunOutOfTime, or a git read or fetch that failed) is
+ * 1, no verdict. Either way the run fails closed.
  */
 export function exitForError(e) {
   return e instanceof GateUsageError ? EXIT.usage : EXIT.noVerdict;
@@ -513,7 +538,7 @@ function daysLeft(w, now) {
 
 /**
  * Parse and judge a waivers file against `now`. Returns
- *   { valid, expired: [{ghsa, package, reason, expires, plan, phase}],
+ *   { valid, expired: [{ghsa, package, scope, reason, expires, plan, phase}],
  *     invalid: [{ghsa, package}]  (invalid entries whose ghsa and package parse),
  *     problems: [string], absent: boolean }
  * Throws a plain Error when the text is not a JSON array at all (exit 1).
@@ -521,13 +546,7 @@ function daysLeft(w, now) {
  */
 export function parseWaivers(text, now, source = WAIVERS_FILE) {
   if (text === null || text === undefined) return { valid: [], expired: [], invalid: [], problems: [], absent: true };
-  let list;
-  try {
-    list = JSON.parse(withoutBom(text));
-  } catch (e) {
-    throw new Error(`${source} is not JSON (${printable(e.message, 200)})`);
-  }
-  if (!Array.isArray(list)) throw new Error(`${source} must be a JSON array`);
+  const list = waiverList(text, source);
   const today = todayUtc(now);
   const valid = [];
   const expired = [];
@@ -551,12 +570,15 @@ export function parseWaivers(text, now, source = WAIVERS_FILE) {
     if (!packageOk) return bad("`package` must be the npm package name the advisory is against");
     if (typeof w.reason !== "string" || !w.reason.trim()) return bad("`reason` must name the exposure and what fixes it");
     if (HAS_UNPRINTABLE_RE.test(w.reason)) return bad("`reason` must be one line of text with no backticks");
+    if (!WAIVER_SCOPES.includes(w.scope)) {
+      return bad(`\`scope\` must be "dev" or "prod", the dependency scope the waiver was judged in (it is ${w.scope === undefined ? "absent" : printable(JSON.stringify(w.scope))})`);
+    }
     const stem = typeof w.plan === "string" ? PLAN_STEM_RE.exec(w.plan) : null;
     if (!stem || Number.isNaN(utcDay(stem[1]))) return bad("`plan` must be the stem of the plan that fixes the advisory (YYYY-MM-DD-slug)");
     if (!Number.isInteger(w.phase) || w.phase < 1) return bad("`phase` must be the number of that plan's phase that fixes it, a positive integer");
     const exp = utcDay(w.expires);
     if (Number.isNaN(exp)) return bad("`expires` must be a real date written YYYY-MM-DD");
-    const entry = { ghsa: w.ghsa, package: w.package, reason: w.reason, expires: w.expires, plan: w.plan, phase: w.phase };
+    const entry = { ghsa: w.ghsa, package: w.package, scope: w.scope, reason: w.reason, expires: w.expires, plan: w.plan, phase: w.phase };
     const daysOut = Math.round((exp - today) / DAY_MS);
     if (daysOut < 0) {
       expired.push(entry);
@@ -568,12 +590,40 @@ export function parseWaivers(text, now, source = WAIVERS_FILE) {
   return { valid, expired, invalid, problems, absent: false };
 }
 
+/** A waivers file's text as its JSON array; a plain Error (no verdict, exit 1) when it is not one. */
+function waiverList(text, source) {
+  let list;
+  try {
+    list = JSON.parse(withoutBom(text));
+  } catch (e) {
+    throw new Error(`${source} is not JSON (${printable(e.message, 200)})`);
+  }
+  if (!Array.isArray(list)) throw new Error(`${source} must be a JSON array`);
+  return list;
+}
+
 /** Does this waiver name this advisory? (GHSA case-insensitively, the package exactly.) */
 const names = (w, a) => w.ghsa.toLowerCase() === a.advisoryId.toLowerCase() && w.package === a.module;
 
-/** The valid waiver that covers this advisory, or undefined. */
+/**
+ * Does a waiver judged in `waiverScope` cover an advisory whose scope at HEAD
+ * is `advisoryScope` (scopeOf)? A `prod` judgment covers every scope; a `dev`
+ * one covers only an advisory whose scope is exactly `dev`. No other scope is
+ * provably dev-only (prod, optional, peer, dev/optional, a `+` mix, `?`), so
+ * a dev waiver does not cover it.
+ */
+function scopeCovers(waiverScope, advisoryScope) {
+  return waiverScope === "prod" || (waiverScope === "dev" && advisoryScope === "dev");
+}
+
+/** The valid waiver that names this advisory and covers its scope, or undefined. */
 export function coveringWaiver(waivers, a) {
-  return waivers.valid.find((w) => names(w, a));
+  return waivers.valid.find((w) => names(w, a) && scopeCovers(w.scope, a.scope));
+}
+
+/** Why a valid waiver that names this advisory does not cover it: the scope it was judged in, and the advisory's at HEAD. */
+function scopeReason(w, a) {
+  return `its waiver was judged in ${w.scope} scope, and at HEAD it reaches scope ${printable(a.scope)}`;
 }
 
 /** The owner a waiver names, as printed beside what it covers. */
@@ -630,12 +680,15 @@ export function failureState(a, waivers) {
 
 /**
  * Pure: the ABSOLUTE arm over HEAD's advisories.
- *   failing — [{advisory, state}]: judged, no valid waiver, past its grace
- *             (or its date unreadable)
- *   inGrace — judged, no valid waiver, inside its grace window (warnings)
+ *   failing — [{advisory, state, reason?}]: judged, no valid waiver names it,
+ *             and past its grace (or its date unreadable); or named by a valid
+ *             waiver that does not cover its scope, whatever its grace (state
+ *             `waiver invalid`, and `reason` says why)
+ *   inGrace — judged, no valid waiver names it, inside its grace window (warnings)
  *   waived  — [{advisory, waiver}]: judged, covered by a valid waiver, whatever
  *             its age (a valid waiver is checked first, so its date is not needed)
- *   unusedWaivers — valid waivers that cover nothing at HEAD (warnings)
+ *   unusedWaivers — valid waivers that cover no advisory at HEAD, less each one
+ *                   a failing advisory's `reason` names (warnings)
  *   expiredWaivers — expired waivers (warnings: they cover nothing, so an
  *                    advisory one used to cover is failing on its own)
  * An invalid waiver (waivers.problems) fires the arm on its own; an expired one does not.
@@ -650,6 +703,15 @@ export function absoluteArm(head, waivers, now) {
     if (w) {
       used.add(w);
       waived.push({ advisory: a, waiver: w });
+      continue;
+    }
+    // A valid waiver names it but was judged in a scope that does not cover
+    // the advisory's at HEAD: that judgment no longer holds, so the advisory
+    // fails now, as an invalid waiver's would, rather than waiting out a grace.
+    const narrow = waivers.valid.find((x) => names(x, a));
+    if (narrow) {
+      used.add(narrow);
+      failing.push({ advisory: a, state: STATE.waiverInvalid, reason: scopeReason(narrow, a) });
       continue;
     }
     const end = graceEndsAt(a);
@@ -697,14 +759,26 @@ export function shownSeverity(s) {
   return SEVERITY_ORDER.includes(s) ? s : "?";
 }
 
-/** One advisory as a table line: severity, GHSA, package, state, date, then the detail. */
-function advisoryLine(a, state, now, tail = "") {
+/**
+ * One advisory as a table line: severity, GHSA, package, state, date, then the
+ * detail. `judged`, the scope a covering waiver was judged in, prints beside
+ * the advisory's own scope.
+ */
+function advisoryLine(a, state, now, tail = "", judged = null) {
   const shown = a.nodes.slice(0, MAX_NODES_SHOWN).map((n) => printable(n, 400)).join(", ") || "?";
   const more = a.nodes.length > MAX_NODES_SHOWN ? ` (+${a.nodes.length - MAX_NODES_SHOWN} more)` : "";
+  const scope = judged === null ? printable(a.scope) : `${printable(a.scope)} (waiver judged ${printable(judged)})`;
   return (
     `  ${shownSeverity(a.severity).padEnd(8)} ${printable(a.advisoryId, 200)}  ${printable(a.module, 214)}  ${state}  ${dateNote(a, now)}` +
-    `  scope ${printable(a.scope)}  vulnerable ${printable(a.vulnerable, 2000)}  at ${shown}${more}  "${printable(a.title || "?", 200)}"${tail}`
+    `  scope ${scope}  vulnerable ${printable(a.vulnerable, 2000)}  at ${shown}${more}  "${printable(a.title || "?", 200)}"${tail}`
   );
+}
+
+/** A failing line's tail: why the waiver that names it does not cover it, then when its grace ended, once it has. */
+function failingTail(a, reason, now) {
+  const end = graceEndsAt(a);
+  const ended = end !== null && now.getTime() > end ? `  grace ended ${day(end)}` : "";
+  return `${reason ? `  not covered: ${reason}` : ""}${ended}`;
 }
 
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -769,12 +843,7 @@ function absoluteArmLines(absolute, now) {
   ];
   lines.push(
     `  failing: ${absolute.failing.length}`,
-    ...none(
-      absolute.failing.map(({ advisory: a, state }) => {
-        const end = graceEndsAt(a);
-        return advisoryLine(a, state, now, end === null ? "" : `  grace ended ${day(end)}`);
-      }),
-    ),
+    ...none(absolute.failing.map(({ advisory: a, state, reason }) => advisoryLine(a, state, now, failingTail(a, reason, now)))),
   );
   lines.push(`  waiver problems: ${absolute.problems.length}`, ...none(absolute.problems.map((p) => `  ${p}`)));
   lines.push(
@@ -785,7 +854,7 @@ function absoluteArmLines(absolute, now) {
     `  waived: ${absolute.waived.length} (a waived advisory's date is not read: a valid waiver covers it whatever its age)`,
     ...none(
       absolute.waived.map(({ advisory: a, waiver: w }) =>
-        advisoryLine(a, `waived until ${w.expires} (${daysLeft(w, now)}d left), owner ${owner(w)}`, now, `  reason: ${printable(w.reason, 300)}`),
+        advisoryLine(a, `waived until ${w.expires} (${daysLeft(w, now)}d left), owner ${owner(w)}`, now, `  reason: ${printable(w.reason, 300)}`, w.scope),
       ),
     ),
   );
@@ -799,9 +868,10 @@ function absoluteArmLines(absolute, now) {
 /** The ABSOLUTE arm's annotations: an error per failure and per invalid waiver, then its warnings. */
 function absoluteArmAnnotations(absolute, now) {
   const annotations = [];
-  for (const { advisory: a, state } of absolute.failing) {
+  for (const { advisory: a, state, reason } of absolute.failing) {
+    const why = reason ? ` (not covered: ${reason})` : "";
     annotations.push(
-      `::error title=npm audit gate (absolute arm)::${a.module} ${a.advisoryId} ${shownSeverity(a.severity)} (${dateNote(a, now)}): ${state}; vulnerable ${a.vulnerable}`,
+      `::error title=npm audit gate (absolute arm)::${a.module} ${a.advisoryId} ${shownSeverity(a.severity)} (${dateNote(a, now)}): ${state}${why}; vulnerable ${a.vulnerable}`,
     );
   }
   for (const p of absolute.problems) annotations.push(`::error title=npm audit gate (absolute arm)::waiver invalid: ${p}`);
@@ -1170,6 +1240,11 @@ export const DEEPEN_STEPS = Object.freeze([50, 1000]);
  *   git.isShallow()               -> boolean
  *   git.mergeBase(a, b)           -> sha | null
  *   git.isAncestor(a, b)          -> boolean
+ * A read's null or false is git's own negative answer, and a git that failed
+ * throws (makeRealGit). A fetch's false means git ran and failed, and it ends
+ * the run with no verdict (a plain Error, exit 1) rather than reading as
+ * history that does not reach BASE; only the push's `before` fetch takes its
+ * false as an answer (branchBase says why).
  * ctx = { eventName, ref, prBaseSha, prHeadSha, before }: each sha that is
  * present must be 40 lowercase hex characters. Returns { base, how }, with
  * base null for a `schedule` or `workflow_dispatch` run (no change to
@@ -1189,7 +1264,7 @@ export function resolveBase(ctx, git, log = () => {}) {
   // HEAD and its parents: enough for a PR merge commit, whose parents are the
   // base tip and the PR head, and for a single-commit push. `refetch`: HEAD is
   // already present (at depth 1), and this fetch exists to deepen it.
-  git.fetch([head], { depth: 2, refetch: true });
+  if (!git.fetch([head], { depth: 2, refetch: true })) throw new Error(`git fetch of HEAD ${head} and its parents failed`);
   const deep = makeDeepener(git, head, log);
   if (ctx.eventName === "pull_request") return prBase(ctx, git, deep, log);
   return branchBase(ctx, git, head, deep, log);
@@ -1218,7 +1293,8 @@ function checkEventShas(ctx) {
  * each one a full clone. deepened(probe, tips) is probe()'s answer, asked
  * again after each step until it answers or the history is whole, each step
  * fetching HEAD and `tips`; mergeBase(other, tips) is HEAD's merge-base with
- * `other`, found that way.
+ * `other`, found that way. A step whose fetch fails throws: the history that
+ * fetch would have brought could reach BASE, so no answer is read from it.
  */
 function makeDeepener(git, head, log) {
   let step = 0;
@@ -1228,11 +1304,11 @@ function makeDeepener(git, head, log) {
     if (step < DEEPEN_STEPS.length) {
       const n = DEEPEN_STEPS[step++];
       log(`npm-audit-gate: the shallow history does not reach the comparison point; deepening it by ${n} commits.`);
-      git.fetch(shas, { deepen: n });
+      if (!git.fetch(shas, { deepen: n })) throw new Error(`git fetch --deepen=${n} failed`);
     } else {
       step++;
       log(`npm-audit-gate: deepening by ${DEEPEN_STEPS.join(" and ")} commits did not reach the comparison point; unshallowing.`);
-      git.fetch(shas, { depth: "unshallow" });
+      if (!git.fetch(shas, { depth: "unshallow" })) throw new Error("git fetch --unshallow failed");
     }
     return true;
   };
@@ -1263,7 +1339,7 @@ function prBase(ctx, git, deep, log) {
     log(`npm-audit-gate: BASE is not HEAD^1: ${why}; using the merge-base with the PR base.`);
   }
   if (!ctx.prBaseSha) throw new GateUsageError("pull_request event without a base sha");
-  git.fetch([ctx.prBaseSha], { depth: 1 });
+  if (!git.fetch([ctx.prBaseSha], { depth: 1 })) throw new Error(`git fetch of the PR base ${ctx.prBaseSha} failed`);
   const m = deep.mergeBase(ctx.prBaseSha, [ctx.prBaseSha]);
   if (!m) throw new GateUsageError(`no merge-base between HEAD and PR base ${ctx.prBaseSha}`);
   return { base: m, how: `merge-base of HEAD with PR base ${ctx.prBaseSha}` };
@@ -1280,6 +1356,13 @@ function branchBase(ctx, git, head, deep, log) {
   const trunk = TRUNK_BRANCHES.has(branch);
   const before = ctx.before ?? "";
   if (ctx.eventName === "push" && trunk && before && !ZERO_SHA.test(before)) {
+    // The one fetch whose false is an answer, not an error. After a force
+    // push origin may no longer serve `before`, and git fetch exits 128 both
+    // for that and for a transport failure, so its exit code cannot tell them
+    // apart. An origin that cannot be reached fails the very next git command
+    // too, mainMergeBase's ls-remote, which exits 128 and throws; only a
+    // failure that has cleared by then reads as `before` gone, as after a
+    // force push.
     if (git.fetch([before], { depth: 1 })) {
       if (deep.deepened(() => git.isAncestor(before, head), [before])) return { base: before, how: `push 'before' ${before}` };
       log(`npm-audit-gate: push 'before' ${before} is not an ancestor of HEAD (force push?); using merge-base with main.`);
@@ -1302,13 +1385,15 @@ function branchBase(ctx, git, head, deep, log) {
 /**
  * HEAD's merge-base with main as origin has it now: the tip is read with
  * `git ls-remote` and fetched by its sha. Returns { base, how }, base null
- * when there is no merge-base, or { unread: "<why>" } when the tip could not
- * be read or fetched.
+ * when there is no merge-base, or { unread: "<why>" } when origin has no
+ * refs/heads/main. A failed ls-remote throws (makeRealGit), and so does a
+ * failed fetch of the tip: origin has just named that sha, so its fetch
+ * failing is an error, not an answer.
  */
 function mainMergeBase(git, deep) {
   const tip = git.remoteTip("refs/heads/main");
-  if (!tip) return { unread: "could not read origin's refs/heads/main (git ls-remote)" };
-  if (!git.fetch([tip], { depth: 2 })) return { unread: `could not fetch origin/main ${tip}` };
+  if (!tip) return { unread: "origin has no refs/heads/main" };
+  if (!git.fetch([tip], { depth: 2 })) throw new Error(`git fetch of origin/main ${tip} failed`);
   return { base: deep.mergeBase(tip, [tip]), how: `merge-base of HEAD with origin/main ${tip}` };
 }
 
@@ -1387,12 +1472,28 @@ function gitFailure(r) {
   return `exit ${r.status}: ${printable(String(r.stderr ?? "").trim(), 400)}`;
 }
 
-/** The commit `rev` names, or null when it names none. `spawn` is injectable for tests. */
+/**
+ * Whether a git that ran to its exit (`r`: neither unrun nor killed) gave
+ * `negative`, the exit status its command answers no with, rather than 0.
+ * Any other status is not an answer, and throws `<what> failed`: 128 is
+ * git's error exit (a commit not held, origin unreachable, no repository).
+ */
+function isNegative(r, negative, what) {
+  if (r.status === 0) return false;
+  if (r.status === negative) return true;
+  throw new Error(`${what} failed: ${gitFailure(r)}`);
+}
+
+/**
+ * The commit `rev` names, or null when it names none (git's exit 1). A git
+ * that did not run, was killed (a timeout, say), or exited any other way (128
+ * outside a repository) is not "no such revision": it throws. `spawn` is
+ * injectable for tests.
+ */
 export function gitResolveRev(rev, spawn = spawnSync) {
   const r = gitRun(["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], {}, spawn);
-  // A git that did not run, or was killed (a timeout, say), is not "no such revision".
   if (r.error || r.signal) throw new Error(`git rev-parse ${rev} failed: ${gitFailure(r)}`);
-  return r.status === 0 ? r.stdout.trim() : null;
+  return isNegative(r, 1, `git rev-parse ${rev}`) ? null : r.stdout.trim();
 }
 
 /**
@@ -1410,11 +1511,19 @@ export function gitReadFile(rev, path, spawn = spawnSync) {
   return show.stdout;
 }
 
-/** resolveBase's git operations, every one through gitRun. `spawn` is injectable for tests. */
+/**
+ * resolveBase's git operations, every one through gitRun. `spawn` is
+ * injectable for tests. A read takes only its command's answers: exit 0, or
+ * the status it answers no with (merge-base and merge-base --is-ancestor 1,
+ * rev-parse --verify --quiet 1, ls-remote --exit-code 2), which reads as null
+ * or false. A git that did not run, was killed (at its timeout, or by any
+ * other signal), or ran and exited with any other status is not a negative
+ * answer: it throws, so the run ends with no verdict instead of falling back
+ * to a weaker BASE. A fetch answers true or false (gitFetch), and resolveBase
+ * decides what its false means.
+ */
 export function makeRealGit(spawn = spawnSync) {
-  // A git that did not run or was killed (at its timeout, or by any other
-  // signal) is not a negative answer: it throws, so the run ends with no
-  // verdict instead of falling back to a weaker BASE.
+  // Every command: a git that did not run or was killed throws here.
   const run = (args, opts = {}) => {
     const r = gitRun(args, opts, spawn);
     if (r.error || r.signal) throw new Error(`git ${args[0]} failed: ${gitFailure(r)}`);
@@ -1422,16 +1531,25 @@ export function makeRealGit(spawn = spawnSync) {
   };
   const git = {
     revParse: (rev) => gitResolveRev(rev, spawn),
-    isShallow: () => run(["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true",
+    isShallow: () => gitIsShallow(run),
     fetch: (shas, opts) => gitFetch(run, () => git.isShallow(), shas, opts),
     remoteTip: (ref) => gitRemoteTip(run, ref),
     mergeBase(a, b) {
       const r = run(["merge-base", a, b]);
-      return r.status === 0 ? r.stdout.trim() : null;
+      return isNegative(r, 1, "git merge-base") ? null : r.stdout.trim();
     },
-    isAncestor: (a, b) => run(["merge-base", "--is-ancestor", a, b]).status === 0,
+    isAncestor: (a, b) => !isNegative(run(["merge-base", "--is-ancestor", a, b]), 1, "git merge-base --is-ancestor"),
   };
   return git;
+}
+
+/** Whether the clone is shallow: git's own `true` or `false`, and nothing else is an answer. */
+function gitIsShallow(run) {
+  const r = run(["rev-parse", "--is-shallow-repository"]);
+  if (r.status !== 0) throw new Error(`git rev-parse --is-shallow-repository failed: ${gitFailure(r)}`);
+  const out = String(r.stdout ?? "").replace(/\r?\n$/, "");
+  if (out !== "true" && out !== "false") throw new Error(`git rev-parse --is-shallow-repository printed ${printable(JSON.stringify(out))}, not true or false`);
+  return out === "true";
 }
 
 /**
@@ -1465,12 +1583,13 @@ function gitFetch(run, isShallow, shas, { depth, deepen, refetch = false }) {
  * The sha `ref` names on origin, from `git ls-remote --exit-code`: the line
  * whose ref is exactly `ref`, since ls-remote matches its pattern against the
  * tail of every ref (`refs/heads/main` also lists `refs/x/refs/heads/main`).
- * Null when git exits non-zero (2: no such ref) or lists no exact line; throws
- * when git did not run or was killed, or that line's sha is not a full sha.
+ * Null when git exits 2 (no such ref) or lists no exact line; throws when git
+ * did not run, was killed or exited any other way (128: origin unreachable),
+ * or that line's sha is not a full sha.
  */
 function gitRemoteTip(run, ref) {
   const r = run(["ls-remote", "--exit-code", "origin", ref], { stdio: ["ignore", "pipe", "inherit"] });
-  if (r.status !== 0) return null;
+  if (isNegative(r, 2, "git ls-remote")) return null;
   for (const line of String(r.stdout ?? "").split("\n")) {
     const [sha, name] = line.replace(/\r$/, "").split("\t");
     if (name !== ref) continue;
@@ -1749,8 +1868,14 @@ function chooseBase({ values, inActions }, env, git, say) {
     return { base: r.base, noBaseWhy: "" };
   }
   // Local run: no fetch into the caller's clone, only what it already holds.
-  const base = git.mergeBase(values.head, MAIN_REF);
-  if (!base) return { usage: "no local origin/main to take a merge-base with; pass --base <rev> or --no-base" };
+  // Both sides are resolved first: git merge-base exits 128 for a name that
+  // resolves to nothing, and that exit throws (makeRealGit).
+  const headSha = git.revParse(values.head);
+  if (!headSha) return { usage: `revision ${values.head} does not resolve to a commit` };
+  const mainSha = git.revParse(MAIN_REF);
+  if (!mainSha) return { usage: "no local origin/main to take a merge-base with; pass --base <rev> or --no-base" };
+  const base = git.mergeBase(headSha, mainSha);
+  if (!base) return { usage: `${values.head} and the local origin/main have no merge-base in this clone; pass --base <rev> or --no-base` };
   say(`npm-audit-gate: BASE=${base} (local merge-base of ${values.head} with origin/main, not fetched)`);
   return { base, noBaseWhy: "" };
 }
@@ -1760,9 +1885,21 @@ function chooseBase({ values, inActions }, env, git, say) {
  * on both sides: import.meta.url is already resolved through symlinks and
  * junctions, and argv[1] is not, so comparing the raw path would skip main()
  * and exit 0, silently, when the script is run through a linked path.
+ * An argv1 that does not resolve (realpath throws) names no file, so it is not
+ * this module: false, and importing the module from such a process (`node -e`
+ * with arguments, say) does not throw. This module's own path is NOT guarded:
+ * it was just loaded, and were it ever not to resolve, false would skip main()
+ * and exit 0, the silent pass this function exists to prevent, so it throws.
  */
 export function isEntryPath(argv1, moduleUrl, real = realpathSync) {
-  return Boolean(argv1) && real(resolve(argv1)) === real(fileURLToPath(moduleUrl));
+  if (!argv1) return false;
+  let entry;
+  try {
+    entry = real(resolve(argv1));
+  } catch {
+    return false;
+  }
+  return entry === real(fileURLToPath(moduleUrl));
 }
 
 if (isEntryPath(process.argv[1], import.meta.url)) {
