@@ -69,6 +69,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (n) => new Date(NOW.getTime() - n * DAY_MS).toISOString();
 const daysAhead = (n) => new Date(NOW.getTime() + n * DAY_MS).toISOString().slice(0, 10);
 const PLAN = "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes";
+/** The repo's own waivers file, found from this file's location. */
+const WAIVERS_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "npm-audit-waivers.json");
 
 // Valid-alphabet GHSA ids for fixtures.
 const G = {
@@ -134,8 +136,9 @@ function lockOf(names, marker = "", flags = {}) {
 const LOCK_A = lockOf(["left-pad", "lodash"], "A");
 const LOCK_B = lockOf(["left-pad", "lodash"], "B");
 
+/** A valid waiver, judged in prod scope: prod covers every scope, so a test that is not about scope need not match its fixture's. */
 function waiver(ghsa, pkg, extra = {}) {
-  return { ghsa, package: pkg, reason: "dev scope: a fixture advisory; fixed by phase 3", expires: daysAhead(10), plan: PLAN, phase: 3, ...extra };
+  return { ghsa, package: pkg, scope: "prod", reason: "a fixture advisory; fixed by phase 3", expires: daysAhead(10), plan: PLAN, phase: 3, ...extra };
 }
 
 /** A fake repo at BASE and HEAD, an audit stub keyed by lock content, and a date stub keyed by GHSA. */
@@ -387,6 +390,123 @@ describe("arm 4 — an expired waiver, a waiver more than 30 days out and a waiv
     const r = await runGate(unchanged(report([])).deps);
     expect(r.exitCode).toBe(EXIT.pass);
     expect(r.lines.join("\n")).toContain("no frontend/npm-audit-waivers.json at HEAD: the waiver list is empty.");
+  });
+});
+
+describe("waiver scope — a waiver covers an advisory only in the dependency scope it was judged in", () => {
+  /** How a lock gives left-pad's advisory each scope scopeOf reports: its flags, any second copy, or nodes the lock does not list. */
+  const SHAPES = {
+    dev: { flags: { "left-pad": { dev: true } } },
+    prod: {},
+    optional: { flags: { "left-pad": { optional: true } } },
+    peer: { flags: { "left-pad": { peer: true } } },
+    "dev/optional": { flags: { "left-pad": { devOptional: true } } },
+    "dev+optional": { also: ["x/node_modules/left-pad"], flags: { "left-pad": { dev: true }, "x/node_modules/left-pad": { optional: true } } },
+    "?": { nodes: ["node_modules/ghost"] },
+  };
+  /** HEAD, unchanged from BASE, with one high advisory (G.a, left-pad) at `scope`, and one valid waiver for it judged in `judged`. */
+  const scoped = (scope, judged, dates) => {
+    const shape = SHAPES[scope];
+    const names = ["left-pad", ...(shape.also ?? [])];
+    const lock = lockOf(names, "", shape.flags ?? {});
+    const nodes = shape.nodes ?? names.map((n) => `node_modules/${n}`);
+    const head = report([vuln("left-pad", "high", [via("left-pad", G.a, "high")], { nodes })], names.length);
+    return harness({ baseLock: lock, headLock: lock, audits: { [lock]: head }, waivers: [waiver(G.a, "left-pad", { scope: judged })], dates });
+  };
+  const why = (scope) => `not covered: its waiver was judged in dev scope, and at HEAD it reaches scope ${scope}`;
+
+  it("covers a dev advisory with a dev waiver, printing the judged scope beside the advisory's, and reads no date for it", async () => {
+    const h = scoped("dev", "dev");
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(EXIT.pass);
+    expect(r.absolute.waived.map(({ advisory }) => advisory.scope)).toEqual(["dev"]);
+    expect(linesWith(r, G.a, "left-pad", "waived until", "scope dev (waiver judged dev)")).toHaveLength(1);
+    expect(h.dateCalls).toEqual([]);
+  });
+
+  it.each(["prod", "optional", "peer", "dev/optional", "dev+optional", "?"])(
+    "does not cover an advisory at scope %s with a dev waiver: it fails as `waiver invalid`, its line and annotation saying why",
+    async (scope) => {
+      const r = await runGate(scoped(scope, "dev").deps);
+      expect(r.exitCode).toBe(EXIT.absolute);
+      expect(r.absolute.waived).toEqual([]);
+      // The waiver itself is valid: it is the advisory that fails, not a waiver problem.
+      expect(r.absolute.problems).toEqual([]);
+      expect(r.absolute.failing.map(({ advisory, state }) => [advisory.module, advisory.scope, state])).toEqual([["left-pad", scope, STATE.waiverInvalid]]);
+      const line = linesWith(r, G.a, "left-pad", why(scope));
+      expect(line).toHaveLength(1);
+      expect(statesIn(line[0])).toEqual([STATE.waiverInvalid]);
+      expect(r.annotations.filter((a) => a.startsWith("::error title=npm audit gate (absolute arm)::left-pad") && a.includes(`: waiver invalid (${why(scope)}); vulnerable`))).toHaveLength(1);
+      // It names an advisory at HEAD, so it is not announced as a waiver to delete.
+      expect(r.annotations.some((a) => a.includes("covers no advisory"))).toBe(false);
+    },
+  );
+
+  it("fails a dev-waived advisory that reaches prod at once, inside its grace too, and claims no grace ended", async () => {
+    const r = await runGate(scoped("prod", "dev", { [G.a]: { created: daysAgo(1), updated: null } }).deps);
+    expect(r.exitCode).toBe(EXIT.absolute);
+    expect(r.absolute.inGrace).toEqual([]);
+    expect(r.absolute.failing.map(({ state }) => state)).toEqual([STATE.waiverInvalid]);
+    const line = linesWith(r, G.a, "left-pad", why("prod"));
+    expect(line).toHaveLength(1);
+    expect(line[0]).toContain("published 2026-12-16 (1d ago)");
+    expect(line[0]).not.toContain("grace ended");
+  });
+
+  it.each(["dev", "prod", "optional", "peer", "dev/optional", "dev+optional", "?"])("covers an advisory at scope %s with a prod waiver", async (scope) => {
+    const r = await runGate(scoped(scope, "prod").deps);
+    expect(r.exitCode).toBe(EXIT.pass);
+    expect(r.absolute.failing).toEqual([]);
+    expect(linesWith(r, G.a, "left-pad", "waived until", `scope ${scope} (waiver judged prod)`)).toHaveLength(1);
+  });
+
+  it.each([
+    ["no scope", undefined, "it is absent"],
+    ["the scope `test`", "test", 'it is "test"'],
+    ["the scope `optional`", "optional", 'it is "optional"'],
+    ["an upper-case scope", "Dev", 'it is "Dev"'],
+    ["a scope that is not a string", ["dev"], 'it is ["dev"]'],
+  ])("refuses a waiver with %s as invalid, failing the advisory it names", async (_label, scope, shown) => {
+    const w = parseWaivers(JSON.stringify([waiver(G.a, "left-pad", { scope })]), NOW);
+    expect(w.valid).toEqual([]);
+    expect(w.problems).toEqual([`${WAIVERS_FILE}[0] (${G.a} left-pad): \`scope\` must be "dev" or "prod", the dependency scope the waiver was judged in (${shown})`]);
+    expect(w.invalid).toEqual([{ ghsa: G.a, package: "left-pad" }]);
+    const r = await runGate(unchanged(report([high("left-pad")]), [waiver(G.a, "left-pad", { scope })]).deps);
+    expect(r.exitCode).toBe(EXIT.absolute);
+    expect(linesWith(r, G.a, "left-pad", STATE.waiverInvalid)).toHaveLength(1);
+  });
+
+  it("every waiver in frontend/npm-audit-waivers.json carries its scope, its reason no longer opens with one, and every field is valid", () => {
+    const list = JSON.parse(readFileSync(WAIVERS_PATH, "utf8"));
+    expect(list.length).toBeGreaterThan(0);
+    for (const w of list) {
+      const at = `${w.ghsa} ${w.package}`;
+      expect(["dev", "prod"], at).toContain(w.scope);
+      expect(w.reason, at).not.toMatch(/^(dev|prod) scope:/);
+      // Judged on its own expires day, so the date of the run decides nothing here.
+      const judged = parseWaivers(JSON.stringify([w]), new Date(`${w.expires}T12:00:00Z`));
+      expect(judged.problems, at).toEqual([]);
+      expect(judged.valid.map((v) => v.scope), at).toEqual([w.scope]);
+    }
+  });
+
+  it("shows why on the failing line, in its annotation and in the step summary, as the CLI prints them", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "npm-audit-gate-test-"));
+    try {
+      const summary = join(dir, "summary.md");
+      const tree = { [MANIFEST_FILE]: PKG, [LOCK_FILE]: LOCK_A, [WAIVERS_FILE]: JSON.stringify([waiver(G.a, "left-pad", { scope: "dev" })]) };
+      const { spawn } = fakeSpawn(tree, report([high("left-pad")]));
+      const out = [];
+      const code = await main(["--no-base", "--now", NOW.toISOString()], { spawn, env: { PATH: "/bin", GITHUB_STEP_SUMMARY: summary }, write: (t) => out.push(t), fetch: datesFetch() });
+      // A literal: the header documents exit 4 for the absolute arm.
+      expect(code).toBe(4);
+      const lines = out.join("").split("\n");
+      expect(lines.filter((l) => l.startsWith("  high") && l.includes(STATE.waiverInvalid) && l.includes(why("prod")))).toHaveLength(1);
+      expect(lines.filter((l) => l.startsWith("::error title=npm audit gate (absolute arm)::left-pad") && l.includes(why("prod")))).toHaveLength(1);
+      expect(readFileSync(summary, "utf8")).toContain(why("prod"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -683,6 +803,7 @@ describe("advisory dates — GET api.github.com/advisories/<GHSA>, twice tried",
 
 const SHA_RE = /^[0-9a-f]{40}$/;
 
+/** A git with no shallow history. `fetchOk` is every fetch's answer, or a function of (shas, opts) giving it. */
 function fakeGit({ head = "1".repeat(40), mergeBases = {}, ancestors = [], parent = "2".repeat(40), fetchOk = true, mainTip = "6".repeat(40) } = {}) {
   const calls = [];
   return {
@@ -699,7 +820,7 @@ function fakeGit({ head = "1".repeat(40), mergeBases = {}, ancestors = [], paren
       calls.push(["fetch", shas, opts]);
       const bad = shas.find((s) => !SHA_RE.test(s));
       if (bad !== undefined) throw new Error(`fetch of ${bad}: the gate fetches commits by sha only`);
-      return fetchOk;
+      return typeof fetchOk === "function" ? fetchOk(shas, opts) : fetchOk;
     },
     isShallow: () => false,
     mergeBase(a, b) {
@@ -732,14 +853,19 @@ describe("resolveBase — BASE for each Actions event", () => {
     expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before }, fakeGit({ ancestors: [before] })).base).toBe(before);
   });
 
-  it("refuses an unknown BASE on a non-trunk ref rather than comparing the last commit", () => {
+  it("refuses an unknown BASE on a non-trunk ref rather than comparing the last commit, and ends the run with no verdict when main's fetch fails", () => {
     const ref = "refs/heads/merge-candidate/x";
-    expect(() => resolveBase({ eventName: "push", ref }, fakeGit({ fetchOk: false }))).toThrow(
-      new GateUsageError(`UNKNOWN BASE for ${ref}: could not fetch origin/main ${"6".repeat(40)}`),
-    );
-    expect(() => resolveBase({ eventName: "push", ref }, fakeGit({ mainTip: null }))).toThrow(
-      `UNKNOWN BASE for ${ref}: could not read origin's refs/heads/main (git ls-remote)`,
-    );
+    const tip = "6".repeat(40);
+    // origin has no refs/heads/main: BASE is UNKNOWN, a usage-class failure (exit 2).
+    const unread = thrown(() => resolveBase({ eventName: "push", ref }, fakeGit({ mainTip: null })));
+    expect(unread).toBeInstanceOf(GateUsageError);
+    expect(unread.message).toBe(`UNKNOWN BASE for ${ref}: origin has no refs/heads/main`);
+    // origin named main's tip and fetching it failed: git's failure, not an answer (exit 1).
+    const failed = thrown(() => resolveBase({ eventName: "push", ref }, fakeGit({ fetchOk: (shas) => !shas.includes(tip) })));
+    expect(failed).toBeInstanceOf(Error);
+    expect(failed).not.toBeInstanceOf(GateUsageError);
+    expect(failed.message).toBe(`git fetch of origin/main ${tip} failed`);
+    expect(exitForError(failed)).toBe(1);
   });
 
   it("fetches main by the sha origin names for it, and takes the merge-base with that sha", () => {
@@ -803,10 +929,14 @@ function chain(tag, n, root = null) {
  *     commit's history back to the depth;
  *   - deepen N applies that rule from every boundary commit below the shas,
  *     N + 1 deep (N more commits); unshallow holds everything;
- *   - a sha origin does not have fails the fetch.
- * Every answer comes from what is held, never through the boundary.
+ *   - a sha origin does not have fails the fetch, and so does a fetch git
+ *     would run for which failFetch(shas, opts) is true: origin unreachable,
+ *     say, which git also exits 128 for. A failed fetch adds nothing.
+ * Every answer comes from what is held, never through the boundary, and
+ * mergeBase and isAncestor throw for a commit the clone does not hold: git
+ * exits 128 for one, and makeRealGit throws on that exit.
  */
-function shallowClone(parents, { head, main = head }) {
+function shallowClone(parents, { head, main = head, failFetch = () => false }) {
   const names = new Map(Object.keys(parents).map((n) => [shaOf(n), n]));
   const held = new Set([head]);
   const boundary = new Set((parents[head] ?? []).length ? [head] : []);
@@ -857,6 +987,12 @@ function shallowClone(parents, { head, main = head }) {
     return seen;
   };
   const heldName = (sha) => (names.has(sha) && held.has(names.get(sha)) ? names.get(sha) : null);
+  /** A held commit's name; for any other sha, what makeRealGit throws on git's exit 128. */
+  const mustHold = (sha, command) => {
+    const n = heldName(sha);
+    if (!n) throw new Error(`git ${command} failed: exit 128 (the clone does not hold ${sha})`);
+    return n;
+  };
   return {
     calls,
     fetches: () => calls.filter((x) => x[0] === "fetch").map((x) => [x[1], x[2]]),
@@ -881,7 +1017,7 @@ function shallowClone(parents, { head, main = head }) {
       const wanted = relative || opts.refetch ? shas : shas.filter((s) => !heldName(s));
       if (!wanted.length) return true;
       if (!boundary.size && relative) return true;
-      if (wanted.some((s) => !names.has(s))) return false;
+      if (failFetch(shas, opts) || wanted.some((s) => !names.has(s))) return false;
       const tips = wanted.map((s) => names.get(s));
       if (!boundary.size) for (const t of tips) applyDepth(t, Infinity);
       else if (opts.depth === "unshallow") for (const x of [...tips, ...boundary]) applyDepth(x, Infinity);
@@ -892,9 +1028,8 @@ function shallowClone(parents, { head, main = head }) {
     isShallow: () => boundary.size > 0,
     mergeBase(a, b) {
       calls.push(["mergeBase", a, b]);
-      const ra = heldName(a);
-      const rb = heldName(b);
-      if (!ra || !rb) return null;
+      const ra = mustHold(a, "merge-base");
+      const rb = mustHold(b, "merge-base");
       const fromB = reach(rb);
       const common = [...reach(ra)].filter((x) => fromB.has(x));
       // The best common ancestors: those below no other common ancestor.
@@ -911,9 +1046,8 @@ function shallowClone(parents, { head, main = head }) {
     },
     isAncestor(a, b) {
       calls.push(["isAncestor", a, b]);
-      const ra = heldName(a);
-      const rb = heldName(b);
-      return Boolean(ra && rb && reach(rb).has(ra));
+      const ra = mustHold(a, "merge-base --is-ancestor");
+      return reach(mustHold(b, "merge-base --is-ancestor")).has(ra);
     },
   };
 }
@@ -1022,6 +1156,81 @@ describe("resolveBase — what a shallow CI clone has to fetch", () => {
     expect(() => resolveBase({ eventName: "push", ref: "refs/heads/merge-candidate/x" }, git)).toThrow(
       "UNKNOWN BASE for refs/heads/merge-candidate/x: no merge-base between HEAD and origin/main, with the history deepened as far as it goes",
     );
+  });
+});
+
+describe("resolveBase — a fetch that git runs and that fails ends the run with no verdict, never a weaker BASE", () => {
+  /** What resolveBase throws: a plain Error, which main() turns into exit 1 with no verdict. Returns its message. */
+  const failure = (fn) => {
+    const e = thrown(fn);
+    expect(e).toBeInstanceOf(Error);
+    expect(e).not.toBeInstanceOf(GateUsageError);
+    expect(exitForError(e)).toBe(1);
+    return e.message;
+  };
+  const deepening = (shas, opts) => opts.deepen !== undefined || opts.depth === "unshallow";
+
+  it("throws at the failed deepen fetch of a multi-commit push whose `before` 50 more commits would reach, rather than falling back to HEAD^", () => {
+    // Every deepening fetch fails (origin stopped answering after the first two
+    // fetches): before this fix the gate read each failure as history that does
+    // not reach `before`, blamed a force push, and compared HEAD^ alone.
+    const logs = [];
+    const git = shallowClone(chain("m", 200), { head: "m-199", failFetch: deepening });
+    expect(failure(() => resolveBase({ eventName: "push", ref: "refs/heads/main", before: shaOf("m-196") }, git, (l) => logs.push(l)))).toBe(
+      "git fetch --deepen=50 failed",
+    );
+    expect(git.fetches()).toEqual([
+      [[shaOf("m-199")], { depth: 2, refetch: true }],
+      [[shaOf("m-196")], { depth: 1 }],
+      [[shaOf("m-199"), shaOf("m-196")], { deepen: 50 }],
+    ]);
+    expect(git.calls.some((x) => x[0] === "remoteTip")).toBe(false);
+    expect(logs.filter((l) => l.includes("force push?") || l.includes("HEAD^"))).toEqual([]);
+  });
+
+  it("throws at a failed unshallow fetch, after deepening by 50 and by 1000 did not reach `before`", () => {
+    const git = shallowClone(chain("m", 1300), { head: "m-1299", failFetch: (shas, opts) => opts.depth === "unshallow" });
+    expect(failure(() => resolveBase({ eventName: "push", ref: "refs/heads/main", before: shaOf("m-100") }, git))).toBe("git fetch --unshallow failed");
+    expect(git.fetches().slice(2).map(([, opts]) => opts)).toEqual([{ deepen: 50 }, { deepen: 1000 }, { depth: "unshallow" }]);
+    expect(git.calls.some((x) => x[0] === "remoteTip")).toBe(false);
+  });
+
+  it("throws at a failed depth-2 refetch of HEAD, before any other git call", () => {
+    const git = shallowClone(chain("m", 10), { head: "m-9", failFetch: (shas, opts) => opts.refetch === true });
+    expect(failure(() => resolveBase({ eventName: "push", ref: "refs/heads/main", before: shaOf("m-8") }, git))).toBe(`git fetch of HEAD ${shaOf("m-9")} and its parents failed`);
+    expect(git.calls).toEqual([["fetch", [shaOf("m-9")], { depth: 2, refetch: true }]]);
+  });
+
+  it("throws at a failed fetch of the PR base", () => {
+    const parents = { ...chain("m", 12), "p-0": ["m-5"], merge: ["m-7", "p-0"] };
+    const git = shallowClone(parents, { head: "merge", failFetch: (shas) => shas.includes(shaOf("m-11")) });
+    expect(failure(() => resolveBase({ eventName: "pull_request", prBaseSha: shaOf("m-11") }, git))).toBe(`git fetch of the PR base ${shaOf("m-11")} failed`);
+    expect(git.fetches().at(-1)).toEqual([[shaOf("m-11")], { depth: 1 }]);
+  });
+
+  it("throws at a failed fetch of origin/main's tip, on a trunk ref and on a non-trunk ref alike", () => {
+    const failMain = (shas) => shas.includes(shaOf("m-9"));
+    // A trunk ref used to fall back to HEAD^ here, and a non-trunk ref to refuse BASE as a usage error (exit 2).
+    const develop = shallowClone({ ...chain("m", 10), ...chain("d", 4, "m-5") }, { head: "d-3", main: "m-9", failFetch: failMain });
+    expect(failure(() => resolveBase({ eventName: "push", ref: "refs/heads/develop", before: "0".repeat(40) }, develop))).toBe(
+      `git fetch of origin/main ${shaOf("m-9")} failed`,
+    );
+    const candidate = shallowClone({ ...chain("m", 10), "x-0": ["m-6"], "x-1": ["x-0"] }, { head: "x-1", main: "m-9", failFetch: failMain });
+    expect(failure(() => resolveBase({ eventName: "push", ref: "refs/heads/merge-candidate/x" }, candidate))).toBe(`git fetch of origin/main ${shaOf("m-9")} failed`);
+  });
+
+  it("reads a push's `before` that cannot be fetched as gone, as after a force push, and takes the merge-base with main instead", () => {
+    const logs = [];
+    const git = shallowClone({ ...chain("m", 10), ...chain("d", 4, "m-5") }, { head: "d-3", main: "m-9", failFetch: (shas) => shas.includes(shaOf("d-1")) });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/develop", before: shaOf("d-1") }, git, (l) => logs.push(l))).toEqual({
+      base: shaOf("m-5"),
+      how: `merge-base of HEAD with origin/main ${shaOf("m-9")}`,
+    });
+    expect(logs).toContain(`npm-audit-gate: push 'before' ${shaOf("d-1")} could not be fetched; using merge-base with main.`);
+    expect(git.fetches().slice(1, 3)).toEqual([
+      [[shaOf("d-1")], { depth: 1 }],
+      [[shaOf("m-9")], { depth: 2 }],
+    ]);
   });
 });
 
@@ -1226,6 +1435,82 @@ describe("main — the CLI", () => {
       `BASE=${first} (HEAD^1 ${first}, the first parent of the merge commit whose second parent is the PR head; the event's base sha is ${eventBase})`,
     );
     expect(calls.filter((x) => x[0] === "git" && x[1] === "fetch")).toHaveLength(1);
+  });
+
+  it("returns 1 with an ::error naming the fetch, and no verdict, when a git fetch fails while BASE is resolved", async () => {
+    const head = "a".repeat(40);
+    const calls = [];
+    const spawn = (cmd, args) => {
+      calls.push([cmd, ...args]);
+      if (cmd !== "git") return { status: 1, stdout: report([]), stderr: "" };
+      if (args[1] === "--is-shallow-repository") return { status: 0, stdout: "true\n", stderr: "" };
+      if (args[0] === "rev-parse") return { status: 0, stdout: `${head}\n`, stderr: "" };
+      // What git fetch exits when origin cannot be reached.
+      if (args[0] === "fetch") return { status: 128, stdout: "", stderr: "fatal: unable to access origin" };
+      return { status: 128, stdout: "", stderr: `unexpected git ${args[0]}` };
+    };
+    const env = { PATH: "/bin", GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", PUSH_BEFORE: "b".repeat(40) };
+    const out = [];
+    expect(await main([], { spawn, env, write: (t) => out.push(t), fetch: datesFetch() })).toBe(1);
+    expect(out.join("")).toBe(`::error title=npm audit gate::git fetch of HEAD ${head} and its parents failed\n`);
+    expect(calls.filter((c) => c[0] !== "git")).toEqual([]);
+  });
+
+  describe("a local run takes BASE from the clone's own origin/main, with no fetch", () => {
+    const [head, origin, base] = ["a", "c", "d"].map((x) => x.repeat(40));
+    /** main() outside Actions over a clone where `revs` resolve and HEAD's merge-base with origin/main is `mergeBase` (null: none). */
+    const local = async (argv, { revs, mergeBase }) => {
+      const calls = [];
+      const spawn = (cmd, args) => {
+        calls.push([cmd, ...args]);
+        if (cmd !== "git") return { status: 1, stdout: report([]), stderr: "" };
+        if (args[0] === "rev-parse") {
+          const rev = revs[args[3].replace(/\^\{commit\}$/, "")];
+          return rev ? { status: 0, stdout: `${rev}\n`, stderr: "" } : { status: 1, stdout: "", stderr: "" };
+        }
+        if (args[0] === "merge-base") {
+          // git exits 128 for a name it cannot resolve: only the two resolved shas get an answer.
+          if (args[1] !== head || args[2] !== origin) return { status: 128, stdout: "", stderr: `fatal: Not a valid object name ${args[2]}` };
+          return mergeBase ? { status: 0, stdout: `${mergeBase}\n`, stderr: "" } : { status: 1, stdout: "", stderr: "" };
+        }
+        if (args[0] === "ls-tree") return { status: 0, stdout: tree[args.at(-1)] == null ? "" : `100644 blob x\t${args.at(-1)}\0`, stderr: "" };
+        if (args[0] === "show") return { status: 0, stdout: tree[args[1].slice(args[1].indexOf(":") + 1)], stderr: "" };
+        return { status: 128, stdout: "", stderr: `unexpected git ${args[0]}` };
+      };
+      const out = [];
+      const code = await main(argv, { spawn, env: { PATH: "/bin" }, write: (t) => out.push(t), fetch: datesFetch() });
+      return { code, text: out.join(""), calls };
+    };
+    const clone = { HEAD: head, [head]: head, [base]: base, "refs/remotes/origin/main": origin };
+    const mergeBases = (calls) => calls.filter((c) => c[0] === "git" && c[1] === "merge-base");
+
+    it("takes the merge-base of HEAD's sha with origin/main's sha, and fetches nothing", async () => {
+      const r = await local([], { revs: clone, mergeBase: base });
+      expect(r.code).toBe(0);
+      expect(r.text).toContain(`npm-audit-gate: BASE=${base} (local merge-base of HEAD with origin/main, not fetched)`);
+      expect(mergeBases(r.calls)).toEqual([["git", "merge-base", head, origin]]);
+      expect(r.calls.some((c) => c[1] === "fetch" || c[1] === "ls-remote")).toBe(false);
+    });
+
+    it("exits 2 with the usage message, asking no merge-base, when the clone has no origin/main", async () => {
+      const noOrigin = { ...clone };
+      delete noOrigin["refs/remotes/origin/main"];
+      const r = await local([], { revs: noOrigin, mergeBase: base });
+      expect(r.code).toBe(2);
+      expect(r.text).toBe("::error title=npm audit gate::no local origin/main to take a merge-base with; pass --base <rev> or --no-base\n");
+      expect(mergeBases(r.calls)).toEqual([]);
+      expect(r.calls.filter((c) => c[0] !== "git")).toEqual([]);
+    });
+
+    it("exits 2 when HEAD and origin/main have no merge-base, and when --head names no commit", async () => {
+      const none = await local([], { revs: clone, mergeBase: null });
+      expect(none.code).toBe(2);
+      expect(none.text).toBe("::error title=npm audit gate::HEAD and the local origin/main have no merge-base in this clone; pass --base <rev> or --no-base\n");
+      const nope = await local(["--head", "nope"], { revs: clone, mergeBase: base });
+      expect(nope.code).toBe(2);
+      expect(nope.text).toBe("::error title=npm audit gate::revision nope does not resolve to a commit\n");
+      expect(mergeBases(nope.calls)).toEqual([]);
+    });
   });
 });
 
@@ -1465,11 +1750,22 @@ describe("the run budget — the gate ends itself, red, before the job's timeout
 
 describe("the audit child — what npm sees", () => {
   it("runs npm audit over the lock only, every scope, against the public registry", () => {
-    for (const flag of ["audit", "--package-lock-only", "--json", "--include=dev", "--include=optional", "--include=peer", `--registry=${AUDIT_REGISTRY}`]) {
-      expect(AUDIT_ARGS).toContain(flag);
-    }
-    expect(auditCommand("linux")).toEqual({ command: "npm", args: [...AUDIT_ARGS], shell: false });
-    expect(auditCommand("win32")).toEqual({ command: `npm ${AUDIT_ARGS.join(" ")}`, args: [], shell: true });
+    // Literals: plan Phase 2 Change 1 names `npm audit --package-lock-only
+    // --json --registry=https://registry.npmjs.org/` over every scope, which
+    // the three --include flags give. Built from AUDIT_REGISTRY or AUDIT_ARGS,
+    // the expected values would move with them and pin nothing.
+    expect(AUDIT_REGISTRY).toBe("https://registry.npmjs.org/");
+    expect(AUDIT_ARGS).toEqual(["audit", "--package-lock-only", "--json", "--include=dev", "--include=optional", "--include=peer", "--registry=https://registry.npmjs.org/"]);
+    expect(auditCommand("linux")).toEqual({
+      command: "npm",
+      args: ["audit", "--package-lock-only", "--json", "--include=dev", "--include=optional", "--include=peer", "--registry=https://registry.npmjs.org/"],
+      shell: false,
+    });
+    expect(auditCommand("win32")).toEqual({
+      command: "npm audit --package-lock-only --json --include=dev --include=optional --include=peer --registry=https://registry.npmjs.org/",
+      args: [],
+      shell: true,
+    });
     expect(auditSpawnOptions("/d", {}, "linux").shell).toBe(false);
   });
 
@@ -1532,6 +1828,41 @@ describe("git reads — repo-relative paths whatever the cwd", () => {
     expect(() => gitReadFile("HEAD", LOCK_FILE, () => ({ status: 128, stdout: "", stderr: "fatal" }))).toThrow(/ls-tree/);
     expect(() => gitResolveRev("HEAD", () => ({ status: null, signal: "SIGKILL", stdout: "" }))).toThrow(/killed by SIGKILL/);
     expect(gitResolveRev("nope", () => ({ status: 1, stdout: "" }))).toBeNull();
+    // Exit 128 (outside a repository, say) is git's error, not "no such revision".
+    expect(() => gitResolveRev("HEAD", () => ({ status: 128, stdout: "", stderr: "fatal: not a git repository" }))).toThrow(
+      "git rev-parse HEAD failed: exit 128: fatal: not a git repository",
+    );
+  });
+
+  it("makeRealGit reads only its commands' answers, exit 0 or the status each answers no with, and throws on any other, naming the command", () => {
+    const [a, b] = ["1", "2"].map((x) => x.repeat(40));
+    /** makeRealGit over a spawn that gives every git command the answer `r`. */
+    const over = (r) => makeRealGit(() => r);
+    const ok = (stdout) => ({ status: 0, stdout, stderr: "" });
+    const exit = (status) => ({ status, stdout: "", stderr: "fatal: x" });
+    // git merge-base: 0 prints the merge-base, 1 there is none.
+    expect(over(ok(`${b}\n`)).mergeBase(a, b)).toBe(b);
+    expect(over(exit(1)).mergeBase(a, b)).toBeNull();
+    for (const s of [128, 2]) expect(() => over(exit(s)).mergeBase(a, b)).toThrow(`git merge-base failed: exit ${s}: fatal: x`);
+    // git merge-base --is-ancestor: 0 yes, 1 no.
+    expect(over(ok("")).isAncestor(a, b)).toBe(true);
+    expect(over(exit(1)).isAncestor(a, b)).toBe(false);
+    for (const s of [128, 2]) expect(() => over(exit(s)).isAncestor(a, b)).toThrow(`git merge-base --is-ancestor failed: exit ${s}: fatal: x`);
+    // git rev-parse --verify --quiet: 0 prints the commit, 1 there is no such commit.
+    expect(over(ok(`${a}\n`)).revParse("HEAD")).toBe(a);
+    expect(over(exit(1)).revParse("HEAD")).toBeNull();
+    for (const s of [128, 2]) expect(() => over(exit(s)).revParse("HEAD")).toThrow(`git rev-parse HEAD failed: exit ${s}: fatal: x`);
+    // git ls-remote --exit-code: 0 lists the ref, 2 origin has no such ref.
+    expect(over(ok(`${a}\trefs/heads/main\n`)).remoteTip("refs/heads/main")).toBe(a);
+    expect(over(exit(2)).remoteTip("refs/heads/main")).toBeNull();
+    for (const s of [128, 1]) expect(() => over(exit(s)).remoteTip("refs/heads/main")).toThrow(`git ls-remote failed: exit ${s}: fatal: x`);
+    // git rev-parse --is-shallow-repository: exit 0 printing exactly true or false.
+    expect(over(ok("true\n")).isShallow()).toBe(true);
+    expect(over(ok("false\n")).isShallow()).toBe(false);
+    expect(over(ok("false\r\n")).isShallow()).toBe(false);
+    expect(() => over(ok("")).isShallow()).toThrow('git rev-parse --is-shallow-repository printed "", not true or false');
+    expect(() => over(ok("yes\n")).isShallow()).toThrow('git rev-parse --is-shallow-repository printed "yes", not true or false');
+    expect(() => over(exit(128)).isShallow()).toThrow("git rev-parse --is-shallow-repository failed: exit 128: fatal: x");
   });
 
   /** A spawn stand-in for makeRealGit: `held` shas answer cat-file, and the clone is shallow or not. */
@@ -1605,9 +1936,9 @@ describe("git reads — repo-relative paths whatever the cwd", () => {
     expect(both.tip).toBe(tip);
     expect(both.calls).toEqual([{ args: ["ls-remote", "--exit-code", "origin", "refs/heads/main"], stdio: ["ignore", "pipe", "inherit"] }]);
     expect(answer({ status: 0, stdout: `${decoy}\trefs/x/refs/heads/main\n` }).tip).toBeNull();
-    // Exit 2: no such ref; 128: git could not ask.
+    // Exit 2: origin has no such ref, an answer. 128: git could not ask, which is no answer.
     expect(answer({ status: 2, stdout: "" }).tip).toBeNull();
-    expect(answer({ status: 128, stdout: "" }).tip).toBeNull();
+    expect(() => answer({ status: 128, stdout: "", stderr: "fatal: unable to access origin" })).toThrow("git ls-remote failed: exit 128: fatal: unable to access origin");
     expect(() => answer({ status: null, signal: "SIGKILL", stdout: "" })).toThrow(/git ls-remote failed: killed by SIGKILL/);
     expect(() => answer({ status: 0, stdout: "abc123\trefs/heads/main\n" })).toThrow("git ls-remote: origin's refs/heads/main is abc123, not a full commit sha");
   });
@@ -1622,6 +1953,31 @@ describe("isEntryPath — the script runs main() whatever path it was started th
     expect(isEntryPath(join(dirname(self), "linked.mjs"), selfUrl, real)).toBe(true);
     expect(isEntryPath(undefined, selfUrl)).toBe(false);
     expect(isEntryPath(self, pathToFileURL(join(dirname(self), "other.mjs")).href, (p) => p)).toBe(false);
+  });
+
+  /** What realpathSync throws for a path naming no file. */
+  const enoent = (p) => Object.assign(new Error(`ENOENT: no such file or directory, realpath '${p}'`), { code: "ENOENT" });
+
+  it("reads an argv[1] that names no file as not this module, so importing the module never throws on it", () => {
+    const gone = join(dirname(self), "gone.mjs");
+    const real = (p) => {
+      if (p === gone) throw enoent(p);
+      return p;
+    };
+    expect(isEntryPath(gone, selfUrl, real)).toBe(false);
+    // The real realpathSync, on an argv[1] naming a file that does not exist.
+    const missing = join(dirname(self), "no-such-entry-file-for-this-test.mjs");
+    expect(existsSync(missing)).toBe(false);
+    expect(isEntryPath(missing, selfUrl)).toBe(false);
+  });
+
+  it("throws when this module's own path does not resolve, rather than answer false and skip main() with exit 0", () => {
+    const linked = join(dirname(self), "linked.mjs");
+    const real = (p) => {
+      if (p === linked) return self;
+      throw enoent(p);
+    };
+    expect(() => isEntryPath(linked, selfUrl, real)).toThrow("ENOENT");
   });
 });
 
@@ -1706,8 +2062,8 @@ describe("the script as the workflow runs it — `node scripts/ci-npm-audit-gate
         };
         writeFileSync(join(repo, MANIFEST_FILE), JSON.stringify(manifest));
         writeFileSync(join(repo, LOCK_FILE), JSON.stringify(lock));
-        // Invalid: `expires` is no date. An invalid waiver fires the absolute arm on its own.
-        const invalid = { ghsa: G.a, package: "left-pad", reason: "fixture", expires: "never", plan: "2026-12-07-fixture-plan", phase: 1 };
+        // Invalid, by its one defect: `expires` is no date. An invalid waiver fires the absolute arm on its own.
+        const invalid = { ghsa: G.a, package: "left-pad", scope: "dev", reason: "fixture", expires: "never", plan: "2026-12-07-fixture-plan", phase: 1 };
         writeFileSync(join(repo, WAIVERS_FILE), JSON.stringify([invalid]));
         const globalConfig = join(root, "empty-gitconfig");
         writeFileSync(globalConfig, "");

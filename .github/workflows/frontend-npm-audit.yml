@@ -100,7 +100,8 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
-        # Exit 0 passes; 1 (no verdict: could not audit, or the run budget ran
-        # out), 2 (BASE unknown, or a malformed event sha), 3, 4 and 5 (the
-        # arms that fired) all fail the step. Never `|| true`.
+        # Exit 0 passes; 1 (no verdict: could not audit, a git command failed,
+        # or the run budget ran out), 2 (BASE unknown, or a malformed event
+        # sha), 3, 4 and 5 (the arms that fired) all fail the step. Never
+        # `|| true`.
         run: node scripts/ci-npm-audit-gate.mjs
