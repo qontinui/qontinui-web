@@ -28,8 +28,12 @@ import { parse as parseYaml } from "yaml";
 import {
   AUDIT_ARGS,
   AUDIT_REGISTRY,
+  AUDIT_RETRY_DELAY_MS,
   AuditUnreadable,
+  DATE_RETRY_DELAY_MS,
+  DATE_TIMEOUT_MS,
   EXIT,
+  GIT_SPAWN_OPTIONS,
   GateUsageError,
   LOCK_FILE,
   MANIFEST_FILE,
@@ -58,6 +62,7 @@ import {
   parseWaivers,
   printable,
   readAdvisoryDate,
+  readAdvisoryDates,
   resolveBase,
   runGate,
   scopeOf,
@@ -316,8 +321,10 @@ describe("arm 4 — an expired waiver, a waiver more than 30 days out and a waiv
     expect(linesWith(r, G.a, "left-pad", STATE.waiverExpired)).toHaveLength(1);
   });
 
-  it("an expired waiver alone is a warning, so bookkeeping never turns an unchanged tree red", async () => {
-    const r = await runGate(unchanged(report([]), [waiver(G.a, "left-pad", { expires: daysAhead(-1) })]).deps);
+  it("an expired waiver is only a warning, so bookkeeping never turns an unchanged tree whose audit reports a waived pair red", async () => {
+    // The valid waiver's moderate pair anchors the audit's answer (arm 6b), so the stale expired entry is all that is left to judge.
+    const moderate = vuln("lodash", "moderate", [via("lodash", G.b, "moderate")]);
+    const r = await runGate(unchanged(report([moderate]), [waiver(G.a, "left-pad", { expires: daysAhead(-1) }), waiver(G.b, "lodash")]).deps);
     expect(r.exitCode).toBe(EXIT.pass);
     expect(r.annotations.some((a) => a.includes("EXPIRED"))).toBe(true);
   });
@@ -619,10 +626,17 @@ describe("arm 6 — an unparseable audit report fails as UNKNOWN", () => {
     );
   });
 
-  it("with BASE's audit unreadable and none of the waived pairs reported at HEAD, ends on the waivers' check", async () => {
+  it("with BASE's audit unreadable and none of the waived pairs reported at HEAD, ends on the waivers' check and keeps the BASE cause", async () => {
     const r = await runGate(changed("{not json", report([]), [waiver(G.a, "left-pad")]).deps);
     expect(r.exitCode).toBe(EXIT.noVerdict);
     expect(r.verdict).toBe("waived-pairs-absent");
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0]).toMatch(
+      /^npm-audit-gate: FAIL \(no verdict\) — could not audit: the audit at HEAD reported 0 advisories and none of the \(package, GHSA\) pairs the 1 waiver\(s\) in frontend\/npm-audit-waivers\.json name \(1 valid, 0 expired\), .*otherwise re-run the job; separately, could not audit: the report is not JSON .*\(the BASE audit\) \(UNKNOWN; re-run the job, and if the npm registry is down, wait for it\)\. This is not a clean result: the tree was not judged, and no advisory is listed because the audit's answer is in doubt\.$/,
+    );
+    expect(r.annotations).toEqual([
+      expect.stringMatching(/^::error title=npm audit gate::could not audit: the audit at HEAD reported 0 advisories .*; separately, could not audit: .*\(the BASE audit\) \(UNKNOWN; /),
+    ]);
   });
 
   it("passes when the second attempt reads a report", async () => {
@@ -650,11 +664,11 @@ describe("arm 6b — an audit that reports none of the waived pairs is UNKNOWN, 
     expect(r.exitCode).toBe(EXIT.noVerdict);
     expect(r.verdict).toBe("waived-pairs-absent");
     expect(r.lines).toEqual([
-      "npm-audit-gate: FAIL (no verdict) — could not audit: the audit at HEAD reported 0 advisories and none of the 2 " +
-        "(package, GHSA) pair(s) the valid waivers in frontend/npm-audit-waivers.json name, so this pass cannot be told from " +
-        "an answer that came back short (the count check cannot see one). If this change fixed every waived advisory, delete " +
-        "those waivers; if a waiver names its pair wrongly, correct it; otherwise re-run the job. This is not a clean result: " +
-        "the tree was not judged, and no advisory is listed because the audit's answer is in doubt.",
+      "npm-audit-gate: FAIL (no verdict) — could not audit: the audit at HEAD reported 0 advisories and none of the " +
+        "(package, GHSA) pairs the 2 waiver(s) in frontend/npm-audit-waivers.json name (2 valid, 0 expired), so HEAD's " +
+        "answer cannot be told from one that came back short (the count check cannot see one). If this change fixed every " +
+        "waived advisory, delete those waivers; if a waiver names its pair wrongly, correct it; otherwise re-run the job. " +
+        "This is not a clean result: the tree was not judged, and no advisory is listed because the audit's answer is in doubt.",
     ]);
     expect(r.annotations).toEqual([expect.stringMatching(/^::error title=npm audit gate::could not audit: the audit at HEAD reported 0 advisories/)]);
     expect(h.dateCalls).toEqual([]);
@@ -664,7 +678,9 @@ describe("arm 6b — an audit that reports none of the waived pairs is UNKNOWN, 
     const moderate = vuln("lodash", "moderate", [via("lodash", G.c, "moderate")]);
     const r = await runGate(unchanged(report([moderate]), [waiver(G.a, "left-pad")]).deps);
     expect(r.exitCode).toBe(EXIT.noVerdict);
-    expect(r.lines.join("\n")).toContain("reported 1 advisories and none of the 1 (package, GHSA) pair(s)");
+    expect(r.lines.join("\n")).toContain(
+      "reported 1 advisories and none of the (package, GHSA) pairs the 1 waiver(s) in frontend/npm-audit-waivers.json name (1 valid, 0 expired)",
+    );
   });
 
   it("judges only a pass: a run an arm failed keeps its verdict and lists what the audit reported", async () => {
@@ -692,10 +708,24 @@ describe("arm 6b — an audit that reports none of the waived pairs is UNKNOWN, 
     expect(r.verdict).toBe("waived-pairs-absent");
   });
 
-  it("stands on a valid waiver: with none, an empty answer reads as a clean tree (the documented limit)", async () => {
-    expect((await runGate(unchanged(report([]), []).deps)).exitCode).toBe(EXIT.pass);
+  it("stands on an expired waiver as on a valid one, so the check does not lapse when the waivers expire", async () => {
     const expiredOnly = await runGate(unchanged(report([]), [waiver(G.a, "left-pad", { expires: daysAhead(-1) })]).deps);
-    expect(expiredOnly.exitCode).toBe(EXIT.pass);
+    expect(expiredOnly.exitCode).toBe(EXIT.noVerdict);
+    expect(expiredOnly.verdict).toBe("waived-pairs-absent");
+    expect(expiredOnly.lines.join("\n")).toContain(
+      "none of the (package, GHSA) pairs the 1 waiver(s) in frontend/npm-audit-waivers.json name (0 valid, 1 expired)",
+    );
+    const mixed = await runGate(unchanged(report([]), [waiver(G.a, "left-pad"), waiver(G.b, "lodash", { expires: daysAhead(-1) })]).deps);
+    expect(mixed.exitCode).toBe(EXIT.noVerdict);
+    expect(mixed.lines.join("\n")).toContain("the 2 waiver(s) in frontend/npm-audit-waivers.json name (1 valid, 1 expired)");
+    // An expired waiver whose pair HEAD still reports anchors the answer: a moderate advisory is not judged, so the run passes.
+    const moderate = vuln("left-pad", "moderate", [via("left-pad", G.a, "moderate")]);
+    const anchored = await runGate(unchanged(report([moderate]), [waiver(G.a, "left-pad", { expires: daysAhead(-1) })]).deps);
+    expect(anchored.exitCode).toBe(EXIT.pass);
+  });
+
+  it("stands on a waiver: with none, valid or expired, an empty answer reads as a clean tree (the documented limit)", async () => {
+    expect((await runGate(unchanged(report([]), []).deps)).exitCode).toBe(EXIT.pass);
   });
 });
 
@@ -1423,7 +1453,7 @@ describe("output sanitizing — no value can forge a workflow command", () => {
   });
 
   it("shownSeverity() prints one of npm's own severity words, and anything else as `?`", () => {
-    expect(shownSeverity("high")).toBe("high");
+    for (const word of ["critical", "high", "moderate", "low", "info"]) expect(shownSeverity(word)).toBe(word);
     expect(shownSeverity("severe")).toBe("?");
     // The parser's own word for a missing severity is not npm's.
     expect(shownSeverity("unknown")).toBe("?");
@@ -1717,6 +1747,30 @@ describe("the run budget — the gate ends itself, red, before the job's timeout
     const minutes = jobTimeoutMinutes(readFileSync(WORKFLOW, "utf8"), "npm-audit-gate");
     // A kill at timeout-minutes concludes `cancelled`, which coord's main baseline does not read as red.
     expect(minutes * 60000).toBeGreaterThanOrEqual(RUN_BUDGET_MS + 5 * 60000);
+  });
+
+  // The workflow's timeout-minutes comment adds these bounds up (12.5 min of
+  // audits at worst, about 5 min of date reads): a change to one changes the
+  // sum it states, so the comment changes with it.
+  it("bounds each child as the workflow's comment states: a git call at 3 min, an audit attempt at 180 s with a 15 s pause, a date read at 20 s with a 3 s pause, 6 at a time", async () => {
+    expect(GIT_SPAWN_OPTIONS.timeout).toBe(180000);
+    expect(auditSpawnOptions("/d", {}, "linux").timeout).toBe(180000);
+    expect(AUDIT_RETRY_DELAY_MS).toBe(15000);
+    expect(DATE_TIMEOUT_MS).toBe(20000);
+    expect(DATE_RETRY_DELAY_MS).toBe(3000);
+    let inFlight = 0;
+    let most = 0;
+    const read = await readAdvisoryDates(
+      Array.from({ length: 13 }, (_, i) => `g${i}`),
+      async (g) => {
+        most = Math.max(most, ++inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight--;
+        return { created: g };
+      },
+    );
+    expect(read.size).toBe(13);
+    expect(most).toBe(6);
   });
 
   it("makeDeadline: check() passes before the end and throws RunOutOfTime at and after it; cap() is a whole number of ms, at least 1 and at most the time left", () => {
@@ -2222,10 +2276,26 @@ describe("the workflow — what its step hands the gate", () => {
     expect(readFileSync(WORKFLOW, "utf8").split(/\r?\n/)).toContain("          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}");
   });
 
+  // resolveBase reads the event, the ref and these shas, and refuses every
+  // event but these three before any git call (exit 2): a trigger added here,
+  // a push filter widened or an env line dropped would fail every run of that
+  // event, and nothing else checks the file before such a run does.
+  it("runs on pull_request, a push to main and schedule only, with no paths filter, and passes the shas BASE is read from", () => {
+    const text = readFileSync(WORKFLOW, "utf8");
+    const on = parseYaml(text)?.on ?? {};
+    expect(Object.keys(on).sort()).toEqual(["pull_request", "push", "schedule"]);
+    expect(on.pull_request).toBeNull();
+    expect(on.push).toEqual({ branches: ["main"] });
+    expect(on.schedule).toHaveLength(1);
+    const lines = text.split(/\r?\n/);
+    expect(lines).toContain("          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}");
+    expect(lines).toContain("          PUSH_BEFORE: ${{ github.event.before }}");
+  });
+
   // Frontend CI runs this file, and it is path-filtered. Without the audit
   // workflow in both filters, a PR that edits only that workflow runs none of
-  // the tests here that read it (its timeout-minutes, PR_HEAD_SHA), and the
-  // break first fails a later, unrelated frontend PR.
+  // the tests here that read it (its triggers, its env, its timeout-minutes),
+  // and the break first fails a later, unrelated frontend PR.
   it("is in both of Frontend CI's path filters, so a change to it alone runs these tests", () => {
     const ci = parseYaml(readFileSync(FRONTEND_CI, "utf8"));
     for (const trigger of ["pull_request", "push"]) {
@@ -2250,12 +2320,15 @@ describe("the script as the workflow runs it — `node scripts/ci-npm-audit-gate
     expect(env).toMatchObject({ GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/empty", GIT_CONFIG_COUNT: "4", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: "/no-hooks" });
   });
 
-  // The one test that starts the gate the way the workflow does: a child `node`
-  // process on the script file itself, so the module's own entry check, main()'s
-  // argv, the real git reads and the exit status are all the production ones.
-  // Its I/O stays local: a throwaway git repository holds the judged tree, and a
-  // stand-in `npm` first on PATH prints a canned report. The report's one
-  // advisory is moderate, so no date is read and api.github.com is never asked.
+  // The one test that starts the gate the way the workflow does: a child
+  // `node scripts/ci-npm-audit-gate.mjs`, run from frontend/, so the module's
+  // own entry check, main()'s argv, the real git reads and the exit status are
+  // all the production ones. The script is a copy committed at the fixture's
+  // own frontend/scripts/, as the workflow's checkout holds it, so the run also
+  // shows it needs nothing beside it. Its I/O stays local: a throwaway git
+  // repository holds the judged tree, and a stand-in `npm` first on PATH prints
+  // a canned report. The report's one advisory is moderate, so no date is read
+  // and api.github.com is never asked.
   it(
     "judges the committed tree at HEAD, fails the absolute arm on an invalid waiver with exit 4, and writes the step summary",
     () => {
@@ -2265,7 +2338,7 @@ describe("the script as the workflow runs it — `node scripts/ci-npm-audit-gate
         const repo = join(root, "repo");
         const bin = join(root, "bin");
         const hooks = join(root, "no-hooks");
-        mkdirSync(join(repo, "frontend"), { recursive: true });
+        mkdirSync(join(repo, "frontend", "scripts"), { recursive: true });
         mkdirSync(bin);
         mkdirSync(hooks);
         const manifest = { name: "fixture", version: "1.0.0", devDependencies: { "left-pad": "1.0.0" } };
@@ -2281,6 +2354,7 @@ describe("the script as the workflow runs it — `node scripts/ci-npm-audit-gate
         // Invalid, by its one defect: `expires` is no date. An invalid waiver fires the absolute arm on its own.
         const invalid = { ghsa: G.a, package: "left-pad", scope: "dev", reason: "fixture", expires: "never", plan: "2026-12-07-fixture-plan", phase: 1 };
         writeFileSync(join(repo, WAIVERS_FILE), JSON.stringify([invalid]));
+        writeFileSync(join(repo, "frontend", "scripts", "ci-npm-audit-gate.mjs"), readFileSync(script));
         const globalConfig = join(root, "empty-gitconfig");
         writeFileSync(globalConfig, "");
 
@@ -2327,7 +2401,7 @@ describe("the script as the workflow runs it — `node scripts/ci-npm-audit-gate
         writeFileSync(join(bin, "npm"), '#!/bin/sh\ncat "$(dirname "$0")/report.json"\n', { mode: 0o755 });
         writeFileSync(join(bin, "npm.cmd"), '@type "%~dp0report.json"\r\n');
 
-        const r = spawnSync(process.execPath, [script], { cwd: join(repo, "frontend"), env, encoding: "utf8", timeout: 60_000 });
+        const r = spawnSync(process.execPath, ["scripts/ci-npm-audit-gate.mjs"], { cwd: join(repo, "frontend"), env, encoding: "utf8", timeout: 60_000 });
         const out = String(r.stdout ?? "");
         // `::` defused, so a failure message cannot become an annotation in the CI log.
         const shown = `${out}\n${r.stderr ?? ""}`.replaceAll("::", ": :").slice(0, 4000);
