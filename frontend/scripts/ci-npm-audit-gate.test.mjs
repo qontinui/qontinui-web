@@ -17,6 +17,7 @@
  *   npx vitest run scripts/ci-npm-audit-gate.test.mjs
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -31,11 +32,14 @@ import {
   GateUsageError,
   LOCK_FILE,
   MANIFEST_FILE,
+  RUN_BUDGET_MS,
+  RunOutOfTime,
   STATE,
   WAIVERS_FILE,
   auditCommand,
   auditEnv,
   auditSpawnOptions,
+  budgeted,
   exitForError,
   escapeAnnotation,
   gitReadFile,
@@ -45,6 +49,7 @@ import {
   logLine,
   main,
   makeDateReader,
+  makeDeadline,
   makeRealGit,
   npmAudit,
   parseAudit,
@@ -55,6 +60,7 @@ import {
   resolveBase,
   runGate,
   scopeOf,
+  shownSeverity,
   summaryBlock,
 } from "./ci-npm-audit-gate.mjs";
 
@@ -175,6 +181,25 @@ const changed = (baseReport, headReport, waivers, dates) =>
 
 const linesWith = (r, ...parts) => r.lines.filter((l) => parts.every((p) => l.includes(p)));
 const statesIn = (line) => Object.values(STATE).filter((s) => line.includes(s));
+
+// ============================================ the exit codes and the states
+
+describe("the exit codes and the failure states — what the header, the workflow and the log promise", () => {
+  // Literals, not EXIT.x: the other tests compare against EXIT itself, so a
+  // changed code would move both sides and pass. These pin the documented values.
+  it("pins every exit code to its documented number", () => {
+    expect(EXIT).toEqual({ pass: 0, noVerdict: 1, usage: 2, diff: 3, absolute: 4, both: 5 });
+  });
+
+  it("pins every failure state to its documented words", () => {
+    expect(STATE).toEqual({
+      newAtHead: "new at HEAD",
+      pastGrace: "past grace, no waiver",
+      waiverExpired: "waiver expired",
+      waiverInvalid: "waiver invalid",
+    });
+  });
+});
 
 // ================================================ Phase 2 step 2: the arms
 
@@ -629,11 +654,36 @@ describe("advisory dates — GET api.github.com/advisories/<GHSA>, twice tried",
     expect(r.exitCode).toBe(EXIT.absolute);
     expect([...h.dateCalls].sort()).toEqual([G.a, G.b]);
   });
+
+  it("throws RunOutOfTime on rather than answering { unreadable }, whether the budget ends before a request or before the retry pause", async () => {
+    let t = 0;
+    const answered = fakeFetch([{ status: 200, body: advisoryBody(G.a, daysAgo(9)) }]);
+    const spent = budgeted({ fetch: answered.fetch }, makeDeadline(() => t));
+    t = RUN_BUDGET_MS;
+    const e = await readAdvisoryDate(G.a, { fetch: spent.fetch, headers: {} }).catch((x) => x);
+    expect(e).toBeInstanceOf(RunOutOfTime);
+    expect(e.message).toBe("the gate's 20-minute run budget ran out before an advisory date read; no verdict");
+    expect(answered.calls).toEqual([]);
+    // The first attempt answers 503 inside the budget; the budget is spent before the retry.
+    t = 0;
+    const refused = fakeFetch([{ status: 503 }]);
+    const late = budgeted({ fetch: refused.fetch, sleep: async () => {} }, makeDeadline(() => t));
+    const pause = () => {
+      t = RUN_BUDGET_MS;
+      return late.sleep(1);
+    };
+    const e2 = await readAdvisoryDate(G.a, { fetch: late.fetch, headers: {}, pause }).catch((x) => x);
+    expect(e2).toBeInstanceOf(RunOutOfTime);
+    expect(e2.message).toBe("the gate's 20-minute run budget ran out before a retry pause; no verdict");
+    expect(refused.calls).toHaveLength(1);
+  });
 });
 
 // ================================================================ BASE
 
-function fakeGit({ head = "1".repeat(40), mergeBases = {}, ancestors = [], parent = "2".repeat(40), fetchOk = true } = {}) {
+const SHA_RE = /^[0-9a-f]{40}$/;
+
+function fakeGit({ head = "1".repeat(40), mergeBases = {}, ancestors = [], parent = "2".repeat(40), fetchOk = true, mainTip = "6".repeat(40) } = {}) {
   const calls = [];
   return {
     calls,
@@ -641,8 +691,14 @@ function fakeGit({ head = "1".repeat(40), mergeBases = {}, ancestors = [], paren
       calls.push(["revParse", rev]);
       return rev === "HEAD" ? head : rev === "HEAD^" ? parent : null;
     },
-    fetch(refspecs, opts) {
-      calls.push(["fetch", refspecs, opts]);
+    remoteTip(ref) {
+      calls.push(["remoteTip", ref]);
+      return ref === "refs/heads/main" ? mainTip : null;
+    },
+    fetch(shas, opts) {
+      calls.push(["fetch", shas, opts]);
+      const bad = shas.find((s) => !SHA_RE.test(s));
+      if (bad !== undefined) throw new Error(`fetch of ${bad}: the gate fetches commits by sha only`);
       return fetchOk;
     },
     isShallow: () => false,
@@ -677,9 +733,51 @@ describe("resolveBase — BASE for each Actions event", () => {
   });
 
   it("refuses an unknown BASE on a non-trunk ref rather than comparing the last commit", () => {
-    expect(() => resolveBase({ eventName: "push", ref: "refs/heads/merge-candidate/x" }, fakeGit({ fetchOk: false }))).toThrow(GateUsageError);
+    const ref = "refs/heads/merge-candidate/x";
+    expect(() => resolveBase({ eventName: "push", ref }, fakeGit({ fetchOk: false }))).toThrow(
+      new GateUsageError(`UNKNOWN BASE for ${ref}: could not fetch origin/main ${"6".repeat(40)}`),
+    );
+    expect(() => resolveBase({ eventName: "push", ref }, fakeGit({ mainTip: null }))).toThrow(
+      `UNKNOWN BASE for ${ref}: could not read origin's refs/heads/main (git ls-remote)`,
+    );
+  });
+
+  it("fetches main by the sha origin names for it, and takes the merge-base with that sha", () => {
+    const tip = "6".repeat(40);
+    const m = "5".repeat(40);
+    const git = fakeGit({ mergeBases: { [tip]: m } });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/merge-candidate/x" }, git)).toEqual({ base: m, how: `merge-base of HEAD with origin/main ${tip}` });
+    expect(git.calls.filter((x) => x[0] !== "revParse")).toEqual([
+      ["fetch", ["1".repeat(40)], { depth: 2, refetch: true }],
+      ["remoteTip", "refs/heads/main"],
+      ["fetch", [tip], { depth: 2 }],
+      ["mergeBase", "1".repeat(40), tip],
+    ]);
+  });
+
+  it("refuses an event sha that is not 40 lowercase hex characters before any git call, and allows a new branch's all-zero `before`", () => {
+    const head = "3".repeat(40);
+    for (const ctx of [
+      { eventName: "pull_request", prBaseSha: "abc1234" },
+      { eventName: "pull_request", prBaseSha: head, prHeadSha: "A".repeat(40) },
+      { eventName: "push", ref: "refs/heads/main", before: "refs/heads/main" },
+      { eventName: "push", ref: "refs/heads/main", before: `--upload-pack=x${"0".repeat(25)}` },
+    ]) {
+      const git = fakeGit();
+      expect(() => resolveBase(ctx, git)).toThrow(GateUsageError);
+      expect(() => resolveBase(ctx, git)).toThrow("is not a full commit sha (40 lowercase hex characters)");
+      expect(git.calls).toEqual([]);
+    }
+    const tip = "6".repeat(40);
+    const m = "5".repeat(40);
+    const git = fakeGit({ mergeBases: { [tip]: m } });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: "0".repeat(40) }, git)).toEqual({ base: m, how: `merge-base of HEAD with origin/main ${tip}` });
+    expect(git.calls.some((x) => x[0] === "fetch" && x[1].includes("0".repeat(40)))).toBe(false);
   });
 });
+
+/** A fixture commit's sha: the sha-1 of its name, so a test names commits and the gate still sees full shas. */
+const shaOf = (name) => createHash("sha1").update(name).digest("hex");
 
 /** A linear history `tag-0` (the root, or a child of `root`) .. `tag-(n-1)` (the tip). */
 function chain(tag, n, root = null) {
@@ -688,46 +786,68 @@ function chain(tag, n, root = null) {
   return parents;
 }
 
-const MAIN_SPEC = "+refs/heads/main:refs/remotes/origin/main";
-const MAIN_TRACKING = "refs/remotes/origin/main";
-
 /**
- * The job's shallow clone behind resolveBase's git interface. `parents` is the
- * remote's commit graph (sha -> parent shas, first parent first); the clone
- * starts as actions/checkout leaves it, holding HEAD alone, and its shallow
- * boundary is every held commit whose parents it does not hold. fetch() keeps
- * the contract resolveBase states: `depth: N` holds N commits from each tip and
- * skips a tip already held unless `refetch`; `deepen: N` holds N more commits
- * below every boundary commit; `depth: "unshallow"` holds everything. Each
- * answer comes from what is held, never through the boundary.
+ * The job's shallow clone behind resolveBase's git interface, modelling what
+ * git does rather than what the gate's comments say. `parents` is the remote's
+ * commit graph by name (name -> parent names, first parent first); the
+ * interface speaks shas, shaOf(name), and fetch() refuses anything else. The
+ * clone starts as actions/checkout leaves it, holding HEAD alone, and its
+ * shallow boundary is every held commit whose parents it does not hold.
+ * fetch() runs makeRealGit's rules over git's:
+ *   - a depth fetch leaves out a sha already held unless `refetch` (the
+ *     cat-file filter), and fetches nothing when none is left;
+ *   - on a clone that is not shallow, a depth fetch holds the shas' whole
+ *     history (no --depth flag), and a deepen or an unshallow does nothing;
+ *   - depth N holds the N commits nearest each sha, and the farthest of them
+ *     become boundary even when the clone held them complete: git cuts a held
+ *     commit's history back to the depth;
+ *   - deepen N applies that rule from every boundary commit below the shas,
+ *     N + 1 deep (N more commits); unshallow holds everything;
+ *   - a sha origin does not have fails the fetch.
+ * Every answer comes from what is held, never through the boundary.
  */
 function shallowClone(parents, { head, main = head }) {
+  const names = new Map(Object.keys(parents).map((n) => [shaOf(n), n]));
   const held = new Set([head]);
   const boundary = new Set((parents[head] ?? []).length ? [head] : []);
-  let mainRef = null;
   const calls = [];
-  const holdFrom = (tip, depth) => {
+  const applyDepth = (tip, depth) => {
+    const seen = new Set([tip]);
     let layer = [tip];
     for (let gen = 1; layer.length && gen <= depth; gen++) {
       const next = [];
-      for (const c of layer) {
-        const complete = held.has(c) && !boundary.has(c);
-        held.add(c);
+      for (const x of layer) {
+        held.add(x);
+        const ps = parents[x] ?? [];
         if (gen < depth) {
-          boundary.delete(c);
-          next.push(...(parents[c] ?? []));
-        } else if (!complete && (parents[c] ?? []).length) {
-          boundary.add(c);
+          boundary.delete(x);
+          for (const p of ps.filter((q) => !seen.has(q))) {
+            seen.add(p);
+            next.push(p);
+          }
+        } else if (ps.length) {
+          boundary.add(x);
         }
       }
       layer = next;
     }
   };
-  const resolveRef = (r) => (r === MAIN_TRACKING ? mainRef : held.has(r) ? r : null);
-  /** `c` and every held commit below it, never through the boundary. */
-  const reach = (c) => {
+  /** Every commit below `tips` on origin, the tips included. */
+  const below = (tips) => {
     const seen = new Set();
-    const stack = [c];
+    const stack = [...tips];
+    while (stack.length) {
+      const x = stack.pop();
+      if (seen.has(x)) continue;
+      seen.add(x);
+      stack.push(...(parents[x] ?? []));
+    }
+    return seen;
+  };
+  /** `x` and every held commit below it, never through the boundary. */
+  const reach = (x0) => {
+    const seen = new Set();
+    const stack = [x0];
     while (stack.length) {
       const x = stack.pop();
       if (seen.has(x)) continue;
@@ -736,50 +856,63 @@ function shallowClone(parents, { head, main = head }) {
     }
     return seen;
   };
+  const heldName = (sha) => (names.has(sha) && held.has(names.get(sha)) ? names.get(sha) : null);
   return {
     calls,
-    fetches: () => calls.filter((c) => c[0] === "fetch").map((c) => [c[1], c[2]]),
+    fetches: () => calls.filter((x) => x[0] === "fetch").map((x) => [x[1], x[2]]),
     revParse(rev) {
-      if (rev === "HEAD") return head;
-      if (rev === "HEAD^") return boundary.has(head) ? null : (parents[head] ?? [])[0] ?? null;
-      return resolveRef(rev);
-    },
-    fetch(refspecs, opts) {
-      calls.push(["fetch", refspecs, opts]);
-      if (refspecs.includes(MAIN_SPEC)) mainRef = main;
-      if (opts.depth === "unshallow") for (const c of [...boundary]) holdFrom(c, Infinity);
-      else if (opts.deepen !== undefined) for (const c of [...boundary]) holdFrom(c, opts.deepen + 1);
-      else {
-        for (const r of refspecs) {
-          const tip = r === MAIN_SPEC ? main : r;
-          if (!held.has(tip) || opts.refetch) holdFrom(tip, opts.depth);
-        }
+      if (rev === "HEAD") return shaOf(head);
+      const nth = /^HEAD\^([12]?)$/.exec(rev);
+      if (nth) {
+        const p = boundary.has(head) ? undefined : (parents[head] ?? [])[Number(nth[1] || 1) - 1];
+        return p ? shaOf(p) : null;
       }
+      return heldName(rev) ? rev : null;
+    },
+    remoteTip(ref) {
+      calls.push(["remoteTip", ref]);
+      return ref === "refs/heads/main" ? shaOf(main) : null;
+    },
+    fetch(shas, opts) {
+      calls.push(["fetch", shas, opts]);
+      const bad = shas.find((s) => !SHA_RE.test(s));
+      if (bad !== undefined) throw new Error(`fetch of ${bad}: the gate fetches commits by sha only`);
+      const relative = opts.deepen !== undefined || opts.depth === "unshallow";
+      const wanted = relative || opts.refetch ? shas : shas.filter((s) => !heldName(s));
+      if (!wanted.length) return true;
+      if (!boundary.size && relative) return true;
+      if (wanted.some((s) => !names.has(s))) return false;
+      const tips = wanted.map((s) => names.get(s));
+      if (!boundary.size) for (const t of tips) applyDepth(t, Infinity);
+      else if (opts.depth === "unshallow") for (const x of [...tips, ...boundary]) applyDepth(x, Infinity);
+      else if (opts.deepen !== undefined) for (const b of [...boundary].filter((x) => below(tips).has(x))) applyDepth(b, opts.deepen + 1);
+      else for (const t of tips) applyDepth(t, opts.depth);
       return true;
     },
     isShallow: () => boundary.size > 0,
     mergeBase(a, b) {
       calls.push(["mergeBase", a, b]);
-      const ra = resolveRef(a);
-      const rb = resolveRef(b);
+      const ra = heldName(a);
+      const rb = heldName(b);
       if (!ra || !rb) return null;
       const fromB = reach(rb);
-      const common = [...reach(ra)].filter((c) => fromB.has(c));
+      const common = [...reach(ra)].filter((x) => fromB.has(x));
       // The best common ancestors: those below no other common ancestor.
-      const below = new Set();
-      const stack = common.flatMap((c) => (boundary.has(c) ? [] : (parents[c] ?? []).filter((p) => held.has(p))));
+      const under = new Set();
+      const stack = common.flatMap((x) => (boundary.has(x) ? [] : (parents[x] ?? []).filter((p) => held.has(p))));
       while (stack.length) {
         const x = stack.pop();
-        if (below.has(x)) continue;
-        below.add(x);
+        if (under.has(x)) continue;
+        under.add(x);
         if (!boundary.has(x)) stack.push(...(parents[x] ?? []).filter((p) => held.has(p)));
       }
-      return common.filter((c) => !below.has(c)).sort()[0] ?? null;
+      const best = common.filter((x) => !under.has(x)).sort()[0];
+      return best ? shaOf(best) : null;
     },
     isAncestor(a, b) {
       calls.push(["isAncestor", a, b]);
-      const ra = resolveRef(a);
-      const rb = resolveRef(b);
+      const ra = heldName(a);
+      const rb = heldName(b);
       return Boolean(ra && rb && reach(rb).has(ra));
     },
   };
@@ -789,42 +922,69 @@ describe("resolveBase — what a shallow CI clone has to fetch", () => {
   it("needs no deepening for a PR whose base is the merge commit's first parent: the depth-2 refetch of HEAD holds it", () => {
     const parents = { ...chain("m", 10), "p-0": ["m-6"], merge: ["m-9", "p-0"] };
     const git = shallowClone(parents, { head: "merge" });
-    expect(resolveBase({ eventName: "pull_request", prBaseSha: "m-9" }, git)).toEqual({ base: "m-9", how: "merge-base of HEAD with PR base m-9" });
+    expect(resolveBase({ eventName: "pull_request", prBaseSha: shaOf("m-9") }, git)).toEqual({ base: shaOf("m-9"), how: `merge-base of HEAD with PR base ${shaOf("m-9")}` });
     expect(git.fetches()).toEqual([
-      [["merge"], { depth: 2, refetch: true }],
-      [["m-9"], { depth: 1 }],
+      [[shaOf("merge")], { depth: 2, refetch: true }],
+      [[shaOf("m-9")], { depth: 1 }],
     ]);
   });
 
   it("deepens by 50 commits, not the whole history, when the PR base moved past the merge commit's first parent", () => {
     const parents = { ...chain("m", 12), "p-0": ["m-5"], merge: ["m-7", "p-0"] };
     const git = shallowClone(parents, { head: "merge" });
-    expect(resolveBase({ eventName: "pull_request", prBaseSha: "m-11" }, git)).toEqual({ base: "m-7", how: "merge-base of HEAD with PR base m-11" });
+    expect(resolveBase({ eventName: "pull_request", prBaseSha: shaOf("m-11") }, git)).toEqual({ base: shaOf("m-7"), how: `merge-base of HEAD with PR base ${shaOf("m-11")}` });
     expect(git.fetches()).toEqual([
-      [["merge"], { depth: 2, refetch: true }],
-      [["m-11"], { depth: 1 }],
-      [["merge", "m-11"], { deepen: 50 }],
+      [[shaOf("merge")], { depth: 2, refetch: true }],
+      [[shaOf("m-11")], { depth: 1 }],
+      [[shaOf("merge"), shaOf("m-11")], { deepen: 50 }],
     ]);
+  });
+
+  it("takes BASE from the merge commit's first parent when its second parent is the PR head, even ahead of the event's base sha, and fetches nothing more", () => {
+    const parents = { ...chain("m", 12), "p-0": ["m-5"], merge: ["m-11", "p-0"] };
+    const git = shallowClone(parents, { head: "merge" });
+    // The event's base m-7 is an ancestor of the first parent m-11: it is also HEAD's merge-base with m-7.
+    expect(resolveBase({ eventName: "pull_request", prBaseSha: shaOf("m-7"), prHeadSha: shaOf("p-0") }, git)).toEqual({
+      base: shaOf("m-11"),
+      how: `HEAD^1 ${shaOf("m-11")}, the first parent of the merge commit whose second parent is the PR head; the event's base sha is ${shaOf("m-7")}`,
+    });
+    expect(git.fetches()).toEqual([[[shaOf("merge")], { depth: 2, refetch: true }]]);
+    const same = resolveBase({ eventName: "pull_request", prBaseSha: shaOf("m-11"), prHeadSha: shaOf("p-0") }, shallowClone(parents, { head: "merge" }));
+    expect(same).toEqual({ base: shaOf("m-11"), how: `HEAD^1 ${shaOf("m-11")}, the first parent of the merge commit whose second parent is the PR head` });
+  });
+
+  it("takes the merge-base with the event's base sha when HEAD^2 is not the PR head, and when no PR head is given", () => {
+    const parents = { ...chain("m", 12), "p-0": ["m-5"], merge: ["m-11", "p-0"] };
+    const viaMergeBase = { base: shaOf("m-7"), how: `merge-base of HEAD with PR base ${shaOf("m-7")}` };
+    const logs = [];
+    const other = shallowClone(parents, { head: "merge" });
+    expect(resolveBase({ eventName: "pull_request", prBaseSha: shaOf("m-7"), prHeadSha: shaOf("p-9") }, other, (l) => logs.push(l))).toEqual(viaMergeBase);
+    expect(logs).toContain(`npm-audit-gate: BASE is not HEAD^1: HEAD^2 is ${shaOf("p-0")}, not the PR head ${shaOf("p-9")}; using the merge-base with the PR base.`);
+    expect(other.fetches()[1]).toEqual([[shaOf("m-7")], { depth: 1 }]);
+    expect(resolveBase({ eventName: "pull_request", prBaseSha: shaOf("m-7") }, shallowClone(parents, { head: "merge" }))).toEqual(viaMergeBase);
+    expect(() => resolveBase({ eventName: "pull_request", prHeadSha: shaOf("p-9") }, shallowClone(parents, { head: "merge" }))).toThrow(
+      "pull_request event without a base sha",
+    );
   });
 
   it("reaches a multi-commit push's `before` with one bounded deepening, never unshallowing", () => {
     const git = shallowClone(chain("m", 200), { head: "m-199" });
-    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: "m-196" }, git)).toEqual({ base: "m-196", how: "push 'before' m-196" });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: shaOf("m-196") }, git)).toEqual({ base: shaOf("m-196"), how: `push 'before' ${shaOf("m-196")}` });
     expect(git.fetches()).toEqual([
-      [["m-199"], { depth: 2, refetch: true }],
-      [["m-196"], { depth: 1 }],
-      [["m-199", "m-196"], { deepen: 50 }],
+      [[shaOf("m-199")], { depth: 2, refetch: true }],
+      [[shaOf("m-196")], { depth: 1 }],
+      [[shaOf("m-199"), shaOf("m-196")], { deepen: 50 }],
     ]);
   });
 
   it("unshallows only after deepening by 50 and then by 1000 commits has not reached `before`", () => {
     const logs = [];
     const git = shallowClone(chain("m", 1300), { head: "m-1299" });
-    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: "m-100" }, git, (l) => logs.push(l)).base).toBe("m-100");
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: shaOf("m-100") }, git, (l) => logs.push(l)).base).toBe(shaOf("m-100"));
     expect(git.fetches().slice(2)).toEqual([
-      [["m-1299", "m-100"], { deepen: 50 }],
-      [["m-1299", "m-100"], { deepen: 1000 }],
-      [["m-1299", "m-100"], { depth: "unshallow" }],
+      [[shaOf("m-1299"), shaOf("m-100")], { deepen: 50 }],
+      [[shaOf("m-1299"), shaOf("m-100")], { deepen: 1000 }],
+      [[shaOf("m-1299"), shaOf("m-100")], { depth: "unshallow" }],
     ]);
     expect(logs.filter((l) => l.includes("unshallowing"))).toHaveLength(1);
   });
@@ -833,12 +993,28 @@ describe("resolveBase — what a shallow CI clone has to fetch", () => {
     const parents = { ...chain("m", 10), "old-4": ["m-3"], "old-5": ["old-4"] };
     const logs = [];
     const git = shallowClone(parents, { head: "m-9" });
-    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: "old-5" }, git, (l) => logs.push(l))).toEqual({
-      base: "m-8",
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: shaOf("old-5") }, git, (l) => logs.push(l))).toEqual({
+      base: shaOf("m-8"),
       how: "HEAD^ (LAST RESORT)",
     });
-    expect(logs.some((l) => l.includes("push 'before' old-5 is not an ancestor of HEAD (force push?)"))).toBe(true);
+    expect(logs.some((l) => l.includes(`push 'before' ${shaOf("old-5")} is not an ancestor of HEAD (force push?)`))).toBe(true);
     expect(logs.some((l) => l.startsWith("::warning title=npm audit gate::BASE fell back to HEAD^"))).toBe(true);
+  });
+
+  it("fetches main's tip by the sha `git ls-remote` reads for it, deepening with that sha as a tip", () => {
+    const parents = { ...chain("m", 10), "x-0": ["m-6"], "x-1": ["x-0"] };
+    const git = shallowClone(parents, { head: "x-1", main: "m-9" });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/merge-candidate/x" }, git)).toEqual({
+      base: shaOf("m-6"),
+      how: `merge-base of HEAD with origin/main ${shaOf("m-9")}`,
+    });
+    expect(git.calls.filter((x) => x[0] === "remoteTip")).toEqual([["remoteTip", "refs/heads/main"]]);
+    expect(git.fetches()).toEqual([
+      [[shaOf("x-1")], { depth: 2, refetch: true }],
+      [[shaOf("m-9")], { depth: 2 }],
+      [[shaOf("x-1"), shaOf("m-9")], { deepen: 50 }],
+    ]);
+    expect(git.fetches().flatMap(([shas]) => shas).every((s) => SHA_RE.test(s))).toBe(true);
   });
 
   it("refuses a non-trunk ref whose history shares no commit with main, after deepening as far as it goes", () => {
@@ -872,6 +1048,14 @@ describe("output sanitizing — no value can forge a workflow command", () => {
   it("escapeAnnotation() escapes %, CR and LF in a command's message only", () => {
     expect(escapeAnnotation("::error title=t::50%\r\nnext")).toBe("::error title=t::50%25%0D%0Anext");
     expect(escapeAnnotation("plain 50%")).toBe("plain 50%");
+  });
+
+  it("shownSeverity() prints one of npm's own severity words, and anything else as `?`", () => {
+    expect(shownSeverity("high")).toBe("high");
+    expect(shownSeverity("severe")).toBe("?");
+    // The parser's own word for a missing severity is not npm's.
+    expect(shownSeverity("unknown")).toBe("?");
+    expect(shownSeverity("high\n::warning::x")).toBe("?");
   });
 });
 
@@ -1017,6 +1201,264 @@ describe("main — the CLI", () => {
     expect(exitForError(unresolved)).toBe(EXIT.usage);
     expect(exitForError(new Error("git show failed"))).toBe(EXIT.noVerdict);
   });
+
+  it("passes PR_HEAD_SHA to resolveBase: a pull_request run takes BASE from the merge commit's first parent, with one fetch", async () => {
+    const [head, first, second, eventBase] = ["a", "b", "c", "d"].map((x) => x.repeat(40));
+    const revs = { HEAD: head, "HEAD^1": first, "HEAD^2": second, [head]: head, [first]: first };
+    const calls = [];
+    const spawn = (cmd, args) => {
+      calls.push([cmd, ...args]);
+      if (cmd !== "git") return { status: 1, stdout: report([]), stderr: "" };
+      if (args[1] === "--is-shallow-repository") return { status: 0, stdout: "true\n", stderr: "" };
+      if (args[0] === "rev-parse") {
+        const rev = revs[args[3].replace(/\^\{commit\}$/, "")];
+        return rev ? { status: 0, stdout: `${rev}\n`, stderr: "" } : { status: 1, stdout: "", stderr: "" };
+      }
+      if (args[0] === "fetch") return { status: 0, stdout: "", stderr: "" };
+      if (args[0] === "ls-tree") return { status: 0, stdout: tree[args.at(-1)] == null ? "" : `100644 blob x\t${args.at(-1)}\0`, stderr: "" };
+      if (args[0] === "show") return { status: 0, stdout: tree[args[1].slice(args[1].indexOf(":") + 1)], stderr: "" };
+      return { status: 1, stdout: "", stderr: `unexpected git ${args[0]}` };
+    };
+    const env = { PATH: "/bin", GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/7/merge", PR_BASE_SHA: eventBase, PR_HEAD_SHA: second };
+    const out = [];
+    expect(await main([], { spawn, env, write: (t) => out.push(t), fetch: datesFetch() })).toBe(0);
+    expect(out.join("")).toContain(
+      `BASE=${first} (HEAD^1 ${first}, the first parent of the merge commit whose second parent is the PR head; the event's base sha is ${eventBase})`,
+    );
+    expect(calls.filter((x) => x[0] === "git" && x[1] === "fetch")).toHaveLength(1);
+  });
+});
+
+// ============================================================ run budget
+
+/** The workflow that runs the gate, found from this file's own location. */
+const WORKFLOW = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".github", "workflows", "frontend-npm-audit.yml");
+
+/** The `timeout-minutes` set directly under job `job` in a workflow's text: before the next job, or throws. */
+function jobTimeoutMinutes(text, job) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => l.replace(/\s+#.*$/, "") === `  ${job}:`);
+  if (start < 0) throw new Error(`no job ${job}`);
+  for (const l of lines.slice(start + 1)) {
+    if (/^\s*(#|$)/.test(l)) continue;
+    if (/^ {0,2}\S/.test(l)) break;
+    const m = /^ {4}timeout-minutes:\s*(\d+)\s*(#.*)?$/.exec(l);
+    if (m) return Number(m[1]);
+  }
+  throw new Error(`job ${job} sets no timeout-minutes`);
+}
+
+/** What `fn` throws, or null. */
+function thrown(fn) {
+  try {
+    fn();
+  } catch (e) {
+    return e;
+  }
+  return null;
+}
+
+describe("the run budget — the gate ends itself, red, before the job's timeout-minutes can cancel it", () => {
+  it("is 20 minutes, at least 5 minutes under the job's timeout-minutes", () => {
+    expect(RUN_BUDGET_MS).toBe(1200000);
+    // The parser reads the named job's own key, not a neighbour's, and refuses a job that sets none.
+    expect(jobTimeoutMinutes("jobs:\n  a:\n    timeout-minutes: 7\n  b:\n    # c\n    timeout-minutes: 9 # d\n", "b")).toBe(9);
+    expect(() => jobTimeoutMinutes("jobs:\n  a:\n    runs-on: x\n  b:\n    timeout-minutes: 9\n", "a")).toThrow("job a sets no timeout-minutes");
+    const minutes = jobTimeoutMinutes(readFileSync(WORKFLOW, "utf8"), "npm-audit-gate");
+    // A kill at timeout-minutes concludes `cancelled`, which coord's main baseline does not read as red.
+    expect(minutes * 60000).toBeGreaterThanOrEqual(RUN_BUDGET_MS + 5 * 60000);
+  });
+
+  it("makeDeadline: check() passes before the end and throws RunOutOfTime at and after it; cap() is a whole number of ms, at least 1 and at most the time left", () => {
+    let t = 1000;
+    const d = makeDeadline(() => t);
+    expect(d.left()).toBe(RUN_BUDGET_MS);
+    expect(thrown(() => d.check("git fetch"))).toBeNull();
+    expect(d.cap(180000)).toBe(180000);
+    t = 1000 + RUN_BUDGET_MS - 2500.5;
+    expect(thrown(() => d.check("git fetch"))).toBeNull();
+    // 2500.5 ms left: the cap is the whole milliseconds of it.
+    expect(d.cap(180000)).toBe(2500);
+    expect(d.cap(1000.9)).toBe(1000);
+    t = 1000 + RUN_BUDGET_MS - 0.5;
+    expect(thrown(() => d.check("git fetch"))).toBeNull();
+    expect(d.cap(180000)).toBe(1);
+    t = 1000 + RUN_BUDGET_MS;
+    const atEnd = thrown(() => d.check("git fetch"));
+    expect(atEnd).toBeInstanceOf(RunOutOfTime);
+    expect(atEnd.message).toBe("the gate's 20-minute run budget ran out before git fetch; no verdict");
+    // spent() is that error, made and not thrown.
+    const made = d.spent("npm audit finished");
+    expect(made).toBeInstanceOf(RunOutOfTime);
+    expect(made.message).toBe("the gate's 20-minute run budget ran out before npm audit finished; no verdict");
+    expect(d.cap(180000)).toBe(1);
+    t += 60000;
+    expect(thrown(() => d.check("npm audit"))).toBeInstanceOf(RunOutOfTime);
+    let u = 0;
+    const odd = makeDeadline(() => u, 1500);
+    u = 1500;
+    expect(thrown(() => odd.check("x")).message).toBe("the gate's 1500 ms run budget ran out before x; no verdict");
+  });
+
+  it("budgeted spawn: each child is killed at the smaller of its timeout and the time left, none starts once the budget is spent, and a kill after the end is RunOutOfTime", () => {
+    let t = 0;
+    const calls = [];
+    let answer = { status: 0, stdout: "" };
+    let during = () => {};
+    const prims = budgeted(
+      {
+        spawn: (cmd, args, opts) => {
+          calls.push({ cmd, args, opts });
+          during();
+          return answer;
+        },
+      },
+      makeDeadline(() => t),
+    );
+    t = RUN_BUDGET_MS - 5000;
+    expect(prims.spawn("git", ["fetch", "origin"], { timeout: 180000, killSignal: "SIGKILL" })).toBe(answer);
+    expect(calls[0].opts).toEqual({ timeout: 5000, killSignal: "SIGKILL" });
+    t = 0;
+    prims.spawn("git", ["rev-parse"], { timeout: 180000 });
+    prims.spawn("git", ["rev-parse"], {});
+    expect(calls.slice(1).map((x) => x.opts.timeout)).toEqual([180000, RUN_BUDGET_MS]);
+    // What spawnSync returns for a child it killed at its timeout (measured: error.code ETIMEDOUT, signal SIGKILL).
+    const timedOut = () => ({ status: null, signal: "SIGKILL", error: Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" }) });
+    // Killed at its own bound, inside the budget: the child comes back unchanged.
+    answer = timedOut();
+    expect(prims.spawn("git", ["fetch"], { timeout: 180000 })).toBe(answer);
+    // Killed at the time left: the budget's kill, RunOutOfTime, even with the
+    // clock a millisecond short of the end when the child comes back.
+    t = RUN_BUDGET_MS - 5000;
+    during = () => {
+      t = RUN_BUDGET_MS - 1;
+    };
+    const cut = thrown(() => prims.spawn("git", ["fetch"], { timeout: 180000 }));
+    expect(calls.at(-1).opts.timeout).toBe(5000);
+    expect(cut).toBeInstanceOf(RunOutOfTime);
+    expect(cut.message).toBe("the gate's 20-minute run budget ran out before git fetch finished; no verdict");
+    // Cut short, but killed another way inside the budget (its output overflowed maxBuffer): unchanged.
+    t = RUN_BUDGET_MS - 5000;
+    during = () => {
+      t = RUN_BUDGET_MS - 4000;
+    };
+    answer = { status: null, signal: "SIGKILL", error: Object.assign(new Error("spawnSync git ENOBUFS"), { code: "ENOBUFS" }) };
+    expect(prims.spawn("git", ["fetch"], { timeout: 180000 })).toBe(answer);
+    // Killed, at its own bound, after the budget ran out under it: RunOutOfTime.
+    t = 0;
+    answer = timedOut();
+    during = () => {
+      t = RUN_BUDGET_MS;
+    };
+    const late = thrown(() => prims.spawn("git", ["fetch"], { timeout: 180000 }));
+    expect(late).toBeInstanceOf(RunOutOfTime);
+    expect(late.message).toBe("the gate's 20-minute run budget ran out before git fetch finished; no verdict");
+    // Spent: no child starts, and npm's Windows command string is named, never printed.
+    const started = calls.length;
+    expect(thrown(() => prims.spawn("git", ["merge-base", "a", "b"], {})).message).toBe("the gate's 20-minute run budget ran out before git merge-base; no verdict");
+    const npm = thrown(() => prims.spawn(auditCommand("win32").command, [], { shell: true, timeout: 180000 }));
+    expect(npm).toBeInstanceOf(RunOutOfTime);
+    expect(npm.message).toBe("the gate's 20-minute run budget ran out before npm audit; no verdict");
+    expect(calls).toHaveLength(started);
+  });
+
+  it("budgeted sleep and fetch: a pause is cut to the time left, and neither a pause nor a date read starts once the budget is spent", async () => {
+    let t = 0;
+    const slept = [];
+    const fetched = [];
+    const passThrough = { env: { PATH: "/bin" }, write: () => {}, readLocal: () => "", clock: () => t };
+    const prims = budgeted(
+      {
+        ...passThrough,
+        sleep: async (ms) => {
+          slept.push(ms);
+        },
+        fetch: async (url) => {
+          fetched.push(url);
+          return { ok: true };
+        },
+      },
+      makeDeadline(() => t),
+    );
+    for (const k of Object.keys(passThrough)) expect(prims[k]).toBe(passThrough[k]);
+    t = RUN_BUDGET_MS - 3000;
+    await prims.sleep(15000);
+    await prims.sleep(1000);
+    expect(slept).toEqual([3000, 1000]);
+    await prims.fetch("https://api.github.com/advisories/x");
+    expect(fetched).toHaveLength(1);
+    t = RUN_BUDGET_MS;
+    const pause = thrown(() => prims.sleep(15000));
+    expect(pause).toBeInstanceOf(RunOutOfTime);
+    expect(pause.message).toBe("the gate's 20-minute run budget ran out before a retry pause; no verdict");
+    const read = thrown(() => prims.fetch("https://api.github.com/advisories/y"));
+    expect(read).toBeInstanceOf(RunOutOfTime);
+    expect(read.message).toBe("the gate's 20-minute run budget ran out before an advisory date read; no verdict");
+    expect(slept).toEqual([3000, 1000]);
+    expect(fetched).toHaveLength(1);
+  });
+
+  it("runGate lets RunOutOfTime end the run as itself, from the waivers read, an audit, its retry pause or a date read, never as a verdict", async () => {
+    const spent = new RunOutOfTime("the gate's 20-minute run budget ran out before git show; no verdict");
+    const fail = () => {
+      throw spent;
+    };
+    const waiversRead = unchanged(report([]));
+    const readFile = waiversRead.deps.readFile;
+    const fromWaivers = await runGate({ ...waiversRead.deps, readFile: (rev, path) => (path === WAIVERS_FILE ? fail() : readFile(rev, path)) }).catch((e) => e);
+    expect(fromWaivers).toBe(spent);
+    expect(await runGate({ ...unchanged(report([])).deps, audit: fail }).catch((e) => e)).toBe(spent);
+    const retried = unchanged(() => ({ stdout: "not json" }));
+    expect(await runGate({ ...retried.deps, pause: fail }).catch((e) => e)).toBe(spent);
+    expect(retried.audited).toHaveLength(1);
+    expect(await runGate({ ...unchanged(report([high("left-pad")])).deps, readDate: async () => fail() }).catch((e) => e)).toBe(spent);
+    expect(exitForError(spent)).toBe(1);
+  });
+
+  it("main() returns 1, saying the budget ran out, when the budget runs out under a git child or the audit", async () => {
+    /**
+     * main() over a fake clock: `cost(cmd, args)` is what a child takes, in
+     * ms, or "hang" (killed at the timeout it was given, which the clock
+     * measures `skew` ms short).
+     */
+    const run = async (event, cost, skew = 0) => {
+      let t = 0;
+      const { spawn: answer } = fakeSpawn({ [MANIFEST_FILE]: PKG, [LOCK_FILE]: LOCK_A }, report([]));
+      const spawn = (cmd, args, opts) => {
+        const ms = cost(cmd, args);
+        if (ms === "hang") {
+          t += opts.timeout - skew;
+          const error = Object.assign(new Error(`spawnSync ${cmd} ETIMEDOUT`), { code: "ETIMEDOUT" });
+          return { status: null, signal: "SIGKILL", error, stdout: "", stderr: "" };
+        }
+        t += ms;
+        if (cmd === "git" && args[1] === "--is-shallow-repository") return { status: 0, stdout: "true\n", stderr: "" };
+        return answer(cmd, args, opts);
+      };
+      const env = { PATH: "/bin", GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/main", ...event };
+      const out = [];
+      const code = await main([], { spawn, env, clock: () => t, sleep: async () => {}, write: (s) => out.push(s), fetch: datesFetch() });
+      return { code, text: out.join("") };
+    };
+    const push = { GITHUB_EVENT_NAME: "push", PUSH_BEFORE: "b".repeat(40) };
+    // HEAD's rev-parse takes all but a second of the budget, then the fetch hangs: the budget's cap kills it.
+    const slowThenHang = (hangs) => (cmd, args) => (hangs(cmd, args) ? "hang" : cmd === "git" && args[0] === "rev-parse" && args[1] === "--verify" ? RUN_BUDGET_MS - 1000 : 0);
+    const fetchHang = await run(push, slowThenHang((cmd, args) => cmd === "git" && args[0] === "fetch"));
+    expect(fetchHang.code).toBe(1);
+    expect(fetchHang.text).toContain("::error title=npm audit gate::the gate's 20-minute run budget ran out before git fetch finished; no verdict");
+    // The same kill with the clock a millisecond short of the end when the fetch comes back: still the budget's.
+    const skewed = await run(push, slowThenHang((cmd, args) => cmd === "git" && args[0] === "fetch"), 1);
+    expect(skewed.code).toBe(1);
+    expect(skewed.text).toContain("::error title=npm audit gate::the gate's 20-minute run budget ran out before git fetch finished; no verdict");
+    const auditHang = await run({ GITHUB_EVENT_NAME: "schedule" }, slowThenHang((cmd) => cmd !== "git"));
+    expect(auditHang.code).toBe(1);
+    expect(auditHang.text).toContain("::error title=npm audit gate::the gate's 20-minute run budget ran out before npm audit finished; no verdict");
+    // A fetch killed at its own 3-minute bound, well inside the budget, ends the run on git's own failure instead.
+    const ownBound = await run(push, (cmd, args) => (cmd === "git" && args[0] === "fetch" ? "hang" : 0));
+    expect(ownBound.code).toBe(1);
+    expect(ownBound.text).toContain("git fetch failed: spawnSync git ETIMEDOUT");
+    expect(ownBound.text).not.toContain("run budget");
+  });
 });
 
 // ======================================================= the audit child
@@ -1092,36 +1534,82 @@ describe("git reads — repo-relative paths whatever the cwd", () => {
     expect(gitResolveRev("nope", () => ({ status: 1, stdout: "" }))).toBeNull();
   });
 
-  it("never re-fetches a commit it already holds with a depth, and adds depth flags only to a shallow clone", () => {
-    const sha = "5".repeat(40);
+  /** A spawn stand-in for makeRealGit: `held` shas answer cat-file, and the clone is shallow or not. */
+  const gitSpawn = ({ held = [], shallow = true } = {}) => {
     const calls = [];
     const spawn = (cmd, args) => {
       calls.push(args);
-      if (args[0] === "cat-file") return { status: 0, stdout: "" };
-      if (args[1] === "--is-shallow-repository") return { status: 0, stdout: "false\n" };
+      if (args[0] === "cat-file") return { status: held.some((s) => args[2] === `${s}^{commit}`) ? 0 : 1, stdout: "" };
+      if (args[1] === "--is-shallow-repository") return { status: 0, stdout: `${shallow}\n` };
       return { status: 0, stdout: "" };
     };
-    expect(makeRealGit(spawn).fetch([sha], { depth: 1 })).toBe(true);
-    expect(calls.some((a) => a[0] === "fetch")).toBe(false);
-    makeRealGit(spawn).fetch(["+refs/heads/main:refs/remotes/origin/main"], { depth: 2 });
-    expect(calls.find((a) => a[0] === "fetch")).toEqual(["fetch", "--no-tags", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
+    return { spawn, calls, fetches: () => calls.filter((a) => a[0] === "fetch") };
+  };
+
+  it("never re-fetches a commit it already holds with a depth, and adds depth flags only to a shallow clone", () => {
+    const held = "5".repeat(40);
+    const missing = "6".repeat(40);
+    const full = gitSpawn({ held: [held], shallow: false });
+    expect(makeRealGit(full.spawn).fetch([held], { depth: 1 })).toBe(true);
+    expect(full.calls.some((a) => a[0] === "fetch")).toBe(false);
+    expect(makeRealGit(full.spawn).fetch([held, missing], { depth: 2 })).toBe(true);
+    expect(full.fetches()).toEqual([["fetch", "--no-tags", "--quiet", "origin", missing]]);
+    const shallow = gitSpawn({ held: [held] });
+    makeRealGit(shallow.spawn).fetch([held, missing], { depth: 2 });
+    // `refetch` names a held commit on purpose: HEAD, to deepen it from depth 1 to 2.
+    makeRealGit(shallow.spawn).fetch([held], { depth: 2, refetch: true });
+    expect(shallow.fetches()).toEqual([
+      ["fetch", "--no-tags", "--quiet", "--depth=2", "origin", missing],
+      ["fetch", "--no-tags", "--quiet", "--depth=2", "origin", held],
+    ]);
   });
 
   it("deepens with --deepen, naming every tip it is given whether held or not, and only on a shallow clone", () => {
-    const sha = "5".repeat(40);
+    const held = "5".repeat(40);
+    const missing = "6".repeat(40);
     const fetchArgs = (shallow) => {
-      const calls = [];
-      const spawn = (cmd, args) => {
-        calls.push(args);
-        if (args[0] === "cat-file") return { status: 0, stdout: "" };
-        if (args[1] === "--is-shallow-repository") return { status: 0, stdout: `${shallow}\n` };
-        return { status: 0, stdout: "" };
-      };
-      expect(makeRealGit(spawn).fetch([sha, MAIN_SPEC], { deepen: 50 })).toBe(true);
-      return calls.filter((a) => a[0] === "fetch");
+      const g = gitSpawn({ held: [held], shallow });
+      expect(makeRealGit(g.spawn).fetch([held, missing], { deepen: 50 })).toBe(true);
+      return g.fetches();
     };
-    expect(fetchArgs(true)).toEqual([["fetch", "--no-tags", "--quiet", "--deepen=50", "origin", sha, MAIN_SPEC]]);
+    expect(fetchArgs(true)).toEqual([["fetch", "--no-tags", "--quiet", "--deepen=50", "origin", held, missing]]);
     expect(fetchArgs(false)).toEqual([]);
+  });
+
+  it("fetches commits by full sha only: a refspec, a ref, a short or uppercase sha, an option or no commit at all throws before git runs", () => {
+    for (const bad of ["+refs/heads/main:refs/remotes/origin/main", "refs/heads/main", "5".repeat(39), "A".repeat(40), `--upload-pack=x${"0".repeat(25)}`]) {
+      for (const opts of [{ depth: 2 }, { deepen: 50 }, { depth: "unshallow" }, { depth: 2, refetch: true }]) {
+        const g = gitSpawn();
+        expect(() => makeRealGit(g.spawn).fetch(["5".repeat(40), bad], opts)).toThrow(/is not a full commit sha; the gate fetches commits by sha only/);
+        expect(g.calls).toEqual([]);
+      }
+    }
+    const g = gitSpawn();
+    expect(() => makeRealGit(g.spawn).fetch([], { depth: 2 })).toThrow("git fetch: no commit to fetch");
+    expect(g.calls).toEqual([]);
+  });
+
+  it("reads a remote ref's sha with `git ls-remote --exit-code` from the line naming exactly that ref", () => {
+    const tip = "7".repeat(40);
+    const decoy = "8".repeat(40);
+    const answer = (r) => {
+      const calls = [];
+      const git = makeRealGit((cmd, args, opts) => {
+        calls.push({ args, stdio: opts.stdio });
+        return r;
+      });
+      return { tip: git.remoteTip("refs/heads/main"), calls };
+    };
+    // ls-remote matches the tail of every ref: an exact line is taken wherever it is listed.
+    const both = answer({ status: 0, stdout: `${decoy}\trefs/x/refs/heads/main\n${tip}\trefs/heads/main\n` });
+    expect(both.tip).toBe(tip);
+    expect(both.calls).toEqual([{ args: ["ls-remote", "--exit-code", "origin", "refs/heads/main"], stdio: ["ignore", "pipe", "inherit"] }]);
+    expect(answer({ status: 0, stdout: `${decoy}\trefs/x/refs/heads/main\n` }).tip).toBeNull();
+    // Exit 2: no such ref; 128: git could not ask.
+    expect(answer({ status: 2, stdout: "" }).tip).toBeNull();
+    expect(answer({ status: 128, stdout: "" }).tip).toBeNull();
+    expect(() => answer({ status: null, signal: "SIGKILL", stdout: "" })).toThrow(/git ls-remote failed: killed by SIGKILL/);
+    expect(() => answer({ status: 0, stdout: "abc123\trefs/heads/main\n" })).toThrow("git ls-remote: origin's refs/heads/main is abc123, not a full commit sha");
   });
 });
 
@@ -1139,7 +1627,57 @@ describe("isEntryPath — the script runs main() whatever path it was started th
 
 // ================================================= the script as CI runs it
 
+/**
+ * The environment the spawned run gives git and the gate: `base` without any
+ * GIT_* variable, in any case (a git hook running this suite exports GIT_DIR
+ * and GIT_INDEX_FILE, which would point the fixture's git at the hook's own
+ * repository), plus the fixture's isolation: no hooks, no signing, a fixed
+ * identity, no system or global config, and `main` as the first branch.
+ */
+function isolatedGitEnv(base, { hooksPath, globalConfig }) {
+  const env = Object.fromEntries(Object.entries(base).filter(([k]) => !/^GIT_/i.test(k)));
+  const config = [
+    ["core.hooksPath", hooksPath],
+    ["commit.gpgsign", "false"],
+    ["tag.gpgsign", "false"],
+    ["init.defaultBranch", "main"],
+  ];
+  Object.assign(env, {
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: globalConfig,
+    GIT_AUTHOR_NAME: "fixture",
+    GIT_AUTHOR_EMAIL: "fixture@example.invalid",
+    GIT_COMMITTER_NAME: "fixture",
+    GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+    GIT_CONFIG_COUNT: String(config.length),
+  });
+  config.forEach(([key, value], i) => {
+    env[`GIT_CONFIG_KEY_${i}`] = key;
+    env[`GIT_CONFIG_VALUE_${i}`] = value;
+  });
+  return env;
+}
+
+describe("the workflow — what its step hands the gate", () => {
+  it("passes the PR head sha, against which a PR's merge commit is read", () => {
+    expect(readFileSync(WORKFLOW, "utf8").split(/\r?\n/)).toContain("          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}");
+  });
+});
+
 describe("the script as the workflow runs it — `node scripts/ci-npm-audit-gate.mjs` in an Actions schedule run", () => {
+  it("runs git with no GIT_* variable from the caller, so a hook's GIT_DIR or GIT_INDEX_FILE cannot redirect it", () => {
+    const env = isolatedGitEnv(
+      { PATH: "/bin", GIT_DIR: "/elsewhere/.git", GIT_INDEX_FILE: "/elsewhere/index", Git_Work_Tree: "/elsewhere", GITHUB_REF: "refs/heads/main" },
+      { hooksPath: "/no-hooks", globalConfig: "/empty" },
+    );
+    expect(env.GIT_DIR).toBeUndefined();
+    expect(env.GIT_INDEX_FILE).toBeUndefined();
+    expect(env.Git_Work_Tree).toBeUndefined();
+    expect(env.PATH).toBe("/bin");
+    expect(env.GITHUB_REF).toBe("refs/heads/main");
+    expect(env).toMatchObject({ GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/empty", GIT_CONFIG_COUNT: "4", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: "/no-hooks" });
+  });
+
   // The one test that starts the gate the way the workflow does: a child `node`
   // process on the script file itself, so the module's own entry check, main()'s
   // argv, the real git reads and the exit status are all the production ones.
@@ -1171,13 +1709,24 @@ describe("the script as the workflow runs it — `node scripts/ci-npm-audit-gate
         // Invalid: `expires` is no date. An invalid waiver fires the absolute arm on its own.
         const invalid = { ghsa: G.a, package: "left-pad", reason: "fixture", expires: "never", plan: "2026-12-07-fixture-plan", phase: 1 };
         writeFileSync(join(repo, WAIVERS_FILE), JSON.stringify([invalid]));
+        const globalConfig = join(root, "empty-gitconfig");
+        writeFileSync(globalConfig, "");
+
+        // ONE environment for the fixture's git and for the gate: the caller's,
+        // minus GITHUB_TOKEN and every GIT_* variable, plus the fixture's own.
+        const env = isolatedGitEnv(
+          Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "GITHUB_TOKEN")),
+          { hooksPath: hooks, globalConfig },
+        );
+        // One PATH key: Windows spells it Path, and a second spelling would leave the child's choice open.
+        const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+        env[pathKey] = `${bin}${delimiter}${env[pathKey] ?? ""}`;
+        const summary = join(root, "step-summary.md");
+        Object.assign(env, { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "schedule", GITHUB_REF: "refs/heads/main", GITHUB_STEP_SUMMARY: summary });
+
         const git = (...args) => {
-          const r = spawnSync(
-            "git",
-            ["-c", `core.hooksPath=${hooks}`, "-c", "commit.gpgsign=false", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", ...args],
-            { cwd: repo, encoding: "utf8" },
-          );
-          if (r.status !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr}`);
+          const r = spawnSync("git", args, { cwd: repo, env, encoding: "utf8", timeout: 30_000 });
+          if (r.status !== 0) throw new Error(`git ${args[0]} failed: ${r.error?.message ?? r.stderr}`);
         };
         git("init", "-q");
         git("add", "-A");
@@ -1206,18 +1755,12 @@ describe("the script as the workflow runs it — `node scripts/ci-npm-audit-gate
         writeFileSync(join(bin, "npm"), '#!/bin/sh\ncat "$(dirname "$0")/report.json"\n', { mode: 0o755 });
         writeFileSync(join(bin, "npm.cmd"), '@type "%~dp0report.json"\r\n');
 
-        const summary = join(root, "step-summary.md");
-        const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "GITHUB_TOKEN"));
-        // One PATH key: Windows spells it Path, and a second spelling would leave the child's choice open.
-        const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
-        env[pathKey] = `${bin}${delimiter}${env[pathKey] ?? ""}`;
-        Object.assign(env, { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "schedule", GITHUB_REF: "refs/heads/main", GITHUB_STEP_SUMMARY: summary });
-
         const r = spawnSync(process.execPath, [script], { cwd: join(repo, "frontend"), env, encoding: "utf8", timeout: 60_000 });
         const out = String(r.stdout ?? "");
         // `::` defused, so a failure message cannot become an annotation in the CI log.
         const shown = `${out}\n${r.stderr ?? ""}`.replaceAll("::", ": :").slice(0, 4000);
-        expect(r.status, shown).toBe(EXIT.absolute);
+        // A literal: the script's header documents exit 4 for the absolute arm.
+        expect(r.status, shown).toBe(4);
         expect(out, shown).toContain("a schedule run has no change to compare");
         expect(out, shown).toContain("HEAD has 1 advisories");
         expect(out, shown).toContain("waivers from frontend/npm-audit-waivers.json: 0 valid, 0 expired, 1 invalid.");
