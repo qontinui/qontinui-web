@@ -107,8 +107,9 @@
  *
  * The audit. A temp dir (under $RUNNER_TEMP when set) holds ONLY the judged
  * revision's package.json and package-lock.json, and
- *   npm audit --package-lock-only --json --include=dev --include=optional
- *     --include=peer --registry=https://registry.npmjs.org/
+ *   npm audit --package-lock-only --json --offline=false --prefix=.
+ *     --include=dev --include=optional --include=peer
+ *     --registry=https://registry.npmjs.org/
  * runs there: every scope, nothing installed, no lifecycle script run. The
  * child process gets no inherited `npm_config_*` variable (any case), no
  * NODE_ENV and no GITHUB_TOKEN, and its user and global rc files point at two
@@ -118,8 +119,24 @@
  * definitions), so the audit drops the dev scope, while the report's
  * dependency count is computed from the whole tree's inventory and does not
  * move, so the count check below cannot see it.
- * npm audit exits non-zero whenever vulnerabilities exist, so its exit code
- * is NOT the verdict; the parsed report is. Each audit is tried twice. An
+ * Two inputs reach npm that the gate cannot empty, so the command line, npm's
+ * top config layer, settles both:
+ *   - npm's builtin config file, `<npm install dir>/npmrc`, which belongs to
+ *     the machine (a self-hosted runner, a developer's box). `--offline=false`:
+ *     with `offline` set there, npm asks no registry and prints a well-formed
+ *     report with no vulnerabilities and the lock's whole dependency count,
+ *     which the count check accepts (measured, npm 11.21.2).
+ *   - the directories above the temp dir. npm walks up from its cwd to a
+ *     workspace root whose `workspaces` lists the cwd, and adopts that root,
+ *     its lock and its .npmrc (measured: ENOLOCK under a root with no lock
+ *     whose glob matched the gate's `npm-audit-gate-XXXXXX/tree`). `--prefix=.`
+ *     pins the project root to the temp dir. Not `--workspaces=false`, which
+ *     stops the walk too but then audits only the packages a dependency edge
+ *     reaches (measured: an extraneous lodash 4.17.20 went unreported, the
+ *     count unchanged).
+ * npm audit exits 1 when any vulnerability is at or above `audit-level`
+ * (default `low`), so its exit code is NOT the verdict; the parsed report is.
+ * Each audit is tried twice. An
  * audit that cannot run (registry unreachable, lock unreadable, report
  * unparseable, count check failed) is UNKNOWN, never clean: the gate prints
  * `could not audit: <reason>`, lists no advisory, and exits 1.
@@ -137,10 +154,9 @@
  *   - .npmrc drift warnings: the repo's .npmrc (none today) never reaches the
  *     audit. The temp dir holds no .npmrc, and the user and global rc files
  *     are empty, so there is no repo-side audit configuration to watch.
- *   - `--ignore-workspace`: npm's project root is the temp dir (it holds the
- *     package.json), and that dir sits under $RUNNER_TEMP or the OS temp dir,
- *     below no package.json that declares workspaces. The count check is the
- *     second line here, as in the original.
+ *   - `--ignore-workspace`: `--prefix=.` makes the temp dir npm's project
+ *     root, whatever the directories above it declare (the audit, above). The
+ *     count check is the second line here, as in the original.
  *
  * Ported from qontinui-runner scripts/ci-pnpm-audit-gate.mjs at origin/main
  * b5aa206462d0. The plan cites the PR head bd4bbc899 (#3498), which is
@@ -216,11 +232,17 @@ export const LOCK_FILE = "frontend/package-lock.json";
 export const GATED_FILES = [MANIFEST_FILE, LOCK_FILE];
 export const WAIVERS_FILE = "frontend/npm-audit-waivers.json";
 export const AUDIT_REGISTRY = "https://registry.npmjs.org/";
-/** The audit's arguments: constant strings only, because on Windows they pass through a shell. */
+/**
+ * The audit's arguments: constant strings only, because on Windows they pass
+ * through a shell. `--offline=false` and `--prefix=.` outrank npm's builtin
+ * config and its walk up to a workspace root (the header's audit paragraph).
+ */
 export const AUDIT_ARGS = Object.freeze([
   "audit",
   "--package-lock-only",
   "--json",
+  "--offline=false",
+  "--prefix=.",
   "--include=dev",
   "--include=optional",
   "--include=peer",
@@ -1562,7 +1584,8 @@ function gitIsShallow(run) {
 /**
  * makeRealGit's fetch: `shas`, full commit shas only, from origin with no
  * tags. Anything else, a refspec included, throws before git runs, as does an
- * empty list. True when git fetch exits 0, or when there is nothing to fetch.
+ * empty list. True when git fetch exits 0, or when there is nothing to fetch;
+ * a git that fails while reading which shas are held throws.
  */
 function gitFetch(run, isShallow, shas, { depth, deepen, refetch = false }) {
   if (!Array.isArray(shas) || !shas.length) throw new Error("git fetch: no commit to fetch");
@@ -1575,7 +1598,12 @@ function gitFetch(run, isShallow, shas, { depth, deepen, refetch = false }) {
   // naming a held HEAD kept HEAD^), so it keeps every tip it is given.
   const relative = deepen !== undefined || depth === "unshallow";
   if (!relative && !refetch) {
-    shas = shas.filter((s) => run(["cat-file", "-e", `${s}^{commit}`]).status !== 0);
+    // Held is read from `rev-parse --verify --quiet`, which answers 0 (held) or
+    // 1 (not held) and fails any other way. Not `cat-file -e`: under the
+    // ^{commit} peel it exits 128 for a commit not held, as for a git error
+    // (measured, git 2.53.0), and a held commit misread as absent would go to
+    // the depth fetch that cuts its history back.
+    shas = shas.filter((s) => isNegative(run(["rev-parse", "--verify", "--quiet", `${s}^{commit}`]), 1, `git rev-parse ${s}`));
     if (!shas.length) return true;
   }
   const args = ["fetch", "--no-tags", "--quiet"];

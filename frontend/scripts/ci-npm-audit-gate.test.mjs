@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
 
 import {
   AUDIT_ARGS,
@@ -921,7 +922,7 @@ function chain(tag, n, root = null) {
  * shallow boundary is every held commit whose parents it does not hold.
  * fetch() runs makeRealGit's rules over git's:
  *   - a depth fetch leaves out a sha already held unless `refetch` (the
- *     cat-file filter), and fetches nothing when none is left;
+ *     held-commit filter), and fetches nothing when none is left;
  *   - on a clone that is not shallow, a depth fetch holds the shas' whole
  *     history (no --depth flag), and a deepen or an unshallow does nothing;
  *   - depth N holds the N commits nearest each sha, and the farthest of them
@@ -1518,6 +1519,8 @@ describe("main — the CLI", () => {
 
 /** The workflow that runs the gate, found from this file's own location. */
 const WORKFLOW = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".github", "workflows", "frontend-npm-audit.yml");
+/** Frontend CI: the path-filtered workflow that runs this file. */
+const FRONTEND_CI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".github", "workflows", "frontend-ci.yml");
 
 /** The `timeout-minutes` set directly under job `job` in a workflow's text: before the next job, or throws. */
 function jobTimeoutMinutes(text, job) {
@@ -1752,17 +1755,19 @@ describe("the audit child — what npm sees", () => {
   it("runs npm audit over the lock only, every scope, against the public registry", () => {
     // Literals: plan Phase 2 Change 1 names `npm audit --package-lock-only
     // --json --registry=https://registry.npmjs.org/` over every scope, which
-    // the three --include flags give. Built from AUDIT_REGISTRY or AUDIT_ARGS,
-    // the expected values would move with them and pin nothing.
+    // the three --include flags give. --offline=false and --prefix=. outrank
+    // npm's builtin config and its walk up to a workspace root. Built from
+    // AUDIT_REGISTRY or AUDIT_ARGS, the expected values would move with them
+    // and pin nothing.
     expect(AUDIT_REGISTRY).toBe("https://registry.npmjs.org/");
-    expect(AUDIT_ARGS).toEqual(["audit", "--package-lock-only", "--json", "--include=dev", "--include=optional", "--include=peer", "--registry=https://registry.npmjs.org/"]);
+    expect(AUDIT_ARGS).toEqual(["audit", "--package-lock-only", "--json", "--offline=false", "--prefix=.", "--include=dev", "--include=optional", "--include=peer", "--registry=https://registry.npmjs.org/"]);
     expect(auditCommand("linux")).toEqual({
       command: "npm",
-      args: ["audit", "--package-lock-only", "--json", "--include=dev", "--include=optional", "--include=peer", "--registry=https://registry.npmjs.org/"],
+      args: ["audit", "--package-lock-only", "--json", "--offline=false", "--prefix=.", "--include=dev", "--include=optional", "--include=peer", "--registry=https://registry.npmjs.org/"],
       shell: false,
     });
     expect(auditCommand("win32")).toEqual({
-      command: "npm audit --package-lock-only --json --include=dev --include=optional --include=peer --registry=https://registry.npmjs.org/",
+      command: "npm audit --package-lock-only --json --offline=false --prefix=. --include=dev --include=optional --include=peer --registry=https://registry.npmjs.org/",
       args: [],
       shell: true,
     });
@@ -1865,12 +1870,19 @@ describe("git reads — repo-relative paths whatever the cwd", () => {
     expect(() => over(exit(128)).isShallow()).toThrow("git rev-parse --is-shallow-repository failed: exit 128: fatal: x");
   });
 
-  /** A spawn stand-in for makeRealGit: `held` shas answer cat-file, and the clone is shallow or not. */
+  /**
+   * A spawn stand-in for makeRealGit: `held` shas answer `rev-parse --verify
+   * --quiet <sha>^{commit}` as git does (0 printing the sha; 1 and no output
+   * for a commit not held), and the clone is shallow or not.
+   */
   const gitSpawn = ({ held = [], shallow = true } = {}) => {
     const calls = [];
     const spawn = (cmd, args) => {
       calls.push(args);
-      if (args[0] === "cat-file") return { status: held.some((s) => args[2] === `${s}^{commit}`) ? 0 : 1, stdout: "" };
+      if (args[0] === "rev-parse" && args[1] === "--verify") {
+        const sha = held.find((s) => args[3] === `${s}^{commit}`);
+        return sha ? { status: 0, stdout: `${sha}\n`, stderr: "" } : { status: 1, stdout: "", stderr: "" };
+      }
       if (args[1] === "--is-shallow-repository") return { status: 0, stdout: `${shallow}\n` };
       return { status: 0, stdout: "" };
     };
@@ -1893,6 +1905,23 @@ describe("git reads — repo-relative paths whatever the cwd", () => {
       ["fetch", "--no-tags", "--quiet", "--depth=2", "origin", missing],
       ["fetch", "--no-tags", "--quiet", "--depth=2", "origin", held],
     ]);
+  });
+
+  it("reads which shas are held with `git rev-parse --verify --quiet`, and a git that fails there throws instead of fetching", () => {
+    const sha = "5".repeat(40);
+    for (const [r, message] of [
+      [{ status: 128, stdout: "", stderr: "fatal: x" }, `git rev-parse ${sha} failed: exit 128: fatal: x`],
+      [{ status: null, signal: "SIGKILL", stdout: "", stderr: "" }, "git rev-parse failed: killed by SIGKILL"],
+    ]) {
+      const calls = [];
+      const git = makeRealGit((cmd, args) => {
+        calls.push(args);
+        return r;
+      });
+      expect(() => git.fetch([sha], { depth: 2 })).toThrow(message);
+      // The held read is the only command run: no fetch follows a read that failed.
+      expect(calls).toEqual([["rev-parse", "--verify", "--quiet", `${sha}^{commit}`]]);
+    }
   });
 
   it("deepens with --deepen, naming every tip it is given whether held or not, and only on a shallow clone", () => {
@@ -2018,6 +2047,19 @@ function isolatedGitEnv(base, { hooksPath, globalConfig }) {
 describe("the workflow — what its step hands the gate", () => {
   it("passes the PR head sha, against which a PR's merge commit is read", () => {
     expect(readFileSync(WORKFLOW, "utf8").split(/\r?\n/)).toContain("          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}");
+  });
+
+  // Frontend CI runs this file, and it is path-filtered. Without the audit
+  // workflow in both filters, a PR that edits only that workflow runs none of
+  // the tests here that read it (its timeout-minutes, PR_HEAD_SHA), and the
+  // break first fails a later, unrelated frontend PR.
+  it("is in both of Frontend CI's path filters, so a change to it alone runs these tests", () => {
+    const ci = parseYaml(readFileSync(FRONTEND_CI, "utf8"));
+    for (const trigger of ["pull_request", "push"]) {
+      const paths = ci?.on?.[trigger]?.paths;
+      expect(Array.isArray(paths), `frontend-ci.yml has no on.${trigger}.paths list`).toBe(true);
+      expect(paths, `frontend-ci.yml on.${trigger}.paths does not list the audit workflow`).toContain(".github/workflows/frontend-npm-audit.yml");
+    }
   });
 });
 
