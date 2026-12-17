@@ -1,9 +1,12 @@
 /**
  * Unit tests for ci-npm-audit-gate.mjs (plan
  * 2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes,
- * Phase 2 step 2). All I/O is injected: no test touches git, the npm registry
- * or api.github.com, and the clock is injected too. The only real I/O is a
- * temp dir, where npmAudit's own job is to write one.
+ * Phase 2 step 2). All I/O is injected, and the clock too, except in two
+ * places: npmAudit's own job is to write a temp dir, and the last describe
+ * block runs the script as the workflow does (`node
+ * scripts/ci-npm-audit-gate.mjs`, a child process) against a throwaway git
+ * repository and a stand-in `npm`. No test reaches the npm registry or
+ * api.github.com.
  *
  * Collected by vitest (`scripts/*.test.mjs` in vitest.config.ts) under the
  * suite's default jsdom environment: src/test/setup.ts touches `window`, so a
@@ -13,9 +16,10 @@
  *
  *   npx vitest run scripts/ci-npm-audit-gate.test.mjs
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -68,8 +72,9 @@ const G = {
 };
 
 // ------------------------------------------------- npm v2 report fixtures
-// Shapes copied from a real `npm audit --package-lock-only --json` run
-// (npm 11.21.2, auditReportVersion 2) on this repo's lock.
+// Shaped like npm's `auditReportVersion` 2 output: arborist's vuln.js toJSON
+// for a `vulnerabilities` entry, metavuln-calculator's advisory.js for a
+// `via` object.
 
 let source = 1100000;
 /** One advisory object as npm puts it in a `via` list. */
@@ -132,14 +137,19 @@ function harness({ baseLock = LOCK_A, headLock = LOCK_A, audits, waivers, dates 
   const tree = (lock) => (lock === null ? { [MANIFEST_FILE]: PKG } : { [MANIFEST_FILE]: PKG, [LOCK_FILE]: lock });
   const head = tree(headLock);
   if (waivers !== undefined) head[WAIVERS_FILE] = typeof waivers === "string" ? waivers : JSON.stringify(waivers);
-  const revs = { BASE: tree(baseLock), HEAD: head };
-  const h = { audited: [], dateCalls: [], logs: [], pauses: 0 };
+  // Files answer by sha only, as resolveRev names them: a read by the symbolic
+  // rev finds nothing, so every test pins that the gate reads by sha.
+  const bySha = { "sha-BASE": tree(baseLock), "sha-HEAD": head };
+  const h = { audited: [], dateCalls: [], logs: [], pauses: 0, reads: [] };
   h.deps = {
     base: "BASE",
     head: "HEAD",
     now,
-    resolveRev: (rev) => (revs[rev] ? `sha-${rev}` : null),
-    readFile: (rev, path) => revs[rev][path] ?? null,
+    resolveRev: (rev) => (bySha[`sha-${rev}`] ? `sha-${rev}` : null),
+    readFile: (rev, path) => {
+      h.reads.push(rev);
+      return bySha[rev]?.[path] ?? null;
+    },
     audit: (files) => {
       h.audited.push(files);
       const out = audits[files["package-lock.json"]];
@@ -292,6 +302,17 @@ describe("arm 4 — an expired waiver, a waiver more than 30 days out and a waiv
     expect(r30.exitCode).toBe(EXIT.pass);
   });
 
+  it("keeps a waiver valid through its expires day (UTC) at any hour, and counts its 30 days from the UTC day", () => {
+    const list = (expires) => JSON.stringify([waiver(G.a, "left-pad", { expires })]);
+    for (const t of ["2026-12-17T00:00:00.000Z", "2026-12-17T12:00:00.000Z", "2026-12-17T23:59:59.999Z"]) {
+      const at = new Date(t);
+      expect(parseWaivers(list("2026-12-17"), at).valid, t).toHaveLength(1);
+      expect(parseWaivers(list("2026-12-16"), at).expired, t).toHaveLength(1);
+      expect(parseWaivers(list("2027-01-16"), at).valid, t).toHaveLength(1);
+      expect(parseWaivers(list("2027-01-17"), at).problems, t).toHaveLength(1);
+    }
+  });
+
   it("a waiver with no plan is invalid and fails, with the state `waiver invalid`", async () => {
     const noPlan = waiver(G.a, "left-pad");
     delete noPlan.plan;
@@ -358,6 +379,13 @@ describe("arm 5 — an advisory inside its grace warns and passes", () => {
     expect(await at(10, 2)).toBe(EXIT.pass); // updated + 7 = 5 days from now; created + 14 = 4 days from now
     expect(await at(15, 1)).toBe(EXIT.absolute); // created + 14 passed a day ago, however recent the update
     expect(await at(9, 9)).toBe(EXIT.absolute); // no update: created + 7 passed 2 days ago
+  });
+
+  it("keeps an advisory in grace through the last instant of its window, and fails it one millisecond later", async () => {
+    const at = async (now) =>
+      (await runGate(harness({ audits: { [LOCK_A]: report([high("left-pad")]) }, dates: { [G.a]: { created: daysAgo(7), updated: null } }, now }).deps)).exitCode;
+    expect(await at(NOW)).toBe(EXIT.pass);
+    expect(await at(new Date(NOW.getTime() + 1))).toBe(EXIT.absolute);
   });
 });
 
@@ -436,7 +464,7 @@ describe("arm 7 — a failing high's line names its package, GHSA, severity, dat
 
   it("names the update when it moved the advisory's date", async () => {
     const r = await runGate(unchanged(report([high("left-pad")]), undefined, { [G.a]: { created: daysAgo(40), updated: daysAgo(20) } }).deps);
-    expect(linesWith(r, G.a, "published 2026-11-07, updated 2026-11-27 (40d ago)")).toHaveLength(1);
+    expect(linesWith(r, G.a, "published 2026-11-07 (40d ago), updated 2026-11-27")).toHaveLength(1);
   });
 });
 
@@ -536,7 +564,7 @@ describe("advisory dates — GET api.github.com/advisories/<GHSA>, twice tried",
     const { fetch, calls } = fakeFetch([{ status: 503 }, { status: 200, body: advisoryBody(G.a, daysAgo(9), daysAgo(3)) }]);
     let pauses = 0;
     const d = await readAdvisoryDate(G.a, { fetch, headers: {}, pause: () => pauses++ });
-    expect(d).toEqual({ created: daysAgo(9), updated: daysAgo(3) });
+    expect(d).toEqual({ created: daysAgo(9), published: daysAgo(9), reviewed: null, updated: daysAgo(3) });
     expect(calls.map((c) => c.url)).toEqual([`https://api.github.com/advisories/${G.a}`, `https://api.github.com/advisories/${G.a}`]);
     expect(pauses).toBe(1);
   });
@@ -554,6 +582,15 @@ describe("advisory dates — GET api.github.com/advisories/<GHSA>, twice tried",
     expect(await readAdvisoryDate(G.a, { fetch: fakeFetch([{ status: 200, body: advisoryBody(G.a, null) }]).fetch, headers: {} })).toEqual({
       unreadable: "the answer has no readable published_at",
     });
+  });
+
+  it("dates the advisory from GitHub's review when that came after publication, and from publication otherwise", async () => {
+    const read = (extra) =>
+      readAdvisoryDate(G.a, { fetch: fakeFetch([{ status: 200, body: { ...advisoryBody(G.a, daysAgo(30)), ...extra } }]).fetch, headers: {} });
+    expect(await read({ github_reviewed_at: daysAgo(2) })).toEqual({ created: daysAgo(2), published: daysAgo(30), reviewed: daysAgo(2), updated: daysAgo(30) });
+    expect((await read({ github_reviewed_at: daysAgo(31) })).created).toBe(daysAgo(30));
+    expect((await read({ github_reviewed_at: null })).created).toBe(daysAgo(30));
+    expect(await read({ github_reviewed_at: "not a date" })).toMatchObject({ created: daysAgo(30), reviewed: null });
   });
 
   it("sends GitHub's REST headers, and the token only when GITHUB_TOKEN is set", async () => {
@@ -644,6 +681,174 @@ describe("resolveBase — BASE for each Actions event", () => {
   });
 });
 
+/** A linear history `tag-0` (the root, or a child of `root`) .. `tag-(n-1)` (the tip). */
+function chain(tag, n, root = null) {
+  const parents = {};
+  for (let i = 0; i < n; i++) parents[`${tag}-${i}`] = i ? [`${tag}-${i - 1}`] : root ? [root] : [];
+  return parents;
+}
+
+const MAIN_SPEC = "+refs/heads/main:refs/remotes/origin/main";
+const MAIN_TRACKING = "refs/remotes/origin/main";
+
+/**
+ * The job's shallow clone behind resolveBase's git interface. `parents` is the
+ * remote's commit graph (sha -> parent shas, first parent first); the clone
+ * starts as actions/checkout leaves it, holding HEAD alone, and its shallow
+ * boundary is every held commit whose parents it does not hold. fetch() keeps
+ * the contract resolveBase states: `depth: N` holds N commits from each tip and
+ * skips a tip already held unless `refetch`; `deepen: N` holds N more commits
+ * below every boundary commit; `depth: "unshallow"` holds everything. Each
+ * answer comes from what is held, never through the boundary.
+ */
+function shallowClone(parents, { head, main = head }) {
+  const held = new Set([head]);
+  const boundary = new Set((parents[head] ?? []).length ? [head] : []);
+  let mainRef = null;
+  const calls = [];
+  const holdFrom = (tip, depth) => {
+    let layer = [tip];
+    for (let gen = 1; layer.length && gen <= depth; gen++) {
+      const next = [];
+      for (const c of layer) {
+        const complete = held.has(c) && !boundary.has(c);
+        held.add(c);
+        if (gen < depth) {
+          boundary.delete(c);
+          next.push(...(parents[c] ?? []));
+        } else if (!complete && (parents[c] ?? []).length) {
+          boundary.add(c);
+        }
+      }
+      layer = next;
+    }
+  };
+  const resolveRef = (r) => (r === MAIN_TRACKING ? mainRef : held.has(r) ? r : null);
+  /** `c` and every held commit below it, never through the boundary. */
+  const reach = (c) => {
+    const seen = new Set();
+    const stack = [c];
+    while (stack.length) {
+      const x = stack.pop();
+      if (seen.has(x)) continue;
+      seen.add(x);
+      if (!boundary.has(x)) stack.push(...(parents[x] ?? []).filter((p) => held.has(p)));
+    }
+    return seen;
+  };
+  return {
+    calls,
+    fetches: () => calls.filter((c) => c[0] === "fetch").map((c) => [c[1], c[2]]),
+    revParse(rev) {
+      if (rev === "HEAD") return head;
+      if (rev === "HEAD^") return boundary.has(head) ? null : (parents[head] ?? [])[0] ?? null;
+      return resolveRef(rev);
+    },
+    fetch(refspecs, opts) {
+      calls.push(["fetch", refspecs, opts]);
+      if (refspecs.includes(MAIN_SPEC)) mainRef = main;
+      if (opts.depth === "unshallow") for (const c of [...boundary]) holdFrom(c, Infinity);
+      else if (opts.deepen !== undefined) for (const c of [...boundary]) holdFrom(c, opts.deepen + 1);
+      else {
+        for (const r of refspecs) {
+          const tip = r === MAIN_SPEC ? main : r;
+          if (!held.has(tip) || opts.refetch) holdFrom(tip, opts.depth);
+        }
+      }
+      return true;
+    },
+    isShallow: () => boundary.size > 0,
+    mergeBase(a, b) {
+      calls.push(["mergeBase", a, b]);
+      const ra = resolveRef(a);
+      const rb = resolveRef(b);
+      if (!ra || !rb) return null;
+      const fromB = reach(rb);
+      const common = [...reach(ra)].filter((c) => fromB.has(c));
+      // The best common ancestors: those below no other common ancestor.
+      const below = new Set();
+      const stack = common.flatMap((c) => (boundary.has(c) ? [] : (parents[c] ?? []).filter((p) => held.has(p))));
+      while (stack.length) {
+        const x = stack.pop();
+        if (below.has(x)) continue;
+        below.add(x);
+        if (!boundary.has(x)) stack.push(...(parents[x] ?? []).filter((p) => held.has(p)));
+      }
+      return common.filter((c) => !below.has(c)).sort()[0] ?? null;
+    },
+    isAncestor(a, b) {
+      calls.push(["isAncestor", a, b]);
+      const ra = resolveRef(a);
+      const rb = resolveRef(b);
+      return Boolean(ra && rb && reach(rb).has(ra));
+    },
+  };
+}
+
+describe("resolveBase — what a shallow CI clone has to fetch", () => {
+  it("needs no deepening for a PR whose base is the merge commit's first parent: the depth-2 refetch of HEAD holds it", () => {
+    const parents = { ...chain("m", 10), "p-0": ["m-6"], merge: ["m-9", "p-0"] };
+    const git = shallowClone(parents, { head: "merge" });
+    expect(resolveBase({ eventName: "pull_request", prBaseSha: "m-9" }, git)).toEqual({ base: "m-9", how: "merge-base of HEAD with PR base m-9" });
+    expect(git.fetches()).toEqual([
+      [["merge"], { depth: 2, refetch: true }],
+      [["m-9"], { depth: 1 }],
+    ]);
+  });
+
+  it("deepens by 50 commits, not the whole history, when the PR base moved past the merge commit's first parent", () => {
+    const parents = { ...chain("m", 12), "p-0": ["m-5"], merge: ["m-7", "p-0"] };
+    const git = shallowClone(parents, { head: "merge" });
+    expect(resolveBase({ eventName: "pull_request", prBaseSha: "m-11" }, git)).toEqual({ base: "m-7", how: "merge-base of HEAD with PR base m-11" });
+    expect(git.fetches()).toEqual([
+      [["merge"], { depth: 2, refetch: true }],
+      [["m-11"], { depth: 1 }],
+      [["merge", "m-11"], { deepen: 50 }],
+    ]);
+  });
+
+  it("reaches a multi-commit push's `before` with one bounded deepening, never unshallowing", () => {
+    const git = shallowClone(chain("m", 200), { head: "m-199" });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: "m-196" }, git)).toEqual({ base: "m-196", how: "push 'before' m-196" });
+    expect(git.fetches()).toEqual([
+      [["m-199"], { depth: 2, refetch: true }],
+      [["m-196"], { depth: 1 }],
+      [["m-199", "m-196"], { deepen: 50 }],
+    ]);
+  });
+
+  it("unshallows only after deepening by 50 and then by 1000 commits has not reached `before`", () => {
+    const logs = [];
+    const git = shallowClone(chain("m", 1300), { head: "m-1299" });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: "m-100" }, git, (l) => logs.push(l)).base).toBe("m-100");
+    expect(git.fetches().slice(2)).toEqual([
+      [["m-1299", "m-100"], { deepen: 50 }],
+      [["m-1299", "m-100"], { deepen: 1000 }],
+      [["m-1299", "m-100"], { depth: "unshallow" }],
+    ]);
+    expect(logs.filter((l) => l.includes("unshallowing"))).toHaveLength(1);
+  });
+
+  it("falls back to HEAD^, with a warning, after a force push: main's merge-base with the pushed main is HEAD itself", () => {
+    const parents = { ...chain("m", 10), "old-4": ["m-3"], "old-5": ["old-4"] };
+    const logs = [];
+    const git = shallowClone(parents, { head: "m-9" });
+    expect(resolveBase({ eventName: "push", ref: "refs/heads/main", before: "old-5" }, git, (l) => logs.push(l))).toEqual({
+      base: "m-8",
+      how: "HEAD^ (LAST RESORT)",
+    });
+    expect(logs.some((l) => l.includes("push 'before' old-5 is not an ancestor of HEAD (force push?)"))).toBe(true);
+    expect(logs.some((l) => l.startsWith("::warning title=npm audit gate::BASE fell back to HEAD^"))).toBe(true);
+  });
+
+  it("refuses a non-trunk ref whose history shares no commit with main, after deepening as far as it goes", () => {
+    const git = shallowClone({ ...chain("m", 5), ...chain("x", 5) }, { head: "x-4", main: "m-4" });
+    expect(() => resolveBase({ eventName: "push", ref: "refs/heads/merge-candidate/x" }, git)).toThrow(
+      "UNKNOWN BASE for refs/heads/merge-candidate/x: no merge-base between HEAD and origin/main, with the history deepened as far as it goes",
+    );
+  });
+});
+
 // ============================================================ sanitizing
 
 describe("output sanitizing — no value can forge a workflow command", () => {
@@ -699,13 +904,18 @@ describe("main — the CLI", () => {
   const tree = { [MANIFEST_FILE]: PKG, [LOCK_FILE]: LOCK_A };
 
   it("refuses the local evidence doors in GitHub Actions (exit 2) before touching git or npm", async () => {
-    for (const argv of [["--no-base"], ["--waivers", "w.json"], ["--now", "2026-12-24"]]) {
+    for (const argv of [["--no-base"], ["--waivers", "w.json"], ["--now", "2026-12-24"], ["--base", "HEAD"], ["--head", "HEAD~1"]]) {
       const { spawn, calls } = fakeSpawn(tree, report([]));
       const out = [];
       expect(await main(argv, { spawn, env: { GITHUB_ACTIONS: "true" }, write: (t) => out.push(t) })).toBe(EXIT.usage);
       expect(calls).toEqual([]);
-      expect(out.join("")).toContain("is a local evidence door and is refused in GitHub Actions");
+      expect(out.join("")).toContain(`--${argv[0].slice(2)} is a local evidence door and is refused in GitHub Actions`);
     }
+    // `--head HEAD` names what the workflow judges anyway.
+    const { spawn } = fakeSpawn(tree, report([]));
+    const out = [];
+    expect(await main(["--head", "HEAD"], { spawn, env: { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "schedule" }, write: (t) => out.push(t), fetch: datesFetch() })).toBe(EXIT.pass);
+    expect(out.join("")).toContain("a schedule run has no change to compare");
   });
 
   it("judges with a --waivers file and a --now clock, and no npm_config_* or NODE_ENV reaches npm", async () => {
@@ -731,11 +941,17 @@ describe("main — the CLI", () => {
     expect(text).not.toContain("test-token-value");
   });
 
-  it("reads the waivers file from git at HEAD by its repo-relative path", async () => {
+  it("reads the waivers file from git at HEAD's sha by its repo-relative path", async () => {
     const { spawn, calls } = fakeSpawn({ ...tree, [WAIVERS_FILE]: JSON.stringify([waiver(G.a, "left-pad")]) }, report([high("left-pad")]));
     const code = await main(["--no-base", "--now", NOW.toISOString()], { spawn, env: { PATH: "/bin" }, write: () => {}, fetch: datesFetch() });
     expect(code).toBe(EXIT.pass);
-    expect(calls.some((c) => c.cmd === "git" && c.args[0] === "show" && c.args[1] === `HEAD:${WAIVERS_FILE}`)).toBe(true);
+    expect(calls.some((c) => c.cmd === "git" && c.args[0] === "show" && c.args[1] === `${"a".repeat(40)}:${WAIVERS_FILE}`)).toBe(true);
+  });
+
+  it("reads every file by the sha it resolved, never by the symbolic rev, so a moving ref cannot mix two commits", async () => {
+    const h = changed(report([]), report([]));
+    expect((await runGate(h.deps)).exitCode).toBe(EXIT.pass);
+    expect([...new Set(h.reads)].sort()).toEqual(["sha-BASE", "sha-HEAD"]);
   });
 
   it("prints every line through logLine(), so a value cannot start a workflow command", async () => {
@@ -747,6 +963,38 @@ describe("main — the CLI", () => {
     const lines = out.join("").split("\n");
     expect(lines.some((l) => l.trimStart().startsWith("::error title=forged"))).toBe(false);
     expect(lines.join("\n")).not.toContain("##[error]");
+  });
+
+  it("prints a severity that is not one of npm's words as `?`, so a registry value cannot open a line as a workflow command", async () => {
+    const forged = vuln("left-pad", "high", [via("left-pad", G.a, "::error title=forged::x")]);
+    const { spawn } = fakeSpawn(tree, report([forged]));
+    const out = [];
+    const code = await main(["--no-base", "--now", NOW.toISOString()], { spawn, env: { PATH: "/bin" }, write: (t) => out.push(t), fetch: datesFetch() });
+    expect(code).toBe(EXIT.absolute);
+    const lines = out.join("").split("\n");
+    expect(lines.filter((l) => l.trimStart().startsWith("::") && !/^::(error|warning) title=npm audit gate/.test(l))).toEqual([]);
+    expect(lines.some((l) => /^ {2}\? {8}GHSA-2222-3333-4444 {2}left-pad {2}past grace, no waiver/.test(l))).toBe(true);
+  });
+
+  it("keeps a late-reviewed advisory in grace for 7 days from its review, printing both dates", async () => {
+    const run = async (reviewed) => {
+      const { spawn } = fakeSpawn(tree, report([high("left-pad")]));
+      const fetch = async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => ({ ...advisoryBody(G.a, daysAgo(30), reviewed ?? daysAgo(30)), github_reviewed_at: reviewed }),
+        text: async () => "",
+      });
+      const out = [];
+      const code = await main(["--no-base", "--now", NOW.toISOString()], { spawn, env: { PATH: "/bin" }, write: (t) => out.push(t), fetch });
+      return { code, text: out.join("") };
+    };
+    const late = await run(daysAgo(2));
+    expect(late.code).toBe(EXIT.pass);
+    expect(late.text).toContain("in grace until 2026-12-22  published 2026-11-17, reviewed 2026-12-15 (2d ago)  scope");
+    expect((await run(daysAgo(30))).code).toBe(EXIT.absolute);
+    expect((await run(null)).code).toBe(EXIT.absolute);
   });
 
   it("writes the verdict to the step summary when GITHUB_STEP_SUMMARY is set", async () => {
@@ -858,6 +1106,23 @@ describe("git reads — repo-relative paths whatever the cwd", () => {
     makeRealGit(spawn).fetch(["+refs/heads/main:refs/remotes/origin/main"], { depth: 2 });
     expect(calls.find((a) => a[0] === "fetch")).toEqual(["fetch", "--no-tags", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
   });
+
+  it("deepens with --deepen, naming every tip it is given whether held or not, and only on a shallow clone", () => {
+    const sha = "5".repeat(40);
+    const fetchArgs = (shallow) => {
+      const calls = [];
+      const spawn = (cmd, args) => {
+        calls.push(args);
+        if (args[0] === "cat-file") return { status: 0, stdout: "" };
+        if (args[1] === "--is-shallow-repository") return { status: 0, stdout: `${shallow}\n` };
+        return { status: 0, stdout: "" };
+      };
+      expect(makeRealGit(spawn).fetch([sha, MAIN_SPEC], { deepen: 50 })).toBe(true);
+      return calls.filter((a) => a[0] === "fetch");
+    };
+    expect(fetchArgs(true)).toEqual([["fetch", "--no-tags", "--quiet", "--deepen=50", "origin", sha, MAIN_SPEC]]);
+    expect(fetchArgs(false)).toEqual([]);
+  });
 });
 
 describe("isEntryPath — the script runs main() whatever path it was started through", () => {
@@ -870,4 +1135,100 @@ describe("isEntryPath — the script runs main() whatever path it was started th
     expect(isEntryPath(undefined, selfUrl)).toBe(false);
     expect(isEntryPath(self, pathToFileURL(join(dirname(self), "other.mjs")).href, (p) => p)).toBe(false);
   });
+});
+
+// ================================================= the script as CI runs it
+
+describe("the script as the workflow runs it — `node scripts/ci-npm-audit-gate.mjs` in an Actions schedule run", () => {
+  // The one test that starts the gate the way the workflow does: a child `node`
+  // process on the script file itself, so the module's own entry check, main()'s
+  // argv, the real git reads and the exit status are all the production ones.
+  // Its I/O stays local: a throwaway git repository holds the judged tree, and a
+  // stand-in `npm` first on PATH prints a canned report. The report's one
+  // advisory is moderate, so no date is read and api.github.com is never asked.
+  it(
+    "judges the committed tree at HEAD, fails the absolute arm on an invalid waiver with exit 4, and writes the step summary",
+    () => {
+      const script = join(dirname(fileURLToPath(import.meta.url)), "ci-npm-audit-gate.mjs");
+      const root = mkdtempSync(join(tmpdir(), "npm-audit-gate-run-"));
+      try {
+        const repo = join(root, "repo");
+        const bin = join(root, "bin");
+        const hooks = join(root, "no-hooks");
+        mkdirSync(join(repo, "frontend"), { recursive: true });
+        mkdirSync(bin);
+        mkdirSync(hooks);
+        const manifest = { name: "fixture", version: "1.0.0", devDependencies: { "left-pad": "1.0.0" } };
+        const lock = {
+          name: "fixture",
+          version: "1.0.0",
+          lockfileVersion: 3,
+          requires: true,
+          packages: { "": manifest, "node_modules/left-pad": { version: "1.0.0", dev: true } },
+        };
+        writeFileSync(join(repo, MANIFEST_FILE), JSON.stringify(manifest));
+        writeFileSync(join(repo, LOCK_FILE), JSON.stringify(lock));
+        // Invalid: `expires` is no date. An invalid waiver fires the absolute arm on its own.
+        const invalid = { ghsa: G.a, package: "left-pad", reason: "fixture", expires: "never", plan: "2026-12-07-fixture-plan", phase: 1 };
+        writeFileSync(join(repo, WAIVERS_FILE), JSON.stringify([invalid]));
+        const git = (...args) => {
+          const r = spawnSync(
+            "git",
+            ["-c", `core.hooksPath=${hooks}`, "-c", "commit.gpgsign=false", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", ...args],
+            { cwd: repo, encoding: "utf8" },
+          );
+          if (r.status !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr}`);
+        };
+        git("init", "-q");
+        git("add", "-A");
+        git("commit", "-q", "--no-verify", "-m", "fixture");
+        // The working tree now differs from HEAD: the gate must judge what is committed.
+        writeFileSync(join(repo, WAIVERS_FILE), "[]");
+
+        const canned = {
+          auditReportVersion: 2,
+          vulnerabilities: {
+            "left-pad": {
+              name: "left-pad",
+              severity: "moderate",
+              isDirect: true,
+              via: [{ source: 1, name: "left-pad", dependency: "left-pad", title: "fixture advisory", url: `https://github.com/advisories/${G.a}`, severity: "moderate", range: "<1.3.0" }],
+              effects: [],
+              range: "<1.3.0",
+              nodes: ["node_modules/left-pad"],
+              fixAvailable: true,
+            },
+          },
+          metadata: { vulnerabilities: { moderate: 1, total: 1 }, dependencies: { prod: 1, dev: 1, optional: 0, peer: 0, peerOptional: 0, total: 1 } },
+        };
+        writeFileSync(join(bin, "report.json"), JSON.stringify(canned));
+        // Windows runs `npm` through a shell, which finds npm.cmd; elsewhere it is execvp'd.
+        writeFileSync(join(bin, "npm"), '#!/bin/sh\ncat "$(dirname "$0")/report.json"\n', { mode: 0o755 });
+        writeFileSync(join(bin, "npm.cmd"), '@type "%~dp0report.json"\r\n');
+
+        const summary = join(root, "step-summary.md");
+        const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "GITHUB_TOKEN"));
+        // One PATH key: Windows spells it Path, and a second spelling would leave the child's choice open.
+        const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+        env[pathKey] = `${bin}${delimiter}${env[pathKey] ?? ""}`;
+        Object.assign(env, { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "schedule", GITHUB_REF: "refs/heads/main", GITHUB_STEP_SUMMARY: summary });
+
+        const r = spawnSync(process.execPath, [script], { cwd: join(repo, "frontend"), env, encoding: "utf8", timeout: 60_000 });
+        const out = String(r.stdout ?? "");
+        // `::` defused, so a failure message cannot become an annotation in the CI log.
+        const shown = `${out}\n${r.stderr ?? ""}`.replaceAll("::", ": :").slice(0, 4000);
+        expect(r.status, shown).toBe(EXIT.absolute);
+        expect(out, shown).toContain("a schedule run has no change to compare");
+        expect(out, shown).toContain("HEAD has 1 advisories");
+        expect(out, shown).toContain("waivers from frontend/npm-audit-waivers.json: 0 valid, 0 expired, 1 invalid.");
+        expect(out, shown).toContain("must be a real date written YYYY-MM-DD");
+        const written = readFileSync(summary, "utf8");
+        expect(written, shown).toContain("### npm audit gate");
+        expect(written, shown).toContain("FAIL: arm(s) fired: absolute (exit 4).");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
 });
