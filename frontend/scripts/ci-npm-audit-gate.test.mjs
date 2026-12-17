@@ -814,18 +814,123 @@ describe("parseAudit — npm's auditReportVersion 2 report", () => {
 });
 
 describe("the count check — the report must cover every package the lock lists", () => {
-  it("fails as UNKNOWN when the report counts fewer dependencies than the lock lists", async () => {
+  it("fails as UNKNOWN when the report counts fewer dependencies than the lock lists, and is not tried twice", async () => {
     const h = unchanged(report([], 1));
     const r = await runGate(h.deps);
     expect(r.exitCode).toBe(EXIT.noVerdict);
     expect(r.lines.join("\n")).toContain("could not audit: the report counts 1 dependencies but frontend/package-lock.json lists 2 packages");
-    expect(h.audited).toHaveLength(2);
+    // npm takes the count from the tree it loads from the lock, so a second attempt would count the same.
+    expect(h.audited).toHaveLength(1);
+    expect(h.pauses).toBe(0);
   });
 
   it("counts lock packages without the root or link entries", () => {
     const packages = { "": { name: "root" }, "node_modules/a": {}, "node_modules/b": { dev: true }, "node_modules/c": { link: true, resolved: "c" } };
     expect(lockPackageCount(packages)).toBe(2);
     expect(() => parseLock('{"lockfileVersion":1,"dependencies":{}}')).toThrow(/no `packages` map/);
+  });
+});
+
+// ===================================== the remedy that fits a refusal
+
+/** The error `f` throws; fails the test when it throws none. */
+function thrownBy(f) {
+  try {
+    f();
+  } catch (e) {
+    return e;
+  }
+  throw new Error("expected a throw");
+}
+
+const NO_PACKAGES_MAP = '{"lockfileVersion":1,"dependencies":{}}';
+const NO_PACKAGES_WHY = "frontend/package-lock.json is unreadable: it has no `packages` map (lockfileVersion 1; versions 2 and 3 carry one)";
+const OTHER_SHAPE = JSON.stringify({ auditReportVersion: 1, advisories: {}, metadata: {} });
+const NO_GHSA = () => report([vuln("x", "high", [via("x", G.a, "high", { url: "https://npmjs.com/advisories/1234" })])]);
+/** What spawnSync returns for npm it could not start, or killed: an error with its code. */
+const spawnError = (code) => ({ error: Object.assign(new Error(`spawnSync npm ${code}`), { code }) });
+
+describe("the remedy a could-not-audit line gives — a re-run, or, for a refusal a re-run meets again, its cause or a person", () => {
+  // Literals: the remedy is what the reader of a red run acts on.
+  const RERUN = "(UNKNOWN; re-run the job, and if the npm registry is down, wait for it)";
+  const FIX_AT_HEAD = "(UNKNOWN; a re-run meets the same refusal, so fix what it names first)";
+  const BY_HAND_AT_BASE =
+    "(UNKNOWN; a re-run meets the same refusal, so the diff arm cannot be judged against this BASE: a person judges what this change introduces)";
+
+  it("classes each refusal where it is raised: the lock, a report's shape and an advisory with no GHSA repeat; text that is not JSON and npm's error do not", () => {
+    expect(new AuditUnreadable("x").repeats).toBe(false);
+    expect(thrownBy(() => parseLock("lockfile: no")).repeats).toBe(true);
+    expect(thrownBy(() => parseLock(NO_PACKAGES_MAP)).repeats).toBe(true);
+    expect(thrownBy(() => parseAudit("{not json")).repeats).toBe(false);
+    expect(thrownBy(() => parseAudit('{"error":{"code":"E503","summary":"Service Unavailable"}}')).repeats).toBe(false);
+    expect(thrownBy(() => parseAudit('"a string"')).repeats).toBe(true);
+    expect(thrownBy(() => parseAudit(OTHER_SHAPE)).repeats).toBe(true);
+    expect(thrownBy(() => parseAudit(JSON.stringify({ auditReportVersion: 2, metadata: {} }))).repeats).toBe(true);
+    expect(thrownBy(() => parseAudit(JSON.stringify({ auditReportVersion: 2, vulnerabilities: {} }))).repeats).toBe(true);
+    expect(thrownBy(() => parseAudit(JSON.stringify({ auditReportVersion: 2, vulnerabilities: {}, metadata: {} }))).repeats).toBe(true);
+    expect(thrownBy(() => parseAudit(report([{ name: "x", severity: "high", nodes: [] }]))).repeats).toBe(true);
+    expect(thrownBy(() => parseAudit(report([vuln("x", "high", [42])]))).repeats).toBe(true);
+    expect(thrownBy(() => parseAudit(NO_GHSA())).repeats).toBe(true);
+  });
+
+  it.each([
+    ["a lock that does not parse", { headLock: "lockfile: no", audits: {} }, 0],
+    ["a lock with no packages map", { headLock: NO_PACKAGES_MAP, audits: {} }, 0],
+    ["a report of another shape", { audits: { [LOCK_A]: OTHER_SHAPE } }, 1],
+    ["a report of another shape, with npm stderr", { audits: { [LOCK_A]: () => ({ stdout: OTHER_SHAPE, stderr: "npm warn config" }) } }, 1],
+    ["a high advisory with no GHSA", { audits: { [LOCK_A]: NO_GHSA() } }, 1],
+    ["a count short of the lock's", { audits: { [LOCK_A]: report([], 1) } }, 1],
+    ["npm missing (ENOENT)", { audits: { [LOCK_A]: () => spawnError("ENOENT") } }, 1],
+    ["npm not executable (EACCES)", { audits: { [LOCK_A]: () => spawnError("EACCES") } }, 1],
+  ])("tries %s once, and at HEAD tells the reader to fix it, not to re-run", async (_label, opts, attempts) => {
+    const h = harness(opts);
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(EXIT.noVerdict);
+    expect(h.audited).toHaveLength(attempts);
+    expect(h.pauses).toBe(0);
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0]).toContain(`(the HEAD audit) ${FIX_AT_HEAD}. This is not a clean result: `);
+    expect(r.lines[0]).not.toContain("re-run the job");
+  });
+
+  it.each([
+    ["text that is not JSON", () => ({ stdout: "{not json" })],
+    ["npm's error object (registry unreachable)", () => ({ stdout: '{"message":"request failed, reason: connect ECONNREFUSED 127.0.0.1:9","error":{"summary":"","detail":""}}' })],
+    ["a child killed at its timeout (ETIMEDOUT)", () => spawnError("ETIMEDOUT")],
+  ])("tries %s twice, and tells the reader to re-run", async (_label, answer) => {
+    const h = harness({ audits: { [LOCK_A]: answer } });
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(EXIT.noVerdict);
+    expect(h.audited).toHaveLength(2);
+    expect(h.pauses).toBe(1);
+    expect(r.lines[0]).toContain(`(the HEAD audit) ${RERUN}. This is not a clean result: `);
+  });
+
+  it("at BASE, a refusal a re-run meets again says the diff arm cannot be judged against that BASE, and a person judges the change", async () => {
+    // HEAD's one high is waived, so the absolute arm fires on nothing; BASE's lock has no packages map, so npm never runs for it.
+    const h = harness({ baseLock: NO_PACKAGES_MAP, headLock: LOCK_B, audits: { [LOCK_B]: report([high("left-pad")]) }, waivers: [waiver(G.a, "left-pad")] });
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(EXIT.noVerdict);
+    expect(r.lines).toEqual([
+      `npm-audit-gate: FAIL (no verdict) — could not audit: ${NO_PACKAGES_WHY} (the BASE audit) ${BY_HAND_AT_BASE}. ` +
+        "This is not a clean result: HEAD's audit was read and the absolute arm fired on nothing, but the diff arm, which compares HEAD's " +
+        "advisories with BASE's, could not be judged, so no advisory is listed.",
+    ]);
+    expect(h.audited.map((f) => f["package-lock.json"])).toEqual([LOCK_B]);
+  });
+
+  it("at BASE, beside an absolute arm that fires, shows the diff arm UNKNOWN with the same remedy", async () => {
+    const r = await runGate(harness({ baseLock: NO_PACKAGES_MAP, headLock: LOCK_B, audits: { [LOCK_B]: report([high("left-pad")]) } }).deps);
+    expect(r.exitCode).toBe(EXIT.absolute);
+    expect(r.lines.filter((l) => l.startsWith("  UNKNOWN: "))).toEqual([
+      `  UNKNOWN: could not audit: ${NO_PACKAGES_WHY} (the BASE audit) ${BY_HAND_AT_BASE}; this arm was not judged.`,
+    ]);
+  });
+
+  it("at BASE, a refusal from the registry keeps the re-run remedy", async () => {
+    const r = await runGate(changed("{not json", report([high("left-pad")]), [waiver(G.a, "left-pad")]).deps);
+    expect(r.exitCode).toBe(EXIT.noVerdict);
+    expect(r.lines[0]).toContain(`(the BASE audit) ${RERUN}. This is not a clean result: `);
   });
 });
 
