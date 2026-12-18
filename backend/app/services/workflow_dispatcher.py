@@ -217,27 +217,51 @@ def _runners(n: int) -> str:
     return "1 runner" if n == 1 else f"{n} runners"
 
 
+def _probes_may_help(outcome: NoCapableDeviceOutcome) -> bool:
+    """Whether waiting for the credential probes COULD change coord's answer.
+
+    Coord counts every online runner without the probe marker whenever ANY
+    ``cred:`` token is required, whatever else is missing, and a probe can add
+    a ``cred:*`` token and nothing else. So an unprobed runner is worth waiting
+    for only when every missing token is ``cred:*``: for ``gpu`` + ``cred:gh``
+    the probes finish and the answer is the same. An empty ``missing`` counts
+    too: every required token is held by some runner, so the answer can still
+    change when an unprobed one reports.
+
+    NECESSARY, not SUFFICIENT: coord counts across ALL online runners, not only
+    ones that could hold the non-credential tokens, so "may help" is the most a
+    client can say; narrowing the count is coord's. Mirrors ``probesMayHelp`` in
+    ``frontend/src/lib/runner/no-capable.ts``."""
+    return outcome.unprobed_online_devices > 0 and all(
+        token.startswith("cred:") for token in outcome.missing
+    )
+
+
 def _no_capable_message(outcome: NoCapableDeviceOutcome) -> str:
     """The ``no_capable_device`` copy, naming coord's counts when they explain
-    the refusal: online runners still owing the credential probes, and capable
-    runners last seen too long ago to count as offline-but-coming-back."""
+    the refusal: online runners still owing the credential probes (only when a
+    probe can change the answer), and capable runners last seen too long ago to
+    count as offline-but-coming-back."""
     missing = f" (missing: {', '.join(outcome.missing)})" if outcome.missing else ""
     parts = [f"No online runner of yours can run this{missing}."]
-    if outcome.unprobed_online_devices:
+    probes_may_help = _probes_may_help(outcome)
+    if probes_may_help:
         n = outcome.unprobed_online_devices
         parts.append(
             f"{_runners(n)} online {'has' if n == 1 else 'have'} not yet run "
             "the credential probes this work needs; retry once "
             f"{'it has' if n == 1 else 'they have'}."
         )
-    if outcome.stale_capable:
+    if outcome.stale_capable > 0:
         n = outcome.stale_capable
         parts.append(
             f"{_runners(n)} able to take this work {'was' if n == 1 else 'were'} last "
             "seen too long ago to wait for."
         )
-    if not outcome.unprobed_online_devices:
-        # With a runner online but unprobed, "start one" is the wrong advice.
+    if not probes_may_help or outcome.stale_capable > 0:
+        # "Start one" is wrong only while the runners that could take this are
+        # online and merely owe a probe; a quiet capable runner or a missing
+        # non-credential capability still needs a machine brought up.
         parts.append("Start a runner so it connects, then retry.")
     return " ".join(parts)
 

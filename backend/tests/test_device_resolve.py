@@ -804,13 +804,38 @@ async def test_auto_pick_maps_no_capable_device(
     [
         (
             NoCapableDeviceOutcome(
-                missing=["os:windows"], online_devices=2, unprobed_online_devices=1
+                missing=["cred:gh"], online_devices=2, unprobed_online_devices=1
             ),
             [
-                "(missing: os:windows)",
+                "(missing: cred:gh)",
                 "1 runner online has not yet run the credential probes",
             ],
-            ["last seen"],
+            ["last seen", "Start a runner"],
+        ),
+        (
+            # A probe can add cred:gh and nothing else, so the unprobed runners
+            # are not worth waiting for: no gpu will appear.
+            NoCapableDeviceOutcome(
+                missing=["gpu", "cred:gh"], online_devices=2, unprobed_online_devices=2
+            ),
+            ["(missing: gpu, cred:gh)", "Start a runner so it connects"],
+            ["credential probes", "retry once"],
+        ),
+        (
+            # The credential token first: the rule reads every missing token,
+            # not the first one.
+            NoCapableDeviceOutcome(
+                missing=["cred:gh", "gpu"], online_devices=2, unprobed_online_devices=2
+            ),
+            ["(missing: cred:gh, gpu)", "Start a runner so it connects"],
+            ["credential probes", "retry once"],
+        ),
+        (
+            NoCapableDeviceOutcome(
+                missing=["os:windows"], online_devices=2, unprobed_online_devices=1
+            ),
+            ["(missing: os:windows)", "Start a runner so it connects"],
+            ["credential probes"],
         ),
         (
             NoCapableDeviceOutcome(missing=[], online_devices=0, stale_capable=3),
@@ -833,6 +858,8 @@ async def test_auto_pick_maps_no_capable_device(
             ["credential probes"],
         ),
         (
+            # Waiting for the probe does not bring back the quiet runner, so
+            # the advice to start one stays.
             NoCapableDeviceOutcome(
                 missing=[],
                 online_devices=1,
@@ -842,9 +869,10 @@ async def test_auto_pick_maps_no_capable_device(
             [
                 "1 runner online has not yet run the credential probes this "
                 "work needs; retry once it has. 1 runner able to take this "
-                "work was last seen too long ago to wait for."
+                "work was last seen too long ago to wait for. "
+                "Start a runner so it connects, then retry."
             ],
-            ["Start a runner"],
+            [],
         ),
         (
             NoCapableDeviceOutcome(missing=[], online_devices=0),
@@ -852,7 +880,17 @@ async def test_auto_pick_maps_no_capable_device(
             ["credential probes", "last seen"],
         ),
     ],
-    ids=["unprobed", "stale", "unprobed-plural", "stale-singular", "both", "neither"],
+    ids=[
+        "unprobed",
+        "unprobed-mixed-with-a-non-cred-token",
+        "unprobed-cred-token-first-then-a-non-cred-token",
+        "unprobed-non-cred-token",
+        "stale",
+        "unprobed-plural",
+        "stale-singular",
+        "both",
+        "neither",
+    ],
 )
 async def test_no_capable_device_names_coords_counts(
     monkeypatch: pytest.MonkeyPatch,

@@ -1152,6 +1152,24 @@ describe("dispatchTargetFrom — where NEW placeable work goes", () => {
     }
   );
 
+  it("no capable runner does not say to wait for probes that cannot supply what is missing", () => {
+    // `gpu cred:gh`: coord counts the unprobed boxes, but no probe adds a gpu.
+    const out = dispatchTargetFrom({
+      ...base,
+      resolution: {
+        status: "no_capable",
+        missing: ["gpu", "cred:gh"],
+        onlineDevices: 2,
+        staleCapable: 1,
+        unprobedOnlineDevices: 2,
+        pinReleased: null,
+      },
+    });
+    expect(out.message).toBe(
+      "None of your runners is online and able to take new work. 1 runner able to take this work was last seen too long ago to wait for."
+    );
+  });
+
   it("a move off the pick is announced even when coord gives no reason", () => {
     const out = dispatchTargetFrom({
       ...base,

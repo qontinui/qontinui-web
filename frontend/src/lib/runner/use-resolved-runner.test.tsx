@@ -159,6 +159,33 @@ describe("resolve client", () => {
         pinReleased: null,
       },
     ],
+    // A count that is not a whole number above 0 reads as 0 (coord sends a
+    // `usize`): never "1.5 runners online" or a negative count.
+    [
+      {
+        outcome: "no_capable_device",
+        missing: [],
+        online_devices: 1.5,
+        stale_capable: -1,
+        unprobed_online_devices: "2",
+      },
+      {
+        status: "no_capable",
+        missing: [],
+        onlineDevices: 0,
+        staleCapable: 0,
+        unprobedOnlineDevices: 0,
+        pinReleased: null,
+      },
+    ],
+    [
+      { outcome: "all_capable_offline", capable_offline: -3 },
+      { status: "all_offline", capableOffline: 0, pinReleased: null },
+    ],
+    [
+      { outcome: "all_capable_at_capacity", capable_devices: 2.5 },
+      { status: "all_at_capacity", capableDevices: 0, pinReleased: null },
+    ],
     // A pin code this build predates is coord's answer, verbatim — the
     // refused or released pin still reads as one, never as "malformed".
     [

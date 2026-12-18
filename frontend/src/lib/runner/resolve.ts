@@ -19,6 +19,7 @@
 
 import { httpClient } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
+import { wireCount } from "@/lib/runner/no-capable";
 
 export const DEVICE_RESOLVE_PATH = "/api/v1/devices/resolve";
 
@@ -202,10 +203,6 @@ function pinReleased(body: Record<string, unknown>): PinReleased | null {
   return code ? { ...code, detail: str(body.pin_released_detail) } : null;
 }
 
-function count(v: unknown): number {
-  return typeof v === "number" ? v : 0;
-}
-
 /**
  * The typed state for one response body. An outcome tag this build does not
  * know is `unknown_outcome` (named); anything else that is not the contract
@@ -243,10 +240,10 @@ export function parseDeviceResolve(body: unknown): ResolvedRunnerState {
       return {
         status: "no_capable",
         missing: strList(b.missing),
-        onlineDevices: count(b.online_devices),
+        onlineDevices: wireCount(b.online_devices),
         // 0 from a coord that predates the fields.
-        staleCapable: count(b.stale_capable),
-        unprobedOnlineDevices: count(b.unprobed_online_devices),
+        staleCapable: wireCount(b.stale_capable),
+        unprobedOnlineDevices: wireCount(b.unprobed_online_devices),
         pinReleased: pinReleased(b),
       };
     case "all_capable_drained":
@@ -254,13 +251,13 @@ export function parseDeviceResolve(body: unknown): ResolvedRunnerState {
     case "all_capable_offline":
       return {
         status: "all_offline",
-        capableOffline: count(b.capable_offline),
+        capableOffline: wireCount(b.capable_offline),
         pinReleased: pinReleased(b),
       };
     case "all_capable_at_capacity":
       return {
         status: "all_at_capacity",
-        capableDevices: count(b.capable_devices),
+        capableDevices: wireCount(b.capable_devices),
         pinReleased: pinReleased(b),
       };
     case "all_capable_role_closed":

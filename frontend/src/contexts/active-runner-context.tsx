@@ -25,6 +25,7 @@ import {
   type ResolvedRunnerState,
   type ResolveWorkClass,
 } from "@/lib/runner/resolve";
+import { noCapableCountNotes } from "@/lib/runner/no-capable";
 import { useResolvedRunner } from "@/lib/runner/use-resolved-runner";
 
 // ============================================================================
@@ -425,28 +426,14 @@ function pinReasonPhrase(
     : `not eligible (coord says “${rawReason}”)`;
 }
 
-function runnersCount(n: number): string {
-  return n === 1 ? "1 runner" : `${n} runners`;
-}
-
 /** The `no_capable` copy, naming coord's counts when they explain it. */
 function noCapableMessage(
   resolution: Extract<ResolvedRunnerState, { status: "no_capable" }>
 ): string {
-  const parts = ["None of your runners is online and able to take new work."];
-  const unprobed = resolution.unprobedOnlineDevices;
-  if (unprobed > 0) {
-    parts.push(
-      `${runnersCount(unprobed)} online ${unprobed === 1 ? "has" : "have"} not yet run the credential probes this work needs; retry once ${unprobed === 1 ? "it has" : "they have"}.`
-    );
-  }
-  const stale = resolution.staleCapable;
-  if (stale > 0) {
-    parts.push(
-      `${runnersCount(stale)} able to take this work ${stale === 1 ? "was" : "were"} last seen too long ago to wait for.`
-    );
-  }
-  return parts.join(" ");
+  return [
+    "None of your runners is online and able to take new work.",
+    ...noCapableCountNotes(resolution),
+  ].join(" ");
 }
 
 /** A runner's display name: listed name, else the stored pin name, else a short id. */
