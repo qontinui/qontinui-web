@@ -175,7 +175,7 @@ jobs:
             exit 1
           fi
 
-      # `npm run lint` is `next lint` (src/) followed by `lint:config`: the
+      # `npm run lint` is the ESLint CLI over src/ followed by `lint:config`: the
       # files beside src/ — next.config.mjs, config/ (the rewrite resolver)
       # and scripts/ — get the full rule set too,
       # @qontinui-web/no-dev-stack-fallback included. Errors fail; console

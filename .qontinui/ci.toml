@@ -433,7 +433,8 @@ working_dir = "frontend"
 
 [[steps]]
 name = "frontend-lint"
-# frontend-ci.yml "Lint" → package.json `lint` = `next lint --max-warnings 0`.
+# frontend-ci.yml "Lint" → package.json `lint` = the ESLint CLI over `src/`
+# (`--max-warnings 0`), then `lint:config` (next.config.mjs, config/, scripts/).
 command = ["npm", "run", "lint"]
 working_dir = "frontend"
 
@@ -535,10 +536,12 @@ name = "composed-lint"
 # frontend-ci.yml "Lint (composed)" -> package.json `lint`.
 #
 # MIRRORED EVEN THOUGH IT IS A DUPLICATE OF `frontend-lint`, and the duplication
-# is a fact about the WORKFLOW, not about this lane. `.eslintrc.json`
-# `ignorePatterns` contains "node_modules/", which is exactly where the overlay
-# links cloud-control — and ESLint takes its file set from directory globs, not
-# from the module graph, so the `@cloud/*` alias cannot pull those sources in.
+# is a fact about the WORKFLOW, not about this lane. `lint` hands ESLint `src/`,
+# and `lint:config` hands it next.config.mjs, config/ and scripts/; the overlay
+# links cloud-control into node_modules/, which is none of those, and flat
+# config ignores `**/node_modules/` (eslint.config.mjs lists `node_modules/**`
+# too). ESLint takes its file set from directory globs, not from the module
+# graph, so the `@cloud/*` alias cannot pull those sources in.
 # Same files, same rules, no type-aware rules configured: the composed lint can
 # only ever report what the OSS lint already reported.
 #

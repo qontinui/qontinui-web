@@ -93,6 +93,8 @@ frontend/scripts/*
 # The npm audit gate (.github/workflows/frontend-npm-audit.yml) and its tests.
 !frontend/scripts/ci-npm-audit-gate.mjs
 !frontend/scripts/ci-npm-audit-gate.test.mjs
+# The test that holds `npm run lint` to the ESLint CLI and the flat config.
+!frontend/scripts/lint-entrypoint.test.mjs
 # Full Lighthouse reports; only the summaries beside them are committed.
 frontend/docs/lighthouse/*.reports/
 !frontend/scripts/prod-probes/

@@ -13,9 +13,9 @@
     "clean": "npx rimraf .next node_modules/.cache",
     "build": "node scripts/inject-build-id.mjs pre && next build && node scripts/inject-build-id.mjs post",
     "start": "next start",
-    "lint": "next lint --max-warnings 0 && npm run lint:config",
+    "lint": "eslint src --max-warnings 0 && npm run lint:config",
     "lint:config": "eslint next.config.mjs config scripts",
-    "lint:fix": "next lint --fix && eslint --fix next.config.mjs config scripts",
+    "lint:fix": "eslint src --fix && eslint --fix next.config.mjs config scripts",
     "type-check": "tsc --noEmit -p tsconfig.typecheck.json",
     "type-check:spec-ci": "tsc --noEmit -p tsconfig.spec-ci.json",
     "check:browser-safe-imports": "node scripts/check-browser-safe-imports.mjs",
@@ -119,7 +119,6 @@
     "zustand": "^4.5.0"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "^3",
     "@next/bundle-analyzer": "^15.5.12",
     "@playwright/test": "^1.48.0",
     "@qontinui/ui-bridge-headless": "^0.8.1",
@@ -137,7 +136,7 @@
     "@vitest/coverage-v8": "^4.1.12",
     "ajv": "^8.20.0",
     "eslint": "^9",
-    "eslint-config-next": "15.5.9",
+    "eslint-config-next": "16.5.1",
     "husky": "^9.1.7",
     "lint-staged": "^15.5.2",
     "openapi-typescript": "^7.10.0",
