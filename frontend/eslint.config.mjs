@@ -7,12 +7,32 @@ import {
   UI_BRIDGE_ROOT_IMPORT_MESSAGE,
 } from "./eslint-rules/ui-bridge-root-imports.mjs";
 
+// eslint-config-next 16 scopes its "next" block (the react, react-hooks,
+// import, jsx-a11y and @next/next rules) to **/*.{js,jsx,mjs,ts,tsx,mts,cts}.
+// Its 15.x preset applied to every file, so the block is applied to .cjs as
+// well, or the scripts/prod-probes/*.cjs files lint:config covers lose 26 of
+// their rules. The copy goes first, ahead of next/core-web-vitals as the
+// "next" block itself is, so that block still raises no-html-link-for-pages
+// and no-sync-scripts to error for .cjs too. Plan
+// 2026-12-07-qontinui-web-moves-to-next-16-before-next-15-security-support-ends,
+// Phase 2 (D5: the same files with the same rules).
+const nextBlock = nextVitals.find((config) => config.name === "next");
+if (!nextBlock) {
+  throw new Error(
+    'eslint-config-next/core-web-vitals no longer has a block named "next"; ' +
+      "re-check which of its rules reach the .cjs files"
+  );
+}
+
 const eslintConfig = [
+  { ...nextBlock, name: "next/cjs", files: ["**/*.cjs"] },
   ...nextVitals,
   ...nextTs,
   // The rules eslint-config-next 16's presets enable that its 15.x presets did
-  // not. Each is off, so moving to the flat presets changes no lint verdict;
-  // adopting one is a decision of its own. Plan
+  // not, each set to off. On today's tree that leaves the lint verdict what it
+  // was on 15.5.9; the upgraded plugins can still judge new code differently
+  // under the rule ids both versions share. Adopting one of these rules is a
+  // decision of its own. Plan
   // 2026-12-07-qontinui-web-moves-to-next-16-before-next-15-security-support-ends,
   // Phase 2 (D5).
   {
