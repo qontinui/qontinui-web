@@ -16,9 +16,10 @@
  *   Loosening any one field to a check that accepts one of those values, such
  *   as `z.string()`, fails that field's row and no other row.
  * - A census case counts the id calls in schemas.ts (`.guid(` or `.uuid(`) and
- *   checks that the table has one distinct row for each, so a new id field
- *   with no row fails it. A field loosened to `z.string()` drops out of the
- *   count and fails it too.
+ *   checks that the table has as many rows, each with a distinct title, so a
+ *   new id field with no row fails it. A field loosened to `z.string()` drops
+ *   out of the count and fails it too. The case matches counts; it does not
+ *   match each row to its field.
  * Plan 2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes,
  * Phase 8 (Change 2).
  */
@@ -238,7 +239,7 @@ describe("VGA request schemas still refuse a value that is not an id", () => {
   // An id field calls `.guid(` or `.uuid(` in each spelling it has had:
   // z.guid() here, z.uuid() if a field is tightened, and z.string().uuid() as
   // under zod 3. A field loosened to a plain string drops out of the count.
-  it("has one distinct row for each guid or uuid call in schemas.ts", () => {
+  it("has as many distinctly titled rows as schemas.ts has guid or uuid calls", () => {
     const source = readFileSync(join(__dirname, "schemas.ts"), "utf8");
     const calls = source.match(/\.(?:guid|uuid)\(/g) ?? [];
     expect(rows).toHaveLength(calls.length);
@@ -246,8 +247,9 @@ describe("VGA request schemas still refuse a value that is not an id", () => {
   });
 
   // A row asserts that the parse reports an issue at its own field. It does
-  // not assert that the issue is the only one: an issue elsewhere in the body
-  // is a refused id, which the acceptance cases report and name.
+  // not assert that the issue is the only one: an issue elsewhere is one the
+  // unmodified body has too, such as a refused id, and the acceptance cases
+  // report and name it.
   it.each(rows)("%s", (_title, { schema, body, path }) => {
     for (const value of notIds) {
       const parsed = schema.safeParse(withValueAt(body, path, value));
