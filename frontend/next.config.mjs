@@ -344,6 +344,14 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // Every page sends only its origin as the referrer (plan
+        // 2026-12-07-google-analytics-runs-on-token-bearing-qontinui-io-pages,
+        // D6), so a page opened from /login?next=…token… never hands the token
+        // on in document.referrer, same-origin or cross-origin.
+        source: '/:path*',
+        headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }],
+      },
+      {
         // API routes proxy to the backend which has its own CORS middleware.
         // These headers cover preflight for the Next.js proxy layer itself.
         source: '/api/:path*',

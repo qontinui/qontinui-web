@@ -8,9 +8,9 @@
 # `composed-cloud-build` jobs and of its unit-test shards (`unit-oss` and
 # `unit-composed`), and .github/workflows/backend-ci.yml's `lint` job
 # plus that workflow's "Check OpenAPI snapshot is up to date" step. The Actions
-# lane splits each shape's `npm test` into four shards under one aggregate per
+# lane splits each shape's `npm test` into six shards under one aggregate per
 # shape (`Unit tests (OSS)`, `Unit tests (composed)`); this lane runs that same
-# `npm test` once per shape, which is the union of the four. When those gates
+# `npm test` once per shape, which is the union of the six. When those gates
 # change, update this file in the SAME PR. Actions steps are referenced by NAME
 # below, never by line number — line numbers in those files move constantly and
 # a stale citation makes the invariant unauditable.
@@ -418,8 +418,8 @@ command = ["python", "scripts/ci/check_fixed_sleeps_in_e2e.py"]
 # ---------------------------------------------------------------------------
 # FRONTEND — mirrors frontend-ci.yml's `lint-and-typecheck` job, step for step
 # and in its order, then its `unit-oss` shards as ONE `npm test`: the Actions
-# lane splits that suite four ways under the aggregate `Unit tests (OSS)`, and
-# the single run here is the union of the four. Cheapest gates first: lint and
+# lane splits that suite six ways under the aggregate `Unit tests (OSS)`, and
+# the single run here is the union of the six. Cheapest gates first: lint and
 # typecheck fail fast before the test suite is paid for.
 # ---------------------------------------------------------------------------
 
@@ -472,7 +472,7 @@ command = ["python", "scripts/ci/fetch_pinned_schemas_commits.py"]
 name = "frontend-test"
 # frontend-ci.yml's `unit-oss` shards ("Unit tests (this shard)", aggregate
 # `Unit tests (OSS)`) → package.json `test` = `vitest run`. The Actions lane
-# runs it as four `--shard=<k>/4` runs; this one run is their union. Reads the
+# runs it as six `--shard=<k>/6` runs; this one run is their union. Reads the
 # spawn contract and fleet-noun vocabulary at their pins, which the step above
 # made readable.
 command = ["npm", "test"]
@@ -482,7 +482,7 @@ working_dir = "frontend"
 # FRONTEND, COMPOSED CLOUD SHAPE — mirrors frontend-ci.yml's
 # `composed-cloud-build` job, step for step and in its order, with its
 # `unit-composed` shards (aggregate `Unit tests (composed)`) as ONE `npm test`
-# where that job's unit step used to run: the union of the four shards.
+# where that job's unit step used to run: the union of the six shards.
 #
 # ONE TREE, TWO SHAPES, IN SEQUENCE. The Actions lane needs two jobs for this
 # because each job gets a fresh checkout; this lane has one worktree, so it gets
@@ -568,7 +568,7 @@ working_dir = "frontend"
 name = "composed-test"
 # frontend-ci.yml's `unit-composed` shards ("Unit tests (this shard)", aggregate
 # `Unit tests (composed)`) -> package.json `test`. The Actions lane runs it as
-# four `--shard=<k>/4` runs; this one run is their union.
+# six `--shard=<k>/6` runs; this one run is their union.
 #
 # NOT a re-run of `frontend-test`: two suites change behaviour with the overlay
 # present. `cloud-extensions-boot.registration.test.tsx` has a composed half
@@ -654,10 +654,11 @@ working_dir = "backend"
 [[steps]]
 name = "openapi-export-base"
 # Same workflow step, second export: the BASE spec
-# (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1), the surface prod api.qontinui.io
-# actually serves and the one coord's route-serving observer reads for that
-# host. Two exports need two PROCESSES — the app is built at import time, so
-# one process cannot re-import it with different env.
+# (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1), the OSS surface. Prod serves the
+# extended spec, and coord's route-serving observer reads the extended one
+# (route_serving_observer.rs OPENAPI_RAW_URL). Two exports need two
+# PROCESSES — the app is built at import time, so one process cannot
+# re-import it with different env.
 command = ["poetry", "run", "python", "scripts/export_openapi.py", "--base"]
 working_dir = "backend"
 

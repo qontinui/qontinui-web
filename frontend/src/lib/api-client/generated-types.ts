@@ -1396,32 +1396,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/analytics/download": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Track Download
-         * @description Track runner download events (public endpoint, no auth required)
-         *
-         *     Privacy-friendly approach:
-         *     - IP addresses are anonymized (last octet removed for IPv4)
-         *     - A separate hash is stored for counting unique downloads
-         *     - User agent is captured for browser/OS statistics
-         *     - No cookies or fingerprinting used
-         */
-        post: operations["api_v1_analytics_download_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/analytics/metrics": {
         parameters: {
             query?: never;
@@ -4261,59 +4235,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/design-policies/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List design policies for the caller's tenant */
-        get: operations["api_v1_design_policies_get"];
-        put?: never;
-        /** Create a custom design policy */
-        post: operations["api_v1_design_policies_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/design-policies/reset": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Reset design policies to the built-in defaults */
-        post: operations["api_v1_design_policies_reset_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/design-policies/{policy_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Update a design policy */
-        put: operations["api_v1_design_policies_policy_id_put"];
-        post?: never;
-        /** Delete a custom design policy */
-        delete: operations["api_v1_design_policies_policy_id_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -11254,7 +11175,13 @@ export interface paths {
          *     ``last_event``, ``devices[]`` and ``ci_runners``. At list level:
          *     ``unattributed_ci_runners`` (registrar rows no computer claims),
          *     ``ambiguous_ci_runners`` (rows two or more computers claim, each with
-         *     ``claimed_by``), and ``registrar_read_ok``.
+         *     ``claimed_by``), ``registrar_read_ok``, and ``unreported_devices`` (live
+         *     devices of the tenant no computer carries, e.g. a runner build predating
+         *     computer reporting) with ``unreported_read_ok``. ``count`` covers
+         *     reporting computers only, not machines in the fleet.
+         *
+         *     When ``unreported_read_ok`` is false, ``unreported_devices`` is ``null``:
+         *     UNKNOWN, never "no unreported devices".
          *
          *     When ``registrar_read_ok`` is false coord's registrar read failed, and
          *     every registrar-derived list — each computer's ``ci_runners``,
@@ -21408,11 +21335,13 @@ export interface paths {
          *     definition has no artifact to point at yet, so it may be posted with BOTH
          *     endpoints omitted::
          *
-         *         {"relation": "spawned_followup", "note": "<text>", "to_id": null}
+         *         {"relation": "spawned_followup", "note": "<text>", "to_id": null,
+         *          "unanchored_reason": "<why no file>", "size_class": "small"}
          *
-         *     ``note`` is then required and must not be blank — with no far end it is the
-         *     entire content of the row, and an empty one puts an unactionable entry in
-         *     the open-follow-ups queue forever. Supplying ``to_id`` is still allowed and
+         *     (or ``anchors`` in place of ``unanchored_reason``). ``note`` is then
+         *     required and must not be blank — with no far end it is the entire content
+         *     of the row, and an empty one puts an unactionable entry in the
+         *     open-follow-ups queue forever. Supplying ``to_id`` is still allowed and
          *     records a follow-up that already has an owner; ``from_id`` is not, because
          *     the relation is inherently outgoing (this artifact surfaced that work).
          *
@@ -21444,10 +21373,13 @@ export interface paths {
          *     A ``spawned_followup`` may also carry ``anchors`` (the files it is about:
          *     ``{repo: "owner/name", path, line_start?, line_end?, symbol?}``),
          *     ``size_class`` (``trivial`` | ``small`` | ``plan_sized``) and — when it names
-         *     no file — ``unanchored_reason``. All OPTIONAL for now (plan
-         *     ``2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down`` D3:
-         *     the refusal of the note-only shape lands after every writer sends the new
-         *     one). They are stored atomically with a new follow-up; a re-post that lands
+         *     no file — ``unanchored_reason``. On the ONE-ENDED form they are REQUIRED
+         *     (plan ``2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down``
+         *     D3): a non-empty ``anchors`` or a non-blank ``unanchored_reason``, and a
+         *     ``size_class`` — otherwise 422, because a note-only follow-up can never be
+         *     matched to the diff that would fix it. A follow-up written already owned
+         *     (``to_id`` supplied) is not open, is never matched, and may omit them. They
+         *     are stored atomically with a new follow-up; a re-post that lands
          *     on an existing one fills only what it lacks (anchors when it has none, a
          *     class when it is unclassified) and never overwrites —
          *     ``PUT /plan-library/edges/{edge_id}/anchors`` replaces. The response's
@@ -36955,158 +36887,6 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
-        /**
-         * DesignPolicyCreate
-         * @description Schema for creating a design policy.
-         */
-        DesignPolicyCreate: {
-            /**
-             * Applies To
-             * @default
-             */
-            applies_to: string;
-            /**
-             * Category
-             * @default
-             */
-            category: string;
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /**
-             * Enforcement
-             * @default
-             */
-            enforcement: string;
-            /** Name */
-            name: string;
-            /**
-             * Principle
-             * @default
-             */
-            principle: string;
-            /**
-             * Rationale
-             * @default
-             */
-            rationale: string;
-            /**
-             * Severity
-             * @default info
-             * @enum {string}
-             */
-            severity: "info" | "warning" | "error";
-            /** Slug */
-            slug: string;
-            /**
-             * Sort Order
-             * @default 0
-             */
-            sort_order: number;
-        };
-        /**
-         * DesignPolicyListResponse
-         * @description List response for design policies.
-         */
-        DesignPolicyListResponse: {
-            /** Count */
-            count: number;
-            /** Items */
-            items: components["schemas"]["DesignPolicyResponse"][];
-        };
-        /**
-         * DesignPolicyResponse
-         * @description Response schema for a design policy.
-         */
-        DesignPolicyResponse: {
-            /**
-             * Applies To
-             * @default
-             */
-            applies_to: string;
-            /**
-             * Category
-             * @default
-             */
-            category: string;
-            /** Created At */
-            created_at: string;
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /**
-             * Enforcement
-             * @default
-             */
-            enforcement: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Is Built In */
-            is_built_in: boolean;
-            /** Name */
-            name: string;
-            /**
-             * Principle
-             * @default
-             */
-            principle: string;
-            /**
-             * Rationale
-             * @default
-             */
-            rationale: string;
-            /**
-             * Severity
-             * @default info
-             * @enum {string}
-             */
-            severity: "info" | "warning" | "error";
-            /** Slug */
-            slug: string;
-            /**
-             * Sort Order
-             * @default 0
-             */
-            sort_order: number;
-            /**
-             * Tenant Id
-             * Format: uuid
-             */
-            tenant_id: string;
-            /** Updated At */
-            updated_at: string;
-        };
-        /**
-         * DesignPolicyUpdate
-         * @description Schema for updating a design policy (all fields optional).
-         */
-        DesignPolicyUpdate: {
-            /** Applies To */
-            applies_to?: string | null;
-            /** Category */
-            category?: string | null;
-            /** Enabled */
-            enabled?: boolean | null;
-            /** Enforcement */
-            enforcement?: string | null;
-            /** Name */
-            name?: string | null;
-            /** Principle */
-            principle?: string | null;
-            /** Rationale */
-            rationale?: string | null;
-            /** Severity */
-            severity?: ("info" | "warning" | "error") | null;
-            /** Sort Order */
-            sort_order?: number | null;
-        };
         /** DesignRefComparisonCreate */
         DesignRefComparisonCreate: {
             /**
@@ -49549,6 +49329,8 @@ export interface components {
         /** PhaseView */
         PhaseView: {
             actual_end: components["schemas"]["Resolved_date_"];
+            /** Actual End Basis */
+            actual_end_basis?: ("shipped" | "attested") | null;
             actual_start: components["schemas"]["Resolved_date_"];
             /** Code */
             code: string;
@@ -53566,7 +53348,7 @@ export interface components {
              */
             state: "known" | "unknown";
             /** Unknown Reason */
-            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "attestation_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
             /** Unknown Since */
             unknown_since?: string | null;
             value?: components["schemas"]["ForecastValue"] | null;
@@ -53590,7 +53372,7 @@ export interface components {
              */
             state: "known" | "unknown";
             /** Unknown Reason */
-            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "attestation_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
             /** Unknown Since */
             unknown_since?: string | null;
             /** Value */
@@ -53615,7 +53397,7 @@ export interface components {
              */
             state: "known" | "unknown";
             /** Unknown Reason */
-            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "attestation_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
             /** Unknown Since */
             unknown_since?: string | null;
             /** Value */
@@ -53640,7 +53422,7 @@ export interface components {
              */
             state: "known" | "unknown";
             /** Unknown Reason */
-            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "attestation_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
             /** Unknown Since */
             unknown_since?: string | null;
             value?: components["schemas"]["UnitRef"] | null;
@@ -53664,7 +53446,7 @@ export interface components {
              */
             state: "known" | "unknown";
             /** Unknown Reason */
-            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "attestation_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
             /** Unknown Since */
             unknown_since?: string | null;
             /** Value */
@@ -53689,7 +53471,7 @@ export interface components {
              */
             state: "known" | "unknown";
             /** Unknown Reason */
-            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "attestation_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
             /** Unknown Since */
             unknown_since?: string | null;
             /** Value */
@@ -53714,7 +53496,7 @@ export interface components {
              */
             state: "known" | "unknown";
             /** Unknown Reason */
-            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "attestation_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
             /** Unknown Since */
             unknown_since?: string | null;
             /** Value */
@@ -53739,7 +53521,7 @@ export interface components {
              */
             state: "known" | "unknown";
             /** Unknown Reason */
-            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
+            unknown_reason?: ("coord_unreachable" | "coord_denied" | "coord_stale" | "no_programme" | "ambiguous_programme" | "not_declared" | "not_recorded" | "ship_retracted" | "attestation_retracted" | "tenant_mismatch" | "unparseable" | "truncated" | "phase_dates_missing" | "no_phases" | "no_calendar") | null;
             /** Unknown Since */
             unknown_since?: string | null;
             /** Value */
@@ -63930,17 +63712,20 @@ export interface components {
          *     EXACTLY ONE of ``to_id`` (outgoing) or ``from_id`` (incoming).
          *
          *     For ``spawned_followup`` both may be omitted: that is the one-ended form,
-         *     ``{"relation": "spawned_followup", "note": "<text>", "to_id": null}``, and
-         *     ``note`` is then REQUIRED. Supplying ``to_id`` alongside it is still legal
+         *     ``{"relation": "spawned_followup", "note": "<text>", "to_id": null,
+         *     "unanchored_reason": "<why no file>", "size_class": "small"}`` (or
+         *     ``anchors`` in place of ``unanchored_reason``), and ``note`` is then
+         *     REQUIRED. Supplying ``to_id`` alongside it is still legal
          *     and records a follow-up that already has an owner.
          *
          *     A ``spawned_followup`` may also carry what makes it MATCHABLE (plan
          *     ``2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down``
          *     D2/D3): ``anchors`` (the files it is about), ``size_class`` and — when it
-         *     names no file — ``unanchored_reason``. All three are OPTIONAL on this
-         *     door for now: every writer still sends the note-only shape, and refusing
-         *     it before they send the new one would stop the queue filling (D3's refusal
-         *     is sequenced after the writers). They apply to ``spawned_followup`` only.
+         *     names no file — ``unanchored_reason``. They apply to ``spawned_followup``
+         *     only. On the one-ended form the endpoint REQUIRES ``size_class`` and either
+         *     a non-empty ``anchors`` or a non-blank ``unanchored_reason`` (D3, a 422
+         *     otherwise); they stay optional here because an owned follow-up (``to_id``
+         *     supplied) may omit them.
          */
         WorkArtifactEdgeCreate: {
             /** Anchors */
@@ -67316,26 +67101,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_analytics_download_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
         };
@@ -72151,143 +71916,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ConfidenceHistogramResponse"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_design_policies_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DesignPolicyListResponse"];
-                };
-            };
-        };
-    };
-    api_v1_design_policies_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DesignPolicyCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DesignPolicyResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_design_policies_reset_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DesignPolicyListResponse"];
-                };
-            };
-        };
-    };
-    api_v1_design_policies_policy_id_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                policy_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DesignPolicyUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DesignPolicyResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_design_policies_policy_id_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                policy_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {

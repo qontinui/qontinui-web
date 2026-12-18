@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { GoogleAnalytics } from "@next/third-parties/google";
+import { MarketingAnalytics } from "@/components/marketing-analytics";
 import { Toaster } from "sonner";
 import { AuthProvider } from "@/contexts/auth-context";
 import { TutorialProvider } from "@/contexts/tutorial";
@@ -114,7 +114,7 @@ export default function RootLayout({
           }}
         />
       </body>
-      <GoogleAnalytics gaId="G-HVSXBK77XN" />
+      <MarketingAnalytics />
     </html>
   );
 }

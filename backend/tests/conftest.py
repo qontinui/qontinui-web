@@ -164,9 +164,7 @@ def booted_app() -> Generator[TestClient, None, None]:
     Being autouse, this is the FIRST session fixture set up and therefore the
     LAST torn down, so it now boots BEFORE `test_engine` creates the tables and
     shuts down AFTER `test_engine` drops them. Both directions are safe only
-    because of those gates: nothing in boot or shutdown queries a table
-    (shutdown's `metrics_service.force_flush` returns immediately on an empty
-    buffer and swallows anything else).
+    because of those gates: nothing in boot or shutdown queries a table.
     """
     from app.core.scheduler import scheduler
     from app.main import app

@@ -86,10 +86,12 @@
   --dk-color-surface-canvas: #111115;
   --dk-color-surface-hover: #252529;
   --dk-color-surface-raised: #1E1E22;
+  --dk-color-text-disabled: #8A8A8A;
   --dk-color-text-inverse: #111115;
   --dk-color-text-muted: #8A8A8A;
   --dk-color-text-primary: #FFFFFF;
   --dk-color-text-secondary: #B4B4B4;
+  --dk-color-text-tertiary: #8A8A8A;
   --dk-layout-breakpoint-2xl: 1536px;
   --dk-layout-breakpoint-lg: 1024px;
   --dk-layout-breakpoint-md: 768px;

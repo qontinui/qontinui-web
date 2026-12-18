@@ -90,10 +90,12 @@
       "surface-canvas": "rgb(17, 17, 21)",
       "surface-hover": "rgb(37, 37, 41)",
       "surface-raised": "rgb(30, 30, 34)",
+      "text-disabled": "rgb(138, 138, 138)",
       "text-inverse": "rgb(17, 17, 21)",
       "text-muted": "rgb(138, 138, 138)",
       "text-primary": "rgb(255, 255, 255)",
-      "text-secondary": "rgb(180, 180, 180)"
+      "text-secondary": "rgb(180, 180, 180)",
+      "text-tertiary": "rgb(138, 138, 138)"
     },
     "typography": {
       "fontFamilies": {
