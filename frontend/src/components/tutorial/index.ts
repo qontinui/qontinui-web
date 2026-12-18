@@ -46,7 +46,6 @@ export {
   PageTutorialMenu,
   type PageTutorialMenuProps,
 } from "./PageTutorialMenu";
-export { TutorialMenuButton } from "./TutorialMenuButton";
 
 // Tutorial Data Registry
 export {
@@ -88,15 +87,22 @@ export { useTutorialStore } from "@/stores/tutorial-store";
  * Quick Start Example:
  *
  * ```tsx
- * import { TutorialDialog, useTutorialStore } from '@/components/tutorial';
- * import { civ6EarlyGameTutorial } from '@/data/tutorials';
+ * import {
+ *   TutorialDialog,
+ *   getTutorialById,
+ *   useTutorialStore,
+ * } from '@/components/tutorial';
  *
  * function MyComponent() {
  *   const openTutorial = useTutorialStore((s) => s.openTutorial);
+ *   const tutorial = getTutorialById('getting-started-web');
  *
  *   return (
  *     <>
- *       <button onClick={() => openTutorial(civ6EarlyGameTutorial, 'standalone')}>
+ *       <button
+ *         disabled={!tutorial}
+ *         onClick={() => tutorial && openTutorial(tutorial, 'overlay')}
+ *       >
  *         Start Tutorial
  *       </button>
  *       <TutorialDialog />
@@ -104,4 +110,8 @@ export { useTutorialStore } from "@/stores/tutorial-store";
  *   );
  * }
  * ```
+ *
+ * `TutorialDialog` is the 'overlay' mode's full-screen modal, so the example
+ * opens the tutorial in that mode. Without the second argument,
+ * `openTutorial` uses the tutorial's own `mode` ('contextual' for this one).
  */
