@@ -692,7 +692,7 @@ jobs:
   # pin. Plan
   # 2026-12-06-web-backend-ci-clones-its-sibling-repos-unpinned-so-a-sibling-break-reds-web-pull-requests
   # converts the composed checkout to frontend/cloud-control.pin; whichever of
-  # the two plans lands second makes that change here, and the five checkouts
+  # the two plans lands second makes that change here, and the seven checkouts
   # follow. cloud-control is public, so the read needs no token.
   cloud-control-head:
     name: Resolve cloud-control's head
