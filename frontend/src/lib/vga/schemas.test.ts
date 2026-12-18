@@ -8,12 +8,23 @@
  * field:
  * - The acceptance cases put such ids through all ten `z.guid()` fields (the
  *   create and import cases each carry the state graph's six). Turning any one
- *   field into `z.uuid()` fails a case, and the failure names the field.
- * - The refusal cases put a value that is not an id into each of the ten
- *   fields in turn. Loosening any one field to `z.string()` fails its case.
+ *   field into `z.uuid()` fails an acceptance case and no refusal row, and the
+ *   failure names the field.
+ * - The refusal rows put three values that are not ids into each of the ten
+ *   fields in turn: one with no id shape, one with the 8-4-4-4-12 layout and a
+ *   digit that is not hex, and one of hex digits with its hyphens out of place.
+ *   Loosening any one field to a check that accepts one of those values, such
+ *   as `z.string()`, fails that field's row and no other row.
+ * - A census case counts the id calls in schemas.ts (`.guid(` or `.uuid(`) and
+ *   checks that the table has one distinct row for each, so a new id field
+ *   with no row fails it. A field loosened to `z.string()` drops out of the
+ *   count and fails it too.
  * Plan 2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes,
  * Phase 8 (Change 2).
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
@@ -25,13 +36,16 @@ import {
   proposeRequestSchema,
 } from "./schemas";
 
-// For n >= 1, an id with version nibble 0 and variant nibble 0: zod 3's uuid()
-// and zod 4's guid() accept it, and zod 4's uuid() refuses it. id(0) would be
-// the nil UUID, which zod 4's uuid() accepts as a special case, so the helper
-// refuses it.
+// For 1 <= n <= 0xffffffffffff, an id with version nibble 0 and variant
+// nibble 0: zod 3's uuid() and zod 4's guid() accept it, and zod 4's uuid()
+// refuses it. id(0) would be the nil UUID, which zod 4's uuid() accepts as a
+// special case, and from 2**48 the last group outgrows its twelve hex digits,
+// so the helper refuses both.
 const id = (n: number) => {
-  if (!Number.isInteger(n) || n < 1) {
-    throw new RangeError(`id(${n}): n must be an integer of at least 1`);
+  if (!Number.isInteger(n) || n < 1 || n > 0xffffffffffff) {
+    throw new RangeError(
+      `id(${n}): n must be an integer from 1 to 0xffffffffffff`
+    );
   }
   return `00000000-0000-0000-0000-${n.toString(16).padStart(12, "0")}`;
 };
@@ -211,14 +225,37 @@ const rows = fields.map((field): [string, Field] => [
   field,
 ]);
 
+// Three values that are not ids: one with no id shape, one with the
+// 8-4-4-4-12 layout and a digit that is not hex, and one of hex digits whose
+// hyphens are out of place (7-5-4-4-12). The last two are 36 characters long.
+const notIds = [
+  "not-a-uuid",
+  "00000000-0000-0000-0000-00000000000g",
+  "0000000-00000-0000-0000-000000000001",
+];
+
 describe("VGA request schemas still refuse a value that is not an id", () => {
-  it("has a row for each of the ten z.guid() fields", () => {
-    expect(new Set(rows.map(([title]) => title)).size).toBe(10);
+  // An id field calls `.guid(` or `.uuid(` in each spelling it has had:
+  // z.guid() here, z.uuid() if a field is tightened, and z.string().uuid() as
+  // under zod 3. A field loosened to a plain string drops out of the count.
+  it("has one distinct row for each guid or uuid call in schemas.ts", () => {
+    const source = readFileSync(join(__dirname, "schemas.ts"), "utf8");
+    const calls = source.match(/\.(?:guid|uuid)\(/g) ?? [];
+    expect(rows).toHaveLength(calls.length);
+    expect(new Set(rows.map(([title]) => title)).size).toBe(rows.length);
   });
 
+  // A row asserts that the parse reports an issue at its own field. It does
+  // not assert that the issue is the only one: an issue elsewhere in the body
+  // is a refused id, which the acceptance cases report and name.
   it.each(rows)("%s", (_title, { schema, body, path }) => {
-    const parsed = schema.safeParse(withValueAt(body, path, "not-a-uuid"));
-    expect(parsed.success).toBe(false);
-    expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([path]);
+    for (const value of notIds) {
+      const parsed = schema.safeParse(withValueAt(body, path, value));
+      expect(parsed.success, `${value} was accepted`).toBe(false);
+      expect(
+        parsed.error?.issues.map((issue) => issue.path),
+        `${value} was refused, but with no issue at this field`
+      ).toContainEqual(path);
+    }
   });
 });
