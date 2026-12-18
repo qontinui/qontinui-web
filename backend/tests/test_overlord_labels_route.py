@@ -19,6 +19,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests._ops_patch import patch_ops
+
 _USER = UUID("44444444-4444-4444-4444-444444444444")
 _TENANT = "11111111-1111-1111-1111-111111111111"
 # A chain's root row's id IS its intervention_id; each later row supersedes the
@@ -1146,9 +1148,9 @@ def test_the_label_lands_in_the_tenant_admin_was_checked_in() -> None:
     sa = MagicMock()
     sa._headers = AsyncMock(return_value=dict(_HEADERS))
     with (
-        patch(
-            "app.api.v1.endpoints.operations.get_coord_identity",
-            AsyncMock(return_value=_identity_admin_in_other_only()),
+        patch_ops(
+            "get_coord_identity",
+            new=AsyncMock(return_value=_identity_admin_in_other_only()),
         ),
         patch("app.api.v1.endpoints.overlord_labels.httpx.AsyncClient", ctor),
         patch("app.api.v1.endpoints.overlord_labels.coord_service_account", sa),
