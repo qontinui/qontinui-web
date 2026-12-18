@@ -96,7 +96,7 @@ jobs:
     # (2026-12-11T00:48Z to 2026-12-18T00:48Z: 116 runs, the jobs of 69 read
     # by REST): no cancel at the bound, and the slowest green run took 1268 s
     # (run 48865280656; Lint up to 597 s and TypeScript check up to 568 s on
-    # the loaded runs). 2 x 21.2 min = 42.3, so 43.
+    # the loaded runs). 2 x 21.13 min = 42.3, so 43.
     #
     # The soft budget in this job's last step is 30 of these 43 minutes: the
     # two numbers move together, and that step's JOB_TIMEOUT_MINUTES must equal
@@ -681,7 +681,7 @@ jobs:
           echo "refusal path OK (exit $rc, no marker written)"
 
   # cloud-control's default-branch head, read ONCE per run, so the composed
-  # lane's five checkouts of it (`composed-cloud-build` and the four
+  # lane's seven checkouts of it (`composed-cloud-build` and the six
   # `unit-composed` shards) all get the same commit. Were each to check out
   # the branch itself, a cloud-control merge between two of those checkouts
   # would let one `Unit tests (composed)` verdict combine shards run against
@@ -734,13 +734,13 @@ jobs:
     # the plan's Phase 3 window, the 7 days after Phase 1 landed
     # (2026-12-11T00:48Z to 2026-12-18T00:48Z: 116 runs, the jobs of 69 read
     # by REST): with the unit suite moved to the `unit-composed` shards, this
-    # job was still cancelled at 30 min inside "Build (composed)" in 6 runs
+    # job was still cancelled at 30 min inside "Build (composed)" in 5 runs
     # (48892112956, 48910116095, 48920521212, 48923821876, 48924372311, all
     # between 2026-12-11T22:46Z and 2026-12-12T03:19Z; lint up to 615 s,
     # type-check up to 456 s before the build), and the slowest green run
     # took 1747 s (run 48880946318). The loaded maximum is therefore at least
     # the 1833 s of the longest cancelled run and otherwise UNKNOWN: 62 is
-    # the formula on that lower bound, 2 x 30.6 min = 61.1, so 62.
+    # the formula on that lower bound, 2 x 30.55 min = 61.1, so 62.
     #
     # The soft budget in this job's last step is 43 of these 62 minutes: the
     # two numbers move together, and that step's JOB_TIMEOUT_MINUTES must equal
@@ -853,7 +853,7 @@ jobs:
         working-directory: ./frontend
         run: npm run type-check
 
-      # The composed unit suite does not run in this job. It runs as the four
+      # The composed unit suite does not run in this job. It runs as the
       # `unit-composed` shards below, under their `Unit tests (composed)`
       # aggregate.
 
@@ -975,7 +975,7 @@ jobs:
           persist-credentials: false
 
       # As `composed-cloud-build` has it: cloud-control's default branch at
-      # the one commit `cloud-control-head` read for this run, so the four
+      # the one commit `cloud-control-head` read for this run, so the six
       # shards and that job test the same cloud-control. It floats from run to
       # run, deliberately; plan
       # 2026-12-06-web-backend-ci-clones-its-sibling-repos-unpinned-so-a-sibling-break-reds-web-pull-requests
