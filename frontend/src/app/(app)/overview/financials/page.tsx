@@ -16,6 +16,12 @@
  *   counted, never shown as zero.
  * - `GET`/`PUT /settings`, in `BaseCurrency`: the project's base currency, the
  *   one setting this page may change.
+ * - `GET /spend/summary` and `GET /spend/renewals` (`useSpend`): what each
+ *   provider reports it charged, beside this ledger's own money, for the
+ *   "As the providers report it" sections. A provider that could not be read
+ *   is "not available" with the date and the reason, never $0, and a total
+ *   over one is a floor ("at least $X"). Re-read after every write here,
+ *   since those figures include this ledger's entries and recurring costs.
  *
  * Edit controls come from the served permission for THIS project
  * (`useCanEdit`) and are absent — not disabled — for a reader who may not
@@ -35,6 +41,7 @@ import {
 import { useCanEdit } from "@/components/overview/editing/permissions";
 import { useResourceList } from "@/components/overview/editing/useResource";
 import { useOverviewProject } from "../_hooks/useOverviewProject";
+import { useSpend, type BreakdownBy } from "../_hooks/useSpend";
 import {
   AMOUNT_KIND_LABEL,
   CADENCE_LABEL,
@@ -74,13 +81,19 @@ import {
   type CostSummary,
   type RecurringCost,
 } from "../_lib/costs-api";
+import { formatFetched, formatSpendDay } from "../_lib/spend";
 import { formatDay } from "../_lib/timeline";
+import { AlertsList, RenewalsList } from "./_components/AlertsAndRenewals";
 import { BaseCurrency } from "./_components/BaseCurrency";
 import { BillsToEnter } from "./_components/BillsToEnter";
 import { CategoryTree } from "./_components/CategoryTree";
+import { BreakdownTable } from "./_components/BreakdownTable";
 import { CostHeadline } from "./_components/CostHeadline";
+import { DailySpendChart } from "./_components/DailySpendChart";
 import { MonthTable } from "./_components/MonthTable";
 import { RecordSection } from "./_components/RecordSection";
+import { SourcesStrip } from "./_components/SourcesStrip";
+import { SpendFigures } from "./_components/SpendFigures";
 import { StillToArrive } from "./_components/StillToArrive";
 
 type SummaryState =
@@ -155,6 +168,118 @@ function lines(parts: (string | null | false | undefined)[]): string {
 
 const ALL = "all";
 
+/**
+ * The provider-reported half of the page: what each provider says it
+ * charged (and this ledger's money beside it), day by day, where it went,
+ * whether each source can be trusted right now, the alerts sent, and the
+ * yearly charges coming up. Each read fails or loads on its own, so the
+ * ledger below never waits on it.
+ */
+function SpendSections({
+  spend,
+  breakdownBy,
+  onBreakdownBy,
+  breakdownVendor,
+  onBreakdownVendor,
+}: {
+  spend: ReturnType<typeof useSpend>;
+  breakdownBy: BreakdownBy;
+  onBreakdownBy: (by: BreakdownBy) => void;
+  breakdownVendor: string | null;
+  onBreakdownVendor: (vendor: string | null) => void;
+}) {
+  const { summary, breakdown, renewals } = spend;
+  if (summary.state === "loading")
+    return (
+      <Section
+        id="overview.costs.section.spend"
+        title="As the providers report it"
+      >
+        <Loading uiBridgeId="overview.costs.spend.loading" />
+      </Section>
+    );
+  if (summary.state === "error")
+    return (
+      <Section
+        id="overview.costs.section.spend"
+        title="As the providers report it"
+      >
+        <LoadFailure
+          what="what the providers report"
+          message={summary.message}
+          uiBridgeId="overview.costs.spend.error"
+          announce={false}
+        />
+      </Section>
+    );
+  const data = summary.data;
+  return (
+    <div
+      className={`space-y-14 transition-opacity ${summary.refreshing ? "opacity-60" : ""}`}
+      aria-busy={summary.refreshing === true}
+    >
+      <Section
+        id="overview.costs.section.spend"
+        title="As the providers report it"
+        lede={`What each provider reports it charged, in ${data.currency}, with what this page records beside it. Nothing here is estimated: a provider that could not be read is shown as not available, never as $0.`}
+      >
+        <SpendFigures summary={data} />
+        <p className="mt-4 text-xs text-muted-foreground">
+          {formatSpendDay(data.from)} to {formatSpendDay(data.to)} · read{" "}
+          {formatFetched(data.generated_at)}
+        </p>
+      </Section>
+
+      <Section
+        id="overview.costs.section.daily"
+        title="Day by day"
+        lede="Each provider's daily charges over the last 60 days. A day whose amount is not known is left empty — it is not a $0 day."
+      >
+        <DailySpendChart summary={data} />
+      </Section>
+
+      <Section
+        id="overview.costs.section.breakdown"
+        title="Where it went"
+        lede="By repository or service, or by the provider's own SKU, with any discount shown apart from what was billed."
+      >
+        <BreakdownTable
+          breakdown={breakdown}
+          vendors={data.vendors}
+          by={breakdownBy}
+          onBy={onBreakdownBy}
+          vendor={breakdownVendor}
+          onVendor={onBreakdownVendor}
+        />
+      </Section>
+
+      <Section
+        id="overview.costs.section.sources"
+        title="Sources"
+        lede="Where each provider's figures come from, and whether they are up to date."
+      >
+        <SourcesStrip summary={data} />
+      </Section>
+
+      <Section
+        id="overview.costs.section.alerts"
+        title="Spend alerts"
+        lede="Alerts sent to the project's administrators, and whether each one reached a phone."
+      >
+        <AlertsList summary={data} />
+      </Section>
+
+      <Section
+        id="overview.costs.section.renewals"
+        title="Coming up"
+        lede="Yearly recurring costs due in the next 60 days."
+      >
+        <RenewalsList renewals={renewals} />
+      </Section>
+    </div>
+  );
+}
+
 export default function CostsPage() {
   const { projectId, hold, tenantsError } = useOverviewProject();
   const canEditCategories = useCanEdit(COST_CATEGORIES);
@@ -179,6 +304,15 @@ export default function CostsPage() {
   const [filter, setFilter] = useState<string>(ALL);
   const [seeding, setSeeding] = useState(false);
   const [seedErrors, setSeedErrors] = useState<string[]>([]);
+  const [breakdownBy, setBreakdownBy] = useState<BreakdownBy>("scope");
+  const [breakdownVendor, setBreakdownVendor] = useState<string | null>(null);
+  const spend = useSpend({
+    projectId,
+    hold,
+    refreshToken: token,
+    breakdownBy,
+    breakdownVendor,
+  });
 
   const categoryItems = useMemo(
     () => (categories.list.state === "ready" ? categories.list.items : []),
@@ -338,6 +472,14 @@ export default function CostsPage() {
           onChanged={refresh}
         />
       </div>
+
+      <SpendSections
+        spend={spend}
+        breakdownBy={breakdownBy}
+        onBreakdownBy={setBreakdownBy}
+        breakdownVendor={breakdownVendor}
+        onBreakdownVendor={setBreakdownVendor}
+      />
 
       <Section
         id="overview.costs.section.arrive"

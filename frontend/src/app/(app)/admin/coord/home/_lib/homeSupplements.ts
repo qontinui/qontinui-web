@@ -280,29 +280,67 @@ export function countPendingOperatorQuestions(
   return { count: rows.length, exact: env.truncated === false };
 }
 
-/** An open gate the operator must clear — coord's `needs_me` predicate. */
+/** An open gate the operator must clear — coord's `needs_me` predicate
+ *  (`needs_me.rs` `read_operator_gates`), unmuted only. */
 function isOpenOperatorApproval(g: DevOverview["gates"][number]): boolean {
   return (
     g.verdict === "open" &&
     g.clearance_audience === "operator" &&
-    (g.predicate as { kind?: unknown } | null)?.kind === "operator_approval"
+    (g.predicate as { kind?: unknown } | null)?.kind === "operator_approval" &&
+    !g.muted
   );
 }
 
 /**
- * Open operator-approval gates, from the Gates page's read filtered to open
- * gates. Coord's `counts.open` is tenant-wide, so the page holds EVERY open
- * gate when it is at least that long (or shorter than the limit asked for);
- * otherwise the count is a lower bound. Null when the web proxy answered with
- * its cold-start envelope (`coord_error` with no kept data) or a body with no
- * gate list: not a reading. A kept (`coord_reconnecting`) envelope is a
- * reading, marked stale by the caller.
+ * The four server filters that select exactly coord's `needs_me` operator-gate
+ * set. Home sends them on its gates read; a coord that applies them echoes
+ * them in `filters_applied`, and its `matching_total` is then the exact count
+ * (plan 2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200
+ * Phase 2 item 12).
+ */
+export const OPERATOR_APPROVAL_FILTERS = {
+  verdict: "open",
+  audience: "operator",
+  predicateKind: "operator_approval",
+  muted: false,
+} as const;
+
+/** Whether coord echoed all four Needs-operator filters as applied. */
+function echoesOperatorApprovalFilters(overview: DevOverview): boolean {
+  const f = overview.filters_applied;
+  return (
+    f != null &&
+    f.verdict === "open" &&
+    f.audience === "operator" &&
+    f.predicate_kind === "operator_approval" &&
+    f.muted === false &&
+    typeof overview.matching_total === "number"
+  );
+}
+
+/**
+ * Open operator-approval gates, from the Gates page's read filtered to the
+ * Needs-operator set. When coord echoes the four filters, its
+ * `matching_total` is the exact count. Otherwise (an older coord or backend)
+ * the rows are counted: coord's `counts.open` is tenant-wide, so the page
+ * holds EVERY open gate when it is at least that long (or shorter than the
+ * limit asked for); otherwise the count is a lower bound. Null when the web
+ * proxy answered with its cold-start envelope (`coord_error` with no kept
+ * data) or a body with no gate list: not a reading. A kept
+ * (`coord_reconnecting`) envelope is a reading, marked stale by the caller.
  */
 export function countOpenOperatorGates(
   overview: DevOverview | null | undefined
 ): { count: number; exact: boolean; kept: boolean } | null {
   if (!overview || !Array.isArray(overview.gates)) return null;
   if (overview.coord_error && !overview.coord_reconnecting) return null;
+  if (echoesOperatorApprovalFilters(overview)) {
+    return {
+      count: overview.matching_total as number,
+      exact: true,
+      kept: overview.coord_reconnecting === true,
+    };
+  }
   const rows = overview.gates;
   const open = asNumber(overview.counts?.open);
   const complete =

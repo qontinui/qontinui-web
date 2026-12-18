@@ -113,6 +113,10 @@ jobs:
     # 2026-11-14-devops-coord-deploy-drift-gate-fails-while-web-migrator-waits-in-hosted-queue).
     timeout-minutes: 25
     name: Build, push, run migrator
+    # DEPLOY_TARGET=nilan: production is on Nilan, where deploy-web.yml's
+    # `deploy-nilan` job builds the migrator and deploy.sh runs it against the
+    # local Postgres before rolling web. Unset keeps this RDS path.
+    if: ${{ vars.DEPLOY_TARGET != 'nilan' }}
     # Release lane — same switch and same reasoning as deploy-web.yml's
     # runs-on (plan
     # 2026-11-06-devops-the-production-web-deploy-waits-fifo-behind-branch-ci-on-the-github-hosted-queue
@@ -122,7 +126,12 @@ jobs:
     # schema-order wait is not left waiting on a queued migration. Default
     # (unset) stays `ubuntu-latest`. Inline on purpose: a lane-picking job
     # would itself queue on hosted. Fallback is manual (unset and re-run).
-    # coord-pools: [self-hosted, qontinui-web-trusted, ram-4g] | [ubuntu-latest]
+    # The trusted lane is GATED (`?`): coord never counts it as a required pool
+    # (it cannot see WEB_RELEASE_LANE), so a dormant lane raises no
+    # ci_pool_no_eligible_runner page; a gated lane is also not counted for
+    # merge-train capacity. Whoever sets WEB_RELEASE_LANE=self-hosted drops the
+    # `?` in the same change that provisions a qontinui-web-trusted runner.
+    # coord-pools: ?[self-hosted, qontinui-web-trusted, ram-4g] | [ubuntu-latest]
     runs-on: ${{ fromJSON((vars.WEB_RELEASE_LANE == 'self-hosted' && github.ref == 'refs/heads/main') && '["self-hosted","qontinui-web-trusted","ram-4g"]' || '"ubuntu-latest"') }}
     environment: production
     permissions:
@@ -377,7 +386,7 @@ jobs:
 
       # The migrator Dockerfile uses qontinui-root as build context (one
       # level up from any sibling repo's checkout). Sibling-checkout pattern
-      # mirrors backend-deploy-production.yml and the runner CI.
+      # mirrors the runner CI.
       # The `rm -rf` matters on a persistent self-hosted runner: the parent of
       # the workspace survives between jobs (actions/checkout cleans only the
       # workspace itself), so the second run's clone would fail on an existing

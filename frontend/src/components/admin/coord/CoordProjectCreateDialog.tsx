@@ -117,9 +117,8 @@ const MAX_NAME_LENGTH = 120;
  * `projectSlugProblemMessage`, the same function the live preview uses, so one
  * rejection produces one sentence wherever the user meets it.
  *
- * Two arms also read coord's STRUCTURED operands (`cap`/`created`/`slug`,
- * carried on the error by `parseTenantCreateError`) so the sentence can name
- * the limit and the colliding id. They are optional on the wire and optional
+ * The slug arm also reads coord's STRUCTURED operand (`slug`, carried on the
+ * error by `parseTenantCreateError`) so the sentence can name the colliding id. They are optional on the wire and optional
  * here: every arm keeps a sentence that works without them.
  *
  * Exported pure so the mapping is unit-testable without a DOM.
@@ -196,32 +195,6 @@ export function projectCreateErrorMessage(err: unknown): string {
       default:
         return `That name is reserved (${err.detail}). Pick a different one.`;
     }
-  }
-  // The per-operator creation cap (`COORD_SELF_SERVICE_TENANT_CAP`), which
-  // coord answers as `403 tenant_cap_reached`. The loose match is kept as a
-  // backstop for a token we haven't seen, and a miss still costs nothing: the
-  // fall-through below shows coord's own text.
-  //
-  // The backstop is STATUS-GATED to 4xx, and that is the whole point of this
-  // arm's second version. Coord's cap *lookup* can itself fail, and it fails as
-  // `500 {"error":"self-service tenant cap lookup: <pg error>"}` — a string
-  // that contains "cap". Unguarded, the loose match turned a database fault
-  // into "you've reached your limit": a message that is not merely wrong but
-  // ACTIONABLE in the wrong direction, since the user's response to a cap is to
-  // stop trying, and their response to an outage is to try again. A 5xx is
-  // never a policy answer, so it can never be rendered as one; it falls through
-  // to the verbatim branch, which says the status and coord's own words.
-  const capBackstop = err.status < 500 && /cap|quota|limit/i.test(code);
-  if (code === "tenant_cap_reached" || err.status === 429 || capBackstop) {
-    // Coord sends the operands with the token
-    // (`{"error":"tenant_cap_reached","cap":5,"created":5}`). "You've reached
-    // the limit" is unactionable on its own — it does not say what the limit
-    // is, so the operator cannot tell whether to delete a project or ask for
-    // more. Both numbers or neither: "5 of ?" is worse than the plain sentence.
-    if (typeof err.cap === "number" && typeof err.created === "number") {
-      return `You've created ${err.created} of ${err.cap} projects — that's the limit on how many you can create.`;
-    }
-    return "You've reached the limit on how many projects you can create.";
   }
   return err.detail
     ? `Could not create the project (${err.status}): ${err.detail}`

@@ -976,7 +976,7 @@ CARRIERS: dict[tuple[str, str], dict[str, object]] = {
         ],
     },
     ("backend-ci.yml", "test"): {
-        "declare_job": "Run Tests (shard ${{ matrix.shard }}/6)",
+        "declare_job": "Run Tests (shard ${{ matrix.shard }}/10)",
         "setup": [
             "Self-hosted: host provisioned",
             "Free disk space",
@@ -1179,6 +1179,8 @@ REPORTERS: dict[tuple[str, str], list[str]] = {
         "Save Playwright apt font cache",
         "Upload Playwright report",
         "Upload test results",
+        # Dispatch-only (`design_guide_sweep`): uploads the sweep's report.
+        "Upload design-guide sweep report",
         "Upload test artifacts (screenshots, videos)",
         EXPLAINER_STEP,
         DECLARER_STEP,

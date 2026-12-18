@@ -9,6 +9,7 @@
 
 import type { Runner } from "@qontinui/shared-types";
 import type { DeviceCredentialDark } from "./coordCredentialStatus";
+import type { LaneAge } from "./laneFreshnessStatus";
 import type {
   RunnerCapabilityRecord,
   RunnerDatabaseServed,
@@ -159,18 +160,30 @@ export interface SymbolClaimsResponse {
 
 /**
  * Backend main-branch CI verdict for a repo. Mirrors coord's
- * `MainCiStatus` 3-state enum (`ci_baseline.rs` `main_ci_status`),
- * lowercased on the wire. There is intentionally **no** `amber` value
- * here — amber is a frontend-only derivation from open-PR-check counts
- * (see `CiRepoStrip`, which was `CiStatusPanel` until 2026-09-19), never a
- * backend verdict.
+ * `MainCiStatus` enum (`ci_baseline.rs` `main_ci_status`, rendered to a
+ * token in `api/ci_routes.rs` `build_repo_ci_row`). There is intentionally
+ * **no** `amber` value here — amber is a frontend-only derivation from
+ * open-PR-check counts (see `CiRepoStrip`, which was `CiStatusPanel` until
+ * 2026-09-19), never a backend verdict.
+ *
+ * - `vacuously_green` — coord's zero-baseline arm: no required check has
+ *   ever reported on main, so the "green" is an absence of evidence, not a
+ *   pass. It must never render as a measured green.
+ * - `deploy_red` — green FOR MERGING while a push-only (deploy-side) workflow
+ *   is red: a repo with no readable required checks whose only failing main
+ *   workflows no pull request can run. It does NOT block merges, and its fix
+ *   may live outside the repo. Plan
+ *   `2026-09-13-a-push-only-deploy-workflow-reds-main-and-no-pr-can-clear-it`
+ *   Phase 2 (Option A); coord raises a `deploy_red:<repo>` alert beside it.
+ *
+ * A token this build does not know renders as "no verdict", never as green.
  */
-/**
- * `vacuously_green` is coord's zero-baseline arm: no required check has ever
- * reported on main, so the "green" is an absence of evidence, not a pass. It
- * must never render as a measured green.
- */
-export type MainCiVerdict = "green" | "red" | "unknown" | "vacuously_green";
+export type MainCiVerdict =
+  | "green"
+  | "red"
+  | "unknown"
+  | "vacuously_green"
+  | "deploy_red";
 
 /**
  * Counts of open-PR check runs for a repo, bucketed by GitHub
@@ -817,6 +830,17 @@ export type CoordHealthJoin =
        * read failing (`false`) rather than the runner's silence.
        */
       runner_reports_scrape_up?: boolean;
+      /**
+       * Coord's per-lane freshness for this device, carried through verbatim
+       * (plan
+       * `2026-11-04-devops-a-silent-wsl-lane-reads-healthy-because-freshness-is-graded-on-the-newest-lane`).
+       * `[]` is a measurement; `null` (read failed) and absent (coord predates
+       * the field) are UNKNOWN, and this join must not normalise either to
+       * `[]`. `MachineCard` renders it through `resolveLaneFreshness`.
+       */
+      stale_lanes?: LaneAge[] | null;
+      /** The threshold `stale_lanes` was graded against, verbatim. */
+      sample_stale_after_secs?: number | null;
     }
   | { matched: false };
 

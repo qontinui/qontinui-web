@@ -36,10 +36,39 @@ import { test as setup, type BrowserContext, type Page } from "@playwright/test"
 import { STORAGE_STATE_PATH } from "./auth.constants";
 
 /**
- * Replaces the old `waitForTimeout(1000)` after the authenticated reload
+ * Where the seeded session is hydrated. NOT a reload of `/`: an authenticated
+ * load of `/` is soft-redirected by `SignedInRedirect` to the signed-in home,
+ * and that soft navigation off a marketing entry path makes
+ * `MarketingAnalytics` (its D5 exit guard) call `window.location.reload()`,
+ * which races `page.reload()`'s wait for "load" and aborts it with
+ * `net::ERR_ABORTED; maybe frame was detached?`. Entering the signed-in home
+ * directly is a document entered on a non-marketing path, so nothing reloads
+ * it. Any authenticated, non-marketing path works; this is the one `/` would
+ * have forwarded to (`SIGNED_IN_HOME` in `src/app/_landing/signed-in-redirect.tsx`).
+ */
+const HYDRATE_PATH = "/admin/coord";
+
+/**
+ * Replaces the old `waitForTimeout(1000)` after the authenticated hydrate
  * (plan 2026-09-05-web-e2e-fixed-sleeps-red-main-one-test-at-a-time).
  */
 const HYDRATE_TIMEOUT = 5000;
+
+/**
+ * Let HYDRATE_PATH's own fetches finish before storageState is captured. A 403
+ * among them makes the http client clear the auth markers and hard-navigate to
+ * /login (http-client.ts maybeHandleAuthRejection); capturing while they are in
+ * flight would race that. Bounded and tolerated: a page that never goes idle
+ * (polling, websockets) must not fail the setup project, which every browser
+ * project depends on.
+ */
+async function settleHydration(page: Page): Promise<void> {
+  await page
+    .waitForLoadState("networkidle", { timeout: HYDRATE_TIMEOUT })
+    .catch(() =>
+      console.warn("[Auth Setup] network did not idle; capturing storageState anyway"),
+    );
+}
 
 // Cognito CI app client — see `frontend/tests/spec-ci/run-spec-ci.ts`. The id
 // is a public app-client id (USER_PASSWORD_AUTH, no secret), not a secret.
@@ -168,18 +197,19 @@ async function seedAndVerifyToken(
       // localStorage unavailable — best effort.
     }
   });
-  // The reload hydrates authenticated: checkAuth's `getCurrentUser()` round-
-  // trip (GET /api/v1/auth/users/me) is what the state used to be given a
-  // fixed second for. Register the wait before the reload so it cannot be
+  // Loading HYDRATE_PATH hydrates authenticated: checkAuth's `getCurrentUser()`
+  // round-trip (GET /api/v1/auth/users/me) is what the state used to be given a
+  // fixed second for. Register the wait before navigating so it cannot be
   // missed; tolerated, since the probe above already verified the token.
   const meRoundTrip = page
     .waitForResponse((r) => r.url().includes("/api/v1/auth/users/me"), {
       timeout: HYDRATE_TIMEOUT,
     })
     .catch(() => null);
-  await page.reload();
+  await page.goto(HYDRATE_PATH);
   await page.waitForLoadState("domcontentloaded");
   await meRoundTrip;
+  await settleHydration(page);
 
   await page.context().storageState({ path: STORAGE_STATE_PATH });
   console.log(
@@ -245,12 +275,18 @@ setup("authenticate", async ({ page, context }) => {
   const origin = new URL(page.url()).origin;
   // Seed the access_token cookie (backend routes it to the Cognito verifier by
   // `iss`) + the client-side `is_authenticated` flag the route guard reads,
-  // then reload so the app hydrates authenticated.
+  // then load HYDRATE_PATH so the app hydrates authenticated.
   await context.addCookies([
     { name: "access_token", value: idToken, url: origin },
   ]);
+  // `token_expiry` too, for the reason `seedAndVerifyToken` gives: without it
+  // checkAuth takes the refresh path, which fails with no refresh cookie.
   await page.addInitScript(() => {
     window.localStorage.setItem("is_authenticated", "true");
+    window.localStorage.setItem(
+      "token_expiry",
+      (Date.now() + 3600 * 1000).toString(),
+    );
   });
   // Same hydration round-trip as `seedAndVerifyToken`, tolerated.
   const meRoundTrip = page
@@ -258,9 +294,10 @@ setup("authenticate", async ({ page, context }) => {
       timeout: HYDRATE_TIMEOUT,
     })
     .catch(() => null);
-  await page.reload();
+  await page.goto(HYDRATE_PATH);
   await page.waitForLoadState("domcontentloaded");
   await meRoundTrip;
+  await settleHydration(page);
 
   await page.context().storageState({ path: STORAGE_STATE_PATH });
   console.log(

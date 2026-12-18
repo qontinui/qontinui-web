@@ -12,7 +12,6 @@
       "pull-decision-ui",
       "route-stub"
     ],
-    "extraSettleMs": 3500,
     "routeStubs": [
       {
         "urlPattern": "**/api/v1/operations/trees/by-device/**",
