@@ -78,9 +78,11 @@ function coordLeafItem(leaf: NavLeaf, group?: string): NavItem {
     route: leaf.href,
     color: COORD_COLOR,
     // Console pages have detail routes (`/admin/coord/work-units/<slug>`)
-    // that should keep their section highlighted. No two console hrefs prefix
-    // one another, so this cannot double-highlight.
-    matchPrefix: true,
+    // that should keep their section highlighted. The one href that prefixes
+    // another (`/admin/coord/overlord`, before Session Flow's
+    // `/admin/coord/overlord/flow`) is an `exactMatch` leaf, matched on its
+    // own path only, so this cannot double-highlight.
+    matchPrefix: leaf.exactMatch !== true,
     adminOnly: leaf.operatorOnly,
     coordAdminOnly: leaf.coordAdminOnly,
     group,
