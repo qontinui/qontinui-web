@@ -1,14 +1,5 @@
 [
   {
-    "ghsa": "GHSA-hrxw-jjj6-2g2j",
-    "package": "dompurify",
-    "scope": "prod",
-    "reason": "DOMPurify SAFE_FOR_TEMPLATES bypass: nested <form> makes a template expression reassemble when sanitized...; fixed by phase 6 (dompurify ^3.5.0).",
-    "expires": "2027-01-17",
-    "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
-    "phase": 6
-  },
-  {
     "ghsa": "GHSA-mrhx-c7xc-m3w5",
     "package": "zod",
     "scope": "prod",
