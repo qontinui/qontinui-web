@@ -34,8 +34,50 @@ describe("the lint entry point", () => {
     const steps = readScripts()
       .lint.split("&&")
       .map((step) => step.trim());
-    expect(steps).toContain("eslint src --max-warnings 0");
+    // --cache keeps the incremental local lint next lint had by default, in
+    // next lint's own location: per checkout (/.next/ is gitignored), never
+    // node_modules/.cache, which agent worktrees share through a link.
+    expect(steps).toContain(
+      "eslint src --max-warnings 0 --cache --cache-location .next/cache/eslint/"
+    );
     expect(steps).toContain("npm run lint:config");
+  });
+
+  it("the local @qontinui-web plugin carries a cache identity that moves with its rule sources", async () => {
+    // ESLint's cache keys each result on the serialized config, which names a
+    // plugin as namespace:meta.name@meta.version, or by the bare namespace
+    // when the plugin declares no meta. Without the version, an edit to a rule
+    // in eslint-rules/ would leave a warm `npm run lint` replaying old results.
+    const { rulesSourceDigest } = await import("../eslint-rules/index.mjs");
+    const eslint = new ESLint({ cwd: FRONTEND });
+    const config = await eslint.calculateConfigForFile(
+      join(FRONTEND, "src/app/page.tsx")
+    );
+    const plugins = config.toJSON().plugins;
+    // Positive control: the plugin is configured for src/ files at all.
+    expect(plugins.some((id) => id.startsWith("@qontinui-web"))).toBe(true);
+    expect(plugins).toContain(
+      `@qontinui-web:@qontinui-web/eslint-rules@0.0.0-${rulesSourceDigest()}`
+    );
+  });
+
+  it("the rule-source digest changes when a rule source changes", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { rulesSourceDigest } = await import("../eslint-rules/index.mjs");
+    const dir = mkdtempSync(join(tmpdir(), "eslint-rules-digest-"));
+    try {
+      writeFileSync(join(dir, "a-rule.mjs"), "export default 1;\n");
+      writeFileSync(join(dir, "a-rule.test.mjs"), "// test\n");
+      const before = rulesSourceDigest(dir);
+      // A test file is not a rule source.
+      writeFileSync(join(dir, "a-rule.test.mjs"), "// edited test\n");
+      expect(rulesSourceDigest(dir)).toBe(before);
+      writeFileSync(join(dir, "a-rule.mjs"), "export default 2;\n");
+      expect(rulesSourceDigest(dir)).not.toBe(before);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("no legacy .eslintrc* file sits in frontend/", () => {

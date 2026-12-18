@@ -13,7 +13,7 @@
     "clean": "npx rimraf .next node_modules/.cache",
     "build": "node scripts/inject-build-id.mjs pre && next build && node scripts/inject-build-id.mjs post",
     "start": "next start",
-    "lint": "eslint src --max-warnings 0 && npm run lint:config",
+    "lint": "eslint src --max-warnings 0 --cache --cache-location .next/cache/eslint/ && npm run lint:config",
     "lint:config": "eslint next.config.mjs config scripts",
     "lint:fix": "eslint src --fix && eslint --fix next.config.mjs config scripts",
     "type-check": "tsc --noEmit -p tsconfig.typecheck.json",
