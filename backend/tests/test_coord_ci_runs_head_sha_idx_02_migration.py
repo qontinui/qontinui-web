@@ -34,8 +34,8 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
-    ephemeral_database,
     declared_parent_revision_id,
+    ephemeral_database,
     index_exists,
     run_alembic,
 )
