@@ -85,9 +85,7 @@ permissions:
 # interpolating only `github.event_name` / `github.ref` and collapsing every
 # other expression to "" (qontinui-coord ci_observer.rs resolve_group_template),
 # and run_is_reaper_at_risk never matches an empty group, so no push run here is
-# modelled as reapable by a land. (KNOWN coord gap: the budget-cancel candidate
-# scan in stuck_pr_watcher.rs compares groups with `=`, so every "" group
-# matches every other one and suppresses its auto re-run; fix belongs in coord.)
+# modelled as reapable by a land.
 # RESIDUAL: two pushes seconds apart can have
 # their runs CREATED out of order, so the older head's run cancels the newer
 # head's; the next push (or a close+reopen) heals it.
@@ -99,11 +97,23 @@ concurrency:
 jobs:
   spec-ci:
     name: Spec CI
-    runs-on: ubuntu-latest
+    # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-16g] | [ubuntu-24.04]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_SPEC_CI || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-16g"]' || '"ubuntu-24.04"') }}
     # 25 → 35 on hermeticization: the job now also installs backend deps and
     # boots PG/Redis/uvicorn (~5-8 min). No torch in requirements.txt — the
     # heavy-ML disk concerns from backend-ci's poetry path don't apply here.
-    timeout-minutes: 35
+    # 35 → 55: on a contended nawa host (2026-12-11) `Build frontend` took
+    # 10.8-11.8 min instead of ~5 and the crawl was still passing route by route
+    # when the 35-min budget cancelled it (runs 48815329249, 48814741192),
+    # so every candidate timed out without a verdict.
+    # 55 → 70 for the end-of-crawl re-sample of crawl navigation timeouts
+    # (plan 2026-12-05-spec-ci-crawl-nav-timeouts-resampled-at-end-of-crawl,
+    # D4): the re-sample pass is bounded at 10 min on top of the first pass,
+    # can overrun that by one 60 s navigation plus its re-probes, and a
+    # job-level timeout ends the job `cancelled` with no report, which
+    # is a worse red than the one the re-sample removes. Keep in step with
+    # JOB_TIMEOUT_MINUTES in the timeout-explainer step below.
+    timeout-minutes: 70
 
     services:
       postgres:
@@ -114,11 +124,20 @@ jobs:
           POSTGRES_USER: test_user
           POSTGRES_PASSWORD: test_password
           POSTGRES_DB: test_db
+        # PGDATA on a tmpfs: the database is throwaway, so a commit never waits on
+        # a WAL fsync to the runner's disk. Measured on the webdb self-hosted pool
+        # (1500 autocommit statements in the container): 1.9 s on disk, 0.7 s on
+        # tmpfs, and the on-disk figure degrades with whatever else shares that
+        # host's disk. Expected to be no slower on hosted. The tmpfs is RAM charged
+        # to the job (on the pool, to the slot's MemoryMax). Plan
+        # 2026-11-04-web-services-jobs-run-on-a-rootless-docker-self-hosted-pool,
+        # Phase 2b.
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+          --tmpfs /var/lib/postgresql/data
         ports:
           - 5432:5432
       redis:
@@ -194,12 +213,25 @@ jobs:
         with:
           persist-credentials: false
 
+      # The webdb self-hosted pool (WEB_CI_DB_LANE) has no sudo, so the apt/sudo
+      # steps below run on github-hosted only and the host must already carry
+      # what they install. Plan
+      # 2026-11-04-web-services-jobs-run-on-a-rootless-docker-self-hosted-pool D4.
+      - name: "Self-hosted: host provisioned"
+        id: host_provisioned
+        if: runner.environment == 'self-hosted'
+        uses: ./.github/actions/self-hosted-host-provisioned
+        with:
+          tools: git curl jq
+          pg-major: 16
+
       # ── Backend stack (hermetic) ─────────────────────────────────────────
 
       # backend/pyproject.toml has path deps on ../../qontinui-schemas and
       # ../../qontinui; qontinui-cloud-control is installed editable. Same
       # clone set as e2e-tests.yml's backend-tests job.
       - name: Clone backend Python sibling deps
+        id: siblings
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -216,6 +248,7 @@ jobs:
           done
 
       - name: Set up Python
+        id: setup_python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
@@ -236,6 +269,7 @@ jobs:
           pip install -e ../../qontinui-cloud-control
 
       - name: Install postgresql-client
+        if: runner.environment == 'github-hosted'
         id: apt_psql
         # ONLY the apt-get call lives in this step, and it is the entire reason
         # for the bound: it reaches an external mirror at job time and is the
@@ -261,10 +295,12 @@ jobs:
       # creates it in a fresh service container. Same carve-out as
       # e2e-playwright-stack.yml.
       - name: Create runner schema
-        # Deliberately UNBOUNDED and deliberately WITHOUT an `id:`. This is
-        # psql/DDL against this job's own postgres service, not the external
-        # mirror, so a failure here IS a verdict on the change -- it must never
-        # reach the infrastructure marker's APT_STEP_OUTCOMES.
+        # Deliberately UNBOUNDED. This is psql/DDL against this job's own
+        # postgres service, not the external mirror, so a failure here IS a
+        # verdict on the change. Its `id:` exists only for the declarer's
+        # VERDICT row; it must never appear in APT_STEP_OUTCOMES
+        # (backend/tests/test_declare_setup_death.py asserts that).
+        id: runner_schema
         env:
           PGPASSWORD: test_password
         run: |
@@ -281,6 +317,7 @@ jobs:
       # migration SyntaxError/ImportError, graph cycles, duplicate revision ids —
       # are caught HERE instead. Filtering this step un-backstops that decision.
       - name: Run database migrations
+        id: migrations
         working-directory: ./backend
         run: alembic upgrade heads
 
@@ -297,9 +334,9 @@ jobs:
             --issuer "$COGNITO_ISSUER" \
             --audience spec-ci-local \
             --email spec-ci-bot@no-reply.qontinui.io \
-            --out-dir /tmp/spec-ci-idp)
+            --out-dir "$RUNNER_TEMP"/spec-ci-idp)
           echo "QONTINUI_TEST_ID_TOKEN=$TOKEN" >> "$GITHUB_ENV"
-          (cd /tmp/spec-ci-idp && python -m http.server 8770 --bind 127.0.0.1 > /tmp/idp.log 2>&1 &)
+          (cd "$RUNNER_TEMP"/spec-ci-idp && python -m http.server 8770 --bind 127.0.0.1 > "$RUNNER_TEMP"/idp.log 2>&1 &)
           for i in $(seq 1 15); do
             if curl -fsS http://127.0.0.1:8770/.well-known/jwks.json > /dev/null; then
               echo "local JWKS up after ${i}s"
@@ -314,15 +351,38 @@ jobs:
         run: |
           set -euo pipefail
           python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > backend.log 2>&1 &
-          echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
-          for i in $(seq 1 60); do
-            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/health | grep -q "^200$"; then
-              echo "backend up after ${i}s"
+          backend_pid=$!
+          echo "BACKEND_PID=$backend_pid" >> "$GITHUB_ENV"
+          # 180s, not 60s: app import alone measured ~64s on a self-hosted
+          # runner (run 48813943944: the job log launched uvicorn at 15:32:28,
+          # and backend.log was still configuring middleware at 15:33:32), so
+          # a 60s wait gave up on a backend that was about to answer, and the
+          # job then died later as an unrelated-looking curl exit 7. The bound
+          # is wall-clock (bash SECONDS), and every probe has its own 5s cap,
+          # so a /health that accepts the connection and then stalls cannot
+          # stretch it.
+          backend_up=""
+          wait_start=$SECONDS
+          while (( SECONDS - wait_start < 180 )); do
+            if curl -s --max-time 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/health | grep -q "^200$"; then
+              echo "backend up after $((SECONDS - wait_start))s"
+              backend_up=1
+              break
+            fi
+            # A backend that died (an import error, a bad env) will never
+            # answer: fail now rather than poll out the full 180s.
+            if ! kill -0 "$backend_pid" 2>/dev/null; then
+              echo "uvicorn exited after $((SECONDS - wait_start))s without answering /health"
               break
             fi
             sleep 1
           done
-          curl -s -o /dev/null -w "backend status: %{http_code}\n" http://127.0.0.1:8000/health
+          curl -s --max-time 5 -o /dev/null -w "backend status: %{http_code}\n" http://127.0.0.1:8000/health || true
+          if [ -z "$backend_up" ]; then
+            echo "::error title=backend never answered /health::uvicorn did not answer /health (it exited, or 180s passed). Last lines of backend.log follow."
+            tail -n 60 backend.log || true
+            exit 1
+          fi
 
       # Mirror prod ci-bot's privileges: the admin-surface specs (/admin,
       # /admin/region-analysis, /admin/coord/agents/…) are superuser-gated
@@ -345,6 +405,7 @@ jobs:
       # ── Frontend ─────────────────────────────────────────────────────────
 
       - name: Setup Node
+        id: setup_node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '22'
@@ -508,6 +569,7 @@ jobs:
       # would be a step name available to APT_STEP_OUTCOMES, and nothing in
       # this pair runs apt.
       - name: Restore Playwright apt font cache
+        if: runner.environment == 'github-hosted'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         continue-on-error: true
         with:
@@ -538,6 +600,7 @@ jobs:
       # boundary. This step touches local disk only -- no network, nothing to
       # stall - so it is deliberately unbounded and deliberately has no `id:`.
       - name: Seed apt archives from cache
+        if: runner.environment == 'github-hosted'
         run: |
           set -uo pipefail
           cache_dir="$HOME/.cache/qontinui-apt-playwright"
@@ -560,6 +623,7 @@ jobs:
           fi
 
       - name: Install Playwright Chromium system deps (apt)
+        if: runner.environment == 'github-hosted'
         id: apt_playwright
         # Sized from a per-half measurement, not from the fused step: each green
         # run's log was cut at the boundary between apt's last output line and the
@@ -577,14 +641,20 @@ jobs:
         # the range where a bound becomes a new flake source (the plan's own
         # Risk 3). 7 min is 2.0x that max and p90 + ~5.5 min, and it still
         # converts the observed 33-minute stall into a 7-minute failure well
-        # inside this job's 35-minute budget.
+        # inside this job's 55-minute budget.
         #
         # These are PRE-cache numbers. With the font .debs restored, a healthy run
         # should collapse toward the `apt-get update`-only floor, so the bound is
         # conservative by construction - it is sized for the MISS.
         timeout-minutes: 7
         working-directory: ./frontend
-        run: npx playwright install-deps chromium
+        # The hosted image's packages.microsoft.com source has answered 403 /
+        # "no longer signed" (runs 48923821938, 49181924206), failing `apt-get update`
+        # with exit 100 before any install. Playwright's deps come from the
+        # Ubuntu archive alone, so that source is dropped first.
+        run: |
+          { sudo grep -rlZ 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true; } | xargs -0 -r sudo rm -fv
+          npx playwright install-deps chromium
 
       # Hand whatever apt downloaded back across the privilege boundary so the
       # `actions/cache/save` step below (unprivileged) can save it. Local disk
@@ -609,7 +679,7 @@ jobs:
       # `-maxdepth 1` `*.deb` glob below matches the top level only, so
       # `partial/` -- one level deeper -- is never picked up.
       - name: Stage apt archives for cache
-        if: always()
+        if: always() && runner.environment == 'github-hosted'
         run: |
           set -uo pipefail
           cache_dir="$HOME/.cache/qontinui-apt-playwright"
@@ -683,7 +753,29 @@ jobs:
         # in the apt half.
         timeout-minutes: 2
         working-directory: ./frontend
-        run: npx playwright install chromium
+        # On the webdb self-hosted pool, slot.sh exports PLAYWRIGHT_BROWSERS_PATH
+        # at a ROOT-OWNED, READ-ONLY cache that already holds chromium for one
+        # Playwright version (its .version stamp). `playwright install` against
+        # a read-only path does not finish: measured on nawa 2026-11-04 as an
+        # unprivileged user, it timed out after 300 s. Chromium itself launches
+        # from that cache fine (measured the same day). So: skip the install
+        # when the cache is read-only and its stamp is this project's version;
+        # on a version mismatch, install into a job-local path instead.
+        run: |
+          set -euo pipefail
+          if [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ] && [ ! -w "$PLAYWRIGHT_BROWSERS_PATH" ]; then
+            want="$(npx playwright --version | awk '{print $2}')"
+            have="$(cat "$PLAYWRIGHT_BROWSERS_PATH/.version" 2>/dev/null || true)"
+            if [ -n "$want" ] && [ "$want" = "$have" ]; then
+              echo "chromium from the read-only cache $PLAYWRIGHT_BROWSERS_PATH (playwright $want); skipping install"
+              exit 0
+            fi
+            echo "::warning title=browser cache version mismatch::read-only cache is playwright '${have}', this project is '${want}'; installing into a job-local path"
+            PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/ms-playwright"
+            export PLAYWRIGHT_BROWSERS_PATH
+            echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+          fi
+          npx playwright install chromium
 
       - name: Build frontend
         working-directory: ./frontend
@@ -707,6 +799,7 @@ jobs:
           curl -s -o /dev/null -w "frontend status: %{http_code}\n" http://localhost:3001/login
 
       - name: Run Spec CI
+        id: spec_ci
         working-directory: ./frontend
         # GH_TOKEN lets the Phase 0 flake-diagnostics take a `gh run list
         # --status in_progress` snapshot at run start (overlapping Spec CI runs
@@ -755,7 +848,11 @@ jobs:
         run: |
           if [ -f frontend/spec-ci-report.json ]; then
             echo "## Spec CI Summary" >> "$GITHUB_STEP_SUMMARY"
+            # `nv` renders a missing value as n/a, never as 0: a report written
+            # before the crawl re-sample existed has no `.crawl.resample`, and
+            # that is UNKNOWN, not "no timeouts".
             jq -r '
+              def nv: if . == null then "n/a" else tostring end;
               "- specs: \(.specCount)",
               "- full_match: \(.summary.fullMatch)",
               "- partial_match: \(.summary.partialMatch)",
@@ -768,6 +865,7 @@ jobs:
               "- serverErrors: \(.summary.serverErrors.total)",
               "- apiAssertionPassRate: \(.summary.apiAssertionPassRate)",
               "- crawl: \(.crawl.visited) routes visited, \(.crawl.gatingFindings) gating findings (passRate \(.crawl.passRate))\(if .crawl.sessionLost then " — SESSION-LOST mid-crawl (\(.crawl.sessionLostRoutes) routes bounced to /login; environmental auth/rate-limit, re-run)" else "" end)",
+              (if .crawl.resample == null then "- crawl re-sample: n/a (report predates re-sample)" else (.crawl.resample | "- crawl re-sample: \(.resampledRoutes | nv) re-visited, \(.clearedOnResample | nv) cleared, \(.failedBothAttempts | nv) failed twice, \(.cappedRoutes | nv) over cap, \(.budgetSkippedRoutes | nv) over budget; stall \(.firstPassTimeouts | nv) first-pass timeouts, max \(.maxConsecutiveTimeouts | nv) consecutive\(if .stallStartedAt != null then " (\(.stallStartedAt)..\(.stallEndedAt))" else "" end)") end),
               "- diagnostics (Phase 0): \(.diagnostics.totalResponses) responses, \(.diagnostics.notableResponses | length) notable (5xx/4xx-not-401), auth{login=\(.diagnostics.auth.loginAttempts) refresh=\(.diagnostics.auth.refreshRotations) 429=\(.diagnostics.auth.authEndpoint429s)}, concurrency \(if .diagnostics.concurrencyAtStart.available then "\(.diagnostics.concurrencyAtStart.inProgressRuns | length) overlapping run(s)" else "unavailable (\(.diagnostics.concurrencyAtStart.reason))" end), runId \(.diagnostics.run.githubRunId) attempt \(.diagnostics.run.githubRunAttempt)"
             ' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY"
             echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -786,8 +884,11 @@ jobs:
             echo "Specs with failing API assertions:" >> "$GITHUB_STEP_SUMMARY"
             jq -r '.specs[] | select((.apiAssertions // []) | length > 0) | .specId as $s | .apiAssertions[] | select(.passed == false) | "- \($s) [\(.endpoint)] \(.error // (.assertionResults[] | select(.passed == false) | .reason))"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Re-sampled crawl routes (navigation timeouts re-visited at end of crawl; the second visit decides):" >> "$GITHUB_STEP_SUMMARY"
+            jq -r 'def outcome: if .navigatedOk then "ok" elif .sessionLost then "SESSION-LOST" else "NAV-FAIL" end; if .crawl.resample == null then "- n/a (report predates re-sample)" else (.crawl.routes[]? | if .resampled == true then "- \(.route): first=\(.attempts[0] | outcome)(\(.attempts[0].durationMs)ms @\(.attempts[0].startedAt)) second=\(.attempts[1] | outcome)(\(.attempts[1].durationMs)ms @\(.attempts[1].startedAt))" elif .resampleSkippedReason != null then "- \(.route): not re-sampled (\(.resampleSkippedReason)); gates on its first visit" else empty end) end' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Crawl routes with GATING findings (NEW, post-waiver):" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.crawl.routes[]? | select(((.unwaivedConsoleErrors // []) | length > 0) or ((.unwaivedServerErrors // []) | length > 0) or (.healthFail == true)) | .route as $r | ((.unwaivedConsoleErrors[]? | "- \($r) console [\(.level)] \(.text)"), (.unwaivedServerErrors[]? | "- \($r) server [\(.method) \(.status)] \(.url)"), (if .healthFail then "- \($r) health: navigation failed (\(.error))" else empty end))' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            jq -r '.crawl.routes[]? | select(((.unwaivedConsoleErrors // []) | length > 0) or ((.unwaivedServerErrors // []) | length > 0) or (.healthFail == true)) | .route as $r | ((.unwaivedConsoleErrors[]? | "- \($r) console [\(.level)] \(.text)"), (.unwaivedServerErrors[]? | "- \($r) server [\(.method) \(.status)] \(.url)"), (if .healthFail then (if .resampled == true and ((.attempts // []) | length) == 2 then "- \($r) health: navigation failed on both attempts (\(.attempts[0].error) @\(.attempts[0].startedAt); \(.attempts[1].error) @\(.attempts[1].startedAt))" else "- \($r) health: navigation failed (\(.error))" end) else empty end))' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
           fi
 
       # ----------------------------------------------------------------------
@@ -840,7 +941,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JOB_STATUS: ${{ job.status }}
           # declared at this job's `timeout-minutes`.
-          JOB_TIMEOUT_MINUTES: '35'
+          JOB_TIMEOUT_MINUTES: '70'
           EXTERNAL_CANCEL_NOTE: >-
             this workflow's `concurrency:` block sets `cancel-in-progress` from the expression `github.event_name == 'pull_request' && github.run_attempt == 1`, so whether GitHub auto-supersedes is decided per run and cannot be stated as fixed here - on a first-attempt pull_request run a newer push to the same PR supersedes it (and a reopen supersedes the same-head run it re-does); every other run (push, schedule, dispatch, any re-run) is alone in a per-run group and is never auto-superseded or reaped while pending, so a manual cancel or coord's merge train reaping a merge-candidate/* ref are the remaining external causes
           # `<step name>|<outcome>|<conclusion>` per apt-dependent step in this
@@ -1130,3 +1231,41 @@ jobs:
           # non-cancelled path above has already returned. Kept so an unforeseen
           # state says what it knows instead of falling through silently.
           echo "::notice title=No infrastructure verdict::Job status '$JOB_STATUS', no apt-dependent step red the job, none mid-flight. This marker has nothing to add about the code under test. $ref"
+
+      # Setup-death declarer (plan 2026-11-11-web-setup-step-deaths-declare-not-a-verdict):
+      # titles this check's red "SETUP FAILED", with the not-a-verdict phrase
+      # coord re-runs on, ONLY when a SETUP row concluded failure, no VERDICT row
+      # did, and this PR's diff misses HARNESS_PATHS_RE. It always exits 0, so it
+      # never changes the job's colour. The workspace `working-directory` is
+      # load-bearing: a job default does not exist when the checkout failed.
+      # Logic: .github/scripts/declare-setup-death.sh. Rows, the SETUP/VERDICT
+      # split and this step's shape: backend/tests/test_declare_setup_death.py.
+      - name: Declare a setup death
+        if: failure()
+        working-directory: ${{ github.workspace }}
+        timeout-minutes: 3
+        env:
+          DECLARE_JOB: Spec CI
+          SETUP_STEPS: |
+            Self-hosted: host provisioned|${{ steps.host_provisioned.outcome }}|${{ steps.host_provisioned.conclusion }}
+            Clone backend Python sibling deps|${{ steps.siblings.outcome }}|${{ steps.siblings.conclusion }}
+            Set up Python|${{ steps.setup_python.outcome }}|${{ steps.setup_python.conclusion }}
+            Install postgresql-client|${{ steps.apt_psql.outcome }}|${{ steps.apt_psql.conclusion }}
+            Setup Node|${{ steps.setup_node.outcome }}|${{ steps.setup_node.conclusion }}
+            Install Playwright Chromium system deps (apt)|${{ steps.apt_playwright.outcome }}|${{ steps.apt_playwright.conclusion }}
+          VERDICT_STEPS: |
+            Create runner schema|${{ steps.runner_schema.outcome }}|${{ steps.runner_schema.conclusion }}
+            Run database migrations|${{ steps.migrations.outcome }}|${{ steps.migrations.conclusion }}
+            Run Spec CI|${{ steps.spec_ci.outcome }}|${{ steps.spec_ci.conclusion }}
+          # Plus the frontend lockfile: `Setup Node` caches on
+          # frontend/package-lock.json (and fails when it is missing), and
+          # `apt_playwright` runs `npx playwright install-deps chromium` from
+          # ./frontend, so its apt package list follows the Playwright version
+          # the PR's lockfile pins. A PR editing either can cause that death.
+          HARNESS_PATHS_RE: '^\.github/workflows/spec-ci\.yml$|^\.github/actions/|^\.github/scripts/declare-setup-death\.sh$|^\.github/scripts/harness-diff-guard\.sh$|^frontend/package(-lock)?\.json$'
+        run: |
+          if [ ! -f .github/scripts/declare-setup-death.sh ]; then
+            echo "declare-setup-death.sh is absent from this checkout, so no setup death can be declared."
+            exit 0
+          fi
+          bash .github/scripts/declare-setup-death.sh || echo "declare-setup-death.sh exited $?; nothing was declared."

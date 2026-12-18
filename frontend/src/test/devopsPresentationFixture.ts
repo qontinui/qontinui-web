@@ -48,6 +48,11 @@ export const OPERATOR_ID = "0f0f0f0f-0000-4000-8000-0000000000ff";
  * the fixture states coord's value instead of echoing the console's constant.
  */
 export const NIL_OPERATOR = "00000000-0000-0000-0000-000000000000";
+/**
+ * An audit row's id, the UUID coord serves (`coord.operator_audit.audit_id`). A
+ * fixture id that is not one hides a leak from the identifier check.
+ */
+const AUDIT_ID = (n: number) => `a0d17000-0000-4000-8000-00000000000${n}`;
 export const PARTNER_REPO = "acme-partner/secret-repo";
 /** A repository the scope below clears: its name may show. */
 export const FIRST_PARTY_REPO = "qontinui/qontinui-web";
@@ -188,7 +193,8 @@ function ciSample(deviceId: string) {
   };
 }
 
-function rolesMachine(
+/** One `MachineView` row of coord's dispatch-roles read (a workstation by default). */
+export function rolesMachine(
   deviceId: string,
   name: string,
   over: Record<string, unknown> = {}
@@ -227,6 +233,8 @@ function rolesMachine(
 }
 
 export interface DevOpsFixture {
+  /** The rest of the `/fleet/health` body beside `devices`, spread verbatim. */
+  healthExtras?: Record<string, unknown>;
   /** Reject the worktree-slots poll (the headline's UNKNOWN arm). */
   worktreeSlotsFail?: boolean;
   /**
@@ -241,6 +249,8 @@ export interface DevOpsFixture {
    * worked starts failing.
    */
   failingRoutes?: string[];
+  /** More rows on coord's fleet-health roster, after the three the fixture serves. */
+  extraDevices?: Record<string, unknown>[];
 }
 
 export function mockDevOpsRoutes(
@@ -254,7 +264,8 @@ export function mockDevOpsRoutes(
     const u = String(url);
     if (
       fixture.fail === "all" ||
-      (fixture.fail === "all-but-fleet-health" && !u.includes("fleet/health")) ||
+      (fixture.fail === "all-but-fleet-health" &&
+        !u.includes("fleet/health")) ||
       failsNow(u)
     ) {
       return Promise.reject(readFailure(u));
@@ -263,6 +274,42 @@ export function mockDevOpsRoutes(
       return Promise.resolve({
         latest: [hostSample(DEV_A), ciSample(DEV_B)],
         history: [],
+      });
+    }
+    if (u.includes("resource-stops")) {
+      return Promise.resolve({
+        table_present: true,
+        count: 1,
+        stops: [
+          {
+            event_id: "e5e5e5e5-0000-4000-8000-0000000000e1",
+            device_id: DEV_A,
+            client_event_id: "stop-1",
+            observed_at: NOW_ISO(),
+            recorded_at: NOW_ISO(),
+            stop_kind: "refused_spawn",
+            lane: "memory_free_commit",
+            guard_lane: "host",
+            severity: "critical",
+            what_class: "terminal_spawn",
+            observed: 3_221_225_472,
+            limit_value: 4_294_967_296,
+            reason: null,
+            session_count_terminal: 4,
+            session_count_live_claude: null,
+            active_ci_runners: 1,
+            ci_jobs_queued: null,
+            calibration: {},
+            fleet_calibration: null,
+            suppressed_count: 0,
+            dropped_before: 0,
+            box_stats: {},
+          },
+        ],
+        bounded: false,
+        limit: 50,
+        limit_clamped: false,
+        summary: null,
       });
     }
     if (u.includes("worktree-slots")) {
@@ -358,7 +405,7 @@ export function mockDevOpsRoutes(
       return Promise.resolve({
         audit: [
           {
-            audit_id: "audit-1",
+            audit_id: AUDIT_ID(1),
             operator_id: OPERATOR_ID,
             action: "fleet.drain.set",
             resource_kind: "coord.devices",
@@ -372,7 +419,7 @@ export function mockDevOpsRoutes(
             occurred_at: NOW_ISO(),
           },
           {
-            audit_id: "audit-2",
+            audit_id: AUDIT_ID(2),
             operator_id: OPERATOR_ID,
             action: "pr_merge.kill_switch",
             resource_kind: "coord.pr_events",
@@ -387,7 +434,7 @@ export function mockDevOpsRoutes(
           // A kill switch as coord writes it (`rollout_routes.rs`): the
           // resource key AND `metadata.scope` are `repo:<owner>/<name>`.
           {
-            audit_id: "audit-3",
+            audit_id: AUDIT_ID(3),
             operator_id: OPERATOR_ID,
             action: "pr_merge.kill_switch.activate",
             resource_kind: "coord.tenant_rollout_overrides",
@@ -403,7 +450,7 @@ export function mockDevOpsRoutes(
           },
           // The same, on a first-party repository: the scope may show.
           {
-            audit_id: "audit-4",
+            audit_id: AUDIT_ID(4),
             operator_id: OPERATOR_ID,
             action: "pr_merge.kill_switch.activate",
             resource_kind: "coord.tenant_rollout_overrides",
@@ -419,7 +466,7 @@ export function mockDevOpsRoutes(
           // machine A's device credential released machine B): the Operator
           // line names machine A by its alias, never by its device id.
           {
-            audit_id: "audit-5",
+            audit_id: AUDIT_ID(5),
             operator_id: DEV_A,
             action: "fleet.drain.clear",
             resource_kind: "coord.devices",
@@ -438,7 +485,7 @@ export function mockDevOpsRoutes(
           // line must be plain words, not the operator's explanation of
           // coord's fallback.
           {
-            audit_id: "audit-6",
+            audit_id: AUDIT_ID(6),
             operator_id: NIL_OPERATOR,
             action: "fleet.drain.set",
             resource_kind: "coord.devices",
@@ -452,6 +499,17 @@ export function mockDevOpsRoutes(
     }
     if (u.includes("fleet/health")) {
       return Promise.resolve({
+        // A whole roster, as coord serves it, unless a test says otherwise.
+        excluded: { unbound: 0, bound_to_other_tenant: 0 },
+        excluded_error: null,
+        truncated: false,
+        total: 3,
+        degradable_dropped: 0,
+        row_cap: { soft: 1000, hard: 10_000 },
+        // Coord's runner-database tally, carrying a verdict newer than this
+        // build: its snake_case key must reach the strip only as "other".
+        by_runner_database: { ok: 1, breaker_flapping: 1 },
+        ...fixture.healthExtras,
         devices: [
           {
             device_id: DEV_A,
@@ -503,6 +561,7 @@ export function mockDevOpsRoutes(
             state: "healthy",
             ci_runner_status: "idle",
           },
+          ...(fixture.extraDevices ?? []),
         ],
         credential_dark_scrape_up: true,
         // A question waiting on the operator, and a deliberate setting whose
@@ -566,6 +625,25 @@ export function mockDevOpsRoutes(
             drained_at: NOW_ISO(),
           },
         },
+      });
+    }
+    if (u.includes("/fleet/machines")) {
+      // Coord's machines read (plan
+      // `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place`):
+      // HOST_A's device has no open window, so its raw drain above reads as
+      // "Drained (outside a window)" on the card. The CI host carries the
+      // identifying hostname so a presented card that named it would fail.
+      return ok({
+        machines: [
+          {
+            device_id: DEV_A,
+            hostname: HOST_A,
+            state: "online",
+            ci_hosts: [`${HOST_A}-wsl`],
+            open_window: null,
+          },
+        ],
+        unlinked_ci_hosts: [],
       });
     }
     if (u.includes("/devenv/machines")) {
@@ -773,9 +851,7 @@ export function toggleOf(container: Element): HTMLElement {
 
 /** A captioned section's provenance chips, by the source each one names. */
 export function sectionChips(id: CaptionKey): Map<string, Element> {
-  const section = document.querySelector(
-    `[data-presentation-section="${id}"]`
-  );
+  const section = document.querySelector(`[data-presentation-section="${id}"]`);
   if (!section) throw new Error(`the ${id} section caption did not render`);
   const chips = new Map<string, Element>();
   for (const chip of section.querySelectorAll("[data-provenance]")) {

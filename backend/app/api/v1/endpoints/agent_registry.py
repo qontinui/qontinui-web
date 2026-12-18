@@ -76,7 +76,15 @@ from app.api.coord_proxy import (
     require_coord_tenant_admin,
 )
 from app.core.config import settings
+from app.core.refusal import (
+    GlossaryTerm,
+    NextActionKind,
+    RefusalCode,
+    RefusalHTTPException,
+    refusal_error,
+)
 from app.db.session import AsyncSessionLocal
+from app.middleware.upstream_refusal import upstream_http_exception
 from app.models.user import User
 
 logger = structlog.get_logger(__name__)
@@ -133,6 +141,52 @@ async def get_registry_user(request: Request) -> User:
     return user
 
 
+def _answer_lost_detail(method: str, what_happened: str) -> str:
+    """What a 504 says when there is no usable answer from coord. Only a write
+    has anything to re-read before retrying."""
+    if method.upper() == "GET":
+        return what_happened
+    return (
+        f"{what_happened}; the change may have been applied, so re-read the "
+        "current state before retrying"
+    )
+
+
+def _answer_lost(
+    method: str, what_happened: str, *, code: RefusalCode, discriminator: str
+) -> RefusalHTTPException:
+    """The 504 for a request coord may have acted on with no usable answer.
+
+    ``retry_later`` is the next action; for a write the message says to re-read
+    first (:func:`_answer_lost_detail`), because the change may have landed.
+    """
+    return refusal_error(
+        status.HTTP_504_GATEWAY_TIMEOUT,
+        code,
+        NextActionKind.retry_later,
+        _answer_lost_detail(method, what_happened),
+        discriminator=discriminator,
+        glossary_terms=[GlossaryTerm.coord],
+    )
+
+
+def _no_usable_answer(
+    method: str, path: str, resp: httpx.Response, what_came: str
+) -> RefusalHTTPException:
+    """The 504 for an answer below 400 that this door cannot use. Coord answered,
+    so it may have acted; the status is named because it is all there is to go on.
+    """
+    logger.warning(
+        "coord_answer_lost", method=method, path=path, status=resp.status_code
+    )
+    return _answer_lost(
+        method,
+        f"coord answered {resp.status_code} with {what_came}",
+        code=RefusalCode.upstream_unavailable,
+        discriminator="agent_registry_coord_no_usable_answer",
+    )
+
+
 async def _coord_request(
     method: str,
     path: str,
@@ -147,28 +201,75 @@ async def _coord_request(
     coord's 422 error codes (``disposition_required`` /
     ``invalid_disposition``) reach the frontend intact rather than as an
     opaque string.
+
+    The transport statuses say whether coord may have acted, because a caller of
+    a write door decides from them whether the write may have landed. The split
+    is ``operations._proxy_coord_write``'s except where this door knows the
+    request never left: that helper still answers 504 to ``ConnectTimeout``,
+    ``PoolTimeout``, ``UnsupportedProtocol`` and ``LocalProtocolError`` (the
+    first is latent defect (b), Phase 5 of plan
+    ``2026-10-04-web-coord-http-client-is-copied-across-operations-and-six-modules``):
+
+    * ``ConnectError``, ``ConnectTimeout``, ``PoolTimeout``,
+      ``UnsupportedProtocol`` or ``LocalProtocolError`` → **502**: the request
+      never left, so coord never saw it. The only arm that says nothing
+      changed.
+    * a timeout, any OTHER transport failure after the request may have been
+      sent (``ReadError``, ``RemoteProtocolError``), a 2xx whose body is not JSON,
+      or a 3xx, which httpx does not follow → **504**: coord may have committed,
+      and only a re-read can tell.
+
+    Unlike that helper this one has no ``None`` arm and returns no 3xx: every
+    caller reads a body, so a 2xx with none (a 204, an empty 200) is a 504 as well.
     """
     url = f"{settings.COORD_URL}{path}"
     headers = _tenant_headers(None)
     async with httpx.AsyncClient(timeout=_COORD_TIMEOUT) as client:
         try:
             resp = await client.request(method, url, json=json_body, headers=headers)
-        except httpx.ConnectError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="coord is not reachable",
+        except (
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx.PoolTimeout,
+            httpx.UnsupportedProtocol,
+            httpx.LocalProtocolError,
+        ) as exc:
+            # Raised before a byte reached coord: no connection was made (or
+            # none was free), the URL's scheme cannot be sent, or this side
+            # refused to put the request on the wire — so coord never saw it and
+            # nothing changed. ConnectTimeout and PoolTimeout are
+            # TimeoutExceptions and the last two are RequestErrors, so they are
+            # caught here, ahead of the arms that say a write may have landed.
+            raise refusal_error(
+                status.HTTP_502_BAD_GATEWAY,
+                RefusalCode.upstream_unavailable,
+                NextActionKind.retry_later,
+                "coord is not reachable",
+                discriminator="agent_registry_coord_unreachable",
+                glossary_terms=[GlossaryTerm.coord],
             ) from exc
         except httpx.TimeoutException as exc:
-            raise HTTPException(
-                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-                detail="timeout waiting for coord",
+            raise _answer_lost(
+                method,
+                "timeout waiting for coord",
+                code=RefusalCode.upstream_timeout,
+                discriminator="agent_registry_coord_timeout",
             ) from exc
         except httpx.RequestError as exc:
             # Any other transport failure (ReadError, RemoteProtocolError,
-            # ...) — coord unreachable rather than an application error.
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="coord is not reachable",
+            # ...): the request may already have been sent, so coord's answer
+            # is lost rather than coord being unreachable.
+            logger.warning(
+                "coord_answer_lost",
+                method=method,
+                path=path,
+                exc_type=type(exc).__name__,
+            )
+            raise _answer_lost(
+                method,
+                f"coord's answer was lost in transit ({type(exc).__name__})",
+                code=RefusalCode.upstream_unavailable,
+                discriminator="agent_registry_coord_answer_lost",
             ) from exc
     if resp.status_code >= 400:
         detail: Any
@@ -176,8 +277,14 @@ async def _coord_request(
             detail = resp.json()
         except ValueError:
             detail = resp.text
-        raise HTTPException(status_code=resp.status_code, detail=detail)
-    return resp.json()
+        raise upstream_http_exception(resp, upstream="coord", detail=detail)
+    if resp.is_success:
+        try:
+            return resp.json()
+        except ValueError as exc:
+            what_came = "no body" if not resp.content else "a body that is not JSON"
+            raise _no_usable_answer(method, path, resp, what_came) from exc
+    raise _no_usable_answer(method, path, resp, "a redirect this door does not follow")
 
 
 async def _coord_request_deploy_order_aware(
@@ -254,7 +361,7 @@ class AgentRegistryEntry(BaseModel):
     fanout_bound: int | str | None = None
     enabled: bool
     disposition: str = Field(..., description="block | degrade | warn_proceed")
-    source: str = Field(..., description="default | user_pref")
+    source: str = Field(..., description="default | user_pref | admin")
 
 
 class AgentRegistryResponse(BaseModel):
@@ -361,7 +468,25 @@ _ADMIN_DESCRIPTIVE: _DescriptiveSpec = {
     "model": (str, None),
     "effort": (str, None),
     "fanout_bound": (int, None),
+    # The tenant-admin ceiling's DETAIL (plan
+    # 2026-11-24-tenant-admins-switch-agent-spawns-off-per-agent-type): who
+    # switched spawns off, when, why, and with which disposition. Descriptive
+    # on purpose — the ceiling's on/off STATE is read from coord's catalog
+    # (`agent_registry_admin_switch.py`), not from these, and a coord that
+    # predates the columns serves none of them.
+    "admin_disposition": (str, None),
+    "admin_reason": (str, None),
+    "admin_disabled_by": (str, None),
+    "admin_disabled_at": (str, None),
 }
+
+#: The ceiling-detail names, read through the map above in one loop.
+_ADMIN_CEILING_DETAIL: tuple[str, ...] = (
+    "admin_disposition",
+    "admin_reason",
+    "admin_disabled_by",
+    "admin_disabled_at",
+)
 
 #: Descriptive fields that arrive as a LIST OF STRINGS, read through
 #: :func:`_string_list`. Fallback is always a fresh ``[]``, so this is a tuple
@@ -946,6 +1071,10 @@ class AdminAgentRegistryRow(BaseModel):
     policy_required: bool
     allowed_dispositions: list[str] = []
     fanout_bound: int | None = None
+    admin_disposition: str | None = None
+    admin_reason: str | None = None
+    admin_disabled_by: str | None = None
+    admin_disabled_at: str | None = None
     #: Tenant members with a recorded pref row for this agent. They are exactly
     #: the population a change to ``default_enabled`` does NOT reach.
     pref_count: int
@@ -1200,6 +1329,10 @@ def _render_admin_rows(
                 # REPORTS what it dropped instead of dropping it in silence.
                 allowed_dispositions=string_lists["allowed_dispositions"],
                 fanout_bound=_descriptive(row, "fanout_bound", _ADMIN_DESCRIPTIVE),
+                **{
+                    field: _descriptive(row, field, _ADMIN_DESCRIPTIVE)
+                    for field in _ADMIN_CEILING_DETAIL
+                },
                 pref_count=len(rows_for_agent),
                 pref_differs_from_default_count=sum(
                     1

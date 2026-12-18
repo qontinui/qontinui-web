@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { httpClient } from "@/services/service-factory";
 import type {
+  CheckHistoryResponse,
   Condition,
   ConditionCreate,
   ConditionGroup,
@@ -15,6 +16,7 @@ import type {
   RunTriggerResponse,
 } from "../types";
 import { describeRunFailure } from "./runFailure";
+import { describeWriteFailure } from "./writeRefusal";
 
 const API = "/api/v1/conditions";
 
@@ -84,7 +86,7 @@ export function useConditions() {
       await loadGroups();
       return true;
     } catch (err) {
-      toast.error(errMsg(err, "Failed to create group"));
+      toast.error(describeWriteFailure(err, "Failed to create group"));
       return false;
     } finally {
       setSaving(false);
@@ -110,7 +112,7 @@ export function useConditions() {
       await loadGroups();
       return true;
     } catch (err) {
-      toast.error(errMsg(err, "Failed to update group"));
+      toast.error(describeWriteFailure(err, "Failed to update group"));
       return false;
     } finally {
       setSaving(false);
@@ -125,7 +127,7 @@ export function useConditions() {
       await loadGroups();
       return true;
     } catch (err) {
-      toast.error(errMsg(err, "Failed to delete group"));
+      toast.error(describeWriteFailure(err, "Failed to delete group"));
       return false;
     } finally {
       setSaving(false);
@@ -148,7 +150,7 @@ export function useConditions() {
       await loadGroups();
       return created;
     } catch (err) {
-      toast.error(errMsg(err, "Failed to add condition"));
+      toast.error(describeWriteFailure(err, "Failed to add condition"));
       return null;
     } finally {
       setSaving(false);
@@ -177,7 +179,7 @@ export function useConditions() {
       await loadGroups();
       return true;
     } catch (err) {
-      toast.error(errMsg(err, "Failed to update condition"));
+      toast.error(describeWriteFailure(err, "Failed to update condition"));
       return false;
     } finally {
       setSaving(false);
@@ -194,7 +196,7 @@ export function useConditions() {
       await loadGroups();
       return true;
     } catch (err) {
-      toast.error(errMsg(err, "Failed to delete condition"));
+      toast.error(describeWriteFailure(err, "Failed to delete condition"));
       return false;
     } finally {
       setSaving(false);
@@ -219,7 +221,7 @@ export function useConditions() {
       await loadGroups();
       return true;
     } catch (err) {
-      toast.error(errMsg(err, "Failed to reorder conditions"));
+      toast.error(describeWriteFailure(err, "Failed to reorder conditions"));
       return false;
     } finally {
       setSaving(false);
@@ -255,7 +257,9 @@ export function useConditions() {
   };
 
   const listRuns = useCallback(
-    async (groupId: string): Promise<ConditionRun[]> => {
+    // `null` is a FAILED read, never "no runs": the page must not render a
+    // read it could not make as an empty history.
+    async (groupId: string): Promise<ConditionRun[] | null> => {
       try {
         const data = await httpClient.get<ConditionRun[]>(
           `${API}/groups/${encodeURIComponent(groupId)}/runs`
@@ -263,12 +267,13 @@ export function useConditions() {
         return data ?? [];
       } catch (err) {
         toast.error(errMsg(err, "Failed to load run history"));
-        return [];
+        return null;
       }
     },
     []
   );
 
+  // `null` is a FAILED read of the run, never "no results".
   const getRun = useCallback(
     async (runId: string): Promise<ConditionRun | null> => {
       try {
@@ -277,6 +282,21 @@ export function useConditions() {
         );
       } catch (err) {
         toast.error(errMsg(err, "Failed to load run details"));
+        return null;
+      }
+    },
+    []
+  );
+
+  // `null` is a FAILED read of the check's history, never "no runs".
+  const getCheckHistory = useCallback(
+    async (conditionId: string): Promise<CheckHistoryResponse | null> => {
+      try {
+        return await httpClient.get<CheckHistoryResponse>(
+          `${API}/items/${encodeURIComponent(conditionId)}/history`
+        );
+      } catch (err) {
+        toast.error(errMsg(err, "Failed to load the check's history"));
         return null;
       }
     },
@@ -299,5 +319,6 @@ export function useConditions() {
     runGroup,
     listRuns,
     getRun,
+    getCheckHistory,
   };
 }

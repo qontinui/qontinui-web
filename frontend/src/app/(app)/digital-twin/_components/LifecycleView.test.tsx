@@ -170,11 +170,26 @@ describe("LifecycleView", () => {
 
   it("renders planned and not-built rows as Planned / Not built", () => {
     render(<LifecycleView />);
+    // Both rows are read off the manifest, never pinned: a pinned row breaks
+    // this test whenever its status moves on (`test` did, in 2.3.0). Only
+    // query_kind "none" rows qualify — a snapshot row renders from the probe.
+    const planned = manifest.subspaces.find(
+      (s) => s.research_status === "planned" && s.query_kind === "none"
+    );
+    const notBuilt = manifest.subspaces.find(
+      (s) => s.research_status === "not-yet" && s.query_kind === "none"
+    );
+    expect(planned, "the manifest has no planned, unprobed row").toBeDefined();
+    expect(notBuilt, "the manifest has no not-yet, unprobed row").toBeDefined();
     expect(
-      screen.getByTestId("digital-twin-stage-verify-cell-test")
+      screen.getByTestId(
+        `digital-twin-stage-${planned!.stages[0]}-cell-${planned!.id}`
+      )
     ).toHaveTextContent("Planned");
     expect(
-      screen.getByTestId("digital-twin-stage-verify-cell-cloud_audit")
+      screen.getByTestId(
+        `digital-twin-stage-${notBuilt!.stages[0]}-cell-${notBuilt!.id}`
+      )
     ).toHaveTextContent("Not built");
   });
 
@@ -393,6 +408,41 @@ describe("LifecycleView", () => {
     expect(
       container.querySelector('[data-testid^="digital-twin-stage-"]')
     ).toBeNull();
+  });
+});
+
+describe("LifecycleView when an all-refused answer is kept after its latest read failed", () => {
+  it("names the failure and dates the refusal above the access notice", () => {
+    const READ_AT = Date.parse("2026-10-23T12:00:00Z");
+    const error = new Error(
+      "GET /api/v1/digital-twin/subspaces failed: 503 - upstream"
+    );
+    const refused = probeAll(
+      Object.fromEntries(
+        manifest.subspaces
+          .filter((s) => s.query_kind === "snapshot")
+          .map((s) => [s.id, "restricted" as const])
+      )
+    );
+    state.probe = {
+      data: { ...refused, restricted: true },
+      isLoading: false,
+      isError: true,
+      error,
+      dataUpdatedAt: READ_AT,
+      errorUpdatedAt: READ_AT + 60_000,
+    } as typeof state.probe;
+    render(<LifecycleView />);
+    expect(screen.getByText("Access restricted")).toBeInTheDocument();
+    const notice = screen.getByTestId("digital-twin-access-restricted-held");
+    expect(notice).toHaveTextContent(
+      `Coord's live probe's latest read failed: ${error.message}, so the notice below rests on its last answer, not a current reading.`
+    );
+    expect(
+      within(notice).getByTestId(
+        "digital-twin-access-restricted-held-provenance"
+      )
+    ).toHaveAttribute("data-provenance-known", "true");
   });
 });
 

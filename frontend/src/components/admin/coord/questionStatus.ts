@@ -63,6 +63,13 @@ export interface AgentQuestionRow {
   withdrawal_evidence?: unknown;
   /** The ask-time reference, same shape as `withdrawal_evidence`. */
   asked_about?: unknown;
+  // The fork shape coord's single-question door serves (plan
+  // `2026-09-20-what-is-the-state-of-my-projects-and-what-needs-me-is-answerable-from-one-screen`
+  // Phase 3). The list doors omit all three, and so does a coord build that
+  // predates them: an absent `shape` says nothing, so it renders nothing.
+  recommendation?: string | null;
+  if_overturned?: string | null;
+  shape?: string | null;
   // The decision this row MIRRORS, added by alembic revision
   // `coord_agent_questions_effect` (plan
   // `2026-09-12-one-decision-row-one-inbox-clause-model-is-the-home-for-proposed-policy`
@@ -74,6 +81,22 @@ export interface AgentQuestionRow {
   // (`{gate_id, work_unit_id, phase_name}` | `{proposal_id, …}` |
   // `{kind, name, clause_id}`). `unknown` here; narrowed in `questionEffect.ts`.
   effect_ref?: unknown;
+  // The POLICY VOID, added by alembic revision
+  // `coord_agent_questions_policy_void_01` (plan
+  // `2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it`).
+  // JSONB on the coord side, authored by the ASKER:
+  // `{why_policy_cannot_answer, clauses_consulted: [{doc, clause, version?}],
+  // suggestions: [{label, doc, clause_name, clause_text, rationale?}]}`.
+  // `unknown` here; narrowed in `policyVoidRecord.ts`. Absent on every row
+  // that predates the column and on a coord build that omits it — which reads
+  // as UNKNOWN, never as "policy was applied".
+  policy_void?: unknown;
+  /** `"none"` or `"suggestion:<i>"` once the operator answered the void. */
+  policy_void_response?: string | null;
+  policy_void_responded_at?: string | null;
+  policy_void_responded_by?: string | null;
+  /** The PENDING proposal a suggestion choice opened, when one did. */
+  policy_void_proposal_id?: string | null;
 }
 
 /**
@@ -440,4 +463,30 @@ export function optionLabels(q: AgentQuestionRow): string[] {
       typeof o === "string" ? o : (o.label ?? o.value ?? "")
     )
     .filter((s) => s.length > 0);
+}
+
+/**
+ * What the answer page says about a question's recommendation. Same arms as the
+ * needs-me row: `unknown` means coord could not read it, which is not "none was
+ * given", and an absent `shape` means this door did not say, so nothing shows.
+ */
+export type QuestionForkShape =
+  | { kind: "fork"; recommendation: string; ifOverturned: string | null }
+  | { kind: "open" }
+  | { kind: "unknown" }
+  | { kind: "not_served" };
+
+export function deriveQuestionForkShape(
+  row: Pick<AgentQuestionRow, "recommendation" | "if_overturned" | "shape">
+): QuestionForkShape {
+  if (row.shape === "unknown") return { kind: "unknown" };
+  const recommendation = row.recommendation?.trim();
+  if (recommendation) {
+    return {
+      kind: "fork",
+      recommendation,
+      ifOverturned: row.if_overturned?.trim() || null,
+    };
+  }
+  return row.shape === "open_question" ? { kind: "open" } : { kind: "not_served" };
 }

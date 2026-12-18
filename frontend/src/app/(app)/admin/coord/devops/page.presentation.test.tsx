@@ -63,7 +63,7 @@ vi.mock("@/services/service-factory", () => ({
   httpClient: {
     get: (...args: unknown[]) => httpGet(...args),
     fetch: async (url: string, init?: unknown) =>
-      /fleet\/health|resource-samples|worktree-slots|ci-runners|fault-to-visibility|dispatch-roles|coord\/audit/.test(
+      /fleet\/health|resource-samples|resource-stops|worktree-slots|ci-runners|fault-to-visibility|dispatch-roles|coord\/audit/.test(
         String(url)
       )
         ? new Response(JSON.stringify(await httpGet(url, init)), {
@@ -81,9 +81,14 @@ const deviceStatusRows = new Map<string, unknown>();
  * `everSeeded` false when no fleet read ever answered — the hook's own report
  * for a route that has failed from the start.
  */
-const deviceStatusState: { error: string | null; everSeeded: boolean } = {
+const deviceStatusState: {
+  error: string | null;
+  everSeeded: boolean;
+  answeredAtMs: number | null;
+} = {
   error: null,
   everSeeded: true,
+  answeredAtMs: Date.now(),
 };
 vi.mock("@/components/operations/useDeviceStatusStream", () => ({
   useDeviceStatusStream: () => ({
@@ -92,6 +97,9 @@ vi.mock("@/components/operations/useDeviceStatusStream", () => ({
     error: deviceStatusState.error,
     seeded: true,
     everSeeded: deviceStatusState.everSeeded,
+    answeredAtMs: deviceStatusState.everSeeded
+      ? deviceStatusState.answeredAtMs
+      : null,
     refetch: vi.fn(),
   }),
 }));
@@ -150,6 +158,7 @@ import {
   DEVOPS_CAPTIONS,
   type DevOpsFixture,
   DISPLAY_NAME_A,
+  ENGINEERING_VOCABULARY,
   engineeringVocabularyOnPage,
   ERROR_DEVICE,
   ERROR_HOST,
@@ -187,6 +196,7 @@ function resetEnvironment() {
   deviceStatusRows.clear();
   deviceStatusState.error = null;
   deviceStatusState.everSeeded = true;
+  deviceStatusState.answeredAtMs = Date.now();
   window.localStorage.clear();
   window.sessionStorage.clear();
   sessionMachineAliases.reset();
@@ -203,6 +213,19 @@ function deviceStatusConnection(): HTMLElement {
   if (!line)
     throw new Error("the device-status connection line did not render");
   return line;
+}
+
+/**
+ * The fixture's nth audit row (`AUDIT_ID`), found by its place in the feed: a
+ * presented row carries no id for a test to find it by.
+ */
+function auditRow(n: number): HTMLElement {
+  const rows = document.querySelectorAll<HTMLElement>(
+    '[data-testid="audit-row-presented"]'
+  );
+  const row = rows[n - 1];
+  if (!row) throw new Error(`no audit row ${n} of ${rows.length}`);
+  return row;
 }
 
 describe("/admin/coord/devops?present=1 — no drain control, only aliased machines", () => {
@@ -246,13 +269,10 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
     // `getAllByTestId` throws on none, so the first row exists.
     fireEvent.click(toggleOf(screen.getAllByTestId("fleet-roles-row")[0]!));
 
-    // The lever, its dialog and its target line — gone, not hidden.
+    // The link to the maintenance lever — gone, not hidden: it carries the
+    // device id and leads to an operator page.
     for (const testId of [
-      "device-drain",
-      "device-drain-open",
-      "device-drain-undrain",
-      "device-drain-dialog",
-      "device-drain-target",
+      "machine-maintenance-link",
       "ci-capacity-disclosure",
       "ci-runner-drain-scope",
       "fleet-roles-set-workhorse",
@@ -286,16 +306,16 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
       "Every operator write coord stamped"
     );
 
-    // What remains is the drain STATE, read-only: the drained machine says
-    // so, with no actor and no reason.
-    const states = screen.getAllByTestId("device-drain-status");
+    // What remains is the maintenance STATE, read-only: the drained machine
+    // says so, with no actor and no reason — not even in a title.
+    const states = screen.getAllByTestId("machine-maintenance-badge");
     expect(states.length).toBeGreaterThan(0);
     const drained = states.filter(
-      (s) => s.getAttribute("data-device-drain") === "drained"
+      (s) => s.getAttribute("data-maintenance-state") === "drained_outside"
     );
     expect(drained).toHaveLength(1);
-    expect(drained[0]).toHaveTextContent(/out of service/i);
-    expect(drained[0]).toHaveTextContent(/drained until/i);
+    expect(drained[0]).toHaveTextContent(/drained \(outside a window\)/i);
+    expect(drained[0]!.getAttribute("title")).toBeNull();
   });
 
   it("renders no hostname, device id, display name, repository, person or free text — in text or attributes", async () => {
@@ -376,19 +396,19 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
 
     // The partner's: its resource key and its `metadata.scope` are both
     // `repo:acme-partner/secret-repo`, and neither may reach the page.
-    fireEvent.click(toggleOf(screen.getByTestId("audit-row-audit-3")));
-    const partner = screen.getByTestId("audit-detail-audit-3");
+    fireEvent.click(toggleOf(auditRow(3)));
+    const partner = within(auditRow(3)).getByTestId("audit-detail-presented");
     expect(partner.textContent).not.toMatch(/acme|secret/i);
     expect(partner).toHaveTextContent(/Repository · /);
 
     // The tenant's own: the same row shape, and its repository shows — in
     // the row's label and in the blast radius.
-    fireEvent.click(toggleOf(screen.getByTestId("audit-row-audit-4")));
-    const own = screen.getByTestId("audit-row-audit-4");
+    fireEvent.click(toggleOf(auditRow(4)));
+    const own = auditRow(4);
     expect(own).toHaveTextContent(`repo:${FIRST_PARTY_REPO}`);
-    expect(screen.getByTestId("audit-blast-audit-4")).toHaveTextContent(
-      FIRST_PARTY_REPO
-    );
+    expect(
+      within(auditRow(4)).getByTestId("audit-blast-presented")
+    ).toHaveTextContent(FIRST_PARTY_REPO);
   });
 
   it("says what a gap or a limit means in plain words, never in coord's vocabulary", async () => {
@@ -436,18 +456,27 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
     // action, a role lane's state, the conditions' owners and settings, the
     // slowest fault kinds, the resource legend's one unknown — so the scan
     // below finds translation, not an empty page.
-    expect(screen.getByTestId("audit-row-audit-2")).toHaveTextContent(
-      "A merge train change"
-    );
+    expect(auditRow(2)).toHaveTextContent("A merge train change");
     expect(
       screen.getByTestId("coord-devops-conditions-domain-merge_train")
     ).toBeTruthy();
     expect(screen.getByTestId("coord-devops-f2v-badge")).toBeTruthy();
+    // Coord's runner-database tally carries a verdict newer than this build
+    // (`breaker_flapping`): in presentation mode it folds into "other". Read
+    // by name, because the badge ends the strip and `textContent` glues its
+    // last word onto the next element's, which the page scan cannot split.
+    const dbTally = screen.getByTestId("coord-devops-runner-database-badge");
+    expect(dbTally).toHaveTextContent(
+      "runner database 0 degraded · 0 unknown · 1 ok · 1 other"
+    );
+    expect(dbTally.textContent).not.toMatch(ENGINEERING_VOCABULARY);
     checkBehindEveryDisclosure(() => {
       expect(engineeringVocabularyOnPage()).toEqual([]);
     });
     // A role row's lane table, opened: coord's state in words.
-    const lanes = [...document.querySelectorAll('[data-testid="fleet-roles-lanes"]')];
+    const lanes = [
+      ...document.querySelectorAll('[data-testid="fleet-roles-lanes"]'),
+    ];
     expect(lanes.some((t) => /closed by role/.test(t.textContent ?? ""))).toBe(
       true
     );
@@ -460,8 +489,8 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
     await settle();
 
     // The row coord stamped with the nil operator id, opened.
-    fireEvent.click(toggleOf(screen.getByTestId("audit-row-audit-6")));
-    const detail = screen.getByTestId("audit-detail-audit-6");
+    fireEvent.click(toggleOf(auditRow(6)));
+    const detail = within(auditRow(6)).getByTestId("audit-detail-presented");
     expect(detail).toHaveTextContent("Operator: operator not recorded");
     // Its title says what that means to a reader, and nothing about which
     // coord fallback wrote it.
@@ -473,10 +502,10 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
       ...UNKNOWN_AMBER.split(" ")
     );
     // How far it reached was not recorded either, and the row says that too.
-    expect(screen.getByTestId("audit-row-audit-6")).toHaveTextContent(
-      "reach not stated"
-    );
-    expect(screen.getByTestId("audit-blast-audit-6")).toHaveTextContent(
+    expect(auditRow(6)).toHaveTextContent("reach not stated");
+    expect(
+      within(auditRow(6)).getByTestId("audit-blast-presented")
+    ).toHaveTextContent(
       "how far this change reached is unknown from this row, not zero"
     );
     expect(engineeringVocabularyOnPage()).toEqual([]);
@@ -505,8 +534,10 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
 
     // Machine card: the one carrying the drained state.
     const drainedCard = screen
-      .getAllByTestId("device-drain-status")
-      .find((s) => s.getAttribute("data-device-drain") === "drained")!
+      .getAllByTestId("machine-maintenance-badge")
+      .find(
+        (s) => s.getAttribute("data-maintenance-state") === "drained_outside"
+      )!
       .closest("[data-operations-machine-card]") as HTMLElement;
     expect(within(drainedCard).getByText(aliasA)).toBeTruthy();
     // Its disk: the figure, named by its position — never by its mount.
@@ -523,15 +554,19 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
 
     // Audit feed: the drain row's blast radius names the device by the same
     // alias — not withheld, and not its id.
-    fireEvent.click(toggleOf(screen.getByTestId("audit-row-audit-1")));
-    expect(screen.getByTestId("audit-blast-audit-1")).toHaveTextContent(aliasA);
+    fireEvent.click(toggleOf(auditRow(1)));
+    expect(
+      within(auditRow(1)).getByTestId("audit-blast-presented")
+    ).toHaveTextContent(aliasA);
     // A write whose ACTOR is a machine: the Operator line is machine A's
     // alias too, and the machine it released is B's.
-    fireEvent.click(toggleOf(screen.getByTestId("audit-row-audit-5")));
-    expect(screen.getByTestId("audit-detail-audit-5")).toHaveTextContent(
-      `Operator: ${aliasA}`
-    );
-    expect(screen.getByTestId("audit-blast-audit-5")).toHaveTextContent(aliasB);
+    fireEvent.click(toggleOf(auditRow(5)));
+    expect(
+      within(auditRow(5)).getByTestId("audit-detail-presented")
+    ).toHaveTextContent(`Operator: ${aliasA}`);
+    expect(
+      within(auditRow(5)).getByTestId("audit-blast-presented")
+    ).toHaveTextContent(aliasB);
     const unknownRow = slotRows.find(
       (r) => r.getAttribute("data-worktree-slots-state") === "unknown"
     )!;
@@ -552,6 +587,75 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
     for (const row of resourceRows) {
       expect(row.textContent).not.toContain(VOLUME_MOUNT);
     }
+  });
+
+  it("gives no machine figure when coord's cap withheld a machine that could be degrading", async () => {
+    mockRoutes({
+      healthExtras: { truncated: true, total: 10_001, degradable_dropped: 1 },
+    });
+    seedDeviceStatus();
+    renderInPresentationMode(<CoordDevOpsPage />, { scope: SCOPE });
+    await settle();
+
+    const machines = await screen.findByTestId("devops-headline-machines");
+    await waitFor(() =>
+      expect(machines).toHaveTextContent(/may leave out one that is degrading/)
+    );
+    expect(machines).not.toHaveTextContent("2 of 3");
+  });
+
+  it("says what coord's roster left out, without coord's own words for why", async () => {
+    mockRoutes({
+      healthExtras: {
+        excluded: null,
+        excluded_error: "pool timeout on db-prod-3",
+        truncated: true,
+        total: 4645,
+        degradable_dropped: 0,
+        row_cap: { soft: 1000, hard: 10_000 },
+      },
+    });
+    seedDeviceStatus();
+    renderInPresentationMode(<CoordDevOpsPage />, { scope: SCOPE });
+    await settle();
+
+    const machines = await screen.findByTestId("devops-headline-machines");
+    // A roster coord cannot vouch for yields no share to say out loud.
+    await waitFor(() =>
+      expect(machines).toHaveTextContent(/could not count the machines/)
+    );
+    expect(machines).not.toHaveTextContent("2 of 3");
+    expect(machines).not.toHaveTextContent("db-prod-3");
+    const strip = screen.getByTestId("coord-devops-health-strip");
+    expect(strip).toHaveTextContent(/lists 3 rows of 4645/);
+    expect(strip).not.toHaveTextContent("db-prod-3");
+    expect(engineeringVocabularyOnPage()).toEqual([]);
+  });
+
+  it("counts no abandoned row among the machines any headline figure divides by", async () => {
+    mockRoutes({
+      extraDevices: [
+        { device_id: "dev-gone", hostname: "gone-box", state: "abandoned" },
+        { device_id: "dev-gone-2", hostname: "gone-box-2", state: "abandoned" },
+      ],
+      healthExtras: { total: 5 },
+    });
+    seedDeviceStatus();
+    renderInPresentationMode(<CoordDevOpsPage />, { scope: SCOPE });
+    // Not `settle()`: it pins the fixture's three slot rows, and the machine
+    // list below still shows these two.
+    const machines = await screen.findByTestId("devops-headline-machines");
+    await waitFor(() => expect(machines).toHaveTextContent("2 of 3"));
+    expect(machines).toHaveTextContent(
+      /2 machines the coordination service marked abandoned/
+    );
+    // The nav is operator-only, so its reconcile line is too.
+    expect(
+      screen.getByTestId("coord-devops-health-strip")
+    ).not.toHaveTextContent("The nav's");
+    const workspaces = screen.getByTestId("devops-headline-workspaces");
+    await waitFor(() => expect(workspaces).toHaveTextContent("3 of 8"));
+    expect(workspaces).toHaveTextContent(/2 machines not counted/);
   });
 
   it("opens with three headline figures, each with its provenance", async () => {
@@ -607,6 +711,66 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
     );
   });
 
+  it("a device-status read that answered with no row is dated by that answer on both sections that show it, through a later failure; rows pushed before any read answered date nothing", async () => {
+    const chipKnown = (id: "dev-ops.health-strip" | "dev-ops.machines") =>
+      sectionChips(id)
+        .get(DEVOPS_SOURCES.deviceStatus)
+        ?.getAttribute("data-provenance-known");
+    const expectBoth = (known: "true" | "false") =>
+      waitFor(() => {
+        expect(chipKnown("dev-ops.health-strip")).toBe(known);
+        expect(chipKnown("dev-ops.machines")).toBe(known);
+      });
+
+    const expectBothDated = () =>
+      waitFor(() => {
+        for (const id of [
+          "dev-ops.health-strip",
+          "dev-ops.machines",
+        ] as const) {
+          expect(
+            sectionChips(id).get(DEVOPS_SOURCES.deviceStatus)
+          ).toHaveTextContent("as of 3m ago");
+        }
+      });
+
+    deviceStatusState.answeredAtMs = Date.now() - 180_000;
+    mockRoutes();
+    const answered = renderInPresentationMode(<CoordDevOpsPage />, {
+      scope: SCOPE,
+    });
+    await settle();
+    await expectBoth("true");
+    await expectBothDated();
+    answered.unmount();
+
+    deviceStatusState.error = "HTTP 500";
+    const stale = renderInPresentationMode(<CoordDevOpsPage />, {
+      scope: SCOPE,
+    });
+    await settle();
+    await expectBoth("true");
+    await expectBothDated();
+    stale.unmount();
+
+    // Rows kept through the failure: last-known words, safe to present.
+    seedDeviceStatus();
+    const lastKnown = renderInPresentationMode(<CoordDevOpsPage />, {
+      scope: SCOPE,
+    });
+    await settle();
+    expect(
+      await screen.findByTestId("device-status-last-known")
+    ).toBeInTheDocument();
+    expectPresentationSafe(lastKnown, { captions: DEVOPS_CAPTIONS });
+    lastKnown.unmount();
+
+    deviceStatusState.everSeeded = false;
+    renderInPresentationMode(<CoordDevOpsPage />, { scope: SCOPE });
+    await settle();
+    await expectBoth("false");
+  });
+
   it("a read that answered and then failed is dated UNKNOWN where its section shows nothing from it — drain, roles, the audit feed", async () => {
     // The hooks KEEP the last answer's date through a failed poll
     // (`devOpsAsOf.test.ts`), so only each section's own gate stops an
@@ -635,9 +799,18 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
         );
       });
       const drainedBefore = screen
-        .getAllByTestId("device-drain-status")
-        .filter((s) => s.getAttribute("data-device-drain") === "drained");
+        .getAllByTestId("machine-maintenance-badge")
+        .filter(
+          (s) => s.getAttribute("data-maintenance-state") === "drained_outside"
+        );
       expect(drainedBefore).toHaveLength(1);
+      // Cards the machines stub does not list already read UNKNOWN, so the
+      // check below counts: the drained card must be the one that joins them.
+      const unknownBefore = screen
+        .getAllByTestId("machine-maintenance-badge")
+        .filter(
+          (s) => s.getAttribute("data-maintenance-state") === "unknown"
+        ).length;
 
       failingRoutes.push("/fleet/drain", "dispatch-roles", "coord/audit");
       // The drain and role polls run every 30 s; the audit feed is re-read
@@ -651,15 +824,18 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
       // cards stay, each drain UNKNOWN rather than the last state read, and
       // the roles and the feed say their reads failed...
       await waitFor(() => {
-        const drains = screen.getAllByTestId("device-drain-status");
+        const drains = screen.getAllByTestId("machine-maintenance-badge");
         expect(
           drains.filter(
-            (s) => s.getAttribute("data-device-drain") === "drained"
+            (s) =>
+              s.getAttribute("data-maintenance-state") === "drained_outside"
           )
         ).toHaveLength(0);
         expect(
-          drains.some((s) => s.getAttribute("data-device-drain") === "unknown")
-        ).toBe(true);
+          drains.filter(
+            (s) => s.getAttribute("data-maintenance-state") === "unknown"
+          )
+        ).toHaveLength(unknownBefore + 1);
         expect(screen.getByTestId("fleet-roles-unknown")).toBeTruthy();
         expect(screen.getByTestId("operator-audit-error")).toBeTruthy();
       });
@@ -734,6 +910,7 @@ describe("/admin/coord/devops?present=1 — a failed read says it failed, in fix
       "fleet-resource-error",
       "ci-run-error",
       "fleet-worktree-slots-error",
+      "fleet-resource-stops-error",
     ]) {
       await waitFor(() => expect(screen.getByTestId(testId)).toBeTruthy());
     }
@@ -800,6 +977,7 @@ describe("/admin/coord/devops?present=1 — a failed read says it failed, in fix
       "fleet-resource-error",
       "ci-run-error",
       "fleet-worktree-slots-error",
+      "fleet-resource-stops-error",
     ]) {
       expect(screen.getByTestId(testId), testId).toHaveTextContent(
         FAILURE_REASON_WITHHELD
@@ -861,13 +1039,14 @@ describe("/admin/coord/devops?present=1 — a failed read says it failed, in fix
         .getByTestId("coord-devops-credential-unknown-badge")
         .getAttribute("title")
     ).toContain(FAILURE_REASON_WITHHELD);
-    // Every machine's drain is UNKNOWN — said, not guessed.
-    const drains = screen.getAllByTestId("device-drain-status");
+    // Every machine's maintenance state is UNKNOWN — said, not guessed, and
+    // the failed read's own text is not carried in a title.
+    const drains = screen.getAllByTestId("machine-maintenance-badge");
     expect(drains.length).toBeGreaterThan(0);
     for (const d of drains) {
-      if (d.getAttribute("data-device-drain") === "no_device") continue;
-      expect(d.getAttribute("data-device-drain")).toBe("unknown");
-      expect(d).toHaveTextContent(/drain state has not been read/i);
+      expect(d.getAttribute("data-maintenance-state")).toBe("unknown");
+      expect(d).toHaveTextContent(/maintenance unknown/i);
+      expect(d.getAttribute("title")).toBeNull();
     }
     // The runner inventory did not answer, so its counts are UNKNOWN — never
     // "Runners 0 · Healthy 0".
@@ -916,9 +1095,9 @@ describe("/admin/coord/devops?present=1 — a failed read says it failed, in fix
     // for the operator in this same state.)
     // (`textContent` glues adjacent cells together — "not readUpdated" — so
     // the pattern keys on the word and the space after it, not a boundary.)
-    expect(
-      screen.getByTestId("coord-devops-machines").textContent
-    ).not.toMatch(/Updated\s/);
+    expect(screen.getByTestId("coord-devops-machines").textContent).not.toMatch(
+      /Updated\s/
+    );
     expectPresentationSafe(view, { captions: DEVOPS_CAPTIONS });
   });
 
@@ -1001,7 +1180,7 @@ describe("/admin/coord/devops?present=1 — the console's page gate renders it",
 describe("/admin/coord/devops for the operator — the console is unchanged", () => {
   beforeEach(resetEnvironment);
 
-  it("still shows the drain lever, the rename, the CI capacity and the real names; no headline, no captions", async () => {
+  it("still shows the maintenance link, the rename, the CI capacity and the real names; no headline, no captions", async () => {
     mockRoutes();
     seedDeviceStatus();
     render(
@@ -1011,18 +1190,21 @@ describe("/admin/coord/devops for the operator — the console is unchanged", ()
     );
 
     await waitFor(() =>
-      expect(screen.getAllByTestId("device-drain").length).toBeGreaterThan(0)
+      expect(
+        screen.getAllByTestId("machine-maintenance-link").length
+      ).toBeGreaterThan(0)
     );
-    // Machine A is drained, so its lever offers Undrain; the others Drain.
-    await waitFor(() =>
-      expect(screen.getAllByTestId("device-drain-undrain")).toHaveLength(1)
-    );
-    expect(screen.getAllByTestId("device-drain-open").length).toBeGreaterThan(
-      0
-    );
-    expect(screen.getAllByTestId("device-drain-target").length).toBeGreaterThan(
-      0
-    );
+    // Machine A is drained outside any window; the operator sees its badge
+    // with the reason in its title, and the CI host by name.
+    const drainedBadges = screen
+      .getAllByTestId("machine-maintenance-badge")
+      .filter(
+        (s) => s.getAttribute("data-maintenance-state") === "drained_outside"
+      );
+    expect(drainedBadges).toHaveLength(1);
+    expect(
+      screen.getAllByTestId("machine-maintenance-ci-hosts")[0]
+    ).toHaveTextContent(`${HOST_A}-wsl`);
     expect(screen.getAllByTestId("ci-capacity-disclosure")).toHaveLength(1);
     expect(
       screen.getAllByRole("button", { name: /rename/i }).length

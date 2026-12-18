@@ -40,9 +40,16 @@ import {
 } from "./__fixtures__/homePageDriver";
 
 const httpFetch = vi.fn();
-vi.mock("@/services/service-factory", () => ({
-  httpClient: { fetch: (...args: unknown[]) => httpFetch(...args) },
-}));
+// The page's reads beside the project state (machine roster, the queue
+// counts) are answered calm by `supplementReads` unless a test says otherwise.
+vi.mock("@/services/service-factory", async () => {
+  const s = await import("./__fixtures__/supplementReads");
+  return {
+    httpClient: s.homeTransport(
+      (...args: unknown[]) => httpFetch(...args) as Promise<Response>
+    ),
+  };
+});
 
 vi.mock("@/contexts/tenant-context", async () => {
   const f = await import("./__fixtures__/presentationFixture");
@@ -97,8 +104,9 @@ function html(): string {
 
 /**
  * Every attribute in the document whose value carries `needle`, ignoring
- * case. `expectPresentationSafe` reads text and a few text attributes
- * (`title`, `aria-label`, …), never an `href`, so a link's URL needs this.
+ * case. `expectPresentationSafe` reads text, the text attributes (`title`,
+ * `aria-label`, …), and for identities every `href` and `data-*` value; this
+ * reads every attribute, so it also covers `id`, `class` and the rest.
  */
 function attributesCarrying(needle: string): string[] {
   const lower = needle.toLowerCase();
@@ -124,7 +132,7 @@ describe("a degradation's subject with an id and no name", () => {
     const view = await renderPresenting(namelessSubjectBody());
     const row = screen.getByTestId("coord-home.degrading.degrading");
     expect(within(row).getByTestId("row-reason")).toHaveTextContent(
-      /^unnamed subject$/
+      /^unnamed subject · remediation unknown$/
     );
     checkBehindEveryDisclosure(() => {
       expectPresentationSafe(view, { forbidden: [NAMELESS_SUBJECT_ID] });
@@ -136,7 +144,7 @@ describe("a degradation's subject with an id and no name", () => {
     await renderOperator(namelessSubjectBody());
     const row = screen.getByTestId("coord-home.degrading.degrading");
     expect(within(row).getByTestId("row-reason")).toHaveTextContent(
-      /^unnamed subject$/
+      /^unnamed subject · remediation unknown$/
     );
     expect(
       within(expandRow(row, "unnamed subject")).getByTestId(
@@ -147,12 +155,12 @@ describe("a degradation's subject with an id and no name", () => {
 });
 
 describe("a work unit's link, whose URL carries its slug", () => {
-  /** The first-party repository's row opened, and its one unit's name. */
+  /**
+   * The one unit's name, in the no-recorded-change list under the repository
+   * list — visible on first load, with no row opened (q7).
+   */
   function unitName() {
-    const own = expandRow(
-      screen.getByTestId("coord-home.on-track"),
-      FIRST_PARTY_REPO
-    );
+    const own = screen.getByTestId("coord-home.on-track.no-recorded-change");
     const name = own.querySelector(
       '[data-testid^="coord-home.on-track.named."] [data-redacted]'
     );
@@ -229,10 +237,7 @@ describe("a work unit's link, whose URL carries its slug", () => {
         { slug: "2026-10-01-acme-rollout", title: null },
       ])
     );
-    const own = expandRow(
-      screen.getByTestId("coord-home.on-track"),
-      FIRST_PARTY_REPO
-    );
+    const own = screen.getByTestId("coord-home.on-track.no-recorded-change");
     expect(
       within(own).getByRole("link", { name: "2026-10-01-acme-rollout" })
     ).toHaveAttribute(
@@ -245,13 +250,13 @@ describe("a work unit's link, whose URL carries its slug", () => {
 describe("a first-party repository whose name carries a confidential term", () => {
   const REPO = "qontinui/acme-portal";
 
-  it("is a descriptor on its row and 'this repository' in its detail", async () => {
+  it("is its alias on its row and in its detail", async () => {
     const view = await renderPresenting(
       oneGroupBody(REPO, [{ slug: "2026-10-01-rollout", title: "A pass" }])
     );
     const region = screen.getByTestId("coord-home.on-track");
-    const row = expandRow(region, /^Repository/);
-    expect(row).toHaveTextContent("Work units that name this repository.");
+    const row = expandRow(region, /^Repository A/);
+    expect(row).toHaveTextContent("Work units that name Repository A.");
     checkBehindEveryDisclosure(() => {
       expectPresentationSafe(view, { forbidden: [REPO, "acme"] });
       expect(html()).not.toContain("acme");

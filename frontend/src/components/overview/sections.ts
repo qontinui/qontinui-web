@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   Presentation,
   ShieldAlert,
+  Target,
   Users,
   Wallet,
   Workflow,
@@ -50,6 +51,15 @@ export const OVERVIEW_SECTIONS: readonly OverviewSection[] = [
     available: true,
   },
   {
+    id: "overview-objectives",
+    label: "Objectives",
+    route: "/overview/objectives",
+    icon: Target,
+    description:
+      "What the project is aiming for, and how each measure is doing",
+    available: true,
+  },
+  {
     id: "overview-timeline",
     label: "Timeline",
     route: "/overview/timeline",
@@ -62,8 +72,8 @@ export const OVERVIEW_SECTIONS: readonly OverviewSection[] = [
     label: "Costs",
     route: "/overview/financials",
     icon: Wallet,
-    description: "What the project has cost, compared with its estimate",
-    available: false,
+    description: "What the project has cost, by month and category",
+    available: true,
   },
   {
     id: "overview-team",

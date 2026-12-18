@@ -30,7 +30,6 @@ test Postgres, skipped when none is reachable (``QONTINUI_TEST_PG`` /
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -44,6 +43,7 @@ from tests._alembic_harness import (
     can_connect,
     column_info,
     declared_parent_revision_id,
+    destructive_words_outside_downgrade,
     ephemeral_database,
     index_exists,
     run_alembic,
@@ -101,64 +101,40 @@ def test_the_pinned_parent_matches_the_revisions_down_revision() -> None:
     )
 
 
-#: The destructive tokens coord's alembic re-point refuses outside
-#: ``downgrade()`` (clause E6), copied verbatim from qontinui-coord
-#: ``crates/coord/src/alembic_repoint_plan.rs`` ``DESTRUCTIVE_TOKENS`` and matched
-#: over lowercased, whitespace-collapsed code, as E6 matches them. E6 reads the
-#: raw source; this test reads ``ast.unparse`` output, which spells a newline or
-#: tab inside a string as a backslash escape, so those are turned back into
-#: spaces first.
-_E6_DESTRUCTIVE_TOKENS = re.compile(
-    r"\.drop_"
-    r"|\bdrop_(?:table|column|index|constraint|schema)\("
-    r"|\bdrop(?:table|index|constraint|schema|column|sequence)\b"
-    r"|\bdrop (?:materialized view|table|column|schema|index|constraint|type|view"
-    r"|sequence|function|procedure|trigger|extension|database)\b"
-    r"|\btruncate\b"
-    r"|\bdelete from\b"
-    r"|\bdelete ?\("
-    r"|\balter table\b[^;]{0,300}?\bdrop\b"
-)
-
-
 def test_nothing_outside_downgrade_removes_anything() -> None:
     """coord re-points this revision onto a newer main head only when no code
     outside ``downgrade`` carries a destructive token (its alembic re-point's E6
     clause). This revision once dropped each CHECK before re-adding it, which
-    made every later main revision a fork that only a hand edit could fix."""
-    module = ast.parse(_revision_source())
-    # Docstrings are prose, which E6 does not read either.
-    for owner in ast.walk(module):
-        if isinstance(
-            owner, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-        ):
-            body = owner.body
-            if (
-                body
-                and isinstance(body[0], ast.Expr)
-                and isinstance(body[0].value, ast.Constant)
-                and isinstance(body[0].value.value, str)
-            ):
-                owner.body = body[1:] or [ast.Pass()]
-    code = " ".join(
-        ast.unparse(node)
-        for node in module.body
-        if not (isinstance(node, ast.FunctionDef) and node.name == "downgrade")
+    made every later main revision a fork that only a hand edit could fix.
+
+    Read by the shared harness scan, pinned per E6 token form by
+    ``test_alembic_harness_revision_scans.py`` and stricter than E6. Its one
+    named exception is a module whose f-string quotes inside a replacement
+    field (``f"{row['id']}"``): E6 cannot lex that module and then reads the
+    prose this scan skips. This revision's ``_add_check_not_valid`` carries an
+    f-string, so the first assertion keeps every replacement field quote-free
+    rather than banning f-strings outright.
+    """
+    source = _revision_source()
+    # The whole field, format spec and any comment included: E6 refuses a
+    # quote anywhere at brace depth > 0, not only in the expression. A t-string
+    # interpolation (Python 3.14+) is scanned the same way, defensively.
+    field_kinds = tuple(
+        kind
+        for kind in (ast.FormattedValue, getattr(ast, "Interpolation", None))
+        if kind is not None
     )
-    assert "def upgrade" in code and "VALIDATE CONSTRAINT" in code, (
-        "the scan did not read upgrade()"
+    quoting_fields: list[str | None] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, field_kinds):
+            field = ast.get_source_segment(source, node)
+            if field is None or "'" in field or '"' in field:
+                quoting_fields.append(field)
+    assert quoting_fields == [], (
+        "an f-string replacement field quotes, so E6 reads prose this scan "
+        f"skips; see the harness: {quoting_fields!r}"
     )
-    # A statement at column 0 of a multi-line string would otherwise sit right
-    # after an escape's letter, out of reach of a word boundary.
-    for escape in (chr(92) + "n", chr(92) + "t"):
-        code = code.replace(escape, " ")
-    normalized = " ".join(code.lower().split())
-    removal = _E6_DESTRUCTIVE_TOKENS.search(normalized)
-    if removal is not None:
-        context = normalized[max(removal.start() - 60, 0) : removal.end() + 60]
-        pytest.fail(
-            f"{_REVISION_FILENAME} removes something outside downgrade(): {context!r}"
-        )
+    assert destructive_words_outside_downgrade(source) == []
 
 
 def test_the_models_declare_the_same_columns() -> None:

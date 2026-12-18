@@ -21,9 +21,16 @@ import { renderInPresentationMode } from "@/test/presentation";
 import { UNIT_CLASSES } from "@/components/admin/coord/coordHomeStatus";
 
 const httpFetch = vi.fn();
-vi.mock("@/services/service-factory", () => ({
-  httpClient: { fetch: (...args: unknown[]) => httpFetch(...args) },
-}));
+// The page's reads beside the project state (machine roster, the queue
+// counts) are answered calm by `supplementReads` unless a test says otherwise.
+vi.mock("@/services/service-factory", async () => {
+  const s = await import("./__fixtures__/supplementReads");
+  return {
+    httpClient: s.homeTransport(
+      (...args: unknown[]) => httpFetch(...args) as Promise<Response>
+    ),
+  };
+});
 
 const TENANT_ID = "11111111-1111-1111-1111-111111111111";
 vi.mock("@/contexts/tenant-context", () => ({
@@ -185,6 +192,8 @@ interface Arm {
   never?: RegExp[];
   /** A sentence on a line the presentation does not render at all. */
   operatorOnly?: boolean;
+  /** A sentence only the presentation says, in place of the operator's. */
+  presentingOnly?: boolean;
 }
 
 const DEGRADING = "coord-home.degrading";
@@ -297,6 +306,95 @@ const ARMS: Arm[] = [
       "Options: not readable",
     ],
     never: [/If you overturn it: none/],
+  },
+  {
+    // Coord called its question scan stale: the items show, but the count and
+    // the per-kind counts are never a definite total.
+    arm: "a needs_me block whose question scan coord called stale",
+    body: {
+      needs_me: {
+        ...needsOne({}),
+        by_domain: { unclassified: 1 },
+        questions_coverage: "stale",
+      },
+    },
+    region: NEEDS,
+    says: [
+      "1 shown of 1 (may be off)",
+      "By kind of decision: unclassified 1 (may be off)",
+      // The items still show (a row, its text or its descriptor).
+      /1 shown of 1.*decide/,
+    ],
+    never: [/shown of 1(?! \(may be off\))/, /incomplete/],
+  },
+  {
+    // The share is coord's count over every decision, not the 20 it lists.
+    arm: "a share coord could not count",
+    body: {
+      needs_me: {
+        ...needsOne({}),
+        shape_share: { with_recommendation: null, total: 1 },
+      },
+    },
+    region: NEEDS,
+    says: [
+      "How many of these decisions came with a recommendation is not known.",
+    ],
+    never: [/0 of 1 decision/],
+  },
+  {
+    arm: "a share coord counted, over a scan it called stale",
+    body: {
+      needs_me: {
+        ...needsOne({}),
+        shape_share: { with_recommendation: 1, total: 1 },
+        questions_coverage: "stale",
+      },
+    },
+    region: NEEDS,
+    says: ["1 of 1 decision came with a recommendation (may be off)."],
+  },
+  {
+    arm: "a stale needs_me scan that counted none",
+    body: {
+      needs_me: {
+        state: "read",
+        total: 0,
+        omitted: 0,
+        items: [],
+        retirement: "supported",
+        questions_coverage: "stale",
+      },
+    },
+    region: NEEDS,
+    // One reading: coord's zero, qualified, in the header and the sentence.
+    says: [
+      "0 shown of 0 (may be off)",
+      "Coord counted no decisions for you, but says its count may be off",
+    ],
+    never: [/Nothing needs you/, /Nothing needed you/, /not known/],
+  },
+  {
+    // Coord could not read the fork-shape columns: it serves `shape: "unknown"`
+    // and leaves `recommendation` / `if_overturned` out. That is UNKNOWN, and
+    // must not read as an open question with none given.
+    arm: "a question whose recommendation coord could not read",
+    body: {
+      needs_me: needsOne({
+        shape: "unknown",
+        recommendation: undefined,
+        if_overturned: undefined,
+      }),
+    },
+    region: NEEDS,
+    open: "row",
+    // The opened row shows its detail, not its collapsed reason
+    // (`needsYouReason`, pinned in coordHomeStatus.test.ts).
+    says: [
+      "Recommended: unknown (could not be read)",
+      "If you overturn it: unknown (could not be read)",
+    ],
+    never: [/none given/, /not stated/, /open question/, /no recommendation/],
   },
   {
     arm: "a question with no source",
@@ -457,6 +555,8 @@ const ARMS: Arm[] = [
     says: [
       "The current initiative document could not be parsed: no reason given.",
     ],
+    // While presenting, a fixed sentence stands in for the whole clause.
+    operatorOnly: true,
   },
   {
     arm: "an unparseable initiative with an empty reason",
@@ -467,6 +567,21 @@ const ARMS: Arm[] = [
     says: [
       "The current initiative document could not be parsed: no reason given.",
     ],
+    operatorOnly: true,
+  },
+  {
+    arm: "an unparseable initiative, presented",
+    body: {
+      on_track: onTrack({
+        initiative: { state: "unparseable", error: "line 8: bad item" },
+      }),
+    },
+    region: INITIATIVE,
+    says: [
+      "The current initiative's document could not be read as written, so its status and scope are not shown.",
+    ],
+    never: [/could not be parsed/, /line 8/, /Reason ·/],
+    presentingOnly: true,
   },
 
   // What this view does not know
@@ -495,6 +610,14 @@ function openDisclosure(region: string, open: Arm["open"]) {
   if (open === "cleared") {
     fireEvent.click(screen.getByRole("button", { name: /Recently cleared/ }));
   } else if (open === "row") {
+    // A read source sits behind the "Sources read" panel.
+    const panel = screen
+      .getByTestId(region)
+      .querySelector('[data-testid="coord-home.does-not-know.read"]');
+    const toggle = panel?.querySelector("button");
+    if (toggle && toggle.getAttribute("aria-expanded") !== "true") {
+      fireEvent.click(toggle);
+    }
     const row = screen.getByTestId(region).querySelector("[data-console-row]");
     if (!row) throw new Error(`no row to open in ${region}`);
     fireEvent.click(row);
@@ -513,7 +636,9 @@ describe.each([
       window.sessionStorage.clear();
     });
 
-    const arms = ARMS.filter((a) => !presenting || !a.operatorOnly);
+    const arms = ARMS.filter((a) =>
+      presenting ? !a.operatorOnly : !a.presentingOnly
+    );
 
     it.each(arms.map((a) => [a.arm, a] as const))("%s", async (_name, arm) => {
       const body = { ...calmBody(), ...arm.body };

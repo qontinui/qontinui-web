@@ -28,7 +28,8 @@ export type QueryKind = "snapshot" | "parameterized" | "none";
 
 /**
  * Where on this page a `parameterized` row's coord tool can be asked:
- *  - `ask-the-twin` — Ask the Twin (coord grants the tool to device sessions);
+ *  - `ask-the-twin` — Ask the Twin (coord grants the tool to device sessions;
+ *    only to the system tenant's when the row's `ask_scope` says so);
  *  - `delivery-tab` — the Delivery tab (coord's SSO delivery-verdict route);
  *  - `not-on-this-page` — nowhere: coord withholds the tool from the device
  *    session Ask the Twin runs on, and no other door here asks it.
@@ -79,11 +80,34 @@ export interface SubspaceManifestEntry {
   /**
    * Set on every `parameterized` row, absent on the others. Ask the Twin runs
    * on the runner's DEVICE credential, and coord serves a device session only
-   * its device allow set (`agent_tool_access.rs` `device_default_allow_set`),
-   * so a built tool outside that set is answered by coord yet not askable from
-   * Ask the Twin.
+   * its device floor (qontinui-coord `mcp/allow_sets.rs` `device_floor_for`):
+   * the tools in `DEVICE_DEFAULT_TOOLS` or `TWIN_READ_TOOLS`, NARROWED for
+   * every tenant but the system tenant — `device_default_allow_set` drops each
+   * tool `twin_probe_door.rs` `tool_access` classes `SystemTenant` (plan
+   * `2026-10-12-twin-device-floor-tenant-scoping` Phase 2). So a built tool on
+   * neither list is answered by coord yet askable from Ask the Twin on no
+   * runner, and a `SystemTenant`-class one only from a runner registered to
+   * Qontinui's own tenant (`ask_scope`).
    */
   ask_via?: AskVia;
+  /**
+   * Set, to `system-tenant`, exactly on an `ask-the-twin` row whose tool coord
+   * grants only the system tenant's devices: the tool is on the device floor's
+   * lists but `SystemTenant`-class, so `device_floor_for` adds it back for a
+   * device of the system tenant alone. Coord decides by the tenant of the
+   * device the question runs on, and Ask the Twin runs it on the user's
+   * connected runner: such a row is answered only from a runner registered to
+   * Qontinui's own tenant, and refused on a runner of any other tenant,
+   * whatever workspace the page shows. Absent means every tenant's device
+   * holds the tool.
+   *
+   * It says where the row can be asked, never whether the viewer can: Ask the
+   * Twin uses the user's connected runner, and the page does not see that
+   * runner's tenant (it is not the workspace the page shows). The manifest
+   * carries the scope because coord's `/coord/twin/catalog` is fleet-global,
+   * its `access` null for a tool the twin door does not serve.
+   */
+  ask_scope?: "system-tenant";
   /** The plan slug that builds a planned / partial row (shown in the drawer). */
   plan?: string | null;
   /**

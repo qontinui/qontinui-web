@@ -26,7 +26,6 @@ import {
   PROJECT_STATE_KEPT_SOURCE,
   PROJECT_STATE_SOURCE,
   REPOSITORY_DESCRIPTOR,
-  RowKeyAliases,
   TENANT_DESCRIPTOR,
   UNLABELLED_SOURCE,
   UNNAMED_DECISION_KIND,
@@ -34,6 +33,7 @@ import {
   degradationDescriptor,
   degradationRepo,
   isMachineSubject,
+  keptReadingText,
   namedUnitDescriptor,
   namedUnitRepos,
   needsDescriptor,
@@ -64,7 +64,9 @@ function item(over: Partial<NeedsMeItem> = {}): NeedsMeItem {
     fork: "Ship it?",
     options: [],
     recommendation: null,
+    recommendationKnown: true,
     ifOverturned: null,
+    ifOverturnedKnown: true,
     shape: null,
     answerAt: null,
     blocking: null,
@@ -129,6 +131,38 @@ describe("regionSources — one read, dated by coord's answer", () => {
   it("leaves the time unknown when nothing was read — never now", () => {
     expect(regionSources({ generatedAt: null, kept: false })[0]!.asOf).toBe(
       null
+    );
+  });
+});
+
+describe("keptReadingText — covers only what is a kept reading", () => {
+  const fresh = { state: "read" as const, stale: false };
+  const kept = { state: "read" as const, stale: true };
+  const unread = { state: "could_not_read" as const, stale: false };
+
+  it("says the project state's figures are its last reading, and a fresh read beside it is current", () => {
+    expect(
+      keptReadingText("x", [
+        { name: "machine health", reading: fresh },
+        { name: "the open-gate count", reading: fresh },
+        { name: "the pending-question count", reading: kept },
+      ])
+    ).toBe(
+      "The latest read of coord's project state failed (x). Everything below that comes from it is its last reading, not a current one. Machine health and the open-gate count are current reads, each with its own source. The pending-question count is a last reading too."
+    );
+  });
+
+  it("never calls an unread figure current", () => {
+    expect(
+      keptReadingText("x", [{ name: "machine health", reading: unread }])
+    ).toBe(
+      "The latest read of coord's project state failed (x). Everything below that comes from it is its last reading, not a current one. Machine health has not been read — unknown."
+    );
+  });
+
+  it("with nothing read beside it, everything below is the last reading", () => {
+    expect(keptReadingText("x", [])).toBe(
+      "The latest read of coord's project state failed (x). Everything below is its last reading, not a current one."
     );
   });
 });
@@ -217,6 +251,10 @@ describe("descriptors — built from fixed fields, never from the text", () => {
     const question = item({ recommendation: "Hold" });
     expect(needsStatusWord(question)).toBe("decide");
     expect(needsStatusWord(item())).toBe("open question");
+    // A recommendation coord could not read is UNKNOWN, not an open question.
+    expect(needsStatusWord(item({ recommendationKnown: false }))).toBe(
+      "unknown"
+    );
     const gate = item({ source: "operator_gate", recommendation: "x" });
     expect(needsStatusWord(gate)).toBe("approval");
     expect(needsDescriptor(question)).toEqual({
@@ -375,6 +413,15 @@ describe("presentedDecisionDomains — the table's words, or fixed words", () =>
     ]);
   });
 
+  it("names coord's reserved overflow bucket, `other`, in the table's words", () => {
+    // Coord folds the parsed domains past its key cap into `other`, one of its
+    // reserved buckets — a key coord fills itself, not an agent's text.
+    expect(presentedDecisionDomains({ pr_fix: 1, other: 6 })).toEqual([
+      "fixing a pull request 1",
+      "other kinds 6",
+    ]);
+  });
+
   it("folds every kind the table does not name into one fixed entry, last, with their summed count", () => {
     expect(
       presentedDecisionDomains({
@@ -483,6 +530,19 @@ describe("presentedPlaneLabel — the table's words, or withheld", () => {
 });
 
 describe("presentedSourceLabel — the table's words, or fixed words", () => {
+  it("labels a detection_bound row by its area, never as a source with no name", () => {
+    expect(presentedSourceLabel("detection_bound:merge_train", null)).toBe(
+      "Time for a fault on merge train to reach this view"
+    );
+    // An area off the presentation table is not named.
+    expect(presentedSourceLabel("detection_bound:globex_plane", null)).toBe(
+      "Time for a fault on an area not named here to reach this view"
+    );
+    expect(presentedSourceLabel("detection_bound:merge_train", null)).not.toBe(
+      UNLABELLED_SOURCE
+    );
+  });
+
   it("labels a source the table knows, and a watcher by the area it feeds", () => {
     expect(presentedSourceLabel("work_units", null)).toBe("Work units");
     const planes = parseProjectState({
@@ -694,38 +754,5 @@ describe("values shown verbatim only in a shape that names no one", () => {
       "2026-12-01 09:00"
     );
     expect(presentedInitiativeDate(null)).toBeNull();
-  });
-});
-
-describe("RowKeyAliases — a presented row key is an alias of the operator's", () => {
-  it("carries none of the operator key, only the list's name", () => {
-    const aliases = new RowKeyAliases();
-    const key = aliases.key("needs", "agent_question:9f3b2a71-q:0");
-    expect(key).toBe("needs:row-1");
-    expect(key).not.toMatch(/agent_question|9f3b2a71/);
-  });
-
-  it("gives the same operator key the same alias on every poll", () => {
-    const aliases = new RowKeyAliases();
-    const first = aliases.key("needs", "operator_gate:g-1:1");
-    aliases.key("needs", "agent_question:q-2:2");
-    expect(aliases.key("needs", "operator_gate:g-1:1")).toBe(first);
-  });
-
-  it("gives a row whose operator key changed a new alias — so it collapses as the operator's does", () => {
-    // A poll removed the row above: the operator key's index moved, so the
-    // operator's open key matches nothing, and the alias must not either.
-    const aliases = new RowKeyAliases();
-    const open = aliases.key("needs", "operator_gate:g-1:1");
-    const moved = aliases.key("needs", "operator_gate:g-1:0");
-    const below = aliases.key("needs", "agent_question:q-3:1");
-    expect(new Set([open, moved, below]).size).toBe(3);
-  });
-
-  it("keeps two lists' rows apart even when their operator keys agree", () => {
-    const aliases = new RowKeyAliases();
-    expect(aliases.key("degrading", "x:1:0")).not.toBe(
-      aliases.key("cleared", "x:1:0")
-    );
   });
 });

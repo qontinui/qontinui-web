@@ -29,13 +29,24 @@
  * admins — in Phase 2 of plan
  * 2026-08-22-agent-registry-prefs-are-admin-only-and-the-tenant-default-has-no-ui).
  * The tenant DEFAULT behind these rows is edited at /admin/coord/agent-registry.
+ *
+ * An agent whose spawns the tenant admin switched OFF (`source: "admin"`, the
+ * ceiling of plan 2026-11-24-tenant-admins-switch-agent-spawns-off-per-agent-type)
+ * renders LOCKED: "Turned off by your tenant admin", with no toggle. Coord
+ * would accept a member's pref write there but never let it widen the
+ * ceiling, so a working-looking switch would be a control that does nothing.
  */
 
-import { useCallback, useEffect, useState } from "react";
-import { Bot, Loader2, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Bot, Loader2, Lock, RefreshCw } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { outcomeUnknownReason } from "@/components/admin/coord/writeOutcome";
+import { createReadSequence } from "@/components/console";
 import {
   AgentPrefError,
+  isWriteOutcomeUnknown,
   listAgentRegistry,
   putAgentPref,
   type AgentDisposition,
@@ -125,7 +136,19 @@ const DENIAL_COPY: Record<
   },
 };
 
+/** Spawns switched off by the tenant admin: no member preference widens it. */
+function isAdminLocked(entry: AgentRegistryEntry): boolean {
+  return entry.source === "admin";
+}
+
 function recordedLine(entry: AgentRegistryEntry): string {
+  if (isAdminLocked(entry)) {
+    return (
+      `Turned off by your tenant admin — disposition: ` +
+      `${dispositionLabel(entry.disposition)}. Your own preference cannot ` +
+      `turn it back on.`
+    );
+  }
   const state = entry.enabled
     ? "enabled"
     : `disabled — disposition: ${dispositionLabel(entry.disposition)}`;
@@ -149,9 +172,22 @@ export default function AgentsSettingsPage() {
   // standing explanation the moment an unrelated row was toggled.
   const [denials, setDenials] = useState<Record<string, DenialKind>>({});
 
+  // Reads can overtake each other (a slow re-read after one save, a fast one
+  // after the next), so each is ticketed and only one no older than the last
+  // applied replaces the list: an older answer never paints over a newer one.
+  const reads = useRef(createReadSequence());
+
   const refresh = useCallback(async (): Promise<AgentRegistryEntry[]> => {
-    const rows = await listAgentRegistry();
-    setEntries(rows);
+    const seq = reads.current;
+    const ticket = seq.issue();
+    let rows: AgentRegistryEntry[];
+    try {
+      rows = await listAgentRegistry();
+    } catch (err) {
+      seq.settle(ticket, false);
+      throw err;
+    }
+    if (seq.settle(ticket, true)) setEntries(rows);
     return rows;
   }, []);
 
@@ -187,6 +223,79 @@ export default function AgentsSettingsPage() {
     });
   };
 
+  /** What the PUT's own failure means. Only the write's errors reach here. */
+  const reportWriteFailure = async (
+    agentName: string,
+    err: unknown,
+    fromPicker: boolean
+  ) => {
+    if (err instanceof AgentPrefError && err.code === "disposition_required") {
+      // Forced choice, inline -- never a toast.
+      openPicker(
+        agentName,
+        true,
+        "A disposition is required to disable this policy-required agent."
+      );
+    } else if (
+      err instanceof AgentPrefError &&
+      err.code === "invalid_disposition" &&
+      fromPicker
+    ) {
+      setPickers((prev) => ({
+        ...prev,
+        [agentName]: {
+          selected: prev[agentName]?.selected ?? null,
+          error:
+            "That disposition was rejected as invalid. Pick one of the options below.",
+          forced: prev[agentName]?.forced ?? false,
+        },
+      }));
+    } else if (err instanceof AgentPrefError && err.status === 403) {
+      // A refusal ABOUT THE ACCOUNT — inline and standing, never a toast.
+      // The two codes are rendered distinctly because the remedy differs;
+      // see `DENIAL_COPY`. An unrecognised 403 body is the plain
+      // authorization case: coord's prose for it is not a stable contract,
+      // so the status is what is keyed on, not the message.
+      setDenials((prev) => ({
+        ...prev,
+        [agentName]:
+          err.code === "operator_not_provisioned_in_web"
+            ? "not_provisioned"
+            : "not_authorized",
+      }));
+      // The picker asks for a choice that cannot be saved by this account.
+      closePicker(agentName);
+    } else if (isWriteOutcomeUnknown(err)) {
+      // The change may have landed, so "failed" beside the old value would be
+      // a claim nobody can make: only a re-read can say.
+      const unknown = `${agentName}: whether this change was saved is unknown (${outcomeUnknownReason(
+        err
+      )}).`;
+      const rows = await refresh().catch(() => null);
+      if (rows === null) {
+        toast.error(
+          `${unknown} The re-read failed too, so what is shown may be out of date.`
+        );
+      } else {
+        closePicker(agentName);
+        const read = rows.find((r) => r.agent_name === agentName);
+        toast.error(
+          read
+            ? `${unknown} A read made after it says: ${recordedLine(read)}.`
+            : `${unknown} A read made after it lists no such agent.`
+        );
+      }
+    } else {
+      // Only the PUT's own failure reaches here (the re-read after a 2xx is
+      // reported by `save`), so everything left is coord's or the proxy's
+      // answer about the request, or a browser that is offline and sent
+      // nothing, and a toast is the right weight for it.
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save preference"
+      );
+    }
+  };
+
   const save = async (
     agentName: string,
     update: { enabled: boolean; disposition?: AgentDisposition },
@@ -198,9 +307,27 @@ export default function AgentsSettingsPage() {
     // happened yet.
     clearDenial(agentName);
     try {
-      await putAgentPref(agentName, update);
-      const rows = await refresh();
+      try {
+        await putAgentPref(agentName, update);
+      } catch (err) {
+        await reportWriteFailure(agentName, err, fromPicker);
+        return;
+      }
+      // Coord answered the PUT with a 2xx: the preference is saved, whatever
+      // the re-read below says. The re-read has its own failure, which is about
+      // what is SHOWN — never about the write, and never an account denial.
       closePicker(agentName);
+      let rows: AgentRegistryEntry[];
+      try {
+        rows = await refresh();
+      } catch (readErr) {
+        toast.warning(
+          `${agentName}: saved, but the re-read failed (${
+            readErr instanceof Error ? readErr.message : String(readErr)
+          }), so what is shown may be out of date.`
+        );
+        return;
+      }
       const saved = rows.find((r) => r.agent_name === agentName);
       // UX honesty: report the state the SERVER recorded, not the request.
       toast.success(
@@ -208,53 +335,6 @@ export default function AgentsSettingsPage() {
           ? `${agentName}: ${recordedLine(saved)}`
           : `${agentName}: preference saved`
       );
-    } catch (err) {
-      if (
-        err instanceof AgentPrefError &&
-        err.code === "disposition_required"
-      ) {
-        // Forced choice, inline -- never a toast.
-        openPicker(
-          agentName,
-          true,
-          "A disposition is required to disable this policy-required agent."
-        );
-      } else if (
-        err instanceof AgentPrefError &&
-        err.code === "invalid_disposition" &&
-        fromPicker
-      ) {
-        setPickers((prev) => ({
-          ...prev,
-          [agentName]: {
-            selected: prev[agentName]?.selected ?? null,
-            error:
-              "That disposition was rejected as invalid. Pick one of the options below.",
-            forced: prev[agentName]?.forced ?? false,
-          },
-        }));
-      } else if (err instanceof AgentPrefError && err.status === 403) {
-        // A refusal ABOUT THE ACCOUNT — inline and standing, never a toast.
-        // The two codes are rendered distinctly because the remedy differs;
-        // see `DENIAL_COPY`. An unrecognised 403 body is the plain
-        // authorization case: coord's prose for it is not a stable contract,
-        // so the status is what is keyed on, not the message.
-        setDenials((prev) => ({
-          ...prev,
-          [agentName]:
-            err.code === "operator_not_provisioned_in_web"
-              ? "not_provisioned"
-              : "not_authorized",
-        }));
-        // The picker asks for a choice that cannot be saved by this account.
-        closePicker(agentName);
-      } else {
-        // Everything left is a transport or server failure — genuinely
-        // transient, and a toast is the right weight for it.
-        toast.error(
-          err instanceof Error ? err.message : "Failed to save preference"
-        );
-      }
     } finally {
       setSavingAgents((prev) => {
         const next = new Set(prev);
@@ -265,6 +345,8 @@ export default function AgentsSettingsPage() {
   };
 
   const handleToggle = (entry: AgentRegistryEntry) => {
+    // No write coord would refuse to honour: the ceiling binds this member.
+    if (isAdminLocked(entry)) return;
     if (entry.enabled && entry.policy_required) {
       // Disabling a policy-required agent: disposition choice is required
       // BEFORE anything is saved.
@@ -358,8 +440,14 @@ export default function AgentsSettingsPage() {
           const picker = pickers[entry.agent_name];
           const saving = savingAgents.has(entry.agent_name);
           const denial = denials[entry.agent_name];
+          const locked = isAdminLocked(entry);
           return (
-            <div className="card" key={entry.agent_name}>
+            <div
+              className="card"
+              key={entry.agent_name}
+              data-testid={`agent-pref-row-${entry.agent_name}`}
+              data-locked={locked}
+            >
               <div className="card-content flex items-start justify-between gap-4">
                 <div className="space-y-2 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -374,17 +462,27 @@ export default function AgentsSettingsPage() {
                         {entry.spawn_path}
                       </span>
                     )}
-                    <span
-                      className={
-                        entry.enabled
-                          ? "badge badge-success"
-                          : "badge badge-danger"
-                      }
-                    >
-                      {entry.enabled
-                        ? "Enabled"
-                        : `Disabled · ${dispositionLabel(entry.disposition)}`}
-                    </span>
+                    {locked ? (
+                      <Badge
+                        variant="outline"
+                        data-testid={`agent-pref-locked-${entry.agent_name}`}
+                      >
+                        <Lock />
+                        Turned off by your tenant admin
+                      </Badge>
+                    ) : (
+                      <span
+                        className={
+                          entry.enabled
+                            ? "badge badge-success"
+                            : "badge badge-danger"
+                        }
+                      >
+                        {entry.enabled
+                          ? "Enabled"
+                          : `Disabled · ${dispositionLabel(entry.disposition)}`}
+                      </span>
+                    )}
                   </div>
                   {entry.purpose && (
                     <p className="text-sm text-muted-foreground">
@@ -407,19 +505,43 @@ export default function AgentsSettingsPage() {
                   <p className="text-xs text-muted-foreground italic">
                     {recordedLine(entry)}
                   </p>
+                  {locked && (
+                    <p className="text-xs text-muted-foreground">
+                      Only a tenant administrator can turn it back on. Why it
+                      was switched off is on{" "}
+                      <Link
+                        href="/admin/coord/agent-registry"
+                        className="underline underline-offset-2"
+                      >
+                        the tenant&apos;s agent registry
+                      </Link>
+                      .
+                    </p>
+                  )}
                 </div>
-                <label className="flex items-center gap-2 shrink-0 cursor-pointer select-none text-sm">
-                  {saving && <Loader2 className="size-4 animate-spin" />}
-                  <input
-                    type="checkbox"
-                    className="checkbox"
-                    checked={entry.enabled}
-                    disabled={saving || Boolean(picker)}
-                    onChange={() => handleToggle(entry)}
-                    aria-label={`Toggle ${entry.agent_name}`}
-                  />
-                  {entry.enabled ? "On" : "Off"}
-                </label>
+                {locked ? (
+                  <span
+                    className="flex items-center gap-1.5 shrink-0 text-sm text-muted-foreground"
+                    data-testid={`agent-pref-locked-control-${entry.agent_name}`}
+                    title="Turned off by your tenant admin"
+                  >
+                    <Lock className="size-4" />
+                    Off
+                  </span>
+                ) : (
+                  <label className="flex items-center gap-2 shrink-0 cursor-pointer select-none text-sm">
+                    {saving && <Loader2 className="size-4 animate-spin" />}
+                    <input
+                      type="checkbox"
+                      className="checkbox"
+                      checked={entry.enabled}
+                      disabled={saving || Boolean(picker)}
+                      onChange={() => handleToggle(entry)}
+                      aria-label={`Toggle ${entry.agent_name}`}
+                    />
+                    {entry.enabled ? "On" : "Off"}
+                  </label>
+                )}
               </div>
 
               {denial && (

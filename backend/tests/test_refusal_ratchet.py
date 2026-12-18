@@ -42,7 +42,36 @@ from pathlib import Path
 #: ``origin/main`` it was measured against, 04d134535, before the D2
 #: conversions on the same change). Lower it when a conversion lands; never
 #: raise it.
-BASELINE = 803
+#: 795 (from 800), plan 2026-10-30-memory-session-scope-clamp-trusts-an-unproven-
+#: caller-session: five memory 404s (by-id, graph, supersede, hold, delete) now
+#: pass ``_RECORD_NOT_FOUND_IN_TENANT``, a module constant this syntactic
+#: detector does not count. That is NOT a conversion: those refusals are still
+#: free text, and the by-id detail is a coord wire contract, so moving them to
+#: ``refusal_error`` belongs in its own change. The PR's two NEW refusals
+#: (``_refuse_withheld_scopes``, ``_withheld_duplicate_conflict``) do use
+#: ``refusal_error``.
+#: 789 (from 795), plan 2026-11-06-verification-stores-nothing-writes-are-
+#: deleted-and-their-open-write-doors-close Phase 2: the six bare refusals of
+#: ``endpoints/historical.py`` left with the file when every
+#: ``/api/v1/testing/historical`` route was deleted. A deletion, not a
+#: conversion.
+#: 788 (from 789), plan 2026-11-08-save-per-tab-runner-session-lists-on-sessions-
+#: page-kept-14-days: the runner HTTP relay moved out of
+#: ``endpoints/device_bridge_ws.py`` into ``app/services/runner_relay.py``. That
+#: is NOT a conversion: the 413 "request body exceeds relay size cap" refusal is
+#: still free text, but it now reaches the response through
+#: ``InvalidRequest.detail``, a dataclass attribute this syntactic detector does
+#: not count (device_bridge_ws.py 8 -> 7, runner_relay.py 0). Moving it to
+#: ``refusal_error`` belongs in its own change.
+#: 785 (from 788), f69c1a00c: the three bare refusals of the deleted
+#: mock-execute and PDF report routes. A deletion, not a conversion.
+#: 782 (from 785), plan 2026-11-19-design-surface-defects-and-stale-records-
+#: found-by-the-design-loop-study Phase 2: the three bare refusals of the
+#: design-policy routes left with them when the routes were deleted (the
+#: design_policies table itself is dropped by a later revision, once this
+#: code removal is deployed). A deletion, not a conversion. (Measured as 786 from
+#: 789 on #2324's own base; rebased onto main's 785 by its adoption.)
+BASELINE = 782
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

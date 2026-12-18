@@ -124,7 +124,15 @@ export function ShadowReapEvidence({ gate }: { gate: GateOverviewRow }) {
  * decision). Counts only gates carrying a `shadow_reap_signal`. Renders
  * nothing when there are no would-reap gates in the page.
  */
-export function ShadowReapGroups({ gates }: { gates: GateOverviewRow[] }) {
+export function ShadowReapGroups({
+  gates,
+  loadedNote,
+}: {
+  gates: GateOverviewRow[];
+  /** Names the population when the rows are the loaded pages, not every
+   *  gate (e.g. "in the 400 loaded"). */
+  loadedNote?: string;
+}) {
   const flagged = gates.filter((g) => g.shadow_reap_signal);
   if (flagged.length === 0) return null;
 
@@ -147,6 +155,14 @@ export function ShadowReapGroups({ gates }: { gates: GateOverviewRow[] }) {
       <div className="text-xs font-medium text-amber-700 dark:text-amber-400">
         Would-be-reaped (shadow) · {flagged.length} gate
         {flagged.length === 1 ? "" : "s"}
+        {loadedNote && (
+          <span
+            className="ml-1 font-normal text-muted-foreground"
+            data-testid="shadow-reap-loaded-note"
+          >
+            {loadedNote}
+          </span>
+        )}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-3">
         {SHADOW_SIGNAL_CLASSES.map((cls) => (

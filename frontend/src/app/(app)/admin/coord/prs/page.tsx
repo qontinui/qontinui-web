@@ -54,7 +54,7 @@ import {
   type HealthBadge,
   type HealthStripLevel,
 } from "@/components/console";
-import { derivePrStatus } from "./prStatus";
+import { derivePrsHealthCounts, prsHealthHeadline } from "./prStatus";
 
 // Auto-refresh cadence — matches the gates dashboard.
 const AUTO_REFRESH_MS = 45_000;
@@ -221,26 +221,12 @@ export default function CoordPrsPage() {
     badges: HealthBadge[];
   } | null => {
     if (!data) return null;
-    let author = 0;
-    let waiting = 0;
-    for (const p of data.prs) {
-      const a = derivePrStatus(p).attention;
-      if (a === "author") author += 1;
-      else if (a === "waiting") waiting += 1;
-    }
+    const counts = derivePrsHealthCounts(data.prs);
+    const { author, waiting, freshenUnknown } = counts;
     const total = data.prs.length;
     const level: HealthStripLevel =
-      author > 0 ? "red" : waiting > 0 ? "amber" : "green";
-    const headline =
-      author > 0
-        ? `${author} PR${author === 1 ? "" : "s"} need${author === 1 ? "s" : ""} a human now`
-        : waiting > 0
-          ? `Nothing needs you — ${waiting} waiting on the train`
-          : total > 0
-            ? "Every open PR is moving on its own"
-            : tab === "merged"
-              ? "No PRs merged in the last 24h"
-              : "No open PRs";
+      author > 0 ? "red" : waiting + freshenUnknown > 0 ? "amber" : "green";
+    const headline = prsHealthHeadline(counts, total, tab);
     return {
       level,
       headline,
@@ -252,6 +238,13 @@ export default function CoordPrsPage() {
           tone: author > 0 ? "attention" : "muted",
           title:
             "PRs whose blocking reason nothing else will clear — see prStatus.ts for the audit.",
+        },
+        {
+          key: "freshen-unknown",
+          label: `update UNKNOWN ${freshenUnknown}`,
+          tone: freshenUnknown > 0 ? "waiting" : "muted",
+          title:
+            "Behind base (or red on a stale base) and coord served no reading of whether it will update the branch.",
         },
         {
           key: "waiting",
@@ -362,57 +355,61 @@ export default function CoordPrsPage() {
               Recently merged (24h)
             </TabsTrigger>
           </TabsList>
-<div className="ml-auto flex items-center gap-2 sm:gap-3">
-          {updatedAt !== null && (
-            <span
-              className="text-xs text-muted-foreground hidden sm:inline tabular-nums"
-              data-testid="prs-updated-ago"
-            >
-              {relativeAgoLabel(updatedAt, now)}
-            </span>
-          )}
-          {recalibratingCount > 0 && (
-            <span
-              className="inline-flex items-center gap-1 text-xs text-info"
-              data-testid="prs-recalibrating"
-              title={`${recalibratingCount} PR${recalibratingCount === 1 ? "" : "s"} recalibrating — forcing a GitHub re-read until the merge state settles`}
-            >
-              <RefreshCw className="h-3 w-3 animate-spin" />
-              {recalibratingCount} recalibrating
-            </span>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            data-testid="prs-autorefresh-toggle"
-            aria-pressed={autoRefresh}
-            title={
-              autoRefresh
-                ? "Auto-refresh on (~45s) — click to pause"
-                : "Auto-refresh paused — click to resume"
-            }
-          >
-            {autoRefresh ? (
-              <Pause className="h-3.5 w-3.5 mr-1" />
-            ) : (
-              <Play className="h-3.5 w-3.5 mr-1" />
+          {/* `flex-wrap`: the label, the recalibrating chip and the buttons
+              wrap inside a narrow column rather than overflow it. The label
+              is the page's only statement of how old the list is, so it
+              wraps rather than hides. */}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+            {updatedAt !== null && (
+              <span
+                className="text-xs text-muted-foreground tabular-nums"
+                data-testid="prs-updated-ago"
+              >
+                {relativeAgoLabel(updatedAt, now)}
+              </span>
             )}
-            {autoRefresh ? "Auto" : "Paused"}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => load(true)}
-            disabled={loading || refreshing}
-            data-testid="prs-refresh"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 mr-1 ${refreshing ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </Button>
-        </div>
+            {recalibratingCount > 0 && (
+              <span
+                className="inline-flex items-center gap-1 text-xs text-info"
+                data-testid="prs-recalibrating"
+                title={`${recalibratingCount} PR${recalibratingCount === 1 ? "" : "s"} recalibrating — forcing a GitHub re-read until the merge state settles`}
+              >
+                <RefreshCw className="h-3 w-3 animate-spin" />
+                {recalibratingCount} recalibrating
+              </span>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setAutoRefresh((v) => !v)}
+              data-testid="prs-autorefresh-toggle"
+              aria-pressed={autoRefresh}
+              title={
+                autoRefresh
+                  ? "Auto-refresh on (~45s) — click to pause"
+                  : "Auto-refresh paused — click to resume"
+              }
+            >
+              {autoRefresh ? (
+                <Pause className="h-3.5 w-3.5 mr-1" />
+              ) : (
+                <Play className="h-3.5 w-3.5 mr-1" />
+              )}
+              {autoRefresh ? "Auto" : "Paused"}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => load(true)}
+              disabled={loading || refreshing}
+              data-testid="prs-refresh"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 mr-1 ${refreshing ? "animate-spin" : ""}`}
+              />
+              Refresh
+            </Button>
+          </div>
         </div>
 
         {/* Both tabs share one data source (the active-tab fetch). Render the

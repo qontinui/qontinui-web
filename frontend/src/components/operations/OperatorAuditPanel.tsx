@@ -5,19 +5,20 @@
  * the question gets asked. Plan
  * `2026-08-20-fleet-page-runner-enable-disable-switch` Phase 5.
  *
- * ## Why the Dev Ops page and not a sibling route
+ * ## Why beside the action and not a sibling route
  *
- * The plan left the placement open. It belongs here for one reason: **the write
- * this feed exists to explain is three inches up the page.** Every machine row
- * carries a Drain/Undrain lever (`DeviceDrainControl`), which shows the drain
- * in force NOW; this feed is the durable answer to who set or released it,
- * when, and with what reach. A sibling `/admin/coord/audit`
+ * The plan left the placement open. It belongs beside the write it explains:
+ * the Dev Ops page mounts it tenant-wide, and the Machine Maintenance page
+ * (plan `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place` §D8)
+ * mounts it scoped to one machine's device id and CI host — the page that
+ * holds the maintenance levers, so the record of who paused a machine sits
+ * under the levers that paused it. A sibling `/admin/coord/audit`
  * route would put the record of an action on a different page from the action,
  * which is the shape the merge kill switch was MOVED OUT OF by
  * `MergeTrainActivity`'s own module doc: "nobody opens a page about dwell
  * thresholds during an incident".
  *
- * It is collapsed, with a `storageKey`, because unlike the drain control it is
+ * It is collapsed, with a `storageKey`, because unlike the levers it is
  * READ-ONLY: persisting "I keep this open" costs nothing and puts no consent
  * surface under a scrolling cursor. That is the same distinction
  * `CiCapacityDisclosure` draws in the other direction.
@@ -58,6 +59,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/contexts/auth-context";
 import { AlertTriangle, ScrollText } from "lucide-react";
 import {
+  absoluteTime,
   CollapsiblePanel,
   NAVIGATION_ONLY_PROPS,
   RecordDetail,
@@ -71,6 +73,7 @@ import {
   RedactedText,
   SectionCaption,
   usePresentationMode,
+  useRowKey,
 } from "@/components/presentation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -85,8 +88,10 @@ import {
   auditResourceRepo,
   auditScope,
   indexDevices,
+  isAuditCount,
+  isAuditTimestamp,
   presentedAuditActionLabel,
-  VERBATIM_BLAST_KEYS,
+  presentedClearanceWriter,
 } from "./auditPresentation";
 import { DEVOPS_SOURCES } from "./devOpsHeadline";
 import { FAILURE_REASON_WITHHELD } from "./presentedFailure";
@@ -287,12 +292,15 @@ function PresentedNilOperator() {
 /** What a withheld blast-radius value reads as. */
 const BLAST_VALUE_WITHHELD = "withheld in presentation mode";
 
+function BlastValueWithheld() {
+  return <span className="text-muted-foreground">{BLAST_VALUE_WITHHELD}</span>;
+}
+
 /**
  * One promoted blast-radius value as an outsider sees it: a count instead of
  * tenant ids, an alias instead of a device id, repositories only when
- * provably first-party, and an operator never. A value is shown as it is only
- * when its key is one `VERBATIM_BLAST_KEYS` vouches for; anything else is
- * redacted or withheld, never shown on trust.
+ * provably first-party, and an operator never. A value is shown only under an
+ * arm of its own here; anything else is withheld, never shown on trust.
  */
 function PresentedBlastValue({
   row,
@@ -358,16 +366,31 @@ function PresentedBlastValue({
     }
     case "target_operator_id":
       return <>an operator — {BLAST_VALUE_WITHHELD}</>;
-    default:
-      // Drained / released, an expiry, a clearance writer, a policy name, a
-      // level, a version, a commit prefix: coord's fixed vocabulary, times
-      // and numbers. A key not vouched for could hold anything (D3.3: a
-      // blocklist fails open), so it is withheld.
-      return VERBATIM_BLAST_KEYS.has(item.key) ? (
+    case "drained":
+      // Only ever "drained" or "released" (`operatorAudit.ts`).
+      return <>{item.value}</>;
+    case "until":
+      // Unparsed, it is whatever the writer stamped; a time reads as a time.
+      return isAuditTimestamp(item.value) ? (
+        <>{absoluteTime(item.value)}</>
+      ) : (
+        <BlastValueWithheld />
+      );
+    case "version":
+      return isAuditCount(item.value) ? (
         <>{item.value}</>
       ) : (
-        <span className="text-muted-foreground">{BLAST_VALUE_WITHHELD}</span>
+        <BlastValueWithheld />
       );
+    case "via": {
+      const writer = presentedClearanceWriter(item.value);
+      return writer !== null ? <>{writer}</> : <BlastValueWithheld />;
+    }
+    default:
+      // A commit prefix, a policy's internal name, a policy's level (opaque to
+      // coord itself on a domain that declares none), and any key added without
+      // an arm: any of them could hold anything (D3.3: a blocklist fails open).
+      return <BlastValueWithheld />;
   }
 }
 
@@ -391,10 +414,12 @@ function PresentedAuditRow({
   const presentedAction = presentedAuditActionLabel(row.action);
   const machine = auditResourceMachine(row, byId);
   const actor = auditActorMachine(row, byId);
+  // No `audit_id` on any attribute here: it is an internal id, a UUID (D3.3).
+  // So the test ids name no row, and the list keys it (`useRowKey`), which
+  // makes `data-row-key` an alias.
   return (
     <RecordRow
-      rowKey={row.audit_id}
-      data-testid={`audit-row-${row.audit_id}`}
+      data-testid="audit-row-presented"
       identity={
         <span data-audit-action-mapped={actionLabel.mapped ? "true" : "false"}>
           {presentedAction}
@@ -438,7 +463,7 @@ function PresentedAuditRow({
       onToggle={onToggle}
     >
       <RecordDetail
-        data-testid={`audit-detail-${row.audit_id}`}
+        data-testid="audit-detail-presented"
         why={
           <div className="space-y-1">
             <p className="text-xs">
@@ -478,7 +503,7 @@ function PresentedAuditRow({
           </div>
         }
         problems={
-          <div data-testid={`audit-blast-${row.audit_id}`}>
+          <div data-testid="audit-blast-presented">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               Blast radius
             </p>
@@ -511,19 +536,47 @@ function PresentedAuditRow({
 /** Stable identity for the default, so the device index is built once. */
 const NO_DEVICES: readonly FleetDeviceRef[] = [];
 
-export function OperatorAuditPanel({
-  devices = NO_DEVICES,
-}: {
+/** A one-click `resource_key` scope, e.g. "this machine's device id". */
+export interface AuditResourceKeyPreset {
+  label: string;
+  key: string;
+}
+
+export interface OperatorAuditPanelProps {
   /**
    * The fleet's devices (the page's `/fleet/health` spine), so presentation
    * mode can recognise a row whose resource or actor is a machine and name it
    * by its alias. Unused in operator mode.
    */
   devices?: readonly FleetDeviceRef[];
-} = {}) {
+  /**
+   * Scope the feed to named resources — plan
+   * `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place` §D8
+   * mounts it on the Machine Maintenance page filtered to the machine's
+   * device id and CI host. Each preset is one click that applies its key as
+   * coord's `resource_key` filter; the FIRST is applied on mount. Absent, the
+   * panel reads the whole tenant (the Dev Ops mount).
+   */
+  resourceKeyPresets?: readonly AuditResourceKeyPreset[];
+  /** Which action filter opens selected. Defaults to `fleet.*`. */
+  defaultFilterId?: string;
+  /** Persisted open/closed key, so two mounts do not share one state. */
+  storageKey?: string;
+  /** The intro line; the Dev Ops wording is the default. */
+  intro?: React.ReactNode;
+}
+
+export function OperatorAuditPanel({
+  devices = NO_DEVICES,
+  resourceKeyPresets,
+  defaultFilterId = DEFAULT_AUDIT_FILTER_ID,
+  storageKey = "devops:operator-audit",
+  intro,
+}: OperatorAuditPanelProps = {}) {
   const { presenting } = usePresentationMode();
+  const rowKey = useRowKey();
   const byId = useMemo(() => indexDevices(devices), [devices]);
-  const [filterId, setFilterId] = useState(DEFAULT_AUDIT_FILTER_ID);
+  const [filterId, setFilterId] = useState(defaultFilterId);
   const [read, setRead] = useState<AuditRead>({ state: "loading" });
   // When the current `ok` read arrived — the presentation chip's as-of. The
   // route serves no timestamp of its own.
@@ -541,8 +594,15 @@ export function OperatorAuditPanel({
 
   // Applied separately from the input's live value so typing does not
   // re-fetch on every keystroke — only `resourceKeyFilter` feeds `load`.
-  const [resourceKeyInput, setResourceKeyInput] = useState("");
-  const [resourceKeyFilter, setResourceKeyFilter] = useState("");
+  const initialKey = resourceKeyPresets?.[0]?.key ?? "";
+  const [resourceKeyInput, setResourceKeyInput] = useState(initialKey);
+  const [resourceKeyFilter, setResourceKeyFilter] = useState(initialKey);
+  // A different machine is a different scope: re-apply its first preset
+  // rather than keep reading the previous machine's rows.
+  useEffect(() => {
+    setResourceKeyInput(initialKey);
+    setResourceKeyFilter(initialKey);
+  }, [initialKey]);
   const clearResourceKey = useCallback(() => {
     setResourceKeyInput("");
     setResourceKeyFilter("");
@@ -624,7 +684,7 @@ export function OperatorAuditPanel({
       />
       <CollapsiblePanel
         data-testid="operator-audit-panel"
-        storageKey="devops:operator-audit"
+        storageKey={storageKey}
         defaultOpen={false}
         icon={<ScrollText className="h-4 w-4" />}
         title="Operator audit"
@@ -658,12 +718,49 @@ export function OperatorAuditPanel({
             an outsider); the section caption says what this feed is. */}
           {!presenting && (
             <p className="text-xs text-muted-foreground">
-              Every operator write coord stamped for this tenant, newest first —
-              including the machine drains set from the rows above. The drain
-              lever shows what is in force now; this is the durable answer to
-              &ldquo;who took this host out, when, and why&rdquo;.
+              {intro ?? (
+                <>
+                  Every operator write coord stamped for this tenant, newest
+                  first — including machine drains and maintenance windows. The
+                  Machine Maintenance page shows what is in force now; this is
+                  the durable answer to &ldquo;who took this host out, when, and
+                  why&rdquo;.
+                </>
+              )}
             </p>
           )}
+
+          {/* Scope presets name device ids and CI hosts — identifiers the
+            presentation view never shows — so, like the resource-key search
+            below, they are the operator's alone. */}
+          {!presenting &&
+            resourceKeyPresets &&
+            resourceKeyPresets.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground">Scope</span>
+                {resourceKeyPresets.map((p) => (
+                  <Button
+                    // Narrows what is displayed; writes nothing (D3.2).
+                    {...NAVIGATION_ONLY_PROPS}
+                    key={p.key}
+                    type="button"
+                    size="sm"
+                    variant={
+                      resourceKeyFilter === p.key ? "secondary" : "outline"
+                    }
+                    onClick={() => {
+                      setResourceKeyInput(p.key);
+                      setResourceKeyFilter(p.key);
+                    }}
+                    data-testid="operator-audit-scope"
+                    data-scope-key={p.key}
+                  >
+                    {p.label}:{" "}
+                    <span className="ml-1 font-mono break-all">{p.key}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
 
           <div className="flex flex-wrap items-center gap-2">
             <label
@@ -847,9 +944,17 @@ export function OperatorAuditPanel({
                       failed (D3.3). */}
                   {presenting ? `${FAILURE_REASON_WITHHELD}.` : read.reason}{" "}
                   This says nothing about whether anyone changed anything; it is
-                  a statement about the request. Coord gates this route on the{" "}
-                  <code className="font-mono">admin</code> role, so a 403 here
-                  means the account lacks it, not that the feed is empty.
+                  a statement about the request.
+                  {/* Route, role and status: what the operator acts on. */}
+                  {!presenting && (
+                    <>
+                      {" "}
+                      Coord gates this route on the{" "}
+                      <code className="font-mono">admin</code> role, so a 403
+                      here means the account lacks it, not that the feed is
+                      empty.
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -857,7 +962,12 @@ export function OperatorAuditPanel({
             <RecordList
               items={visibleRows}
               loaded={read.state === "ok"}
-              itemKey={(row, i) => row.audit_id || `audit-${i}`}
+              // Written to each row's `data-row-key`: while presenting, an alias
+              // of the audit id (D3.3), stable across a refresh, so the open
+              // row stays on its record.
+              itemKey={(row, i) =>
+                rowKey("audit", row.audit_id || `audit-${i}`)
+              }
               expandedKey={openKey}
               onExpandedKeyChange={setOpenKey}
               empty={
@@ -898,7 +1008,9 @@ export function OperatorAuditPanel({
                     {resourceKeyFilter ? (
                       <>
                         for resource key{" "}
-                        <span className="font-mono">{resourceKeyFilter}</span>{" "}
+                        <span className="font-mono">
+                          {resourceKeyFilter}
+                        </span>{" "}
                       </>
                     ) : null}
                     rows for this tenant at all &mdash; coord applies the filter

@@ -10,17 +10,17 @@ vi.mock("@/services/service-factory", () => ({
   },
 }));
 
-const { fetchOpenAlertsOfKind } = await import("./alerts");
+const { fetchOpenAlertsOfKinds } = await import("./alerts");
 
 describe("alerts", () => {
   afterEach(() => {
     fetchMock.mockReset();
   });
 
-  it("fetchOpenAlertsOfKind GETs the unresolved alerts of one kind with the caller's retry budget", async () => {
+  it("fetchOpenAlertsOfKinds GETs the unresolved alerts of one kind with the caller's retry budget", async () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([])));
     await expect(
-      fetchOpenAlertsOfKind("red_main", { maxRetries: 0 })
+      fetchOpenAlertsOfKinds(["red_main"], { maxRetries: 0 })
     ).resolves.toEqual([]);
     expect(fetchMock.mock.calls[0]).toEqual([
       "/api/v1/operations/alerts?include_resolved=false&kind=red_main",
@@ -28,20 +28,30 @@ describe("alerts", () => {
     ]);
   });
 
-  it("fetchOpenAlertsOfKind encodes the kind", async () => {
+  it("fetchOpenAlertsOfKinds asks for several kinds as repeated keys in one read", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([])));
+    await fetchOpenAlertsOfKinds(["red_main", "deploy_red"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]).toEqual([
+      "/api/v1/operations/alerts?include_resolved=false&kind=red_main&kind=deploy_red",
+      { method: "GET", idempotent: true },
+    ]);
+  });
+
+  it("fetchOpenAlertsOfKinds encodes each kind", async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ alerts: [] }))
     );
-    await fetchOpenAlertsOfKind("a&b");
+    await fetchOpenAlertsOfKinds(["a&b"]);
     expect(fetchMock.mock.calls[0]).toEqual([
       "/api/v1/operations/alerts?include_resolved=false&kind=a%26b",
       { method: "GET", idempotent: true },
     ]);
   });
 
-  it("fetchOpenAlertsOfKind rejects a non-2xx in httpClient.get's error shape", async () => {
+  it("fetchOpenAlertsOfKinds rejects a non-2xx in httpClient.get's error shape", async () => {
     fetchMock.mockResolvedValueOnce(new Response("down", { status: 504 }));
-    await expect(fetchOpenAlertsOfKind("red_main")).rejects.toThrow(
+    await expect(fetchOpenAlertsOfKinds(["red_main"])).rejects.toThrow(
       "GET /api/v1/operations/alerts?include_resolved=false&kind=red_main failed: 504 - down"
     );
   });

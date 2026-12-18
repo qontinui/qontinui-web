@@ -10,6 +10,7 @@
  * sync with the coord emitter — they are the on-the-wire shape.
  */
 
+import type { PrFreshen } from "@/components/operations/mergeTypes";
 import type { PrHold } from "@/components/operations/prHold";
 import { httpClient } from "./service-factory";
 
@@ -136,16 +137,25 @@ export interface GateOverviewRow {
   // they were simply absent from this type, so nothing could read them.
   // Typed as they arrive on the wire; every one is nullable because the
   // underlying column is.
-  /** When the dispatch was last DEFERRED — a runner saw it and pushed back. */
+  /**
+   * When the dispatch was last DEFERRED (a runner saw it and pushed back) —
+   * or, when the reason starts `coord_hold.`, when coord last stamped a
+   * clearance HOLD on a never-dispatched row.
+   */
   continuation_deferred_at: string | null;
   /**
-   * Why the last deferral happened. Four producer constructors, all documented
-   * on `humanizeDeferralReason` in `gates/continuationStatus.ts`; coord also
-   * writes a plain `"no runner online"` directly.
+   * Why the last deferral happened. Two writers share this column: the
+   * runner's four producer constructors (plus coord's plain
+   * `"no runner online"`), and coord's own clearance holds, every one prefixed
+   * `coord_hold.` — the row cleared but no eligible device resolved, or the
+   * agent registry vetoed the spawn. Both vocabularies are documented on
+   * `humanizeDeferralReason` in `gates/continuationStatus.ts`, and
+   * `isClearanceHold` tells them apart.
    */
   continuation_deferred_reason: string | null;
   /**
-   * How many times the dispatch has been pushed back (`NOT NULL DEFAULT 0` in
+   * How many times the dispatch has been pushed back — for a `coord_hold.`
+   * reason, how many times coord has stamped the hold (`NOT NULL DEFAULT 0` in
    * coord's schema, nullable here only so a hand-edited NULL degrades to
    * UNKNOWN instead of reading as zero).
    */
@@ -167,6 +177,15 @@ export interface GateOverviewRow {
    * which is why "armed" alone was never an answer to "is a safety net live".
    */
   continuation_will_dispatch: boolean | null;
+  /**
+   * The open same-class gates on this gate's anchor that coord's
+   * all-gates-cleared fanout is waiting on before it dispatches this cleared
+   * continuation (plan
+   * `2026-10-03-a-continuation-follow-up-pr-is-orphaned-and-a-cleared-gate-is-held-by-an-anchor-sibling`
+   * D1.2). DERIVED per read, never a column; `[]` for every gate that is not
+   * held. Optional because a coord predating D1.2 does not send it.
+   */
+  dispatch_held_by?: string[];
   title: string;
   measures: string;
   progress: GateProgress;
@@ -268,8 +287,10 @@ export type GateVerdict =
 export type PrMergeStatus =
   | "draft"
   | "ci-failed"
-  // CI red, but the PR's base is stale — the red may be main's fault. coord's
-  // remedy is its own BEHIND freshen; not author work.
+  // CI red, but the PR's base is stale — the red may be main's fault; not
+  // author work. coord's own freshen MAY clear it; whether it will is the
+  // row's served `freshen` block (absent = UNKNOWN), so this token alone is
+  // never a "no action needed" promise.
   | "ci-failed-stale-base"
   // CI red where every failing check run was a self-hosted runner kill (zero
   // failed steps). Remedy: re-run the failed jobs once the runner is healthy —
@@ -359,6 +380,9 @@ export interface PrRow {
   correlation_id: string | null;
   merge_status: PrMergeStatus;
   blocking_summary: string;
+  // Only on `behind-base` / `ci-failed-stale-base` rows; an ABSENT key is an
+  // older coord and reads UNKNOWN. See `prMergeStatus.readBehindFreshen`.
+  freshen?: PrFreshen | null;
   escalation_alert_id: number | null;
   proposal_status: string | null;
   proposal_age_secs: number | null;
@@ -433,6 +457,13 @@ export interface DevOverview {
    */
   coord_error?: string;
   /**
+   * The proxy status the coord-down envelope replaced: 502 (coord not
+   * reachable), 503 (unavailable) or 504 (coord timed out). Set beside
+   * `coord_error`; `null` or absent when the backend did not say (an older
+   * backend), which is UNKNOWN, never "not a timeout".
+   */
+  coord_error_status?: number | null;
+  /**
    * Stale-while-revalidate marker (set by the web proxy on a coord-down read
    * when it still held a recent successful envelope for this view). The
    * `gates`/`counts`/`rollouts` carried here are the last-known-good data; the
@@ -450,6 +481,74 @@ export interface DevOverview {
    * stamp would otherwise reset to "just now" and hide the staleness).
    */
   last_good_generated_at?: string;
+  // ---- Paging and filter echoes (coord's keyset read) ----------------------
+  //
+  // Every key below is OPTIONAL: a coord that predates the paged read sends
+  // none of them, and the web proxy's coord-down envelope (`_empty_overview`)
+  // carries none either. ABSENT IS UNKNOWN — never "complete" and never 0. The
+  // page decides whether a filter or a cursor was honoured from
+  // `filters_applied` and `cursor_applied`, never from the presence of the
+  // paging keys alone (plan 2026-12-02-coord-gates-page-cannot-reach-gates-
+  // older-than-its-newest-200, Version skew).
+  /** Rows in this page (the codec's `count`). */
+  count?: number;
+  /** The `limit` coord applied. */
+  limit?: number;
+  /** Rows shown in this page. */
+  shown?: number;
+  /** Exact total only for an exact bound; `null` on every shape of this door. */
+  total?: number | null;
+  /** Whether more rows match than this page shows; `null` when unknown. */
+  truncated?: boolean | null;
+  /** `at_least` | `complete` | `exact` | … (the shared bounded-read contract). */
+  bound_kind?: string;
+  /** The cursor for the next page of the SAME query; `null` on the last page. */
+  next_cursor?: string | null;
+  /** False when the read could not be served at all. */
+  available?: boolean;
+  /** How to enumerate a read that is not pageable (e.g. `verdict=<v>`). */
+  enumerate_via?: string | null;
+  /** Exact count under the same filters, without the cursor. `null` when
+   *  coord's count statement failed (the page and the echoes are still good):
+   *  an UNKNOWN count, never 0 and never version skew. */
+  matching_total?: number | null;
+  /** The filters coord APPLIED (null = absent). */
+  filters_applied?: DevOverviewFiltersApplied;
+  /** True when a `cursor` was received and this page starts after it. */
+  cursor_applied?: boolean;
+}
+
+/** The filters coord echoes as APPLIED on a paged dev-overview read. */
+export interface DevOverviewFiltersApplied {
+  verdict?: GateVerdict | null;
+  audience?: "operator" | "agent" | null;
+  predicate_kind?: string | null;
+  muted?: boolean | null;
+  q?: string | null;
+  gate_id?: string | null;
+  archived_excluded?: boolean | null;
+  would_reap?: boolean | null;
+}
+
+/** Options for {@link AdminDevService.getOverview}. */
+export interface DevOverviewQuery {
+  refresh?: boolean;
+  verdict?: GateVerdict;
+  limit?: number;
+  includeArchived?: boolean;
+  wouldReap?: boolean;
+  /** The `next_cursor` of a previous answer of the SAME query. */
+  cursor?: string;
+  /** A full gate id or a hex prefix (8+ digits); ignores every other filter. */
+  gateId?: string;
+  /** Server-side search text. */
+  q?: string;
+  audience?: "operator" | "agent";
+  predicateKind?: string;
+  /** true = muted only, false = unmuted only; undefined = both. */
+  muted?: boolean;
+  /** Aborts the request (a newer filter generation pre-empts an old read). */
+  signal?: AbortSignal;
 }
 
 class AdminDevService {
@@ -465,22 +564,32 @@ class AdminDevService {
    * `opts.includeArchived` includes reaper-archived gates in the page
    * (default: live gates only). `opts.wouldReap` restricts to the Tier-4
    * SHADOW would-reap set (shadow_reap_signal IS NOT NULL).
+   *
+   * `opts.cursor` continues a paged read (send the previous answer's
+   * `next_cursor` with the SAME filters); `opts.gateId` reads one gate by id
+   * or id prefix whatever the other filters; `opts.q`, `opts.audience`,
+   * `opts.predicateKind` and `opts.muted` filter server-side. Whether coord
+   * applied each is in the answer's `filters_applied` / `cursor_applied`.
    */
-  async getOverview(opts?: {
-    refresh?: boolean;
-    verdict?: GateVerdict;
-    limit?: number;
-    includeArchived?: boolean;
-    wouldReap?: boolean;
-  }): Promise<DevOverview> {
+  async getOverview(opts?: DevOverviewQuery): Promise<DevOverview> {
     const p = new URLSearchParams();
     if (opts?.refresh) p.set("refresh", "1");
     if (opts?.verdict) p.set("verdict", opts.verdict);
     if (opts?.limit) p.set("limit", String(opts.limit));
     if (opts?.includeArchived) p.set("include_archived", "1");
     if (opts?.wouldReap) p.set("would_reap", "1");
+    if (opts?.cursor) p.set("cursor", opts.cursor);
+    if (opts?.gateId) p.set("gate_id", opts.gateId);
+    if (opts?.q) p.set("q", opts.q);
+    if (opts?.audience) p.set("audience", opts.audience);
+    if (opts?.predicateKind) p.set("predicate_kind", opts.predicateKind);
+    if (opts?.muted !== undefined)
+      p.set("muted", opts.muted ? "true" : "false");
     const qs = p.toString();
-    return httpClient.get<DevOverview>(`${API}/overview${qs ? `?${qs}` : ""}`);
+    const url = `${API}/overview${qs ? `?${qs}` : ""}`;
+    return opts?.signal
+      ? httpClient.get<DevOverview>(url, { signal: opts.signal })
+      : httpClient.get<DevOverview>(url);
   }
 
   /**

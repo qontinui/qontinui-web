@@ -35,7 +35,6 @@ email-validator = "^2.2"
 slowapi = "^0.1.9"
 aiosmtplib = "^4.0.2"
 pillow = "^12"
-reportlab = "^4.0.0"
 stripe = "^13.0.1"
 alembic = "^1.16.5"
 structlog = "^25.4.0"
@@ -55,10 +54,10 @@ pandas = "^2.2.0"
 pyarrow = "^23.0.1"
 radon = "^6.0.1"
 qontinui-schemas = {path = "../../qontinui-schemas", develop = true}
-opencv-python-headless = "^4.8"
 pgvector = "^0.4.2"
 geoip2 = "^5.2.0"
 croniter = "^6"
+pyyaml = "^6.0.3"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9"
@@ -75,6 +74,7 @@ ruff = "^0.14"
 types-passlib = "^1.7.7.20250602"
 bandit = "^1.9.2"
 types-requests = "^2.32.4.20260107"
+types-pyyaml = "^6.0"
 
 
 [build-system]

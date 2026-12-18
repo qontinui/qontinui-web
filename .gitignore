@@ -44,6 +44,7 @@ backend/scripts/*
 !backend/scripts/migrate_files_to_object_storage.py
 !backend/scripts/migrate_to_structlog.py
 !backend/scripts/migrate_users_to_uuid.py
+!backend/scripts/probe_overview_schedule.py
 !backend/scripts/seed_claude_accounts.py
 !backend/scripts/setup-elasticache.sh
 !backend/scripts/spec_ci_local_idp.py
@@ -67,6 +68,9 @@ yarn-error.log*
 # comment on frontend/pnpm-lock.yaml further down.
 package-lock.json
 !/frontend/package-lock.json
+# frontend/design/kit/package-lock.json pins the design-kit CLI (and the exact
+# ui-bridge peers it drives) that design-guide.yml installs with `npm ci`.
+!/frontend/design/kit/package-lock.json
 next.config.js
 frontend/scripts/*
 !frontend/scripts/inject-build-id.mjs
@@ -75,9 +79,20 @@ frontend/scripts/*
 !frontend/scripts/check-browser-safe-imports.mjs
 !frontend/scripts/check-doc-code-refs.mjs
 !frontend/scripts/export-test-coverage.mjs
+!frontend/scripts/export-test-coverage.test.mjs
 !frontend/scripts/generate-api-types.ts
 !frontend/scripts/generate-image-slots.mjs
 !frontend/scripts/lighthouse-marketing.mjs
+# Frontend CI's unit shards: the durations writer (which the vitest config's
+# shard sequencer imports) and the per-lane shard checker with its test.
+!frontend/scripts/test-durations.mjs
+!frontend/scripts/verify-unit-shards.mjs
+!frontend/scripts/verify-unit-shards.test.mjs
+# The dependency security floor the unit tests hold the lock to (Next.js, sharp).
+!frontend/scripts/security-floor.test.mjs
+# The npm audit gate (.github/workflows/frontend-npm-audit.yml) and its tests.
+!frontend/scripts/ci-npm-audit-gate.mjs
+!frontend/scripts/ci-npm-audit-gate.test.mjs
 # Full Lighthouse reports; only the summaries beside them are committed.
 frontend/docs/lighthouse/*.reports/
 !frontend/scripts/prod-probes/
@@ -112,9 +127,6 @@ backend/fix_*.py
 
 # Testing scripts
 test_*.sh
-
-# AWS Elastic Beanstalk config (contains sensitive credentials)
-backend/eb-env-*.json
 
 # Migration reports
 migration_report_*.json

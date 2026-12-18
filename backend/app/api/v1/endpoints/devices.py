@@ -23,10 +23,12 @@ The schemas-crate ``Runner*`` types continue to back the response
 payload until Phase 7 renames them to ``Device*``.
 """
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+import jwt as pyjwt
 import structlog
 from fastapi import (
     APIRouter,
@@ -106,6 +108,10 @@ from app.services.coord_service_account import (
     coord_service_account,
 )
 from app.services.device_credential_deny import refuse_if_credential_revoked
+from app.services.device_machine_key_automint import (
+    SELF_MINT_RENEWAL_WINDOW,
+    automint_on_pairing,
+)
 from app.services.runner_websocket_manager import get_runner_websocket_manager
 from app.services.workflow_dispatcher import HEALTHY_HEARTBEAT_WINDOW_SECONDS
 
@@ -116,13 +122,6 @@ router = APIRouter()
 # The nil UUID is a "no tenant" placeholder runner UI sign-in sends on first
 # pairing; ``pair_cli`` treats it as absent rather than forwarding it.
 _NIL_UUID = UUID(int=0)
-
-#: ``/self-mint`` renews a key only when it is absent, expired, or expires
-#: within this window; a key usable for longer is refused with a 409 rather
-#: than rotated (see :func:`self_mint_device_machine_credential`). The
-#: ``pair-cli`` auto-mint uses the same window, so a re-pair never rotates a
-#: key the runner can still use (coord finding ``414676cf``).
-SELF_MINT_RENEWAL_WINDOW = timedelta(days=7)
 
 #: How long past its ``exp`` a coord-signed device JWT still proves which box
 #: is polling ``/pending-redeem`` (plan
@@ -343,14 +342,39 @@ def _recent_crash_from(value: dict[str, Any] | None) -> RunnerCrash | None:
         return RunnerCrash.model_validate(value)
     except Exception:
         return RunnerCrash(
-            filePath=str(value.get("file_path", value.get("filePath", ""))),
-            panicLocation=str(
-                value.get("panic_location", value.get("panicLocation", ""))
-            ),
-            panicMessage=str(value.get("panic_message", value.get("panicMessage", ""))),
-            reportedAt=str(value.get("reported_at", value.get("reportedAt", ""))),
-            thread=str(value.get("thread", "")),
+            filePath=_crash_text(value, "file_path", "filePath"),
+            panicLocation=_crash_text(value, "panic_location", "panicLocation"),
+            panicMessage=_crash_text(value, "panic_message", "panicMessage"),
+            reportedAt=_crash_text(value, "reported_at", "reportedAt"),
+            thread=_crash_text(value, "thread"),
+            pid=_crash_pid_from(value.get("pid")),
         )
+
+
+def _crash_text(value: dict[str, Any], snake: str, camel: str | None = None) -> str:
+    """One text field of a stored crash, under either casing, never ``"None"``.
+
+    The WS heartbeat stores the runner's camelCase ``RecentCrash``, whose
+    optional fields serialize as ``null`` when the dump lacks the section;
+    ``str(None)`` would render that as the literal text ``None``.
+    """
+    raw = value.get(snake)
+    if raw is None and camel is not None:
+        raw = value.get(camel)
+    return "" if raw is None else str(raw)
+
+
+def _crash_pid_from(value: Any) -> int | None:
+    """The crashed process's pid, or ``None`` when the dump recorded none.
+
+    The runner omits ``pid`` for a dump predating its ``Pid:`` header
+    (qontinui-runner#2551 / #2722), so an absent or non-integer value is
+    unknown, never a guessed pid. ``bool`` is excluded because it is an
+    ``int`` subclass.
+    """
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -744,7 +768,27 @@ async def get_device_identity(
 # ---------------------------------------------------------------------------
 
 
-def _coord_refusal_detail(resp: Any) -> dict[str, Any]:
+# What to tell a caller after a coord 5xx, per pairing door. Coord's
+# ``post_pair_complete`` consumes the one-shot pairing ``state`` before most of
+# its 5xx paths (the membership probe, the owner read, ``record_pairing``,
+# ``issue_device``), so a retry of the same pair-confirm answers 401
+# ``unknown_state``: the only recovery is a fresh pairing from the device.
+# ``pair-cli`` carries no nonce, so retrying it can succeed.
+PAIR_CONFIRM_5XX_ADVICE = "Start pairing again from your device."
+PAIR_CLI_5XX_ADVICE = "Retry; if it persists, check coord."
+
+# The ``hint`` values coord's pairing handlers attach to a 5xx. All are
+# compile-time constants in coord (``PairingRefusal::with_hint`` takes a
+# ``&'static str``; the multi-tenant ``record_pairing`` 500 writes the literal).
+# A 5xx ``hint`` is relayed only when it is one of these, so no free text from
+# a 5xx body (which can carry SQL or pool context) reaches a client.
+_COORD_STATIC_5XX_HINTS = frozenset({"restart pairing"})
+
+#: The shape of a coord refusal code, as opposed to a sentence or a proxy's body.
+_COORD_REFUSAL_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+def _coord_refusal_detail(resp: Any, *, server_error_advice: str) -> dict[str, Any]:
     """The 502 ``detail`` relaying a non-2xx coord pairing answer.
 
     Coord's pairing refusals are ``{error, code, hint?}`` (plus a token-free
@@ -755,12 +799,39 @@ def _coord_refusal_detail(resp: Any) -> dict[str, Any]:
     past 500 chars, so a client cannot reliably parse it to tell "not a
     member" from a retryable coord-side failure or a burned pairing nonce.
 
-    ``error`` and ``message`` are what make those fields reach a client:
-    the app's ``http_exception_handler`` spreads a dict detail carrying
-    ``error`` into the TOP LEVEL of the response, but flattens one without
-    it to ``message: str(detail)`` — a Python repr, every ``coord_*`` field
-    lost.
+    ``error`` sets the envelope's top-level code to ``bad_gateway``, and the
+    app's ``http_exception_handler`` spreads the dict's other fields into the
+    TOP LEVEL of the response, so every ``coord_*`` field, ``code`` and
+    ``hint`` reach a client. (A dict without ``error`` is spread the same way
+    now; it used to be flattened to ``message: str(detail)``, a Python repr.)
+
+    A coord 5xx is relayed as its status and a fixed sentence only, as the
+    pair-code redeem and ``fleet_targets._reraise_coord_refusal`` do: its text
+    can carry SQL or connection-pool context, so it stays in the server log
+    (both callers log ``resp.text[:500]`` before raising). The sentence ends
+    with ``server_error_advice``, which differs per door
+    (``PAIR_CONFIRM_5XX_ADVICE`` / ``PAIR_CLI_5XX_ADVICE``). The one 5xx field
+    relayed is ``coord_hint``, and only when it is one of coord's static
+    values (``_COORD_STATIC_5XX_HINTS``). A 4xx is coord's refusal of this
+    pairing, and its body says why, so it is relayed.
     """
+    if resp.status_code >= 500:
+        failure: dict[str, Any] = {
+            "error": ErrorCode.BAD_GATEWAY.value,
+            "coord_status": resp.status_code,
+            "message": (
+                f"Coord failed to complete pairing (HTTP {resp.status_code}). "
+                f"{server_error_advice}"
+            ),
+        }
+        try:
+            body = resp.json()
+        except ValueError:
+            body = None
+        hint = body.get("hint") if isinstance(body, dict) else None
+        if isinstance(hint, str) and hint in _COORD_STATIC_5XX_HINTS:
+            failure["coord_hint"] = hint
+        return failure
     detail: dict[str, Any] = {
         "error": ErrorCode.BAD_GATEWAY.value,
         "coord_status": resp.status_code,
@@ -910,7 +981,9 @@ async def pair_confirm(
         )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=_coord_refusal_detail(resp),
+            detail=_coord_refusal_detail(
+                resp, server_error_advice=PAIR_CONFIRM_5XX_ADVICE
+            ),
         )
 
     try:
@@ -1102,7 +1175,7 @@ async def pair_cli(
         )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=_coord_refusal_detail(resp),
+            detail=_coord_refusal_detail(resp, server_error_advice=PAIR_CLI_5XX_ADVICE),
         )
 
     try:
@@ -1136,57 +1209,30 @@ async def pair_cli(
     # Auto-mint a device machine key (``dmk_``) for this device+owner so
     # every paired runner receives one out-of-box (zero extra setup) and can
     # recover a device JWT after a >30-day outage with no user session (4b).
-    # Best-effort: a mint failure must NEVER fail the pairing — the runner
-    # simply won't have the cold-start credential and falls back to the
-    # interactive re-login path. Additive field; existing consumers ignore it.
-    #
-    # It mints ONLY when the device has no key, or its key is expired or
-    # within :data:`SELF_MINT_RENEWAL_WINDOW` of expiry (coord finding
-    # ``414676cf``). ``dmk_crud.mint`` keeps one row per device, so rotating
-    # a still-usable key on every call invalidated the runner's stored key
-    # whenever the runner failed to persist the new one. A usable key is kept
-    # and ``device_machine_key`` is ``None`` — the runner keeps the key it
-    # has. A revoked key, or a device whose credentials an operator revoked,
-    # is never re-armed here: only an operator's ``authorize-redeem`` does.
-    device_machine_key: str | None = None
-    dmk_outcome = "minted"
-    try:
-        if await device_crud.get_credential_revoked_at(db, device_uuid) is not None:
-            dmk_outcome = "device_credential_revoked"
-        else:
-            tenant_raw = coord_body.get("tenant_id")
-            tenant_id = UUID(str(tenant_raw)) if tenant_raw else None
-            device_machine_key, _cred = await dmk_crud.mint(
-                db,
-                device_id=device_uuid,
-                owner_user_id=current_user.id,
-                tenant_id=tenant_id,
-                refuse_if_revoked=True,
-                refuse_if_usable_beyond=SELF_MINT_RENEWAL_WINDOW,
-            )
-            await db.commit()
-    except dmk_crud.DeviceMachineKeyStillUsableError:
-        device_machine_key = None
-        dmk_outcome = "kept_usable_key"
-    except dmk_crud.DeviceMachineKeyRevokedError:
-        device_machine_key = None
-        dmk_outcome = "machine_key_revoked"
-    except Exception as exc:  # noqa: BLE001 — never break pairing on mint
-        device_machine_key = None
-        dmk_outcome = "failed"
-        logger.warning(
-            "pair_cli_dmk_automint_failed",
-            user_id=str(current_user.id),
-            device_id=str(device_uuid),
-            error=str(exc),
-        )
+    # Best-effort and guarded (a usable key is kept, a revoked one is never
+    # re-armed) — see :func:`automint_on_pairing`, which the pair-code redeem
+    # shares. Additive field; existing consumers ignore it.
+    # The tenant this pairing was made in is the one coord stamped into the
+    # device JWT it just issued. coord's pair-cli response body carries none
+    # (``PairCompleteResponse`` is ``{token, device_id, user_id, jti, exp}``,
+    # qontinui-coord ``crates/coord/src/routes_phase3.rs``).
+    device_machine_key = await automint_on_pairing(
+        db,
+        device_id=device_uuid,
+        owner_user_id=current_user.id,
+        tenant_id=_issued_token_tenant(str(coord_token)),
+        door="pair_cli",
+        # pair-cli holds no pair-code row lock, so it may lock the device row
+        # (FOR SHARE), serializing with a concurrent revoke/authorize-redeem.
+        lock_device_row=True,
+        commit=True,
+    )
 
     logger.info(
         "pair_cli_completed",
         user_id=str(current_user.id),
         device_id=str(device_uuid),
         dmk_minted=device_machine_key is not None,
-        dmk_outcome=dmk_outcome,
     )
     return PairCliResponse(
         device_id=device_uuid,
@@ -1194,6 +1240,24 @@ async def pair_cli(
         user_id=current_user.id,
         device_machine_key=device_machine_key,
     )
+
+
+def _issued_token_tenant(token: str) -> UUID | None:
+    """The ``tenant_id`` claim of a device JWT coord just issued, or ``None``.
+
+    Read WITHOUT signature verification on purpose: the token is not a
+    caller's assertion but coord's own answer on web's server-to-coord call,
+    exactly as trusted as the response body it arrived in, and it is used
+    only to choose whether to mint a machine key, which fails closed on
+    ``None``. Verifying it would make machine-key issuance depend on JWKS
+    reachability for no added trust.
+    """
+    try:
+        claims = pyjwt.decode(token, options={"verify_signature": False})
+        raw = claims.get("tenant_id")
+        return UUID(str(raw)) if raw else None
+    except (pyjwt.PyJWTError, ValueError, TypeError, AttributeError):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -1364,8 +1428,18 @@ async def authorize_redeem(
       device (the newest authorization supersedes);
     * clears ``coord.devices.credential_revoked_at`` — re-arming is this
       explicit act, never a side effect;
-    * deletes a REVOKED machine-key row so the runner's ``/self-mint`` can
-      enrol a fresh key (a usable key is left alone).
+    * removes machine-key rows that must not outlive the authorization
+      (:func:`~app.crud.device_machine_credential_crud.delete_for_device`):
+      when the device WAS under a deny, its key row whatever its state (any
+      key predating the re-arm is suspect); otherwise only a REVOKED row. A
+      usable key on a never-revoked device is kept — it is how a runner
+      offline past its JWT grace recovers on its own (``/exchange``).
+
+    What re-keys a device whose row was removed is its next pairing, which
+    mints a fresh key because no row exists: an operator pair code or
+    ``pair-cli``, or the bound code minted here IF the runner collects it
+    through ``/pending-redeem`` (a runner build without that poller never
+    does). ``/self-mint`` also enrols one, given a live paired device JWT.
 
     202 ``{device_id, expires_at}`` — the code itself is NEVER returned; only
     the device collects it, through ``/pending-redeem``.
@@ -1384,6 +1458,9 @@ async def authorize_redeem(
             },
         )
 
+    # Lock order within web: device row -> pair-code rows -> machine-key row
+    # (D -> P -> K). An in-flight pair-code redeem can still stall this path;
+    # see :func:`revoke_device_credentials` for why and for how long.
     # Mint first so ``except_code`` below can name the new code. Its collision
     # retry uses a SAVEPOINT, so the row lock above survives it.
     code_row = await pair_code_crud.mint_pair_code(
@@ -1396,8 +1473,12 @@ async def authorize_redeem(
     superseded = await pair_code_crud.cancel_pending_for_device(
         db, device_id, except_code=code_row.code
     )
+    # Read the deny BEFORE clearing it, under the device-row lock held above.
+    was_denied = await device_crud.get_credential_revoked_at(db, device_id) is not None
     await device_crud.set_credential_revoked_at(db, device_id, None)
-    revoked_key_deleted = await dmk_crud.delete_if_revoked(db, device_id)
+    machine_key_deleted = await dmk_crud.delete_for_device(
+        db, device_id, only_revoked=not was_denied
+    )
     await db.commit()
 
     logger.info(
@@ -1407,7 +1488,9 @@ async def authorize_redeem(
         tenant_id=str(tenant_id),
         code_prefix=code_row.code[:2],
         superseded=superseded,
-        revoked_key_deleted=revoked_key_deleted,
+        was_denied=was_denied,
+        key_delete_scope="any" if was_denied else "revoked_only",
+        machine_key_deleted=machine_key_deleted,
         expires_at=code_row.expires_at.isoformat(),
     )
     return AuthorizeRedeemResponse(device_id=device_id, expires_at=code_row.expires_at)
@@ -1601,7 +1684,66 @@ async def revoke_device_credentials(
                 "message": "No device row to revoke; nothing was changed.",
             },
         )
+    # Lock order WITHIN WEB: device row -> pair-code rows -> machine-key row
+    # (D -> P -> K). authorize-redeem takes them in that order, and the
+    # pair-code redeem holds its pair-code row lock (P) when its auto-mint
+    # locks the machine-key row (K). Cancelling the pending codes BEFORE
+    # revoking the key keeps this path in the same order; the other way round,
+    # a redeem of a code bound to this device (P held, waiting on K) and this
+    # revoke (K held, waiting on P) form a cycle Postgres sees and aborts.
+    #
+    # That is NOT the whole picture. The redeem holds P across its call to
+    # coord's pair-cli, and coord's handler upserts this same coord.devices
+    # row (D) on its own connection. So, across processes, the redeem takes
+    # P then D, and this path, holding D and waiting on P, stalls behind an
+    # in-flight redeem. Postgres sees no cycle (web's connection is idle in a
+    # transaction while coord waits on D), so nothing aborts it. Coord DID
+    # receive that request, so ``post_to_coord`` does not retry it: the call
+    # ends after ONE 10 s read timeout with a 504, the redeem rolls back and
+    # releases P. The stall is bounded (~10 s), not a deadlock. The same
+    # holds for authorize-redeem.
+    #
+    # Two things that bound does not cover, both left for a structural fix
+    # (claim-then-commit the code, or a lock_timeout) outside this change:
+    # * When coord is UNREACHABLE the call retries connect failures (up to 3
+    #   attempts of 10 s plus backoff, ~32 s) before a 503, and this path
+    #   waits on P that whole time — an ordinary lock wait.
+    # * After web's 504, coord's blocked upsert is still pending; it lands
+    #   once this revoke commits, and its WHERE does not check
+    #   ``credential_revoked_at`` (qontinui-coord ``UPSERT_PAIRED_DEVICE_SQL``),
+    #   so coord can mark a just-revoked device paired. No key or JWT reaches
+    #   the runner on that path (web answered 504 and rolled back).
+    #
+    # Every web door that writes a machine key is serialized with this path,
+    # so none can commit an unrevoked key beside a deny this path commits:
+    # * a redeem of a code BOUND to this device locks that code's row (P,
+    #   ``get_redeemable``) before it reads the deny, and holds it until it
+    #   commits. This path writes the deny in the SAME TRANSACTION as its
+    #   UPDATE of that row (``cancel_pending_for_device``), and that UPDATE
+    #   waits on P, so this path's commit lands after the redeem's commit;
+    #   ``dmk_crud.revoke``, run after that wait, then revokes the redeem's
+    #   key. Statement order inside the transaction does not decide the
+    #   commit order; the shared transaction does. If this path commits first,
+    #   the cancel has set the code's ``expires_at`` and the redeem's locked
+    #   ``get_redeemable`` refuses it. That redeem's deny read stays
+    #   an UNLOCKED read, and it may: it is correct only because of this
+    #   shared transaction.
+    # * pair-cli and a redeem of an UNBOUND code read the device row ``FOR
+    #   SHARE`` in the auto-mint (``lock_device_row=True``); ``/mint`` and
+    #   ``/self-mint`` read it ``FOR SHARE`` in ``_mint_machine_credential``
+    #   immediately before writing the key. If that read comes first, this
+    #   path waits on the device-row lock above until the mint commits, then
+    #   revokes its key; if this path holds the row first, the read waits and
+    #   then sees the deny (the mint doors refuse with 403; the pairing doors
+    #   mint no key).
+    # The same arguments order every key-writing door against
+    # ``authorize-redeem``, which also holds the device row and updates the
+    # bound codes in the transaction that clears the deny. A deny beside an
+    # unrevoked key can therefore exist only as a row written by a build that
+    # predated these locks; ``authorize-redeem`` deletes every key of a
+    # denied device, which also clears such a row on re-arm.
     revoked_at = datetime.now(UTC)
+    cancelled = await pair_code_crud.cancel_pending_for_device(db, device_id)
     await dmk_crud.revoke(db, device_id)
     if not await device_crud.set_credential_revoked_at(db, device_id, revoked_at):
         await db.rollback()
@@ -1613,7 +1755,6 @@ async def revoke_device_credentials(
                 "message": "No device row to revoke; nothing was changed.",
             },
         )
-    cancelled = await pair_code_crud.cancel_pending_for_device(db, device_id)
     await db.commit()
 
     logger.info(
@@ -1816,6 +1957,7 @@ async def mint_device_machine_credential(
             owner_user_id=current_user.id,
             tenant_id=tenant_id,
             via="user_bearer",
+            door="mint",
             refuse_if_revoked=True,
         )
     except dmk_crud.DeviceMachineKeyRevokedError as exc:
@@ -1974,6 +2116,7 @@ async def self_mint_device_machine_credential(
             owner_user_id=device_ctx.user_id,
             tenant_id=tenant_id,
             via="device_jwt",
+            door="self_mint",
             refuse_if_revoked=True,
             refuse_if_usable_beyond=SELF_MINT_RENEWAL_WINDOW,
         )
@@ -2100,6 +2243,7 @@ async def _mint_machine_credential(
     owner_user_id: UUID,
     tenant_id: UUID | None,
     via: str,
+    door: str,
     refuse_if_revoked: bool = False,
     refuse_if_usable_beyond: timedelta | None = None,
 ) -> DeviceMachineCredentialMintResponse:
@@ -2111,7 +2255,24 @@ async def _mint_machine_credential(
     authenticating arm in the log line. The ``refuse_*`` guards pass through
     to ``dmk_crud.mint``, which evaluates them under its row lock and raises
     its typed errors (the caller maps them to HTTP).
+
+    The device's deny is re-read HERE, in the mint's own transaction and
+    immediately before the key row is written, with ``FOR SHARE`` on the
+    ``coord.devices`` row (``door`` names the caller in the refusal log). The
+    callers' earlier deny check is an unlocked read, and ``/self-mint`` calls
+    coord's ``/state`` between that read and this point, so a revoke can
+    commit in between; without this re-read the mint would then write an
+    unrevoked key beside a fresh deny. Holding the share lock, the mint and
+    the operator's revoke / ``authorize-redeem`` (which take the row ``FOR
+    UPDATE``) are serialized: either the locked read sees the deny and the
+    mint refuses with the same 403, or the operator path waits for the mint
+    to commit and then revokes (or, on authorize, scopes its delete by) the
+    key it wrote. Lock order is device row then machine-key row (D -> K, the
+    ``FOR UPDATE`` inside ``dmk_crud.mint``), the same as the operator paths;
+    neither ``/mint`` nor ``/self-mint`` holds a pair-code row lock (P), so
+    the D -> P wait those paths take cannot close a cycle with this one.
     """
+    await refuse_if_credential_revoked(db, device_id, door=door, lock_device_row=True)
     plaintext, cred = await dmk_crud.mint(
         db,
         device_id=device_id,
@@ -2204,22 +2365,44 @@ async def exchange_device_machine_credential(
         ) from exc
 
     if coord_status not in (200, 201):
+        refusal = coord_body if isinstance(coord_body, dict) else {}
+        # service-mint answers `{"error": <code>}`, `{"error": <sentence>}` or
+        # `{error, code, ...}`, and `_post` wraps a non-JSON body as
+        # `{"error": <its text>}`, so only a code-shaped value is a code.
+        coord_code = next(
+            (
+                value
+                for value in (refusal.get("code"), refusal.get("error"))
+                if isinstance(value, str) and _COORD_REFUSAL_CODE.fullmatch(value)
+            ),
+            None,
+        )
         logger.warning(
             "device_machine_credential_exchange_coord_rejected",
             device_id=str(device_id),
             status=coord_status,
+            coord_code=coord_code,
         )
-        # Propagate a coord client error (4xx) verbatim; treat everything
-        # else (5xx / transport) as a bad-gateway upstream failure.
+        # Propagate a coord client error (4xx) with its status and its reason;
+        # treat everything else (5xx / transport) as a bad-gateway upstream
+        # failure. `code` stays web's own, so a client keyed on it keeps working,
+        # and the `coord_*` fields say which refusal it was: `owner_not_member`
+        # means a tenant admin has to restore the owner's membership.
         if 400 <= coord_status < 500:
-            raise HTTPException(
-                status_code=coord_status,
-                detail={
-                    "error": "coord_mint_rejected",
-                    "code": "coord_mint_rejected",
-                    "message": "Coord rejected the device-token mint.",
-                },
-            )
+            detail: dict[str, Any] = {
+                "error": "coord_mint_rejected",
+                "code": "coord_mint_rejected",
+                "message": "Coord rejected the device-token mint.",
+            }
+            if coord_code:
+                detail["coord_code"] = coord_code
+            coord_reason = refusal.get("reason")
+            if isinstance(coord_reason, str) and coord_reason:
+                detail["coord_reason"] = coord_reason
+            coord_message = refusal.get("message")
+            if isinstance(coord_message, str) and coord_message:
+                detail["message"] = coord_message
+            raise HTTPException(status_code=coord_status, detail=detail)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail={"coord_status": coord_status},

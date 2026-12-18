@@ -5,6 +5,41 @@
  * page component (and route config).
  */
 
+/** The one path the runner's local callback handler serves. */
+const RUNNER_CALLBACK_PATH = "/auth/runner-token-callback";
+
+/**
+ * The runner's callback as `http://127.0.0.1:<port>/auth/runner-token-callback`,
+ * or `null` when `raw` is not the runner's own loopback callback.
+ *
+ * Accepted: protocol `http:`, hostname `127.0.0.1` or `localhost`, an
+ * explicit all-digit port, exactly the callback path, and no username,
+ * password, query or hash. Port 80 is refused too: the URL parser drops a
+ * scheme's default port, so `url.port` reads empty for `:80`. The runner binds
+ * an ephemeral port, never 80. `localhost` is accepted because Next's `NextURL` rewrites
+ * the first loopback literal anywhere in a URL, the query included, so a
+ * pairing link opened while signed out comes back from the sign-in redirect
+ * with its `127.0.0.1` callback spelled `localhost`. The result always names
+ * `127.0.0.1`: the runner listens on the IPv4 loopback only, and no other
+ * destination is ever returned.
+ */
+export function canonicalRunnerCallback(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:") return null;
+  if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+    return null;
+  }
+  if (!/^\d+$/.test(url.port)) return null;
+  if (url.pathname !== RUNNER_CALLBACK_PATH) return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  return `http://127.0.0.1:${url.port}${RUNNER_CALLBACK_PATH}`;
+}
+
 /** Response of `POST /api/v1/devices/pair-confirm` (the fields this page reads). */
 export interface PairConfirmResult {
   device_id: string;
@@ -82,14 +117,44 @@ function batchRefusalReason(reasons: unknown): string | undefined {
 /** The relayed coord refusal fields `pairConfirmErrorMessage` reads. */
 interface CoordRefusal {
   coord_status?: unknown;
+  /**
+   * The backend's own sentence. For a coord 5xx it is a fixed sentence that,
+   * on this door, tells the user to start pairing again from their device.
+   */
+  message?: unknown;
   coord_code?: unknown;
+  /** Coord's hint; on a 5xx, relayed only when it is a static coord value. */
   coord_hint?: unknown;
   coord_skip_reasons?: unknown;
 }
 
-/** Message for a relayed coord pairing refusal. */
+const RESTART_PAIRING = "Start pairing again from your device.";
+
+/**
+ * Message for a relayed coord pairing answer. A coord 5xx is a coord-side
+ * failure, not a refusal: the backend relays only its status, a fixed
+ * sentence (`_coord_refusal_detail` in `devices.py`) and, when coord sent one
+ * of its static values, `coord_hint`. Coord consumes the one-shot pairing
+ * state before most of its 5xx paths, so re-submitting from this page answers
+ * `unknown_state`: the advice is to start pairing again from the device,
+ * never to retry. The backend's sentence is shown when present, else that
+ * advice.
+ */
 function coordRefusalMessage(refusal: CoordRefusal): string {
   const coordStatus = refusal.coord_status;
+  if (typeof coordStatus === "number" && coordStatus >= 500) {
+    let failure =
+      typeof refusal.message === "string" && refusal.message
+        ? refusal.message
+        : `Coord failed to complete pairing (HTTP ${coordStatus}). ${RESTART_PAIRING}`;
+    if (
+      refusal.coord_hint === "restart pairing" &&
+      !failure.includes(RESTART_PAIRING)
+    ) {
+      failure += ` ${RESTART_PAIRING}`;
+    }
+    return failure;
+  }
   let code = typeof refusal.coord_code === "string" ? refusal.coord_code : "";
   if (code === "no_tenant_authorized") {
     // The batch code says nothing about WHY; the per-tenant reasons do.
@@ -110,12 +175,15 @@ function coordRefusalMessage(refusal: CoordRefusal): string {
   // used up: retrying from this page cannot succeed. An unknown state means
   // the same thing, and coord sends no hint with it.
   if (refusal.coord_hint === "restart pairing" || code === "unknown_state") {
-    message += " Start pairing again from your device.";
+    message += ` ${RESTART_PAIRING}`;
   }
   return message;
 }
 
-function isCoordRefusal(value: unknown): value is CoordRefusal {
+/** A body carrying `coord_status` is a relayed coord answer. */
+function isCoordRefusal(
+  value: unknown
+): value is CoordRefusal & { coord_status: unknown } {
   return (
     !!value &&
     typeof value === "object" &&

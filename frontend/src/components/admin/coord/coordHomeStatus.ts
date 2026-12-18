@@ -89,6 +89,21 @@ import {
   describeCoordPollError,
 } from "@/components/operations/coordPollError";
 import { readErrorBody } from "@/lib/errors/backend-error-message";
+import {
+  degradingCoverage,
+  emptyRosterSentence,
+  isRosterComplete,
+  noLiveMachine,
+  noLiveMachineSentence,
+  notDegradationsSentence,
+  placeholdersSentence,
+  rosterCutHidesHealth,
+  rosterCutSentence,
+  rosterIncompleteSentence,
+  type MachineHealthCounts,
+  type RosterCut,
+  type RosterExclusions,
+} from "@/components/admin/coord/machineHealth";
 
 /** Poll cadence — the profile's "the right altitude, not the fastest feed". */
 export const PROJECT_STATE_POLL_MS = 60_000;
@@ -176,6 +191,26 @@ export type ClassCounts = Readonly<Record<UnitClass, number | null>>;
 
 /** Coord's compiled stall window (14 days) — used only when the wire omits it. */
 export const DEFAULT_STALL_WINDOW_SECS = 14 * 24 * 3600;
+
+/**
+ * A count of work units with its unit, singular for one: "1 unit",
+ * "3 units", "– units" when coord served no count (never a zero).
+ */
+export function unitCountText(n: number | null, noun = "unit"): string {
+  return `${n === null ? "–" : n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * The strip's badge for the stall class, in plain words with its unit:
+ * "3 units with no recorded change in 14 days"; "– units …" when coord
+ * served no count. Never "stalled", and never an abbreviation ("14 d").
+ */
+export function noRecordedChangeBadgeLabel(
+  count: number | null,
+  windowSecs: number | null
+): string {
+  return `${unitCountText(count)} with no recorded change in ${stallWindowDays(windowSecs)} days`;
+}
 
 /** Whole days in a stall window, for the label. */
 export function stallWindowDays(windowSecs: number | null): number {
@@ -327,6 +362,79 @@ function parseGroup(raw: unknown): RepoGroup | null {
       waitingOnGate: parseNamedList(named?.waiting_on_gate),
     },
   };
+}
+
+/** The classes coord names units for, per repository group (`named`). */
+export const NAMED_UNIT_CLASSES: ReadonlySet<UnitClass> = new Set([
+  "stalled",
+  "waiting_on_gate",
+]);
+
+/**
+ * What a repository group's expanded detail says about the units it counts.
+ *
+ * Coord's project state serves every class's COUNT per group, but names the
+ * units of only two classes (`named.stalled`, `named.waiting_on_gate`). So
+ * the detail accounts for every unit the badge counts: each class with a
+ * count, in coord's order (`counted`); the classes coord served no count for
+ * (`unserved`, never a zero); and how many counted units sit in a class whose
+ * units coord does not name here (`unnamed`, null when any of those classes
+ * is unserved) — those are on the Work units page, not on this one.
+ */
+export interface GroupBreakdown {
+  counted: ReadonlyArray<{ cls: UnitClass; count: number }>;
+  unserved: readonly UnitClass[];
+  unnamed: number | null;
+}
+
+export function groupBreakdown(g: RepoGroup): GroupBreakdown {
+  const counted: { cls: UnitClass; count: number }[] = [];
+  const unserved: UnitClass[] = [];
+  let unnamed: number | null = 0;
+  for (const cls of UNIT_CLASSES) {
+    const n = g.classes[cls];
+    if (n === null) {
+      unserved.push(cls);
+      if (!NAMED_UNIT_CLASSES.has(cls)) unnamed = null;
+      continue;
+    }
+    if (n > 0) counted.push({ cls, count: n });
+    if (!NAMED_UNIT_CLASSES.has(cls) && unnamed !== null) unnamed += n;
+  }
+  return { counted, unserved, unnamed };
+}
+
+/** The breakdown as one sentence: "By state: not started 1 · shipped 2." */
+export function groupBreakdownSentence(
+  b: GroupBreakdown,
+  windowSecs: number | null
+): string {
+  const label = (cls: UnitClass) => unitClassLabel(cls, windowSecs);
+  const parts: string[] = [];
+  parts.push(
+    b.counted.length === 0
+      ? "By state: no class holds a unit."
+      : `By state: ${b.counted.map((c) => `${label(c.cls)} ${c.count}`).join(" · ")}.`
+  );
+  if (b.unserved.length > 0) {
+    parts.push(
+      `Coord served no count for ${b.unserved.map(label).join(", ")} — unknown, not zero.`
+    );
+  }
+  return parts.join(" ");
+}
+
+/**
+ * The sentence for the units coord does not name on this page, or null when
+ * every counted unit is in a named class. `count` null: some such class was
+ * not counted, so how many is unknown.
+ */
+export function unnamedUnitsSentence(count: number | null): string | null {
+  if (count === 0) return null;
+  if (count === null) {
+    return "Coord names units only when they have no recorded change (listed under the repositories) or wait on a condition (listed here); how many of this repository's other units exist is unknown.";
+  }
+  return `Coord names units only when they have no recorded change (listed under the repositories) or wait on a condition (listed here), so ${count === 1 ? "the 1 other unit is" : `the ${count} other units are`} not listed here`;
 }
 
 /** Work attributed to an initiative item (or a bucket), as coord counts it. */
@@ -509,9 +617,23 @@ export interface NeedsMeItem {
   fork: string | null;
   /** The offered answers; `null` when coord served options this page cannot read. */
   options: string[] | null;
+  /** The recommendation; `null` is "none given" ONLY when {@link recommendationKnown}. */
   recommendation: string | null;
+  /**
+   * Whether coord could read the item's recommendation. `false` when coord
+   * served `shape: "unknown"` (its fork-shape columns could not be read, so a
+   * recommendation may have been recorded) or left the `recommendation` key
+   * out: the recommendation is UNKNOWN, never "none given".
+   */
+  recommendationKnown: boolean;
+  /** The consequence of overturning; `null` is "not stated" ONLY when {@link ifOverturnedKnown}. */
   ifOverturned: string | null;
-  /** `fork_with_recommendation` | `open_question`, derived coord-side. */
+  /** Whether coord could read `if_overturned` — as {@link recommendationKnown}. */
+  ifOverturnedKnown: boolean;
+  /**
+   * `fork_with_recommendation` | `open_question` | `unknown`, derived
+   * coord-side; `unknown` means the fork-shape columns could not be read.
+   */
   shape: string | null;
   /** The console page where the existing write door answers it. */
   answerAt: string | null;
@@ -531,6 +653,14 @@ export interface NeedsMeView {
   } | null;
   /** Admitted decisions per decision domain; null = not served. */
   byDomain: Readonly<Record<string, number>> | null;
+  /**
+   * Coord's own verdict on its question scan (`questions_coverage`). `stale`:
+   * the scan was capped, rows were answered or withdrawn or inserted while it
+   * paged, or a column was unreadable — so `total`, `by_domain` and
+   * `shape_share` may be off, and are never a definite figure. `unknown`: not
+   * served (an older coord), which changes nothing on the page.
+   */
+  coverage: "read" | "stale" | "unknown";
   /**
    * Whether coord can retire a question whose premise died. `unsupported`
    * means the list may hold questions whose condition already resolved;
@@ -589,6 +719,12 @@ function parseByDomain(raw: unknown): Record<string, number> | null {
   return Object.fromEntries(counts);
 }
 
+/** coord's `shape` for an item whose fork-shape columns could not be read. */
+export const SHAPE_UNKNOWN = "unknown";
+
+/** What a needs-you item says of a recommendation (or consequence) coord could not read. */
+export const NEEDS_UNREADABLE_WORDS = "unknown (could not be read)";
+
 function parseNeedsMe(raw: unknown): NeedsMeView {
   const o = obj(raw) ?? {};
   const state = parseBlockState(o.state);
@@ -604,6 +740,11 @@ function parseNeedsMe(raw: unknown): NeedsMeView {
           const id =
             str(r.id) ?? (typeof r.id === "number" ? String(r.id) : null);
           const blocking = obj(r.blocking);
+          const shape = str(r.shape);
+          // `shape: "unknown"` is coord saying the fork-shape columns could not
+          // be read; an omitted key says the same. Either way the value is
+          // UNKNOWN, and must not read as a served null ("none given").
+          const forkShapeRead = shape !== SHAPE_UNKNOWN;
           return [
             {
               source: str(r.source),
@@ -615,8 +756,12 @@ function parseNeedsMe(raw: unknown): NeedsMeView {
               // coord counts a recommendation only when non-blank after trim
               // (its `shape`); a whitespace-only one is no recommendation.
               recommendation: nonBlank(str(r.recommendation)),
+              recommendationKnown:
+                forkShapeRead && Object.hasOwn(r, "recommendation"),
               ifOverturned: str(r.if_overturned),
-              shape: str(r.shape),
+              ifOverturnedKnown:
+                forkShapeRead && Object.hasOwn(r, "if_overturned"),
+              shape,
               answerAt: str(r.answer_at),
               blocking: blocking
                 ? {
@@ -637,6 +782,10 @@ function parseNeedsMe(raw: unknown): NeedsMeView {
         }
       : null,
     byDomain: read ? parseByDomain(o.by_domain) : null,
+    coverage:
+      o.questions_coverage === "read" || o.questions_coverage === "stale"
+        ? o.questions_coverage
+        : "unknown",
     retirement:
       o.retirement === "supported" || o.retirement === "unsupported"
         ? o.retirement
@@ -654,6 +803,8 @@ function parseNeedsMe(raw: unknown): NeedsMeView {
 export function nothingNeedsYou(needs: NeedsMeView): boolean {
   return (
     needs.state === "read" &&
+    // A zero from a scan coord calls stale may have missed a decision.
+    !needsCountMayBeOff(needs) &&
     needs.total === 0 &&
     (needs.items?.length ?? 0) === 0
   );
@@ -672,12 +823,165 @@ export function needsDisplayCount(needs: NeedsMeView): number | null {
 }
 
 /**
+ * Whether coord said its needs_me counts may be off (`questions_coverage:
+ * "stale"`): the count shows, but never as a definite total. Off in EITHER
+ * direction — coord's stale causes include a scan that hit its cap, a pending
+ * set that moved while it paged, and an unreadable `effect_kind` that may
+ * count a gate twice — so the words never say "incomplete" (too low only).
+ */
+export function needsCountMayBeOff(needs: NeedsMeView): boolean {
+  return needs.state === "read" && needs.coverage === "stale";
+}
+
+/** The words a possibly-off needs_me count carries after it. */
+export const NEEDS_COUNT_MAY_BE_OFF_WORDS = "(may be off)";
+
+/**
+ * How many of the decisions waiting came with a recommendation: coord's count
+ * over ALL of them, which the 20 rows it lists cannot say (`shape_share`;
+ * `audience_profile/human-operator`, *Escalation shape*).
+ * A `null` count is UNKNOWN (the column is absent, or the scan stopped short),
+ * never zero. `null` when there is nothing to say it about: no read block, no
+ * usable total, or a block from a coord that serves no share at all.
+ */
+export function needsRecommendationShareSentence(
+  needs: NeedsMeView
+): string | null {
+  const share = needs.shapeShare;
+  const count = needsDisplayCount(needs);
+  if (share === null || count === null || count === 0) return null;
+  const known = share.withRecommendation;
+  // A share over some other total, or one that is not a count of it, is not
+  // this count's.
+  if (
+    known === null ||
+    share.total !== count ||
+    !Number.isInteger(known) ||
+    known < 0 ||
+    known > count
+  ) {
+    return "How many of these decisions came with a recommendation is not known.";
+  }
+  return `${known} of ${count} ${
+    count === 1 ? "decision" : "decisions"
+  } came with a recommendation${
+    needsCountMayBeOff(needs) ? ` ${NEEDS_COUNT_MAY_BE_OFF_WORDS}` : ""
+  }.`;
+}
+
+/** coord's `by_domain` bucket for operator approval gates (`needs_me.rs`). */
+export const NEEDS_DOMAIN_OPERATOR_GATE = "operator_gate";
+
+/**
+ * The decisions waiting, split into approvals (coord's `operator_gate`
+ * bucket) and agent questions (every other bucket: parsed domains,
+ * `unclassified`, `unscanned`, `other`). Counts only — no domain key is
+ * returned, so nothing caller-typed reaches the strip.
+ *
+ * `null` — no split is said — unless the split is coord's own and adds up:
+ * a read block with a displayable count, a served `by_domain` (an older
+ * coord serves none), and buckets that are whole, non-negative and sum to
+ * that count. A split that does not add up is not this count's.
+ *
+ * Nor is one coord says may be off (`questions_coverage: "stale"`): its stale
+ * causes include a gate mirror counted both as a question and as an
+ * approval, which lands in the split itself. The headline then carries the
+ * qualified total alone; the Needs-you section still shows the buckets,
+ * qualified.
+ */
+export function needsKindSplit(
+  needs: NeedsMeView
+): { approvals: number; questions: number } | null {
+  const count = needsDisplayCount(needs);
+  const byDomain = needs.byDomain;
+  if (
+    count === null ||
+    count === 0 ||
+    byDomain === null ||
+    needsCountMayBeOff(needs)
+  ) {
+    return null;
+  }
+  let approvals = 0;
+  let questions = 0;
+  for (const [domain, n] of Object.entries(byDomain)) {
+    if (!Number.isInteger(n) || n < 0) return null;
+    if (domain === NEEDS_DOMAIN_OPERATOR_GATE) approvals += n;
+    else questions += n;
+  }
+  return approvals + questions === count ? { approvals, questions } : null;
+}
+
+/**
+ * The headline's breakdown clause — e.g. "4 approvals, 1 agent question" —
+ * naming only the non-zero kinds; `null` when {@link needsKindSplit} says
+ * nothing.
+ */
+export function needsKindSplitText(needs: NeedsMeView): string | null {
+  const split = needsKindSplit(needs);
+  if (split === null) return null;
+  const parts: string[] = [];
+  if (split.approvals > 0) {
+    parts.push(
+      `${split.approvals} ${split.approvals === 1 ? "approval" : "approvals"}`
+    );
+  }
+  if (split.questions > 0) {
+    parts.push(
+      `${split.questions} agent ${split.questions === 1 ? "question" : "questions"}`
+    );
+  }
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
+/**
+ * How long the oldest decision has waited: the largest age among the listed
+ * items (coord lists the oldest first, but this does not lean on its order,
+ * nor on no item being dropped as unreadable). `null` when nothing is listed.
+ * Any listed item whose age coord did not serve makes the oldest UNKNOWN —
+ * said so, never "0m".
+ *
+ * A lower bound is said as one ("at least"): when coord says its scan may be
+ * off (a question inserted while it paged can push the true oldest out of
+ * the scan), or when `stale` — the view is the last good read, so every age
+ * in it was measured then, not now.
+ */
+export function needsOldestSentence(
+  needs: NeedsMeView,
+  { stale = false }: { stale?: boolean } = {}
+): string | null {
+  if (needs.state !== "read") return null;
+  const items = needs.items ?? [];
+  if (items.length === 0) return null;
+  let oldest = 0;
+  for (const item of items) {
+    if (item.ageSecs === null) {
+      return "How long the oldest has waited is not known.";
+    }
+    oldest = Math.max(oldest, item.ageSecs);
+  }
+  const atLeast = stale || needsCountMayBeOff(needs) ? "at least " : "";
+  return `The oldest has waited ${atLeast}${durationText(oldest)}.`;
+}
+
+/**
  * The sentence for a read needs_me block that counted decisions but served
  * none of them. `count` is {@link needsDisplayCount}; `null` is an unknown
  * number, never a zero. One decision is singular ("1 decision … did not
- * serve it"), never "1 decisions".
+ * serve it"), never "1 decisions". `mayBeOff` ({@link needsCountMayBeOff}):
+ * the count is still coord's figure, qualified — never "Nothing needs you",
+ * and never a second, contradicting "not known".
  */
-export function unservedDecisionsSentence(count: number | null): string {
+export function unservedDecisionsSentence(
+  count: number | null,
+  mayBeOff = false
+): string {
+  if (mayBeOff && count === 0) {
+    return "Coord counted no decisions for you, but says its count may be off";
+  }
+  if (mayBeOff) {
+    return `${unservedDecisionsSentence(count)}, and says its count may be off`;
+  }
   return count === 1
     ? "Coord counted 1 decision for you but did not serve it"
     : `Coord counted ${count ?? "an unknown number of"} decisions for you but served none of them`;
@@ -705,6 +1009,10 @@ function nonBlank(v: string | null): string | null {
 /** A needs-you row's `reason`: the recommendation, or the literal label. */
 export function needsYouReason(item: NeedsMeItem): string {
   if (item.recommendation !== null) return item.recommendation;
+  // Unread is not absent: the item may carry a recommendation coord could not
+  // read, so "no recommendation" would state a definite value it does not know.
+  if (!item.recommendationKnown)
+    return `recommendation ${NEEDS_UNREADABLE_WORDS}`;
   // A gate is an approval, not a question: coord serves it with no
   // recommendation, and calling it an "open question" would misname it.
   return item.source === "operator_gate"
@@ -935,6 +1243,7 @@ const DECISION_DOMAIN_LABEL: Readonly<Record<string, string>> = {
   unclassified: "unclassified",
   operator_gate: "operator approval gate",
   unscanned: "not yet scanned",
+  other: "other kinds",
 };
 
 export function decisionDomainLabel(domain: string): string {
@@ -1066,16 +1375,107 @@ export function degradationRawLine(d: DegradationView): string {
     .join(" · ");
 }
 
+/**
+ * Who is acting on a degradation, from coord's `auto_remediation` and
+ * `declared` (`project_state.rs` `DegradationRow`): an agent response is
+ * bound, it waits on an operator, it is caused by a setting, nothing is
+ * bound, or the binding was not served (`unknown` — never read as "none").
+ */
+export type RemediationClass =
+  | "declared"
+  | "bound"
+  | "operator"
+  | "setting"
+  | "none"
+  | "unknown";
+
+export function remediationClass(d: DegradationView): RemediationClass {
+  if (d.declared) return "declared";
+  const rem = d.autoRemediation;
+  if (!rem || rem.bound === null) return "unknown";
+  if (rem.bound) return "bound";
+  if (rem.response?.startsWith("operator:")) return "operator";
+  if (rem.response === "setting") return "setting";
+  return "none";
+}
+
+const REMEDIATION_PHRASE: Readonly<Record<RemediationClass, string>> = {
+  declared: "declared by an operator — not a fault",
+  bound: "an agent response is bound to it",
+  operator: "no automatic response — it waits on an operator",
+  setting: "caused by a setting, not a fault",
+  none: "no automatic response is bound",
+  unknown: "remediation binding unknown",
+};
+
 /** Plain words for a degradation's remediation binding. */
 export function remediationPhrase(d: DegradationView): string {
-  if (d.declared) return "declared by an operator — not a fault";
-  const rem = d.autoRemediation;
-  if (!rem || rem.bound === null) return "remediation binding unknown";
-  if (rem.bound) return "an agent response is bound to it";
-  if (rem.response?.startsWith("operator:"))
-    return "no automatic response — it waits on an operator";
-  if (rem.response === "setting") return "caused by a setting, not a fault";
-  return "no automatic response is bound";
+  return REMEDIATION_PHRASE[remediationClass(d)];
+}
+
+/**
+ * The collapsed row's remediation words: short enough for R2's reason slot,
+ * and the same fact {@link remediationPhrase} states in the detail.
+ */
+const REMEDIATION_SHORT: Readonly<Record<RemediationClass, string>> = {
+  declared: "declared",
+  bound: "agent response bound",
+  operator: "waits on an operator",
+  setting: "caused by a setting",
+  none: "no automatic response",
+  unknown: "remediation unknown",
+};
+
+export function remediationShort(d: DegradationView): string {
+  return REMEDIATION_SHORT[remediationClass(d)];
+}
+
+/** Tally order: who acts, most automatic first; unknown last. */
+const TALLY_ORDER: readonly Exclude<RemediationClass, "declared">[] = [
+  "bound",
+  "operator",
+  "setting",
+  "none",
+  "unknown",
+];
+
+const TALLY_WORDS: Readonly<
+  Record<Exclude<RemediationClass, "declared">, string>
+> = {
+  bound: "with an agent response bound",
+  operator: "waiting on an operator",
+  setting: "caused by a setting",
+  none: "with no automatic response",
+  unknown: "whose remediation coord did not say",
+};
+
+/**
+ * One visible sentence answering "is it being auto-remediated or waiting on
+ * someone?" over the open (non-declared) rows shown, so the answer is on the
+ * page without opening a row (R7: the signal does not collapse). `null` when
+ * no open row is shown. `partial` (a stale block) says the rows shown are not
+ * known to be all of them.
+ */
+export function remediationTallySentence(
+  open: readonly DegradationView[],
+  partial: boolean
+): string | null {
+  const rows = open.filter((d) => !d.declared);
+  if (rows.length === 0) return null;
+  const counts = new Map<Exclude<RemediationClass, "declared">, number>();
+  for (const d of rows) {
+    const c = remediationClass(d);
+    if (c === "declared") continue;
+    counts.set(c, (counts.get(c) ?? 0) + 1);
+  }
+  const parts = TALLY_ORDER.flatMap((c) => {
+    const n = counts.get(c) ?? 0;
+    return n > 0 ? [`${n} ${TALLY_WORDS[c]}`] : [];
+  });
+  const lead = partial
+    ? `Of the ${rows.length} open shown`
+    : `Of ${rows.length} open`;
+  return `${lead}: ${parts.join(", ")}.`;
 }
 
 /**
@@ -1303,6 +1703,23 @@ export function isWatcherSource(source: string): boolean {
 }
 
 /**
+ * The prefix of a `does_not_know` row coord adds for each operator plane whose
+ * fault-to-visibility lag it measures against its target
+ * (`detection_bound:<plane>`, plan
+ * `2026-11-07-project-state-does-not-know-names-planes-slower-than-the-fault-to-visibility-bar`).
+ * Its `freshness_bound_secs` is how old a fault on that plane can be before
+ * coord first observes it — NOT the age of any data — or `null` (with
+ * `state: "unknown"`) when no bound could be derived. A slow-but-known plane
+ * is served `read` on purpose, so it is not counted among sources not read.
+ */
+const DETECTION_BOUND_SOURCE_PREFIX = "detection_bound:";
+
+/** Whether a `does_not_know` row is a plane's detection bound (`detection_bound:<plane>`). */
+export function isDetectionBoundSource(source: string): boolean {
+  return source.startsWith(DETECTION_BOUND_SOURCE_PREFIX);
+}
+
+/**
  * Whether the page's table labels `source` — its own key, never one inherited
  * from `Object.prototype`. A source it does not label reads as coord's own
  * identifier, {@link humanised}; the presentation lens words such a row in
@@ -1349,6 +1766,13 @@ export function sourceLabel(
       ? `Watcher feeding ${fed.named.join(", ")}`
       : "Watcher feeding Degrading";
   }
+  if (isDetectionBoundSource(source)) {
+    const plane = source.slice(DETECTION_BOUND_SOURCE_PREFIX.length);
+    const area = plane === "" ? null : label(plane);
+    return area === null
+      ? "Time for a fault on an area not named here to reach this view"
+      : `Time for a fault on ${area} to reach this view`;
+  }
   return humanised(source);
 }
 
@@ -1390,12 +1814,23 @@ export function sourceErrorSentence(s: SourceCoverageView): string | null {
  * - Any other row not read in full: the bound is stated as a bound. No age is
  *   promised for data the row may not hold.
  *
+ * - A detection-bound row (`detection_bound:<plane>`): the bound is how old a
+ *   fault on that plane can be before coord first observes it; with no bound,
+ *   coord could derive none, and the row says so.
+ *
  * The bound is written with {@link boundText}, to the second: coord's bounds
  * are not whole minutes (train health's is its 20 s memo TTL, and a watcher's
  * is at least 3 x the ledger's 30 s throttle floor, 90 s).
  */
 export function sourceAgePhrase(s: SourceCoverageView): string {
   const bound = s.freshnessBoundSecs;
+  if (isDetectionBoundSource(s.source)) {
+    // The bound is a detection lag, not a data age: "may be up to N old"
+    // would say the opposite of what coord measured.
+    return bound === null
+      ? "no detection bound known"
+      : `a fault can be up to ${boundText(bound)} old before coord sees it`;
+  }
   if (isWatcherSource(s.source)) {
     if (bound === null) return "freshness bound not stated";
     return s.error === "last_success_older_than_3x_interval"
@@ -1414,17 +1849,60 @@ export function sourceAgePhrase(s: SourceCoverageView): string {
  * it left out. A field coord did not state is said to be not stated — never a
  * dash, never a zero.
  */
-export function sourceRowReason(s: SourceCoverageView): string {
+export function sourceRowReason(
+  s: SourceCoverageView,
+  { omitUnstated = false }: { omitUnstated?: boolean } = {}
+): string {
   const parts: string[] = [];
   const error = sourceErrorWords(s);
   if (error !== null) parts.push(error);
-  parts.push(sourceAgePhrase(s));
-  parts.push(
-    s.rowsExcluded === null
-      ? "exclusions not stated"
-      : `${s.rowsExcluded} excluded`
-  );
+  // With `omitUnstated`, a field coord did not state is left off the row: the
+  // list says it once for every row it applies to (`unstatedSummary`), rather
+  // than repeat the identical clause on each.
+  // A detection-bound row with no bound says so in its own words ("no
+  // detection bound known"), not as an unstated age, so it is never omitted.
+  if (
+    !(
+      omitUnstated &&
+      s.freshnessBoundSecs === null &&
+      !isDetectionBoundSource(s.source)
+    )
+  ) {
+    parts.push(sourceAgePhrase(s));
+  }
+  // A detection-bound row measures a plane, not rows: it never has an
+  // exclusion count, so none is said to be missing.
+  if (s.rowsExcluded !== null) parts.push(`${s.rowsExcluded} excluded`);
+  else if (!omitUnstated && !isDetectionBoundSource(s.source))
+    parts.push("exclusions not stated");
   return parts.join(" · ");
+}
+
+/**
+ * The one line a list of sources says in place of a "not stated" clause on
+ * every row (`sourceRowReason` with `omitUnstated`): how many of `sources`
+ * coord gave no age bound for, and how many no exclusion count — or null
+ * when it stated both for every one. Counted, never dropped: a field coord
+ * did not state is still said to be not stated.
+ */
+export function unstatedSummary(
+  sources: readonly SourceCoverageView[]
+): string | null {
+  // A detection-bound row states its own bound (or that none could be
+  // derived) and has no rows, so it owes neither clause: it is left out of
+  // both the counts and the "of N" total.
+  const owing = sources.filter((s) => !isDetectionBoundSource(s.source));
+  const n = owing.length;
+  if (n === 0) return null;
+  const noBound = owing.filter((s) => s.freshnessBoundSecs === null).length;
+  const noExcl = owing.filter((s) => s.rowsExcluded === null).length;
+  const of = (k: number) =>
+    k === n ? (n === 1 ? "it" : `all ${n}`) : `${k} of ${n}`;
+  const parts: string[] = [];
+  if (noBound > 0) parts.push(`no age bound for ${of(noBound)}`);
+  if (noExcl > 0) parts.push(`no count of excluded rows for ${of(noExcl)}`);
+  if (parts.length === 0) return null;
+  return `Coord stated ${parts.join(", and ")}.`;
 }
 
 /**
@@ -1530,14 +2008,6 @@ export type HomeBlock =
   | "on_track"
   | "correctness";
 
-/** The block names as the page shows them. */
-export const HOME_BLOCK_LABEL: Readonly<Record<HomeBlock, string>> = {
-  needs_me: "needs you",
-  degradations: "degrading",
-  on_track: "on track",
-  correctness: "correct?",
-};
-
 export function blockStates(
   view: ProjectStateView
 ): ReadonlyArray<{ block: HomeBlock; state: BlockState }> {
@@ -1589,12 +2059,180 @@ export interface HomeStripReadState {
    * the last good read's, and the strip is amber at the least.
    */
   stale?: boolean;
+  /**
+   * Coord's machine roster as the page read it beside the project state
+   * (`_lib/homeSupplements.ts`), the source the `Dev Ops ▾` badge counts
+   * from. Absent or null: not read — UNKNOWN, so the strip is never green and
+   * never says nothing is degrading.
+   */
+  machines?: HomeStripMachines | null;
+  /**
+   * The page leaves its Correct? section out (while presenting, with nothing
+   * built behind it). The strip then names no "correct?" in what it did not
+   * read — there is no section to look at — and says in one plain line that
+   * correctness is not measured yet, so the reader still learns it. It still
+   * floors at amber: correctness is not known.
+   */
+  correctnessLeftOut?: boolean;
+  /**
+   * The page is presenting. The strip then speaks of what waits on the
+   * operator in the presented Needs-you section's own words: it names no
+   * Gates or Questions page (neither can be shown), and while coord has not
+   * built its needs block — which the presented section leaves out, with its
+   * "not built yet" wording — the strip does not name that block either. It
+   * still floors at amber: the block is not read.
+   */
+  presenting?: boolean;
+  /**
+   * The Gates and Questions queues' counts of what waits on the operator,
+   * summed — read beside the project state while coord serves no readable
+   * `needs_me` block (`_lib/homeSupplements.ts`). Used only while that block
+   * is unread, and marked as counts from the queues wherever it shows. Null
+   * or absent unless AT LEAST ONE queue was read; with one unread the sum is
+   * a lower bound (`notRead`).
+   */
+  queues?: HomeStripQueues | null;
+}
+
+/** The two queue counts as the strip uses them. */
+export interface HomeStripQueues {
+  /** Open operator gates plus pending operator questions, of those read. */
+  count: number;
+  /** Both counts were read and are whole queues; false: at least `count`. */
+  exact: boolean;
+  /** Either count is a last good reading after a failed read. */
+  stale: boolean;
+  /** The queues whose read did not land; their share is unknown. */
+  notRead: readonly HomeQueue[];
+}
+
+/** One of the two queues the strip may count from. */
+export type HomeQueue = "gates" | "questions";
+
+/** The machine roster's counts, for the strip. */
+export interface HomeStripMachines {
+  /** A later read failed; these are the last good counts. */
+  stale: boolean;
+  /** The roster's counts (`machineHealth.ts` says what each one is). */
+  counts: MachineHealthCounts;
+  /** What coord said it withheld from the roster; only `none_withheld` is complete. */
+  exclusions: RosterExclusions;
+  /** Whether coord cut the roster at its row limit; complete unless it hides health. */
+  cut: RosterCut;
+}
+
+/** "1 machine is" / "2 machines are". */
+function machinesAre(n: number): string {
+  return `${n} ${n === 1 ? "machine is" : "machines are"}`;
+}
+
+/** A block's name as the strip's sentences open with it. */
+const STRIP_BLOCK_NOUN: Readonly<Record<HomeBlock, string>> = {
+  needs_me: "The needs-you list",
+  degradations: "The degradations list",
+  on_track: "The work-by-state summary",
+  correctness: "The correctness check",
+};
+
+/** What the strip says of a block in each state that is not `read`. */
+const STRIP_BLOCK_STATE_VERB: Readonly<
+  Record<Exclude<BlockState, "read">, string>
+> = {
+  could_not_read: "could not be read",
+  stale: "may be incomplete or stale",
+  not_implemented: "is not built yet",
+  unknown: "is unknown",
+};
+
+/** One unread block as a sentence: "The degradations list may be incomplete or stale." */
+export function unreadBlockSentence(
+  block: HomeBlock,
+  state: Exclude<BlockState, "read">
+): string {
+  return `${STRIP_BLOCK_NOUN[block]} ${STRIP_BLOCK_STATE_VERB[state]}.`;
+}
+
+/**
+ * The roster's cut, as short as the strip can say it. A cut coord says hid
+ * no machine that could degrade (`cut_tail_only`) is bookkeeping, not an
+ * unknown: one short sentence, with the long form left to the Degrading
+ * section's machines line. Every other cut leaves machine health UNKNOWN and
+ * keeps the shared sentence word for word.
+ */
+function stripRosterCutSentence(cut: RosterCut): string | null {
+  if (cut.kind === "cut_tail_only") {
+    const n = cut.total - cut.listed;
+    if (n === 1) {
+      return "Coord left 1 abandoned or placeholder row off its roster and says it could not be degrading.";
+    }
+    if (n > 1) {
+      return `Coord left ${n} abandoned or placeholder rows off its roster and says none could be degrading.`;
+    }
+  }
+  return rosterCutSentence(cut);
+}
+
+/**
+ * The strip's reconcile with the `machines not healthy` badge. In the common
+ * case — the only rows the badge counts beyond the degrading ones are
+ * abandoned machines, and some machine is live — one short sentence; every
+ * other mix keeps the shared sentence, which points back at the lines that
+ * already named them.
+ */
+function stripNotDegradationsSentence(mc: MachineHealthCounts): string | null {
+  const { abandoned, noVerdict, ciUnrefreshed, placeholders } =
+    mc.notDegradations;
+  if (
+    abandoned > 0 &&
+    noVerdict === 0 &&
+    ciUnrefreshed === 0 &&
+    placeholders === 0 &&
+    !noLiveMachine(mc)
+  ) {
+    return abandoned === 1
+      ? "1 abandoned machine counts as not healthy but is not a degradation — see Dev Ops."
+      : `${abandoned} abandoned machines count as not healthy but are not degradations — see Dev Ops.`;
+  }
+  return notDegradationsSentence(mc, { seeDevOps: true });
+}
+
+/** Where the strip says the queue counts come from, in the mode's words. */
+function queuesSourceText(presenting: boolean): string {
+  return presenting
+    ? "coord's lists of open approvals and pending agent questions"
+    : "the Gates and Questions queues";
+}
+
+/** One queue, named as the mode names it. */
+function queueName(q: HomeQueue, presenting: boolean): string {
+  if (presenting) {
+    return q === "gates"
+      ? "the list of open approvals"
+      : "the list of pending agent questions";
+  }
+  return q === "gates" ? "the Gates queue" : "the Questions queue";
+}
+
+function capitalizeFirst(s: string): string {
+  return s.length === 0 ? s : s[0]!.toUpperCase() + s.slice(1);
+}
+
+/**
+ * The queue figure on the badge: exact, `≥N`, or — for a lower bound of
+ * zero — "none counted yet", never "≥0".
+ */
+function queuesFigure(q: HomeStripQueues): string {
+  if (q.exact) return String(q.count);
+  return q.count === 0 ? "none counted yet" : `≥${q.count}`;
 }
 
 /** "at the last good read (T)" — the qualifier a stale view carries. */
 export function lastGoodReadPhrase(generatedAt: string | null): string {
   return `at the last good read (${absoluteTime(generatedAt)})`;
 }
+
+/** The strip's one line for a Correct? section the page leaves out. */
+export const CORRECTNESS_NOT_MEASURED_TEXT = "Correctness is not measured yet.";
 
 /** The page's words for a deployment that does not serve the door yet. */
 export const PROJECT_STATE_ROUTE_UNAVAILABLE_TEXT =
@@ -1666,7 +2304,7 @@ export function deriveHomeStrip(
         },
         {
           key: "no-change",
-          label: `no change ${stallWindowDays(null)} d –`,
+          label: noRecordedChangeBadgeLabel(null, null),
           tone: "muted",
           testId: "coord-home.strip.no-change",
         },
@@ -1676,32 +2314,100 @@ export function deriveHomeStrip(
           tone: "muted",
           testId: "coord-home.strip.unknown-sources",
         },
+        machinesBadge(read.machines ?? null),
       ],
     };
   }
 
   const stale = read.stale === true;
-  const unread = blockStates(view).filter((b) => b.state !== "read");
+  const unread = blockStates(view).filter(
+    (b): b is { block: HomeBlock; state: Exclude<BlockState, "read"> } =>
+      b.state !== "read"
+  );
   const unknownSources =
     view.doesNotKnow === null
       ? null
       : view.doesNotKnow.filter((s) => s.state !== "read").length;
 
+  const presenting = read.presenting === true;
   const needsRead = view.needsMe.state === "read";
+  // While presenting, the Needs-you section leaves an unbuilt block out, so
+  // the strip names it nowhere either (`presenting` above).
+  const needsLeftOut = presenting && view.needsMe.state === "not_implemented";
   // The displayable count: null when absent OR contradicted by the list.
   const needsTotal = needsDisplayCount(view.needsMe);
   const needsListed = needsRead ? (view.needsMe.items?.length ?? 0) : 0;
-  const needsSomething =
-    needsRead && ((needsTotal ?? 0) > 0 || needsListed > 0);
+  // With coord's needs block unread, the queue counts stand in for it —
+  // marked as theirs in the headline, the detail and the badge.
+  const queues = needsRead ? null : (read.queues ?? null);
+  const needsSomething = needsRead
+    ? (needsTotal ?? 0) > 0 || needsListed > 0
+    : queues !== null && queues.count > 0;
+  // Only coord's own block answers "nothing needs you": the queue counts
+  // give a figure, never that answer.
+  // A stale scan's count shows, but it is never the answer "nothing".
+  const needsMayBeOff = needsCountMayBeOff(view.needsMe);
+  const nothingNeedsYou = needsRead && needsTotal !== null && !needsMayBeOff;
   const open = openDegradations(view.degradations);
   const degRowsServed =
     view.degradations.state === "read" || view.degradations.state === "stale";
   const degradedRead = view.degradations.state === "read";
   const stalled = view.onTrack.totals?.stalled ?? null;
+  // Coord's project state already lists a degrading machine as a row of its
+  // own (`machineHealth.ts`); the roster read beside it adds only the
+  // degrading machines that list does not show — never one twice — and says
+  // which machines have no verdict. An abandoned machine (silent past coord's
+  // timer) is not a degradation. Unread is UNKNOWN.
+  const machines = read.machines ?? null;
+  const mc = machines?.counts ?? null;
+  const unlistedDegrading =
+    mc === null
+      ? 0
+      : degradingCoverage(mc, degRowsServed ? (open ?? null) : null).unlisted;
+  const machinesDegrading = unlistedDegrading > 0;
+  const listedDegrading =
+    mc === null || !degRowsServed
+      ? 0
+      : degradingCoverage(mc, open ?? null).listed;
+  const machinesCalm =
+    machines !== null &&
+    mc !== null &&
+    !machines.stale &&
+    // Zero machines are not a calm fleet: an empty roster never answers
+    // "nothing is degrading". Placeholder rows are not machines, and an
+    // abandoned one does not report, so a roster of only those is not calm.
+    !noLiveMachine(mc) &&
+    // Nor is a roster coord withheld machines from, or could not say, or one
+    // whose cut at coord's row limit may hide a degrading machine.
+    isRosterComplete(machines.exclusions) &&
+    !rosterCutHidesHealth(machines.cut) &&
+    unlistedDegrading === 0 &&
+    mc.noVerdict === 0;
+  // The roster WAS read, is current and withholds nothing, and still is not
+  // calm: some machines have no verdict, its cut hides machines, or no graded
+  // machine is live. The headline says which, never that the roster was not
+  // read. (A degrading machine never reaches it: `somethingDegrading` answers
+  // first.) A machine with no verdict is named before the cut, since "no
+  // listed machine is degrading" is not known of it.
+  const rosterReadNotCalm: "no_verdict" | "cut" | "no_live" | null =
+    machines === null ||
+    mc === null ||
+    machines.stale ||
+    !isRosterComplete(machines.exclusions)
+      ? null
+      : mc.noVerdict > 0
+        ? "no_verdict"
+        : rosterCutHidesHealth(machines.cut)
+          ? "cut"
+          : noLiveMachine(mc)
+            ? "no_live"
+            : null;
+  const somethingDegrading =
+    (open !== null && open.length > 0) || machinesDegrading;
 
   let attention: Attention = "none";
   if (needsSomething) attention = escalateAttention(attention, "author");
-  if (open !== null && open.length > 0) {
+  if (somethingDegrading) {
     attention = escalateAttention(attention, "waiting");
   }
   // Ignorance floors at amber: never green over a block or source not read,
@@ -1712,26 +2418,52 @@ export function deriveHomeStrip(
     unknownSources === null ||
     unknownSources > 0 ||
     (needsRead && needsTotal === null) ||
+    needsMayBeOff ||
     (degRowsServed && open === null) ||
+    !machinesCalm ||
     stale
   ) {
     attention = escalateAttention(attention, "waiting");
   }
 
-  const unreadPhrase = unread
-    .map((b) => `${HOME_BLOCK_LABEL[b.block]} ${BLOCK_STATE_PHRASE[b.state]}`)
-    .join("; ");
+  const correctnessLeftOut = read.correctnessLeftOut === true;
+  const unreadSentences = unread
+    .filter((b) => !(correctnessLeftOut && b.block === "correctness"))
+    .filter((b) => !(needsLeftOut && b.block === "needs_me"))
+    .map((b) => unreadBlockSentence(b.block, b.state));
 
   let headline: string;
-  if (attention === "author") {
+  if (attention === "author" && queues !== null) {
+    const n = queues.count;
+    headline = `${queues.exact ? "" : "At least "}${n} ${n === 1 ? "decision needs" : "decisions need"} you — counted from ${queuesSourceText(presenting)}`;
+  } else if (attention === "author") {
     headline =
       // Never "0 decisions need you" beside listed items: a total that is
       // absent, or smaller than what was listed, is not a count to print.
       needsTotal === null
         ? "Decisions need you — how many is unknown"
-        : `${needsTotal} ${needsTotal === 1 ? "decision needs" : "decisions need"} you`;
-  } else if (open !== null && open.length > 0) {
+        : `${needsTotal} ${needsTotal === 1 ? "decision needs" : "decisions need"} you${needsMayBeOff ? ` ${NEEDS_COUNT_MAY_BE_OFF_WORDS}` : ""}`;
+    // What kind they are, when coord's own split adds up to the count.
+    const split = needsTotal === null ? null : needsKindSplitText(view.needsMe);
+    if (split !== null) headline += ` — ${split}`;
+  } else if (somethingDegrading) {
     headline = "Something is degrading";
+  } else if (needsMayBeOff && needsTotal === 0 && !stale) {
+    // Coord's qualified zero: its figure, said with the qualification —
+    // never "Nothing needs you", and never "not read" (the block was read).
+    headline = `No decisions need you ${NEEDS_COUNT_MAY_BE_OFF_WORDS}`;
+    // It answers only the needs half: whatever else keeps the page from calm
+    // — an unread block or source, a machine roster not read calm, a
+    // degradations list served unreadable — is named, as the "Nothing needs
+    // you" headlines are gated on it.
+    if (
+      unread.length > 0 ||
+      unknownSources !== 0 ||
+      !machinesCalm ||
+      (degRowsServed && open === null)
+    ) {
+      headline += "; part of this view is not read";
+    }
   } else if (stale) {
     // The failed poll is the cause; name it whatever else is unread (coord
     // always serves at least `correctness` unread today, so gating this on
@@ -1739,10 +2471,10 @@ export function deriveHomeStrip(
     headline = "Cannot tell now — the latest read failed";
   } else if (
     !stale &&
-    needsRead &&
-    needsTotal !== null &&
+    nothingNeedsYou &&
     degradedRead &&
-    open !== null
+    open !== null &&
+    machinesCalm
   ) {
     // Both blocks the question is about were READ and are empty: answer it,
     // and name what else is unread as a clause rather than replacing the
@@ -1753,6 +2485,35 @@ export function deriveHomeStrip(
     // The clause stays generic: the detail line names what is not read.
     headline = "Nothing needs you and nothing is degrading";
     if (attention === "waiting") headline += " — part of this view is not read";
+  } else if (
+    nothingNeedsYou &&
+    degradedRead &&
+    open !== null &&
+    rosterReadNotCalm !== null
+  ) {
+    // Coord's needs and degradations blocks were read and are empty, and so
+    // was the roster: say what keeps it from calm, not "not read". Any other
+    // gap is a clause, as above; the detail names it.
+    const noVerdict = mc?.noVerdict ?? 0;
+    // The cut is named after the machines with no verdict, never dropped:
+    // "1 machine has no verdict" alone reads as the only thing unknown.
+    const cutClause =
+      machines !== null && rosterCutHidesHealth(machines.cut)
+        ? `, and coord's roster ${machines.cut.kind === "may_be_cut" ? "may be" : "is"} cut off`
+        : "";
+    headline =
+      rosterReadNotCalm === "no_verdict"
+        ? `Nothing needs you, but ${noVerdict} ${noVerdict === 1 ? "machine has" : "machines have"} no health verdict — ${noVerdict === 1 ? "its" : "their"} health is unknown${cutClause}`
+        : rosterReadNotCalm === "no_live"
+          ? "Nothing needs you and no live machine reports — none can be called healthy"
+          : `Nothing needs you and no listed machine is degrading — coord's roster ${machines?.cut.kind === "may_be_cut" ? "may be" : "is"} cut off`;
+    if (
+      unread.length > 0 ||
+      unknownSources === null ||
+      (unknownSources ?? 0) > 0
+    ) {
+      headline += "; part of this view is not read";
+    }
   } else if (attention === "waiting") {
     headline = "Cannot tell — part of this view is not read";
   } else {
@@ -1760,17 +2521,103 @@ export function deriveHomeStrip(
   }
   if (stale) headline = `${headline}, ${lastGoodReadPhrase(view.generatedAt)}`;
 
+  // The detail leads with what is wrong and actionable — what the decisions
+  // are, then which machines are degrading — and only then says what this
+  // view could not read or counts as bookkeeping. Every UNKNOWN keeps a
+  // sentence; only the order and the wording are the strip's own.
   const detailParts: string[] = [];
-  if (unreadPhrase) detailParts.push(`Not read: ${unreadPhrase}.`);
+  if (needsRead) {
+    const share = needsRecommendationShareSentence(view.needsMe);
+    const oldest = needsOldestSentence(view.needsMe, { stale });
+    if (share !== null) detailParts.push(share);
+    if (oldest !== null) detailParts.push(oldest);
+  }
+  if (machines !== null && mc !== null) {
+    // Every machine the badge counts is named once: listed, unlisted, or in
+    // the reconcile line further down.
+    if (listedDegrading > 0) {
+      detailParts.push(
+        `${machinesAre(listedDegrading)} degrading — listed under Degrading.`
+      );
+    }
+    if (unlistedDegrading > 0) {
+      detailParts.push(
+        listedDegrading > 0
+          ? `${unlistedDegrading} more ${unlistedDegrading === 1 ? "machine is" : "machines are"} degrading but not in coord's list — see Dev Ops.`
+          : `${machinesAre(unlistedDegrading)} degrading but not in coord's list — see Dev Ops.`
+      );
+    }
+    if (mc.noVerdict > 0) {
+      detailParts.push(
+        `${mc.noVerdict} ${mc.noVerdict === 1 ? "machine has" : "machines have"} no health verdict — unknown.`
+      );
+    }
+    if (machines.stale) {
+      detailParts.push("Machine health is from its last good read.");
+    }
+  }
   if (needsRead && needsTotal === null) {
     detailParts.push(
       "Coord gave no usable count of the decisions that need you."
     );
+  } else if (needsMayBeOff) {
+    detailParts.push(
+      "Coord says its count of the decisions that need you may be off."
+    );
+  }
+  if (queues !== null) {
+    // While presenting, coord's unbuilt needs block is named nowhere (the
+    // section leaves it out), so the presented line says only the source.
+    detailParts.push(
+      `Needs you is counted from ${queuesSourceText(presenting)}${presenting ? "" : ", since coord's needs block is not read"}${queues.stale ? " — at their last good read" : ""}.`
+    );
+    if (queues.notRead.length > 0) {
+      const names = queues.notRead.map((q) => queueName(q, presenting));
+      detailParts.push(
+        `${capitalizeFirst(names.join(" and "))} ${names.length === 1 ? "was" : "were"} not read, so ${names.length === 1 ? "its" : "their"} share is unknown and ${queues.count === 0 ? "none is counted yet" : "the figure is a lower bound"}.`
+      );
+    }
+  } else if (needsLeftOut) {
+    detailParts.push(
+      `Needs you is unknown: ${queuesSourceText(true)} were not read.`
+    );
+  }
+  detailParts.push(...unreadSentences);
+  if (correctnessLeftOut && view.correctness.state !== "read") {
+    detailParts.push(CORRECTNESS_NOT_MEASURED_TEXT);
   }
   if (degRowsServed && open === null) {
     detailParts.push(
       "Coord served no list of open degradations — cannot say whether any exist."
     );
+  }
+  if (machines === null || mc === null) {
+    detailParts.push("Machine health was not read.");
+  } else {
+    // Never coord's error text here: the strip is shown in every mode.
+    if (mc.total === 0 && mc.placeholders === 0) {
+      detailParts.push(
+        emptyRosterSentence(machines.exclusions, { withReason: false })
+      );
+    } else {
+      if (mc.total === 0) {
+        detailParts.push("Coord's roster holds no machine it grades.");
+      } else if (noLiveMachine(mc)) {
+        detailParts.push(noLiveMachineSentence(mc));
+      }
+      const incomplete = rosterIncompleteSentence(machines.exclusions, {
+        withReason: false,
+      });
+      if (incomplete) detailParts.push(incomplete);
+    }
+    const placeholders = placeholdersSentence(mc);
+    if (placeholders) detailParts.push(placeholders);
+    const reconcile = stripNotDegradationsSentence(mc);
+    if (reconcile) detailParts.push(reconcile);
+    if (!(mc.total === 0 && mc.placeholders === 0)) {
+      const cut = stripRosterCutSentence(machines.cut);
+      if (cut) detailParts.push(cut);
+    }
   }
   if (unknownSources === null) {
     detailParts.push("Coord served no list of what it could not read.");
@@ -1788,8 +2635,15 @@ export function deriveHomeStrip(
     badges: [
       {
         key: "needs",
-        label: `needs you ${countText(needsTotal)}`,
-        tone: needsSomething ? "attention" : needsRead ? "default" : "muted",
+        label:
+          queues !== null
+            ? `needs you ${queuesFigure(queues)} (from queues)`
+            : `needs you ${countText(needsTotal)}${needsMayBeOff && needsTotal !== null ? ` ${NEEDS_COUNT_MAY_BE_OFF_WORDS}` : ""}`,
+        tone: needsSomething
+          ? "attention"
+          : needsRead || queues !== null
+            ? "default"
+            : "muted",
         testId: "coord-home.strip.needs-you",
       },
       {
@@ -1802,7 +2656,10 @@ export function deriveHomeStrip(
       },
       {
         key: "no-change",
-        label: `no change ${stallWindowDays(view.onTrack.stallWindowSecs)} d ${countText(stalled)}`,
+        label: noRecordedChangeBadgeLabel(
+          stalled,
+          view.onTrack.stallWindowSecs
+        ),
         tone: stalled === null ? "muted" : "default",
         testId: "coord-home.strip.no-change",
       },
@@ -1812,7 +2669,20 @@ export function deriveHomeStrip(
         tone: unknownSources === null ? "muted" : "default",
         testId: "coord-home.strip.unknown-sources",
       },
+      machinesBadge(machines),
     ],
+  };
+}
+
+/** The strip's machine badge: a dash, never a zero, for a roster not read. */
+function machinesBadge(machines: HomeStripMachines | null): HomeStripBadge {
+  return {
+    key: "machines",
+    // The nav's count, so the two read the same number; the detail line says
+    // which of them are not degradations.
+    label: `machines not healthy ${countText(machines === null ? null : machines.counts.notHealthy)}`,
+    tone: machines === null ? "muted" : "default",
+    testId: "coord-home.strip.machines",
   };
 }
 

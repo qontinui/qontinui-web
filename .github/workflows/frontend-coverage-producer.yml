@@ -64,9 +64,15 @@ permissions:
 jobs:
   produce:
     name: Per-file coverage -> coord
-    runs-on: ubuntu-latest
-    # Generous budget for the per-file loop over ~70+ test files; non-gating so
-    # the wall-clock never blocks anything.
+    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-4g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_COVERAGE_PRODUCER || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
+    env:
+      # vitest defaults to nproc - 1 workers: 3 on the hosted 4-core VM, 127 on
+      # a nawa runner. Pin the hosted value on both lanes.
+      VITEST_MAX_WORKERS: 3
+    # Budget for the per-file loop (~800 test files, run
+    # COVERAGE_PRODUCER_CONCURRENCY at a time); non-gating so the wall-clock
+    # never blocks anything.
     timeout-minutes: 45
 
     steps:
@@ -82,13 +88,20 @@ jobs:
       - name: Fleet-noun vocabulary (pinned)
         uses: ./.github/actions/fleet-nouns-vocab
 
+      # The pinned spawn contract (spawn-contract.pin.toml) for
+      # src/app/(app)/admin/coord/spawns/_lib/spawnPathContract.test.ts; sets
+      # QONTINUI_SPAWN_CONTRACT_FILE. Plan 2026-10-23-console-presentation-spaces.
+      - name: Spawn contract (pinned)
+        uses: ./.github/actions/spawn-contract
+
       # Mirror frontend-ci.yml's setup so coverage runs in the same environment
       # the gating lane validates.
       - name: Setup Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
-          cache: "npm"
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
@@ -101,4 +114,9 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
           # COORD_HTTP_URL defaults to https://coord.qontinui.io in the script;
           # set here only to target a non-prod coord.
+          # Test files run this many vitest processes at a time. The serial
+          # loop (812 files at ~2.4s p50) outgrew the 45-min cap once this job
+          # moved to nawa: five main runs cancelled at 741/812 on 2026-11-05,
+          # each POSTing nothing. A nawa runner has 127 cores; the hosted VM 4.
+          COVERAGE_PRODUCER_CONCURRENCY: ${{ runner.environment == 'github-hosted' && '2' || '12' }}
         run: node scripts/export-test-coverage.mjs

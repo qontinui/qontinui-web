@@ -330,6 +330,18 @@ async def reindex_once(
     re-select the same oldest 100 rows and the loop would spin.
     """
     now = now or datetime.now(UTC)
+    # Session rows are never re-embedded (an embedding job would hand their
+    # content to a device); a stale one is degraded to FTS-only instead, so
+    # it cannot hold the tenant's cosine arm off forever.
+    degraded_session_vectors = await store.degrade_stale_session_vectors(
+        session, current_tag=EMBEDDING_MODEL_TAG
+    )
+    if degraded_session_vectors:
+        logger.info(
+            "memory_reindex_session_vectors_degraded",
+            rows=degraded_session_vectors,
+            model_tag=EMBEDDING_MODEL_TAG,
+        )
     enqueued_rows = 0
     enqueued_jobs = 0
     batches = 0
@@ -344,10 +356,17 @@ async def reindex_once(
         # be one job. The batch fetch is deliberately tenant-agnostic —
         # it sweeps the whole substrate oldest-first — so it is grouped
         # here rather than by running the sweep once per tenant.
-        by_tenant: dict[UUID, list[tuple[UUID, str]]] = {}
-        for tenant_id, memory_id, content in batch:
-            by_tenant.setdefault(tenant_id, []).append((memory_id, content))
-        for tenant_id, targets in by_tenant.items():
+        #
+        # And per AGENT PARTITION within a tenant: a device claims a job
+        # only when it can see every target, and it sees only its own
+        # ``agent`` rows (plan 2026-11-04-web-memory-agent-scope-accepts-
+        # any-device-scope-ref D3). ``None`` groups every non-agent row.
+        by_partition: dict[tuple[UUID, str | None], list[tuple[UUID, str]]] = {}
+        for row in batch:
+            by_partition.setdefault((row.tenant_id, row.agent_partition), []).append(
+                (row.memory_id, row.content)
+            )
+        for (tenant_id, _partition), targets in by_partition.items():
             enqueued_jobs += await store.enqueue_jobs(
                 session,
                 tenant_id,
@@ -372,6 +391,7 @@ async def reindex_once(
         "enqueued_rows": enqueued_rows,
         "enqueued_jobs": enqueued_jobs,
         "batches": batches,
+        "degraded_session_vectors": degraded_session_vectors,
     }
 
 

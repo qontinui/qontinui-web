@@ -1,5 +1,6 @@
 "use client";
 
+import { usePageLocked } from "../_hooks/usePageWriteGuardContext";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -16,9 +17,9 @@ import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { AlertTriangle, CloudDownload } from "lucide-react";
 import { usePolicyUpstreamPolicy } from "../_hooks/usePolicyUpstreamPolicy";
+import { WaitingForProject } from "./WaitingForProject";
 import {
   POLICY_UPSTREAM_CONFIRMED_LEVELS,
-  POLICY_UPSTREAM_DEFAULT_LEVEL,
   POLICY_UPSTREAM_LEVEL_HELP,
   POLICY_UPSTREAM_SELECTABLE_LEVELS,
   type PolicyUpstreamLevel,
@@ -47,7 +48,7 @@ import {
  * document is badged instead. Two more things make the automatic arm reversible
  * rather than merely safe: the adoption lands as an ordinary new version, so
  * the previous wording stays in the history a few inches above and is
- * restorable in one click, and a notification is emitted after it.
+ * restorable from it, and a notification is emitted after it.
  *
  * That is why `auto` is the default rather than a click gate: a click gate
  * means every downstream fleet runs stale policy until a human happens to look
@@ -56,26 +57,39 @@ import {
  *
  * ## What the operator has to be able to read off this control
  *
- * The same four things the sibling dial states, for the same reasons — see
- * `PolicyWriteDialControl`, whose shape this follows deliberately:
+ * The three things the sibling dial states, for the same reasons — see
+ * `PolicyWriteDialControl`, whose shape this follows deliberately — plus a
+ * fourth, the read-back:
  *
- * - **"No row" is a named default, never `off`.** For THIS domain that trap is
- *   sharper than for the other one: D6 warns that an unregistered domain
+ * - **"No row" is a named default, never an operator's choice.** With no row
+ *   coord serves its typed default `auto` (qontinui-coord#4239), and the
+ *   control labels it as coord's built-in default. For THIS domain the trap is
+ *   sharper than for `policy_write`: D6 warns that an unregistered domain
  *   resolves `off` for every tenant, so publications would land and nothing
- *   would fan out, with no error anywhere.
- * - **A level coord cannot parse resolves to `off`, and says so.**
+ *   would fan out, with no error anywhere — and a console that showed the
+ *   no-row case as `off` would report the feature dark while it is live.
+ * - **A row coord cannot parse resolves to `off`, and says so**; a no-row
+ *   default this console cannot parse (vocabulary skew) is UNKNOWN.
  * - **Which scope band answered**, so a write that will stay overridden is not
  *   mistaken for a broken dial.
  * - **A failed read-back is UNKNOWN**, not the level that was written.
  */
 export function PolicyUpstreamDialControl() {
+  // On the prompt-documents page the read and the write are sent in the
+  // page's project, and nothing is read before the page knows it (the dial
+  // says it is waiting). A write raced past another tab's switch is refused
+  // — by the hook itself, beside its send: the page's disabled fieldset
+  // reaches neither a confirmation (it portals out) nor a click that lands
+  // before the switch is seen.
   const {
     policy,
     loading,
+    waitingForProject,
     saving,
     error,
     displayLevel,
     isDefaulted,
+    defaultUnreadable,
     unrecognizedLevel,
     readbackError,
     lastWrite,
@@ -91,6 +105,7 @@ export function PolicyUpstreamDialControl() {
   );
 
   const canEdit = policy?.can_edit ?? false;
+  const pageLocked = usePageLocked();
 
   // Coord resolves most-specific-first (repo < tenant < system). A `repo` row
   // winning is the one case where a tenant write lands and changes nothing;
@@ -133,7 +148,9 @@ export function PolicyUpstreamDialControl() {
         </div>
       </div>
 
-      {loading && !policy ? (
+      {waitingForProject ? (
+        <WaitingForProject testId="policy-upstream-waiting" />
+      ) : loading && !policy ? (
         <p className="text-sm text-muted-foreground">Reading the dial…</p>
       ) : null}
 
@@ -180,6 +197,10 @@ export function PolicyUpstreamDialControl() {
         A row exists whose level coord cannot parse. Resolve it the way the most
         restrictive reading demands and name the row, because nothing else on
         this page can.
+
+        A NO-ROW answer whose served default is unparseable is vocabulary skew:
+        coord enforces a level this console does not know, so it is UNKNOWN
+        here — named, never shown as `off`.
       */}
       {unrecognizedLevel !== null ? (
         <div
@@ -188,16 +209,28 @@ export function PolicyUpstreamDialControl() {
         >
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
           <p className="text-muted-foreground">
-            The <span className="font-mono">{policy?.resolved_scope}</span>-band
-            row stores the level{" "}
-            <code className="font-mono">{unrecognizedLevel}</code>, which coord
-            does not recognise. What this dial authorises is coord writing a
-            body into this tenant from a publication — an authority setting it
-            cannot read is not permission to do that — so the level in force is{" "}
-            <span className="font-mono">off</span>.{" "}
-            {policy?.resolved_scope === "tenant"
-              ? "Setting a level below rewrites that row and clears this."
-              : "This control writes the tenant band, so it cannot rewrite that row — the broken row has to be fixed at its own band."}
+            {isDefaulted ? (
+              <>
+                No row is set, and coord&apos;s served default{" "}
+                <code className="font-mono">{unrecognizedLevel}</code> is a
+                level this console does not recognise, so what coord enforces
+                cannot be shown here. Setting a level below writes a tenant row
+                this console can read.
+              </>
+            ) : (
+              <>
+                The <span className="font-mono">{policy?.resolved_scope}</span>
+                -band row stores the level{" "}
+                <code className="font-mono">{unrecognizedLevel}</code>, which
+                coord does not recognise. What this dial authorises is coord
+                writing a body into this tenant from a publication — an
+                authority setting it cannot read is not permission to do that —
+                so the level in force is <span className="font-mono">off</span>.{" "}
+                {policy?.resolved_scope === "tenant"
+                  ? "Setting a level below rewrites that row and clears this."
+                  : "This control writes the tenant band, so it cannot rewrite that row — the broken row has to be fixed at its own band."}
+              </>
+            )}
           </p>
         </div>
       ) : null}
@@ -209,18 +242,27 @@ export function PolicyUpstreamDialControl() {
         >
           <span className="text-muted-foreground">In force:</span>
           <Badge variant="secondary" className="font-mono">
-            {displayLevel}
+            {defaultUnreadable ? "unknown" : displayLevel}
           </Badge>
-          {isDefaulted ? (
+          {unrecognizedLevel !== null ? (
+            isDefaulted ? (
+              <span className="text-muted-foreground">
+                — coord&apos;s served default{" "}
+                <code className="font-mono">{unrecognizedLevel}</code> is a
+                level this console does not recognise, so what coord enforces
+                cannot be shown here
+              </span>
+            ) : (
+              <span className="text-muted-foreground">
+                — the fail-closed reading of an unrecognised{" "}
+                <span className="font-mono">{policy.resolved_scope}</span>-band
+                row
+              </span>
+            )
+          ) : isDefaulted ? (
             <span className="text-muted-foreground">
-              — coord&apos;s built-in default ({POLICY_UPSTREAM_DEFAULT_LEVEL});
-              no one has set this tenant&apos;s dial
-            </span>
-          ) : unrecognizedLevel !== null ? (
-            <span className="text-muted-foreground">
-              — the fail-closed reading of an unrecognised{" "}
-              <span className="font-mono">{policy.resolved_scope}</span>-band
-              row
+              — coord&apos;s built-in default ({displayLevel}); no one has set
+              this tenant&apos;s dial
             </span>
           ) : (
             <span className="text-muted-foreground">
@@ -261,9 +303,12 @@ export function PolicyUpstreamDialControl() {
       ) : null}
 
       <RadioGroup
-        value={displayLevel ?? undefined}
+        // `""` rather than `undefined`: the group stays CONTROLLED with nothing
+        // selected while the level is unknown, so a cancelled confirmation
+        // cannot leave a radio checked that the fleet is not on.
+        value={displayLevel ?? ""}
         onValueChange={(v) => onSelect(v as PolicyUpstreamLevel)}
-        disabled={!canEdit || saving || loading}
+        disabled={!canEdit || saving || loading || pageLocked}
         className="gap-3"
       >
         {POLICY_UPSTREAM_SELECTABLE_LEVELS.map((level) => (
@@ -345,9 +390,8 @@ export function PolicyUpstreamDialControl() {
                   At <span className="font-mono">auto</span>, a document you
                   have <strong>never edited</strong> takes a new publication on
                   its own. It lands as an ordinary new version — the previous
-                  wording stays in this page&apos;s version history and is
-                  restorable in one click — and you are told afterwards rather
-                  than asked first.
+                  wording stays in this page&apos;s version history, restorable
+                  from it — and you are told afterwards rather than asked first.
                 </p>
                 <p>
                   This does <strong>not</strong> touch a document you have
@@ -362,6 +406,7 @@ export function PolicyUpstreamDialControl() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              disabled={pageLocked}
               onClick={() => {
                 if (pendingLevel) void setLevel(pendingLevel);
                 setPendingLevel(null);

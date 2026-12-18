@@ -1,5 +1,6 @@
 /**
- * runnerStatus — the derivations behind `/admin/coord/runners`.
+ * runnerStatus — the derivations behind the session wind-down on
+ * `/admin/coord/machine-maintenance`.
  *
  * Plan `2026-09-13-drained-runner-never-reaches-idle` Phase 8. Each block
  * pins one way the page could tell an operator a machine is safe to rebuild
@@ -32,6 +33,7 @@ import {
   readinessCounts,
   resolveReadiness,
   sessionActionGates,
+  workStatusLabel,
   sortRunnerSessions,
   type FleetSessionRow,
   type ReadinessRead,
@@ -221,9 +223,55 @@ describe("readinessCounts", () => {
 });
 
 describe("drainBadgeLabel", () => {
+  const T = Date.parse("2026-09-28T12:00:00Z");
+  const hold = (until: string, reason: string) => ({
+    until,
+    reason,
+    drainedBy: "jan@example.com",
+    drainedAt: "2026-09-28T10:00:00Z",
+  });
+  const perLane = {
+    state: "drained" as const,
+    entry: {
+      ...hold("2026-09-28T20:00:00Z", "ci box"),
+      lanes: ["agent", "ci"] as ("agent" | "ci")[],
+      byLane: {
+        agent: hold("2026-09-28T14:00:00Z", "agent pause"),
+        ci: hold("2026-09-28T20:00:00Z", "ci box"),
+      },
+    },
+  };
+
   it("never renders an unknown drain as not drained", () => {
-    expect(drainBadgeLabel({ state: "unknown", reason: "x" })).toBe("drain UNKNOWN");
-    expect(drainBadgeLabel({ state: "not_drained" })).toBe("not drained");
+    expect(drainBadgeLabel({ state: "unknown", reason: "x" }, T)).toBe(
+      "drain UNKNOWN"
+    );
+    expect(drainBadgeLabel({ state: "not_drained" }, T)).toBe("not drained");
+  });
+
+  it("agrees with the maintenance levers after one lane lapses", () => {
+    expect(drainBadgeLabel(perLane, T)).toBe("drained");
+    expect(drainBadgeLabel(perLane, Date.parse("2026-09-28T15:00:00Z"))).toBe(
+      "drained · CI only"
+    );
+  });
+
+  it("names a lane whose per-lane entry could not be read as UNKNOWN", () => {
+    const dropped = {
+      state: "drained" as const,
+      entry: { ...perLane.entry, byLane: { ci: perLane.entry.byLane.ci } },
+    };
+    expect(drainBadgeLabel(dropped, T)).toBe(
+      "drained · CI · agent work UNKNOWN"
+    );
+  });
+
+  it("reads 'drain UNKNOWN' when every claimed lane is unreadable", () => {
+    const onlyUnknown = {
+      state: "drained" as const,
+      entry: { ...perLane.entry, byLane: {} },
+    };
+    expect(drainBadgeLabel(onlyUnknown, T)).toBe("drain UNKNOWN");
   });
 });
 
@@ -260,6 +308,73 @@ describe("the runner wind-down palette", () => {
     expect(
       paletteDisagreements(RUNNER_SESSION_ATTENTION_BY_KIND, RUNNER_SESSION_PALETTE)
     ).toEqual([]);
+  });
+});
+
+describe("workStatusLabel", () => {
+  const now = Date.parse("2026-09-13T12:00:00Z");
+  const labelled = (over: Partial<FleetSessionRow>) =>
+    workStatusLabel(record({ session: session(over) }), now);
+
+  it("says how long ago a finished session finished", () => {
+    expect(
+      labelled({
+        sessionStatus: "finished",
+        sessionStatusSince: "2026-09-13T09:00:00Z",
+      })
+    ).toBe("finished (3h ago)");
+  });
+
+  it("leaves the time out when coord served none: UNKNOWN, not a duration", () => {
+    expect(labelled({ sessionStatus: "finished" })).toBe("finished");
+    expect(labelled({ sessionStatus: "finished", sessionStatusSince: null })).toBe(
+      "finished"
+    );
+    expect(
+      labelled({ sessionStatus: "finished", sessionStatusSince: "not a time" })
+    ).toBe("finished");
+  });
+
+  it("never dates a stalled row: that clock belongs to the status it stalled in", () => {
+    expect(
+      labelled({
+        sessionStatus: "stalled",
+        sessionStatusSince: "2026-09-13T09:00:00Z",
+      })
+    ).toBe("stalled");
+  });
+
+  it("reads a stamp within ordinary clock skew as now", () => {
+    expect(
+      labelled({
+        sessionStatus: "finished",
+        sessionStatusSince: "2026-09-13T12:00:30Z",
+      })
+    ).toBe("finished (just now)");
+  });
+
+  it("leaves the time out when a stamp is further ahead than ordinary skew", () => {
+    expect(
+      labelled({
+        sessionStatus: "finished",
+        sessionStatusSince: "2026-09-13T12:02:00Z",
+      })
+    ).toBe("finished");
+  });
+
+  it("does not date an unknown status", () => {
+    expect(
+      workStatusLabel(
+        record({
+          session: session({
+            sessionStatus: null,
+            sessionStatusSince: "2026-09-13T09:00:00Z",
+          }),
+        }),
+        now
+      )
+    ).toBe("UNKNOWN");
+    expect(workStatusLabel(record({ session: null }), now)).toBe("UNKNOWN");
   });
 });
 

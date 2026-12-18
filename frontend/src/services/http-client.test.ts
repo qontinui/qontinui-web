@@ -12,7 +12,12 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { HttpClient, isRetryableStatus, type HttpOptions } from "./http-client";
+import {
+  HttpClient,
+  isRetryableStatus,
+  REQUEST_TIMEOUT_MESSAGE,
+  type HttpOptions,
+} from "./http-client";
 import { csrfService } from "./csrf-service";
 import type { TokenManager } from "./auth/token-manager";
 import {
@@ -759,6 +764,7 @@ describe("HttpClient X-Qontinui-Active-Tenant forwarding", () => {
     "https://api.test/api/v1/operations/fleet",
     "https://api.test/api/v1/admin-dev/overview",
     "https://api.test/api/v1/admin/agent-sessions",
+    "https://api.test/api/v1/admin/sessions/census",
     "https://api.test/api/v1/admin/coord/overlord/labels",
     // Project Overview. Every `overview.*` row is keyed on the active tenant
     // and the backend resolves it from this header ALONE, so a missing entry
@@ -777,11 +783,12 @@ describe("HttpClient X-Qontinui-Active-Tenant forwarding", () => {
     "https://api.test/api/v1/helper-tasks",
     "https://api.test/api/v1/devices/pair-codes",
     "https://api.test/api/v1/agent-registry",
+    "https://api.test/api/v1/spawn-launch-settings",
+    "https://api.test/api/v1/spawn-launch-settings/post_merge",
     // Found by the backend drift guard
     // (backend/tests/test_active_tenant_prefix_drift_guard.py): each resolves
     // the caller's tenant, so a missing entry serves the home project.
     "https://api.test/api/v1/admin/prompt-injections?limit=50",
-    "https://api.test/api/v1/design-policies",
     "https://api.test/api/v1/digital-twin/subspaces",
     "https://api.test/api/v1/memory/records",
     // The image store: rows and object keys are the active tenant's.
@@ -791,6 +798,9 @@ describe("HttpClient X-Qontinui-Active-Tenant forwarding", () => {
     // The taste inbox: its queue and labels are the active tenant's.
     "https://api.test/api/v1/taste/inbox?limit=5",
     "https://api.test/api/v1/taste/pairs/00000000-0000-0000-0000-000000000001/label",
+    // The design reference library: its corpus and judgements are the active tenant's.
+    "https://api.test/api/v1/design-refs/sites?limit=5",
+    "https://api.test/api/v1/design-refs/principles/00000000-0000-0000-0000-000000000001/approve",
     "https://api.test/api/v1/plan-library/candidates",
     "https://api.test/api/v1/session-repository/unfinished",
     // Test-host designation writes: coord binding-checks the device against
@@ -802,6 +812,9 @@ describe("HttpClient X-Qontinui-Active-Tenant forwarding", () => {
     // The presentation scope: its row is the selected project's, so a missing
     // entry would redact a presentation of one project by another's lists.
     "https://api.test/api/v1/presentation/scope",
+    // The CI-node switch: its role read is the selected project's roster, so
+    // a missing entry would read a multi-tenant operator's home roster.
+    "https://api.test/api/v1/devenv/machines/00000000-0000-0000-0000-000000000001/ci-node",
   ];
 
   for (const url of SCOPED_URLS) {
@@ -969,6 +982,57 @@ describe("HttpClient reactive refresh on 401", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2); // original + replay
     expect(r.status).toBe(200);
     expect(onExpired).not.toHaveBeenCalled();
+  });
+
+  // A replay rebuilds the request, including the tenant header. A caller that
+  // named the tenant must keep it, or a write built for one project lands in
+  // whichever project another tab selected while the token was refreshing.
+  it("keeps a caller-named tenant on the replay when the selection moved", async () => {
+    const STORAGE_KEY = "qontinui.active_tenant_id";
+    localStorage.setItem(STORAGE_KEY, "selected-first");
+    const sent: (string | undefined)[] = [];
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        calls++;
+        sent.push(
+          (init?.headers as Record<string, string>)["X-Qontinui-Active-Tenant"]
+        );
+        if (calls === 1) {
+          localStorage.setItem(STORAGE_KEY, "selected-later");
+          return new Response("", { status: 401 });
+        }
+        return new Response("{}", { status: 200 });
+      })
+    );
+    const client = new HttpClient(
+      makeTokenManager({
+        getAccessToken: vi.fn(() => "expired"),
+        isAccessTokenExpired: vi.fn(() => true),
+      }) as unknown as TokenManager,
+      undefined,
+      makeRefreshService("refreshed") as never
+    );
+
+    try {
+      const named = await client.fetch(
+        "https://api.test/api/v1/operations/fleet",
+        { headers: { "X-Qontinui-Active-Tenant": "the-page-project" } }
+      );
+
+      expect(named.status).toBe(200);
+      expect(sent).toEqual(["the-page-project", "the-page-project"]);
+
+      // Without one, the selection is still read per build, as before.
+      localStorage.setItem(STORAGE_KEY, "selected-first");
+      calls = 0;
+      sent.length = 0;
+      await client.fetch("https://api.test/api/v1/operations/fleet");
+      expect(sent).toEqual(["selected-first", "selected-later"]);
+    } finally {
+      localStorage.removeItem(STORAGE_KEY);
+    }
   });
 
   // The replay issued after a successful refresh is a response like any
@@ -1469,6 +1533,37 @@ describe("HttpClient honours a caller AbortSignal", () => {
     await settled;
     expect(seen?.aborted).toBe(true);
     expect(caller.signal.aborted).toBe(false);
+  });
+
+  it("aborts the header timeout with a TimeoutError reason, and still reads as a timeout", async () => {
+    // Platform behaviour: an aborted fetch rejects with the signal's reason.
+    // The typed reason is what lets the telemetry beacon tell a timeout (an
+    // incident) from a caller or navigation abort (not one).
+    let seen: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            seen = init.signal ?? undefined;
+            seen?.addEventListener("abort", () => reject(seen?.reason));
+          })
+      )
+    );
+    const client = new HttpClient(
+      makeTokenManager() as unknown as TokenManager
+    );
+
+    vi.useFakeTimers();
+    const pending = client.fetch("https://api.test/api/v1/x", {
+      timeoutMs: 1_000,
+    });
+    const settled = expect(pending).rejects.toThrow(REQUEST_TIMEOUT_MESSAGE);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settled;
+    expect((seen?.reason as { name?: string } | undefined)?.name).toBe(
+      "TimeoutError"
+    );
   });
 });
 

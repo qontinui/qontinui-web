@@ -28,6 +28,7 @@ import userEvent from "@testing-library/user-event";
 
 const listAdminAgentRegistry = vi.fn();
 const putAgentRegistryDefaults = vi.fn();
+const getAgentCatalog = vi.fn();
 
 vi.mock("@/lib/api/agent-registry", async () => {
   const actual = await vi.importActual<
@@ -38,6 +39,7 @@ vi.mock("@/lib/api/agent-registry", async () => {
     listAdminAgentRegistry: (...a: unknown[]) => listAdminAgentRegistry(...a),
     putAgentRegistryDefaults: (...a: unknown[]) =>
       putAgentRegistryDefaults(...a),
+    getAgentCatalog: (...a: unknown[]) => getAgentCatalog(...a),
   };
 });
 
@@ -50,6 +52,7 @@ vi.mock("./_components/RepoFollowupDialsPanel", () => ({
 
 import { AgentPrefError } from "@/lib/api/agent-registry";
 import CoordAgentRegistryPage from "./page";
+import { expectRowKeyedReveal } from "@/test/recordRowSlot";
 
 function row(overrides: Record<string, unknown> = {}) {
   return {
@@ -75,17 +78,47 @@ describe("/admin/coord/agent-registry", () => {
     putAgentRegistryDefaults.mockReset();
     listAdminAgentRegistry.mockResolvedValue([row()]);
     putAgentRegistryDefaults.mockResolvedValue(undefined);
+    getAgentCatalog.mockReset();
+    // An empty catalog: every line below is a registry row, so these tests
+    // stay about the rows. The catalog's own suite is page.catalog.test.tsx.
+    getAgentCatalog.mockResolvedValue({
+      agents: [],
+      sources_unread: [],
+      declared_skipped: [],
+    });
   });
 
   it("lists the raw registry rows with their tenant default", async () => {
     render(<CoordAgentRegistryPage />);
-    const rowEl = await screen.findByTestId(
-      "agent-registry-row-code-reviewer"
-    );
+    const rowEl = await screen.findByTestId("agent-registry-row-code-reviewer");
     expect(within(rowEl).getByText("code-reviewer")).toBeInTheDocument();
     expect(within(rowEl).getByText("Off by default")).toBeInTheDocument();
     // `policy_required` is a claim about policy and must be visible.
     expect(within(rowEl).getByText("policy required")).toBeInTheDocument();
+  });
+
+  it("reveals the policy-required badge by the ROW's width, never the viewport's", async () => {
+    render(<CoordAgentRegistryPage />);
+    const rowEl = await screen.findByTestId("agent-registry-row-code-reviewer");
+    // The line is its own named container, so a narrowed column drops the
+    // badge as RecordRow's slots do; the expanded panel's policy button
+    // states the same fact at every width.
+    expect(rowEl.className.split(/\s+/)).toContain("@container/agent-row");
+    expectRowKeyedReveal(
+      within(rowEl).getByText("policy required"),
+      "@min-[45rem]/agent-row:inline-flex"
+    );
+  });
+
+  it("links to the per-spawn-type model & effort panel", async () => {
+    render(<CoordAgentRegistryPage />);
+    await screen.findByTestId("agent-registry-row-code-reviewer");
+    const note = screen.getByTestId(
+      "coord-agent-registry-launch-settings-link"
+    );
+    expect(
+      within(note).getByRole("link", { name: "Model & effort by spawn type" })
+    ).toHaveAttribute("href", "/admin/coord/spawns#spawn-launch-settings");
   });
 
   it("renders the override count on every row", async () => {
@@ -99,9 +132,7 @@ describe("/admin/coord/agent-registry", () => {
     );
     expect(badge).toHaveTextContent("4 overrides");
     // The decision-relevant sentence, not just the number.
-    expect(badge.getAttribute("title")).toMatch(
-      /does not reach|contradict/i
-    );
+    expect(badge.getAttribute("title")).toMatch(/does not reach|contradict/i);
   });
 
   it("says so explicitly when nobody has overridden the default", async () => {
@@ -119,9 +150,7 @@ describe("/admin/coord/agent-registry", () => {
     ]);
     render(<CoordAgentRegistryPage />);
 
-    const rowEl = await screen.findByTestId(
-      "agent-registry-row-code-reviewer"
-    );
+    const rowEl = await screen.findByTestId("agent-registry-row-code-reviewer");
     expect(rowEl.getAttribute("data-attention")).toBe("waiting");
     expect(rowEl.className).toContain("border-l-amber-500/80");
     expect(rowEl.className).not.toContain("border-l-red");
@@ -129,9 +158,7 @@ describe("/admin/coord/agent-registry", () => {
 
   it("sends only the minimal body when toggling the default", async () => {
     render(<CoordAgentRegistryPage />);
-    const toggle = await screen.findByLabelText(
-      "Default-enable code-reviewer"
-    );
+    const toggle = await screen.findByLabelText("Default-enable code-reviewer");
     await userEvent.click(toggle);
 
     await waitFor(() => expect(putAgentRegistryDefaults).toHaveBeenCalled());
@@ -146,9 +173,7 @@ describe("/admin/coord/agent-registry", () => {
 
   it("sends the current default_enabled back when editing policy_required", async () => {
     render(<CoordAgentRegistryPage />);
-    await userEvent.click(
-      await screen.findByLabelText("Expand code-reviewer")
-    );
+    await userEvent.click(await screen.findByLabelText("Expand code-reviewer"));
     await userEvent.click(
       screen.getByTestId("agent-registry-toggle-policy-code-reviewer")
     );
@@ -167,7 +192,9 @@ describe("/admin/coord/agent-registry", () => {
       expect(listAdminAgentRegistry).toHaveBeenCalledTimes(1)
     );
     listAdminAgentRegistry.mockResolvedValue([row({ default_enabled: true })]);
-    await userEvent.click(screen.getByLabelText("Default-enable code-reviewer"));
+    await userEvent.click(
+      screen.getByLabelText("Default-enable code-reviewer")
+    );
 
     await waitFor(() =>
       expect(screen.getByText("On by default")).toBeInTheDocument()
@@ -175,7 +202,9 @@ describe("/admin/coord/agent-registry", () => {
   });
 
   it("shows a save failure inline rather than reverting silently", async () => {
-    putAgentRegistryDefaults.mockRejectedValue(new Error("coord said no"));
+    putAgentRegistryDefaults.mockRejectedValue(
+      new AgentPrefError("coord said no", null, 409)
+    );
     render(<CoordAgentRegistryPage />);
     await userEvent.click(
       await screen.findByLabelText("Default-enable code-reviewer")
@@ -188,10 +217,147 @@ describe("/admin/coord/agent-registry", () => {
     );
   });
 
-  it("a 403 explains the gate instead of rendering an empty registry", async () => {
+  it.each([
+    [504, "timeout waiting for coord"],
+    [503, "busy"],
+    [502, "Bad Gateway"],
+  ])(
+    "a %i leaves the outcome unknown: it says so, and re-reads",
+    async (status, detail) => {
+      putAgentRegistryDefaults.mockRejectedValue(
+        new AgentPrefError(detail, null, status)
+      );
+      render(<CoordAgentRegistryPage />);
+      await waitFor(() =>
+        expect(listAdminAgentRegistry).toHaveBeenCalledTimes(1)
+      );
+      // The toggle landed, though its answer was lost.
+      listAdminAgentRegistry.mockResolvedValue([
+        row({ default_enabled: true }),
+      ]);
+      await userEvent.click(
+        screen.getByLabelText("Default-enable code-reviewer")
+      );
+
+      await waitFor(() =>
+        expect(screen.getByText("On by default")).toBeInTheDocument()
+      );
+      expect(listAdminAgentRegistry).toHaveBeenCalledTimes(2);
+      const error = screen.getByTestId(
+        "agent-registry-save-error-code-reviewer"
+      );
+      await waitFor(() =>
+        expect(error).toHaveTextContent(
+          `Whether this change was applied is unknown (${detail}). What is shown is a read made after it.`
+        )
+      );
+    }
+  );
+
+  it.each([
+    [
+      "the client's timeout",
+      new Error(
+        "Request timeout - backend may be starting up. Please try again."
+      ),
+      "no answer came back within the client's time limit",
+    ],
+    [
+      "a 5xx with no readable body",
+      new AgentPrefError("Failed to save the tenant default", null, 503, false),
+      "HTTP 503 with no readable reason",
+    ],
+  ])(
+    "an open outcome from %s neither invites a retry nor says failed",
+    async (_label, error, reason) => {
+      putAgentRegistryDefaults.mockRejectedValue(error);
+      render(<CoordAgentRegistryPage />);
+      await userEvent.click(
+        await screen.findByLabelText("Default-enable code-reviewer")
+      );
+      const said = await screen.findByTestId(
+        "agent-registry-save-error-code-reviewer"
+      );
+      await waitFor(() =>
+        expect(said).toHaveTextContent(
+          `Whether this change was applied is unknown (${reason}).`
+        )
+      );
+      expect(said.textContent).not.toMatch(/fail|try again/i);
+    }
+  );
+
+  it("says what is shown may be out of date when the re-read fails too", async () => {
+    putAgentRegistryDefaults.mockRejectedValue(
+      new AgentPrefError("timeout waiting for coord", null, 504)
+    );
+    render(<CoordAgentRegistryPage />);
+    await waitFor(() =>
+      expect(listAdminAgentRegistry).toHaveBeenCalledTimes(1)
+    );
+    listAdminAgentRegistry.mockRejectedValue(new Error("Failed to fetch"));
+    await userEvent.click(
+      screen.getByLabelText("Default-enable code-reviewer")
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("agent-registry-save-error-code-reviewer")
+      ).toHaveTextContent(
+        "The re-read failed too, so what is shown may be out of date."
+      )
+    );
+  });
+
+  it.each([
+    [400, "bad request"],
+    [502, "coord is not reachable"],
+    [
+      502,
+      "coord does not serve PUT /coord/agent-registry/code-reviewer yet — deploy qontinui-coord first",
+    ],
+  ])(
+    "a %i (%s) stays a plain failure, with nothing re-read",
+    async (status, detail) => {
+      putAgentRegistryDefaults.mockRejectedValue(
+        new AgentPrefError(detail, null, status)
+      );
+      render(<CoordAgentRegistryPage />);
+      await waitFor(() =>
+        expect(listAdminAgentRegistry).toHaveBeenCalledTimes(1)
+      );
+      await userEvent.click(
+        screen.getByLabelText("Default-enable code-reviewer")
+      );
+
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("agent-registry-save-error-code-reviewer")
+        ).toHaveTextContent(new RegExp(`^${detail}$`))
+      );
+      expect(listAdminAgentRegistry).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("a 403 turns the page read-only with the reason, and still lists the catalog", async () => {
     listAdminAgentRegistry.mockRejectedValue(
       new AgentPrefError("not_coord_tenant_admin", null, 403)
     );
+    getAgentCatalog.mockResolvedValue({
+      agents: [
+        {
+          agent_name: "code-reviewer",
+          has_row: true,
+          spawn_path: "in_session_subagent",
+          purpose: "Reviews code changes.",
+          sources: [{ source: "row" }],
+          admin_disabled: true,
+          default_enabled: false,
+          enforcement: "hook",
+        },
+      ],
+      sources_unread: [],
+    });
     render(<CoordAgentRegistryPage />);
 
     await waitFor(() =>
@@ -199,11 +365,26 @@ describe("/admin/coord/agent-registry", () => {
         screen.getByTestId("coord-agent-registry-forbidden")
       ).toBeInTheDocument()
     );
-    // An empty list here would STATE that the tenant has no agents.
-    expect(screen.queryByTestId("coord-agent-registry-empty")).toBeNull();
+    expect(screen.getByText(/administrator-only/i)).toBeInTheDocument();
+    // A member sees what is switched off — read-only.
+    const sw = await screen.findByRole("switch", {
+      name: "Spawns of code-reviewer",
+    });
+    expect(sw).toBeDisabled();
     expect(
-      screen.getByText(/administrator-only/i)
-    ).toBeInTheDocument();
+      screen.getByTestId("agent-spawn-switch-label-code-reviewer")
+    ).toHaveTextContent("Off");
+    expect(
+      screen.getByTestId("agent-spawn-switch-code-reviewer")
+    ).toHaveAttribute(
+      "title",
+      "Only a tenant administrator can change this switch."
+    );
+    // No admin-only control is offered.
+    expect(screen.queryByLabelText("Default-enable code-reviewer")).toBeNull();
+    expect(screen.queryByTestId("agent-registry-add-by-name")).toBeNull();
+    // Nothing here states "this tenant has no agents".
+    expect(screen.queryByTestId("coord-agent-registry-empty")).toBeNull();
   });
 
   it("a non-403 load failure keeps the retry affordance", async () => {
@@ -252,13 +433,17 @@ describe("/admin/coord/agent-registry", () => {
       "–"
     );
     expect(screen.getByTestId("agent-registry-health")).toHaveTextContent(
-      "agents –"
+      "registry rows –"
     );
   });
 
   it("the health strip is derived, and reports the contested count", async () => {
     listAdminAgentRegistry.mockResolvedValue([
-      row({ agent_name: "a", pref_count: 2, pref_differs_from_default_count: 2 }),
+      row({
+        agent_name: "a",
+        pref_count: 2,
+        pref_differs_from_default_count: 2,
+      }),
       row({ agent_name: "b", default_enabled: true }),
     ]);
     render(<CoordAgentRegistryPage />);
@@ -273,14 +458,27 @@ describe("/admin/coord/agent-registry", () => {
     expect(listAdminAgentRegistry).toHaveBeenCalledTimes(1);
   });
 
-  it("an empty registry says rows are created by seeding", async () => {
+  it("an empty registry and catalog no longer sends the admin to seeding", async () => {
     listAdminAgentRegistry.mockResolvedValue([]);
     render(<CoordAgentRegistryPage />);
 
-    await waitFor(() =>
-      expect(
-        screen.getByTestId("coord-agent-registry-empty")
-      ).toHaveTextContent(/seeding/i)
+    const empty = await screen.findByTestId("coord-agent-registry-empty");
+    expect(empty).not.toHaveTextContent(/seed/i);
+    expect(empty).toHaveTextContent(/Add one by name/);
+    expect(
+      screen.getByTestId("agent-registry-add-by-name")
+    ).toBeInTheDocument();
+  });
+
+  it("an empty registry with an unread catalog says the list is unknown", async () => {
+    listAdminAgentRegistry.mockResolvedValue([]);
+    getAgentCatalog.mockRejectedValue(new Error("Failed to fetch"));
+    render(<CoordAgentRegistryPage />);
+
+    const empty = await screen.findByTestId("coord-agent-registry-empty");
+    expect(empty).toHaveTextContent(/unknown/i);
+    expect(screen.getByTestId("agent-catalog-load-error")).toHaveTextContent(
+      "Failed to fetch"
     );
   });
 });

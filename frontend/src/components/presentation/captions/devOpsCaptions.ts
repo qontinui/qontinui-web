@@ -42,8 +42,8 @@ export const DEV_OPS_CAPTIONS = {
   },
   "dev-ops.machines": {
     title: "Machines",
-    oneLiner: copy`Every ${term("device", "machine")} in the fleet, with what is running on it and how much disk it has left.`,
-    whyItMatters: copy`A machine that stops reporting stays on this list as ${term("unknown")} instead of disappearing, so a silent machine can never pass for a healthy one.`,
+    oneLiner: copy`The ${term("device", "machines")} the ${term("coord", "coordination service")} lists, with what is running on each and how much disk it has left.`,
+    whyItMatters: copy`A machine that stops reporting is marked unreachable, then abandoned after a long silence, so a silent machine can never pass for a healthy one. A very long list stops at a row limit, and the strip above says how many rows it leaves out.`,
   },
   "dev-ops.roles": {
     title: "Machine roles",
@@ -76,6 +76,18 @@ export const DEV_OPS_CAPTIONS = {
     // keeps a machine from being overloaded.
     whyItMatters:
       "Agents usually work in their own isolated copy of the code, so many can work in parallel without overwriting each other; the limit caps how many such copies one machine holds.",
+  },
+  "dev-ops.capacity": {
+    title: "Free capacity per machine",
+    // What coord's capacity read serves (`fleet_placement::capacity_read`):
+    // free CPU and memory from each machine's newest sample, and how many
+    // units of each kind of work that leaves room for. Not "work is placed
+    // only where there is room": each consumer reads the model only while the
+    // capacity-model dial permits it, and falls back to its older reader on
+    // an UNKNOWN (plan D9).
+    oneLiner:
+      "How much processor and memory each machine has free, and how many more sessions, builds and CI jobs that leaves room for.",
+    whyItMatters: copy`Work is matched to the room a machine actually has rather than to a fixed count per machine, and a machine that cannot be measured is shown as ${term("unknown")} rather than as full or empty.`,
   },
   "dev-ops.audit": {
     title: "Change history",

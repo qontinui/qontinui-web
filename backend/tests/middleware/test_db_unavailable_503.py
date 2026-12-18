@@ -151,21 +151,22 @@ def test_asyncpg_connect_refusal_raises_builtin_connection_refused() -> None:
     )
 
 
-def test_metrics_middleware_samples_pool_on_every_request(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+# "/" and "/health" were the paths the old metrics middleware excluded.
+@pytest.mark.parametrize("path", ["/", "/health", "/api/v1/does-not-exist"])
+def test_pool_sampler_samples_on_every_request(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
     """The pool sampler must run for ANY request path (review HIGH-1).
 
-    MetricsMiddleware's EXCLUDED_PATHS contains "/" matched via startswith,
-    which excludes every path from the metrics logic below it — so the
-    sampler must sit ABOVE that early-return. This fails if the sampling
-    call moves back below the exclusion check.
+    DbPoolSamplerMiddleware samples before call_next on every path, so
+    saturation is seen while load is applied. This fails if the root, the
+    health check or an unrouted path skips the sampling call.
     """
     import app.middleware.metrics_middleware as mm
 
     calls: list[bool] = []
     monkeypatch.setattr(mm, "observe_async_engine_pool", lambda: calls.append(True))
 
-    client.get("/api/v1/does-not-exist")  # any path, even a 404
+    client.get(path)
 
     assert calls, "observe_async_engine_pool did not run for a request"

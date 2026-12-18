@@ -15,7 +15,7 @@
  * the drain half of each lane's state. The panel's own write forces a re-read.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import {
   fetchFleetDispatchRoles,
@@ -27,8 +27,11 @@ import { COORD_DASHBOARD_POLL_OPTIONS } from "./coordPollError";
 import { servedAsOfMs } from "./servedAsOf";
 import { useSingleFlightPoll } from "./useSingleFlightPoll";
 import {
+  describeCiNodeRepublish,
+  parseCiNodeRepublish,
   parseDispatchRoles,
   parseEffectsNotApplied,
+  reconcileNotApplied,
   type DispatchRole,
   type DispatchRolesRead,
   type EffectNotApplied,
@@ -50,11 +53,18 @@ export interface UseFleetDispatchRolesResult {
    */
   asOfMs: number | null;
   refresh: () => Promise<void>;
+  /**
+   * The read as the latest poll left it — current as soon as `refresh()`
+   * resolves, before React has rendered it (a caller deciding something
+   * from the re-read it just awaited reads this, not `read`).
+   */
+  latestRead?: () => DispatchRolesRead;
 }
 
 export function useFleetDispatchRoles(): UseFleetDispatchRolesResult {
   const [read, setRead] = useState<DispatchRolesRead>(LOADING);
   const [asOfMs, setAsOfMs] = useState<number | null>(null);
+  const latest = useRef<DispatchRolesRead>(LOADING);
 
   const poll = useCallback(async (isCurrent: () => boolean) => {
     let next: DispatchRolesRead;
@@ -96,6 +106,7 @@ export function useFleetDispatchRoles(): UseFleetDispatchRolesResult {
       }
     }
     if (!isCurrent()) return;
+    latest.current = next;
     setRead(next);
     if (next.state === "known" && answeredAsOf !== null) {
       setAsOfMs(answeredAsOf);
@@ -103,7 +114,8 @@ export function useFleetDispatchRoles(): UseFleetDispatchRolesResult {
   }, []);
 
   const { refresh } = useSingleFlightPoll(poll, FLEET_DISPATCH_ROLES_POLL_MS);
-  return { read, asOfMs, refresh };
+  const latestRead = useCallback(() => latest.current, []);
+  return { read, asOfMs, refresh, latestRead };
 }
 
 export type RoleWriteResult =
@@ -122,6 +134,11 @@ export type RoleWriteResult =
        * for the change. `null` when not served (never read as "none").
        */
       notApplied: EffectNotApplied[] | null;
+      /**
+       * What the operator must read about this backend's re-publish of the
+       * runner's CI-node switch (`ci_node_republish`), or `null`.
+       */
+      ciNodeRepublishNote: string | null;
     }
   | { ok: false; status: number | null; body: string };
 
@@ -166,6 +183,7 @@ export async function putDispatchRole(input: {
   let changed = true;
   let liveSessions: number | "unknown" | undefined = undefined;
   let notApplied: EffectNotApplied[] | null = null;
+  let ciNodeRepublishNote: string | null = null;
   if (payload !== null && typeof payload === "object") {
     if (typeof payload.changed === "boolean") changed = payload.changed;
     if (typeof payload.live_sessions_on_machine === "number")
@@ -173,7 +191,14 @@ export async function putDispatchRole(input: {
     else if ("live_sessions_on_machine" in payload)
       // `null` (or a shape we do not know) is NOT MEASURED — never 0.
       liveSessions = "unknown";
-    notApplied = parseEffectsNotApplied(payload.effects_not_applied);
+    const republish = parseCiNodeRepublish(
+      (payload as Record<string, unknown>).ci_node_republish
+    );
+    notApplied = reconcileNotApplied(
+      parseEffectsNotApplied(payload.effects_not_applied),
+      republish
+    );
+    ciNodeRepublishNote = describeCiNodeRepublish(republish);
   }
-  return { ok: true, changed, liveSessions, notApplied };
+  return { ok: true, changed, liveSessions, notApplied, ciNodeRepublishNote };
 }

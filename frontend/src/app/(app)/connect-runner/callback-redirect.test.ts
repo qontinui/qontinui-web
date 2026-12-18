@@ -1,12 +1,52 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCallbackRedirect,
+  canonicalRunnerCallback,
   pairConfirmErrorMessage,
 } from "./callback-redirect";
 
 const CALLBACK = "http://127.0.0.1:43210/auth/runner-token-callback";
 const STATE = "a".repeat(64);
 const DEVICE_ID = "00000000-0000-0000-0000-deadbeefcafe";
+
+describe("canonicalRunnerCallback", () => {
+  it("keeps the runner's own 127.0.0.1 callback", () => {
+    expect(canonicalRunnerCallback(CALLBACK)).toBe(CALLBACK);
+  });
+
+  it("canonicalises the localhost form Next's sign-in redirect produces", () => {
+    expect(
+      canonicalRunnerCallback(
+        "http://localhost:43210/auth/runner-token-callback"
+      )
+    ).toBe(CALLBACK);
+  });
+
+  it.each([
+    [
+      "a host that only starts with 127.0.0.1",
+      "http://127.0.0.1.evil.example:1/auth/runner-token-callback",
+    ],
+    ["https", "https://127.0.0.1:1/auth/runner-token-callback"],
+    ["another path", "http://localhost:1/other"],
+    ["a username", "http://user@localhost:1/auth/runner-token-callback"],
+    ["a password", "http://:pw@127.0.0.1:1/auth/runner-token-callback"],
+    [
+      "port 80, which the parser drops",
+      "http://127.0.0.1:80/auth/runner-token-callback",
+    ],
+    ["IPv6 loopback", "http://[::1]:1/auth/runner-token-callback"],
+    ["no port", "http://127.0.0.1/auth/runner-token-callback"],
+    ["a query", "http://127.0.0.1:1/auth/runner-token-callback?x=1"],
+    ["a hash", "http://127.0.0.1:1/auth/runner-token-callback#x"],
+    ["a trailing slash", "http://127.0.0.1:1/auth/runner-token-callback/"],
+    ["an outside host", "http://evil.example:1/auth/runner-token-callback"],
+    ["not a URL", "not a url"],
+    ["empty", ""],
+  ])("refuses %s", (_label, raw) => {
+    expect(canonicalRunnerCallback(raw)).toBeNull();
+  });
+});
 
 describe("buildCallbackRedirect", () => {
   it("legacy flow carries state, token and token_id", () => {
@@ -227,8 +267,84 @@ describe("pairConfirmErrorMessage", () => {
   });
   it("names another coord status", () => {
     expect(
-      pairConfirmErrorMessage({ detail: { coord_status: 500 } }, 502)
-    ).toBe("Pairing was refused (coord HTTP 500).");
+      pairConfirmErrorMessage({ detail: { coord_status: 409 } }, 502)
+    ).toBe("Pairing was refused (coord HTTP 409).");
+  });
+  it("shows a coord 5xx as the backend's restart sentence, never as a refusal", () => {
+    // `_coord_refusal_detail` in `devices.py` relays a pair-confirm coord 5xx
+    // as its status and this fixed sentence; the app's handler spreads it to
+    // the top level, a bare app nests it under `detail`.
+    const sentence =
+      "Coord failed to complete pairing (HTTP 500). Start pairing again from your device.";
+    const relayed = {
+      error: "BAD_GATEWAY",
+      coord_status: 500,
+      message: sentence,
+    };
+    expect(pairConfirmErrorMessage(relayed, 502)).toBe(sentence);
+    expect(pairConfirmErrorMessage({ detail: relayed }, 502)).toBe(sentence);
+    // The backend's own sentence is what is shown, whatever it says.
+    expect(
+      pairConfirmErrorMessage(
+        {
+          coord_status: 500,
+          message: "Coord is restarting; retry in a minute.",
+        },
+        502
+      )
+    ).toBe("Coord is restarting; retry in a minute.");
+  });
+  it("tells the user to restart pairing, not retry, when a 5xx carries no sentence", () => {
+    // Coord consumed the one-shot state before most of its 5xx paths, so a
+    // retry from this page answers `unknown_state`.
+    const fallback =
+      "Coord failed to complete pairing (HTTP 503). Start pairing again from your device.";
+    expect(
+      pairConfirmErrorMessage({ detail: { coord_status: 503 } }, 502)
+    ).toBe(fallback);
+    // An empty sentence is no sentence: the fallback shows, not "".
+    expect(
+      pairConfirmErrorMessage({ coord_status: 503, message: "" }, 502)
+    ).toBe(fallback);
+    expect(
+      pairConfirmErrorMessage(
+        { detail: { coord_status: 503, message: "" } },
+        502
+      )
+    ).toBe(fallback);
+  });
+  it("appends coord's restart hint to a 5xx sentence that lacks it, once", () => {
+    // The backend on main (during deploy skew) relays coord's hint beside a
+    // sentence that names only the failure; coord's hint says the request was
+    // used up, and that is what the user can act on.
+    expect(
+      pairConfirmErrorMessage(
+        {
+          coord_status: 500,
+          coord_hint: "restart pairing",
+          message: "Coord refused pairing (HTTP 500: internal_error).",
+        },
+        502
+      )
+    ).toBe(
+      "Coord refused pairing (HTTP 500: internal_error). Start pairing again from your device."
+    );
+    // The current backend's sentence already says it: not repeated.
+    const sentence =
+      "Coord failed to complete pairing (HTTP 500). Start pairing again from your device.";
+    expect(
+      pairConfirmErrorMessage(
+        { coord_status: 500, coord_hint: "restart pairing", message: sentence },
+        502
+      )
+    ).toBe(sentence);
+    // Any other hint on a 5xx is ignored.
+    expect(
+      pairConfirmErrorMessage(
+        { coord_status: 500, coord_hint: "check the pool", message: "m" },
+        502
+      )
+    ).toBe("m");
   });
   it("keeps a coord outage's retry advice", () => {
     expect(

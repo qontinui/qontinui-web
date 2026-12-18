@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertTriangle,
   Loader2,
@@ -84,10 +84,7 @@ function levelBlurb(
  * "(default)" instead.
  *
  * Registered with the UI Bridge (`coord-tenant-permission-auto-accept`) so
- * the switch and its read-back are addressable without positional ids. The
- * registration keeps the state getter it was handed (`@qontinui/ui-bridge`
- * 0.31.1 does not refresh it), so the getter is a stable function reading a
- * ref that every commit updates.
+ * the switch and its read-back are addressable without positional ids.
  */
 export function PermissionAutoAcceptPanel() {
   /** Which level's write is in flight, so only that button spins. */
@@ -136,18 +133,13 @@ export function PermissionAutoAcceptPanel() {
     readbackError,
     error,
   };
-  const bridgeStateRef = useRef(bridgeState);
-  useLayoutEffect(() => {
-    bridgeStateRef.current = bridgeState;
-  });
-  const getBridgeState = useCallback(() => bridgeStateRef.current, []);
 
   useUIComponent({
     id: "coord-tenant-permission-auto-accept",
     name: "Permission auto-accept",
     description:
       "Per-tenant switch deciding whether runners accept the tool permission prompts Claude Code asks in runner sessions. State carries the last level read from coord (resolvedLevel is null only until a read has landed); a non-null error or readbackError means that level may be stale.",
-    state: getBridgeState,
+    state: () => bridgeState,
     actions: [
       {
         id: "set-permission-auto-accept",

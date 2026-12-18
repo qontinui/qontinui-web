@@ -2,7 +2,7 @@
 Drift report proxy endpoints — Section 11 follow-up FU-3.
 
 Forwards qontinui-web frontend drift requests to the runner's HTTP API on
-localhost:9876 (`/runs/:run_id/drift[/:entry_id]`, see
+127.0.0.1:9876 (`/runs/:run_id/drift[/:entry_id]`, see
 `qontinui-runner/src-tauri/src/regression_api/handlers.rs`). Pass-through
 of the persisted `drift_report_json` blob from `regression_runs`.
 
@@ -19,10 +19,12 @@ import httpx
 import structlog
 from fastapi import APIRouter, HTTPException, status
 
+from app.middleware.upstream_refusal import upstream_http_exception
+
 logger = structlog.get_logger(__name__)
 router = APIRouter()
 
-RUNNER_BASE_URL = "http://localhost:9876"
+RUNNER_BASE_URL = "http://127.0.0.1:9876"
 _TIMEOUT = httpx.Timeout(10.0)
 
 
@@ -53,8 +55,9 @@ async def _proxy_get(path: str) -> dict[str, Any]:
 
     if resp.status_code >= 400:
         body = resp.json() if resp.content else {}
-        raise HTTPException(
-            status_code=resp.status_code,
+        raise upstream_http_exception(
+            resp,
+            upstream="runner",
             detail=body.get("error", f"runner returned {resp.status_code}"),
         )
 

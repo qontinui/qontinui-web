@@ -423,10 +423,15 @@ async def _store_next_version(
     seen here and wins. Every refusal raises before anything is written; the
     request's session rolls back on the raise and drops the lock.
     """
+    # No conflict target: every unique index on the table must be an arbiter.
+    # Naming only ``public_slug`` left ``uq_build_record_public_slugs_slug_tenant``
+    # outside the speculative-insert check, so two concurrent first publishes
+    # of one slug could raise UniqueViolation on it instead of doing nothing.
+    # Whoever owns the slug is still decided by the locked read below.
     await db.execute(
         pg_insert(BuildRecordPublicSlug)
         .values(public_slug=slug, tenant_id=tenant_id)
-        .on_conflict_do_nothing(index_elements=["public_slug"])
+        .on_conflict_do_nothing()
     )
     owner = await _read_owner(db, slug, lock=True)
     assert owner is not None  # claimed above, and owner rows are never deleted here

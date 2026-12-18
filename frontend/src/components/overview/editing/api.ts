@@ -34,6 +34,10 @@ export interface ResourceList<T> {
   can_edit: boolean;
   /** The store answered but cannot see its data: an empty list is UNKNOWN. */
   degraded: string | null;
+  /** The store left out records that are not shared with this caller (a
+   *  member without a team role). Says that some were, never which. Absent
+   *  from an older backend, which withholds nothing. */
+  withheld?: boolean;
 }
 
 export interface ResourceItem<T> {
@@ -48,6 +52,10 @@ export interface ResourceDescriptor {
   description: string;
   operations: string[];
   can_edit: boolean;
+  /** Whether the caller may read this resource at all — what the read routes
+   *  enforce. False only for a member without a team role on a resource that
+   *  shares nothing with them. */
+  can_read?: boolean;
   schemas: Record<string, JsonSchema>;
 }
 
@@ -196,11 +204,18 @@ interface SendOptions {
 }
 
 async function send(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   url: string,
-  options: SendOptions & { form?: FormData; timeoutMs?: number } = {}
+  options: SendOptions & {
+    form?: FormData;
+    timeoutMs?: number;
+    maxRetries?: number;
+    /** The project this request is for, in place of the selection at send time. */
+    project?: string;
+  } = {}
 ): Promise<Response> {
   const headers: Record<string, string> = {};
+  if (options.project) headers["X-Qontinui-Active-Tenant"] = options.project;
   if (options.ifMatch !== undefined)
     headers["If-Match"] = `"${options.ifMatch}"`;
   if (options.idempotencyKey)
@@ -216,6 +231,9 @@ async function send(
     // answers a repeat with the record the first attempt made.
     idempotent: method === "POST" && Boolean(options.idempotencyKey),
     ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options.maxRetries !== undefined
+      ? { maxRetries: options.maxRetries }
+      : {}),
   });
 }
 
@@ -297,6 +315,34 @@ export async function updateResource<T>(
 // (`lib/api/route-walker.test.ts`) can check it against the OpenAPI snapshot;
 // a generic `path` parameter would leave it unresolved.
 
+/**
+ * Replace `project`'s settings. This route REPLACES every field and defaults
+ * what is omitted, so `body` must carry all of them; build it with
+ * `saveBaseCurrency`, never by hand. It answers the bare settings, not an
+ * `{item}` envelope, and a stale `expected_version` is a 409 whose body has no
+ * server copy: a {@link ResourceError} with status 409, so re-read to continue.
+ *
+ * Never re-issued: the client would otherwise retry a PUT on a 5xx, and if the
+ * first attempt had landed the retry would 409 against its own write.
+ *
+ * The project is named on the request, because neither the body nor the answer
+ * names one: a replay after a token refresh would otherwise read the selection
+ * again and could replace a different project's settings.
+ */
+export async function writeSettings<T>(
+  body: Record<string, unknown>,
+  project: string
+): Promise<T> {
+  const response = await send("PUT", `${OVERVIEW_API}/settings`, {
+    body,
+    source: "ui",
+    maxRetries: 0,
+    project,
+  });
+  if (!response.ok) throw await refusal<T>(response);
+  return (await response.json()) as T;
+}
+
 /** Delete an uploaded file; `version` is the one on screen (always 1). */
 export async function deleteFile<T>(
   id: string,
@@ -319,6 +365,46 @@ export async function deleteMilestone<T>(
   const response = await send(
     "DELETE",
     `${OVERVIEW_API}/milestones/${encodeURIComponent(id)}`,
+    { ifMatch: version, source: "ui" }
+  );
+  if (!response.ok) throw await refusal<T>(response);
+}
+
+/** Delete a recorded cost, built on `version` (the one on screen). */
+export async function deleteCostEntry<T>(
+  id: string,
+  version: number
+): Promise<void> {
+  const response = await send(
+    "DELETE",
+    `${OVERVIEW_API}/cost-entries/${encodeURIComponent(id)}`,
+    { ifMatch: version, source: "ui" }
+  );
+  if (!response.ok) throw await refusal<T>(response);
+}
+
+/** Delete a recurring cost that has no recorded periods (the server refuses
+ *  one that has: it is given an end date instead). */
+export async function deleteRecurringCost<T>(
+  id: string,
+  version: number
+): Promise<void> {
+  const response = await send(
+    "DELETE",
+    `${OVERVIEW_API}/recurring-costs/${encodeURIComponent(id)}`,
+    { ifMatch: version, source: "ui" }
+  );
+  if (!response.ok) throw await refusal<T>(response);
+}
+
+/** Delete a cost category no cost uses. */
+export async function deleteCostCategory<T>(
+  id: string,
+  version: number
+): Promise<void> {
+  const response = await send(
+    "DELETE",
+    `${OVERVIEW_API}/cost-categories/${encodeURIComponent(id)}`,
     { ifMatch: version, source: "ui" }
   );
   if (!response.ok) throw await refusal<T>(response);

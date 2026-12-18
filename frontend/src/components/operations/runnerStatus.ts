@@ -1,5 +1,6 @@
 /**
- * runnerStatus — pure derivation for `/admin/coord/runners`.
+ * runnerStatus — pure derivation for the runner session wind-down on
+ * `/admin/coord/machine-maintenance` (formerly `/admin/coord/runners`).
  *
  * Plan `2026-09-13-drained-runner-never-reaches-idle` Phase 8. The page is a
  * DEVICE MAINTENANCE surface (D10): drain one runner, watch whether it has
@@ -33,6 +34,7 @@
 
 import type { Attention } from "@/components/console/attention";
 import type { HealthStripLevel } from "@/components/console/HealthStrip";
+import { relativeTime } from "@/components/console/time";
 import {
   AUTHOR_RED,
   INERT,
@@ -41,7 +43,12 @@ import {
   type RowStatus,
   type StatusPalette,
 } from "@/components/console/statusRow";
-import type { DeviceDrainState } from "./fleetDrain";
+import {
+  activeDrainLanes,
+  unknownDrainLanes,
+  type DeviceDrainState,
+  type DrainLane,
+} from "./fleetDrain";
 
 /** Coord's staleness bound (contract C1: stale = age > 180 s). */
 export const READINESS_STALE_SECS = 180;
@@ -425,10 +432,25 @@ export function countLabel(value: number | null): string {
 }
 
 /** The drain half of the strip, as one badge label. */
-export function drainBadgeLabel(drain: DeviceDrainState): string {
+export function drainBadgeLabel(drain: DeviceDrainState, now: number): string {
   switch (drain.state) {
-    case "drained":
-      return "drained";
+    case "drained": {
+      // The lanes held NOW, each by its own deadline — the same reading the
+      // maintenance levers use, so the strip agrees with them after one lane
+      // lapses. A lane whose per-lane entry is unreadable is UNKNOWN.
+      const lanes = activeDrainLanes(drain.entry, now);
+      const unknown = unknownDrainLanes(drain.entry);
+      const lane = (l: DrainLane) => (l === "agent" ? "agent work" : "CI");
+      if (unknown.length > 0) {
+        return lanes.length > 0
+          ? `drained · ${lanes.map(lane).join(" + ")} · ${unknown.map(lane).join(" + ")} ${UNKNOWN_LABEL}`
+          : `drain ${UNKNOWN_LABEL}`;
+      }
+      if (lanes.length === 2) return "drained";
+      const [only] = lanes;
+      if (lanes.length === 1 && only) return `drained · ${lane(only)} only`;
+      return "drain expired";
+    }
     case "expired":
       return "drain expired";
     case "not_drained":
@@ -451,6 +473,13 @@ export interface FleetSessionRow {
   intent?: string | null;
   state?: string | null;
   sessionStatus?: string | null;
+  /**
+   * When `sessionStatus` last moved. For a finished row, its LATEST finish: a
+   * re-finish restamps it. Absent or null is UNKNOWN (an older coord, a degraded
+   * read, or a row with no clock yet), never "no finish time". A `stalled` row
+   * keeps the clock of the status it stalled in, so this is not when it stalled.
+   */
+  sessionStatusSince?: string | null;
   workUnitSlug?: string | null;
   repo?: string | null;
   branch?: string | null;
@@ -803,9 +832,30 @@ export function originLabel(rec: RunnerSessionRecord): string {
   return SPAWN_ORIGIN_LABEL[origin] ?? origin;
 }
 
-/** Coord's work axis, or UNKNOWN — a null here is unset OR degraded. */
-export function workStatusLabel(rec: RunnerSessionRecord): string {
-  return optionalString(rec.session?.sessionStatus) ?? UNKNOWN_LABEL;
+/** How far ahead of this clock a work-status stamp may be and still read as now. */
+const WORK_STATUS_CLOCK_SKEW_MS = 60_000;
+
+/**
+ * Coord's work axis with how long ago it moved, e.g. `finished (3h ago)`, or
+ * UNKNOWN. A null status is unset OR degraded. The time is left out when coord
+ * served none or an unreadable one, and when a stamp is further ahead than
+ * ordinary skew, since a finish can be dated by the marking runner's own clock. It
+ * is always left out for `stalled`, whose clock belongs to the status it stalled
+ * in.
+ */
+export function workStatusLabel(
+  rec: RunnerSessionRecord,
+  now: number = Date.now()
+): string {
+  const status = optionalString(rec.session?.sessionStatus);
+  if (status === null) return UNKNOWN_LABEL;
+  if (status === "stalled") return status;
+  const since = optionalString(rec.session?.sessionStatusSince);
+  if (since !== null && Date.parse(since) - now > WORK_STATUS_CLOCK_SKEW_MS) {
+    return status;
+  }
+  const moved = relativeTime(since, { absent: "", now });
+  return moved ? `${status} (${moved})` : status;
 }
 
 /** `idle · eligible`, with each half UNKNOWN on its own. */

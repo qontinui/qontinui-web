@@ -32,22 +32,28 @@ import ast
 import contextlib
 import importlib.util
 import io
+import itertools
 import logging
 import os
 import re
 import subprocess
 import sys
+import tokenize
 import traceback
 import uuid
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING
 
 from alembic.config import CommandLine, Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
+
+if TYPE_CHECKING:
+    import pytest
 
 
 def admin_database_url() -> str:
@@ -450,6 +456,108 @@ def column_comment(
         ).scalar_one_or_none()
 
 
+# --------------------------------------------------------------------------
+# Index readers, for revisions that build an index CONCURRENTLY
+#
+# A killed CONCURRENTLY build leaves an INVALID index that ``IF NOT EXISTS``
+# keeps. So a test of such a revision checks validity and the key and predicate
+# as Postgres renders them, and tells a REINDEX (same oid, new storage file)
+# from a rebuild (new oid) and from no work at all. Older suites keep private
+# single-index copies of these. New tests use these instead.
+# --------------------------------------------------------------------------
+
+
+def index_state(
+    engine: Engine, index_name: str, schema: str = "coord"
+) -> tuple[bool, bool, str]:
+    """``(indisvalid, indisunique, predicate)``, predicate ``""`` when none.
+
+    Raises when the index does not exist.
+    """
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT i.indisvalid, i.indisunique,
+                       pg_get_expr(i.indpred, i.indrelid)
+                  FROM pg_index i
+                  JOIN pg_class c ON c.oid = i.indexrelid
+                  JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname = :schema AND c.relname = :idx
+                """
+            ),
+            {"schema": schema, "idx": index_name},
+        ).one()
+    return bool(row[0]), bool(row[1]), str(row[2] or "")
+
+
+def index_definition(engine: Engine, index_name: str, schema: str = "coord") -> str:
+    """``pg_get_indexdef`` for the index: its key as Postgres renders it."""
+    with engine.connect() as conn:
+        return str(
+            conn.execute(
+                text("SELECT pg_get_indexdef(CAST(:q AS regclass))"),
+                {"q": f"{schema}.{index_name}"},
+            ).scalar_one()
+        )
+
+
+def index_oid(engine: Engine, index_name: str, schema: str = "coord") -> int:
+    """The index's oid. A drop and re-create changes it; a REINDEX keeps it."""
+    with engine.connect() as conn:
+        return int(
+            conn.execute(
+                text("SELECT CAST(:q AS regclass)::oid"),
+                {"q": f"{schema}.{index_name}"},
+            ).scalar_one()
+        )
+
+
+def index_filenode(engine: Engine, index_name: str, schema: str = "coord") -> int:
+    """The index's storage file. A REINDEX gives it a new one under the same oid."""
+    with engine.connect() as conn:
+        return int(
+            conn.execute(
+                text(
+                    "SELECT relfilenode FROM pg_class WHERE oid = CAST(:q AS regclass)"
+                ),
+                {"q": f"{schema}.{index_name}"},
+            ).scalar_one()
+        )
+
+
+def is_superuser(engine: Engine) -> bool:
+    """Whether the connected role may write ``pg_index``, as
+    :func:`invalidate_index` needs."""
+    with engine.connect() as conn:
+        return (
+            conn.execute(text("SELECT current_setting('is_superuser')")).scalar()
+            == "on"
+        )
+
+
+def invalidate_index(engine: Engine, index_name: str, schema: str = "coord") -> None:
+    """Mark the index INVALID, the state a killed CONCURRENTLY build leaves.
+
+    Writes ``pg_index``, so the role must be a superuser (:func:`is_superuser`).
+    """
+    with engine.begin() as conn:
+        updated = conn.execute(
+            text(
+                """
+                UPDATE pg_index i
+                   SET indisvalid = false
+                  FROM pg_class c
+                  JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE c.oid = i.indexrelid
+                   AND n.nspname = :schema AND c.relname = :idx
+                """
+            ),
+            {"schema": schema, "idx": index_name},
+        ).rowcount
+    assert updated == 1, f"expected to invalidate exactly {schema}.{index_name}"
+
+
 def load_revision_module(path: Path, module_name: str) -> ModuleType:
     """Import a revision file directly, so its functions can be re-invoked.
 
@@ -653,3 +761,421 @@ def upgrade_execute_calls(
     for statement in upgrades[0].body:
         visit(statement, False)
     return calls
+
+
+# ---------------------------------------------------------------------------
+# Recorded-SQL helpers for revisions written as static ``op.execute`` DDL.
+#
+# topcons_01's and kernel_gauges_01's tests each carried a private copy of
+# these, and scanned for forbidden clauses only on the lines containing
+# ``ADD COLUMN``, so a ``NOT NULL`` or ``DEFAULT`` on a continuation line, a
+# ``NOT NULL`` split across lines, or an ``ADD CONSTRAINT`` in the same ALTER
+# passed. runmem_01's test (web#2207, open when this landed, still carrying its
+# own private copy) fixed the scan; this hoists that fix so every migration
+# test can share it.
+# ---------------------------------------------------------------------------
+
+#: Clauses a nullable "NULL means UNKNOWN" column's ADD must never carry: each
+#: either fabricates a reading or puts a second door on an input coord
+#: validates app-side.
+FORBIDDEN_ADD_CLAUSES: tuple[str, ...] = (
+    "NOT NULL",
+    "DEFAULT",
+    "CHECK",
+    "CONSTRAINT",
+    "REFERENCES",
+    "UNIQUE",
+)
+
+
+def recorded_sql(
+    module: ModuleType, step: str, monkeypatch: pytest.MonkeyPatch
+) -> list[str]:
+    """Run ``module.upgrade()`` / ``downgrade()`` against a recording ``op``.
+
+    Returns every ``op.execute`` argument, in order, as a string. Only
+    ``execute`` is stubbed: a revision that reaches for any other ``op``
+    method raises ``AttributeError``, which is the right failure for a test
+    that relies on the DDL being static ``op.execute`` text.
+    """
+    executed: list[str] = []
+
+    class _RecordingOp:
+        @staticmethod
+        def execute(sql: object) -> None:
+            executed.append(str(sql))
+
+    monkeypatch.setattr(module, "op", _RecordingOp)
+    getattr(module, step)()
+    return executed
+
+
+def alter_statement(statements: list[str], schema: str, table: str, verb: str) -> str:
+    """The ONE ``ALTER TABLE <schema>.<table> ... <verb> COLUMN`` statement.
+
+    Fails (assert) on zero or on more than one, so a revision that splits its
+    ADD across two ALTERs is caught rather than half-read.
+    """
+    head = re.compile(rf"^\s*ALTER TABLE {re.escape(schema)}\.{re.escape(table)}\s")
+    found = [
+        sql for sql in statements if head.match(sql) and f"{verb} COLUMN" in sql.upper()
+    ]
+    assert len(found) == 1, (
+        f"expected one {verb} statement for {schema}.{table}, got {len(found)}"
+    )
+    return found[0]
+
+
+def collapsed_upper(sql: str) -> str:
+    """``sql`` upper-cased with every whitespace run collapsed to one space."""
+    return " ".join(sql.upper().split())
+
+
+def forbidden_add_clauses(
+    statement: str, clauses: tuple[str, ...] = FORBIDDEN_ADD_CLAUSES
+) -> list[str]:
+    """The forbidden clauses present ANYWHERE in ``statement``.
+
+    Reads the WHOLE statement, whitespace-collapsed, so a clause on a
+    continuation line or split across lines is found; matches on word
+    boundaries, so a column NAMED ``default_x`` or ``checked_at`` is not.
+    """
+    text_ = collapsed_upper(statement)
+    return [
+        clause
+        for clause in clauses
+        if re.search(rf"(?<![\w]){re.escape(clause)}(?![\w])", text_)
+    ]
+
+
+def backfill_statements(statements: list[str]) -> list[str]:
+    """Every recorded statement that may write rows.
+
+    Any statement other than a ``COMMENT ON`` (whose body is prose) that
+    mentions ``UPDATE``, ``INSERT`` or ``COPY`` as a word — so a
+    ``WITH ... UPDATE`` or a ``DO`` block is caught, not only a statement that
+    starts with the verb.
+    """
+    return [
+        sql
+        for sql in statements
+        if not re.match(r"\s*COMMENT\s+ON\b", sql, re.I)
+        and re.search(r"\b(UPDATE|INSERT|COPY)\b", sql, re.I)
+    ]
+
+
+def drop_statements(statements: list[str]) -> list[str]:
+    """Every recorded statement, other than a ``COMMENT ON``, naming ``DROP``.
+
+    Case-insensitive and word-bounded; comment prose is skipped, so a column
+    comment that mentions dropping something is not a false positive.
+    """
+    return [
+        sql
+        for sql in statements
+        if not re.match(r"\s*COMMENT\s+ON\b", sql, re.I)
+        and re.search(r"\bDROP\b", sql, re.I)
+    ]
+
+
+def assert_nullable_add_only(statements: list[str], schema: str, table: str) -> None:
+    """The recorded ``upgrade()`` is ONE nullable ADD on ``schema.table``, then
+    only ``COMMENT ON COLUMN`` statements: no forbidden clause anywhere in the
+    ADD, no DROP, no backfill.
+
+    Static (no database), so it runs where the DB walks skip. For a revision
+    that also emits a lock bound, compose the parts by hand instead.
+    """
+    add = alter_statement(statements, schema, table, "ADD")
+    found = forbidden_add_clauses(add)
+    assert not found, f"the ADD carries {found}; NULL is load-bearing"
+    assert not drop_statements(statements), drop_statements(statements)
+    assert not backfill_statements(statements), (
+        "the revision backfills; rows written before it must keep NULL"
+    )
+    # Pin the shape so a second ALTER the finder's anchor does not match
+    # (``ALTER TABLE ONLY``, another table, a ``SET DEFAULT``) cannot slip past.
+    others = [sql for sql in statements if sql is not add]
+    assert all(sql.lstrip().startswith("COMMENT ON COLUMN") for sql in others), others
+
+
+# ---------------------------------------------------------------------------
+# Reading a revision's statement shape, its offline render, and what coord's
+# alembic re-point (its E6 clause) would call destructive.
+#
+# Revision-agnostic, so migration tests share one copy instead of each carrying
+# its own. tests/test_alembic_harness_revision_scans.py pins them.
+# ---------------------------------------------------------------------------
+
+
+def collapsed(sql: str) -> str:
+    """``sql`` with every whitespace run collapsed to one space, case kept."""
+    return " ".join(sql.split())
+
+
+#: How [`statement_shape`] renders an ``autocommit_block``: entering one COMMITs
+#: the open transaction, leaving it BEGINs the next.
+ENTER_AUTOCOMMIT = "<enter autocommit_block: COMMIT>"
+LEAVE_AUTOCOMMIT = "<leave autocommit_block: BEGIN>"
+
+
+def statement_shape(fn: ast.FunctionDef) -> tuple[str, ...]:
+    """``fn``'s body as it runs: each ``op.execute`` literal, whitespace-
+    collapsed, and each ``with op.get_context().autocommit_block():`` as
+    ``ENTER_AUTOCOMMIT``, the statements inside it, then ``LEAVE_AUTOCOMMIT``.
+
+    A docstring and ``pass`` are skipped. ANY other statement fails: an
+    ``op.alter_column``, an ``op.execute`` of a non-literal, a helper call. So a
+    golden comparison against this shape cannot be passed by a statement that
+    [`upgrade_execute_calls`], which reads ``op.execute`` calls only, never sees.
+    """
+    shape: list[str] = []
+
+    def visit(body: list[ast.stmt]) -> None:
+        for stmt in body:
+            if isinstance(stmt, ast.Pass):
+                continue
+            if isinstance(stmt, ast.With):
+                assert all(_is_autocommit_block(item) for item in stmt.items), (
+                    ast.unparse(stmt)
+                )
+                shape.append(ENTER_AUTOCOMMIT)
+                visit(stmt.body)
+                shape.append(LEAVE_AUTOCOMMIT)
+                continue
+            assert isinstance(stmt, ast.Expr), ast.unparse(stmt)
+            call = stmt.value
+            if isinstance(call, ast.Constant) and isinstance(call.value, str):
+                continue  # a docstring
+            assert (
+                isinstance(call, ast.Call)
+                and ast.unparse(call.func) == "op.execute"
+                and len(call.args) == 1
+                and not call.keywords
+            ), ast.unparse(stmt)
+            sql = call.args[0]
+            assert isinstance(sql, ast.Constant) and isinstance(sql.value, str), (
+                ast.unparse(stmt)
+            )
+            shape.append(collapsed(sql.value))
+
+    visit(fn.body)
+    return tuple(shape)
+
+
+def offline_framing(sql: str) -> list[str]:
+    """The bare ``BEGIN;`` / ``COMMIT;`` lines of an offline ``--sql`` render, in
+    order: the batch's own pair, plus a ``COMMIT;`` then ``BEGIN;`` for every
+    ``autocommit_block`` the render passes through."""
+    return [
+        line.strip()
+        for line in sql.splitlines()
+        if line.strip() in ("BEGIN;", "COMMIT;")
+    ]
+
+
+def assert_in_order(text: str, markers: Iterable[str]) -> None:
+    """Every marker occurs in ``text``, each after the end of the one before."""
+    at = 0
+    for marker in markers:
+        found = text.find(marker, at)
+        assert found >= 0, f"{marker!r} missing or out of order in:\n{text}"
+        at = found + len(marker)
+
+
+#: E6 reads a module's docstrings as code once the module names any of these,
+#: since one of them could be the SQL ``upgrade()`` executes (qontinui-coord
+#: ``crates/coord/src/alembic_repoint_plan.rs`` ``DOCSTRING_READERS``); so does
+#: [`destructive_words_outside_downgrade`].
+DOCSTRING_READERS: tuple[str, ...] = ("__doc__", "getdoc", "cleandoc", "co_consts")
+
+#: A word BEGINNING drop / delete / truncate. Every token form E6 lists begins
+#: so; [`E6_FORMS`] holds one example of each.
+DESTRUCTIVE_WORD = re.compile(r"\b(?:drop|delete|truncate)", re.IGNORECASE)
+
+
+def downgrade_body_lines(source: str) -> frozenset[int]:
+    """The 1-based lines coord's E6 skips as a ``downgrade()`` body.
+
+    E6's own bound (``outside_downgrade`` in qontinui-coord
+    ``crates/coord/src/alembic_repoint_plan.rs``): from a column-0 ``def
+    downgrade(`` or ``async def downgrade(`` line to the next column-0 line that
+    is neither blank nor a ``#`` comment. So a flush-left line inside a string
+    in ``downgrade()`` ENDS the skip, and that line and everything after it are
+    read. Where this differs from E6 it skips less, never more: the skip starts
+    only at a real top-level ``downgrade`` (E6 also starts at that text inside a
+    string), and a flush-left line ends it even inside a docstring (E6 blanks
+    docstrings first, so there it does not).
+    """
+    tree = ast.parse(source)
+    lines = source.split("\n")
+    skipped: set[int] = set()
+    for node in tree.body:
+        if (
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.name == "downgrade"
+        ):
+            skipped.add(node.lineno)
+            for number in range(node.lineno + 1, len(lines) + 1):
+                line = lines[number - 1]
+                if line[:1] and not line[0].isspace() and not line.startswith("#"):
+                    break
+                skipped.add(number)
+    return frozenset(skipped)
+
+
+def _carried_text(node: ast.AST, docstrings: set[int]) -> list[str]:
+    """The text ``node`` itself carries: a literal's value, or its names."""
+    if isinstance(node, ast.Constant):
+        if id(node) in docstrings:
+            return []
+        if isinstance(node.value, bytes):
+            return [node.value.decode("latin-1")]
+        return [node.value] if isinstance(node.value, str) else []
+    # Every str a non-literal node holds is a name (``ast.parse`` keeps no type
+    # comments): a Name's id, an attribute, an imported name, alias or module,
+    # a def / class / argument / keyword name, a global, a match capture.
+    texts: list[str] = []
+    for field in node._fields:
+        value = getattr(node, field, None)
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, str):
+                texts.append(item)
+    return texts
+
+
+def _blanked_by_e6(source: str, lines: list[str], stmt: ast.Expr) -> bool:
+    """Whether E6 blanks the string statement ``stmt`` as prose.
+
+    E6's lexer (``python_code_text`` in qontinui-coord
+    ``crates/coord/src/alembic_repoint_plan.rs``) blanks a string-literal
+    statement only at bracket depth 0, right after a statement boundary, with
+    nothing after it but a newline or a comment, and never across a backslash
+    continuation. So it reads a docstring as CODE when the docstring is
+    parenthesised, follows the ``:`` of a one-line ``def``, is followed by a
+    ``;``, or has literals a backslash joins; the AST calls each of those a
+    docstring all the same.
+    """
+    value = stmt.value
+    end_lineno = stmt.end_lineno or stmt.lineno
+    first = lines[stmt.lineno - 1].encode()
+    last = lines[end_lineno - 1].encode()
+    if (stmt.lineno, stmt.col_offset) != (value.lineno, value.col_offset):
+        return False  # parenthesised: the statement opens before its literal
+    if first[: stmt.col_offset].strip():
+        return False  # not first on its line: after a ``:`` or a ``;``
+    after = last[stmt.end_col_offset or 0 :].strip()
+    if after and not after.startswith(b"#"):
+        return False  # a ``;`` (or anything but a comment) follows it
+    segment = ast.get_source_segment(source, stmt) or ""
+    try:
+        literals = [
+            token
+            for token in tokenize.generate_tokens(io.StringIO(segment).readline)
+            if token.type == tokenize.STRING
+        ]
+    except (tokenize.TokenError, SyntaxError):
+        return False
+    # Adjacent literals on one line are one E6 statement; across a backslash
+    # continuation they are not.
+    return all(a.end[0] == b.start[0] for a, b in itertools.pairwise(literals))
+
+
+def destructive_words_outside_downgrade(source: str) -> list[str]:
+    """What coord's alembic re-point (its E6 clause) could refuse in a revision's
+    ``source``, read more strictly than E6 reads it, as ``line N: <text>``.
+
+    The rule: any word BEGINNING ``drop`` / ``delete`` / ``truncate``, in a name
+    (so a bare ``drop_table(...)``, ``sa.schema.DropTable(...)`` or
+    ``sa.delete(...)`` is caught) or in a string or bytes literal that is not a
+    docstring E6 also blanks (so is a token spelled inside a ``COMMENT ON``
+    body). Every token form E6 lists begins so.
+
+    The region: every line outside [`downgrade_body_lines`], E6's own bound read
+    at least as widely. ``#`` comments never reach the AST. A docstring is
+    prose only where E6 blanks it too (see [`_blanked_by_e6`]), and none is
+    once the module names one of [`DOCSTRING_READERS`], as in E6.
+
+    One named exception, where E6 reads MORE than this scan: when E6's lexer
+    cannot lex the module, E6 scans the raw region text, docstrings and ``#``
+    comments included. On source Python accepts, that is a module with an f- or
+    t-string quoting inside a replacement field (``f"{row['id']}"``), which
+    E6's ``format_fields_balance`` refuses to guess the end of. This scan still
+    skips prose there, so a caller that needs the guarantee keeps such
+    f-strings out of the revision, as
+    ``test_coord_session_liveness_01_migration`` checks.
+    """
+    tree = ast.parse(source)
+    lines = source.split("\n")
+    docstrings: set[int] = set()
+    if not any(reader in source for reader in DOCSTRING_READERS):
+        for holder in ast.walk(tree):
+            if not isinstance(
+                holder,
+                ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
+            ):
+                continue
+            head = holder.body[0] if holder.body else None
+            if (
+                isinstance(head, ast.Expr)
+                and isinstance(head.value, ast.Constant)
+                and isinstance(head.value.value, str)
+                and _blanked_by_e6(source, lines, head)
+            ):
+                docstrings.add(id(head.value))
+    skipped = downgrade_body_lines(source)
+    found: list[str] = []
+    for node in ast.walk(tree):
+        first = getattr(node, "lineno", None)
+        if isinstance(first, int):
+            last = getattr(node, "end_lineno", None) or first
+            if all(number in skipped for number in range(first, last + 1)):
+                continue
+        for text_ in _carried_text(node, docstrings):
+            if DESTRUCTIVE_WORD.search(text_):
+                found.append(f"line {first}: {text_!r}")
+    return found
+
+
+#: One example of each token form coord's E6 refuses (``DESTRUCTIVE_TOKENS`` in
+#: qontinui-coord ``crates/coord/src/alembic_repoint_plan.rs``), as one line of
+#: ``upgrade()``.
+E6_FORMS: tuple[str, ...] = (
+    'op.drop_table("t", schema="coord")',
+    'batch_op.drop_column("c")',
+    'drop_table("t")',
+    "sa.schema.DropTable(t)",
+    "DropIndex(ix)",
+    'op.execute("DROP MATERIALIZED VIEW coord.v")',
+    'op.execute("DROP TABLE coord.t")',
+    'op.execute("ALTER TABLE coord.t ALTER COLUMN c DROP DEFAULT")',
+    'op.execute("TRUNCATE coord.t")',
+    'op.execute("DELETE FROM coord.t")',
+    "op.execute(sa.delete(t))",
+    "t.delete()",
+)
+
+
+def synthetic_revision(
+    upgrade_line: str = "pass",
+    *,
+    module_line: str = "",
+    downgrade_body: str = '    op.drop_table("t", schema="coord")\n',
+) -> str:
+    """A revision with ``upgrade_line`` as one line of ``upgrade()``, whose prose
+    (both docstrings, a ``#`` comment) and default ``downgrade()`` body spell
+    destructive SQL that E6 does not read."""
+    return (
+        '"""DROP TABLE coord.t, in the module docstring."""\n'
+        "from alembic import op\n"
+        f"{module_line}\n"
+        "\n"
+        "def upgrade() -> None:\n"
+        '    """DELETE FROM coord.t, in a function docstring."""\n'
+        "    # TRUNCATE coord.t, in a comment.\n"
+        f"    {upgrade_line}\n"
+        "\n"
+        "\n"
+        "def downgrade() -> None:\n"
+        f"{downgrade_body}"
+    )

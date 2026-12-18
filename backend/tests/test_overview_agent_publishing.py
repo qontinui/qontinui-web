@@ -178,7 +178,12 @@ def coord(monkeypatch: pytest.MonkeyPatch, owner) -> FakeCoord:
     fake = FakeCoord()
     fake.user_id = str(owner.id)
     fake.memberships[ADMIN_TOKEN] = [(TENANT_T, ["admin"])]
-    fake.memberships[VIEWER_TOKEN] = [(TENANT_T, ["viewer"])]
+    # A member who may read but not edit. Coord has no ``viewer`` role: the
+    # members page's "Viewer" is the coord role ``operator`` (a team role), and
+    # a role outside the team is refused every read here except a marked one
+    # (plan 2026-11-26-questions-only-another-party-can-answer-have-no-queue-
+    # no-answerer-and-no-visibility, Phase 5; tests/test_overview_outside_read.py).
+    fake.memberships[VIEWER_TOKEN] = [(TENANT_T, ["operator"])]
     fake.memberships[UNLINKED_TOKEN] = (403, "no_linked_operator")
     fake.memberships[OPERATOR_TOKEN] = [(TENANT_T, ["operator"])]
     fake.device_tokens.update(fake.memberships)
@@ -820,6 +825,9 @@ class TestCoordBackedResources:
             ),
             ("PATCH", "/intent-documents/initiative:launch", {"body": "# Again\n"}),
             ("GET", "/change-log?resource=intent_documents", None),
+            # The objectives read is built from the same coord-backed
+            # documents, so it carries their rule.
+            ("GET", "/objectives", None),
         ],
     )
     async def test_every_request_is_refused_before_the_store_runs(
@@ -1210,15 +1218,15 @@ class TestUpsertBySource:
         (controls, separators, format characters outside the allowlist, and the
         reserved default-ignorable unassigned code points) and the format (Cf)
         characters a path may hold are spelled out here independently of
-        pages.py, so that changing either is deliberate."""
+        sourced.py, so that changing either is deliberate."""
         import unicodedata
 
-        from app.overview.pages import _is_path_forbidden_char
+        from app.overview.sourced import is_path_forbidden_char
 
         allowed = {0x00AD, 0x200C, 0x200D, 0x0600, 0x0601, 0x0602, 0x0603}
         allowed |= {0x0604, 0x0605, 0x06DD, 0x070F, 0x0890, 0x0891, 0x08E2}
         allowed |= {0x110BD, 0x110CD}
-        refused = {cp for cp in range(0x110000) if _is_path_forbidden_char(chr(cp))}
+        refused = {cp for cp in range(0x110000) if is_path_forbidden_char(chr(cp))}
         expected = set()
         for cp in range(0x110000):
             category = unicodedata.category(chr(cp))
@@ -1240,9 +1248,9 @@ class TestUpsertBySource:
             f"U+{cp:04X}" for cp in accepted_format ^ allowed
         )
         for cp in (0x0000, 0x0085, 0x2028, 0x2029, 0x200B, 0x200E, 0x202E):
-            assert _is_path_forbidden_char(chr(cp)), f"U+{cp:04X}"
+            assert is_path_forbidden_char(chr(cp)), f"U+{cp:04X}"
         for cp in (0x2060, 0x2066, 0x206A, 0x180E, 0xFEFF, 0xE0001, 0xE0041):
-            assert _is_path_forbidden_char(chr(cp)), f"U+{cp:04X}"
+            assert is_path_forbidden_char(chr(cp)), f"U+{cp:04X}"
 
     async def test_the_repo_and_sha_are_stored_lowercased_and_the_filter_matches(
         self, agent: httpx.AsyncClient
@@ -1627,3 +1635,332 @@ class TestDeviceWritesBeyondPages:
         for response in (estimate, milestone):
             assert response.status_code == 403, response.text
             assert response.json()["detail"]["error"] == "not_permitted"
+
+
+class TestCostLedgerDeviceWrites:
+    """The cost ledger (categories, recurring costs and cost entries) is
+    ``editing_roles`` content (operator decision 2026-11-01: agents enter the
+    project's costs): a device reads and writes it exactly as its owning user
+    would, every write is change-logged against the device, and a device whose
+    user may not edit is refused. A person's own write is unchanged."""
+
+    _RESOURCES = ("cost_categories", "recurring_costs", "cost_entries")
+    #: A harmless edit per resource (a category has no ``notes``).
+    _EDITS: dict[str, dict[str, Any]] = {
+        "cost-categories": {"description": "edited"},
+        "recurring-costs": {"notes": "edited"},
+        "cost-entries": {"notes": "edited"},
+    }
+
+    @staticmethod
+    def _bodies(category_id: str) -> dict[str, dict[str, Any]]:
+        return {
+            "cost-categories": {"name": "Cloud"},
+            "recurring-costs": {
+                "name": "Build server",
+                "amount_micros": 40_000_000,
+                "currency": "EUR",
+                "start_date": "2026-01-10",
+                "category_id": category_id,
+            },
+            "cost-entries": {
+                "incurred_on": "2026-10-20",
+                "description": "Spare SSD",
+                "amount_micros": 89_000_000,
+                "currency": "EUR",
+                "category_id": category_id,
+            },
+        }
+
+    @staticmethod
+    def _person(db: AsyncSession, owner: Any) -> httpx.AsyncClient:
+        """The owner signed in as a person (their cookie; coord's operator
+        door answers admin of TENANT_T), with no device bearer at all."""
+        from app.api.deps import current_active_user_optional
+
+        app = _app(db)
+        app.dependency_overrides[current_active_user_optional] = lambda: owner
+        return _client(app, token=None, cookie=COGNITO_COOKIE)
+
+    async def _seed(self, db: AsyncSession, owner: Any) -> dict[str, dict[str, Any]]:
+        """One record per ledger resource, written by the person."""
+        made: dict[str, dict[str, Any]] = {}
+        async with self._person(db, owner) as person:
+            category = await person.post(
+                f"{API}/cost-categories", json={"name": "Hardware"}
+            )
+            assert category.status_code == 201, category.text
+            made["cost-categories"] = category.json()["item"]
+            bodies = self._bodies(made["cost-categories"]["id"])
+            for path in ("recurring-costs", "cost-entries"):
+                response = await person.post(f"{API}/{path}", json=bodies[path])
+                assert response.status_code == 201, response.text
+                made[path] = response.json()["item"]
+        return made
+
+    async def test_a_device_reads_the_ledger_and_is_offered_its_edit(
+        self, async_db_session, coord: FakeCoord, verified_devices, owner
+    ) -> None:
+        made = await self._seed(async_db_session, owner)
+        async with _client(_app(async_db_session)) as device:
+            for path, record in made.items():
+                listed = await device.get(f"{API}/{path}")
+                assert listed.status_code == 200, listed.text
+                assert [i["id"] for i in listed.json()["items"]] == [record["id"]]
+                assert listed.json()["can_edit"] is True
+                one = await device.get(f"{API}/{path}/{record['id']}")
+                assert one.status_code == 200, one.text
+                assert one.json()["can_edit"] is True
+            summary = await device.get(f"{API}/costs/summary")
+            assert summary.status_code == 200, summary.text
+            catalog = (await device.get(f"{API}/resources")).json()
+        by_name = {r["name"]: r for r in catalog["resources"]}
+        for name in self._RESOURCES:
+            assert by_name[name]["can_edit"] is True, name
+
+    async def test_an_admin_device_creates_updates_and_deletes_the_ledger(
+        self, async_db_session, coord: FakeCoord, verified_devices, owner
+    ) -> None:
+        async with _client(_app(async_db_session)) as device:
+            category = await device.post(
+                f"{API}/cost-categories", json={"name": "Hardware"}
+            )
+            assert category.status_code == 201, category.text
+            made = {"cost-categories": category.json()["item"]}
+            bodies = self._bodies(made["cost-categories"]["id"])
+            for path in ("recurring-costs", "cost-entries"):
+                created = await device.post(f"{API}/{path}", json=bodies[path])
+                assert created.status_code == 201, created.text
+                made[path] = created.json()["item"]
+            for path, record in made.items():
+                edited = await device.patch(
+                    f"{API}/{path}/{record['id']}",
+                    json=self._EDITS[path],
+                    headers={"If-Match": '"1"'},
+                )
+                assert edited.status_code == 200, edited.text
+                # The device acts as its owning user.
+                item = edited.json()["item"]
+                assert item["created_by"] == item["updated_by"] == owner.email
+            # Children before the category they reference.
+            for path in ("cost-entries", "recurring-costs", "cost-categories"):
+                gone = await device.delete(
+                    f"{API}/{path}/{made[path]['id']}", headers={"If-Match": '"2"'}
+                )
+                assert gone.status_code == 204, gone.text
+            served = (
+                await device.get(
+                    f"{API}/change-log", params={"resource": "cost_entries"}
+                )
+            ).json()["entries"]
+        # Every write is attributed to the device it came through.
+        for name in self._RESOURCES:
+            rows = await _rows(async_db_session, name)
+            assert [r.action for r in rows] == ["create", "update", "delete"], name
+            assert all(r.via_device == DEVICE for r in rows), name
+        assert [e["action"] for e in served] == ["delete", "update", "create"]
+        assert {e["via_device"] for e in served} == {str(DEVICE)}
+
+    async def test_a_viewer_device_writes_nothing_to_the_ledger(
+        self, async_db_session, coord: FakeCoord, verified_devices, owner
+    ) -> None:
+        made = await self._seed(async_db_session, owner)
+        logged = {
+            name: len(await _rows(async_db_session, name)) for name in self._RESOURCES
+        }
+        bodies = self._bodies(made["cost-categories"]["id"])
+        attempts: list[httpx.Response] = []
+        async with _client(_app(async_db_session), token=VIEWER_TOKEN) as viewer:
+            for path, record in made.items():
+                item = f"{API}/{path}/{record['id']}"
+                attempts += [
+                    await viewer.post(f"{API}/{path}", json=bodies[path]),
+                    await viewer.patch(
+                        item, json=self._EDITS[path], headers={"If-Match": '"1"'}
+                    ),
+                    await viewer.delete(item, headers={"If-Match": '"1"'}),
+                ]
+                listed = await viewer.get(f"{API}/{path}")
+                assert listed.json()["can_edit"] is False
+        assert len(attempts) == 9
+        for response in attempts:
+            assert response.status_code == 403, response.text
+            assert response.json()["detail"]["error"] == "not_permitted"
+        for name in self._RESOURCES:
+            assert len(await _rows(async_db_session, name)) == logged[name], name
+
+    async def test_a_person_still_writes_the_ledger(
+        self, async_db_session, coord: FakeCoord, verified_devices, owner
+    ) -> None:
+        made = await self._seed(async_db_session, owner)
+        async with self._person(async_db_session, owner) as person:
+            for path, record in made.items():
+                edited = await person.patch(
+                    f"{API}/{path}/{record['id']}",
+                    json=self._EDITS[path],
+                    headers={"If-Match": '"1"'},
+                )
+                assert edited.status_code == 200, edited.text
+            # Children before the category they reference.
+            for path in ("cost-entries", "recurring-costs", "cost-categories"):
+                gone = await person.delete(
+                    f"{API}/{path}/{made[path]['id']}", headers={"If-Match": '"2"'}
+                )
+                assert gone.status_code == 204, gone.text
+        for name in self._RESOURCES:
+            rows = await _rows(async_db_session, name)
+            assert [r.action for r in rows] == ["create", "update", "delete"], name
+            assert all(r.via_device is None for r in rows), name
+        assert coord.calls_to("/coord/devices/me/memberships") == []
+        assert verified_devices.calls == []  # type: ignore[attr-defined]
+
+
+# ===========================================================================
+# The spend agent door — ``spend_admin`` admits an admin's paired device
+# (plan 2026-10-03-provider-reported-spend-collection-alerts-and-mobile;
+# coord finding 548c4034-ec90-46a1-8378-4de2be102487)
+# ===========================================================================
+
+SPEND = f"{API}/spend"
+
+
+class TestSpendAgentDoor:
+    """Vendors, spend rules and import tokens are ``spend_admin``: an admin's
+    device writes them, every write names the device, an operator's device
+    is refused, and the settings stay person-only."""
+
+    async def test_an_admin_device_configures_spend_end_to_end(
+        self, agent: httpx.AsyncClient, async_db_session
+    ) -> None:
+        vendor = await agent.post(
+            f"{SPEND}/vendors",
+            json={
+                "name": "GitHub",
+                "category": "source_hosting",
+                "connector": "github_billing",
+                "connector_config": {"org": "example-org"},
+            },
+        )
+        assert vendor.status_code == 201, vendor.text
+        vendor_id = vendor.json()["item"]["id"]
+
+        rule = await agent.post(
+            f"{SPEND}/rules",
+            json={
+                "vendor_id": vendor_id,
+                "monthly_ceiling_micros": 750_000_000,
+                "mtd_thresholds_pct": [50, 75, 90, 100],
+                "daily_abs_micros": 50_000_000,
+            },
+        )
+        assert rule.status_code == 201, rule.text
+
+        minted = await agent.post(
+            f"{SPEND}/import-tokens", json={"name": "fleet importer"}
+        )
+        assert minted.status_code == 201, minted.text
+        token, token_id = minted.json()["token"], minted.json()["id"]
+        assert (await agent.get(f"{SPEND}/import-tokens")).status_code == 200
+        revoked = await agent.delete(f"{SPEND}/import-tokens/{token_id}")
+        assert revoked.status_code == 204, revoked.text
+
+        for resource, actions in (
+            ("vendors", ["create"]),
+            ("spend_rules", ["create"]),
+            ("spend_import_tokens", ["create", "delete"]),
+        ):
+            rows = await _rows(async_db_session, resource)
+            assert [r.action for r in rows] == actions, resource
+            assert all(r.via_device == DEVICE for r in rows), resource
+            assert all(r.via_session == SESSION for r in rows), resource
+            # The token's value is never audited, only its read shape.
+            assert all(token not in repr((r.before, r.after)) for r in rows)
+
+    async def test_the_catalog_offers_spend_edits_to_an_admin_device(
+        self, agent: httpx.AsyncClient
+    ) -> None:
+        catalog = (await agent.get(f"{API}/resources")).json()
+        by_name = {r["name"]: r for r in catalog["resources"]}
+        assert by_name["vendors"]["can_edit"] is True
+        assert by_name["spend_rules"]["can_edit"] is True
+        assert by_name["settings"]["can_edit"] is False
+
+    async def test_an_operator_device_is_refused_every_spend_write(
+        self, async_db_session, coord: FakeCoord, verified_devices
+    ) -> None:
+        async with _client(_app(async_db_session), token=OPERATOR_TOKEN) as device:
+            vendor = await device.post(
+                f"{SPEND}/vendors", json={"name": "X", "category": "other"}
+            )
+            token = await device.post(f"{SPEND}/import-tokens", json={"name": "t"})
+            listed = await device.get(f"{SPEND}/import-tokens")
+        for response in (vendor, token, listed):
+            assert response.status_code == 403, response.text
+            assert _code(response) == "not_permitted"
+        assert await _rows(async_db_session, "vendors") == []
+        assert await _rows(async_db_session, "spend_import_tokens") == []
+
+    async def test_editing_roles_does_not_widen_spend_admin(
+        self, async_db_session, coord: FakeCoord, verified_devices
+    ) -> None:
+        """A project whose editing_roles admits ``operator`` still keeps spend
+        configuration admin-only."""
+        from app.models.overview import OverviewSettings
+
+        async_db_session.add(
+            OverviewSettings(tenant_id=TENANT_T, editing_roles=["admin", "operator"])
+        )
+        await async_db_session.commit()
+        async with _client(_app(async_db_session), token=OPERATOR_TOKEN) as device:
+            vendor = await device.post(
+                f"{SPEND}/vendors", json={"name": "X", "category": "other"}
+            )
+        assert vendor.status_code == 403, vendor.text
+        assert _code(vendor) == "not_permitted"
+
+    async def test_an_admin_device_still_cannot_touch_the_settings(
+        self, agent: httpx.AsyncClient
+    ) -> None:
+        response = await agent.put(
+            f"{API}/settings", json={"editing_roles": ["admin", "operator"]}
+        )
+        assert response.status_code == 403, response.text
+        assert _code(response) == "device_not_supported_for_project_admin"
+
+    async def test_a_superuser_device_without_admin_gets_no_staff_bypass(
+        self, async_db_session, coord: FakeCoord, verified_devices, owner
+    ) -> None:
+        owner.is_superuser = True
+        await async_db_session.commit()
+        async with _client(_app(async_db_session), token=OPERATOR_TOKEN) as device:
+            vendor = await device.post(
+                f"{SPEND}/vendors", json={"name": "X", "category": "other"}
+            )
+            token = await device.post(f"{SPEND}/import-tokens", json={"name": "t"})
+        for response in (vendor, token):
+            assert response.status_code == 403, response.text
+            assert _code(response) == "not_permitted"
+
+    async def test_an_unbound_tenant_is_refused_on_the_spend_doors(
+        self, async_db_session, coord: FakeCoord, verified_devices
+    ) -> None:
+        async with _client(_app(async_db_session), tenant=TENANT_T2) as device:
+            vendor = await device.post(
+                f"{SPEND}/vendors", json={"name": "X", "category": "other"}
+            )
+            token = await device.post(f"{SPEND}/import-tokens", json={"name": "t"})
+        for response in (vendor, token):
+            assert response.status_code == 403, response.text
+            assert _code(response) == "tenant_not_bound"
+
+    async def test_a_team_members_device_reads_spend_configuration(
+        self, async_db_session, coord: FakeCoord, verified_devices
+    ) -> None:
+        """A device is its user: a team member who reads spend configuration
+        in a browser reads it through their device too (no longer refused
+        outright as it was under ``project_admin``)."""
+        async with _client(_app(async_db_session), token=OPERATOR_TOKEN) as device:
+            vendors = await device.get(f"{SPEND}/vendors")
+            rules = await device.get(f"{SPEND}/rules")
+        assert vendors.status_code == 200, vendors.text
+        assert rules.status_code == 200, rules.text

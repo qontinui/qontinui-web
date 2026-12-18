@@ -72,7 +72,8 @@ const LABEL = "GitHub-hosted CI";
  * - **Writes** — `On` / `Off` through that dial. Turning
  *   it OFF asks for a reason first, because off is the change that can stop a
  *   tenant's CI when it has no self-hosted runners; the reason becomes the
- *   write's `change_note` (the `DeviceDrainControl` precedent).
+ *   write's `change_note` (the precedent the Machine Maintenance levers set:
+ *   no pause without a reason).
  * - **Repo rows** — the effective value and where it comes from, and an
  *   `Inherit` / `On` / `Off` control that writes the repo band (`inherit`
  *   clears the override).
@@ -86,7 +87,7 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
   const tenant = useTenantFleetPolicyDial<HostedCiLevel>(
     GITHUB_HOSTED_CI_DOMAIN,
     LABEL,
-    "coord"
+    "coord resolves"
   );
   const { reload: reloadCi, appliedTicket, issuedTicket } = ci;
   const { reload: reloadTenant, setLevel, lastWrite } = tenant;
@@ -195,6 +196,13 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
   const reposUnknown =
     readIsUnknown(ci.view !== null, ci.error !== null) ||
     listUnknownReason !== null;
+  // The PRE-READ arm. Before the first aggregate read lands, `readIsUnknown`
+  // is false by contract and `summarizeRepos([])` would paint
+  // `repos on 0 · off 0` — a measured-looking zero, in neutral styling, over
+  // a read that has not answered (and the header stays visible while the
+  // panel is folded). It renders the unknown arm's amber dash instead, as the
+  // tenant badge beside it already does for a null level.
+  const reposUnread = ci.view === null && ci.error === null;
 
   return (
     <CollapsiblePanel
@@ -219,11 +227,16 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
           </Badge>
           <Badge
             variant="outline"
-            className={`text-[10px] ${reposUnknown || summary.unknown > 0 || stale ? UNKNOWN_AMBER : ""}`}
+            className={`text-[10px] ${reposUnknown || reposUnread || summary.unknown > 0 || stale ? UNKNOWN_AMBER : ""}`}
             data-testid="github-hosted-ci-summary-repos"
             data-stale={stale ? "true" : undefined}
+            title={
+              reposUnread
+                ? "nothing has answered yet; this is a dash, not a zero"
+                : undefined
+            }
           >
-            {reposUnknown
+            {reposUnknown || reposUnread
               ? `repos ${UNKNOWN_DASH}`
               : `repos on ${summary.on} · off ${summary.off}` +
                 (summary.unknown > 0 ? ` · unknown ${summary.unknown}` : "")}

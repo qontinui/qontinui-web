@@ -1,0 +1,898 @@
+{
+  "$extensions": {
+    "qontinui": {
+      "name": "qontinui-web",
+      "import": [
+        {
+          "package": "@qontinui/design-tokens",
+          "ref": "415be4535ac4deae2201ed4601084b4a948eef10",
+          "groups": [
+            "color",
+            "typeScale",
+            "fontWeights",
+            "lineHeights",
+            "letterSpacings",
+            "durations",
+            "easings",
+            "reducedMotion"
+          ]
+        }
+      ]
+    }
+  },
+  "color": {
+    "text": {
+      "tertiary": {
+        "$type": "color",
+        "$value": "{color.text.muted}",
+        "$description": "Resolves to the declared role text.muted. Every tertiary use on this app is a chart label, tick or fallback series colour, which is a label role. Policy decision 2026-12-04 (session 14f25445, finding 3a1e62fc), recorded in coord domain_spec/visual-system section 'Decided by policy 2026-12-04': the palette authority @qontinui/design-tokens has no tertiary role, and its text.muted is documented as 'labels, hints, disabled'. Known divergence: src/config/theme.ts still renders #A1A1AA, so the app has not followed yet (domain_spec/visual-system, Known divergence item 4).",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "disabled": {
+        "$type": "color",
+        "$value": "{color.text.muted}",
+        "$description": "Resolves to the declared role text.muted, deliberately the same grey as muted text: a disabled control is told apart by non-colour cues (aria-disabled, cursor, the kit's state contract), and WCAG 1.4.3 exempts inactive controls from the contrast floor. Policy decision 2026-12-04 (session 14f25445, finding 3a1e62fc), recorded in coord domain_spec/visual-system section 'Decided by policy 2026-12-04': the palette authority @qontinui/design-tokens has no disabled role, and its text.muted is documented as 'labels, hints, disabled'. Known divergence: src/config/theme.ts still renders #52525B, so the app has not followed yet (domain_spec/visual-system, Known divergence item 4).",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      }
+    },
+    "logo": {
+      "cyan": {
+        "$type": "color",
+        "$value": "#2dc1ec",
+        "$description": "Approximated from the Q logo's cyan (public/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "cyan-ink": {
+        "$type": "color",
+        "$value": "#0b7ea3",
+        "$description": "A darker cyan from the same hue, for text on the light page (at least 4.5:1 on white). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "blue": {
+        "$type": "color",
+        "$value": "#256eba",
+        "$description": "Approximated from the Q logo's blue (public/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "blue-ink": {
+        "$type": "color",
+        "$value": "#1f5fa3",
+        "$description": "A darker blue from the same hue, for text on the light page (at least 4.5:1 on white). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "indigo": {
+        "$type": "color",
+        "$value": "#6647c1",
+        "$description": "Approximated from the Q logo's indigo (public/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "indigo-ink": {
+        "$type": "color",
+        "$value": "#5638ad",
+        "$description": "A darker indigo from the same hue, for text on the light page (at least 4.5:1 on white). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "violet": {
+        "$type": "color",
+        "$value": "#8c18b3",
+        "$description": "Approximated from the Q logo's violet (public/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "violet-ink": {
+        "$type": "color",
+        "$value": "#7d14a0",
+        "$description": "A darker violet from the same hue, for text on the light page (at least 4.5:1 on white). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "magenta": {
+        "$type": "color",
+        "$value": "#c92cc6",
+        "$description": "Approximated from the Q logo's magenta (public/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "magenta-ink": {
+        "$type": "color",
+        "$value": "#a8209f",
+        "$description": "A darker magenta from the same hue, for text on the light page (at least 4.5:1 on white). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "blue-deep": {
+        "$type": "color",
+        "$value": "#1b528e",
+        "$description": "The pressed/hover state of a logo-blue button. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      }
+    },
+    "landing": {
+      "paper": {
+        "$type": "color",
+        "$value": "#ffffff",
+        "$description": "The light public page's ground. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "paper-alt": {
+        "$type": "color",
+        "$value": "#f5f7fd",
+        "$description": "An alternate band on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "ink": {
+        "$type": "color",
+        "$value": "#11142a",
+        "$description": "Headings and strong text on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "ink-secondary": {
+        "$type": "color",
+        "$value": "#434962",
+        "$description": "Body text on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "ink-tertiary": {
+        "$type": "color",
+        "$value": "#646c87",
+        "$description": "Captions and labels on the light public page (at least 4.5:1 on paper and paper-alt). Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "rule": {
+        "$type": "color",
+        "$value": "#e3e7f1",
+        "$description": "Hairlines on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "rule-strong": {
+        "$type": "color",
+        "$value": "#cdd4e4",
+        "$description": "Stronger rules and non-text ticks on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "night": {
+        "$type": "color",
+        "$value": "#eceffb",
+        "$description": "Shading for night hours behind a chart on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "bezel": {
+        "$type": "color",
+        "$value": "#1b1e33",
+        "$description": "A phone frame around a screenshot on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "tip-muted": {
+        "$type": "color",
+        "$value": "#c8cbe0",
+        "$description": "Secondary text inside a dark tooltip on the light public page. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      }
+    }
+  },
+  "type": {
+    "unit": {
+      "$type": "number",
+      "$value": 0.5,
+      "$extensions": {
+        "qontinui": {
+          "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+        }
+      }
+    },
+    "weight": {
+      "medium": {
+        "$type": "fontWeight",
+        "$value": 500,
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      }
+    },
+    "leading": {
+      "body": {
+        "$type": "number",
+        "$value": 1.5,
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      }
+    },
+    "family": {
+      "sans": {
+        "$type": "fontFamily",
+        "$extensions": {
+          "qontinui": {
+            "source": "undeclared"
+          }
+        }
+      }
+    },
+    "tracking": {
+      "tighter": {
+        "$type": "dimension",
+        "$value": {
+          "value": -0.05,
+          "unit": "em"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "tight": {
+        "$type": "dimension",
+        "$value": {
+          "value": -0.025,
+          "unit": "em"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      }
+    }
+  },
+  "space": {
+    "unit": {
+      "$type": "dimension",
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$extensions": {
+        "qontinui": {
+          "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+        }
+      }
+    },
+    "scale": {
+      "0": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 0,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "0-5": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 0.5,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "1": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 1,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "1-5": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 1.5,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "2": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 2,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "3": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 3,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "4": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 4,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "5": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 5,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "6": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 6,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "8": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 8,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "10": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 10,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "12": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 12,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "16": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 16,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "20": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 20,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "24": {
+        "$type": "dimension",
+        "$extensions": {
+          "qontinui": {
+            "source": "derived(spacing-multiple)",
+            "derive": {
+              "rule": "spacing-multiple",
+              "base": 4,
+              "multiple": 24,
+              "unit": "px"
+            }
+          }
+        }
+      },
+      "px": {
+        "$type": "dimension",
+        "$value": {
+          "value": 1,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      }
+    },
+    "radius": {
+      "none": {
+        "$type": "dimension",
+        "$value": {
+          "value": 0,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "sm": {
+        "$type": "dimension",
+        "$value": {
+          "value": 2,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "default": {
+        "$type": "dimension",
+        "$value": {
+          "value": 4,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "md": {
+        "$type": "dimension",
+        "$value": {
+          "value": 6,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "lg": {
+        "$type": "dimension",
+        "$value": {
+          "value": 8,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "xl": {
+        "$type": "dimension",
+        "$value": {
+          "value": 12,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "2xl": {
+        "$type": "dimension",
+        "$value": {
+          "value": 16,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "3xl": {
+        "$type": "dimension",
+        "$value": {
+          "value": 24,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "full": {
+        "$type": "dimension",
+        "$value": {
+          "value": 9999,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      }
+    },
+    "depth": {
+      "none": {
+        "$type": "shadow",
+        "$value": "none",
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "sm": {
+        "$type": "shadow",
+        "$value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "md": {
+        "$type": "shadow",
+        "$value": "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "lg": {
+        "$type": "shadow",
+        "$value": "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "glow-primary": {
+        "$type": "shadow",
+        "$value": {
+          "color": "{color.glow.primary}",
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 0,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 12,
+            "unit": "px"
+          }
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "glow-secondary": {
+        "$type": "shadow",
+        "$value": {
+          "color": "{color.glow.secondary}",
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 0,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 12,
+            "unit": "px"
+          }
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "glow-success": {
+        "$type": "shadow",
+        "$value": {
+          "color": "{color.glow.success}",
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 0,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 12,
+            "unit": "px"
+          }
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      }
+    }
+  },
+  "layout": {
+    "breakpoint": {
+      "sm": {
+        "$type": "dimension",
+        "$value": {
+          "value": 640,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "md": {
+        "$type": "dimension",
+        "$value": {
+          "value": 768,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "lg": {
+        "$type": "dimension",
+        "$value": {
+          "value": 1024,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "xl": {
+        "$type": "dimension",
+        "$value": {
+          "value": 1280,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "2xl": {
+        "$type": "dimension",
+        "$value": {
+          "value": 1536,
+          "unit": "px"
+        },
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      }
+    }
+  },
+  "states": {
+    "contract": {
+      "required": {
+        "$type": "string",
+        "$value": "default hover focus-visible active disabled loading error selected",
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      }
+    }
+  },
+  "budgets": {
+    "density": {
+      "max_interactive_per_viewport": {
+        "$type": "number",
+        "$value": 40,
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      },
+      "operate": {
+        "min_records_visible": {
+          "$type": "number",
+          "$value": 15,
+          "$extensions": {
+            "qontinui": {
+              "source": "authored(qontinui/qontinui-design-kit#10)",
+              "viewport": "1920x1080"
+            }
+          }
+        }
+      }
+    },
+    "first_viewport": {
+      "max_text_blocks": {
+        "$type": "number",
+        "$value": 24,
+        "$extensions": {
+          "qontinui": {
+            "source": "authored(89e57068-7822-4f53-adaf-7a2a736baddd)"
+          }
+        }
+      }
+    }
+  }
+}
