@@ -114,9 +114,11 @@ The CHECK is declared INLINE on the ``ADD COLUMN IF NOT EXISTS``, not as a
 separate ``ADD CONSTRAINT``, so the upgrade can run again over the schema it
 built: ``IF NOT EXISTS`` skips a present column together with its inline
 constraints. A separate ``ADD CONSTRAINT`` has no ``IF NOT EXISTS`` form, so
-such a re-run fails on the existing name (``DuplicateObject``), and its only
-guard, a ``DO`` block, is a form coord's migration classifier refuses. The
-re-run is not hypothetical:
+an unguarded re-run fails on the existing name (``DuplicateObject``).
+Guarding it takes either a ``DO`` block, which coord's migration classifier
+refuses, or a Python-side catalog read (``sa.inspect(op.get_bind())``),
+which the classifier admits but which adds a code path the inline form does
+not need. The re-run is not hypothetical:
 ``tests/test_plan_library_13_search_tsv_and_slug_trgm_migration.py`` stamps a
 database back to an older revision and upgrades it to head again, replaying
 every later revision, this one included.
@@ -161,7 +163,8 @@ present column with its inline CHECK, and ``COMMENT ON`` sets the same text
 again. That covers a run that died partway (it left nothing: the statements
 commit in one transaction with the version stamp) and a re-run after an
 ``alembic stamp`` back to an older revision. The one shape it cannot repair is
-a column that exists WITHOUT the CHECK, which no revision but this one creates.
+a column that exists WITHOUT the CHECK. No revision creates one: this one adds
+the column and its CHECK in one statement.
 
 Ordering
 ========
