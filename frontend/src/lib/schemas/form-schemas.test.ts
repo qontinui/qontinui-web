@@ -1,9 +1,11 @@
 /**
- * The messages a user reads under a field on /profile, and on the change
- * password form, for the same invalid inputs.
+ * The messages a user reads under a field on /profile
+ * (updateProfileFormSchema), and the ones changePasswordFormSchema gives, for
+ * the same invalid inputs. The plan names both as the schemas /profile uses;
+ * no component mounts changePasswordFormSchema today.
  *
  * Every expected path and message below was recorded on the zod 3 merge-base
- * before the zod 4 port, and the file is unchanged across it (plan
+ * before the zod 4 port, and no assertion changed across it (plan
  * 2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes,
  * Phase 8). The resolver cases go through `zodResolver`, the same call
  * profile-form.tsx makes, so they read what react-hook-form puts under a
