@@ -40158,10 +40158,6 @@
                 "type": "string"
               },
               {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
                 "type": "null"
               }
             ],
@@ -40894,6 +40890,10 @@
                   "role_closes_agent_lane",
                   "at_capacity"
                 ],
+                "type": "string"
+              },
+              {
+                "minLength": 1,
                 "type": "string"
               },
               {
