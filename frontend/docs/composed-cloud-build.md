@@ -310,7 +310,7 @@ What remains is not a gap but a **symmetric coupling**, and it is intended:
 Neither job pins a SHA, deliberately — a pin would make each gate go stale
 silently, and drift against the other repo's `main` is the thing they exist to
 report. (qontinui-web reads cloud-control's `main` once per run, in the
-`cloud-control-head` job, so its composed build and all four composed unit
+`cloud-control-head` job, so its composed build and all six composed unit
 shards test the same commit: one read of the moving branch, not a pin.) The
 consequence is that a route addition is red on both sides at once
 until one lands, which is why _Adding a route_ still says to land cloud-control
@@ -564,8 +564,8 @@ before adding a step, because two of the cells that look like coverage are not.
 
 | Lane                                                      | Shape             | lint               | type-check                           | unit tests                                                                           | build |
 | --------------------------------------------------------- | ----------------- | ------------------ | ------------------------------------ | ------------------------------------------------------------------------------------ | ----- |
-| **qontinui-web** Actions — `lint-and-typecheck`           | OSS-only          | ✅                 | ✅                                   | ✅ in its own jobs: four `unit-oss` shards, one verdict `Unit tests (OSS)`           | —     |
-| **qontinui-web** Actions — `composed-cloud-build`         | composed          | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ in its own jobs: four `unit-composed` shards, one verdict `Unit tests (composed)` | ✅    |
+| **qontinui-web** Actions — `lint-and-typecheck`           | OSS-only          | ✅                 | ✅                                   | ✅ in its own jobs: six `unit-oss` shards, one verdict `Unit tests (OSS)`            | —     |
+| **qontinui-web** Actions — `composed-cloud-build`         | composed          | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ in its own jobs: six `unit-composed` shards, one verdict `Unit tests (composed)`  | ✅    |
 | **qontinui-web** local-CI (`.qontinui/ci.toml`)           | both, in sequence | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅                                                                                   | ✅    |
 | **qontinui-cloud-control** Actions — `composed-typecheck` | composed          | —                  | ✅                                   | ✅                                                                                   | —     |
 | **qontinui-cloud-control** local-CI (`.qontinui/ci.toml`) | —                 | —                  | —                                    | —                                                                                    | —     |
