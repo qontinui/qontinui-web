@@ -122,7 +122,6 @@
     "@eslint/eslintrc": "^3",
     "@next/bundle-analyzer": "^15.5.12",
     "@playwright/test": "^1.48.0",
-    "@qontinui/ui-bridge-eslint-plugin": "^0.1.0",
     "@qontinui/ui-bridge-headless": "^0.8.1",
     "@qontinui/ui-bridge-wrapper": "^0.14.0",
     "@tailwindcss/postcss": "^4",
@@ -139,7 +138,6 @@
     "ajv": "^8.20.0",
     "eslint": "^9",
     "eslint-config-next": "15.5.9",
-    "glob": "^13.0.6",
     "husky": "^9.1.7",
     "lint-staged": "^15.5.2",
     "openapi-typescript": "^7.10.0",
@@ -159,12 +157,24 @@
       "prettier --write"
     ]
   },
+  "//": {
+    "overrides": {
+      "@ts-morph/common > minimatch": "minimatch GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (Dependabot #472, #508): no 10.x minimatch is fixed, and @ts-morph/common 0.28.x declares ^10.0.1. @ts-morph/common 0.29.1 declares minimatch ^11.0.1 (0.29.0 still declares ^10.0.1), and ts-morph 28 takes ~0.29.0. Delete once @qontinui/ui-bridge-auto declares ts-morph ^28 and the lock holds @ts-morph/common 0.29.1 or later with minimatch 11.0.8 or later under it. Plan 2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes, Phase 5.",
+      "@tailwindcss/typography > postcss-selector-parser": "postcss-selector-parser GHSA-rj75-hqrm-r3gf (Dependabot #453): @tailwindcss/typography 0.5.20, the latest, pins 6.0.10 exactly. The advisory's fixed releases are 6.1.5 on the 6.x line and 7.1.6 on the 7.x line. Delete once a typography release declares a range that resolves to one of those or later, and the lock holds that version there. Same plan, Phase 5."
+    }
+  },
   "overrides": {
     "next": {
       "postcss": "^8.5.10"
     },
     "monaco-editor": {
       "dompurify": "^3.4.0"
+    },
+    "@ts-morph/common": {
+      "minimatch": "^11.0.8"
+    },
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.5"
     }
   }
 }
