@@ -372,7 +372,8 @@ def _assert_present(engine: Engine) -> None:
     assert _constraint_validated(engine) is True, (
         "the CHECK is declared inline on the ADD COLUMN, which validates it "
         "when the column is added; a NOT VALID CHECK means a separate "
-        "ADD CONSTRAINT, which a re-run over this schema cannot replay"
+        "ADD CONSTRAINT, which an unguarded re-run over this schema cannot "
+        "replay"
     )
 
 
