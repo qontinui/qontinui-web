@@ -9,11 +9,13 @@ Phase 1 of plan ``2026-11-22-overlord-intervention-label-written-marker`` adds
 2. **Nullable with no DEFAULT and no backfill.** NULL means "unknown: written
    by a coord build that predates the marker"; a pre-migration row keeps NULL.
 3. **The CHECK refuses ``label_written = true`` with ``label_source`` NULL**
-   and admits ``false`` (and NULL) with ``label_source`` NULL. It is added
-   ``NOT VALID``, which skips only the existing-row scan: it is still enforced
-   on every row written after the upgrade, and the live walk proves both.
-   ``ADD COLUMN IF NOT EXISTS`` and ``ADD CONSTRAINT ... NOT VALID`` are the
-   forms coord's migration classifier proves additive-safe.
+   and admits ``false`` (and NULL) with ``label_source`` NULL; the live walk
+   proves both. It is declared INLINE on the ``ADD COLUMN IF NOT EXISTS``, a
+   form coord's migration classifier admits, so the whole upgrade re-runs as a
+   no-op over the schema it built, including after an ``alembic stamp`` back
+   to the parent. A separate ``ADD CONSTRAINT`` fails that re-run on the
+   existing name, and ``test_plan_library_13_search_tsv_and_slug_trgm_migration``
+   replays every later revision exactly that way.
 4. **Every ``op.execute`` is one static literal**, and DROPs live only in
    ``downgrade()``.
 5. **Up -> down -> up leaves no residue and keeps pre-existing rows.**
@@ -159,22 +161,22 @@ def test_upgrade_emits_the_column_comment_and_check(
     table, column, sql_type = module._ADDED_COLUMN
     statements = [collapsed(s) for s in _recorded_sql(monkeypatch, "upgrade")]
     assert statements[0] == _LOCK_BOUND, statements
-    # Names-as-data: the constants and the static SQL agree. The guards are
+    # Names-as-data: the constants and the static SQL agree. The guard is
     # pinned too: coord's migration classifier refuses an ADD COLUMN without
-    # IF NOT EXISTS and an ADD CONSTRAINT without NOT VALID, and holds the PR.
+    # IF NOT EXISTS and holds the PR. The CHECK rides the guarded ADD, so a
+    # re-run skips both; a separate ADD CONSTRAINT would fail that re-run.
     assert (
         f"ALTER TABLE {_SCHEMA}.{table} ADD COLUMN IF NOT EXISTS {column} {sql_type}"
+        f" CONSTRAINT {module._CHECK_NAME}"
+        f" CHECK ({column} IS NOT TRUE OR label_source IS NOT NULL)"
     ) in statements
     assert any(
         s.startswith(f"COMMENT ON COLUMN {_SCHEMA}.{table}.{column} IS")
         for s in statements
     ), statements
-    assert (
-        f"ALTER TABLE {_SCHEMA}.{table} ADD CONSTRAINT {module._CHECK_NAME} CHECK "
-        f"({column} IS NOT TRUE OR label_source IS NOT NULL) NOT VALID"
-    ) in statements
+    assert not any("ADD CONSTRAINT" in s for s in statements), statements
     assert sum("ADD COLUMN" in s for s in statements) == 1
-    assert len(statements) == 4, statements  # lock, add, comment, check
+    assert len(statements) == 3, statements  # lock, add with its check, comment
 
 
 def test_downgrade_drops_check_then_column(
@@ -198,7 +200,16 @@ def test_upgrade_never_drops_backfills_or_defaults(
     assert not backfill_statements(statements), (
         "the revision backfills; the Design decision rejected a backfill (D)"
     )
-    found = forbidden_add_clauses(alter_statement(statements, _SCHEMA, _TABLE, "ADD"))
+    add = alter_statement(statements, _SCHEMA, _TABLE, "ADD")
+    # The inline CHECK is the one clause the ADD carries by design (pinned
+    # exactly by test_upgrade_emits_the_column_comment_and_check). Its
+    # expression says IS NOT NULL, so the expression is cut out before the
+    # scan instead of being read as a NOT NULL column clause.
+    assert collapsed(add).upper().count("CHECK") == 1, add
+    column_clauses = re.sub(r"\bCHECK\s*\([^()]*\)", "", add)
+    found = forbidden_add_clauses(
+        column_clauses, ("NOT NULL", "DEFAULT", "REFERENCES", "UNIQUE")
+    )
     assert not found, (
         f"the ADD carries {found}; NULL means 'unknown: written by a coord build "
         "that predates the marker' and pre-migration rows must stay NULL"
@@ -358,9 +369,10 @@ def _assert_present(engine: Engine) -> None:
     assert default is None, default
     assert column_comment(engine, _TABLE, _COLUMN) == _expected_comment()
     assert _constraint_count(engine) == 1
-    assert _constraint_validated(engine) is False, (
-        "the CHECK must be added NOT VALID: coord's classifier refuses an "
-        "ADD CONSTRAINT that validates every existing row under the lock"
+    assert _constraint_validated(engine) is True, (
+        "the CHECK is declared inline on the ADD COLUMN, which validates it "
+        "when the column is added; a NOT VALID CHECK means a separate "
+        "ADD CONSTRAINT, which a re-run over this schema cannot replay"
     )
 
 
@@ -390,9 +402,7 @@ def test_up_down_up_constraint_and_existing_rows() -> None:
             is None
         ), "a pre-migration row must read NULL (unknown), not a default"
 
-        # The CHECK refuses "wrote a label" with no stored source. It is NOT
-        # VALID (asserted in _assert_present), so this refusal is the proof
-        # that NOT VALID skipped only the existing-row scan, not enforcement.
+        # The CHECK refuses "wrote a label" with no stored source.
         with pytest.raises(IntegrityError) as caught, engine.begin() as conn:
             conn.execute(_INSERT, _row(tenant, labelled=False, written=True))
         assert _CHECK in str(caught.value), str(caught.value)
@@ -438,3 +448,43 @@ def test_up_down_up_constraint_and_existing_rows() -> None:
             )
             == 0
         ), "re-upgrade must not backfill"
+
+
+def test_a_rerun_after_a_stamp_back_to_the_parent_is_a_no_op() -> None:
+    """Upgrade, stamp back to the parent, upgrade again: the replay a later
+    revision's test performs (``test_plan_library_13_search_tsv_and_slug_trgm_
+    migration`` stamps back and upgrades to head) must succeed over the schema
+    this revision already built, and leave the column, its comment, its CHECK
+    and the rows exactly as they were."""
+    admin_url = _admin_url_or_skip()
+    with ephemeral_database(admin_url, "overlord06r") as (engine, db_url):
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+        _assert_present(engine)
+        tenant = uuid.uuid4()
+        rows = [
+            _row(tenant, labelled=True, written=True),
+            _row(tenant, labelled=False, written=False),
+            _row(tenant, labelled=False, written=None),
+        ]
+        with engine.begin() as conn:
+            for params in rows:
+                conn.execute(_INSERT, params)
+
+        run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+
+        _assert_present(engine)
+        assert scalar(engine, "SELECT version_num FROM alembic_version") == _REVISION_ID
+        for params in rows:
+            assert (
+                scalar(
+                    engine,
+                    "SELECT label_written FROM coord.overlord_interventions "
+                    "WHERE id = :id",
+                    id=params["id"],
+                )
+                is params["written"]
+            ), "the replay changed a row"
+        with pytest.raises(IntegrityError) as caught, engine.begin() as conn:
+            conn.execute(_INSERT, _row(tenant, labelled=False, written=True))
+        assert _CHECK in str(caught.value), str(caught.value)

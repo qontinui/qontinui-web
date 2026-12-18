@@ -110,10 +110,23 @@ labelling branch, so the CHECK refuses only a writer bug. ``false`` and NULL
 are unconstrained: an unlabelled row has no source. ``label_source`` and its
 value set are ``overlord_02_four_class_vocabulary``'s.
 
-The CHECK is added ``NOT VALID``. PostgreSQL then skips only the scan that
-checks the rows already in the table, and it enforces the CHECK on every row
-inserted or updated from then on. That scan could find nothing here: the column
-is new, so every existing row holds NULL, which satisfies the CHECK.
+The CHECK is declared INLINE on the ``ADD COLUMN IF NOT EXISTS``, not as a
+separate ``ADD CONSTRAINT``, so the upgrade can run again over the schema it
+built: ``IF NOT EXISTS`` skips a present column together with its inline
+constraints. A separate ``ADD CONSTRAINT`` has no ``IF NOT EXISTS`` form, so
+such a re-run fails on the existing name (``DuplicateObject``), and its only
+guard, a ``DO`` block, is a form coord's migration classifier refuses. The
+re-run is not hypothetical:
+``tests/test_plan_library_13_search_tsv_and_slug_trgm_migration.py`` stamps a
+database back to an older revision and upgrades it to head again, replaying
+every later revision, this one included.
+
+PostgreSQL validates an inline CHECK when it adds the column: one scan of the
+rows already in the table, under the ADD's ACCESS EXCLUSIVE lock, with no
+rewrite. The column is new, so every one of those rows holds NULL, which
+satisfies the CHECK, and the table is small (a few hundred rows on
+2026-11-16, per the finding above). PostgreSQL does not confine a column CHECK
+to its own column, so this one can name ``label_source``.
 
 Safety
 ======
@@ -121,26 +134,34 @@ Safety
 The statements run in alembic's transaction, bounded by
 ``SET LOCAL lock_timeout = '3s'``: ``alembic/env.py`` runs a whole upgrade
 batch in one transaction and resets lock_timeout after each revision. The
-``ADD COLUMN`` is catalog-only: nullable, no DEFAULT, so no row is rewritten.
-It takes ACCESS EXCLUSIVE on the table, held until the batch commits: brief
-when this revision is the last in its batch, longer when slower revisions run
-after it in the same batch. The ``NOT VALID`` CHECK scans nothing.
+``ADD COLUMN`` rewrites no row: nullable, no DEFAULT. Its inline CHECK reads
+the existing rows once to validate them (above). It takes ACCESS EXCLUSIVE on
+the table, held until the batch commits: brief when this revision is the last
+in its batch, longer when slower revisions run after it in the same batch.
 
 Every ``op.execute`` is one static literal, and the upgrade uses only forms
 coord's migration classifier (qontinui-coord
 ``crates/coord/src/pr_merge/migration_classifier.rs``) proves additive-safe.
-The classifier refuses an ``ADD COLUMN`` without ``IF NOT EXISTS``, and an
-``ADD CONSTRAINT`` without ``NOT VALID``, which validates every existing row
-under the lock. A refused revision is held on coord's escalate path until a
-reviewer clears it. The plan's Phase 1 spells the ``ADD COLUMN`` without
-``IF NOT EXISTS`` and the CHECK without ``NOT VALID``; this revision adds both
-because the classifier refuses those forms. The plan's design is unchanged:
-nullable, no DEFAULT, no backfill, and a CHECK every new write must pass.
+The classifier refuses an ``ADD COLUMN`` without ``IF NOT EXISTS``, a
+separate ``ADD CONSTRAINT`` without ``NOT VALID``, and a ``DO`` block. It
+admits a CHECK inline on an ``ADD COLUMN IF NOT EXISTS`` (read at
+qontinui-coord ``4163b8893``, whose source marks that admission open to
+tightening, so the verdict can change without this file changing);
+``cinode_03_dispatch_pr_head_base_sha`` and
+``ciagent_identity_01_pin_and_runner_claim_refusal`` land the same shape. A
+refused revision is held on coord's escalate path until a reviewer clears it.
+The plan's Phase 1 spells the ``ADD COLUMN`` without ``IF NOT EXISTS`` and the
+CHECK as a separate ``ADD CONSTRAINT``; this revision guards the column and
+declares the CHECK inline on it, so the upgrade both classifies additive-safe
+and re-runs. The plan's design is unchanged: nullable, no DEFAULT, no backfill,
+and a CHECK every new write must pass.
 
-Re-runs: the column is ``IF NOT EXISTS``. PostgreSQL cannot guard a constraint
-with ``IF NOT EXISTS``, but the CHECK commits in the same transaction as the
-version stamp. A run that died partway therefore leaves neither, and re-runs
-cleanly.
+Re-runs: every statement re-runs as a no-op. ``IF NOT EXISTS`` skips the
+present column with its inline CHECK, and ``COMMENT ON`` sets the same text
+again. That covers a run that died partway (it left nothing: the statements
+commit in one transaction with the version stamp) and a re-run after an
+``alembic stamp`` back to an older revision. The one shape it cannot repair is
+a column that exists WITHOUT the CHECK, which no revision but this one creates.
 
 Ordering
 ========
@@ -179,12 +200,14 @@ _CHECK_NAME = "ck_overlord_interventions_label_written_has_source"
 
 
 def upgrade() -> None:
-    """Add the column, its comment and its NOT VALID CHECK. Catalog-only."""
+    """Add the column with its inline CHECK, then the column's comment."""
     op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute(
         """
         ALTER TABLE coord.overlord_interventions
             ADD COLUMN IF NOT EXISTS label_written BOOLEAN
+                CONSTRAINT ck_overlord_interventions_label_written_has_source
+                CHECK (label_written IS NOT TRUE OR label_source IS NOT NULL)
         """
     )
     op.execute(
@@ -198,13 +221,6 @@ def upgrade() -> None:
             'before this revision, and rows written before coord stores it); '
             'once plan Phase 2 deploys, coord''s freshness rule counts it as a '
             'decision. Never inherited.'
-        """
-    )
-    op.execute(
-        """
-        ALTER TABLE coord.overlord_interventions
-            ADD CONSTRAINT ck_overlord_interventions_label_written_has_source
-            CHECK (label_written IS NOT TRUE OR label_source IS NOT NULL) NOT VALID
         """
     )
 
