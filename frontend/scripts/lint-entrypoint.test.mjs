@@ -43,12 +43,14 @@ describe("the lint entry point", () => {
     expect(steps).toContain("npm run lint:config");
   });
 
-  it("the local @qontinui-web plugin carries a cache identity that moves with its rule sources", async () => {
+  it("the local @qontinui-web plugin carries a cache identity that moves with its rule sources and the installed tree", async () => {
     // ESLint's cache keys each result on the serialized config, which names a
     // plugin as namespace:meta.name@meta.version, or by the bare namespace
     // when the plugin declares no meta. Without the version, an edit to a rule
-    // in eslint-rules/ would leave a warm `npm run lint` replaying old results.
-    const { rulesSourceDigest } = await import("../eslint-rules/index.mjs");
+    // in eslint-rules/ would leave a warm `npm run lint` replaying old results,
+    // and so would an upgrade of a third-party plugin that declares no version.
+    const { rulesSourceDigest, installedTreeDigest } =
+      await import("../eslint-rules/index.mjs");
     const eslint = new ESLint({ cwd: FRONTEND });
     const config = await eslint.calculateConfigForFile(
       join(FRONTEND, "src/app/page.tsx")
@@ -57,8 +59,33 @@ describe("the lint entry point", () => {
     // Positive control: the plugin is configured for src/ files at all.
     expect(plugins.some((id) => id.startsWith("@qontinui-web"))).toBe(true);
     expect(plugins).toContain(
-      `@qontinui-web:@qontinui-web/eslint-rules@0.0.0-${rulesSourceDigest()}`
+      `@qontinui-web:@qontinui-web/eslint-rules@0.0.0-${rulesSourceDigest()}.${installedTreeDigest()}`
     );
+    // Positive control: this checkout has an installed tree to digest.
+    expect(installedTreeDigest()).not.toBe("none");
+  });
+
+  it("the installed-tree digest prefers npm's hidden lockfile and moves with it", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } =
+      await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { installedTreeDigest } = await import("../eslint-rules/index.mjs");
+    const dir = mkdtempSync(join(tmpdir(), "installed-tree-digest-"));
+    try {
+      expect(installedTreeDigest(dir)).toBe("none");
+      writeFileSync(join(dir, "package-lock.json"), '{"v":1}');
+      const fromCommitted = installedTreeDigest(dir);
+      expect(fromCommitted).not.toBe("none");
+      mkdirSync(join(dir, "node_modules"));
+      writeFileSync(join(dir, "node_modules/.package-lock.json"), '{"v":1}');
+      const installed = installedTreeDigest(dir);
+      // The installed tree wins over the committed lockfile.
+      expect(installed).not.toBe(fromCommitted);
+      writeFileSync(join(dir, "node_modules/.package-lock.json"), '{"v":2}');
+      expect(installedTreeDigest(dir)).not.toBe(installed);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("the rule-source digest changes when a rule source changes", async () => {
