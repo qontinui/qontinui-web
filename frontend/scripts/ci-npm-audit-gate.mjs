@@ -10,7 +10,10 @@
  *       frontend/package-lock.json are byte-identical at BASE and HEAD, and
  *       skipped when the run has no BASE (a `schedule` run judges the tree as
  *       it stands; the output says so). Waivers do NOT cover this arm: a
- *       change that adds a vulnerable dependency is stopped at that change.
+ *       change whose HEAD audit lists a (package, GHSA) pair BASE's does not
+ *       is stopped at that change. The key is the pair, so a new copy or a
+ *       new path of a package BASE already lists under that GHSA is judged
+ *       by the absolute arm alone.
  *       When BASE's audit cannot run, this arm is UNKNOWN (the audit, below).
  *   (b) ABSOLUTE arm, always run — any advisory at HEAD that no valid waiver
  *       covers fails once its grace has ended (a waiver covers an advisory
@@ -438,6 +441,14 @@ export class RunOutOfTime extends Error {}
  */
 export function exitForError(e) {
   return e instanceof GateUsageError ? EXIT.usage : EXIT.noVerdict;
+}
+
+/** What a run that ended before any verdict tells its reader to do, by its exit code (main()'s catch). */
+export function noVerdictRemedy(code) {
+  if (code === EXIT.usage) {
+    return "no verdict, and nothing was judged: the revisions or the event above cannot be judged as given, and a re-run of the same event meets the same refusal. A pull request whose head shares no commit with its base is rebased on main.";
+  }
+  return `no verdict, and nothing was judged: the run stopped before a verdict, whatever it had read. Re-run the job; if it stops here again, the lines above name the git or npm step that failed or ran slow (origin unreachable, or a runner too slow to finish in time).`;
 }
 
 /** Is this severity one the gate judges (high, critical, or unrecognised)? */
@@ -2031,7 +2042,8 @@ export async function main(argv, deps = {}) {
   } catch (e) {
     const code = exitForError(e);
     say(escapeAnnotation(`::error title=npm audit gate::${e.message}`));
-    writeSummary([`npm-audit-gate: no verdict (exit ${code}): ${e.message}`], env);
+    say(`npm-audit-gate: ${noVerdictRemedy(code)}`);
+    writeSummary([`npm-audit-gate: no verdict (exit ${code}): ${e.message}`, `npm-audit-gate: ${noVerdictRemedy(code)}`], env);
     return code;
   }
   for (const l of result.lines) say(l);
