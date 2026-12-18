@@ -379,6 +379,31 @@ describe("SpawnModal placement — a refusal describes the form that was sent", 
     await user.clear(screen.getByTestId("coord-spawn-capabilities"));
     expect(screen.queryByTestId("coord-spawn-refusal")).toBeNull();
   });
+
+  it("a no_capable_device refusal that only owes probes says to wait, not to start a machine", async () => {
+    const user = userEvent.setup();
+    await openReady(user);
+    spawnResponses.push({
+      status: 409,
+      body: {
+        error: "no_eligible_device",
+        outcome: "no_capable_device",
+        missing_capabilities: ["cred:gh"],
+        online_devices: 1,
+        unprobed_online_devices: 1,
+        stale_capable: 0,
+      },
+    });
+    await user.type(screen.getByTestId("coord-spawn-capabilities"), "cred:gh");
+    await submit(user);
+    await screen.findByTestId("coord-spawn-refusal");
+    expect(
+      screen.getByTestId("coord-spawn-refusal-detail").textContent
+    ).toMatch(/1 device online has not yet run the credential probes/);
+    const remedy = screen.getByTestId("coord-spawn-refusal-remedy").textContent;
+    expect(remedy).toMatch(/Spawn again once those devices have run/);
+    expect(remedy).not.toMatch(/Start a machine/);
+  });
 });
 
 describe("SpawnModal placement — no readable answer", () => {
