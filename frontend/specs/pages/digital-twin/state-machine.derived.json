@@ -6,7 +6,6 @@
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
     "tags": ["coord", "digital-twin", "twin", "route-stub", "ui-bridge-instrumented"],
-    "extraSettleMs": 3000,
     "settleUntilPresent": [{ "id": "digital-twin-aspect-environment" }],
     "routeStubs": [
       {

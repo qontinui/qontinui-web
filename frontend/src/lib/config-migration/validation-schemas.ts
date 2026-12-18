@@ -53,7 +53,7 @@ const workflowV1Schema = z.object({
   actions: z.array(baseActionSchema),
   // V1 may not have format or connections
   format: z.enum(["sequential", "graph"]).optional(),
-  connections: z.record(actionOutputsSchema).optional(),
+  connections: z.record(z.string(), actionOutputsSchema).optional(),
 });
 
 export const configV1Schema = z.object({
@@ -91,7 +91,7 @@ const workflowV2Schema = z.object({
       position: positionSchema, // Required in v2.0.0+
     })
   ),
-  connections: z.record(actionOutputsSchema), // Required in v2.0.0+
+  connections: z.record(z.string(), actionOutputsSchema), // Required in v2.0.0+
   metadata: z
     .object({
       description: z.string().optional(),
@@ -139,6 +139,7 @@ const workflowV201Schema = z.object({
     })
   ),
   connections: z.record(
+    z.string(),
     // Ensure no 'parallel' field exists in v2.0.1
     z
       .object({
@@ -230,7 +231,7 @@ export function validateConfig(
   }
 
   // Extract error messages
-  const errors = result.error.errors.map((err) => {
+  const errors = result.error.issues.map((err) => {
     const path = err.path.join(".");
     return `${path}: ${err.message}`;
   });

@@ -915,7 +915,7 @@ SIBLINGS = "Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-c
 
 
 #: Carriers whose SETUP rows read the PR's frontend lockfile, so the lockfile
-#: is harness there: `Setup Node` / `Set up Node.js 20` caches on
+#: is harness there: `Setup Node` / `Set up Node.js 22` caches on
 #: frontend/package-lock.json (and fails when it is missing), and the
 #: `apt_playwright` row runs `npx playwright install-deps chromium` from
 #: ./frontend, whose apt package list follows the Playwright version the
@@ -976,7 +976,7 @@ CARRIERS: dict[tuple[str, str], dict[str, object]] = {
         ],
     },
     ("backend-ci.yml", "test"): {
-        "declare_job": "Run Tests (shard ${{ matrix.shard }}/6)",
+        "declare_job": "Run Tests (shard ${{ matrix.shard }}/10)",
         "setup": [
             "Self-hosted: host provisioned",
             "Free disk space",
@@ -1051,7 +1051,7 @@ CARRIERS: dict[tuple[str, str], dict[str, object]] = {
             "Self-hosted: host provisioned",
             "Clone sibling dependencies",
             "Set up Python",
-            "Set up Node.js 20",
+            "Set up Node.js 22",
             "Install Playwright browser system deps (apt)",
             "Install postgresql-client",
         ],
@@ -1179,6 +1179,8 @@ REPORTERS: dict[tuple[str, str], list[str]] = {
         "Save Playwright apt font cache",
         "Upload Playwright report",
         "Upload test results",
+        # Dispatch-only (`design_guide_sweep`): uploads the sweep's report.
+        "Upload design-guide sweep report",
         "Upload test artifacts (screenshots, videos)",
         EXPLAINER_STEP,
         DECLARER_STEP,

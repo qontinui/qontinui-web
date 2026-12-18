@@ -107,10 +107,6 @@ const ACTIVE_TENANT_URL_PREFIXES = [
   // to coord itself. Mounted at `/admin`, so the agent-sessions entry above
   // does not cover it.
   "/api/v1/admin/prompt-injections",
-  // Design policies — web-DB rows keyed on the tenant `get_tenant_id` /
-  // `require_coord_tenant_admin` return, which coord's `/me` resolves to the
-  // selected project for a member.
-  "/api/v1/design-policies",
   // Digital twin — coord proxies behind `get_tenant_id` /
   // `capture_caller_bearer`; coord membership-checks the override.
   "/api/v1/digital-twin/",
@@ -176,6 +172,17 @@ const ACTIVE_TENANT_URL_PREFIXES = [
   // HOME project's first-party owners and confidential terms. Plan
   // 2026-10-23-console-presentation-spaces, Phase 1.
   "/api/v1/presentation/",
+  // The CI-node switch (`/api/v1/devenv/machines/{id}/ci-node`) reads the
+  // machine's dispatch role, which decides whether it may run CI (plan
+  // 2026-10-02-fleet-machine-roles-workhorse-bench-ci-node, D8):
+  // `operations.read_ci_lane_closed_by_role` forwards the header to coord's
+  // `/coord/fleet/dispatch-roles`, which re-scopes an operator to it only on
+  // membership. Without it a multi-tenant operator's role read is the HOME
+  // project's roster, where the machine may be absent. The other machine
+  // routes are owner-scoped web-DB rows that ignore the header. The entry
+  // cannot be narrower: the drift guard requires every entry to be a
+  // `/api/v1/` prefix, and the route's id sits before `/ci-node`.
+  "/api/v1/devenv/machines/",
 ];
 
 /**
@@ -425,8 +432,8 @@ export async function readAnswerJson<T>(response: Response): Promise<T> {
 }
 
 /**
- * Default client-side fetch timeout. Sized to cover an Elastic Beanstalk
- * cold-start (~10-15s) plus normal request latency, but small enough that a
+ * Default client-side fetch timeout. Sized to cover a slow backend answer
+ * plus normal request latency, but small enough that a
  * truly stuck request fails fast. Per-request `timeoutMs` overrides this.
  */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;

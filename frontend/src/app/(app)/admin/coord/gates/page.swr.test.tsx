@@ -69,7 +69,7 @@ describe("/admin/coord/gates stale-while-revalidate banners", () => {
     getOverview.mockResolvedValue(healthy());
     render(<CoordGatesPage />);
     await waitFor(() =>
-      expect(screen.getByTestId("coord-gates-page")).toBeInTheDocument(),
+      expect(screen.getByTestId("coord-gates-page")).toBeInTheDocument()
     );
     expect(screen.queryByTestId("gates-coord-reconnecting")).toBeNull();
     expect(screen.queryByTestId("gates-coord-unavailable")).toBeNull();
@@ -84,7 +84,7 @@ describe("/admin/coord/gates stale-while-revalidate banners", () => {
     const label = await screen.findByTestId("gates-updated-ago");
     expect(label.className.split(/\s+/)).not.toContain("hidden");
     expect(label.className).not.toMatch(
-      /(^|\s)(sm|md|lg|xl|2xl):(hidden|inline|block|flex|inline-flex)\b/,
+      /(^|\s)(sm|md|lg|xl|2xl):(hidden|inline|block|flex|inline-flex)\b/
     );
   });
 
@@ -98,12 +98,12 @@ describe("/admin/coord/gates stale-while-revalidate banners", () => {
     });
     render(<CoordGatesPage />);
     await waitFor(() =>
-      expect(screen.getByTestId("gates-coord-reconnecting")).toBeInTheDocument(),
+      expect(screen.getByTestId("gates-coord-reconnecting")).toBeInTheDocument()
     );
     // The hard "unavailable" banner must be suppressed while reconnecting.
     expect(screen.queryByTestId("gates-coord-unavailable")).toBeNull();
     expect(screen.getByTestId("gates-coord-reconnecting").textContent).toMatch(
-      /Reconnecting to coord/i,
+      /Reconnecting to coord/i
     );
   });
 
@@ -115,7 +115,7 @@ describe("/admin/coord/gates stale-while-revalidate banners", () => {
     });
     render(<CoordGatesPage />);
     await waitFor(() =>
-      expect(screen.getByTestId("gates-coord-unavailable")).toBeInTheDocument(),
+      expect(screen.getByTestId("gates-coord-unavailable")).toBeInTheDocument()
     );
     expect(screen.queryByTestId("gates-coord-reconnecting")).toBeNull();
   });

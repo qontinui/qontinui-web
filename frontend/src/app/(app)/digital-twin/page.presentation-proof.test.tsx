@@ -247,6 +247,13 @@ const TWIN_MAP_CAPTIONS: CaptionKey[] = [
   "digital-twin.aspect-ui-bridge",
 ];
 
+// The presentation-mode walks below open every tab and the sub-space drawer and
+// take most of the global 20 s bound on a loaded CI shard; two of them timed out
+// on Unit tests (OSS) shard 2/4 and (composed) shard 2/4 on 2026-12-11 (run
+// 48829694498, attempts 1 and 2) with no code change under test. Same remedy as
+// the spawns presentation test (73a3c560): a real hang still fails, at 60 s.
+vi.setConfig({ testTimeout: 60_000 });
+
 beforeEach(() => {
   state.probe = answered(stubBody("**/api/v1/digital-twin/subspaces"));
   state.catalog = null;

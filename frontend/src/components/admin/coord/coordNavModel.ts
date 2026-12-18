@@ -24,7 +24,7 @@
  *   Intent ▸  Prompt Documents / Policies / Decision Policies /
  *             Policy Edit Review / Taste Inbox
  *   Dev Ops ▸ Overview / CI / UI Bridge‡ / Computers† / Spawns† /
- *             Session load† / Trees° / Launch session° / Runner Drain° /
+ *             Session load† / Trees° / Launch session° / Maintenance° /
  *             Test Targets° / Migrations° / Deploys° / Releases° / Git Ops° /
  *             Federation° / Memory° / Onboarding° / Onboarding Status°
  *   Access ▸  Members / Agent Registry
@@ -105,6 +105,7 @@ import {
   SlidersHorizontal,
   SquareTerminal,
   Stethoscope,
+  Tags,
   Timer,
   UserCog,
   Waves,
@@ -132,6 +133,14 @@ export interface NavLeaf {
    * `operatorOnly`, which is `is_superuser` alone. See {@link navEntryVisibleTo}.
    */
   coordAdminOnly?: boolean;
+  /**
+   * Active on its own path only, never on `href + "/…"`. For the one leaf
+   * whose href PREFIXES another leaf's (`/admin/coord/overlord` and Session
+   * Flow's `/admin/coord/overlord/flow`): matched by prefix, both would light
+   * on the flow page. Every other leaf keeps prefix matching for its detail
+   * routes. See {@link isLeafActive}.
+   */
+  exactMatch?: boolean;
 }
 
 /** Who is looking at the menu. */
@@ -445,6 +454,24 @@ export const GROUPS: NavGroup[] = [
         testId: "coord-nav-overlord-flow",
       },
       {
+        // Beside Session Flow: the same overlord, read as its intervention
+        // ledger — the executed finishes awaiting a verdict, the escalation
+        // queue and every chain, each with a one-click class label (the
+        // `operator_page` label source). Plan
+        // `2026-10-01-overlord-session-supervisor-classifies-stops-and-absorbs-avoidable-escalations`,
+        // Phase 5. `coordAdminOnly` because both of its routes
+        // (`/admin/coord/overlord/interventions` and `…/labels`) are
+        // `require_coord_tenant_admin`. `exactMatch` because its href
+        // prefixes Session Flow's: matched by prefix, both would light on
+        // the flow page.
+        href: "/admin/coord/overlord",
+        label: "Overlord Ledger",
+        icon: Tags,
+        testId: "coord-nav-overlord-ledger",
+        coordAdminOnly: true,
+        exactMatch: true,
+      },
+      {
         // Sits beside Agents deliberately: Agents is the per-agent registry,
         // these two are the TEXT those agents are handed at spawn. Filing them
         // under "Merge" — where the other authoring surfaces (Policies, Prompt
@@ -753,20 +780,23 @@ export const GROUPS: NavGroup[] = [
         operatorOnly: true,
       },
       {
-        // A DEVICE MAINTENANCE surface (plan
-        // `2026-09-13-drained-runner-never-reaches-idle` D10): drain one
-        // runner, watch its restart readiness, and wind down the sessions in
-        // the way. Dev Ops rather than a sixth session console — it links to
+        // The MACHINE MAINTENANCE surface (plan
+        // `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place`
+        // §D7): one machine, one "safe to restart?" verdict, two levers —
+        // pause agent work and pause CI (coord's CI-node lane AND the GitHub
+        // routing labels) — and one list of what is still running. It
+        // replaced "Runner Drain" (`/admin/coord/runners`, now a 308 here),
+        // whose drain did not stop GitHub routing CI jobs to the box. Dev Ops
+        // rather than a sixth session console — it links to
         // `/sessions?device=` for history instead of reimplementing it. Beside
         // Launch session because the two are the operator's two levers on a
-        // runner: put work on it, and get it quiet enough to rebuild.
-        href: "/admin/coord/runners",
-        // Not "Runners": the app sidebar's top-level Runners entry is
-        // `/runners` (online devices, history, tokens). This page is the
-        // drain-and-rebuild lever, and one word cannot name both in one menu.
-        label: "Runner Drain",
+        // machine: put work on it, and get it quiet enough to restart.
+        href: "/admin/coord/machine-maintenance",
+        // "Maintenance" is unused elsewhere in console nav, and "Runners"
+        // would collide with the app sidebar's top-level `/runners` entry.
+        label: "Maintenance",
         icon: Cpu,
-        testId: "coord-nav-runners",
+        testId: "coord-nav-machine-maintenance",
         operatorOnly: true,
       },
       {
@@ -859,8 +889,11 @@ export const GROUPS: NavGroup[] = [
         testId: "coord-nav-members",
       },
       {
-        // The tenant DEFAULT for each agent — what a member with no recorded
-        // preference gets. A member's own preference lives at
+        // Every agent type a spawn is authorized under (coord's catalog), its
+        // tenant DEFAULT — what a member with no recorded preference gets —
+        // and the tenant-admin "Spawns: On / Off" ceiling. Deliberately not
+        // `coordAdminOnly`: a member reads it read-only, to see what is
+        // switched off and why. A member's own preference lives at
         // /settings/agents, which is not a console surface.
         href: "/admin/coord/agent-registry",
         label: "Agent Registry",
@@ -896,7 +929,8 @@ export const GROUPS: NavGroup[] = [
 ];
 
 export function isLeafActive(pathname: string, leaf: NavLeaf): boolean {
-  return pathname === leaf.href || pathname.startsWith(leaf.href + "/");
+  if (pathname === leaf.href) return true;
+  return leaf.exactMatch !== true && pathname.startsWith(leaf.href + "/");
 }
 
 /** Where the current page sits in the console: its group (null for a direct

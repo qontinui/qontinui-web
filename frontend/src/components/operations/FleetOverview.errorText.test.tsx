@@ -45,12 +45,14 @@ function Host(): ReactElement {
       }}
       ciMachines={{ state: "loading" }}
       drain={{ read: { state: "loading" }, asOfMs: null, refresh: noop }}
+      machines={{ state: "loading" }}
       deviceStatus={{
         byHostname: new Map(),
         connected: false,
         error: null,
         seeded: false,
         everSeeded: false,
+        answeredAtMs: null,
         refetch: noop,
       }}
       nowMs={0}

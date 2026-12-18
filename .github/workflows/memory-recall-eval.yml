@@ -114,8 +114,8 @@ jobs:
     # p50 3.67 / p90 4.51 / max 7.47 min; cap = max(5, 2x max). Replaces the 360-min default.
     timeout-minutes: 15
     name: Recall eval (report only)
-    # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-16g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_MEMORY_RECALL_EVAL || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-16g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_MEMORY_RECALL_EVAL || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-2g"]' || '"ubuntu-latest"') }}
     defaults:
       run:
         working-directory: ./backend
@@ -604,11 +604,19 @@ jobs:
               '_Compare against the recorded baseline in `2026-07-29-memory-recall-efficacy-benchmark.md` §3 Phase 2._',
             );
 
+            const body = lines.join('\n');
+            // A workflow_dispatch run has no pull request, so context.issue.number
+            // is undefined and createComment answers 404, turning a green eval red.
+            // Without a PR, the scores go to the job summary instead.
+            if (context.eventName !== 'pull_request') {
+              await core.summary.addRaw(body).write();
+              return;
+            }
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: lines.join('\n'),
+              body,
             });
 
       # Setup-death declarer (plan 2026-11-11-web-setup-step-deaths-declare-not-a-verdict):

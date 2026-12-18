@@ -13,7 +13,9 @@
  *  - agent tooling (Agent Commands / Agent Skills) sits in `Work` beside
  *    Agents, never in `Merge` (plan `2026-08-20-fleet-served-agent-skills`)
  *  - no two hrefs prefix one another, which is what lets both renderers
- *    match a page's detail routes by prefix without double-highlighting
+ *    match a page's detail routes by prefix without double-highlighting —
+ *    except an `exactMatch` leaf (the Overlord Ledger), which matches its
+ *    own path only and so cannot claim the page its href prefixes
  */
 
 import { describe, expect, it } from "vitest";
@@ -21,6 +23,7 @@ import {
   DIRECT_TABS,
   GROUPS,
   findActiveLeaf,
+  isLeafActive,
   navEntryVisibleTo,
   type NavGroup,
   type NavViewer,
@@ -105,6 +108,7 @@ describe("coordNavModel", () => {
       "Agents",
       "Unfinished Sessions",
       "Session Flow",
+      "Overlord Ledger",
       "Agent Commands",
       "Agent Skills",
       "Prompt Log",
@@ -144,7 +148,7 @@ describe("coordNavModel", () => {
       "Session load",
       "Trees",
       "Launch session",
-      "Runner Drain",
+      "Maintenance",
       "Test Targets",
       "Migrations",
       "Deploys",
@@ -296,15 +300,44 @@ describe("coordNavModel", () => {
     expect(findActiveLeaf("/admin/coord/ui-bridge")?.group?.id).toBe("devops");
   });
 
-  it("has unique testIds and no href that prefixes another", () => {
+  it("has unique testIds and no prefix-matched href that prefixes another", () => {
     const leaves = [...DIRECT_TABS, ...GROUPS.flatMap((g) => g.items)];
     expect(new Set(leaves.map((l) => l.testId)).size).toBe(leaves.length);
     for (const a of leaves) {
+      // An `exactMatch` leaf never matches `href + "/…"`, so a longer href
+      // under it cannot double-highlight.
+      if (a.exactMatch) continue;
       for (const b of leaves) {
         if (a === b) continue;
         expect(b.href.startsWith(a.href + "/")).toBe(false);
       }
     }
+  });
+
+  it("puts the Overlord Ledger beside Session Flow, for coord admins, on its own path only", () => {
+    const leaf = group("work").items.find(
+      (i) => i.href === "/admin/coord/overlord"
+    );
+    expect(leaf?.label).toBe("Overlord Ledger");
+    expect(leaf?.testId).toBe("coord-nav-overlord-ledger");
+    expect(leaf?.exactMatch).toBe(true);
+    // Its two routes are `require_coord_tenant_admin`, and the menu asks the
+    // same question.
+    expect(leaf?.coordAdminOnly).toBe(true);
+    expect(visibleLabels("work", MEMBER)).not.toContain("Overlord Ledger");
+    expect(visibleLabels("work", COORD_ADMIN)).toContain("Overlord Ledger");
+
+    expect(findActiveLeaf("/admin/coord/overlord")?.leaf.label).toBe(
+      "Overlord Ledger"
+    );
+    expect(findActiveLeaf("/admin/coord/overlord/flow")?.leaf.label).toBe(
+      "Session Flow"
+    );
+    // Nothing under its href claims it: the flow page lights Session Flow
+    // alone, and the bare label form lights nothing.
+    expect(isLeafActive("/admin/coord/overlord/flow", leaf!)).toBe(false);
+    expect(isLeafActive("/admin/coord/overlord/label", leaf!)).toBe(false);
+    expect(findActiveLeaf("/admin/coord/overlord/label")).toBeNull();
   });
 
   describe("findActiveLeaf", () => {

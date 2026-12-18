@@ -164,9 +164,7 @@ def booted_app() -> Generator[TestClient, None, None]:
     Being autouse, this is the FIRST session fixture set up and therefore the
     LAST torn down, so it now boots BEFORE `test_engine` creates the tables and
     shuts down AFTER `test_engine` drops them. Both directions are safe only
-    because of those gates: nothing in boot or shutdown queries a table
-    (shutdown's `metrics_service.force_flush` returns immediately on an empty
-    buffer and swallows anything else).
+    because of those gates: nothing in boot or shutdown queries a table.
     """
     from app.core.scheduler import scheduler
     from app.main import app
@@ -297,6 +295,16 @@ async def test_engine():
             await ext_conn.execute(_sa_text("CREATE EXTENSION IF NOT EXISTS vector"))
     except Exception:  # noqa: BLE001 — best-effort; degrade gracefully
         vector_available = False
+
+    # pg_trgm: agent.work_artifacts declares a ``gin_trgm_ops`` index on slug
+    # (``plan_library_13_search_tsv_and_slug_trgm``), which create_all cannot
+    # build without the extension. Unguarded, unlike vector above: pg_trgm is
+    # a contrib module, which the official postgres and pgvector images (CI's
+    # substrate) and RDS all carry; a distro build packages contrib
+    # separately (e.g. ``postgresql-contrib``), and a substrate missing it
+    # should fail loudly rather than quietly drop a table.
+    async with _test_engine.begin() as ext_conn:
+        await ext_conn.execute(_sa_text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
 
     def _has_vector_column(table) -> bool:
         for col in table.columns:

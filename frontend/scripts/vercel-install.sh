@@ -24,11 +24,10 @@
 #
 # The qontinui-web Vercel project's Root Directory is `frontend`, so Vercel
 # reads `frontend/vercel.json` and runs this with `frontend/` as the working
-# directory. (The repo-root `vercel.json` still steers the Git integration —
-# `git.deploymentEnabled` there demonstrably gates deploys — but its build
-# fields are not read.) The script does not depend on that: it resolves
-# `FRONTEND_DIR` from its own location, so it behaves identically invoked from
-# either directory.
+# directory. (`frontend/vercel.json` also carries `git.deploymentEnabled`; a
+# backend test keeps the repo-root copy equal.) The script does not depend on
+# that: it resolves `FRONTEND_DIR` from its own location, so it behaves
+# identically invoked from either directory.
 #
 # `--config-source` is recorded verbatim in the marker below, which is how a
 # deployment's shape is read back from outside: `frontend` for a Vercel build,

@@ -308,6 +308,36 @@ export const PER_ROUTE_WAIVERS: Readonly<Record<string, PerRouteWaiver>> = {
       "tenant through coord and proxies coord's /coord/spawn-launch-settings, " +
       "so it 502s here, and the panel renders UNKNOWN, never Inherit.",
   },
+  "/admin/coord/overlord": {
+    // Anchored on the PATH and on its end (a query string follows), so only
+    // the ledger READ is covered: not the label POST beside it, and not a URL
+    // that merely carries this path in a query value.
+    serverPatterns: [
+      "^https?://[^/]+/api/v1/admin/coord/overlord/interventions(?:\\?|$)",
+    ],
+    // Status-scoped: a missing coord gives 502 (connect error) or 504
+    // (timeout); a 500 from the handler itself still gates.
+    serverStatuses: [502, 504],
+    class: "ci-env",
+    note:
+      "CI-ENV-UNAVOIDABLE (hermetic lane). GET /api/v1/admin/coord/overlord/" +
+      "interventions is the overlord ledger page's read (plan 2026-10-01-" +
+      "overlord-session-supervisor-classifies-stops-and-absorbs-avoidable-" +
+      "escalations, Phase 5): its chain sets (200 chains a page) and its " +
+      "ledger (50 a page), read on mount and on refresh. It " +
+      "depends on require_coord_tenant_admin_target, which resolves the " +
+      "operator's tenant and role through coord (get_coord_identity -> GET " +
+      "/admin/coord/me) before the handler runs. No coord runs in the hermetic " +
+      "Spec CI stack, so that dependency answers 502 (connect error) or 504 " +
+      "(timeout), and the page renders each failed read as a failure, its " +
+      "headlines UNKNOWN, never as an empty ledger. Same class as the " +
+      "/admin/coord/agent-registry entry: a " +
+      "coord-backed /admin/coord/* dashboard with no IR spec. Route-scoped " +
+      "because exactly one crawl route reads this endpoint (/admin/coord/" +
+      "overlord/label only POSTs). Strictly stronger follow-up: an IR spec plus " +
+      "a prod-parity hermetic stub, which would assert the authored render " +
+      "instead of only tolerating the 5xx.",
+  },
   "/admin/coord/gates": {
     serverPatterns: ["/api/v1/admin-dev/overview"],
     class: "ci-env",
@@ -335,21 +365,6 @@ export const PER_ROUTE_WAIVERS: Readonly<Record<string, PerRouteWaiver>> = {
       "coord-backed /admin/coord/* dashboard with no IR spec. Route-scoped " +
       "because exactly one crawl route owns this endpoint; the pattern is a " +
       "prefix so the /{event_id} detail read is covered by the same entry.",
-  },
-  "/conditions": {
-    serverPatterns: ["/api/v1/conditions/"],
-    class: "ci-env",
-    note:
-      "CI-ENV-UNAVOIDABLE (hermetic lane). /api/v1/conditions/* is the backend " +
-      "proxy for the Regression Tests page: get_tenant_id resolves the home " +
-      "tenant via coord (GET /admin/coord/me) and forwards to coord's " +
-      "/coord/condition-groups. No coord runs in the hermetic Spec CI stack, so " +
-      "the tenant-resolution dependency 502s before data loads. Unlike the " +
-      "superuser-gated /admin/coord/* pages (whose gate stops the crawler before " +
-      "the fetch), /conditions is a regular-user page, so the authenticated " +
-      "crawler reaches the coord-backed fetch. Same class as the " +
-      "/api/v1/operations/ global waiver. Route-scoped because exactly one crawl " +
-      "route owns this endpoint.",
   },
 };
 

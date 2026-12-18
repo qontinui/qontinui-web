@@ -368,8 +368,8 @@ class TestCompression:
         self, gzip_client: httpx.AsyncClient, account: tuple[UUID, UUID]
     ) -> None:
         """The other half of the budget fix. Nothing else in the stack
-        compresses this API — not the Elastic Beanstalk nginx overlay, not an
-        ALB, and not the CloudFront behaviour, which is scoped to `images/*`.
+        compresses this API — not the ALB in front of the ECS service, and
+        not the CloudFront behaviour, which is scoped to `images/*`.
         """
         params = _org(account)
         # Comfortably over `minimum_size`, and compressible the way real command
