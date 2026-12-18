@@ -69,8 +69,10 @@ describe("the lint entry point", () => {
       );
       return Object.fromEntries(nextRules.map((rule) => [rule, rules[rule]]));
     };
+    // A hypothetical .js sibling of the probe: no such file exists, and
+    // calculateConfigForFile needs none, because a config is chosen by path.
     const js = await rulesFor("scripts/prod-probes/ws-spam-check.js");
-    // Positive control: the .js file gets a rule only that block enables.
+    // Positive control: that .js path gets a rule only that block enables.
     expect(js["react/jsx-key"]).toBeDefined();
     expect(await rulesFor("scripts/prod-probes/ws-spam-check.cjs")).toEqual(js);
   });
