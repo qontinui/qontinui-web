@@ -1,6 +1,5 @@
-import { dirname } from "path";
-import { fileURLToPath } from "url";
-import { FlatCompat } from "@eslint/eslintrc";
+import nextVitals from "eslint-config-next/core-web-vitals";
+import nextTs from "eslint-config-next/typescript";
 
 import qontinuiWeb from "./eslint-rules/index.mjs";
 import {
@@ -8,15 +7,33 @@ import {
   UI_BRIDGE_ROOT_IMPORT_MESSAGE,
 } from "./eslint-rules/ui-bridge-root-imports.mjs";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-});
-
 const eslintConfig = [
-  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  ...nextVitals,
+  ...nextTs,
+  // The rules eslint-config-next 16's presets enable that its 15.x presets did
+  // not. Each is off, so moving to the flat presets changes no lint verdict;
+  // adopting one is a decision of its own. Plan
+  // 2026-12-07-qontinui-web-moves-to-next-16-before-next-15-security-support-ends,
+  // Phase 2 (D5).
+  {
+    rules: {
+      "react-hooks/config": "off",
+      "react-hooks/error-boundaries": "off",
+      "react-hooks/gating": "off",
+      "react-hooks/globals": "off",
+      "react-hooks/immutability": "off",
+      "react-hooks/incompatible-library": "off",
+      "react-hooks/preserve-manual-memoization": "off",
+      "react-hooks/purity": "off",
+      "react-hooks/refs": "off",
+      "react-hooks/set-state-in-effect": "off",
+      "react-hooks/set-state-in-render": "off",
+      "react-hooks/static-components": "off",
+      "react-hooks/unsupported-syntax": "off",
+      "react-hooks/use-memo": "off",
+      "@next/next/no-location-assign-relative-destination": "off",
+    },
+  },
   {
     ignores: [
       "node_modules/**",
