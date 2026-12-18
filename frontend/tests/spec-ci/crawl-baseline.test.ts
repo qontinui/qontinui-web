@@ -257,3 +257,44 @@ describe("isGloballyWaivedServerUrl — the taste inbox read", () => {
     }
   });
 });
+
+describe("applyCrawlWaivers — the overlord ledger read", () => {
+  const LEDGER =
+    "http://localhost:3001/api/v1/admin/coord/overlord/interventions?limit=50&offset=0";
+  const LABELS = "http://localhost:3001/api/v1/admin/coord/overlord/labels";
+
+  it("drops the 502/504 a missing coord gives the ledger read, and keeps a 500", () => {
+    const { unwaivedServer } = applyCrawlWaivers(
+      "/admin/coord/overlord",
+      [],
+      [entry(LEDGER, 502), entry(LEDGER, 504), entry(LEDGER, 500)]
+    );
+    expect(unwaivedServer.map((e) => e.status)).toEqual([500]);
+  });
+
+  it("still gates the label route, a sibling path and a query-carried path", () => {
+    const sibling =
+      "http://localhost:3001/api/v1/admin/coord/overlord/interventions-export";
+    const carried =
+      "http://localhost:3001/api/v1/x?next=/api/v1/admin/coord/overlord/interventions";
+    const { unwaivedServer } = applyCrawlWaivers(
+      "/admin/coord/overlord",
+      [],
+      [entry(LABELS, 502), entry(sibling, 502), entry(carried, 502)]
+    );
+    expect(unwaivedServer.map((e) => e.url)).toEqual([
+      LABELS,
+      sibling,
+      carried,
+    ]);
+  });
+
+  it("does not waive the ledger read on any other route", () => {
+    const { unwaivedServer } = applyCrawlWaivers(
+      "/admin/coord/overlord/label",
+      [],
+      [entry(LEDGER, 502)]
+    );
+    expect(unwaivedServer.map((e) => e.url)).toEqual([LEDGER]);
+  });
+});

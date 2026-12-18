@@ -311,14 +311,14 @@ async def _scan_for_chain(
 def _evidence_with_note(previous: Any, note: str) -> dict[str, Any]:
     """The newest row's evidence VERBATIM, plus the operator's ``label_note``.
 
-    The ``/next-move --label`` convention (qontinui-claude-config
-    ``.claude/commands/next-move.md``, the ``--label`` arm): coord stores no
-    note column, and sent evidence replaces the predecessor's whole object, so
-    the note rides on a copy of it. Coord re-judges sent evidence on a class-B
-    row citing escalation-bar item 2 (``successor_gate_parts``) and caps its
-    size; a false finish is accepted on a chain re-judged to A or B as well as
-    on an E row, so either refusal is reachable, and the POST answers both by
-    retrying without the note (:func:`_evidence_refusal`).
+    The ``/next-move --label`` convention (the ``--label`` arm of the
+    ``/next-move`` command): coord stores no note column, and sent evidence
+    replaces the predecessor's whole object, so the note rides on a copy of
+    it. Coord re-judges sent evidence on a class-B row citing escalation-bar
+    item 2 (``successor_gate_parts``) and caps its size; a false finish is
+    accepted on a chain re-judged to A or B as well as on an E row, so either
+    refusal is reachable, and the POST answers both by retrying without the
+    note (:func:`_evidence_refusal`).
 
     Coord always serves evidence as an object. Anything else is a malformed
     answer, refused with a 502 before anything is written: sending
