@@ -198,7 +198,8 @@
  * unmerged; its design landed as e378be3ce plus 13 hardening commits, and
  * this port keeps all of them that apply to npm (BASE resolution, the
  * twice-tried audit, the count check, the log/annotation/summary
- * sanitization, waiver validation, the exit codes, injected I/O).
+ * sanitization, waiver validation, the exit codes, injected I/O, and a test
+ * that holds the workflow step running the gate to exactly that command).
  *
  * Plan: 2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes (Phase 2).
  *
@@ -1208,7 +1209,11 @@ async function auditOnce(files, audit, packages, listed) {
   try {
     parsed = parseAudit(res.stdout ?? "");
   } catch (e) {
-    // npm writes a usage-class refusal (an unknown option, say) to stderr, with no JSON on stdout.
+    // A refusal that leaves no JSON on stdout is quoted from npm's stderr. One
+    // file loaded as both the user and the global config is one: npm 11.21.2
+    // and 10.9.9 exit 1 with stdout empty and "double-loading config" on
+    // stderr. An unknown option is not: both print the report, and only
+    // 11.21.2 warns, on stderr (measured).
     const stderr = String(res.stderr ?? "").trim();
     if (e instanceof AuditUnreadable && stderr) {
       throw new AuditUnreadable(`${e.message}; npm stderr: ${printable(stderr, 400)}`, { repeats: e.repeats });

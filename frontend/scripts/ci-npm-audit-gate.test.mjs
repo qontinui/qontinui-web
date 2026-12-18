@@ -322,6 +322,33 @@ describe("arm 3 — the same advisory with a valid waiver passes", () => {
     expect(r.annotations.some((a) => a.includes(`waiver ${G.b} (lodash, owner ${PLAN} phase 3) covers no advisory`))).toBe(true);
     expect(r.annotations.some((a) => a.includes(`waiver ${G.a} (left-pad) expires ${daysAhead(3)}, in 3 day(s); owner ${PLAN} phase 3`))).toBe(true);
   });
+
+  it("warns about a waiver 7 days from its expiry and not about one 8 days from it", async () => {
+    const expiryWarnings = async (days) => {
+      const r = await runGate(unchanged(report([high("left-pad")]), [waiver(G.a, "left-pad", { expires: daysAhead(days) })]).deps);
+      expect(r.exitCode).toBe(EXIT.pass);
+      return r.annotations.filter((a) => a.includes(" expires "));
+    };
+    const seven = await expiryWarnings(7);
+    expect(seven).toHaveLength(1);
+    expect(seven[0]).toContain(`waiver ${G.a} (left-pad) expires ${daysAhead(7)}, in 7 day(s); owner ${PLAN} phase 3: land the fix or renew it`);
+    expect(await expiryWarnings(8)).toEqual([]);
+  });
+
+  it("prints three of an advisory's install paths, then how many more there are", async () => {
+    const paths = ["a", "b", "c", "d"].map((dir) => `node_modules/${dir}/node_modules/left-pad`);
+    const advisoryLine = async (nodes) => {
+      const v = vuln("left-pad", "high", [via("left-pad", G.a, "high")], { nodes });
+      const found = linesWith(await runGate(unchanged(report([v]), [waiver(G.a, "left-pad")]).deps), G.a, `owner ${PLAN} phase 3`);
+      expect(found).toHaveLength(1);
+      return found[0];
+    };
+    const four = await advisoryLine(paths);
+    expect(four).toContain(`at node_modules/a/node_modules/left-pad, node_modules/b/node_modules/left-pad, node_modules/c/node_modules/left-pad (+1 more)  "`);
+    expect(four).not.toContain("node_modules/d/");
+    const three = await advisoryLine(paths.slice(0, 3));
+    expect(three).toContain(`at node_modules/a/node_modules/left-pad, node_modules/b/node_modules/left-pad, node_modules/c/node_modules/left-pad  "`);
+  });
 });
 
 describe("arm 4 — an expired waiver, a waiver more than 30 days out and a waiver with no plan all fail", () => {
@@ -2553,9 +2580,30 @@ describe("the workflow — what its step hands the gate", () => {
     expect(lines).toContain("          PUSH_BEFORE: ${{ github.event.before }}");
   });
 
+  // The job's status is the gate's exit status only while its one run step is
+  // the gate and nothing else: a `|| true`, a `continue-on-error` on the step
+  // or the job, an `if:` that never matches, a `shell:` or a NODE_OPTIONS in
+  // its env would each pass a run the gate fails, with every other test here
+  // still green. qontinui-runner pins its pnpm gate's step the same way.
+  it("runs the gate as the job's one run step, exactly that command, with nothing that can drop or change its exit status", () => {
+    const job = parseYaml(readFileSync(WORKFLOW, "utf8"))?.jobs?.["npm-audit-gate"] ?? {};
+    expect(Object.keys(job).sort()).toEqual(["name", "runs-on", "steps", "timeout-minutes"]);
+    const runs = (job.steps ?? []).filter((step) => "run" in step);
+    expect(runs).toHaveLength(1);
+    const [gate] = runs;
+    expect(Object.keys(gate).sort()).toEqual(["env", "name", "run", "working-directory"]);
+    expect(gate.run).toBe("node scripts/ci-npm-audit-gate.mjs");
+    expect(gate["working-directory"]).toBe("frontend");
+    expect(Object.keys(gate.env).sort()).toEqual(["GITHUB_TOKEN", "PR_BASE_SHA", "PR_HEAD_SHA", "PUSH_BEFORE"]);
+    for (const step of job.steps) {
+      expect(step["continue-on-error"], `step ${step.name ?? step.uses} has continue-on-error`).toBeUndefined();
+      expect(step.if, `step ${step.name ?? step.uses} has an if:`).toBeUndefined();
+    }
+  });
+
   // Frontend CI runs this file, and it is path-filtered. Without the audit
   // workflow in both filters, a PR that edits only that workflow runs none of
-  // the tests here that read it (its triggers, its env, its timeout-minutes),
+  // the tests here that read it (its triggers, its env, its run step, its timeout-minutes),
   // and the break first fails a later, unrelated frontend PR.
   it("is in both of Frontend CI's path filters, so a change to it alone runs these tests", () => {
     const ci = parseYaml(readFileSync(FRONTEND_CI, "utf8"));
