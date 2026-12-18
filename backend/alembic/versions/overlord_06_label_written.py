@@ -115,10 +115,12 @@ separate ``ADD CONSTRAINT``, so the upgrade can run again over the schema it
 built: ``IF NOT EXISTS`` skips a present column together with its inline
 constraints. A separate ``ADD CONSTRAINT`` has no ``IF NOT EXISTS`` form, so
 an unguarded re-run fails on the existing name (``DuplicateObject``).
-Guarding it takes either a ``DO`` block, which coord's migration classifier
-refuses, or a Python-side catalog read (``sa.inspect(op.get_bind())``),
-which the classifier admits but which adds a code path the inline form does
-not need. The re-run is not hypothetical:
+Guarding it takes code around the statement: a ``DO`` block, which coord's
+migration classifier refuses, or Python in the revision, such as a
+reflection read through ``sa.inspect(op.get_bind())`` or a savepoint that
+catches ``DuplicateObject``. The classifier admits those two (not a catalog
+query sent through ``op.get_bind().execute``), but each adds a code path the
+inline form does not need. The re-run is not hypothetical:
 ``tests/test_plan_library_13_search_tsv_and_slug_trgm_migration.py`` stamps a
 database back to an older revision and upgrades it to head again, replaying
 every later revision, this one included.
@@ -162,9 +164,10 @@ Re-runs: every statement re-runs as a no-op. ``IF NOT EXISTS`` skips the
 present column with its inline CHECK, and ``COMMENT ON`` sets the same text
 again. That covers a run that died partway (it left nothing: the statements
 commit in one transaction with the version stamp) and a re-run after an
-``alembic stamp`` back to an older revision. The one shape it cannot repair is
-a column that exists WITHOUT the CHECK. No revision creates one: this one adds
-the column and its CHECK in one statement.
+``alembic stamp`` back to an older revision. A re-run repairs no column that
+is already present: ``IF NOT EXISTS`` skips it whatever its shape (without
+the CHECK, another type, a DEFAULT). No revision creates such a column: this
+one adds the column and its CHECK in one statement.
 
 Ordering
 ========
