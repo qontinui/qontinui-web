@@ -1,20 +1,46 @@
-"""Operator label route for the overlord intervention ledger (Phase 2b).
+"""Operator routes for the overlord intervention ledger (Phases 2b and 5).
 
-``POST /api/v1/admin/coord/overlord/labels`` appends an operator label row to an
-intervention's chain in coord. Gated on :func:`require_coord_tenant_admin` — a
-signed-in operator USER; a device or agent token resolves no coord operator
-identity and is refused there.
+Plan ``2026-10-01-overlord-session-supervisor-classifies-stops-and-absorbs-
+avoidable-escalations``. Two routes, one credential path:
 
-The coord write is an ``operator_page`` write: web's service token plus
-``X-Qontinui-User-Id`` (``coord_service_account._headers``, the device-pairing
-arm-B pattern), so coord derives ``label_source`` itself. This module never
-sends it.
+* ``POST /api/v1/admin/coord/overlord/labels`` (Phase 2b) appends an operator
+  label row to an intervention's chain in coord.
+* ``GET /api/v1/admin/coord/overlord/interventions`` (Phase 5) reads coord's
+  ledger for the ``/admin/coord/overlord`` page, which labels through the POST.
+
+Both are gated on :func:`require_coord_tenant_admin_target` — a signed-in
+operator USER who is admin in the EFFECTIVE tenant; a device or agent token
+resolves no coord operator identity and is refused there. That dependency runs
+:func:`require_coord_tenant_admin` and then resolves the tenant web forwards to
+coord from the SAME membership list the admin check read, so the tenant admin
+was checked in and the tenant coord reads or writes cannot differ (a slug in
+``X-Qontinui-Active-Tenant`` is matched by web but kept as home by coord, so
+forwarding coord's ``home_tenant_id`` would let a member admin-checked in one
+tenant read and label another). The read is held to the same gate as the write
+because it reaches coord on the same privileged credential.
+
+The coord calls carry web's service token plus ``X-Qontinui-User-Id``
+(``coord_service_account._headers``, the device-pairing arm-B pattern), so a
+label is an ``operator_page`` write and coord derives ``label_source`` itself.
+This module never sends it.
 
 Coord's chain is append-only and has no by-id read, so the newest row is found
 by paging the list door, each entry of which is one chain's newest row with its
-columns at the entry's top level (see :func:`_newest_row_id`). ``supersedes``
+columns at the entry's top level (see :func:`_newest_row`). ``supersedes``
 must name that newest row; a 409 ``supersedes_not_latest`` (a concurrent
-append) is retried once after re-reading it.
+append) is retried once after re-reading it. The page sends the chain's
+coord ``session_id`` as a hint, or its ``claude_code_session_id`` when coord
+serves the chain no ``session_id`` (the column is nullable), so that read is
+one narrow page rather than a walk of the whole ledger; a hint that finds
+nothing falls back to the walk.
+
+A label carrying a ``note`` resends the newest row's evidence with the note
+added (coord stores no note column). When coord refuses that evidence with a
+422 on an ``evidence`` field (too large, or a B row on escalation-bar item 2
+missing ``door_test`` or ``adversary``), the label is retried once WITHOUT
+evidence and the answer says ``note_stored: false`` with coord's reason, the
+``/next-move --label`` fallback: the decision lands, the words are reported
+as not stored.
 """
 
 from __future__ import annotations
@@ -24,14 +50,18 @@ from uuid import UUID
 
 import httpx
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictBool
 
 from app.api.deps import get_current_active_user_async
 from app.api.v1.endpoints.agent_sessions import ACTIVE_TENANT_HEADER
-from app.api.v1.endpoints.operations import require_coord_tenant_admin
+from app.api.v1.endpoints.operations import require_coord_tenant_admin_target
 from app.core.config import settings
-from app.middleware.upstream_refusal import upstream_http_exception
+from app.middleware.upstream_refusal import (
+    upstream_http_exception,
+    upstream_json_response,
+)
 from app.models.user import User
 from app.schemas.overlord_labels import OverlordLabelRequest
 from app.services.coord_service_account import (
@@ -67,11 +97,35 @@ def _coord_code(detail: Any) -> str | None:
     return None
 
 
+def _service_credential_refused(
+    resp: httpx.Response, coord_detail: Any, answered: str, *, event: str
+) -> HTTPException:
+    """Coord's 401/403 refuses WEB's service credential: a 502, never a 401/403.
+
+    The operator already passed :func:`require_coord_tenant_admin_target`; passed
+    through, coord's refusal would read in the browser as the operator's own
+    session failing.
+    """
+    logger.warning(event, status=resp.status_code, body=resp.text[:500])
+    return HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail={
+            "error": "coord_upstream_error",
+            "message": (
+                f"coord refused web's service credential (coord answered "
+                f"{answered}); your own session is fine"
+            ),
+            "coord_status": resp.status_code,
+            "coord_detail": coord_detail,
+        },
+    )
+
+
 def _refuse_coord(resp: httpx.Response, *, posted: bool = False) -> HTTPException:
     """Coord 4xx passes through with its status; anything else is a 502.
 
     Except 401/403: those refuse WEB's service credential, not the operator, who
-    already passed :func:`require_coord_tenant_admin`. Passed through, they would
+    already passed :func:`require_coord_tenant_admin_target`. Passed through, they would
     read in the browser as the operator's own session failing, so they are a 502.
 
     Every 502 carries coord's own status and body (``coord_status``,
@@ -90,22 +144,8 @@ def _refuse_coord(resp: httpx.Response, *, posted: bool = False) -> HTTPExceptio
     code = _coord_code(coord_detail)
     answered = f"{resp.status_code}" + (f" {code}" if code else "")
     if resp.status_code in (401, 403):
-        logger.warning(
-            "overlord_label_coord_refused_web",
-            status=resp.status_code,
-            body=resp.text[:500],
-        )
-        return HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail={
-                "error": "coord_upstream_error",
-                "message": (
-                    f"coord refused web's service credential (coord answered "
-                    f"{answered}); your own session is fine"
-                ),
-                "coord_status": resp.status_code,
-                "coord_detail": coord_detail,
-            },
+        return _service_credential_refused(
+            resp, coord_detail, answered, event="overlord_label_coord_refused_web"
         )
     if 400 <= resp.status_code < 500:
         return upstream_http_exception(resp, upstream="coord", detail=coord_detail)
@@ -123,14 +163,18 @@ def _refuse_coord(resp: httpx.Response, *, posted: bool = False) -> HTTPExceptio
 
 
 class _CoordEntry(BaseModel):
-    """The two columns this route reads from one entry of coord's list page.
+    """The columns this route reads from one entry of coord's list page.
 
-    Both are top-level keys, because coord flattens each chain's newest row into
-    its entry (see :func:`_newest_row_id`). The entry's other keys are ignored.
+    All are top-level keys, because coord flattens each chain's newest row into
+    its entry (see :func:`_newest_row`). The entry's other keys are ignored.
     """
 
     id: UUID
     intervention_id: UUID
+    # The newest row's evidence, resent with a false-finish note added: coord
+    # REPLACES evidence a row sends rather than merging it, so a label row
+    # carrying only the note would erase the decision it grades.
+    evidence: Any = None
 
 
 class _CoordPage(BaseModel):
@@ -170,10 +214,50 @@ def _write_state(posting: bool) -> str:
     return "no label was written"
 
 
-async def _newest_row_id(
-    client: httpx.AsyncClient, headers: dict[str, str], intervention_id: UUID
-) -> str:
-    """Id of the intervention chain's newest row, paging coord's list door.
+async def _newest_row(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    intervention_id: UUID,
+    session_id: UUID | None = None,
+    claude_code_session_id: UUID | None = None,
+) -> _CoordEntry:
+    """The intervention chain's newest row, paging coord's list door.
+
+    ``session_id`` and ``claude_code_session_id`` are the caller's HINTS:
+    coord filters each on the chain's newest row, so a hinted read is one
+    narrow page. They are tried in that order. A hinted read that does not
+    find the chain (a stale or wrong hint) falls back to the next hint and
+    then to the unfiltered walk, so a hint can save a read but never cause a
+    404. The scan matches on ``intervention_id`` whichever read found it.
+    """
+    hints: list[dict[str, str]] = []
+    if session_id is not None:
+        hints.append({"session_id": str(session_id)})
+    if claude_code_session_id is not None:
+        hints.append({"claude_code_session_id": str(claude_code_session_id)})
+    for hint in hints:
+        hinted = await _scan_for_chain(client, headers, intervention_id, hint)
+        if hinted is not None:
+            return hinted
+    entry = await _scan_for_chain(client, headers, intervention_id, {})
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "error": "intervention_not_found",
+                "intervention_id": str(intervention_id),
+            },
+        )
+    return entry
+
+
+async def _scan_for_chain(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    intervention_id: UUID,
+    filters: dict[str, str],
+) -> _CoordEntry | None:
+    """Page coord's list door under ``filters`` until the chain is found.
 
     Each entry coord serves IS its chain's newest row: ``InterventionView``
     flattens that row's columns into the entry (``#[serde(flatten)] latest``,
@@ -182,17 +266,17 @@ async def _newest_row_id(
     ``latest`` key, so the chain is matched on the entry's own
     ``intervention_id`` and its newest row is the entry's own ``id``.
 
-    Only a complete read of well-formed pages answers 404
-    ``intervention_not_found``. A page that breaks :class:`_CoordPage`, and
-    running out of pages while coord still says ``truncated``, are 502s: neither
-    shows that the intervention does not exist.
+    Only a complete read of well-formed pages answers ``None`` (not under these
+    filters). A page that breaks :class:`_CoordPage`, and running out of pages
+    while coord still says ``truncated``, are 502s: neither shows that the
+    intervention does not exist.
     """
     offset = 0
     for _ in range(_MAX_PAGES):
         resp = await client.get(
             f"{settings.COORD_URL.rstrip('/')}{_PATH}",
             headers=headers,
-            params={"limit": _PAGE, "offset": offset},
+            params={**filters, "limit": _PAGE, "offset": offset},
         )
         if resp.status_code != 200:
             raise _refuse_coord(resp)
@@ -202,15 +286,9 @@ async def _newest_row_id(
             raise _malformed_page() from exc
         for entry in page.interventions:
             if entry.intervention_id == intervention_id:
-                return str(entry.id)
+                return entry
         if not page.truncated:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail={
-                    "error": "intervention_not_found",
-                    "intervention_id": str(intervention_id),
-                },
-            )
+            return None
         if not page.interventions:
             # "More pages" with nothing on this one: the offset could never move.
             raise _malformed_page()
@@ -230,17 +308,76 @@ async def _newest_row_id(
     )
 
 
+def _evidence_with_note(previous: Any, note: str) -> dict[str, Any]:
+    """The newest row's evidence VERBATIM, plus the operator's ``label_note``.
+
+    The ``/next-move --label`` convention (qontinui-claude-config
+    ``.claude/commands/next-move.md``, the ``--label`` arm): coord stores no
+    note column, and sent evidence replaces the predecessor's whole object, so
+    the note rides on a copy of it. Coord re-judges sent evidence on a class-B
+    row citing escalation-bar item 2 (``successor_gate_parts``) and caps its
+    size; a false finish is accepted on a chain re-judged to A or B as well as
+    on an E row, so either refusal is reachable, and the POST answers both by
+    retrying without the note (:func:`_evidence_refusal`).
+
+    Coord always serves evidence as an object. Anything else is a malformed
+    answer, refused with a 502 before anything is written: sending
+    ``{label_note}`` alone would replace the row's whole evidence, storing a
+    label row that carries none of the decision it grades.
+    """
+    if not isinstance(previous, dict):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "error": "coord_malformed_evidence",
+                "message": (
+                    "coord served the chain's newest row without an evidence "
+                    "object, so the note has nothing to ride on; no label was "
+                    "written"
+                ),
+            },
+        )
+    evidence = dict(previous)
+    evidence["label_note"] = note
+    return evidence
+
+
+def _evidence_refusal(resp: httpx.Response) -> dict[str, str] | None:
+    """Coord's 422 refusing the resent EVIDENCE, as ``{error, field}``; else None.
+
+    Coord names the refused field: ``evidence`` for a size or NUL refusal,
+    ``evidence.door_test[.class]`` or ``evidence.adversary`` for an item-2 B
+    row. Only those make the note droppable; any other 422 is about the label
+    itself and passes through.
+    """
+    if resp.status_code != 422:
+        return None
+    detail = _coord_detail(resp)
+    if not isinstance(detail, dict):
+        return None
+    field = detail.get("field")
+    code = _coord_code(detail)
+    if isinstance(field, str) and field.startswith("evidence") and code:
+        return {"error": code, "field": field}
+    return None
+
+
 @router.post("/labels")
 async def post_overlord_label(
     payload: OverlordLabelRequest,
-    tenant_id: UUID = Depends(require_coord_tenant_admin),
+    tenant_id: UUID = Depends(require_coord_tenant_admin_target),
     current_user: User = Depends(get_current_active_user_async),
 ) -> Any:
-    """Append the operator's label to an intervention; return coord's new row."""
+    """Append the operator's label to an intervention; return coord's new row.
+
+    With a ``note`` the answer also carries ``note_stored``, and on ``false``
+    ``note_refused`` (coord's ``{error, field}``): the label landed without it.
+    """
     try:
         headers = await coord_service_account._headers(str(current_user.id))  # noqa: SLF001
         # The service token is tenant-blind: coord takes the tenant from this
-        # header (the membership-checked tenant require_coord_tenant_admin resolved),
+        # header (the effective tenant require_coord_tenant_admin_target resolved
+        # from the same membership list the admin check read),
         # trusting it on the same terms as X-Qontinui-User-Id. That is the Phase 2b
         # coord (qontinui-coord#3417); coord before it reads the tenant from the
         # token only, so it refuses these calls with 403 token_carries_no_tenant.
@@ -258,26 +395,53 @@ async def post_overlord_label(
     # True only while a POST is in flight: the one moment a transport failure
     # leaves the append unknown. A lookup GET that fails has written nothing.
     posting = False
+    send_note = payload.note is not None
+    note_refused: dict[str, str] | None = None
     try:
         async with httpx.AsyncClient(timeout=_COORD_TIMEOUT) as client:
             resp: httpx.Response | None = None
-            for attempt in (1, 2):
-                supersedes = await _newest_row_id(
-                    client, headers, payload.intervention_id
+            supersedes_retried = False
+            # At most three POSTs: one 409 re-read and one note drop, each once.
+            while True:
+                newest = await _newest_row(
+                    client,
+                    headers,
+                    payload.intervention_id,
+                    payload.session_id,
+                    payload.claude_code_session_id,
                 )
-                body = {
+                body: dict[str, Any] = {
                     "intervention_id": str(payload.intervention_id),
-                    "supersedes": supersedes,
+                    "supersedes": str(newest.id),
                     **payload.coord_fields(),
                 }
+                if send_note:
+                    assert payload.note is not None
+                    body["evidence"] = _evidence_with_note(
+                        newest.evidence, payload.note
+                    )
                 posting = True
                 resp = await client.post(url, headers=headers, json=body)
                 posting = False
-                if resp.status_code == 409 and attempt == 1:
+                if resp.status_code == 409 and not supersedes_retried:
                     # A concurrent append moved the chain; re-read and go again.
+                    supersedes_retried = True
                     logger.info(
                         "overlord_label_supersedes_retry",
                         intervention_id=str(payload.intervention_id),
+                    )
+                    continue
+                refusal = _evidence_refusal(resp) if send_note else None
+                if refusal is not None:
+                    # Coord refused the resent evidence, not the label: land the
+                    # decision without the words and say so (the /next-move
+                    # --label fallback). Nothing was written by the refused POST.
+                    note_refused = refusal
+                    send_note = False
+                    logger.info(
+                        "overlord_label_note_dropped",
+                        intervention_id=str(payload.intervention_id),
+                        **refusal,
                     )
                     continue
                 break
@@ -333,15 +497,191 @@ async def post_overlord_label(
     try:
         intervention = resp.json()["intervention"]
     except (ValueError, KeyError, TypeError) as exc:
+        detail: dict[str, Any] = {
+            "error": "coord_malformed_label_response",
+            "message": (
+                "coord recorded the label but its answer could not be read; "
+                "do not submit it again"
+            ),
+            "write_landed": True,
+        }
+        if payload.note is not None:
+            # The proxy knows the note's fate even when coord's echo is lost.
+            detail["note_stored"] = note_refused is None
+            if note_refused is not None:
+                detail["note_refused"] = note_refused
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=detail
+        ) from exc
+    if payload.note is not None and isinstance(intervention, dict):
+        intervention = {**intervention, "note_stored": note_refused is None}
+        if note_refused is not None:
+            intervention["note_refused"] = note_refused
+    return intervention
+
+
+# ---- The ledger read (Phase 5) ----------------------------------------------
+#
+# ``GET /interventions`` feeds the ``/admin/coord/overlord`` page. It reaches
+# coord on the label route's credential (service token + forwarded user + the
+# effective tenant), because that is the read the label route already makes of
+# this same list door, so the page reads exactly what a label will supersede.
+#
+# Every QUERY parameter is declared as a string and forwarded unchanged, and
+# only when set — the flow proxies' doctrine (``operations`` "Overlord session
+# flow"). coord owns the vocabularies and bounds (``stop_class`` A-F/U, the
+# eight verbs, ``mode`` shadow/live, ``limit`` clamped to 200) and answers a
+# value it refuses with a typed 422. Restating them here would answer a
+# FastAPI ``422 {detail: [...]}`` of a third shape the page would misattribute
+# to coord, and would drift from coord's own lists. A parameter the contract
+# does not name is not declared, so FastAPI drops it rather than forwarding it.
+#
+# The page is coord's answer, passed through untouched: the page's own reader
+# is the one validator of its shape, so a coord that drifts reads as UNKNOWN
+# there rather than being reshaped here.
+
+_LEDGER_PARAMS = (
+    "session_id",
+    "claude_code_session_id",
+    "stop_class",
+    "verb",
+    "mode",
+    "unlabelled",
+    "limit",
+    "offset",
+)
+
+
+def _refuse_ledger_read(resp: httpx.Response) -> HTTPException:
+    """A coord refusal of the ledger read, in the read's own words.
+
+    Same split as :func:`_refuse_coord`: 401/403 refuse WEB's service
+    credential (a 502, so the operator never reads it as their own session
+    failing); any other 4xx is coord refusing the query and passes through
+    with coord's status and body; anything else is a 502 carrying coord's own
+    status and body. A read writes nothing, so no message speaks of a label.
+    """
+    coord_detail = _coord_detail(resp)
+    code = _coord_code(coord_detail)
+    answered = f"{resp.status_code}" + (f" {code}" if code else "")
+    if resp.status_code in (401, 403):
+        return _service_credential_refused(
+            resp, coord_detail, answered, event="overlord_ledger_coord_refused_web"
+        )
+    if 400 <= resp.status_code < 500:
+        return upstream_http_exception(resp, upstream="coord", detail=coord_detail)
+    logger.warning(
+        "overlord_ledger_coord_error", status=resp.status_code, body=resp.text[:500]
+    )
+    return HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail={
+            "error": "coord_upstream_error",
+            "message": (
+                f"coord failed (coord answered {answered}); the ledger was not read"
+            ),
+            "coord_status": resp.status_code,
+            "coord_detail": coord_detail,
+        },
+    )
+
+
+@router.get("/interventions")
+async def list_overlord_interventions(
+    session_id: str | None = Query(default=None),
+    claude_code_session_id: str | None = Query(default=None),
+    stop_class: str | None = Query(default=None),
+    verb: str | None = Query(default=None),
+    mode: str | None = Query(default=None),
+    unlabelled: str | None = Query(default=None),
+    limit: str | None = Query(default=None),
+    offset: str | None = Query(default=None),
+    tenant_id: UUID = Depends(require_coord_tenant_admin_target),
+    current_user: User = Depends(get_current_active_user_async),
+) -> JSONResponse:
+    """Proxy coord's ``GET /coord/overlord/interventions`` for the ledger page.
+
+    Answers coord's page untouched: ``{ok, interventions, total_matching,
+    truncated, limit, offset}``, newest observation first, each entry one
+    intervention's NEWEST row flattened beside its ``history`` (oldest first),
+    ``history_len`` and ``history_truncated``. Filters apply to each chain's
+    newest row (``unlabelled=true``: that row carries no label).
+    """
+    supplied = {
+        "session_id": session_id,
+        "claude_code_session_id": claude_code_session_id,
+        "stop_class": stop_class,
+        "verb": verb,
+        "mode": mode,
+        "unlabelled": unlabelled,
+        "limit": limit,
+        "offset": offset,
+    }
+    params = {key: supplied[key] for key in _LEDGER_PARAMS if supplied[key]}
+    try:
+        headers = await coord_service_account._headers(str(current_user.id))  # noqa: SLF001
+        headers[ACTIVE_TENANT_HEADER] = str(tenant_id)
+    except CoordServiceAccountDisabledError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "error": "coord_integration_disabled",
+                "message": (
+                    "COORD_ADMIN_SECRET unset; the overlord ledger is unavailable."
+                ),
+            },
+        ) from exc
+
+    try:
+        async with httpx.AsyncClient(timeout=_COORD_TIMEOUT) as client:
+            resp = await client.get(
+                f"{settings.COORD_URL.rstrip('/')}{_PATH}",
+                headers=headers,
+                params=params or None,
+            )
+    except httpx.ConnectError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail={
-                "error": "coord_malformed_label_response",
-                "message": (
-                    "coord recorded the label but its answer could not be read; "
-                    "do not submit it again"
-                ),
-                "write_landed": True,
+                "error": "coord_unreachable",
+                "message": "coord could not be reached; the ledger was not read",
             },
         ) from exc
-    return intervention
+    except httpx.TimeoutException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail={
+                "error": "coord_timeout",
+                "message": "coord did not answer in time; the ledger was not read",
+            },
+        ) from exc
+    except httpx.RequestError as exc:
+        # TransportError (a broken exchange) and the rest of RequestError
+        # (DecodingError, TooManyRedirects): a read leaves nothing unknown
+        # behind, so they share one answer.
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "error": "coord_transport_error",
+                "message": (
+                    "the exchange with coord broke mid-request; the ledger was not read"
+                ),
+            },
+        ) from exc
+
+    if resp.status_code != 200:
+        raise _refuse_ledger_read(resp)
+    try:
+        page = resp.json()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "error": "coord_malformed_interventions_page",
+                "message": (
+                    "coord's intervention list came back in a shape web cannot "
+                    "read; the ledger was not read"
+                ),
+            },
+        ) from exc
+    return upstream_json_response(resp, upstream="coord", content=page)
