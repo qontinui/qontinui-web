@@ -37,9 +37,8 @@ permissions:
 # attempt `pull_request` run joins a per-workflow, per-PR group and cancels the
 # run it supersedes there: a `synchronize` cancels the older head's run, and a
 # `reopened` cancels the same-head run it re-does (coord's ci-abandoned
-# recovery is a close+reopen). Every OTHER run -- whichever of push (main,
-# develop, merge-candidate*/** -- coord's candidate CI), schedule,
-# workflow_dispatch and workflow_run this file has, and EVERY re-run (run_attempt > 1) -- gets a
+# recovery is a close+reopen). Every OTHER run -- this file's push to main
+# and its schedule, and EVERY re-run (run_attempt > 1) -- gets a
 # group unique to its run id + attempt, so it is never cancelled, never reaped
 # while pending, and never queues behind anything.
 # The group is ONE expression on purpose: coord models a group template by

@@ -43,6 +43,7 @@ import {
   WAIVERS_FILE,
   auditCommand,
   auditEnv,
+  noVerdictRemedy,
   auditSpawnOptions,
   budgeted,
   exitForError,
@@ -1851,9 +1852,17 @@ describe("main — the CLI", () => {
     expect(out.join("")).toBe(
       "npm-audit-gate: git fetch said: fatal: unable to access origin\n" +
         "npm-audit-gate: git fetch said: ##?[error]forged ::error::x\n" +
-        `::error title=npm audit gate::git fetch of HEAD ${head} and its parents failed\n`,
+        `::error title=npm audit gate::git fetch of HEAD ${head} and its parents failed\n` +
+        "npm-audit-gate: no verdict, and nothing was judged: the run stopped before a verdict, whatever it had read. Re-run the job; if it stops here again, the lines above name the git or npm step that failed or ran slow (origin unreachable, or a runner too slow to finish in time).\n",
     );
     expect(calls.filter((c) => c[0] !== "git")).toEqual([]);
+  });
+
+  it("tells a run refused as given that a re-run meets the same refusal, and names the rebase", () => {
+    expect(noVerdictRemedy(2)).toBe(
+      "no verdict, and nothing was judged: the revisions or the event above cannot be judged as given, and a re-run of the same event meets the same refusal. A pull request whose head shares no commit with its base is rebased on main.",
+    );
+    expect(noVerdictRemedy(1)).toContain("Re-run the job;");
   });
 
   describe("a local run takes BASE from the clone's own origin/main, with no fetch", () => {
