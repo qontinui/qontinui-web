@@ -63,7 +63,7 @@ from tests._alembic_harness import (
 # revision's own `down_revision` — the first test enforces it. If the alembic
 # head moves before landing, re-point BOTH together.
 _REVISION_ID = "overlord_06_label_written"
-_PARENT_REVISION_ID = "design_policies_02_drop"
+_PARENT_REVISION_ID = "coord_subprojects_06_rehome_undo_indexes"
 _LOCK_BOUND = "SET LOCAL lock_timeout = '3s'"
 _REVISION_FILENAME = "overlord_06_label_written.py"
 _PLAN_STEM = "2026-11-22-overlord-intervention-label-written-marker"
