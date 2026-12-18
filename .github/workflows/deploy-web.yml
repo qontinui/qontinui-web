@@ -6,37 +6,25 @@ name: Deploy Web Backend
 # '' in expressions), so this degrades to the plain base name.
 run-name: "Deploy web${{ inputs.dispatch_id != '' && format(' [dispatch:{0}]', inputs.dispatch_id) || '' }}"
 
-# Builds the qontinui-web backend image and rolls it onto the staging ECS
-# service (cluster qontinui-staging, service "web", region us-east-1). Mirrors
-# the trigger model + AWS plumbing of staging-migrate.yml so staging's two
-# halves — DB schema and the running image — deploy on the same cadence.
+# Builds the qontinui-web backend image (and the migrator image) on the
+# production host Nilan and rolls it through qontinui-stack's
+# local/prod/scripts/deploy.sh, which applies the migrations before it rolls
+# web (see the `deploy` job's header). Until 2026-12-17 this workflow rolled an
+# AWS ECS service instead (ECR push, task-def registration, a `schema-order`
+# wait on migrate.yml's ECS migrator); that path, migrate.yml and the
+# DEPLOY_TARGET switch between the two were removed with the AWS teardown
+# (plan 2026-12-17-tear-down-the-aws-production-stack).
 #
 # Triggers:
 #   - push to main when backend code / Dockerfile / deps change
 #   - nightly schedule — the structural catch for "schemas moved, web didn't".
 #     The 2026-05-23 outage was exactly this: qontinui-schemas #58 landed the
 #     memory shared types, no web commit followed, so neither push nor dispatch
-#     would rebuild — and the live image kept boot-failing. A nightly
-#     schemas-SHA-cache-busted rebuild closes that drift class without anyone
-#     having to notice.
+#     would rebuild — and the live image kept boot-failing. The nightly run
+#     rebuilds when qontinui-schemas main has moved past the image's schemas
+#     label, which closes that drift class without anyone having to notice.
 #   - workflow_dispatch — redeploy a specific state / force a fresh schemas
 #     pull on demand.
-#
-# Safety: the ECS service has its deployment circuit breaker enabled
-# (enable+rollback). A crash-looping image auto-rolls-back to the prior
-# task-def revision instead of flapping.
-#
-# A deploy is verified by IDENTITY, not liveness. The "Assert serving revision
-# identity" step below proves the revision THIS run registered is the one
-# actually serving, and it runs on every outcome except cancellation — so it
-# catches a rollback hidden behind a GREEN services-stable wait *and* one hidden
-# behind a FAILED wait. The second case is not hypothetical: on 2026-07-28/29
-# revisions 437 and 438 were both registered, both rejected, and both rolled
-# back to 436. Those runs DID go red — but on the stabilize waiter, so the red
-# said "timeout", not "your release is not live": no step named the serving
-# revision, and the only step that still ran ("Verify deploy effect signature")
-# is a RECORDER that cannot fail (see its own comment). Production missed two
-# releases and nothing in the run said so. This step is the gate.
 #
 # Memory: proj_web_main_blocked_schemas_memory_drift — the manual-build era this
 # workflow ends. The Dockerfile's `git clone qontinui-schemas` RUN layer is the
@@ -70,11 +58,11 @@ on:
         required: false
         default: "false"
       source_image_or_commit:
-        description: "Rollback artifact: sha256:<digest> (preferred) or a commit SHA whose image tag exists in ECR"
+        description: "Rollback artifact (rollback mode is refused on the Nilan path; kept declared so coord's rollback dispatch is not 422-rejected)"
         required: false
         default: ""
       target_environment:
-        description: "Rollback declare metadata (staging/production)"
+        description: "Rollback metadata coord's rollback dispatch sends (unused: rollback mode is refused on the Nilan path)"
         required: false
         default: "production"
       correlation_id:
@@ -91,732 +79,172 @@ on:
         required: false
         default: ""
 
-# Concurrency lives on the `deploy` JOB, not here: the `schema-order` wait
-# job below can hold for up to two hours, and a workflow-level lock would make
-# a coord rollback dispatch queue behind it (or be dropped as a superseded
-# pending run).
+# Concurrency lives on the `deploy` JOB (group `deploy-web`): one web rollout
+# at a time, never cancelled mid-flight.
 
 env:
-  AWS_REGION: us-east-1
-  ECR_REPOSITORY: qontinui-web-backend
-  ECS_CLUSTER: ${{ secrets.STAGING_ECS_CLUSTER }}
-  ECS_SERVICE: web
-  ECS_CONTAINER: web
-  ECS_TASK_FAMILY: qontinui-staging-web
-  # Networking for the post-deploy one-off backfill run-task (same private
-  # subnets + client SG the migrator uses).
-  ECS_SUBNETS: ${{ secrets.STAGING_PRIVATE_SUBNET_IDS }}
-  ECS_SECURITY_GROUP: ${{ secrets.STAGING_CLIENT_SG_ID }}
+  # The public API base the deploy job reads served-routes / build_sha from.
   API_BASE: https://api.qontinui.io/api/v1
-  # The behavioral smoke reads CI-bot creds from SSM SecureString. Those
-  # parameters live in eu-central-1 (the autonomous-work vault), NOT the
-  # us-east-1 deploy region, so the get-parameter calls pass this region
-  # explicitly rather than ${AWS_REGION}.
-  SSM_REGION: eu-central-1
-  # The D3 deploy effect-signature loop (qontinui-coord, plan
-  # 2026-05-31-deploy-action-effect-signatures §3.6): the declare/verify steps
-  # below report this deploy to coord's deploy verifier.
-  COORD_BASE_URL: https://coord.qontinui.io
-  DEPLOY_SERVICE: qontinui-web
-  REPO_SLUG: qontinui/qontinui-web
 
 jobs:
-  # ── Schema order: the schema this IMAGE needs is applied BEFORE it ships ──
-  # migrate.yml (alembic upgrade head on RDS) and this workflow are separate
-  # workflows on separate queues, so nothing ordered them: on 2026-11-06 this
-  # deploy started while the same commit's migrate run was still queued.
-  # migrate.yml's header states the designed order — its migrations are
-  # forward-only and backward-compatible with the LIVE app, so schema-first is
-  # always safe and image-first is not (the new image serves and 5xxes on every
-  # route that touches a new column; the app has no alembic-head check at boot
-  # to refuse instead).
-  #
-  # ANCHOR: the wait is tied to the schema the image CONTAINS, not to whether
-  # this push touched migrations. M = the newest commit at or before this sha
-  # touching a migrate.yml trigger path (commits API, path= + sha=). The job
-  # proceeds only once a migrate.yml run on main, from ANY event, concluded
-  # `success` at M or at a commit containing M (compare API). So an app-only
-  # push after a failed migration, the nightly deploy and a plain dispatch
-  # are all held to the same rule; only a rollback skips it (it redeploys an
-  # image OLDER than the live schema, which the forward-only rule makes safe).
-  #
-  # Verdicts, re-read every poll:
-  #   success covering M        -> pass
-  #   a covering run in flight  -> wait (two clocks, below)
-  #   newest covering run failed, nothing newer in flight -> FAIL now
-  #   nothing covers M yet      -> wait on the queue clock (a push's own
-  #                                migrate run can be created after this job
-  #                                starts)
-  # Clocks: while the covering migrate job is QUEUED, wait bounded only by
-  # this job's cap — on the hosted lane that queue is the starvation this plan
-  # exists for, so it must not count as a migration failure. Once its job has
-  # STARTED (jobs-API `started_at` = runner pickup; the run's `run_started_at`
-  # is only creation), allow migrate.yml's own worst case: its job cap (25
-  # min, MIGRATE_CAP_MIN) + 2 min. Every failure names which clock expired.
-  #
-  # Observable: a migrate.yml run's conclusion. That job is green iff its
-  # migrator task exited 0 (every step after the migrator is
-  # continue-on-error), so `success` means "the chain at that commit is
-  # applied to RDS". coord.migration_applications is weaker (a fail-open
-  # writer), and this job holds no DB access to read alembic_version.
-  #
-  # A SEPARATE job, deliberately: it holds no AWS role and no `production`
-  # environment, and it does not hold the deploy concurrency lock while it
-  # waits. Same lane switch as `deploy`, so on the release lane it does not sit
-  # in the hosted queue — and it occupies a trusted-pool slot while it waits.
-  schema-order:
-    name: Wait for the schema this image needs
-    # Main only: the wait shares one cancel-in-progress group, so a branch
-    # dispatch must not be able to cancel main's wait. This `if` is ALSO what
-    # keeps a non-rollback run off main from deploying: the `production`
-    # environment's deployment_branch_policy is protected_branches=true (read
-    # 2026-11-06), which admits any protected branch, not only main.
-    if: ${{ inputs.rollback != 'true' && github.ref == 'refs/heads/main' }}
-    # WAIT_CAP_MIN in the script MUST equal this: the script ends itself 3 min
-    # before it, so a timeout here is never the verdict.
-    timeout-minutes: 120
-    # The trusted lane is GATED (`?`): coord never counts it as a required pool
-    # (it cannot see WEB_RELEASE_LANE), so a dormant lane raises no
-    # ci_pool_no_eligible_runner page; a gated lane is also not counted for
-    # merge-train capacity. Whoever sets WEB_RELEASE_LANE=self-hosted drops the
-    # `?` in the same change that provisions a qontinui-web-trusted runner.
-    # coord-pools: ?[self-hosted, qontinui-web-trusted, ram-4g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON((vars.WEB_RELEASE_LANE == 'self-hosted' && github.ref == 'refs/heads/main') && '["self-hosted","qontinui-web-trusted","ram-4g"]' || '"ubuntu-latest"') }}
-    # A newer wait SUPERSEDES an older one: it cancels the older wait, whose
-    # deploy then skips (its need is not `success`). Without this, N queued
-    # pushes hold N waits — on the release lane, every trusted-pool slot,
-    # starving the very migrate job they wait for — and their deploys can
-    # land out of order. The newer image contains the older commits anyway.
-    concurrency:
-      group: deploy-web-schema-order
-      cancel-in-progress: true
-    permissions:
-      # commits?path= (the anchor) and compare (ancestry).
-      contents: read
-      # migrate.yml's workflow runs and their jobs.
-      actions: read
-    steps:
-      - name: Record job start
-        run: echo "JOB_STARTED_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-
-      - name: Wait for a successful migrate.yml run covering this image's schema
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 - <<'PY'
-          import http.client, json, os, sys, time, urllib.error, urllib.parse, urllib.request
-          from datetime import datetime
-
-          WAIT_CAP_MIN = 120           # MUST equal this job's timeout-minutes
-          SELF_MARGIN = 3 * 60         # fail ourselves this long before the job cap
-          MIGRATE_CAP_MIN = 25         # MUST equal migrate.yml's job timeout-minutes
-          MIGRATE_BUDGET = MIGRATE_CAP_MIN * 60 + 120  # its worst case + report margin
-          QUEUED_INTERVAL = 30
-          STARTED_INTERVAL = 15
-          RATE_FLOOR = 50              # back off when fewer API calls than this remain
-          CREATED_SLACK = 24 * 3600    # a run created this long before M's commit date may still hold it
-          # Mirrors migrate.yml `on.push.paths`.
-          MIGRATE_PATHS = ("backend/alembic", "backend/pyproject.toml", "backend/poetry.lock")
-          IN_FLIGHT = ("queued", "pending", "waiting", "requested", "in_progress")
-
-          api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
-          repo = os.environ["GITHUB_REPOSITORY"]
-          sha = os.environ["GITHUB_SHA"]
-          token = os.environ["GH_TOKEN"]
-          try:
-              job_start = int(os.environ["JOB_STARTED_EPOCH"])
-          except (KeyError, ValueError):
-              print("::warning::JOB_STARTED_EPOCH unset; sizing the wait from now")
-              job_start = int(time.time())
-          wait_end = job_start + WAIT_CAP_MIN * 60 - SELF_MARGIN
-          # A migrate job that starts by queue_end still gets its whole worst case.
-          queue_end = wait_end - MIGRATE_BUDGET
-          NET_ERRORS = (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, KeyError)
-          backoff_until = 0.0  # set from the rate-limit headers; the poll loop honours it
-
-
-          def fail(msg):
-              print(f"::error::{msg} This image is NOT rolled out (the prior revision keeps serving).")
-              sys.exit(1)
-
-
-          def _note_limits(headers):
-              """Back off on Retry-After, or until the reset when the remaining budget is low."""
-              global backoff_until
-              now = time.time()
-              retry = headers.get("Retry-After")
-              if retry and retry.isdigit():
-                  backoff_until = max(backoff_until, now + int(retry))
-              remaining, reset = headers.get("X-RateLimit-Remaining"), headers.get("X-RateLimit-Reset")
-              if remaining and remaining.isdigit() and int(remaining) < RATE_FLOOR and reset and reset.isdigit():
-                  backoff_until = max(backoff_until, float(reset))
-
-
-          def get(route, **params):
-              url = f"{api}{route}"
-              if params:
-                  url += "?" + urllib.parse.urlencode(params)
-              req = urllib.request.Request(url, headers={
-                  "Authorization": f"Bearer {token}",
-                  "Accept": "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-              })
-              try:
-                  with urllib.request.urlopen(req, timeout=20) as resp:
-                      _note_limits(resp.headers)
-                      return json.load(resp)
-              except urllib.error.HTTPError as e:
-                  _note_limits(e.headers or {})
-                  raise
-
-
-          def iso(ts):
-              return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
-
-
-          _contains = {}
-
-
-          def contains(head, base):
-              """True when commit `head` is `base` or descends from it (ancestry is immutable: cached)."""
-              if head == base:
-                  return True
-              key = (head, base)
-              if key not in _contains:
-                  _contains[key] = get(f"/repos/{repo}/compare/{base}...{head}").get("status") in ("ahead", "identical")
-              return _contains[key]
-
-
-          def schema_anchors():
-              """Per migrate.yml trigger path, the newest commit at or before `sha` touching it."""
-              cands = {}
-              for p in MIGRATE_PATHS:
-                  got = get(f"/repos/{repo}/commits", sha=sha, path=p, per_page=1)
-                  if got:
-                      cands[got[0]["sha"]] = iso(got[0]["commit"]["committer"]["date"])
-              return cands
-
-
-          def covers(run, anchors):
-              """A run covers the image's schema when its commit contains EVERY anchor.
-
-              A compare that cannot be read makes only THIS run not covering (warned),
-              so one 404 cannot blind the whole assessment.
-              """
-              try:
-                  return all(contains(run["head_sha"], a) for a in anchors)
-              except urllib.error.HTTPError as e:
-                  print(f"::warning::compare for migrate run {run.get('html_url')} failed (HTTP {e.code}); "
-                        "treating it as not covering")
-                  return False
-
-
-          def job_started_at(run):
-              """Earliest runner pickup of the run's latest-attempt jobs; None while all are queued."""
-              jobs = get(f"/repos/{repo}/actions/runs/{run['id']}/jobs",
-                         filter="latest", per_page=50).get("jobs") or []
-              started = [iso(j["started_at"]) for j in jobs
-                         if j.get("status") in ("in_progress", "completed") and j.get("started_at")]
-              return min(started) if started else None
-
-
-          def assess(anchors, oldest_anchor_date):
-              """One read of migrate.yml's main runs against the anchors.
-
-              -> ("ok", run) | ("failed", run) | ("started", start_epoch, run, failed_pred)
-                 | ("queued", run_or_None, failed_pred)
-              """
-              runs = get(f"/repos/{repo}/actions/workflows/migrate.yml/runs",
-                         branch="main", per_page=100).get("workflow_runs") or []
-              runs.sort(key=lambda r: r.get("created_at") or "", reverse=True)
-              # A run created long before the anchors were committed cannot contain them.
-              runs = [r for r in runs
-                      if iso(r.get("created_at") or "1970-01-01T00:00:00Z") >= oldest_anchor_date - CREATED_SLACK]
-              # Successes first, newest first, stopping at the first that covers: the
-              # common case costs one compare per anchor, not one per listed run.
-              for r in runs:
-                  if r.get("status") == "completed" and r.get("conclusion") == "success" and covers(r, anchors):
-                      return ("ok", r)
-              flying = [r for r in runs if r.get("status") in IN_FLIGHT and covers(r, anchors)]
-              failed_pred = next((r for r in runs
-                                  if r.get("status") == "completed" and r.get("conclusion") not in ("success", "cancelled")
-                                  and covers(r, anchors)), None)
-              if flying:
-                  starts = [s for s in (job_started_at(r) for r in flying) if s is not None]
-                  if starts:
-                      return ("started", max(starts), flying[0], failed_pred)
-                  return ("queued", flying[0], failed_pred)
-              if failed_pred is not None:
-                  return ("failed", failed_pred)
-              # Nothing covers the anchors yet: no run created yet (a push's own run can
-              # lag the push), or only cancelled ones whose successor is not listed yet.
-              return ("queued", None, None)
-
-
-          try:
-              anchors = schema_anchors()
-          except NET_ERRORS as e:
-              fail(f"could not resolve which migrations this image contains: the GitHub API was unreadable ({e}).")
-          if not anchors:
-              print(f"No commit at or before {sha[:9]} touches a migrate.yml path; no schema wait.")
-              sys.exit(0)
-          oldest_anchor_date = min(anchors.values())
-          names = ", ".join(a[:9] for a in anchors)
-          print(f"This image's schema anchors: {names} (per path, the newest commit at or before {sha[:9]} touching "
-                f"{', '.join(MIGRATE_PATHS)}). Waiting for a successful main migrate.yml run containing all of them.")
-
-          t0 = time.time()
-          queued_since = t0
-          last = "no migrate.yml run on main covers them yet"
-          started = None
-          failed_pred = None
-          while True:
-              interval = QUEUED_INTERVAL
-              try:
-                  verdict = assess(anchors, oldest_anchor_date)
-                  kind = verdict[0]
-                  if kind == "ok":
-                      r = verdict[1]
-                      print(f"Schema applied: {r['html_url']} ({r['event']} at {r['head_sha'][:9]}) concluded success, "
-                            f"covering {names}, after {int(time.time() - t0)}s of waiting. Rolling out.")
-                      sys.exit(0)
-                  if kind == "failed":
-                      r = verdict[1]
-                      fail(f"the newest migrate.yml run covering {names} is {r['html_url']} ({r['event']} at "
-                           f"{r['head_sha'][:9]}), and it concluded '{r.get('conclusion')}' with no newer success "
-                           f"and none in flight: the schema this image needs is NOT confirmed applied. Fix forward, "
-                           f"get migrate.yml green on main, then re-run this workflow.")
-                  if kind == "started":
-                      started, r, failed_pred = verdict[1], verdict[2], verdict[3]
-                      interval = STARTED_INTERVAL
-                      last = f"migrate run {r['html_url']} is '{r.get('status')}'; its job started {int(time.time() - started)}s ago"
-                  else:
-                      started = None
-                      r, failed_pred = verdict[1], verdict[2]
-                      if r is not None and r.get("created_at"):
-                          queued_since = min(queued_since, iso(r["created_at"]))
-                      last = (f"migrate run {r['html_url']} is '{r.get('status')}' and its job has not started "
-                              "(a queue or concurrency wait, NOT a migration failure)" if r is not None
-                              else "no migrate.yml run on main covers them yet")
-              except NET_ERRORS as e:
-                  last = f"the GitHub API was unreadable ({e})"
-              now = time.time()
-              pred = (f" The run before it, {failed_pred['html_url']} ({failed_pred['event']} at "
-                      f"{failed_pred['head_sha'][:9]}), concluded '{failed_pred.get('conclusion')}'."
-                      if failed_pred is not None else "")
-              if started is not None:
-                  deadline = min(started + MIGRATE_BUDGET, wait_end)
-                  if now >= deadline:
-                      fail(f"migrate job started {int(now - started)}s ago and has not succeeded within its own "
-                           f"worst case ({MIGRATE_BUDGET}s): {last}.{pred} Re-run this workflow once migrate.yml has "
-                           f"succeeded at or after {names}.")
-              else:
-                  deadline = queue_end
-                  if now >= deadline:
-                      fail(f"migrate still queued after {int((now - queued_since) / 60)} min: {last}.{pred} "
-                           f"Re-run this workflow once migrate.yml has succeeded at or after {names}, or route "
-                           f"both workflows to the release lane (WEB_RELEASE_LANE=self-hosted).")
-              pause = max(1.0, min(max(interval, backoff_until - now), deadline - now))
-              note = " (rate-limit backoff)" if backoff_until > now + interval else ""
-              print(f"  {int(now - t0)}s: {last}; waiting{note} (deadline in {int(deadline - now)}s)")
-              time.sleep(pause)
-          PY
-
+  # ── Production on Nilan (plan 2026-12-15-production-moves-off-aws-onto-nilan-by-dump-and-restore, D6) ──
+  # Builds both images on the host, with the same Dockerfiles, build args and
+  # contexts the retired ECR builds used (web: this file's former ECS `deploy`
+  # job; migrator: the former migrate.yml), then hands off to the host's
+  # root-owned deploy.sh, which reads
+  # production secrets itself, runs the migrator (`alembic upgrade head` on the
+  # local Postgres) before rolling web, probes it through the local edge, and
+  # rolls back to the previous tag on failure (and keeps image retention). This
+  # job holds no production secret and no AWS credential. Compose and migration
+  # output goes to /data/prod/logs/deploy-web.out on the host, not this log.
+  # Because deploy.sh migrates before it rolls, the schema this image needs is
+  # applied before it ships, which is what the removed `schema-order` job
+  # enforced across the two ECS-era workflows.
+  # Main code only: push to main, the nightly schedule, or a dispatch from main.
+  # The runner is a dedicated repo-scoped one on Nilan with NOPASSWD sudo for
+  # `deploy.sh web <40-hex>`. It also reaches the rootful docker daemon, which
+  # is root-equivalent, so the main-only `if` below and the runner's own
+  # admission hook are the boundary, not the sudo scope.
+  # A re-run of an old run, or a run overtaken by a newer commit that touches
+  # this workflow's push paths, skips (that commit's own run deploys it).
+  # Tags are the bare commit sha (sudo admits nothing else). A tag already on
+  # the host is reused, never rebuilt over, EXCEPT by the nightly schedule when
+  # qontinui-schemas main has moved past the image's schemas label (the
+  # "schemas moved, web didn't" catch). That rebuild overwrites the tag of a
+  # sha that is usually the one serving, so deploy.sh's previous tag is that
+  # same sha and its rollback would recreate the NEW image: a failed nightly
+  # then exits 1, not 3. The old image is kept as pre-nightly-<sha> for a
+  # manual restore (named in the failure message). That cost is why the
+  # nightly rebuilds only on schemas drift (the one floating input passed in),
+  # not unconditionally. Without drift it redeploys the existing image only if
+  # the public URL is not serving this sha, and otherwise changes nothing.
   deploy:
-    needs: schema-order
-    # After the schema wait passed, or — rollback mode only — when it was
-    # skipped. `!cancelled()` because a skipped need would otherwise skip this
-    # job too; any other wait result (failure, or cancelled because a newer
-    # wait superseded it) keeps this image out. A non-rollback run off main
-    # skips the wait and therefore skips this job too; that, not the
-    # environment, is what holds it to main (`production` admits every
-    # protected branch). A ROLLBACK dispatched from another protected branch
-    # still reaches this job: the wait is skipped in rollback mode, and its
-    # artifact is the explicit input, not that branch's code.
-    if: ${{ !cancelled() && (needs.schema-order.result == 'success' || (needs.schema-order.result == 'skipped' && inputs.rollback == 'true')) }}
-    # One web deploy at a time. Cancel-in-progress is OFF: cancelling a deploy
-    # mid-flight (after image push, before ECS stabilize) risks a
-    # half-registered task-def or a service stuck draining with no
-    # replacement. The lock alone does NOT order deploys: GitHub keeps one
-    # pending job per group (a newer one replaces it), and an older run whose
-    # wait finished late can still reach the lock after a newer one rolled
-    # out. So the newest image wins by two explicit guards instead: the
-    # `schema-order` concurrency group above, and the "Skip if production
-    # already serves a newer commit" step below.
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    name: Build and deploy web backend on Nilan
+    # One web rollout at a time, never cancelled mid-flight.
     concurrency:
       group: deploy-web
       cancel-in-progress: false
-    # Job cap (plan 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2). A deliberate number, not the green-run
-    # formula: green runs are p50 6.5 / p90 6.9 / max 7.2 min (n=150), but the
-    # one real failure in 300 runs took 22.4 min (stabilize waiter + serving-revision
-    # retries) and the rollback path adds another stabilize wait. 45 covers both;
-    # a tighter cap would cut off the 'release is not live' verdict. With
-    # cancel-in-progress: false, an unbounded hang would also block every queued deploy.
-    timeout-minutes: 45
-    name: Build, push, deploy web backend
-    # Release lane (plan
-    # 2026-11-06-devops-the-production-web-deploy-waits-fifo-behind-branch-ci-on-the-github-hosted-queue
-    # Phase 2). On GitHub Free every repo in the org shares one hosted queue
-    # with no priority, so a production deploy waited FIFO behind branch CI
-    # (3 h 40 min on 2026-11-06). WEB_RELEASE_LANE=self-hosted puts this job
-    # (and `schema-order` above) on the trusted `qontinui-web-trusted` pool
-    # instead; anything else (the default, unset) keeps `ubuntu-latest`.
-    # Evaluated INLINE, deliberately: a separate lane-picking job would itself
-    # sit in the hosted queue. The `refs/heads/main` term keeps a non-main
-    # workflow_dispatch off the trusted host entirely (the pool's job-started
-    # hook would refuse it there anyway; note the `production` environment
-    # admits every PROTECTED branch, not only main). The label is NOT the
-    # boundary — the pool's root-owned job-started hook is (repo + event +
-    # main + this workflow). Fallback is manual: runs-on is fixed when the job
-    # queues, so with the pool offline the job waits on its label; unset the
-    # variable and re-run.
-    # Pool size: `schema-order` holds a slot while migrate.yml needs one, so
-    # the pool MUST run >= 2 jobs at once or the wait starves the migration it
-    # waits for. 3 avoids one more serialisation: a prior run's `deploy` still
-    # rolling out alongside the next push's wait + migrate.
-    # The trusted lane is GATED (`?`): coord never counts it as a required pool
-    # (it cannot see WEB_RELEASE_LANE), so a dormant lane raises no
-    # ci_pool_no_eligible_runner page; a gated lane is also not counted for
-    # merge-train capacity. Whoever sets WEB_RELEASE_LANE=self-hosted drops the
-    # `?` in the same change that provisions a qontinui-web-trusted runner.
-    # coord-pools: ?[self-hosted, qontinui-web-trusted, ram-4g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON((vars.WEB_RELEASE_LANE == 'self-hosted' && github.ref == 'refs/heads/main') && '["self-hosted","qontinui-web-trusted","ram-4g"]' || '"ubuntu-latest"') }}
+    # Worst case, minutes: web build ~15 (uncached, loaded host) + migrator ~5
+    # + deploy.sh's host-wide lock wait 15 + migration ~15 (an estimate;
+    # deploy.sh does not cap it) + health 6 and rollback health 6 + served-sha
+    # check 3 = ~65. A timeout or cancel does not stop deploy.sh (it runs on
+    # as root and rolls back by itself); the last step names its logs.
+    timeout-minutes: 75
+    # Gated (`?`): the qontinui-prod-deploy runner is registered by qontinui-stack.
+    # coord-pools: ?[self-hosted, qontinui-prod-deploy]
+    runs-on: [self-hosted, qontinui-prod-deploy]
     environment: production
     permissions:
+      # actions/checkout only; no OIDC, this path holds no cloud credential.
       contents: read
-      # OIDC: lets configure-aws-credentials exchange this job's GitHub token
-      # for the scoped qontinui-web-deploy role (no stored AWS key).
-      id-token: write
-
     steps:
+      # coord's deploy_rollback dispatches rollback=true expecting a prior
+      # artifact to be redeployed without a build. The ECR digest/tag forms it
+      # sends do not exist on Nilan, and deploy.sh would run an older migrator
+      # against a newer schema, so refuse loudly rather than rebuild main.
+      - name: Refuse rollback mode
+        if: ${{ inputs.rollback == 'true' }}
+        run: |
+          echo "::error::rollback mode is not implemented on the Nilan path. On Nilan, as root: /opt/qontinui-prod/local/prod/scripts/deploy.sh web <prior-sha> --migrator-tag <current MIGRATOR_TAG>"
+          exit 1
+
       - name: Check out qontinui-web
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
-      # On a persistent self-hosted host `docker login` would leave this job's
-      # ECR token in the runner user's ~/.docker/config.json for every later
-      # job. Point DOCKER_CONFIG at a per-job temp dir (deleted again by the
-      # last step) whose config.json still finds per-user CLI plugins (buildx).
-      - name: Isolate docker credentials to this job
-        run: |
-          mkdir -p "$RUNNER_TEMP/docker"
-          python3 - "$RUNNER_TEMP/docker" <<'PY'
-          import hashlib, json, os, shutil, sys
-
-          out = sys.argv[1]
-          home = os.path.expanduser("~/.docker")
-          # Plugins (buildx) still resolve from the user's dir, read-only.
-          cfg = {"cliPluginsExtraDirs": [os.path.join(home, "cli-plugins")]}
-          try:
-              with open(os.path.join(home, "config.json")) as fh:
-                  ctx = json.load(fh).get("currentContext")
-          except (OSError, ValueError):
-              ctx = None
-          if ctx and ctx != "default":
-              # The user's currentContext (e.g. a rootless endpoint) resolves
-              # under DOCKER_CONFIG/contexts, so copy THAT context only — its
-              # meta/<sha256(name)> entry, never the whole store. Its tls/ entry
-              # holds client KEYS, so it is copied only when the context
-              # actually uses TLS (it has a tls entry); the per-job dir it lands
-              # in is deleted by this job's last step.
-              key = hashlib.sha256(ctx.encode()).hexdigest()
-              meta = os.path.join(home, "contexts", "meta", key)
-              if os.path.isdir(meta):
-                  for kind in ("meta", "tls"):
-                      src = os.path.join(home, "contexts", kind, key)
-                      if os.path.isdir(src):
-                          shutil.copytree(src, os.path.join(out, "contexts", kind, key))
-                  cfg["currentContext"] = ctx
-              else:
-                  # A currentContext with no meta entry would make every docker
-                  # call fail on a missing context; fall back to the default.
-                  print(f"::warning::docker currentContext {ctx!r} has no meta entry; using the default context")
-          with open(os.path.join(out, "config.json"), "w") as fh:
-              json.dump(cfg, fh)
-          PY
-          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker" >> "$GITHUB_ENV"
-
-      # The job can run on a self-hosted release host (see runs-on), which has
-      # none of ubuntu-latest's preinstalls by default. Name every tool the
-      # steps below shell out to, so a host that lacks one fails HERE with the
-      # tool's name instead of mid-rollout with `command not found`. Python
-      # must be >= 3.11: the declare step imports `tomllib`.
-      - name: Verify release-lane toolchain
-        run: |
-          set -uo pipefail
-          missing=""
-          for t in aws docker git curl jq python3 awk; do
-            command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
-          done
-          docker buildx version >/dev/null 2>&1 || missing="$missing docker-buildx"
-          python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null \
-            || missing="$missing python3>=3.11"
-          if [ -n "$missing" ]; then
-            echo "::error::release host ${RUNNER_NAME:-?} lacks:${missing}. Provision them on the qontinui-web-trusted pool, or unset WEB_RELEASE_LANE to run on ubuntu-latest."
-            exit 1
-          fi
-          echo "toolchain OK on ${RUNNER_NAME:-?}: $(aws --version 2>&1 | cut -d' ' -f1), $(docker buildx version | cut -d' ' -f1-2), $(python3 --version)"
-
-      # Assumes the scoped qontinui-web-deploy role via GitHub OIDC (trusts
-      # this repo's `production` environment claim). The role is least-privilege
-      # for exactly what this job calls: ECR push to qontinui-web-backend, the
-      # qontinui-staging-web task-def/service/one-off task, the web log group,
-      # and the two eu-central-1 spec-ci SSM params. 7200s is headroom, not a
-      # current need: the job's timeout-minutes (45) already ends it inside
-      # the 1-hour default. It is kept so that a future raise of that timeout
-      # cannot expire the credential mid-rollback.
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
-        with:
-          role-to-assume: arn:aws:iam::047719635665:role/qontinui-web-deploy
-          role-session-name: deploy-web-${{ github.run_id }}
-          role-duration-seconds: 7200
-          aws-region: ${{ env.AWS_REGION }}
-
-      # ── Out-of-order guard: never move production BACKWARDS ─────────────
-      # Reads the commit ECS is SERVING (describe-services -> task-def -> the
-      # web-backend image tag; every build tags the full GITHUB_SHA, and a
-      # digest-pinned rollback is mapped back to that tag via ECR) and skips
-      # this rollout only when that serving commit already CONTAINS this sha
-      # and is not this sha: rolling out would undo a newer release. Every
-      # later production-mutating step is gated on `skip`, so a skipped run is
-      # green and changes nothing.
-      #   same commit                  -> deploy (an idempotent redeploy)
-      #   serving older / diverged     -> deploy (diverged: e.g. after a rollback)
-      #   serving tag or ancestry unreadable -> FAIL CLOSED (exit 1, before any
-      #                                   push or rollover; the prior revision
-      #                                   keeps serving)
-      # It reads production rather than GitHub's run list, because "what is
-      # live" is the fact that decides whether this image is a step backwards.
-      # Rollback mode skips the guard: it redeploys an older artifact on purpose.
-      - name: Skip if production already serves a newer commit
-        id: supersede
-        if: ${{ inputs.rollback != 'true' }}
+      # One guard for every stale case: a re-run of an old run (any event) and
+      # a run a newer push overtook. Skip iff main holds a NEWER commit that
+      # touches this workflow's push paths, because that commit has (or had)
+      # its own run, which deploys this one's changes too. A newer commit
+      # outside those paths starts no run, so this one must still deploy.
+      # Unreadable, diverged or truncated compare = fail (never guess).
+      - name: Skip if a newer deploy-relevant commit is on main
+        id: head
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import http.client, json, os, re, subprocess, sys, urllib.error, urllib.request
-
-          api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
-          repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
-          region, cluster, service = os.environ["AWS_REGION"], os.environ["ECS_CLUSTER"], os.environ["ECS_SERVICE"]
-          ecr_repo = os.environ["ECR_REPOSITORY"]
-          FULL_SHA = re.compile(r"[0-9a-f]{40}")
-
-
-          RECOVERY = ("Recovery: if production's image cannot be mapped to a commit, re-point it at one that "
-                      "can be — dispatch this workflow with rollback=true and source_image_or_commit set to "
-                      "sha256:<digest> (an image this workflow built, so it carries a full-sha tag) or to a full "
-                      "40-hex commit sha whose image is in ECR — then re-run this deploy. If GitHub or AWS was "
-                      "only briefly unreadable, re-running is enough.")
-
-
-          def fail(msg):
-              print(f"::error::serving-commit guard FAILED CLOSED: {msg} Nothing was rolled out; the prior "
-                    f"revision keeps serving. {RECOVERY}")
-              sys.exit(1)
-
-
-          def aws(*args):
-              p = subprocess.run(["aws", *args, "--region", region, "--output", "json"],
-                                 capture_output=True, text=True, timeout=60)
-              if p.returncode != 0:
-                  raise RuntimeError(f"aws {' '.join(args[:2])}: {p.stderr.strip()[:300]}")
-              return json.loads(p.stdout)
-
-
-          def compare_status(base, head):
-              req = urllib.request.Request(f"{api}/repos/{repo}/compare/{base}...{head}", headers={
-                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
-                  "Accept": "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-              })
-              try:
-                  with urllib.request.urlopen(req, timeout=20) as resp:
-                      return json.load(resp)["status"]
-              except urllib.error.HTTPError as e:
-                  raise RuntimeError(f"compare {base[:9]}...{head[:9]} answered HTTP {e.code} {e.reason}") from e
-              except http.client.HTTPException as e:  # e.g. IncompleteRead: not an OSError
-                  raise RuntimeError(f"compare {base[:9]}...{head[:9]} broke mid-response ({type(e).__name__}: {e})") from e
-
-
-          def serving_commits():
-              """The full commit sha(s) of the web-backend image ECS is serving right now.
-
-              A tag-pinned image names exactly one; a digest-pinned one names every
-              full-sha tag that digest carries (one image can be built at several
-              commits that changed nothing it contains).
-              """
-              svc = aws("ecs", "describe-services", "--cluster", cluster, "--services", service)
-              services = svc.get("services") or []
-              if len(services) != 1 or not services[0].get("taskDefinition"):
-                  raise RuntimeError(f"describe-services returned no task definition for {service} "
-                                     f"(failures: {svc.get('failures')})")
-              td_arn = services[0]["taskDefinition"]
-              td = aws("ecs", "describe-task-definition", "--task-definition", td_arn)["taskDefinition"]
-              images = sorted({c["image"] for c in td.get("containerDefinitions") or []
-                               if "qontinui-web-backend" in c.get("image", "")})
-              if len(images) != 1:
-                  raise RuntimeError(f"{td_arn} names {len(images)} web-backend images ({images}), expected exactly 1")
-              image = images[0]
-              if "@" in image:
-                  # A digest-pinned rollback: map the digest back to this workflow's
-                  # full-sha tag, the one every build stamps.
-                  digest = image.split("@", 1)[1]
-                  details = aws("ecr", "describe-images", "--repository-name", ecr_repo,
-                                "--image-ids", f"imageDigest={digest}").get("imageDetails") or []
-                  tags = sorted({t for d in details for t in d.get("imageTags") or [] if FULL_SHA.fullmatch(t)})
-                  if not tags:
-                      raise RuntimeError(f"serving digest {digest} carries no full-sha tag")
-                  return tags, td_arn, image
-              tag = image.rsplit("/", 1)[-1].rpartition(":")[2]
-              if not FULL_SHA.fullmatch(tag):
-                  raise RuntimeError(f"serving image {image} is not tagged with a full commit sha")
-              return [tag], td_arn, image
-
-
+          import json, os, sys, urllib.request
+          sha = os.environ["GITHUB_SHA"]
+          url = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/compare/{sha}...main?per_page=100"
+          req = urllib.request.Request(url, headers={
+              "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+              "Accept": "application/vnd.github+json",
+          })
           try:
-              serving, td_arn, image = serving_commits()
-          except (RuntimeError, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
-              fail(f"could not read which commit ECS is serving ({e}).")
-          shown = ", ".join(c[:9] for c in serving)
-          print(f"ECS {cluster}/{service} serves {shown} ({td_arn}, {image}); this run is {sha[:9]}.")
-          if sha in serving:
-              print("Same commit: deploying (an idempotent redeploy).")
-              sys.exit(0)
-          # Every serving tag is judged, and every status is collected before deciding:
-          # one tag that already CONTAINS this sha settles it (the rollout would move
-          # production backwards), whatever the others say. Only without such a tag does
-          # an unreadable or unexpected status mean we cannot know -> fail closed.
-          statuses, errors = {}, {}
-          for c in serving:
-              try:
-                  statuses[c] = compare_status(sha, c)
-              except (RuntimeError, urllib.error.URLError, http.client.HTTPException, OSError, ValueError, KeyError) as e:
-                  errors[c] = str(e)
-          newer = [c for c, st in statuses.items() if st == "ahead"]
-          odd = {c: st for c, st in statuses.items() if st not in ("ahead", "behind", "diverged")}
-          if newer:
-              unknown = f" ({len(errors) + len(odd)} other tag(s) could not be judged; one newer tag is enough)" if errors or odd else ""
-              print(f"::notice::superseded: production already serves {newer[0][:9]}, which contains {sha[:9]}. "
-                    f"Rolling this older image out would move production backwards; skipping (nothing changed).{unknown}")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
-                  fh.write("skip=true\n")
-          elif errors:
-              fail("could not check ancestry between " + sha[:9] + " and the serving "
-                   + "; ".join(f"{c[:9]} ({e})" for c, e in errors.items()) + ".")
-          elif odd:
-              fail(f"unexpected compare status {', '.join(f'{c[:9]}={st}' for c, st in odd.items())} against {sha[:9]}.")
+              cmp = json.load(urllib.request.urlopen(req, timeout=30))
+          except Exception as e:
+              print(f"::error::could not compare {sha} with main ({e}); nothing was deployed")
+              sys.exit(1)
+          status = cmp.get("status")
+          files = cmp.get("files") or []
+          if status == "identical":
+              skip = False
+          elif status != "ahead":
+              print(f"::error::{sha} is not an ancestor of main (compare status {status!r}); nothing was deployed")
+              sys.exit(1)
+          elif len(files) >= 300:
+              print(f"::error::main is {cmp.get('ahead_by')} commits ahead with a truncated file list; cannot tell whether a newer run deploys this, nothing was deployed")
+              sys.exit(1)
           else:
-              print(f"Serving {shown} is older than or diverged from {sha[:9]} "
-                    f"({', '.join(f'{c[:9]}={st}' for c, st in statuses.items())}): deploying.")
+              # Mirrors on.push.paths.
+              hits = [f["filename"] for f in files
+                      if f["filename"].startswith("backend/")
+                      or f["filename"] in (".github/workflows/deploy-web.yml", "frontend/cloud-control.pin")]
+              skip = bool(hits)
+              if skip:
+                  print(f"::notice::main has newer deploy-relevant commits (e.g. {hits[0]}); skipping, their run deploys this change too")
+              else:
+                  print(f"main is {cmp.get('ahead_by')} commit(s) ahead with no deploy-relevant change; deploying {sha}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"skip={'true' if skip else 'false'}\n")
           PY
 
-      - name: Resolve ECR registry
-        if: ${{ steps.supersede.outputs.skip != 'true' }}
-        id: ecr
+      # The images must land in the daemon root's deploy.sh reads, so a
+      # rootless docker context on the runner user would build where deploy.sh
+      # cannot see.
+      - name: Verify Nilan toolchain
+        if: ${{ steps.head.outputs.skip == 'false' }}
         run: |
-          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-          REGISTRY="$ACCOUNT_ID.dkr.ecr.${AWS_REGION}.amazonaws.com"
-          echo "registry=$REGISTRY" >> "$GITHUB_OUTPUT"
-
-      # Rollback mode: resolve the PRIOR artifact to an exact image reference
-      # and assert it still exists in ECR — a rollback to a GC'd image must
-      # fail HERE, loudly, not as an ECS pull crash-loop mid-rollover. The
-      # release observer records deployed images by digest, so `sha256:…` is
-      # the expected form; a commit SHA falls back to the full-SHA tag this
-      # workflow stamps on every build.
-      - name: Resolve rollback artifact
-        id: rollback_artifact
-        if: ${{ steps.supersede.outputs.skip != 'true' && (inputs.rollback == 'true') }}
-        env:
-          INPUT_SOURCE_IMAGE_OR_COMMIT: ${{ inputs.source_image_or_commit }}
-          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
-        run: |
-          ART="${INPUT_SOURCE_IMAGE_OR_COMMIT}"
-          REGISTRY="${ECR_REGISTRY}"
-          if [ -z "$ART" ]; then
-            echo "::error::rollback=true but source_image_or_commit is empty"
+          set -uo pipefail
+          missing=""
+          for t in docker git curl python3 sudo; do
+            command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
+          done
+          docker buildx version >/dev/null 2>&1 || missing="$missing docker-buildx"
+          if [ -n "$missing" ]; then
+            echo "::error::Nilan runner ${RUNNER_NAME:-?} lacks:${missing}"
             exit 1
           fi
-          # Whatever is rolled out must stay mappable to a commit: the next
-          # deploy's "Skip if production already serves a newer commit" guard
-          # reads the serving image's full-sha tag (directly, or through its
-          # digest) and fails CLOSED when there is none, which would lock every
-          # later deploy. So a digest, or any tag that is not a full 40-hex
-          # sha (e.g. `staging`), is pinned BY DIGEST and must carry a full-sha
-          # tag; otherwise the rollback is refused here, before anything moves.
-          # `artifact` is what was RESOLVED (sha256:<digest>, or the full sha),
-          # in the two forms coord's declare parses (deploy_effects.rs
-          # parse_target: `sha256:` = image digest, else a commit); the declare
-          # step reports that, not the raw input.
-          pin_by_digest() {  # $1 = an ECR --image-ids selector
-            local json digest
-            json=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
-              --image-ids "$1" --region "$AWS_REGION" --output json) \
-              || { echo "::error::rollback artifact $ART not found in ECR ($ECR_REPOSITORY)"; exit 1; }
-            digest=$(printf '%s' "$json" | python3 -c '
-          import json, re, sys
-          d = (json.load(sys.stdin).get("imageDetails") or [{}])[0]
-          tags = [t for t in d.get("imageTags") or [] if re.fullmatch("[0-9a-f]{40}", t)]
-          print(d.get("imageDigest", "") if tags else "")')
-            if [ -z "$digest" ]; then
-              echo "::error::rollback artifact $ART carries no full-sha tag, so after the rollback no deploy could tell which commit production serves. Roll back to an image this workflow built (a sha256:<digest> or full commit sha from a deploy run) instead."
-              exit 1
-            fi
-            echo "image=$REGISTRY/$ECR_REPOSITORY@$digest" >> "$GITHUB_OUTPUT"
-            echo "artifact=$digest" >> "$GITHUB_OUTPUT"
-            echo "Pinned rollback artifact $ART to digest $digest (it carries a full-sha tag)."
-          }
-          case "$ART" in
-            sha256:*)
-              pin_by_digest "imageDigest=$ART"
-              ;;
-            taskdef:*)
-              # The dispatcher never sends this form today (rollback_target is
-              # the observer's deployed digest); refuse honestly rather than
-              # guess a family:revision mapping.
-              echo "::error::taskdef:<n> rollback targets are not supported by this workflow"
-              exit 1
-              ;;
-            *)
-              if [[ $ART =~ ^[0-9a-f]{40}$ ]]; then
-                aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
-                  --image-ids imageTag="$ART" --region "$AWS_REGION" >/dev/null \
-                  || { echo "::error::rollback artifact tag $ART not found in ECR ($ECR_REPOSITORY)"; exit 1; }
-                echo "image=$REGISTRY/$ECR_REPOSITORY:$ART" >> "$GITHUB_OUTPUT"
-                echo "artifact=$ART" >> "$GITHUB_OUTPUT"
-              else
-                pin_by_digest "imageTag=$ART"
-              fi
-              ;;
-          esac
-          echo "Rolling back to: $ART"
+          if ! info=$(docker info --format '{{json .SecurityOptions}}'); then
+            echo "::error::docker info failed on ${RUNNER_NAME:-?}; the runner user cannot reach the docker daemon"
+            exit 1
+          fi
+          if printf '%s' "$info" | grep -q rootless; then
+            echo "::error::docker on ${RUNNER_NAME:-?} is rootless; deploy.sh (root) would not see the images built here"
+            exit 1
+          fi
+          # sudo's own refusal also exits 1, which the deploy step would read
+          # as deploy.sh's "not known good"; settle it here, before any change.
+          if ! sudo -n -l /opt/qontinui-prod/local/prod/scripts/deploy.sh web "${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "::error::sudo does not admit 'deploy.sh web ${GITHUB_SHA}' for $(id -un) on ${RUNNER_NAME:-?}; nothing changed"
+            exit 1
+          fi
 
-      # The backend Dockerfile clones qontinui-schemas itself inside a build
-      # stage (no sibling checkout needed). We resolve schemas' main SHA here
-      # and pass it as SCHEMAS_SHA so the clone layer's cache key tracks the
-      # real upstream commit — the layer re-clones iff schemas moved.
       - name: Resolve qontinui-schemas main SHA
         id: schemas
-        if: ${{ steps.supersede.outputs.skip != 'true' && (inputs.rollback != 'true') }}
+        if: ${{ steps.head.outputs.skip == 'false' }}
         run: |
           SHA=$(git ls-remote https://github.com/qontinui/qontinui-schemas.git refs/heads/main | cut -f1)
           if [ -z "$SHA" ]; then echo "::error::could not resolve qontinui-schemas main SHA"; exit 1; fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "qontinui-schemas main = $SHA"
 
-      # The BACKEND half of the composed cloud build reads the SAME pin as the
-      # frontend half (`frontend/scripts/vercel-install.sh`), so both halves of
-      # one deployment carry the same cloud-control commit. A second pin would
-      # be a new silent-drift axis between them. The build context is `backend/`
-      # so the Dockerfile cannot COPY this file — it arrives as a build-arg.
-      # First non-comment, non-blank line, matching the frontend script's read.
       - name: Resolve qontinui-cloud-control pin
         id: cloudcontrol
-        if: ${{ steps.supersede.outputs.skip != 'true' && (inputs.rollback != 'true') }}
+        if: ${{ steps.head.outputs.skip == 'false' }}
         run: |
           PIN_FILE=frontend/cloud-control.pin
           if [ ! -f "$PIN_FILE" ]; then
@@ -829,814 +257,159 @@ jobs:
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "qontinui-cloud-control pin = $SHA"
 
-      - name: Login to ECR
-        if: ${{ steps.supersede.outputs.skip != 'true' }}
-        env:
-          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
-        run: |
-          aws ecr get-login-password --region "${AWS_REGION}" \
-            | docker login --username AWS --password-stdin "${ECR_REGISTRY}"
-
-      # Context is backend/ — the Dockerfile COPYs pyproject/poetry.lock and the
-      # app tree from there and clones schemas in-image. Tag both the immutable
-      # commit SHA (the task-def will pin this) and :staging (a convenience
-      # pointer so :staging never lags the live service again).
-      - name: Build backend image
-        if: ${{ steps.supersede.outputs.skip != 'true' && (inputs.rollback != 'true') }}
+      # Outputs: forced=true when the nightly run rebuilds over an existing tag
+      # (schemas drift); nodrift=true when the nightly run has nothing to do.
+      - name: Build web image
+        id: web
+        if: ${{ steps.head.outputs.skip == 'false' }}
         env:
           SCHEMAS_SHA: ${{ steps.schemas.outputs.sha }}
           CLOUD_CONTROL_SHA: ${{ steps.cloudcontrol.outputs.sha }}
-          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+          EVENT: ${{ github.event_name }}
         run: |
-          docker buildx build \
+          tag="qontinui-prod-web:${GITHUB_SHA}"
+          nocache=""
+          if docker image inspect "$tag" >/dev/null 2>&1; then
+            if [ "$EVENT" != "schedule" ]; then
+              echo "$tag already on this host; reusing it (not rebuilding over a rollback target)"
+              exit 0
+            fi
+            have=$(docker image inspect -f '{{ index .Config.Labels "org.qontinui.schemas-sha" }}' "$tag" 2>/dev/null || true)
+            case "$have" in '<no value>') have="" ;; esac
+            if [ "$have" = "$SCHEMAS_SHA" ]; then
+              served=$(curl -s --max-time 20 "${API_BASE}/meta/served-routes" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("build_sha",""))' 2>/dev/null || true)
+              if [ -z "$served" ]; then
+                echo "::error::${API_BASE}/meta/served-routes is unreadable; not redeploying on no evidence that production is wrong"
+                exit 1
+              fi
+              if [ "$served" = "$GITHUB_SHA" ]; then
+                echo "::notice::$tag already carries qontinui-schemas ${SCHEMAS_SHA} and is serving; no drift, nothing to deploy"
+                echo "nodrift=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "::notice::no schemas drift, but ${API_BASE} serves ${served:-<unreadable>}, not ${GITHUB_SHA}; redeploying the existing image"
+              fi
+              exit 0
+            fi
+            echo "qontinui-schemas moved (${have:-unlabelled} -> ${SCHEMAS_SHA}); rebuilding $tag without cache"
+            # A healthy nightly removes its pre-nightly copies, so one still
+            # here is from a failed nightly: the ORIGINAL image; never overwrite.
+            if docker image inspect "qontinui-prod-web:pre-nightly-${GITHUB_SHA}" >/dev/null 2>&1 \
+              || docker image inspect "qontinui-prod-migrator:pre-nightly-${GITHUB_SHA}" >/dev/null 2>&1; then
+              echo "::error::qontinui-prod-web:pre-nightly-${GITHUB_SHA} (or its migrator twin) exists from an earlier failed nightly rebuild; restore or remove both on Nilan before another rebuild of this sha"
+              exit 1
+            fi
+            docker tag "$tag" "qontinui-prod-web:pre-nightly-${GITHUB_SHA}"
+            if docker image inspect "qontinui-prod-migrator:${GITHUB_SHA}" >/dev/null 2>&1; then
+              docker tag "qontinui-prod-migrator:${GITHUB_SHA}" "qontinui-prod-migrator:pre-nightly-${GITHUB_SHA}"
+            fi
+            nocache="--no-cache"
+            echo "forced=true" >> "$GITHUB_OUTPUT"
+          fi
+          docker buildx build $nocache \
             --platform linux/amd64 \
             -f backend/Dockerfile \
-            --build-arg SCHEMAS_SHA=${SCHEMAS_SHA} \
-            --build-arg CLOUD_CONTROL_SHA=${CLOUD_CONTROL_SHA} \
+            --build-arg SCHEMAS_SHA="${SCHEMAS_SHA}" \
+            --build-arg CLOUD_CONTROL_SHA="${CLOUD_CONTROL_SHA}" \
             --build-arg BUILD_SHA="${GITHUB_SHA}" \
-            -t "${ECR_REGISTRY}/${ECR_REPOSITORY}:${GITHUB_SHA}" \
-            -t "${ECR_REGISTRY}/${ECR_REPOSITORY}:staging" \
+            --label "org.qontinui.schemas-sha=${SCHEMAS_SHA}" \
+            -t "qontinui-prod-web:${GITHUB_SHA}" \
             --load \
             backend
 
-      - name: Push backend image
-        if: ${{ steps.supersede.outputs.skip != 'true' && (inputs.rollback != 'true') }}
+      # The migrator Dockerfile's context is the parent of this
+      # checkout, holding qontinui-web/, qontinui-stack/ and qontinui-schemas/.
+      # `rm -rf` because that parent survives between jobs on a persistent host.
+      # qontinui-schemas is pinned to the commit the web image was built at
+      # (its label, when the image was reused from an earlier run).
+      - name: Check out qontinui-stack + qontinui-schemas siblings
+        if: ${{ steps.head.outputs.skip == 'false' && steps.web.outputs.nodrift != 'true' }}
+        working-directory: ${{ github.workspace }}/..
         env:
-          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+          SCHEMAS_SHA: ${{ steps.schemas.outputs.sha }}
         run: |
-          docker push "${ECR_REGISTRY}/${ECR_REPOSITORY}:${GITHUB_SHA}"
-          docker push "${ECR_REGISTRY}/${ECR_REPOSITORY}:staging"
+          pin=$(docker image inspect -f '{{ index .Config.Labels "org.qontinui.schemas-sha" }}' "qontinui-prod-web:${GITHUB_SHA}" 2>/dev/null || true)
+          case "$pin" in ''|'<no value>') pin="${SCHEMAS_SHA}" ;; esac
+          echo "migrator qontinui-schemas = $pin"
+          rm -rf qontinui-stack qontinui-schemas
+          git clone --depth 1 https://github.com/qontinui/qontinui-stack.git
+          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
+          git -C qontinui-schemas fetch --depth 1 origin "$pin"
+          git -C qontinui-schemas checkout --detach FETCH_HEAD
 
-      # Record the currently-live task-def BEFORE we point the service at the
-      # new revision. This is the deterministic last-known-good rollback target
-      # for the behavioral auto-rollback step below — the ECS circuit breaker
-      # only covers boot crashes, not the "boots fine but is behaviorally broken"
-      # class this captures. Must run before update-service so it reflects the
-      # PRIOR image, not the one we are about to deploy.
-      - name: Capture prior (last-known-good) task-def
-        if: ${{ steps.supersede.outputs.skip != 'true' }}
-        id: prior
-        run: |
-          PRIOR_TD=$(aws ecs describe-services \
-            --cluster "${ECS_CLUSTER}" --services "${ECS_SERVICE}" \
-            --region "${AWS_REGION}" \
-            --query 'services[0].taskDefinition' --output text)
-          if [ -z "$PRIOR_TD" ] || [ "$PRIOR_TD" = "None" ]; then
-            echo "::error::could not resolve the currently-live task-def for ${ECS_SERVICE}"
-            exit 1
-          fi
-          echo "prior_td=$PRIOR_TD" >> "$GITHUB_OUTPUT"
-          echo "Last-known-good task-def = $PRIOR_TD"
-
-      # ── Deploy effect signature: DECLARE (best-effort, §3.6) ──────────────
-      # Declares this deploy to coord's D3 effect-signature loop
-      # (POST /coord/deploys/declare) immediately before the service
-      # transition, so the signature's startup window opens with the rollover.
-      # The probe set comes from .qontinui/deploy.toml (coord runs in ECS and
-      # cannot read repo files — this CI job is the trust boundary, §3.4); the
-      # correlation_id joins the deploy to the land that triggered it. Coord's
-      # merge train writes a coord.land_signatures row carrying the land's
-      # proposal id when it lands a PR (not for a land a new leader reconciles
-      # after a takeover), and coord's declare resolves the id from it
-      # server-side whenever the body carries none. This step
-      # also reads it first, via coord's ingest-authed
-      # GET /coord/lands/correlation?repo=&to_sha=, which is the same reader:
-      # the one distinct non-null id for this repo at GITHUB_SHA, or null when
-      # there is none or several (a bors batch's members share one tip). An
-      # explicit id wins, so the two never disagree. A land made outside the
-      # merge train (an admin or GitHub-UI merge) has no signature, and a
-      # schedule/dispatch run names no land — correlation is best-effort.
-      #
-      # Best-effort BY DESIGN: any failure here warns and the deploy proceeds
-      # — the effect loop observes deploys, it does not gate them. The
-      # predict-and-check policy call is likewise REPORT-ONLY until the deploy
-      # domain has calibration evidence (flipping it to blocking is a
-      # deliberate future decision, not a default).
-      #
-      # Do NOT promote predict-and-check (or its `health_coverage`) to a
-      # failure. Three reasons, each verified rather than assumed:
-      #   1. It escalates on GREEN deploys too — `infra_apply_safety` reports
-      #      itself as "an always-escalate domain by design (Q4/Q8)". Run
-      #      30337272325 succeeded end-to-end and still printed
-      #      `predict-and-check: escalate`. Gating on it reds 100% of deploys.
-      #   2. It runs BEFORE update-service below, so it describes coord's
-      #      observability at declare time — not this deploy's outcome.
-      #   3. It would couple prod deployability to an observability service: a
-      #      coord outage would block every web deploy.
-      # The identity assertion after the rollout is what actually gates.
-      - name: Declare deploy effect signature
-        if: ${{ steps.supersede.outputs.skip != 'true' }}
-        id: declare
-        continue-on-error: true
+      # Rebuilt over an existing tag only together with a forced web rebuild,
+      # so it carries the same qontinui-schemas commit.
+      - name: Build migrator image
+        if: ${{ steps.head.outputs.skip == 'false' && steps.web.outputs.nodrift != 'true' }}
+        working-directory: ${{ github.workspace }}/..
         env:
-          INPUT_ROLLBACK: ${{ inputs.rollback }}
-          INPUT_CORRELATION_ID: ${{ inputs.correlation_id }}
-          ROLLBACK_ARTIFACT: ${{ steps.rollback_artifact.outputs.artifact }}
-          INPUT_TARGET_ENV: ${{ inputs.target_environment || 'production' }}
-          COORD_INGEST_TOKEN: ${{ secrets.COORD_INGEST_TOKEN }}
+          FORCED: ${{ steps.web.outputs.forced }}
         run: |
-          set -uo pipefail
-
-          # Rollback mode (plan §4 Phase 4): the rollback IS a deploy and gets
-          # its own signature — declared with the PRIOR artifact as the target,
-          # source `orchestrator`, and correlation_id = the FAILED deploy's
-          # signature id (forwarded by the dispatcher), so the two chain.
-          ROLLBACK="${INPUT_ROLLBACK}"
-          DECLARE_SHA="$GITHUB_SHA"
-          SOURCE="ci"
-          TARGET_ENV="production"
-          CORR="${INPUT_CORRELATION_ID}"
-          if [ "$ROLLBACK" = "true" ]; then
-            # The artifact "Resolve rollback artifact" actually pinned (a
-            # `staging` input is declared as the digest it resolved to).
-            DECLARE_SHA="${ROLLBACK_ARTIFACT}"
-            SOURCE="orchestrator"
-            TARGET_ENV="${INPUT_TARGET_ENV}"
-          fi
-
-          # 1. Land correlation (best-effort, normal mode only): ask coord's
-          #    ingest-authed GET /coord/lands/correlation for the correlation_id
-          #    of the land at (repo, to_sha=GITHUB_SHA); {"correlation_id":
-          #    null} when no single correlated land signature exists for it.
-          #    `-f` turns any non-2xx (401/404/422/503) into empty. An empty
-          #    CORR is not the last word: the declare below then resolves the
-          #    same id server-side, and its `correlation_source` says which
-          #    way the id was decided.
-          if [ -z "$CORR" ] && [ "$ROLLBACK" != "true" ]; then
-            CORR=$(curl -sf --max-time 10 \
-                -H "Authorization: Bearer ${COORD_INGEST_TOKEN}" \
-                "$COORD_BASE_URL/coord/lands/correlation?repo=$REPO_SLUG&to_sha=$GITHUB_SHA" \
-              | jq -r '.correlation_id // empty' 2>/dev/null || true)
-          fi
-          echo "correlation_id: ${CORR:-none} (rollback=$ROLLBACK)"
-
-          # 2. Probe set from .qontinui/deploy.toml ([[deploy.health_probes]]).
-          #    Tolerates the file being absent (coord then derives its default
-          #    GET /health probe server-side).
-          #    A probe marked `skip_on_rollback = true` is left out in rollback
-          #    mode: this file is read from HEAD, but a rollback serves a PRIOR
-          #    image, which may predate the route the probe checks, and the
-          #    probe would then record a correct rollback as a Failure.
-          PROBES=$(ROLLBACK="$ROLLBACK" python3 - <<'PY' || echo '[]'
-          import json, os, pathlib, tomllib
-          path = pathlib.Path(".qontinui/deploy.toml")
-          rollback = os.environ.get("ROLLBACK") == "true"
-          probes = []
-          if path.exists():
-              cfg = tomllib.loads(path.read_text())
-              for p in cfg.get("deploy", {}).get("health_probes") or []:
-                  if rollback and p.get("skip_on_rollback") is True:
-                      continue
-                  out = {
-                      "endpoint": p["endpoint"],
-                      "expected_status": int(p.get("expected_status", 200)),
-                  }
-                  if "method" in p:
-                      out["method"] = str(p["method"]).upper()
-                  assertion = p.get("expected_body_assertion") or p.get("body_assertion")
-                  if assertion:
-                      out["expected_body_assertion"] = assertion
-                  if "timeout_ms" in p:
-                      out["timeout_ms"] = int(p["timeout_ms"])
-                  probes.append(out)
-          print(json.dumps(probes))
-          PY
-          )
-          PROBES=${PROBES:-[]}
-          echo "declared probes: $(printf '%s' "$PROBES" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))' 2>/dev/null || echo '?')"
-
-          BODY=$(jq -n \
-            --arg service "$DEPLOY_SERVICE" \
-            --arg sha "$DECLARE_SHA" \
-            --arg source "$SOURCE" \
-            --arg env "$TARGET_ENV" \
-            --arg corr "${CORR:-}" \
-            --argjson probes "$PROBES" \
-            '{service: $service,
-              source_image_or_commit: $sha,
-              target_environment: $env,
-              source: $source,
-              health_probes: $probes}
-             + (if $corr != "" then {correlation_id: $corr} else {} end)')
-
-          # 3. REPORT-ONLY policy check (deploy_safety + infra_apply_safety +
-          #    migrate_safety, worst-across). An escalation annotates the run;
-          #    it does not block.
-          PAC=$(curl -s --max-time 20 -X POST "$COORD_BASE_URL/coord/deploys/predict-and-check" \
-            -H "Authorization: Bearer ${COORD_INGEST_TOKEN}" \
-            -H 'Content-Type: application/json' -d "$BODY" || true)
-          RES=$(printf '%s' "$PAC" | jq -r '.composed.resolution // empty' 2>/dev/null || true)
-          echo "predict-and-check: ${RES:-unavailable}"
-          if [ "$RES" = "escalate" ]; then
-            echo "::warning::deploy predict-and-check ESCALATED (report-only): $(printf '%s' "$PAC" | jq -c '[.domains[]? | select(.verdict == "escalate") | {domain, reason}]' 2>/dev/null || true)"
-          fi
-
-          # 4. Declare. The signature_id feeds the post-rollout verify step.
-          RESP=$(curl -s --max-time 20 -X POST "$COORD_BASE_URL/coord/deploys/declare" \
-            -H "Authorization: Bearer ${COORD_INGEST_TOKEN}" \
-            -H 'Content-Type: application/json' -d "$BODY" || true)
-          SIG=$(printf '%s' "$RESP" | jq -r '.signature_id // empty' 2>/dev/null || true)
-          if [ -n "$SIG" ]; then
-            echo "Declared deploy signature: $SIG"
-            echo "$RESP" | jq -c '{correlation_id: .signature.correlation_id, correlation_source}' || true
-            echo "signature_id=$SIG" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::deploy declare did not persist a signature (best-effort, deploy proceeds): $(printf '%s' "$RESP" | head -c 300)"
-          fi
-          exit 0
-
-      # Register a new immutable task-def revision pinned to the commit SHA
-      # image (not :staging) so each deploy is a distinct, traceable revision
-      # and circuit-breaker rollback has a clean prior target.
-      - name: Register task-def revision + update service
-        if: ${{ steps.supersede.outputs.skip != 'true' }}
-        id: deploy
-        env:
-          INPUT_ROLLBACK: ${{ inputs.rollback }}
-          ROLLBACK_IMAGE: ${{ steps.rollback_artifact.outputs.image }}
-          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
-        run: |
-          # Normal mode deploys the image built above; rollback mode deploys
-          # the resolved prior artifact (digest-pinned) without a rebuild.
-          if [ "${INPUT_ROLLBACK}" = "true" ]; then
-            NEW_IMAGE="${ROLLBACK_IMAGE}"
-          else
-            NEW_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:${GITHUB_SHA}"
-          fi
-          aws ecs describe-task-definition \
-            --task-definition "${ECS_TASK_FAMILY}" \
-            --region "${AWS_REGION}" \
-            --query 'taskDefinition' --output json > td.json
-
-          python3 - "$NEW_IMAGE" <<'PY'
-          import json, sys
-          new_image = sys.argv[1]
-          td = json.load(open("td.json"))
-          # Repoint any container that runs the web backend image; tolerant of
-          # the container being renamed.
-          for c in td["containerDefinitions"]:
-              if "qontinui-web-backend" in c.get("image", ""):
-                  c["image"] = new_image
-          # Strip read-only fields register-task-definition rejects.
-          for k in ("taskDefinitionArn", "revision", "status", "requiresAttributes",
-                    "compatibilities", "registeredAt", "registeredBy", "deregisteredAt"):
-              td.pop(k, None)
-          json.dump(td, open("td-new.json", "w"))
-          PY
-
-          NEW_TD=$(aws ecs register-task-definition \
-            --cli-input-json file://td-new.json \
-            --region "${AWS_REGION}" \
-            --query 'taskDefinition.taskDefinitionArn' --output text)
-          echo "Registered $NEW_TD"
-          echo "new_td=$NEW_TD" >> "$GITHUB_OUTPUT"
-
-          # Written BEFORE the call, deliberately. The identity assertion gates
-          # on this output, and the asymmetry is stark: an extra red on a run
-          # that already failed costs nothing, whereas a SKIPPED gate on a
-          # rollover that actually happened is exactly the silent-missed-release
-          # bug this workflow exists to prevent. The AWS CLI can return non-zero
-          # AFTER the mutation has been applied server-side (read timeout on the
-          # response, connection reset, retries exhausted post-apply) — so
-          # "update-service exited 0" is NOT the same question as "was the
-          # service rolled". `new_td` alone cannot carry this: it is written
-          # above, before any rollover is requested.
-          echo "update_requested=1" >> "$GITHUB_OUTPUT"
-
-          aws ecs update-service \
-            --cluster "${ECS_CLUSTER}" \
-            --service "${ECS_SERVICE}" \
-            --task-definition "$NEW_TD" \
-            --region "${AWS_REGION}" >/dev/null
-          echo "Service update requested -> $NEW_TD"
-
-      - name: Wait for service to stabilize
-        if: ${{ steps.supersede.outputs.skip != 'true' }}
-        run: |
-          aws ecs wait services-stable \
-            --cluster "${ECS_CLUSTER}" \
-            --services "${ECS_SERVICE}" \
-            --region "${AWS_REGION}"
-
-      # ── Serving-revision IDENTITY assertion — THE deploy gate ─────────────
-      # Proves the revision this run registered is the one actually serving.
-      # A 200 from ${API_BASE}/health proves only that *a* task is alive: the
-      # OLD task answers it perfectly during and after a circuit-breaker
-      # rollback, which is precisely how the 2026-07-28/29 double miss stayed
-      # invisible.
-      #
-      # Shape assumptions, verified against the live service on 2026-07-29:
-      # deploymentController=ECS, strategy=ROLLING, taskSets=null,
-      # bakeTimeInMinutes=0, ALB target group (so `rolloutState` is returned —
-      # it is absent behind a Classic LB), desiredCount=1. A migration to
-      # blue/green (CODE_DEPLOY) or a scale-to-zero would need this step
-      # revisited; it hard-fails with a clear message rather than passing.
-      #
-      # `!cancelled()` is load-bearing. A step with no `if:` defaults to
-      # `if: success()`, so when the services-stable waiter above times out this
-      # check was SKIPPED — the one step that could have named the serving
-      # revision did not run in the only scenario where it mattered. Verified on
-      # runs 30395049856 and 30411815369: step "Wait for service to stabilize"
-      # failed, this step reported `skipped`, and the job's last word came from a
-      # recorder that cannot fail.
-      #
-      # Gated on `update_requested` rather than `new_td` so a run that never
-      # got as far as REGISTERING a revision correctly skips: nothing was
-      # rolled and the prior revision is legitimately serving. Note the flag is
-      # set immediately BEFORE the update-service call (see its comment), so a
-      # run that dies in that one-line window still gets the gate — deliberate,
-      # since a skipped gate on a rollover that did happen is the bug this
-      # whole step exists to prevent.
-      - name: Assert serving revision identity
-        if: ${{ !cancelled() && steps.deploy.outputs.update_requested == '1' }}
-        env:
-          EXPECTED_TD: ${{ steps.deploy.outputs.new_td }}
-        run: |
-          set -uo pipefail
-
-          rc=0
-          python3 - <<'PY' || rc=$?
-          import json, os, subprocess, sys, time
-
-          expected = os.environ["EXPECTED_TD"]
-          cluster = os.environ["ECS_CLUSTER"]
-          service = os.environ["ECS_SERVICE"]
-          region = os.environ["AWS_REGION"]
-
-          # 30 x 20s = 10 minutes. Sized against a REAL rollover, not a guess:
-          # the healthy deploy of revision 439 took ~3 minutes wall-clock from
-          # `has started 1 tasks` to `deployment completed`. On the normal path
-          # the stabilize waiter absorbs that and the first read here passes.
-          # But the whole premise of the retry logic below is that the waiter
-          # can return on a stale first poll — and in THAT case this step has to
-          # absorb the entire rollover itself. A 6x20s budget would `fail()` at
-          # 1m40s on a deploy that completes 80 seconds later, turning the
-          # eventual-consistency race into the false RED it was meant to fix.
-          ATTEMPTS = 30
-          INTERVAL = 20
-
-
-          def fail(msg):
-              print(f"::error::{msg}")
-              sys.exit(1)
-
-
-          def read_service(last_attempt):
-              """Synchronous, authoritative read. Unreadable is NOT verified.
-
-              A single failed read is transient (credential refresh, DNS blip);
-              only an unreadable LAST attempt is a verdict. "Unreadable is not
-              verified" governs the final answer, not every sample.
-              """
-              # timeout= keeps the advertised budget honest: without it a wedged
-              # CLI call extends the step past the polling window entirely.
-              try:
-                  proc = subprocess.run(
-                      ["aws", "ecs", "describe-services",
-                       "--cluster", cluster, "--services", service,
-                       "--region", region, "--output", "json"],
-                      capture_output=True, text=True, timeout=90,
-                  )
-              except subprocess.TimeoutExpired:
-                  proc = None
-                  detail = "describe-services did not return within 90s"
-              if proc is None:
-                  pass
-              elif proc.returncode != 0:
-                  detail = (f"aws exit {proc.returncode}: "
-                            f"{proc.stderr.strip()[:400]}")
-              else:
-                  try:
-                      services = json.loads(proc.stdout)["services"]
-                  except (ValueError, KeyError) as exc:
-                      detail = f"unparseable describe-services response: {exc}"
-                  else:
-                      if services:
-                          return services[0]
-                      detail = (f"ECS returned no service named {service!r} in "
-                                f"cluster {cluster!r}")
-              if last_attempt:
-                  fail(f"could not read the ECS service state, so the deploy is "
-                       f"UNVERIFIED ({detail}).")
-              print(f"  read failed ({detail}); retrying", flush=True)
-              return None
-
-
-          serving = primary_td = rollout = reason = ""
-          running = desired = 0
-          terminal_streak = 0
-          saw_failed_on_ours = False
-
-          for attempt in range(1, ATTEMPTS + 1):
-              svc = read_service(last_attempt=(attempt == ATTEMPTS))
-              if svc is None:
-                  time.sleep(INTERVAL)
-                  continue
-              primary = next(
-                  (d for d in svc.get("deployments", []) if d.get("status") == "PRIMARY"),
-                  None,
-              )
-              if primary is None:
-                  fail("the ECS service has no PRIMARY deployment — cannot verify "
-                       "which revision is serving.")
-
-              serving = svc.get("taskDefinition", "")
-              primary_td = primary.get("taskDefinition", "")
-              rollout = primary.get("rolloutState", "")
-              reason = primary.get("rolloutStateReason", "")
-              # Compare counts WITHIN the PRIMARY deployment: the service-level
-              # desiredCount and a deployment's runningCount are different
-              # denominators and diverge mid-rollover.
-              running = primary.get("runningCount", 0)
-              desired = primary.get("desiredCount", 0)
-
-              print(f"  attempt {attempt}/{ATTEMPTS}: serving={serving} "
-                    f"primary={primary_td} rollout={rollout} "
-                    f"running={running}/{desired}", flush=True)
-
-              if (serving == expected and primary_td == expected
-                      and rollout == "COMPLETED"
-                      and desired > 0 and running >= desired):
-                  print(f"Serving revision identity VERIFIED: {expected} "
-                        f"(rolloutState COMPLETED, {running}/{desired} tasks up).")
-                  sys.exit(0)
-
-              # Terminal negatives — polling cannot change these, so break early
-              # rather than burning the remaining window.
-              #
-              # We require two CONSECUTIVE terminal reads, tracked as a streak.
-              # DescribeServices is eventually consistent on EVERY read, not
-              # just the first, so an index test (`attempt >= 2`) is not
-              # equivalent: a healthy deploy reading IN_PROGRESS at attempt 1
-              # and hitting a stale replica at attempt 2 would trip an index
-              # test and red. A streak resets on any non-terminal read, so only
-              # a genuinely settled state breaks.
-              #
-              # Why two reads at all: `aws ecs wait services-stable` polls once
-              # BEFORE its first sleep, so a stale read that has not yet
-              # materialised our deployment satisfies the waiter and then
-              # presents here as COMPLETED-on-the-prior-revision — byte-for-byte
-              # indistinguishable from a rollback on a single sample. (Neither
-              # obvious discriminator works: a stale read is stale on BOTH
-              # task-def fields, and ECS rolls back onto the SAME deployment id
-              # rather than minting a new one.) Costs ~20s on a real rollback.
-              #
-              # Settled-but-wrong states are terminal too: a COMPLETED rollout
-              # of OUR revision at desiredCount 0, and a service that reports no
-              # rolloutState at all (the shape assumption above is broken).
-              # Neither can change by waiting, so polling them to exhaustion
-              # only delays a verdict that is already decided.
-              if rollout == "FAILED" and primary_td == expected:
-                  saw_failed_on_ours = True
-              is_terminal = (
-                  rollout == "FAILED"
-                  or (rollout == "COMPLETED" and primary_td != expected)
-                  or (rollout == "COMPLETED" and primary_td == expected
-                      and desired == 0)
-                  or (rollout == "" and primary_td == expected)
-              )
-              terminal_streak = terminal_streak + 1 if is_terminal else 0
-              if terminal_streak >= 2:
-                  print("  terminal state on two consecutive reads; settled "
-                        "against us, not polling further.", flush=True)
-                  break
-
-              if attempt < ATTEMPTS:
-                  time.sleep(INTERVAL)
-
-          # Name the ACTUAL failure. `service.taskDefinition` flips to the new
-          # revision the moment update-service returns, so on every branch other
-          # than a settled rollback `expected == serving == primary_td` — and a
-          # blanket "not the revision this run deployed" would contradict the
-          # three fields printed right beside it.
-          if primary_td != expected and saw_failed_on_ours:
-              # We WATCHED our revision fail before the breaker promoted the
-              # prior one — say so instead of offering three possible causes.
-              lead = ("The revision this run deployed FAILED to roll out and "
-                      "was rolled back.")
-              cause = ("ECS gave up starting tasks on it and the circuit "
-                       "breaker reverted to the prior revision.")
-          elif primary_td != expected:
-              lead = "Serving revision is NOT the revision this run deployed."
-              cause = ("The deploy did not take effect — circuit-breaker "
-                       "rollback, a concurrent deploy that won the race, or an "
-                       "update-service call that never took effect (check the "
-                       "'Register task-def revision + update service' step).")
-          elif rollout == "FAILED":
-              lead = "The revision this run deployed FAILED to roll out."
-              cause = ("ECS gave up starting tasks on it; the circuit breaker "
-                       "is reverting to the prior revision.")
-          elif not rollout:
-              lead = ("The ECS service is not reporting a rolloutState, so "
-                      "identity cannot be asserted.")
-              cause = ("The shape assumption behind this check is broken — "
-                       "rolloutState is absent behind a Classic Load Balancer "
-                       "and for non-ECS deployment controllers. Revisit this "
-                       "step against the service's current configuration.")
-          elif rollout != "COMPLETED":
-              lead = ("The revision this run deployed did not finish rolling "
-                      f"out (rolloutState={rollout}).")
-              # Sleeps happen only while attempt < ATTEMPTS, so the elapsed
-              # window is one interval shorter than ATTEMPTS * INTERVAL.
-              cause = (f"It was still transitioning after roughly "
-                       f"{(ATTEMPTS - 1) * INTERVAL // 60} minutes of polling.")
-          elif desired == 0:
-              lead = ("The ECS service is scaled to zero — identity cannot be "
-                      "asserted.")
-              cause = ("desiredCount is 0, so no task is running the revision "
-                       "this run deployed.")
-          else:
-              lead = (f"The revision this run deployed reached COMPLETED but "
-                      f"only {running}/{desired} tasks are up.")
-              cause = "The rollout settled without a full task complement."
-          fail(
-              f"{lead} expected={expected} serving={serving} "
-              f"primary={primary_td} rollout={rollout} "
-              f"running={running}/{desired} reason={reason!r}. {cause} "
-              "NOTE: a 200 from the public health endpoint does NOT contradict "
-              "this finding — the PRIOR task serves it correctly while the new "
-              "revision is absent."
-          )
-          PY
-
-          if [ "$rc" -ne 0 ]; then
-            echo "--- recent ECS service events ---"
-            aws ecs describe-services \
-              --cluster "${ECS_CLUSTER}" --services "${ECS_SERVICE}" \
-              --region "${AWS_REGION}" \
-              --query 'services[0].events[0:15].[createdAt,message]' \
-              --output text 2>/dev/null || true
-            echo "--- recent web container log ---"
-            # `|| echo ""` is load-bearing: the harness runs this with -e, so an
-            # unguarded command substitution that fails (throttling, missing log
-            # group, missing IAM) would exit the step HERE and swallow both the
-            # log dump and the explicit exit below — losing the crash log at the
-            # exact moment it is needed.
-            STREAM=$(aws logs describe-log-streams --log-group-name "/ecs/qontinui-staging/web" \
-              --region "${AWS_REGION}" --order-by LastEventTime --descending --max-items 1 \
-              --query 'logStreams[0].logStreamName' --output text 2>/dev/null || echo "")
-            if [ -n "$STREAM" ] && [ "$STREAM" != "None" ]; then
-              aws logs get-log-events --log-group-name "/ecs/qontinui-staging/web" \
-                --log-stream-name "$STREAM" --region "${AWS_REGION}" --limit 60 \
-                --query 'events[].message' --output text 2>/dev/null | tail -60 || true
-            else
-              echo "(no log stream resolved for /ecs/qontinui-staging/web)"
+          nocache=""
+          if docker image inspect "qontinui-prod-migrator:${GITHUB_SHA}" >/dev/null 2>&1; then
+            if [ "$FORCED" != "true" ]; then
+              echo "qontinui-prod-migrator:${GITHUB_SHA} already on this host; reusing it"
+              exit 0
             fi
-            exit 1
+            nocache="--no-cache"
           fi
+          docker buildx build $nocache \
+            --platform linux/amd64 \
+            -f qontinui-stack/migrator/Dockerfile \
+            -t "qontinui-prod-migrator:${GITHUB_SHA}" \
+            --load \
+            .
 
-      # Behavioral post-deploy smoke (replaces the old shallow liveness curl).
-      # The ECS circuit breaker already covers boot crashes; this is the
-      # BEHAVIORAL layer it can't see — a process that boots green but serves
-      # 5xx for routing/auth, or whose DB-backed readiness never recovers. On
-      # FAILURE the next step auto-rolls-back to the prior task-def.
-      #
-      # Auth model (post Cognito legacy-auth teardown): there is no local
-      # /auth/jwt/login — it must 404. The authenticated probe mints a CI-bot
-      # Cognito id token via the public CI app-client (USER_PASSWORD_AUTH
-      # InitiateAuth against cognito-idp), then exercises two bearer-protected
-      # reads. The unauthenticated readiness/middleware checks run FIRST and
-      # absorb the post-deploy settle time; transient 5xx/000 on any probe are
-      # retried, a settled wrong status is a hard (rollback-triggering) failure.
-      - name: Post-deploy behavioral smoke
-        if: ${{ steps.supersede.outputs.skip != 'true' }}
-        id: smoke
-        run: |
-          set -uo pipefail
-
-          # GET retry: succeeds when the endpoint returns $expect within the
-          # 5x10s window. A 5xx or connection failure (000) is retried; an
-          # unexpected non-5xx status fails fast (it will not self-heal).
-          # Echoes the body of the final attempt on failure for debugging.
-          expect_get() {
-            local url="$1" expect="$2" auth="${3:-}"
-            local code
-            for i in 1 2 3 4 5; do
-              if [ -n "$auth" ]; then
-                code=$(curl -s -o /tmp/smoke_body -w '%{http_code}' \
-                  -H "Authorization: Bearer $auth" "$url") || code=000
-              else
-                code=$(curl -s -o /tmp/smoke_body -w '%{http_code}' "$url") || code=000
-              fi
-              echo "  attempt $i: GET $url -> $code (want $expect)"
-              if [ "$code" = "$expect" ]; then return 0; fi
-              # Retry transient conditions; fail fast on a settled wrong answer.
-              if [ "$code" = "000" ] || [ "${code:0:1}" = "5" ]; then
-                sleep 10; continue
-              fi
-              echo "::error::GET $url returned $code, expected $expect"
-              head -c 500 /tmp/smoke_body || true; echo
-              return 1
-            done
-            echo "::error::GET $url never returned $expect (last=$code)"
-            head -c 500 /tmp/smoke_body || true; echo
-            return 1
-          }
-
-          API="${API_BASE}"
-
-          echo "== 1. Readiness + liveness (DB-backed) =="
-          expect_get "${API}/health/ready" 200 || exit 1
-          expect_get "${API}/health" 200 || exit 1
-
-          echo "== 2. Auth middleware up (must not 5xx) =="
-          # Protected route with no credentials must answer 401, not 5xx.
-          expect_get "${API}/auth/users/me" 401 || exit 1
-
-          # The local password endpoint was deleted in the Cognito legacy-auth
-          # teardown: POST /auth/jwt/login must now 404 (routed, endpoint gone).
-          # A deterministic 404 is the post-teardown pass (was 401 pre-teardown);
-          # 5xx/000 are transient and retried.
-          gone_ok=""
-          for i in 1 2 3; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' \
-              -X POST "${API}/auth/jwt/login" \
-              -H 'Content-Type: application/x-www-form-urlencoded' \
-              --data-urlencode 'username=ci-smoke-nobody@qontinui.invalid' \
-              --data-urlencode 'password=definitely-not-the-password' || echo 000)
-            echo "  attempt $i: POST /auth/jwt/login -> $code (want 404, local auth removed)"
-            if [ "$code" = "404" ]; then gone_ok=1; break; fi
-            if [ "$code" = "000" ] || [ "${code:0:1}" = "5" ]; then
-              sleep 10; continue
-            fi
-            echo "::error::POST /auth/jwt/login returned $code, expected 404 (local auth must be deleted)"
-            exit 1
-          done
-          if [ -z "$gone_ok" ]; then
-            echo "::error::POST /auth/jwt/login never returned 404"
-            exit 1
-          fi
-
-          echo "== 3. Authenticated critical path =="
-          # Read CI-bot creds from SSM (eu-central-1). Never echoed; piped
-          # straight into the form POST below.
-          CI_EMAIL=$(aws ssm get-parameter --name /qontinui/spec-ci/auth-email \
-            --with-decryption --region "${SSM_REGION}" \
-            --query Parameter.Value --output text)
-          CI_PASSWORD=$(aws ssm get-parameter --name /qontinui/spec-ci/auth-password \
-            --with-decryption --region "${SSM_REGION}" \
-            --query Parameter.Value --output text)
-          if [ -z "$CI_EMAIL" ] || [ "$CI_EMAIL" = "None" ] || \
-             [ -z "$CI_PASSWORD" ] || [ "$CI_PASSWORD" = "None" ]; then
-            # Harness/permissions gap, NOT a behavioral failure. Skipping the
-            # authed probe degrades the smoke to its health+routing gate (which
-            # already passed) rather than failing — a missing IAM grant must
-            # never trigger a rollback of a likely-fine deploy. The
-            # qontinui-web-deploy role grants ssm:GetParameter + kms:Decrypt on
-            # /qontinui/spec-ci/auth-* in ${SSM_REGION}; a failure here means
-            # that grant drifted.
-            echo "::warning::could not read CI-bot creds from SSM (${SSM_REGION}); skipping the authenticated probe (health + routing checks passed). NOT rolling back — a creds/harness gap is not a behavioral failure."
-            exit 0
-          fi
-
-          # Cognito is the sole auth mechanism post-teardown: mint a CI-bot id
-          # token via the public CI app-client (USER_PASSWORD_AUTH InitiateAuth,
-          # no secret) instead of the deleted /auth/jwt/login. The backend's
-          # Cognito arm verifies it (the CI client id is in
-          # COGNITO_ALLOWED_AUDIENCES). The password never hits stdout — only
-          # the JSON response is captured and parsed for the IdToken.
-          COGNITO_CI_CLIENT_ID="tb0epbojige1900ipu6q80j6b"
-          TOKEN=""
-          for i in 1 2 3; do
-            resp=$(curl -s -X POST "https://cognito-idp.us-east-1.amazonaws.com/" \
-              -H 'Content-Type: application/x-amz-json-1.1' \
-              -H 'X-Amz-Target: AWSCognitoIdentityProviderService.InitiateAuth' \
-              -d "{\"AuthFlow\":\"USER_PASSWORD_AUTH\",\"ClientId\":\"${COGNITO_CI_CLIENT_ID}\",\"AuthParameters\":{\"USERNAME\":\"${CI_EMAIL}\",\"PASSWORD\":\"${CI_PASSWORD}\"}}" || echo "")
-            TOKEN=$(printf '%s' "$resp" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("AuthenticationResult",{}).get("IdToken",""))' 2>/dev/null || echo "")
-            if [ -n "$TOKEN" ]; then echo "  Cognito InitiateAuth OK; id token obtained"; break; fi
-            echo "  attempt $i: Cognito InitiateAuth yielded no IdToken; retrying"
-            sleep 10
-          done
-          if [ -z "$TOKEN" ]; then
-            echo "::error::CI-bot Cognito InitiateAuth did not yield an IdToken"
-            exit 1
-          fi
-
-          # Two representative authenticated reads with the bearer:
-          #   /auth/users/me -> 200  (identity + coord-tenant resolution path)
-          #   /projects      -> 200  (DB-backed list; empty list is a valid 200)
-          expect_get "${API}/auth/users/me" 200 "$TOKEN" || exit 1
-          expect_get "${API}/projects" 200 "$TOKEN" || exit 1
-
-          echo "Post-deploy behavioral smoke PASSED."
-
-      # Behavioral auto-rollback. Fires ONLY when the smoke step itself failed
-      # (steps.smoke.conclusion == 'failure'), which by construction can only
-      # happen after the new revision is live (it runs after wait-stable +
-      # "Assert serving revision identity", so the smoke can only reach
-      # 'failure' once identity is PROVEN). An earlier build/register/update or
-      # identity failure leaves the smoke 'skipped', never 'failure' — so this
-      # step is correctly skipped then (PRIOR_TD is still serving) and can never
-      # double-rollback a deploy the circuit breaker already reverted. Re-points
-      # the service at the deterministic last-known-good task-def, waits for it
-      # to stabilize, and fails the job loudly.
-      - name: Auto-rollback on behavioral smoke failure
-        if: ${{ failure() && steps.smoke.conclusion == 'failure' }}
+      # Migrates, recreates web, probes it through the local edge, and rolls
+      # back to the previous tag itself on failure. Exit codes are deploy.sh's
+      # contract: 0 deployed and healthy; 3 rolled back to the previous tag,
+      # healthy; 1 state NOT known good; 2 refused or lock timeout, nothing
+      # changed. Deploys are serialized host-wide (up to 15 min lock wait).
+      - name: Deploy on Nilan
+        if: ${{ steps.head.outputs.skip == 'false' && steps.web.outputs.nodrift != 'true' }}
         env:
-          PRIOR_TD_OUT: ${{ steps.prior.outputs.prior_td }}
+          FORCED: ${{ steps.web.outputs.forced }}
         run: |
-          PRIOR_TD="${PRIOR_TD_OUT}"
-          if [ -z "$PRIOR_TD" ] || [ "$PRIOR_TD" = "None" ]; then
-            echo "::error::behavioral smoke failed but no prior task-def was captured; cannot auto-rollback. Investigate ${ECS_SERVICE} manually."
-            exit 1
+          set +e
+          sudo -n /opt/qontinui-prod/local/prod/scripts/deploy.sh web "${GITHUB_SHA}"
+          rc=$?
+          set -e
+          logs="on Nilan: /data/prod/logs/deploy-web.out (compose + migration output) and /data/prod/logs/deploys.log"
+          restore=""
+          if [ "$FORCED" = "true" ]; then
+            restore=" This was a nightly rebuild over an existing tag: if that sha was the one serving, deploy.sh's previous tag was this same sha, so its rollback re-ran the NEW image. The replaced images are tagged pre-nightly-${GITHUB_SHA} (as root: docker tag qontinui-prod-web:pre-nightly-${GITHUB_SHA} qontinui-prod-web:${GITHUB_SHA}, the same for qontinui-prod-migrator, then deploy.sh web ${GITHUB_SHA})."
           fi
-          echo "Behavioral smoke failed — rolling back ${ECS_SERVICE} to last-known-good: $PRIOR_TD"
-          aws ecs update-service \
-            --cluster "${ECS_CLUSTER}" \
-            --service "${ECS_SERVICE}" \
-            --task-definition "$PRIOR_TD" \
-            --region "${AWS_REGION}" >/dev/null
-          aws ecs wait services-stable \
-            --cluster "${ECS_CLUSTER}" \
-            --services "${ECS_SERVICE}" \
-            --region "${AWS_REGION}"
-          echo "::error::post-deploy smoke failed; rolled back to $PRIOR_TD"
-          exit 1
+          case "$rc" in
+            0) echo "deploy.sh: web now ${GITHUB_SHA}, healthy through the edge."
+               if [ "$FORCED" = "true" ]; then
+                 # The rebuild is healthy: its pre-nightly copies are no longer needed.
+                 docker image rm "qontinui-prod-web:pre-nightly-${GITHUB_SHA}" "qontinui-prod-migrator:pre-nightly-${GITHUB_SHA}" >/dev/null 2>&1 || true
+               fi ;;
+            3) if [ "$FORCED" = "true" ]; then
+                 echo "::error::deploy.sh rolled back after the nightly rebuild of ${GITHUB_SHA} was not healthy; web answers healthy now, but on the rolled-back tag, which may be the NEW rebuild of this same sha. See $logs.$restore"
+               else
+                 echo "::error::deploy.sh rolled back: ${GITHUB_SHA} was not healthy, production is still on the previous build (healthy). See $logs."
+               fi
+               exit 1 ;;
+            2) echo "::error::deploy.sh refused before changing anything (precondition, a 15-min host-wide deploy-lock timeout, or interrupted early); production unchanged. See $logs."
+               exit 1 ;;
+            *) echo "::error::deploy.sh exited $rc: production state is NOT known good (migration failed or part-applied, or the rollback was unhealthy). Operator attention needed. See $logs.$restore"
+               exit 1 ;;
+          esac
 
-      # ── Post-deploy: backfill GitHub identities (idempotent) ──────────────
-      # The github_id_01 migration's inline backfill FAIL-OPENS in the migrator
-      # container (which ships only alembic + sqlalchemy — no app.services, no
-      # Cognito-admin task role) and the app never re-runs an already-applied
-      # migration. Net effect observed 2026-06-10: github_user_id stayed NULL
-      # for every user for two days despite live Cognito GitHub links, and the
-      # identity resolver had zero data. This runs the DURABLE backfill from the
-      # WEB image (which HAS cognito_admin + the Cognito-admin role) as a one-off
-      # Fargate task on the freshly-deployed task-def. Idempotent (only NULL
-      # rows) and fail-open: `continue-on-error` + `success()` so it only runs
-      # on a healthy, fully-rolled deploy and a Cognito blip can never red it.
-      - name: Backfill GitHub identities
-        if: ${{ steps.supersede.outputs.skip != 'true' && (success()) }}
-        continue-on-error: true
-        env:
-          NEW_TD: ${{ steps.deploy.outputs.new_td }}
-        run: |
-          SUBNETS_JSON=$(echo "${ECS_SUBNETS}" | python3 -c 'import sys,json; print(json.dumps([s.strip() for s in sys.stdin.read().split(",") if s.strip()]))')
-          OVERRIDES=$(python3 -c 'import json,os; print(json.dumps({"containerOverrides":[{"name":os.environ["ECS_CONTAINER"],"command":["python","-m","scripts.backfill_github_identities"]}]}))')
-
-          TASK_ARN=$(aws ecs run-task \
-            --cluster "${ECS_CLUSTER}" \
-            --task-definition "${NEW_TD}" \
-            --launch-type FARGATE \
-            --network-configuration "awsvpcConfiguration={subnets=${SUBNETS_JSON},securityGroups=[${ECS_SECURITY_GROUP}],assignPublicIp=DISABLED}" \
-            --overrides "$OVERRIDES" \
-            --started-by "gha-backfill-${GITHUB_RUN_ID}" \
-            --region "${AWS_REGION}" \
-            --query 'tasks[0].taskArn' --output text)
-
-          if [ -z "$TASK_ARN" ] || [ "$TASK_ARN" = "None" ]; then
-            echo "::warning::backfill run-task returned no taskArn (non-fatal; deploy already healthy)"
-            exit 0
-          fi
-          echo "Started backfill $TASK_ARN"
-
-          aws ecs wait tasks-stopped \
-            --cluster "${ECS_CLUSTER}" --tasks "$TASK_ARN" --region "${AWS_REGION}"
-
-          TASK_ID=$(echo "$TASK_ARN" | awk -F/ '{print $NF}')
-          EXIT_CODE=$(aws ecs describe-tasks \
-            --cluster "${ECS_CLUSTER}" --tasks "$TASK_ARN" --region "${AWS_REGION}" \
-            --query 'tasks[0].containers[0].exitCode' --output text)
-          echo "backfill exitCode=${EXIT_CODE}"
-
-          # Web one-off tasks log to /ecs/qontinui-staging/web stream web/web/<id>.
-          aws logs get-log-events \
-            --log-group-name "/ecs/qontinui-staging/web" \
-            --log-stream-name "web/web/${TASK_ID}" \
-            --region "${AWS_REGION}" --limit 40 \
-            --query 'events[].message' --output text 2>/dev/null | tail -40 \
-            || echo "(backfill log stream not yet flushed)"
-
-          if [ "${EXIT_CODE}" != "0" ]; then
-            echo "::warning::GitHub-identity backfill exited ${EXIT_CODE} (non-fatal; deploy already healthy). Inspect /ecs/qontinui-staging/web web/web/${TASK_ID}"
-          fi
-
-      # ── Served build identity: the COMMIT, not just the task-def ──────────
-      # "Assert serving revision identity" proves the task-def this run
-      # registered is serving. It cannot prove that the image behind it carries
-      # this run's commit, or that the image carries a commit at all: a dropped
-      # `--build-arg BUILD_SHA` would bake `unknown` and nothing would notice.
-      # GET /meta/served-routes reports `build_sha` (QONTINUI_BUILD_SHA, baked
-      # by the build step above), and coord's route-serving observer reads that
-      # field to tell a rollout from a removed route, so a wrong value there is
-      # a wrong input to coord (plan
-      # 2026-09-25-route-serving-observer-probes-mutating-routes-with-their-documented-verb,
-      # whose Phase 4 is gated on this route being DEPLOYED).
-      #
-      # Placed after the backfill so a failure here skips nothing, and it does
-      # NOT roll back: a mis-stamped image that passed the behavioral smoke is
-      # serving correctly, so the red job is the signal. A mismatch is retried
-      # to absorb ALB draining; a transient 5xx/000 is retried too. Rollback
-      # mode redeploys a prior image without building, so it is skipped there.
+      # a-deployed-sha-is-fully-verified: the PUBLIC URL must serve this commit
+      # (after cutover api.qontinui.io reaches Nilan through a Cloudflare Tunnel,
+      # plan D5 / Phase 5 step 6).
       - name: Assert served build sha
-        if: ${{ steps.supersede.outputs.skip != 'true' && (success() && inputs.rollback != 'true') }}
+        if: ${{ steps.head.outputs.skip == 'false' && steps.web.outputs.nodrift != 'true' }}
         run: |
           set -uo pipefail
           URL="${API_BASE}/meta/served-routes"
+          OUT="${RUNNER_TEMP}/served_routes"
           got=""
           for i in 1 2 3 4 5 6; do
-            code=$(curl -s --max-time 20 -o /tmp/served_routes -w '%{http_code}' "$URL") || code=000
+            code=$(curl -s --max-time 20 -o "$OUT" -w '%{http_code}' "$URL") || code=000
             if [ "$code" = "200" ]; then
-              got=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("build_sha",""))' /tmp/served_routes 2>/dev/null || echo "")
+              got=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("build_sha",""))' "$OUT" 2>/dev/null || echo "")
             else
               got=""
             fi
@@ -1645,140 +418,22 @@ jobs:
               echo "Serving image carries ${GITHUB_SHA}."
               exit 0
             fi
-            # A settled non-200 that is not transient will not self-heal.
             if [ "$code" != "200" ] && [ "$code" != "000" ] && [ "${code:0:1}" != "5" ]; then
               break
             fi
             sleep 10
           done
-          if [ "$code" = "200" ]; then
-            echo "::error::GET $URL reports build_sha=${got:-<none>}, not ${GITHUB_SHA}. The task-def identity gate passed, so the image itself is mis-stamped: check the BUILD_SHA build-arg and backend/Dockerfile."
-          else
-            echo "::error::GET $URL answered ${code}, not 200: the served-routes route is missing (404), behind auth (401/403) or unreachable (5xx/000). coord's route-serving observer falls back to options mode without it."
-          fi
-          head -c 300 /tmp/served_routes 2>/dev/null || true; echo
+          echo "::error::GET $URL answered ${code} with build_sha=${got:-<none>}, not ${GITHUB_SHA}: deploy.sh reported healthy through the local edge, so check the tunnel route for api.qontinui.io and the BUILD_SHA build-arg."
+          head -c 300 "$OUT" 2>/dev/null || true; echo
           exit 1
 
-      # ── Deploy effect signature: VERIFY (best-effort, report-only) ────────
-      # Fires one verification after the rollout settled (or failed + rolled
-      # back — `always()` so honest Failures land too; failures are what the
-      # calibration flywheel needs most). The call runs the declared
-      # transition probes server-side and persists the composed verdict to
-      # coord.deploy_verifications.
-      #
-      # Report-only: a red verdict annotates, never fails the job — the
-      # "Assert serving revision identity" step above is the GATE; this step
-      # RECORDS. The Ci/Config dimensions settle on a ~minutes horizon, so
-      # `settled:false, composed:partial` here is normal — any later
-      # POST /coord/deploys/verify (same signature_id) settles it.
-      #
-      # Why coord's verdict must NOT become the gate, despite the `release`
-      # dimension carrying exactly the identity fact we care about: coord's
-      # release observer is ASYNCHRONOUS, and at the moment this step runs it
-      # commonly returns a stale snapshot. On the fully-green run 30337272325 it
-      # stamped `release: in_flight` at 07:10:20Z for a rollover the job's own
-      # synchronous read had already proven converged at 07:13:01Z — so
-      # `in_flight` here does not distinguish success from failure. It also
-      # composes `partial` on healthy deploys (config/ci never settle inside the
-      # run), which is why `composed_outcome` cannot gate either.
-      #
-      # What this step MUST do is be legible. Previously a `partial` composed
-      # outcome matched no `case` arm and produced no `::warning::` annotation —
-      # the jq summary below did print the dimensions, but nothing FLAGGED them,
-      # so run 30395049856 (the first of the two missed releases) scrolled past
-      # unremarked. The release dimension is now echoed on its own line for
-      # every verification reply, and a `contradiction` is annotated.
-      #
-      # Calibrate expectations for that annotation: it fired on run 30411815369
-      # but NOT on 30395049856, where the same rollback read as
-      # `partial`/`in_flight` — coord compares a declared commit SHA against an
-      # observed image digest, so in-run it often cannot conclude. Treat the
-      # release line as a forensic breadcrumb, not a reliable second signal.
-      # The identity assertion above is the authority.
-      - name: Verify deploy effect signature
-        if: ${{ always() && steps.declare.outputs.signature_id != '' }}
-        continue-on-error: true
-        env:
-          SIGNATURE_ID: ${{ steps.declare.outputs.signature_id }}
-          COORD_INGEST_TOKEN: ${{ secrets.COORD_INGEST_TOKEN }}
-        run: |
-          SIG="${SIGNATURE_ID}"
-          RESP=$(curl -sS --max-time 60 -X POST "$COORD_BASE_URL/coord/deploys/verify" \
-            -H "Authorization: Bearer ${COORD_INGEST_TOKEN}" \
-            -H 'Content-Type: application/json' \
-            -d "{\"signature_id\":\"$SIG\"}" || true)
-          # Annotate a reply that verified nothing, instead of printing a
-          # summary of nulls that reads like a verdict. That reply is either
-          # empty (curl timed out or could not connect, or coord sent no body)
-          # or carries `error`: coord could not read the signature (today a
-          # 200 error body, and a 503 `signature_load_failed` once
-          # qontinui-coord#3966 lands) or found none (404). Only `error` and
-          # `message` are echoed, because the 200 error body carries the
-          # database error in `detail`. `%` is escaped (the runner decodes
-          # %0A and friends in command data) and CR/LF are flattened, so the
-          # annotation renders as one line of coord's literal text.
-          if [ -z "$RESP" ]; then
-            echo "::warning::deploy verify got an empty reply from coord for signature $SIG (report-only); nothing was verified. Inspect GET $COORD_BASE_URL/coord/deploys/$SIG"
-            exit 0
-          fi
-          ERR=$(printf '%s' "$RESP" | jq -r 'if type == "object" then (.error // empty) else empty end' 2>/dev/null || true)
-          if [ -n "$ERR" ]; then
-            MSG=$(printf '%s' "$RESP" | jq -r 'if type == "object" then (.message // empty) else empty end' 2>/dev/null || true)
-            ERR=${ERR//[%]/%25}
-            MSG=${MSG//[%]/%25}
-            ERR=${ERR//[$'\r\n']/ }
-            MSG=${MSG//[$'\r\n']/ }
-            echo "::warning::deploy verify answered error '${ERR}' for signature $SIG (report-only)${MSG:+: ${MSG}} — inspect GET $COORD_BASE_URL/coord/deploys/$SIG"
-            exit 0
-          fi
-          if ! printf '%s' "$RESP" | jq -e 'if type == "object" and has("composed_outcome") then
-                {composed_outcome, settled, coverage, rationale,
-                 dimensions: [.dimension_verdicts[]? | {dimension, outcome, detail}]}
-                else error("not a verification reply") end' 2>/dev/null; then
-            echo "::warning::deploy verify response unparseable or not a verification (best-effort)"
-            printf '%s' "$RESP" | head -c 500; echo
-            exit 0
-          fi
-          OUT=$(printf '%s' "$RESP" | jq -r '.composed_outcome // empty' 2>/dev/null || true)
-          case "$OUT" in
-            failure|contradiction)
-              echo "::warning::deploy verification composed '$OUT' (report-only) — signature $SIG; inspect GET $COORD_BASE_URL/coord/deploys/$SIG" ;;
-          esac
+      - name: Name the host logs on cancel
+        if: ${{ cancelled() }}
+        run: echo "::warning::job cancelled or timed out; deploy.sh, if it had started, keeps running as root on Nilan and rolls back by itself. Read /data/prod/logs/deploys.log, deploy-web.out and deploy-interrupted.log there."
 
-          # The release dimension is the identity signal — surface it on every
-          # verification reply, including `partial`, which used to print
-          # nothing at all.
-          REL_SEL='[.dimension_verdicts[]? | select(.dimension == "release")][0]'
-          REL_OUT=$(printf '%s' "$RESP" | jq -r "$REL_SEL.outcome // empty" 2>/dev/null || true)
-          REL_DET=$(printf '%s' "$RESP" | jq -r "$REL_SEL.detail // empty" 2>/dev/null || true)
-          # Flatten CR/LF before either echo below: a line break in coord's
-          # text would start a log line of its own, and a GitHub annotation
-          # truncates at the first one, which would silently drop the
-          # declared-vs-deployed comparison that is the entire value of
-          # the warning.
-          REL_DET=${REL_DET//[$'\r\n']/ }
-          echo "release dimension: ${REL_OUT:-unavailable} — ${REL_DET:-n/a}"
-          if [ "$REL_OUT" = "contradiction" ]; then
-            # Escape `%` here only: the runner decodes %0A and friends in a
-            # workflow command's data, but not in a plain log line.
-            echo "::warning::coord observed the release as NOT the declared artifact (release=$REL_OUT): ${REL_DET//[%]/%25} — this is coord's INDEPENDENT second signal; the authoritative gate is the 'Assert serving revision identity' step above."
-          fi
-          exit 0
-
-      # Persistent self-hosted host: drop the tags this job loaded so images do
-      # not pile up run after run, log out of ECR, and delete the per-job
-      # DOCKER_CONFIG. Build cache is left to the runner reaper.
-      # Best-effort; on ubuntu-latest the VM is discarded anyway.
-      - name: Remove this job's local images and docker credentials
+      # Tags are kept (deploy.sh rolls back to the previous one); only
+      # dangling images (intermediate build leftovers) are removed.
+      - name: Prune dangling images
         if: ${{ always() }}
         continue-on-error: true
-        env:
-          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
-        run: |
-          if [ -n "${ECR_REGISTRY}" ]; then
-            docker image rm "${ECR_REGISTRY}/${ECR_REPOSITORY}:${GITHUB_SHA}" \
-            "${ECR_REGISTRY}/${ECR_REPOSITORY}:staging" >/dev/null 2>&1 || true
-            docker logout "${ECR_REGISTRY}" >/dev/null 2>&1 || true
-          fi
-          rm -rf "${RUNNER_TEMP}/docker"
-          echo "Removed this job's image tags and its docker config (build cache left for the runner reaper)."
+        run: docker image prune -f

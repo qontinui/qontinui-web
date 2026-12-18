@@ -310,7 +310,7 @@ What remains is not a gap but a **symmetric coupling**, and it is intended:
 Neither job pins a SHA, deliberately — a pin would make each gate go stale
 silently, and drift against the other repo's `main` is the thing they exist to
 report. (qontinui-web reads cloud-control's `main` once per run, in the
-`cloud-control-head` job, so its composed build and all four composed unit
+`cloud-control-head` job, so its composed build and all six composed unit
 shards test the same commit: one read of the moving branch, not a pin.) The
 consequence is that a route addition is red on both sides at once
 until one lands, which is why _Adding a route_ still says to land cloud-control
@@ -473,31 +473,38 @@ two to disagree; that disagreement is the signal to bump.
 
 Vercel reads `vercel.json` from the project's **Root Directory**, and this repo
 has both a `frontend/` and a `backend/`. That setting is recorded nowhere in the
-tree and no Vercel credential is reachable from a dev session (the CLI's
-`auth.json` has been an empty `{}` since 2026-07-12), so it was an open question
-when this landed. It is not any more: **the Root Directory is `frontend`**, so
-`frontend/vercel.json` is the file that carries the install command.
+tree, so it was an open question when this landed. It is not any more: **the
+Root Directory is `frontend`**, so `frontend/vercel.json` is the file that
+carries the install command.
 
-The read that settled it needs no credential. Vercel's GitHub App posts a
-comment on every PR whose body begins `[vc]: #<hash>:<base64>`, and that payload
-is the project config as Vercel itself sees it:
+The read that settled it needs no Vercel credential: Vercel's GitHub App posts a
+comment on a PR it builds, whose body begins `[vc]: #<hash>:<base64>`, and that
+payload is the project config as Vercel itself sees it. Since `frontend/vercel.json` set
+`git.deploymentEnabled` to `{"main": true, "**": false}`, Vercel builds no PR
+branch, so PRs opened after that change get no Vercel comment. The recipe is
+therefore pinned to PR #2509, a merged PR from before the change that carries
+the comment:
 
 ```console
-$ gh pr view <n> --repo qontinui/qontinui-web --json comments \
+$ gh pr view 2509 --repo qontinui/qontinui-web --json comments \
     --jq '.comments[]|select(.author.login=="vercel")|.body' \
   | head -1 | sed 's/^\[vc\]: #[^:]*://' | base64 -d
 {"isMonorepo":true,...,"rootDirectory":"frontend"}
 ```
 
-Worth keeping, because the obvious evidence points the other way and is not
-wrong — it is answering a different question. The **repo-root** `vercel.json`
-demonstrably steers Vercel: `39cb6f87` set `git.deploymentEnabled: false` there
-on 2026-05-02 and `aabaaf39` set it back on 2026-05-17, and Vercel created zero
-deployments for main commits inside that window (`08db0242`, `4fb69ed1`,
-`26519749`, `0b83f939`, `12de6861`, `80ae61bd`) against `Production/vercel[bot]`
-deployments for `f2b72d06` just before and `096c7eb0` just after. So the Git
-integration reads the repository root while the **build** settings come from the
-Root Directory. Both files matter; they do not matter for the same keys.
+Worth keeping, because older evidence seems to point the other way. The
+**repo-root** `vercel.json` once steered Vercel: `39cb6f87` set
+`git.deploymentEnabled: false` there on 2026-05-02 and `aabaaf39` set it back on
+2026-05-17, and Vercel created zero deployments for main commits inside that
+window (`08db0242`, `4fb69ed1`, `26519749`, `0b83f939`, `12de6861`, `80ae61bd`)
+against `Production/vercel[bot]` deployments for `f2b72d06` just before and
+`096c7eb0` just after. That window predates `frontend/vercel.json`, and the Root
+Directory was already `frontend` (PRs #18-#22), so Vercel read the root file
+then because the Root Directory had none. With `frontend/vercel.json` present,
+Vercel reads that file for every key, `git` included: the root-only map that
+landed in `b8cd1a517` on 2026-12-14 stopped no preview (finding `f8d411f4`),
+which is why the map is in `frontend/vercel.json`. A backend test keeps the root
+copy equal; it applies only if `frontend/vercel.json` is removed.
 
 ### Reading a deployment's shape back
 
@@ -557,8 +564,8 @@ before adding a step, because two of the cells that look like coverage are not.
 
 | Lane                                                      | Shape             | lint               | type-check                           | unit tests                                                                           | build |
 | --------------------------------------------------------- | ----------------- | ------------------ | ------------------------------------ | ------------------------------------------------------------------------------------ | ----- |
-| **qontinui-web** Actions — `lint-and-typecheck`           | OSS-only          | ✅                 | ✅                                   | ✅ in its own jobs: four `unit-oss` shards, one verdict `Unit tests (OSS)`           | —     |
-| **qontinui-web** Actions — `composed-cloud-build`         | composed          | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ in its own jobs: four `unit-composed` shards, one verdict `Unit tests (composed)` | ✅    |
+| **qontinui-web** Actions — `lint-and-typecheck`           | OSS-only          | ✅                 | ✅                                   | ✅ in its own jobs: six `unit-oss` shards, one verdict `Unit tests (OSS)`            | —     |
+| **qontinui-web** Actions — `composed-cloud-build`         | composed          | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ in its own jobs: six `unit-composed` shards, one verdict `Unit tests (composed)`  | ✅    |
 | **qontinui-web** local-CI (`.qontinui/ci.toml`)           | both, in sequence | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅                                                                                   | ✅    |
 | **qontinui-cloud-control** Actions — `composed-typecheck` | composed          | —                  | ✅                                   | ✅                                                                                   | —     |
 | **qontinui-cloud-control** local-CI (`.qontinui/ci.toml`) | —                 | —                  | —                                    | —                                                                                    | —     |
@@ -586,20 +593,24 @@ route that should exist but stay unmounted goes in that test's `UNMOUNTED` list.
 
 ### Two things that look like coverage and are not
 
-**1. Lint never reaches cloud-control's sources, in any lane.** `.eslintrc.json`
-`ignorePatterns` contains `"node_modules/"`, and the overlay links the package
-to exactly `frontend/node_modules/@qontinui/cloud-control`. The `@cloud/*` alias
-does not change this — ESLint takes its file set from directory globs, never
-from the module graph, so an alias changes _resolution_ and not _which files are
-linted_. Type-check is different precisely because `tsc` follows imports.
+**1. Lint never reaches cloud-control's sources, in any lane.** `npm run lint`
+runs the ESLint CLI over `src/`, then `lint:config` over `next.config.mjs`,
+`config/` and `scripts/`. The overlay links the package to exactly
+`frontend/node_modules/@qontinui/cloud-control`, which is in none of those, and
+flat config ignores `**/node_modules/` (`eslint.config.mjs` lists
+`node_modules/**` as well). The `@cloud/*` alias does not change this — ESLint
+takes its file set from directory globs, never from the module graph, so an
+alias changes _resolution_ and not _which files are linted_. Type-check is
+different precisely because `tsc` follows imports.
 
 **2. `Lint (composed)` is therefore a duplicate of the OSS `Lint`** — the same
-file set, the same rules, and no type-aware rules configured (`.eslintrc.json`
-extends `next/core-web-vitals` + `next/typescript` and sets no
-`parserOptions.project`). It cannot report anything the OSS lint did not. It is
-kept for now because a symmetric job list is easier to reason about than an
-asymmetric one, and it costs seconds — but it is a removal candidate, and if it
-goes it must go from `.qontinui/ci.toml` in the same PR.
+file set, the same rules, and no type-aware rules configured
+(`eslint.config.mjs` spreads eslint-config-next's `core-web-vitals` and
+`typescript` configs and sets no `parserOptions.project`). It cannot report
+anything the OSS lint did not. It is kept for now because a symmetric job list
+is easier to reason about than an asymmetric one, and it costs seconds — but it
+is a removal candidate, and if it goes it must go from `.qontinui/ci.toml` in
+the same PR.
 
 ### The local-CI lane
 

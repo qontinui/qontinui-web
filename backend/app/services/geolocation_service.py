@@ -1,8 +1,11 @@
 """
 Geolocation service using MaxMind GeoLite2 database.
 
-This service provides IP-to-location lookups for analytics purposes.
-The lookup happens BEFORE IP anonymization, then the raw IP is discarded.
+This service provides IP-to-location lookups. Its only caller is
+DeviceSessionService.create_device_session, whose one caller,
+get_or_create_device_session, nothing calls today. If it ran, it would
+store and log the raw client IP beside the location; nothing anonymizes
+the IP first (see backend/data/README.md).
 
 Setup:
 1. Create a free MaxMind account at https://www.maxmind.com/en/geolite2/signup

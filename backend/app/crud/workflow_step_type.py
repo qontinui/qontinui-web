@@ -213,7 +213,7 @@ DEFAULT_WORKFLOW_PHASES: list[dict] = [
 
 # ─── Runner-sourced step types ───────────────────────────────────────────────
 
-RUNNER_STEP_TYPES_URL = "http://localhost:9876/step-types/metadata"
+RUNNER_STEP_TYPES_URL = "http://127.0.0.1:9876/step-types/metadata"
 
 
 async def fetch_step_types_from_runner(
