@@ -50,7 +50,7 @@ qontinui-web/
 
 ### Prerequisites
 - Python 3.12+
-- Node.js 20+
+- Node.js 22.12+
 - PostgreSQL 16+ (production: AWS RDS `qontinui-staging`, 16.13, us-east-1)
 - Redis 7+
 
