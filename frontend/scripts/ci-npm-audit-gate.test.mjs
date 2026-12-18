@@ -525,7 +525,10 @@ describe("waiver scope — a waiver covers an advisory only in the dependency sc
 
   it("every waiver in frontend/npm-audit-waivers.json carries its scope, its reason no longer opens with one, and every field is valid", () => {
     const list = JSON.parse(readFileSync(WAIVERS_PATH, "utf8"));
-    expect(list.length).toBeGreaterThan(0);
+    // The file may hold no waiver: the last one, zod's, went with Phase 8 of
+    // plan 2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes.
+    // The gate refuses a file that is not a JSON array.
+    expect(Array.isArray(list)).toBe(true);
     for (const w of list) {
       const at = `${w.ghsa} ${w.package}`;
       expect(["dev", "prod"], at).toContain(w.scope);

@@ -32,7 +32,7 @@ import { z } from "zod";
 // ============================================================================
 
 export const UserSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   email: z.string().email(),
   username: z.string().min(1),
   full_name: z.string().nullable().optional(),
@@ -55,7 +55,9 @@ export type User = z.infer<typeof UserSchema>;
 // Project Schemas
 // ============================================================================
 
-export const ProjectConfigurationSchema = z.record(z.unknown()).default({});
+export const ProjectConfigurationSchema = z
+  .record(z.string(), z.unknown())
+  .default({});
 
 /**
  * Permission level enum matching backend PermissionLevel
@@ -75,7 +77,7 @@ export const ProjectSchema = z.object({
   name: z.string().min(1).max(255),
   description: z.string().nullable().optional(),
   configuration: ProjectConfigurationSchema,
-  owner_id: z.string().uuid(),
+  owner_id: z.guid(),
   created_at: z.string().datetime({ offset: true }), // ISO 8601 datetime string
   updated_at: z.string().datetime({ offset: true }), // ISO 8601 datetime string
   permission_level: PermissionLevelSchema.optional(), // User's permission level for this project
@@ -118,7 +120,7 @@ export const AdminStatsSchema = z.object({
 export type AdminStats = z.infer<typeof AdminStatsSchema>;
 
 export const AdminUserDataSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   email: z.string().email(),
   username: z.string().min(1),
   full_name: z.string().nullable(),
@@ -137,7 +139,7 @@ export const AdminProjectDataSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().nullable(),
-  owner_id: z.string().uuid(),
+  owner_id: z.guid(),
   owner_username: z.string().min(1),
   owner_email: z.string().email(),
   created_at: z.string(), // Accept any string, will be validated as datetime
@@ -153,12 +155,12 @@ export const AdminProjectDetailsSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().nullable(),
-  owner_id: z.string().uuid(),
+  owner_id: z.guid(),
   owner_username: z.string().min(1),
   owner_email: z.string().email(),
   created_at: z.string(),
   updated_at: z.string(),
-  configuration: z.record(z.any()),
+  configuration: z.record(z.string(), z.any()),
   states: z.array(z.any()),
   state_count: z.number().int().nonnegative(),
   transition_count: z.number().int().nonnegative(),
@@ -274,7 +276,7 @@ export function safeParseApi<T>(
 
   if (!result.success) {
     console.error(`API validation error${context ? ` in ${context}` : ""}:`, {
-      errors: result.error.errors,
+      errors: result.error.issues,
       data,
     });
   }
@@ -298,12 +300,12 @@ export function parseApi<T>(
       console.error(
         `❌ [parseApi] Validation error${context ? ` in ${context}` : ""}:`
       );
-      console.error("Validation errors:", error.errors);
-      console.error("Detailed errors:", JSON.stringify(error.errors, null, 2));
+      console.error("Validation errors:", error.issues);
+      console.error("Detailed errors:", JSON.stringify(error.issues, null, 2));
       console.error("Data received:", data);
 
       // Log each validation error with more detail
-      error.errors.forEach((err, index) => {
+      error.issues.forEach((err, index) => {
         console.error(`Error ${index + 1}:`, {
           path: err.path.join("."),
           message: err.message,
