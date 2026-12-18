@@ -1,28 +1,22 @@
-"""Behaviour test for the ``coord_ci_runs_head_sha_idx_01`` revision.
+"""Behaviour test for the ``coord_ci_runs_head_sha_idx_02`` revision.
 
-The revision adds a plain index::
-
-    CREATE INDEX CONCURRENTLY ix_ci_runs_repo_head_sha
-    ON coord.ci_runs (repo, head_sha)
+``coord_ci_runs_head_sha_idx_01`` builds ``ix_ci_runs_repo_head_sha`` with
+``CREATE INDEX CONCURRENTLY IF NOT EXISTS``; ``_02`` repairs an INVALID index
+of that name left by a failed build.
 
 What is asserted
 ================
 
-1. Nothing exists at the parent revision.
-2. After upgrade the index exists, is **``indisvalid``**, is NOT unique (one
-   commit has many runs), and is NOT partial.
-3. **coord's per-commit read rides it.** Seeded with many repos and many runs
-   per commit, then ANALYZEd, ``WHERE repo = $1 AND head_sha = $2`` plans on
-   the index and returns exactly the seeded runs for that commit.
-4. **Idempotency:** ``alembic stamp`` back to the parent and ``upgrade`` again
-   leaves the same VALID index (same oid), rather than dropping and rebuilding
-   it.
-5. **A failed CONCURRENTLY build is repaired, not kept:** a genuinely failing
+1. At ``_02``'s parent, ``_01``'s index exists, is ``indisvalid``, is NOT
+   unique and NOT partial, and coord's per-commit read rides it.
+2. **A VALID index is left untouched:** upgrading to ``_02`` keeps the same
+   oid rather than dropping and rebuilding it.
+3. **A failed CONCURRENTLY build is repaired, not kept:** a genuinely failing
    ``CREATE UNIQUE INDEX CONCURRENTLY`` of the same name (several runs for one
-   commit) leaves an INVALID index; a re-run drops it and rebuilds the
-   revision's own, non-unique, valid index.
-6. Downgrade removes the index and leaves every run; a second upgrade
-   re-applies cleanly.
+   commit) leaves an INVALID index; ``_02`` drops it and rebuilds the
+   non-unique, valid index.
+4. Downgrade to the parent is a no-op for the index (it is ``_01``'s) and
+   leaves every run; a second upgrade re-applies cleanly.
 
 Substrate comes from ``_alembic_harness``: an ephemeral database inside the
 test Postgres, skipped when none is reachable (``QONTINUI_TEST_PG`` points it
@@ -41,12 +35,28 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     ephemeral_database,
+    declared_parent_revision_id,
     index_exists,
     run_alembic,
 )
 
-_REVISION_ID = "coord_ci_runs_head_sha_idx_01"
-_PARENT_REVISION_ID = "repair_rerun_01_partial_idx"
+_REVISION_ID = "coord_ci_runs_head_sha_idx_02"
+_REVISION_FILENAME = "coord_ci_runs_head_sha_idx_02.py"
+
+
+def _parent_revision_id() -> str:
+    """Parse this revision's own ``down_revision`` at runtime.
+
+    Never hardcode the parent: ``alembic-graph-pr.yml`` serialises alembic PRs,
+    so a revision landing ahead of this one re-points ``down_revision``.
+    """
+    source = (backend_root() / "alembic" / "versions" / _REVISION_FILENAME).read_text(
+        encoding="utf-8"
+    )
+    return declared_parent_revision_id(source, _REVISION_FILENAME)
+
+
+_PARENT_REVISION_ID = _parent_revision_id()
 
 _INDEX_NAME = "ix_ci_runs_repo_head_sha"
 
@@ -138,34 +148,23 @@ def _seed(engine: Engine) -> None:
         "service; locally, set QONTINUI_TEST_PG to a reachable host:port."
     ),
 )
-def test_coord_ci_runs_head_sha_idx_01_indexes_per_commit_read() -> None:
+def test_coord_ci_runs_head_sha_idx_02_repairs_an_invalid_build() -> None:
     root = backend_root()
 
     with ephemeral_database(admin_database_url(), "ci_runs_head_sha_idx_test") as (
         engine,
         url,
     ):
-        # 1. Parent revision: no index yet. Seed so the build runs over rows.
+        # 1. Parent: _01's index is there, valid, and serves the per-commit read.
         run_alembic(root, url, "upgrade", _PARENT_REVISION_ID)
-        assert not index_exists(engine, _INDEX_NAME)
         _seed(engine)
         runs = _run_count(engine)
         assert runs == _REPOS * _COMMITS_PER_REPO * _RUNS_PER_COMMIT
-
-        # 2. Apply: valid, non-unique, not partial.
-        run_alembic(root, url, "upgrade", _REVISION_ID)
         assert index_exists(engine, _INDEX_NAME)
         valid, unique, predicate = _index_row(engine)
-        assert valid, (
-            "a killed CONCURRENTLY build leaves an INVALID index that "
-            "IF NOT EXISTS would skip on re-run; existence is not enough"
-        )
+        assert valid
         assert not unique, "one commit has many runs; this is an access path"
         assert predicate is None, f"the index must not be partial, got {predicate!r}"
-        with engine.begin() as conn:
-            conn.execute(text("ANALYZE coord.ci_runs"))
-
-        # 3. coord's per-commit read rides the index and finds every run.
         per_commit = """
             SELECT workflow_name, head_branch, status, conclusion, observed_at
               FROM coord.ci_runs
@@ -177,16 +176,15 @@ def test_coord_ci_runs_head_sha_idx_01_indexes_per_commit_read() -> None:
             found = conn.execute(text(per_commit)).all()
         assert len(found) == _RUNS_PER_COMMIT
 
-        # 4. Idempotency: a re-run leaves the VALID index untouched.
+        # 2. A VALID index is left untouched by _02.
         oid_before = _index_oid(engine)
-        run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert _index_row(engine)[0], "a re-run must leave a VALID index"
+        assert _index_row(engine)[0], "_02 must leave a VALID index"
         assert _index_oid(engine) == oid_before, (
-            "a re-run must leave a VALID index untouched, not drop and rebuild it"
+            "_02 must leave a VALID index untouched, not drop and rebuild it"
         )
 
-        # 5. A failed CONCURRENTLY build is repaired. Several runs per commit
+        # 3. A failed CONCURRENTLY build is repaired. Several runs per commit
         #    make a same-named UNIQUE build fail, leaving an INVALID index
         #    under our name.
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
@@ -206,12 +204,14 @@ def test_coord_ci_runs_head_sha_idx_01_indexes_per_commit_read() -> None:
         run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, url, "upgrade", _REVISION_ID)
         valid, unique, _ = _index_row(engine)
-        assert valid, "the re-run must drop the INVALID index and rebuild it"
-        assert not unique, "the rebuilt index must be the revision's own"
+        assert valid, "_02 must drop the INVALID index and rebuild it"
+        assert not unique, "the rebuilt index must be _01's own, non-unique"
 
-        # 6. Downgrade removes the index; runs survive. Re-upgrade works.
+        # 4. Downgrade is a no-op for the index; runs survive. Re-upgrade works.
+        oid_repaired = _index_oid(engine)
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
-        assert not index_exists(engine, _INDEX_NAME)
+        assert index_exists(engine, _INDEX_NAME), "the index is _01's to drop"
         assert _run_count(engine) == runs, "downgrade must not delete runs"
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert _index_row(engine)[0], "re-applied index must be VALID"
+        assert _index_oid(engine) == oid_repaired
