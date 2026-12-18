@@ -73,19 +73,19 @@ describe("updateProfileFormSchema messages", () => {
   });
 
   it("an empty username", async () => {
-    expect(issues(updateProfileFormSchema, { ...profile, username: "" })).toEqual(
-      [
-        {
-          path: "username",
-          message: "Username must be at least 3 characters",
-        },
-        {
-          path: "username",
-          message:
-            "Username can only contain letters, numbers, underscores, and hyphens",
-        },
-      ]
-    );
+    expect(
+      issues(updateProfileFormSchema, { ...profile, username: "" })
+    ).toEqual([
+      {
+        path: "username",
+        message: "Username must be at least 3 characters",
+      },
+      {
+        path: "username",
+        message:
+          "Username can only contain letters, numbers, underscores, and hyphens",
+      },
+    ]);
     expect(
       await fieldMessages(updateProfileFormSchema, { ...profile, username: "" })
     ).toEqual({ username: "Username must be at least 3 characters" });
@@ -98,7 +98,10 @@ describe("updateProfileFormSchema messages", () => {
       { path: "username", message: "Username must be at least 3 characters" },
     ]);
     expect(
-      await fieldMessages(updateProfileFormSchema, { ...profile, username: "ab" })
+      await fieldMessages(updateProfileFormSchema, {
+        ...profile,
+        username: "ab",
+      })
     ).toEqual({ username: "Username must be at least 3 characters" });
   });
 
@@ -130,7 +133,10 @@ describe("updateProfileFormSchema messages", () => {
     const phone = "+44 20 7946 0000 1234"; // 21 characters
     expect(phone).toHaveLength(21);
     expect(issues(updateProfileFormSchema, { ...profile, phone })).toEqual([
-      { path: "phone", message: "Phone number must be less than 20 characters" },
+      {
+        path: "phone",
+        message: "Phone number must be less than 20 characters",
+      },
     ]);
     expect(
       await fieldMessages(updateProfileFormSchema, { ...profile, phone })
@@ -171,7 +177,9 @@ describe("updateProfileFormSchema messages", () => {
 describe("changePasswordFormSchema messages", () => {
   it("accepts a valid change", async () => {
     expect(issues(changePasswordFormSchema, passwords)).toEqual([]);
-    expect(await fieldMessages(changePasswordFormSchema, passwords)).toEqual({});
+    expect(await fieldMessages(changePasswordFormSchema, passwords)).toEqual(
+      {}
+    );
   });
 
   it("a mismatched password confirmation", async () => {
@@ -205,7 +213,10 @@ describe("changePasswordFormSchema messages", () => {
       confirmPassword: "other",
     };
     expect(issues(changePasswordFormSchema, input)).toEqual([
-      { path: "newPassword", message: "Password must be at least 8 characters" },
+      {
+        path: "newPassword",
+        message: "Password must be at least 8 characters",
+      },
       {
         path: "newPassword",
         message: "Password must contain at least one uppercase letter",

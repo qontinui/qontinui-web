@@ -1,11 +1,1 @@
-[
-  {
-    "ghsa": "GHSA-mrhx-c7xc-m3w5",
-    "package": "zod",
-    "scope": "prod",
-    "reason": "Zod can exhaust memory while validating oversized constrained collections; fixed by phase 8 (zod 4).",
-    "expires": "2027-01-17",
-    "plan": "2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes",
-    "phase": 8
-  }
-]
+[]

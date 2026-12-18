@@ -119,7 +119,9 @@ describe("an invalid workflow config", () => {
     expect(result.success).toBe(false);
     expect(result.errors).toHaveLength(1);
     // The path is the contract; the default message is zod's own wording.
-    expect(result.errors[0]).toMatch(/^workflows\.0\.actions\.0\.position\.0: /);
+    expect(result.errors[0]).toMatch(
+      /^workflows\.0\.actions\.0\.position\.0: /
+    );
   });
 
   it("names the connection that still carries a parallel output in 2.0.1", () => {
