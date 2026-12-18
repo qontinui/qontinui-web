@@ -99,7 +99,10 @@ export type CreateProject = z.infer<typeof CreateProjectSchema>;
 export const UpdateProjectSchema = z.object({
   name: z.string().min(1).max(255).optional(),
   description: z.string().max(1000).nullable().optional(),
-  configuration: ProjectConfigurationSchema.optional(),
+  // Not ProjectConfigurationSchema.optional(): zod 4 applies an inner
+  // .default({}) even under .optional(), so an update that omits the
+  // configuration would set it to {}. An absent key stays absent, as on zod 3.
+  configuration: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type UpdateProject = z.infer<typeof UpdateProjectSchema>;
