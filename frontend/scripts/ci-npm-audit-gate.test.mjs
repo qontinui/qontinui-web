@@ -1673,7 +1673,8 @@ function fakeSpawn(tree, npmOut) {
       if (args[0] === "rev-parse") return { status: 0, stdout: `${"a".repeat(40)}\n`, stderr: "" };
       if (args[0] === "ls-tree") return { status: 0, stdout: tree[args.at(-1)] == null ? "" : `100644 blob x\t${args.at(-1)}\0`, stderr: "" };
       if (args[0] === "show") return { status: 0, stdout: tree[args[1].slice(args[1].indexOf(":") + 1)], stderr: "" };
-      return { status: 1, stdout: "", stderr: `unexpected git ${args[0]}` };
+      // Real git exits 128 (129 for a usage error) on a command it cannot run; 1 is a negative answer the module acts on.
+      return { status: 128, stdout: "", stderr: `unexpected git ${args[0]}` };
     }
     // npm audit exits 1 when it finds advisories; the gate reads the report, not the code.
     return { status: 1, stdout: npmOut, stderr: "" };
@@ -1820,7 +1821,8 @@ describe("main — the CLI", () => {
       if (args[0] === "fetch") return { status: 0, stdout: "", stderr: "" };
       if (args[0] === "ls-tree") return { status: 0, stdout: tree[args.at(-1)] == null ? "" : `100644 blob x\t${args.at(-1)}\0`, stderr: "" };
       if (args[0] === "show") return { status: 0, stdout: tree[args[1].slice(args[1].indexOf(":") + 1)], stderr: "" };
-      return { status: 1, stdout: "", stderr: `unexpected git ${args[0]}` };
+      // Real git exits 128 (129 for a usage error) on a command it cannot run; 1 is a negative answer the module acts on.
+      return { status: 128, stdout: "", stderr: `unexpected git ${args[0]}` };
     };
     const env = { PATH: "/bin", GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/7/merge", PR_BASE_SHA: eventBase, PR_HEAD_SHA: second };
     const out = [];
@@ -2244,9 +2246,12 @@ describe("the audit child — what npm sees", () => {
     expect(auditSpawnOptions("/d", {}, "linux").shell).toBe(false);
   });
 
-  it("strips npm_config_* in any case, NODE_ENV and GITHUB_TOKEN, and points the two rc files at distinct empty files", () => {
-    const env = auditEnv({ PATH: "/bin", Npm_Config_Registry: "https://evil.example/", npm_config_omit: "dev", NODE_ENV: "production", GITHUB_TOKEN: "t" }, "/scratch");
+  it("strips npm_config_* in any case, NODE_ENV, NODE_OPTIONS and GITHUB_TOKEN, keeps the proxy and CA variables, and points the two rc files at distinct empty files", () => {
+    const env = auditEnv({ PATH: "/bin", Npm_Config_Registry: "https://evil.example/", npm_config_omit: "dev", NODE_ENV: "production", node_options: "--require ./x.cjs", GITHUB_TOKEN: "t", HTTPS_PROXY: "http://proxy:3128", NODE_EXTRA_CA_CERTS: "/ca.pem" }, "/scratch");
     expect(env.PATH).toBe("/bin");
+    expect(env.node_options).toBeUndefined();
+    expect(env.HTTPS_PROXY).toBe("http://proxy:3128");
+    expect(env.NODE_EXTRA_CA_CERTS).toBe("/ca.pem");
     expect(env.Npm_Config_Registry).toBeUndefined();
     expect(env.npm_config_omit).toBeUndefined();
     expect(env.NODE_ENV).toBeUndefined();

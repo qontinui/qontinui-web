@@ -114,7 +114,8 @@
  *     --registry=https://registry.npmjs.org/
  * runs there: every scope, nothing installed, no lifecycle script run. The
  * child process gets no inherited `npm_config_*` variable (any case), no
- * NODE_ENV and no GITHUB_TOKEN, and its user and global rc files point at two
+ * NODE_ENV, no NODE_OPTIONS (it can preload code into npm) and no
+ * GITHUB_TOKEN, and its user and global rc files point at two
  * DISTINCT empty temp files (npm refuses to load one file as both: measured,
  * "double-loading config"). The `--include` flags and the NODE_ENV strip are
  * one guard: under NODE_ENV=production npm defaults `omit` to dev (its config
@@ -145,6 +146,11 @@
  * at 17f3e346d is reachable from its root by a dependency edge, so it drops
  * none. An answer emptied some other way is what the waivers' check, below,
  * catches.
+ * The rest of the environment reaches npm as the runner set it, and the gate
+ * keeps it, because a runner behind a proxy needs it to reach the registry:
+ * HTTP_PROXY, HTTPS_PROXY and NO_PROXY (npm's @npmcli/agent routes requests
+ * through them) and NODE_EXTRA_CA_CERTS (which certificates Node trusts). An
+ * answer changed on that path meets the same count and waivers' checks.
  * npm audit exits 1 when any vulnerability is at or above `audit-level`
  * (default `low`), so its exit code is NOT the verdict; the parsed report is.
  * An audit that cannot run (registry unreachable, lock unreadable, report
@@ -331,8 +337,8 @@ const PLAN_STEM_RE = /^(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** A control character or a backtick: never printed raw (workflow commands, the summary's code fence). */
 const UNPRINTABLE_RE = /[\u0000-\u001f\u007f`]/g;
 const HAS_UNPRINTABLE_RE = /[\u0000-\u001f\u007f`]/;
-/** Variables the audit child never inherits (any case): npm configuration, the scope switch, the token. */
-const STRIPPED_ENV_RE = /^(npm_config_.*|node_env|github_token)$/i;
+/** Variables the audit child never inherits (any case): npm configuration, the scope switch, Node's preload options, the token. */
+const STRIPPED_ENV_RE = /^(npm_config_.*|node_env|node_options|github_token)$/i;
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -1841,7 +1847,7 @@ function gitRemoteTip(run, ref) {
 
 /**
  * The audit child's environment: the parent's, minus every npm_config_*
- * variable (any case), NODE_ENV and GITHUB_TOKEN, with the user and global
+ * variable (any case), NODE_ENV, NODE_OPTIONS and GITHUB_TOKEN, with the user and global
  * rc files pointed at two distinct empty files under `scratch` (one file for
  * both makes npm refuse to start: "double-loading config").
  */
