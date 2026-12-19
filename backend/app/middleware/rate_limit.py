@@ -298,6 +298,28 @@ def get_peer_ip_identifier(request: Request) -> str:
     return _peer_key(request)
 
 
+#: The client-telemetry ingest's one bucket (see
+#: :func:`get_client_telemetry_global_identifier`).
+CLIENT_TELEMETRY_GLOBAL_KEY = "global:client-telemetry"
+
+
+def get_client_telemetry_global_identifier(request: Request) -> str:
+    """ONE bucket for every caller of ``POST /api/v1/client-telemetry/events``.
+
+    The ingest is public and same-origin: every visitor reaches it through the
+    frontend host's rewrite, from a handful of egress addresses, so a per-peer
+    bucket would make one busy visitor everyone's limit (plan
+    ``2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry``,
+    D9). The key is a constant, ``global:client-telemetry``: it names no
+    caller, so the ingest keeps no address even in the limiter's storage.
+
+    **Do not rename the ``request`` parameter** (see
+    :func:`get_user_identifier`); it is unused.
+    """
+    del request
+    return CLIENT_TELEMETRY_GLOBAL_KEY
+
+
 # The app-wide limiter (``app.state.limiter``), keyed per peer.
 limiter = Limiter(
     key_func=get_peer_ip_identifier,
@@ -321,7 +343,8 @@ user_limiter = Limiter(
 
 #: What a rate-limit key's prefix says it is keyed on. Every key function in
 #: this module prefixes its key (``bearer:<digest>``, ``peer:<addr>``,
-#: ``user:<id>``, ``refresh-user:<sub>``, ``ip:<addr>``). No limiter here uses
+#: ``user:<id>``, ``refresh-user:<sub>``, ``ip:<addr>``, and the constant
+#: ``global:client-telemetry`` of a bucket every caller shares). No limiter here uses
 #: slowapi's own ``get_remote_address`` any more, but a decorator may still pass
 #: it as ``key_func``; it answers a bare address and is classified ``ip`` below.
 _KEY_KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
@@ -330,12 +353,14 @@ _KEY_KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("user:", "user"),
     ("refresh-user:", "user"),
     ("ip:", "ip"),
+    ("global:", "global"),
 )
 
 
 def _refusal_key_kind(request: Request, key_func: Any) -> str:
-    """``user`` | ``bearer`` | ``peer`` | ``ip`` — what the refusing bucket is
-    keyed on — or ``unknown`` when that cannot be said.
+    """``user`` | ``bearer`` | ``peer`` | ``ip`` | ``global`` — what the
+    refusing bucket is keyed on, ``global`` being one bucket every caller
+    shares — or ``unknown`` when that cannot be said.
 
     Derived from the limit's own key function, by re-deriving the key it
     computed for this request and reading the key's KIND off its prefix. The
@@ -379,7 +404,7 @@ def _refusal_lane(request: Request, limit: Any) -> str:
 #: quota) and ``upstream`` (a service behind this backend refused us), and
 #: ``unknown`` when it cannot be said.
 REFUSAL_KEY_KINDS = frozenset(
-    {"user", "bearer", "peer", "ip", "tenant", "upstream", "unknown"}
+    {"user", "bearer", "peer", "ip", "global", "tenant", "upstream", "unknown"}
 )
 
 

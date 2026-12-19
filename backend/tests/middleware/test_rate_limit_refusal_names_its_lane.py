@@ -61,6 +61,7 @@ from structlog.testing import capture_logs
 
 from app.middleware.rate_limit import (
     get_authorization_identifier,
+    get_client_telemetry_global_identifier,
     get_peer_ip_identifier,
     get_user_identifier,
     rate_limit_exceeded_handler,
@@ -215,6 +216,10 @@ def _probe_app(
         # `request.state.user` is no longer read: a set user changes nothing,
         # and the user id never reaches the key.
         (get_user_identifier, True, "bearer"),
+        # The client-telemetry ingest's one shared bucket. Unregistered, the
+        # `global:` prefix reads `unknown`; registered but missing from
+        # REFUSAL_KEY_KINDS, `refusal_headers` raises and the refusal is a 500.
+        (get_client_telemetry_global_identifier, False, "global"),
     ],
     ids=[
         "bearer",
@@ -222,6 +227,7 @@ def _probe_app(
         "remote-address",
         "user-fn-bearer",
         "user-fn-ignores-state-user",
+        "global",
     ],
 )
 def test_the_refusal_names_the_key_kind_and_never_the_key(

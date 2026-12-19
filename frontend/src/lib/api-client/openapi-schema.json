@@ -10925,6 +10925,90 @@
         "title": "ClearRenderLogsResponse",
         "type": "object"
       },
+      "ClientTelemetryWindow": {
+        "description": "The window, as coord's observer reads it.\n\n``observed_sessions`` counts distinct page loads over every row;\n``estimated_sessions`` is the rounded sum of ``page_view`` weights (page\nloads the sampled ones stand for); ``error_sessions`` counts distinct page\nloads with any incident kind. ``kinds`` holds the incident kinds observed;\n``hosts`` the ``cors_failure`` / ``fetch_failure`` rows that name a host;\n``auth_callback.page_loads`` the distinct page loads whose ``page_view``\nwas on ``/auth/callback``. Window bounds are UTC, minute-aligned, start\ninclusive and end exclusive.",
+        "properties": {
+          "auth_callback": {
+            "$ref": "#/components/schemas/TelemetryAuthCallback"
+          },
+          "error_sessions": {
+            "title": "Error Sessions",
+            "type": "integer"
+          },
+          "estimated_sessions": {
+            "title": "Estimated Sessions",
+            "type": "integer"
+          },
+          "hosts": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryHostCount"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryKindCount"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "observed_sessions": {
+            "title": "Observed Sessions",
+            "type": "integer"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
+          },
+          "surface": {
+            "title": "Surface",
+            "type": "string"
+          },
+          "vitals": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryVitalCount"
+            },
+            "title": "Vitals",
+            "type": "array"
+          },
+          "window_end": {
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "surface",
+          "origin",
+          "release",
+          "window_start",
+          "window_end",
+          "observed_sessions",
+          "estimated_sessions",
+          "error_sessions",
+          "kinds",
+          "hosts",
+          "auth_callback",
+          "vitals"
+        ],
+        "title": "ClientTelemetryWindow",
+        "type": "object"
+      },
       "ClipboardEntryResponse": {
         "properties": {
           "content_type": {
@@ -72330,6 +72414,98 @@
         "title": "TeamMemberUpdate",
         "type": "object"
       },
+      "TelemetryAuthCallback": {
+        "properties": {
+          "failure_sessions": {
+            "title": "Failure Sessions",
+            "type": "integer"
+          },
+          "page_loads": {
+            "title": "Page Loads",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page_loads",
+          "failure_sessions"
+        ],
+        "title": "TelemetryAuthCallback",
+        "type": "object"
+      },
+      "TelemetryHostCount": {
+        "properties": {
+          "events": {
+            "title": "Events",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "request_host": {
+            "title": "Request Host",
+            "type": "string"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "request_host",
+          "events",
+          "sessions"
+        ],
+        "title": "TelemetryHostCount",
+        "type": "object"
+      },
+      "TelemetryKindCount": {
+        "properties": {
+          "events": {
+            "title": "Events",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "events",
+          "sessions"
+        ],
+        "title": "TelemetryKindCount",
+        "type": "object"
+      },
+      "TelemetryVitalCount": {
+        "properties": {
+          "events": {
+            "title": "Events",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rating": {
+            "title": "Rating",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "rating",
+          "events"
+        ],
+        "title": "TelemetryVitalCount",
+        "type": "object"
+      },
       "TemplateCandidateBatchCreate": {
         "description": "Request to create multiple template candidates.",
         "properties": {
@@ -92263,6 +92439,300 @@
         "summary": "Replace My Claude Account Roster",
         "tags": [
           "claude-accounts"
+        ]
+      }
+    },
+    "/api/v1/client-telemetry/events": {
+      "post": {
+        "description": "Validate one event and fold it into its receive-minute bucket.",
+        "operationId": "api_v1_client_telemetry_events_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "One beacon event, as the ingest accepts it.\n\nEvery text value is bounded, and one containing ``@`` is refused: an\naddress or an e-mail in a \"template\" means the client failed to scrub it.\nSo is one containing a control character (U+0000-U+001F or U+007F) or a\nlone surrogate (U+D800-U+DFFF). ``route_template`` loses any ``?\u2026`` or ``#\u2026`` before its length is\nchecked. ``vital_name`` and ``vital_rating`` are required for a\n``web_vital`` and are dropped from any other kind.",
+                "properties": {
+                  "count": {
+                    "default": 1,
+                    "maximum": 1000.0,
+                    "minimum": 1.0,
+                    "title": "Count",
+                    "type": "integer"
+                  },
+                  "failure_class": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "cors",
+                          "network",
+                          "dns",
+                          "timeout",
+                          "http_4xx",
+                          "http_5xx",
+                          "opaque"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Failure Class"
+                  },
+                  "kind": {
+                    "enum": [
+                      "console_error",
+                      "unhandled_rejection",
+                      "window_error",
+                      "fetch_failure",
+                      "cors_failure",
+                      "csp_violation",
+                      "auth_callback_failure",
+                      "resource_error",
+                      "hydration_error",
+                      "react_error",
+                      "page_view",
+                      "web_vital"
+                    ],
+                    "title": "Kind",
+                    "type": "string"
+                  },
+                  "opt_out": {
+                    "default": false,
+                    "title": "Opt Out",
+                    "type": "boolean"
+                  },
+                  "origin": {
+                    "description": "The page origin; stored as https://<host>[:port].",
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "title": "Origin",
+                    "type": "string"
+                  },
+                  "release": {
+                    "anyOf": [
+                      {
+                        "maxLength": 100,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Release"
+                  },
+                  "request_host": {
+                    "anyOf": [
+                      {
+                        "pattern": "^[a-z0-9.-]{1,253}(:[0-9]{1,5})?$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Request Host"
+                  },
+                  "route_template": {
+                    "anyOf": [
+                      {
+                        "maxLength": 16384,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Route Template"
+                  },
+                  "sample_rate": {
+                    "default": 1.0,
+                    "maximum": 1.0,
+                    "minimum": 0.01,
+                    "title": "Sample Rate",
+                    "type": "number"
+                  },
+                  "session_hash": {
+                    "pattern": "^[0-9a-f]{8}$",
+                    "title": "Session Hash",
+                    "type": "string"
+                  },
+                  "surface": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "title": "Surface",
+                    "type": "string"
+                  },
+                  "vital_name": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "LCP",
+                          "INP",
+                          "CLS"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Vital Name"
+                  },
+                  "vital_rating": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "good",
+                          "needs-improvement",
+                          "poor"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Vital Rating"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "surface",
+                  "origin",
+                  "session_hash"
+                ],
+                "title": "ClientTelemetryEventIn",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The body is not one JSON object."
+          },
+          "403": {
+            "description": "The page origin is not allowed, or the event names another."
+          },
+          "413": {
+            "description": "The body is over 16 KiB (telemetry_event_too_large)."
+          },
+          "422": {
+            "description": "The event failed validation; no value is echoed."
+          },
+          "429": {
+            "description": "The ingest's constant-key limit refused it (X-RateLimit-Key-Kind: global)."
+          }
+        },
+        "summary": "Ingest one client-telemetry event",
+        "tags": [
+          "client-telemetry"
+        ]
+      }
+    },
+    "/api/v1/client-telemetry/window": {
+      "get": {
+        "description": "The last ``minutes`` complete minutes for one surface and origin.",
+        "operationId": "api_v1_client_telemetry_window_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "surface",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+              "title": "Surface",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The page origin, bare (qontinui.io) or with a scheme.",
+            "in": "query",
+            "name": "origin",
+            "required": true,
+            "schema": {
+              "description": "The page origin, bare (qontinui.io) or with a scheme.",
+              "maxLength": 300,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+              "title": "Origin",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "minutes",
+            "required": false,
+            "schema": {
+              "default": 15,
+              "maximum": 60,
+              "minimum": 1,
+              "title": "Minutes",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "release",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Release"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientTelemetryWindow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No coord client-telemetry observer token."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Coord's JWKS could not be read."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Coord's read of the client-telemetry aggregate",
+        "tags": [
+          "client-telemetry"
         ]
       }
     },

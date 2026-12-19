@@ -37,7 +37,9 @@ from app.api.v1.endpoints.plan_library import (
 )
 from app.api.v1.endpoints.session_repository import EXPORT_PROVENANCE_HEADERS
 from app.config.logging_config import configure_logging, get_logger
+from app.core import cors as cors_config
 from app.core.config import settings
+from app.core.log_sanitizer import CLIENT_TELEMETRY_INGEST_PATH
 from app.core.refusal import REFUSAL_ORIGIN_HEADER
 from app.db.init_db import init_db
 from app.db.session import AsyncSessionLocal
@@ -145,6 +147,14 @@ app.add_middleware(
             ),
             max_file_bytes=image_assets_endpoints.MAX_IMAGE_BYTES,
         ),
+        # The client-telemetry ingest takes one small event per request (plan
+        # 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry,
+        # D9): the cap holds before anything parses a public body.
+        ("POST", CLIENT_TELEMETRY_INGEST_PATH): BodyLimit(
+            max_bytes=16 * 1024,
+            error="telemetry_event_too_large",
+            message="A telemetry event can be at most 16 KiB.",
+        ),
     },
 )
 
@@ -185,29 +195,12 @@ if settings.ENVIRONMENT == "production":
         exempt_paths=["/health"],
     )
 
-# Set up CORS
-if settings.BACKEND_CORS_ORIGINS:
-    # Convert AnyHttpUrl objects to strings and strip trailing slashes
-    origins = [str(origin).rstrip("/") for origin in settings.BACKEND_CORS_ORIGINS]
+# Set up CORS. The list lives in app.core.cors, which the client-telemetry
+# ingest's Origin rule reads too (one allow-list for both).
+origins = cors_config.cors_allowed_origins()
+if cors_config.cors_origins_from_settings():
     logger.info("Using CORS origins from settings", origins=origins)
 else:
-    origins = [
-        "http://localhost:3001",
-        "http://localhost:3000",
-        "http://localhost:3002",
-        "http://localhost:3003",
-        "http://localhost:3004",
-        "http://localhost:3011",  # dev-local-auth verify-web frontend (/verify-web on-ramp)
-        "http://localhost:1420",  # qontinui-runner Tauri app
-        "tauri://localhost",  # Tauri custom protocol
-        "https://tauri.localhost",  # Tauri HTTPS protocol
-        # Allow frontend on Windows to access WSL backend
-        # Note: WSL IP may change, consider using localhost instead
-        "http://172.27.67.252:3001",
-        "http://172.27.67.252:3000",
-        "http://172.24.89.15:3001",
-        "http://172.24.89.15:3000",
-    ]
     logger.info("Using development CORS origins", origins=origins)
 
 # Add database query timing middleware (if enabled)
@@ -338,7 +331,7 @@ CORS_EXPOSE_HEADERS: list[str] = list(
 )
 
 # CORS middleware must be added LAST so it executes FIRST (middleware order is reversed)
-cors_origin_regex = settings.BACKEND_CORS_ORIGIN_REGEX or None
+cors_origin_regex = cors_config.cors_origin_regex()
 if cors_origin_regex:
     logger.info("Using CORS origin regex", regex=cors_origin_regex)
 app.add_middleware(

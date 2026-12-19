@@ -10,13 +10,18 @@ All coord/JWKS/Cognito interactions are mocked — no network, no DB.
 
 from __future__ import annotations
 
+import base64
+import json
+import time
 from collections.abc import Iterable
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
+import jwt as pyjwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import AliasChoices, AliasPath, BaseModel, Field, ValidationError
@@ -24,6 +29,7 @@ from pydantic import AliasChoices, AliasPath, BaseModel, Field, ValidationError
 from app.api.v1.endpoints import memory as memory_ep
 from app.schemas.memory import MemoryQueryRequest, MemoryRecordIn, SupersedeRequest
 from app.services.coord_jwks import (
+    CoordJWKSClient,
     CoordJWKSUnavailableError,
     CoordTokenExpiredError,
     CoordTokenForeignIssuerError,
@@ -297,6 +303,62 @@ async def test_unverifiable_bearer_and_no_user_is_401(
     with pytest.raises(HTTPException) as exc:
         await memory_ep.get_memory_tenant(
             request=MagicMock(), user=None, credentials=_creds()
+        )
+    assert exc.value.status_code == 401
+
+
+class _BakedJWKSClient(CoordJWKSClient):
+    """The real verifier over a JWKS held in memory (no fetch)."""
+
+    def __init__(self, jwks: dict[str, Any]) -> None:
+        super().__init__(coord_url="http://coord.test")
+        self._baked = jwks
+
+    async def _fetch_jwks(self) -> dict[str, Any]:
+        return self._baked
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+@pytest.mark.asyncio
+async def test_coords_kid_under_an_rs256_header_is_401_not_a_500(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Runs the REAL verifier, not a mock. A bearer naming RS256 in its
+    header for coord's Ed25519 kid used to reach PyJWT, which raised a bare
+    ``TypeError`` preparing the Ed25519 key for RS256: a 500 on every memory
+    route. The verifier now takes the algorithm from the key, so the bearer
+    is simply not coord-signed and, with no operator user, a 401."""
+    private = Ed25519PrivateKey.generate()
+    kid = "coord-ed25519-memory-test"
+    jwk = {
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "use": "sig",
+        "alg": "EdDSA",
+        "kid": kid,
+        "x": _b64url(private.public_key().public_bytes_raw()),
+    }
+    monkeypatch.setattr(
+        memory_ep, "coord_jwks_client", _BakedJWKSClient({"keys": [jwk]})
+    )
+    now = int(time.time())
+    token = pyjwt.encode(
+        {"sub": "coord-memory-proxy", "token_kind": "coord_service", "iat": now},
+        private,
+        algorithm="EdDSA",
+        headers={"kid": kid},
+    )
+    _, payload, signature = token.split(".")
+    header = _b64url(json.dumps({"alg": "RS256", "kid": kid, "typ": "JWT"}).encode())
+
+    with pytest.raises(HTTPException) as exc:
+        await memory_ep.get_memory_tenant(
+            request=MagicMock(),
+            user=None,
+            credentials=_creds(f"{header}.{payload}.{signature}"),
         )
     assert exc.value.status_code == 401
 

@@ -346,6 +346,11 @@ _NOT_A_ROUTE_DEPENDENCY: dict[str, str] = {
     "app.api.v1.endpoints.devices_ws.websocket_device_unified_endpoint": (
         "a WebSocket endpoint — no write METHOD, so never in the population"
     ),
+    "app.api.v1.endpoints.client_telemetry.require_client_telemetry_observer": (
+        "admits coord's client-telemetry observer service token only (token_kind "
+        "coord_service, one subject) and refuses every device JWT; its one route "
+        "is the GET window — no write METHOD, so never in the population"
+    ),
     "app.api.v1.endpoints.devices_ws._route_device_message": (
         "dispatches frames inside the device WebSocket session, not an HTTP route"
     ),

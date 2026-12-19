@@ -12,6 +12,40 @@ import logging
 from typing import Any
 from urllib.parse import unquote_plus
 
+from app.core.config import settings
+
+#: The client-telemetry ingest (plan
+#: ``2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry``,
+#: D6): this backend logs and stores no address of its caller. The request log
+#: (``LoggingMiddleware``), the request-id middleware's lines, the
+#: ``uvicorn.access`` log and the catch-all exception handler each skip it,
+#: through :func:`is_unlogged_caller_path`. The Sentry filters
+#: (``app.core.sentry_config``) compare it with the path of an event's URL, cut
+#: off after the request's ``Host`` header, and look for it anywhere in the URL
+#: only when they cannot cut it there.
+CLIENT_TELEMETRY_INGEST_PATH = f"{settings.API_V1_STR}/client-telemetry/events"
+
+#: Every path whose caller this backend never logs.
+UNLOGGED_CALLER_PATHS = frozenset({CLIENT_TELEMETRY_INGEST_PATH})
+
+
+def unlogged_caller_path(target: str) -> str | None:
+    """The path of :data:`UNLOGGED_CALLER_PATHS` that ``target`` (a request
+    path, a query string allowed) names; None when it names none.
+
+    A trailing slash is ignored, as ``BodyLimitMiddleware`` ignores it: a
+    ``/events/`` request is the same caller's request.
+    """
+    path = target.partition("?")[0].rstrip("/")
+    return path if path in UNLOGGED_CALLER_PATHS else None
+
+
+def is_unlogged_caller_path(target: str) -> bool:
+    """Whether ``target`` (a request path, a query string allowed) is one whose
+    caller this backend never logs (:func:`unlogged_caller_path`)."""
+    return unlogged_caller_path(target) is not None
+
+
 # Set of field names/patterns that indicate sensitive data
 SENSITIVE_FIELDS = {
     "password",
@@ -120,13 +154,32 @@ class AccessLogQueryRedactionFilter(logging.Filter):
         return True
 
 
+class AccessLogUnloggedCallerFilter(logging.Filter):
+    """Drop ``uvicorn.access`` records whose request names an unlogged-caller
+    path (:func:`is_unlogged_caller_path`).
+
+    uvicorn's access record carries the caller's address as ``client_addr``
+    (``args[0]``), and behind a trusted proxy that is the forwarded client
+    address. Redacting the field would still record that a request happened at
+    that second; the client-telemetry ingest is meant to leave no line naming
+    its caller at all, so the whole record is dropped. Every other record
+    passes untouched.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+            return not is_unlogged_caller_path(args[2])
+        return True
+
+
 def install_access_log_redaction() -> None:
-    """Attach :class:`AccessLogQueryRedactionFilter` to ``uvicorn.access`` once."""
+    """Attach :class:`AccessLogQueryRedactionFilter` and
+    :class:`AccessLogUnloggedCallerFilter` to ``uvicorn.access``, each once."""
     access_logger = logging.getLogger("uvicorn.access")
-    if not any(
-        isinstance(f, AccessLogQueryRedactionFilter) for f in access_logger.filters
-    ):
-        access_logger.addFilter(AccessLogQueryRedactionFilter())
+    for filter_type in (AccessLogUnloggedCallerFilter, AccessLogQueryRedactionFilter):
+        if not any(isinstance(f, filter_type) for f in access_logger.filters):
+            access_logger.addFilter(filter_type())
 
 
 def is_sensitive_field(field_name: str) -> bool:

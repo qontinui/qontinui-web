@@ -22,6 +22,7 @@ anyio.from_thread and fails on shared asyncpg connections.
 
 from __future__ import annotations
 
+import traceback
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
@@ -30,9 +31,11 @@ import httpx
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import pair_code_crud
+from app.models.pair_code import PairCode
 
 _FIXTURE_TENANT_ID = UUID("11111111-2222-3333-4444-555555555555")
 _FIXTURE_DEVICE_ID = UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
@@ -110,6 +113,61 @@ async def test_mint_then_response_shape(
     assert len(out.code) == 6
     for ch in out.code:
         assert ch in pair_code_crud.PAIR_CODE_ALPHABET
+
+
+@pytest.mark.asyncio
+async def test_a_mint_that_keeps_colliding_names_no_code(
+    async_db_session: AsyncSession, test_user, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Giving up after every attempt collided names the sqlstate, never a code.
+
+    A collision's own text names the code it collided with, which is another
+    row's: PostgreSQL's DETAIL reads ``Key (code)=(<code>) already exists.``,
+    and asyncpg appends it to the error's message.
+    """
+    existing = await pair_code_crud.mint_pair_code(
+        async_db_session,
+        tenant_id=_FIXTURE_TENANT_ID,
+        issued_by_user_id=test_user.id,
+    )
+    code = existing.code
+    # Out of the identity map, so a second row with this key reaches the
+    # database as an INSERT instead of failing in the session's flush.
+    async_db_session.expunge(existing)
+
+    # The premise: the driver's own text of a collision names the code.
+    now = datetime.now(UTC)
+    with pytest.raises(IntegrityError) as collided:
+        async with async_db_session.begin_nested():
+            async_db_session.add(
+                PairCode(
+                    code=code,
+                    tenant_id=_FIXTURE_TENANT_ID,
+                    issued_by_user_id=test_user.id,
+                    created_at=now,
+                    expires_at=now + timedelta(minutes=5),
+                )
+            )
+            await async_db_session.flush()
+    assert code in str(collided.value.orig)
+
+    attempts: list[str] = []
+
+    def _the_existing_code() -> str:
+        attempts.append(code)
+        return code
+
+    monkeypatch.setattr(pair_code_crud, "generate_code", _the_existing_code)
+    with pytest.raises(RuntimeError) as gave_up:
+        await pair_code_crud.mint_pair_code(
+            async_db_session,
+            tenant_id=_FIXTURE_TENANT_ID,
+            issued_by_user_id=test_user.id,
+        )
+    assert len(attempts) == pair_code_crud.MAX_MINT_RETRIES
+    rendered = "".join(traceback.format_exception(gave_up.value))
+    assert code not in rendered, rendered
+    assert "23505" in str(gave_up.value)
 
 
 @pytest.mark.asyncio

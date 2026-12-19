@@ -496,6 +496,12 @@ async def _job_clipboard_cleanup() -> Any:
     return await cleanup_expired_clipboard()
 
 
+async def _job_client_telemetry_prune() -> Any:
+    from app.services.client_telemetry_store import run_client_telemetry_prune
+
+    return await _run_committed(run_client_telemetry_prune)
+
+
 async def _job_file_cleanup() -> Any:
     from app.jobs.file_cleanup import cleanup_expired_files
 
@@ -780,6 +786,22 @@ def install_default_tasks(service: SchedulerService) -> None:
             name="journey_edge_retention",
             coro=_job_journey_edge_retention,
             interval_seconds=3600.0,
+            run_at_boot=True,
+        )
+    )
+
+    # Client-telemetry minute buckets: rows older than 7 days go (plan
+    # 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry,
+    # D2). Daily, as an interval rather than a cron slot, with run_at_boot: this
+    # backend redeploys more often than daily, and a daily cron minute a
+    # redeploy lands on is skipped. One line per pass, `client_telemetry_prune`
+    # with deleted/kept counts; a database the migration has not reached logs
+    # that instead.
+    service.register(
+        ScheduledTask(
+            name="client_telemetry_prune",
+            coro=_job_client_telemetry_prune,
+            interval_seconds=86400.0,
             run_at_boot=True,
         )
     )
