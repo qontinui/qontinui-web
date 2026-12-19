@@ -258,6 +258,38 @@ describe("isGloballyWaivedServerUrl — the taste inbox read", () => {
   });
 });
 
+describe("applyCrawlWaivers — the /design-refs capture-job list read", () => {
+  const JOBS = "http://localhost:3001/api/v1/design-refs/capture-jobs";
+
+  it("waives the 502/504 a missing coord produces on the list read", () => {
+    const { unwaivedServer } = applyCrawlWaivers(
+      "/design-refs",
+      [],
+      [entry(`${JOBS}?limit=200`, 502), entry(JOBS, 504)]
+    );
+    expect(unwaivedServer).toEqual([]);
+  });
+
+  it("still gates a 500, every other design-refs route, and other crawl routes", () => {
+    const gated = [
+      entry(`${JOBS}?limit=200`, 500),
+      entry(`${JOBS}/claim`, 502),
+      entry(`${JOBS}/0b9e2c1a-0000-4000-8000-000000000001`, 502),
+      entry("http://localhost:3001/api/v1/design-refs/sites", 502),
+      entry(
+        `http://localhost:3001/api/v1/x?next=/api/v1/design-refs/capture-jobs`,
+        502
+      ),
+    ];
+    expect(applyCrawlWaivers("/design-refs", [], gated).unwaivedServer).toEqual(
+      gated
+    );
+    expect(
+      applyCrawlWaivers("/settings", [], [entry(JOBS, 502)]).unwaivedServer
+    ).toHaveLength(1);
+  });
+});
+
 describe("applyCrawlWaivers — the overlord ledger read", () => {
   const LEDGER =
     "http://localhost:3001/api/v1/admin/coord/overlord/interventions?limit=50&offset=0";

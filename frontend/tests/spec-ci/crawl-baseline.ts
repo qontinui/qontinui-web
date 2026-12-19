@@ -308,6 +308,35 @@ export const PER_ROUTE_WAIVERS: Readonly<Record<string, PerRouteWaiver>> = {
       "tenant through coord and proxies coord's /coord/spawn-launch-settings, " +
       "so it 502s here, and the panel renders UNKNOWN, never Inherit.",
   },
+  "/design-refs": {
+    // Anchored on the PATH and on its end (a query string may follow), so
+    // /capture-jobs/{id}, the claim/batch/retry/complete writes and every
+    // other /api/v1/design-refs/* route stay gated. A waiver carries no
+    // method, so the single-job create POST shares this URL; this page never
+    // issues it (its writes go to /batch, /{id}/retry and /{id}).
+    serverPatterns: [
+      "^https?://[^/]+/api/v1/design-refs/capture-jobs(?:\\?|$)",
+    ],
+    // Status-scoped: a missing coord gives 502 (connect error) or 504
+    // (timeout); a 500 from the handler itself still gates.
+    serverStatuses: [502, 504],
+    class: "ci-env",
+    note:
+      "CI-ENV-UNAVOIDABLE (hermetic lane), STATUS-SCOPED. GET " +
+      "/api/v1/design-refs/capture-jobs is the /design-refs page's on-mount " +
+      "poll (page.tsx), which feeds the health strip and both tabs " +
+      "(qontinui-web#2330). For an operator's session its tenant " +
+      "dependency, get_memory_tenant, resolves the tenant through coord " +
+      "(get_coord_identity -> GET /admin/coord/me) before the handler runs. " +
+      "No coord runs in the hermetic Spec CI stack, so coord_identity." +
+      "_fetch_identity answers 502 (connect error) or 504 (timeout). Those " +
+      "two statuses, and only those, are waived, and only on this crawl " +
+      "route: a 500 from authentication, the DB session or the handler still " +
+      "gates, and the page shows the failed read as UNKNOWN in its health " +
+      "strip and Jobs view, never as an empty job list. Same reasoning as the " +
+      "/api/v1/taste/inbox " +
+      "global entry, which shares this dependency.",
+  },
   "/admin/coord/overlord": {
     // Anchored on the PATH and on its end (a query string follows), so only
     // the ledger READ is covered: not the label POST beside it, and not a URL
