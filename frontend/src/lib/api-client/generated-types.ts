@@ -2833,6 +2833,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client-telemetry/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ingest one client-telemetry event
+         * @description Validate one event and fold it into its receive-minute bucket.
+         */
+        post: operations["api_v1_client_telemetry_events_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-telemetry/window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Coord's read of the client-telemetry aggregate
+         * @description The last ``minutes`` complete minutes for one surface and origin.
+         */
+        get: operations["api_v1_client_telemetry_window_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/clipboard": {
         parameters: {
             query?: never;
@@ -32872,6 +32912,44 @@ export interface components {
             /** Deleted Snapshots */
             deleted_snapshots: number;
         };
+        /**
+         * ClientTelemetryWindow
+         * @description The window, as coord's observer reads it.
+         *
+         *     ``observed_sessions`` counts distinct page loads over every row;
+         *     ``estimated_sessions`` is the rounded sum of ``page_view`` weights (page
+         *     loads the sampled ones stand for); ``error_sessions`` counts distinct page
+         *     loads with any incident kind. ``kinds`` holds the incident kinds observed;
+         *     ``hosts`` the ``cors_failure`` / ``fetch_failure`` rows that name a host;
+         *     ``auth_callback.page_loads`` the distinct page loads whose ``page_view``
+         *     was on ``/auth/callback``. Window bounds are UTC, minute-aligned, start
+         *     inclusive and end exclusive.
+         */
+        ClientTelemetryWindow: {
+            auth_callback: components["schemas"]["TelemetryAuthCallback"];
+            /** Error Sessions */
+            error_sessions: number;
+            /** Estimated Sessions */
+            estimated_sessions: number;
+            /** Hosts */
+            hosts: components["schemas"]["TelemetryHostCount"][];
+            /** Kinds */
+            kinds: components["schemas"]["TelemetryKindCount"][];
+            /** Observed Sessions */
+            observed_sessions: number;
+            /** Origin */
+            origin: string;
+            /** Release */
+            release: string | null;
+            /** Surface */
+            surface: string;
+            /** Vitals */
+            vitals: components["schemas"]["TelemetryVitalCount"][];
+            /** Window End */
+            window_end: string;
+            /** Window Start */
+            window_start: string;
+        };
         /** ClipboardEntryResponse */
         ClipboardEntryResponse: {
             /** Content Type */
@@ -58085,6 +58163,42 @@ export interface components {
              */
             role?: string | null;
         };
+        /** TelemetryAuthCallback */
+        TelemetryAuthCallback: {
+            /** Failure Sessions */
+            failure_sessions: number;
+            /** Page Loads */
+            page_loads: number;
+        };
+        /** TelemetryHostCount */
+        TelemetryHostCount: {
+            /** Events */
+            events: number;
+            /** Kind */
+            kind: string;
+            /** Request Host */
+            request_host: string;
+            /** Sessions */
+            sessions: number;
+        };
+        /** TelemetryKindCount */
+        TelemetryKindCount: {
+            /** Events */
+            events: number;
+            /** Kind */
+            kind: string;
+            /** Sessions */
+            sessions: number;
+        };
+        /** TelemetryVitalCount */
+        TelemetryVitalCount: {
+            /** Events */
+            events: number;
+            /** Name */
+            name: string;
+            /** Rating */
+            rating: string;
+        };
         /**
          * TemplateCandidateBatchCreate
          * @description Request to create multiple template candidates.
@@ -67512,6 +67626,154 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    api_v1_client_telemetry_events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Count
+                     * @default 1
+                     */
+                    count?: number;
+                    /** Failure Class */
+                    failure_class?: ("cors" | "network" | "dns" | "timeout" | "http_4xx" | "http_5xx" | "opaque") | null;
+                    /**
+                     * Kind
+                     * @enum {string}
+                     */
+                    kind: "console_error" | "unhandled_rejection" | "window_error" | "fetch_failure" | "cors_failure" | "csp_violation" | "auth_callback_failure" | "resource_error" | "hydration_error" | "react_error" | "page_view" | "web_vital";
+                    /**
+                     * Opt Out
+                     * @default false
+                     */
+                    opt_out?: boolean;
+                    /**
+                     * Origin
+                     * @description The page origin; stored as https://<host>[:port].
+                     */
+                    origin: string;
+                    /** Release */
+                    release?: string | null;
+                    /** Request Host */
+                    request_host?: string | null;
+                    /** Route Template */
+                    route_template?: string | null;
+                    /**
+                     * Sample Rate
+                     * @default 1
+                     */
+                    sample_rate?: number;
+                    /** Session Hash */
+                    session_hash: string;
+                    /** Surface */
+                    surface: string;
+                    /** Vital Name */
+                    vital_name?: ("LCP" | "INP" | "CLS") | null;
+                    /** Vital Rating */
+                    vital_rating?: ("good" | "needs-improvement" | "poor") | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not one JSON object. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The page origin is not allowed, or the event names another. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is over 16 KiB (telemetry_event_too_large). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The event failed validation; no value is echoed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The ingest's constant-key limit refused it (X-RateLimit-Key-Kind: global). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    api_v1_client_telemetry_window_get: {
+        parameters: {
+            query: {
+                surface: string;
+                /** @description The page origin, bare (qontinui.io) or with a scheme. */
+                origin: string;
+                minutes?: number;
+                release?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientTelemetryWindow"];
+                };
+            };
+            /** @description No coord client-telemetry observer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Coord's JWKS could not be read. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

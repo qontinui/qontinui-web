@@ -30,17 +30,21 @@ from __future__ import annotations
 
 import asyncio
 import re
+import reprlib
 import time
 from typing import Any
 
 import httpx
 import jwt as pyjwt
 import structlog
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
+from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PublicKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from jwt.exceptions import (
     ExpiredSignatureError,
     ImmatureSignatureError,
     InvalidTokenError,
-    PyJWKError,
     PyJWTError,
 )
 from jwt.types import Options
@@ -71,6 +75,59 @@ _CLOCK_SKEW_LEEWAY_S = 30
 # message (which callers log). Real coord kids are ~28 chars
 # (``coord-ed25519-`` plus a 16-hex thumbprint); Cognito's are ~44.
 _MAX_KID_CHARS = 64
+
+# What reading a token's unverified header can raise for a bearer the caller
+# chose. PyJWT answers most malformed headers with ``InvalidTokenError``, but
+# two errors leave it as they are. ``json.loads`` raises ``RecursionError``
+# for a header nested past the interpreter's C recursion limit: 2,997 unclosed
+# ``[`` do it on this backend's Python 3.12 on Windows, in a bearer of 4 KB.
+# And encoding a token that holds a lone surrogate raises
+# ``UnicodeEncodeError``, a ``ValueError``, before anything is parsed: an HTTP
+# header cannot carry one (Starlette decodes headers as latin-1), but a JSON
+# body can, such as the relay's grant. Either is a token that does not parse,
+# never a 500.
+_UNPARSEABLE_HEADER_ERRORS = (InvalidTokenError, ValueError, RecursionError)
+
+# Cap on PyJWT's text where a refused header's error reaches an exception
+# message, which callers log. PyJWT's own texts are shorter, but it echoes an
+# unsupported ``crit`` entry whole ("Unsupported critical extension: <the
+# caller's string>"), so without a cap a caller chooses the content and the
+# size of a log write, as the kid could before `_MAX_KID_CHARS`.
+_MAX_HEADER_ERROR_CHARS = 120
+
+# Cap on what a refusal quotes of the JWKS URL's answer: a response that is
+# not JSON, a body that is no JWK Set (quoted in its ``reprlib`` form, bounded
+# in depth as well), and PyJWT's text for an entry it cannot load, which for
+# some entries embeds the whole entry ("kty is not found: {...}"). Every
+# caller logs the refusal, a fetch's at ERROR on every fetch, so a
+# misconfigured URL serving a large page or entry would otherwise write all of
+# it each time.
+_MAX_SERVED_TEXT_CHARS = 200
+
+# How many served kids a foreign-issuer refusal names, each cut to
+# `_MAX_KID_CHARS`. Coord serves one key. A second entry, the same key under
+# its legacy kid, appears only while coord's cutover alias is re-enabled, and
+# a coord rotation does not overlap kids. The cap bounds what a misconfigured
+# URL's set writes to the refusal and its ``served_kids`` log field, since
+# that set chooses both how many kids it serves and how long each one is.
+_MAX_SERVED_KIDS = 8
+
+# The algorithms a coord key may sign with: coord signs with EdDSA today, and
+# the asymmetric pair beside it lets a future RS256/ES256 cutover land without
+# a paired web-side deploy. HMAC-family algorithms are deliberately absent —
+# coord is a key-pair issuer. A token is verified with its KEY's algorithm,
+# never with whichever of these its own header names (``verify_token``).
+_COORD_SIGNING_ALGORITHMS = ("EdDSA", "RS256", "ES256")
+
+# What a JWKS key may load as. A JWKS publishes PUBLIC keys; an entry that also
+# carries its private half (``d``) loads as a private key, and is refused
+# (``verify_token``).
+_PUBLIC_KEY_TYPES = (
+    Ed25519PublicKey,
+    Ed448PublicKey,
+    RSAPublicKey,
+    EllipticCurvePublicKey,
+)
 
 # Minimum interval between FORCED (kid-miss-driven) JWKS re-fetches.
 #
@@ -123,7 +180,7 @@ def kid_outside_coord_family(token: str) -> bool:
     """
     try:
         header = pyjwt.get_unverified_header(token)
-    except InvalidTokenError:
+    except _UNPARSEABLE_HEADER_ERRORS:
         return False
     kid = header.get("kid")
     if not kid:
@@ -357,6 +414,40 @@ def token_rejection_examples() -> dict[str, dict[str, Any]]:
     return examples
 
 
+def _usable_coord_jwks(body: Any, *, url: str) -> dict[str, Any]:
+    """``body`` as a JWK Set whose ``keys`` holds only entries a lookup can read.
+
+    A JWK Set is an object whose ``keys`` is an array of objects (RFC 7517
+    section 5). A body that is not an object, or whose ``keys`` is absent or
+    not an array, is no JWK Set: the fetch failed, and callers answer it as
+    they answer a transport fault. An entry that is not an object is no JWK.
+    It is dropped, as that section has a reader ignore a JWK it cannot use,
+    and the other entries stay usable. Without this a ``null`` ``keys``, or a
+    string among the entries, raised ``TypeError`` or ``AttributeError`` from
+    the key lookup in ``verify_token``: a 500 at every caller for as long as
+    the set stayed cached.
+    """
+    if not isinstance(body, dict) or "keys" not in body:
+        served = reprlib.repr(body)[:_MAX_SERVED_TEXT_CHARS]
+        raise CoordJWKSUnavailableError(
+            f"coord JWKS missing 'keys' field: url={url} {served}"
+        )
+    keys = body["keys"]
+    if not isinstance(keys, list):
+        raise CoordJWKSUnavailableError(
+            f"coord JWKS 'keys' is not an array: url={url} type={type(keys).__name__}"
+        )
+    usable = [key for key in keys if isinstance(key, dict)]
+    if len(usable) != len(keys):
+        logger.warning(
+            "coord_jwks_entries_dropped",
+            url=url,
+            dropped=len(keys) - len(usable),
+            kept=len(usable),
+        )
+    return {**body, "keys": usable}
+
+
 class CoordJWKSClient:
     """Thread-safe JWKS fetcher + cached verifier for coord-issued JWTs.
 
@@ -407,8 +498,15 @@ class CoordJWKSClient:
         """
         return self._coord_url
 
-    async def _fetch_jwks(self) -> dict[str, Any]:
-        """Fetch coord's JWKS over HTTP. Raises on any failure.
+    @property
+    def _jwks_url(self) -> str:
+        return f"{self._coord_url}/coord/auth/jwks"
+
+    async def _fetch_jwks(self) -> Any:
+        """Fetch coord's JWKS over HTTP and parse it. Raises on any failure.
+
+        Its shape is ``_usable_coord_jwks``'s to check, which ``get_jwks`` runs on
+        whatever this returns.
 
         Every raise names the resolved URL AND, for a transport fault, the
         underlying exception's concrete class. ``httpx.HTTPError`` covers
@@ -416,7 +514,7 @@ class CoordJWKSClient:
         ``ProxyError``… — states with completely different remedies that
         ``str(exc)`` frequently renders as the empty string.
         """
-        url = f"{self._coord_url}/coord/auth/jwks"
+        url = self._jwks_url
         try:
             async with httpx.AsyncClient(timeout=self._http_timeout_s) as c:
                 resp = await c.get(url)
@@ -430,22 +528,18 @@ class CoordJWKSClient:
         if resp.status_code != 200:
             raise CoordJWKSUnavailableError(
                 f"coord JWKS fetch failed: url={url} "
-                f"HTTP {resp.status_code} {resp.text[:200]}"
+                f"HTTP {resp.status_code} {resp.text[:_MAX_SERVED_TEXT_CHARS]}"
             )
 
+        # ``json.loads`` raises ``RecursionError``, not ``ValueError``, for a body
+        # nested past the interpreter's C recursion limit.
         try:
-            body = resp.json()
-        except ValueError as exc:
+            return resp.json()
+        except (ValueError, RecursionError) as exc:
             raise CoordJWKSUnavailableError(
-                f"coord JWKS response not JSON: url={url} {resp.text[:200]}"
+                f"coord JWKS response not JSON: url={url} "
+                f"{resp.text[:_MAX_SERVED_TEXT_CHARS]}"
             ) from exc
-
-        if not isinstance(body, dict) or "keys" not in body:
-            raise CoordJWKSUnavailableError(
-                f"coord JWKS missing 'keys' field: url={url} {body!r}"
-            )
-
-        return body
 
     async def get_jwks(self, *, force_refresh: bool = False) -> dict[str, Any]:
         """Return the cached JWKS, refetching when expired, absent, or forced.
@@ -492,7 +586,7 @@ class CoordJWKSClient:
             ):
                 return self._jwks
 
-            jwks = await self._fetch_jwks()
+            jwks = _usable_coord_jwks(await self._fetch_jwks(), url=self._jwks_url)
             self._jwks = jwks
             self._fetched_at = now
             logger.info(
@@ -536,12 +630,14 @@ class CoordJWKSClient:
 
         # Parse the header to pick the right JWK by ``kid``. This is
         # signature-unverified; we only trust the resulting ``kid`` for
-        # key-lookup, and PyJWT.decode below re-validates the algorithm
-        # against our allowlist before doing any crypto.
+        # key-lookup, and PyJWT.decode below refuses any algorithm but the
+        # matched key's own before doing any crypto.
         try:
             header = pyjwt.get_unverified_header(token)
-        except InvalidTokenError as exc:
-            raise CoordTokenInvalidError(f"token header malformed: {exc}") from exc
+        except _UNPARSEABLE_HEADER_ERRORS as exc:
+            raise CoordTokenInvalidError(
+                f"token header malformed: {str(exc)[:_MAX_HEADER_ERROR_CHARS]}"
+            ) from exc
 
         kid = header.get("kid")
         if not kid:
@@ -561,17 +657,32 @@ class CoordJWKSClient:
             # like from here, so re-fetch ONCE and re-check before declaring
             # the token foreign. Without this, a cache populated before the
             # change rejects every legitimate token until the TTL expires.
-            jwks = await self.get_jwks(force_refresh=True)
+            # A refetch that fails is an unavailable JWKS, as the first read's is.
+            try:
+                jwks = await self.get_jwks(force_refresh=True)
+            except CoordJWKSUnavailableError:
+                raise
+            except Exception as exc:  # defensive
+                raise CoordJWKSUnavailableError(str(exc)) from exc
             jwk_dict = next(
                 (k for k in jwks.get("keys", []) if k.get("kid") == kid),
                 None,
             )
 
         if jwk_dict is None:
-            served = [str(k.get("kid")) for k in jwks.get("keys", []) if k.get("kid")]
+            # A served kid that is no string is named in its ``reprlib`` form,
+            # which bounds its depth as well as its length; no token's kid can
+            # equal one, since the header's kid is read as a string above.
+            served_all = [k.get("kid") for k in jwks.get("keys", []) if k.get("kid")]
+            served = [
+                (s if isinstance(s, str) else reprlib.repr(s))[:_MAX_KID_CHARS]
+                for s in served_all[:_MAX_SERVED_KIDS]
+            ]
+            unnamed = len(served_all) - len(served)
+            more = f" and {unnamed} more" if unnamed else ""
             raise CoordTokenForeignIssuerError(
                 f"no JWK with kid={kid!r} in the JWKS served by "
-                f"{self._coord_url} (it serves {served!r}) — the token was "
+                f"{self._coord_url} (it serves {served!r}{more}) — the token was "
                 f"minted by a different coord than this backend verifies "
                 f"against",
                 coord_url=self._coord_url,
@@ -582,16 +693,53 @@ class CoordJWKSClient:
         # Materialize the JWK into a key object PyJWT can use. PyJWK
         # accepts our dict shape directly (``kty``/``crv``/``x``/``alg``)
         # and routes to the right backend (``Ed25519PublicKey`` for OKP).
+        # PyJWT raises PyJWKError for an algorithm it lacks, InvalidKeyError (a
+        # PyJWTError, not a PyJWKError) for an unsupported kty or crv or
+        # malformed key material, NotImplementedError for ``"alg": "none"``,
+        # TypeError for an unhashable ``alg`` or a key field that is no string
+        # (a falsy ``alg`` reads as absent, and a number is a PyJWKError), KeyError
+        # for an ``oct`` key with no ``k`` (HMAC's loader reads it unguarded),
+        # and ValueError for bytes it cannot decode or cryptography refuses (an
+        # RSA exponent out of range, an EC point off its curve). Each is a key
+        # no token verifies with. Some of those texts embed the whole entry, so
+        # the refusal quotes at most `_MAX_SERVED_TEXT_CHARS` of it, and
+        # building one for an entry nested deeper than the C stack can repr
+        # raises RecursionError, which is caught for the same reason.
         try:
             jwk = pyjwt.PyJWK(jwk_dict)
-        except PyJWKError as exc:
-            raise CoordTokenInvalidError(f"JWK materialization failed: {exc}") from exc
+        except (
+            PyJWTError,
+            ValueError,
+            NotImplementedError,
+            TypeError,
+            KeyError,
+            RecursionError,
+        ) as exc:
+            raise CoordTokenInvalidError(
+                f"JWK materialization failed: {str(exc)[:_MAX_SERVED_TEXT_CHARS]}"
+            ) from exc
 
-        # Algorithm allowlist mirrors coord's possible signing
-        # algorithms (currently only EdDSA, but we accept the broader
-        # asymmetric set so a future RS256/ES256 cutover doesn't need a
-        # paired web-side deploy). HMAC-family algorithms are
-        # deliberately excluded — coord is a key-pair issuer.
+        # The algorithm follows the KEY: the JWKS names it (``alg``, else
+        # PyJWK derives it from ``kty``/``crv``), and the token is verified
+        # with that one alone. Handing PyJWT the whole allowlist let a header
+        # name RS256 or ES256 for coord's Ed25519 key, and PyJWT then raised a
+        # bare TypeError preparing that key — a 500 at every caller where a
+        # 401 belongs.
+        if jwk.algorithm_name not in _COORD_SIGNING_ALGORITHMS:
+            raise CoordTokenInvalidError(
+                f"JWK kid={kid!r} names algorithm {jwk.algorithm_name!r}, "
+                f"which coord does not sign with"
+            )
+        # An entry that carries its private half loads as a private key. PyJWT's
+        # RSA verify cannot use one (an AttributeError, a 500 at every caller),
+        # and its EC and EdDSA verifies use the public half they derive from
+        # it. Either way the key is no longer secret, so anyone could have
+        # signed the token: it is refused.
+        if not isinstance(jwk.key, _PUBLIC_KEY_TYPES):
+            raise CoordTokenInvalidError(
+                f"JWK kid={kid!r} loads as {type(jwk.key).__name__}, which is not "
+                f"a public key"
+            )
         decode_options: Options = {"verify_aud": False}
         if expired_grace_s is not None:
             # Expiry is checked by hand below, against the widened window;
@@ -602,7 +750,7 @@ class CoordJWKSClient:
             claims = pyjwt.decode(
                 token,
                 jwk.key,
-                algorithms=["EdDSA", "RS256", "ES256"],
+                algorithms=[jwk.algorithm_name],
                 options=decode_options,
                 leeway=_CLOCK_SKEW_LEEWAY_S,
             )

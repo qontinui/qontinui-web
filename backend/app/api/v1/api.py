@@ -39,6 +39,7 @@ from app.api.v1.endpoints import (
     capture,
     chat_sessions,
     claude_accounts,
+    client_telemetry,
     clipboard,
     co_pilot_activity,
     code_execution,
@@ -573,6 +574,13 @@ api_router.include_router(
 api_router.include_router(push_devices.router, prefix="/devices", tags=["push-devices"])
 # Clipboard sync relay (cross-device clipboard sharing)
 api_router.include_router(clipboard.router, prefix="/clipboard", tags=["clipboard"])
+# Client telemetry: the browser beacon's same-origin ingest and coord's window
+# read (plan 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry).
+# The ingest path is app.core.log_sanitizer.CLIENT_TELEMETRY_INGEST_PATH, which
+# the request logs skip; a test pins the two equal.
+api_router.include_router(
+    client_telemetry.router, prefix="/client-telemetry", tags=["client-telemetry"]
+)
 # File sharing (cross-device file upload/download)
 api_router.include_router(files_sharing.router, prefix="/files", tags=["files-sharing"])
 # Device bridge (cloud relay for physical mobile device UI Bridge connections)

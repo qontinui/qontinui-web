@@ -23,6 +23,7 @@ from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
+from app.core.log_sanitizer import is_unlogged_caller_path
 from app.core.logging_helpers import log_error, log_request
 
 logger = structlog.get_logger(__name__)
@@ -205,8 +206,12 @@ class LoggingMiddleware(BaseHTTPMiddleware):
         if synthetic is not None:
             traffic_attributes["http.synthetic"] = synthetic
 
-        # Skip health check logging (too noisy)
-        if path == "/health":
+        # Skip health check logging (too noisy), and every path whose caller
+        # this backend never logs: the client-telemetry ingest (plan
+        # 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry,
+        # D6). Returning here also skips the slow_request and log_error lines
+        # and the velocity entry, which carries http.peer_ip.
+        if path == "/health" or is_unlogged_caller_path(path):
             return await call_next(request)  # type: ignore[no-any-return]
 
         # Get user ID if authenticated

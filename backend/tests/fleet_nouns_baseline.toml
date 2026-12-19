@@ -105,6 +105,9 @@
 "localhost:8001" = 1
 "localhost:9000" = 1
 
+["app/core/cors.py".dev_ports]
+"localhost:3001" = 1
+
 ["app/core/test_credentials.py".repo_layout]
 "qontinui-web" = 1
 
@@ -140,7 +143,6 @@
 
 ["app/main.py".dev_ports]
 "127.0.0.1:8001" = 1
-"localhost:3001" = 1
 
 ["app/middleware/DATABASE_TIMING_README.md".dev_ports]
 "localhost:8000" = 1

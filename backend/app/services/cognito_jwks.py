@@ -38,15 +38,16 @@ is unreachable on cold start, REJECT — never silently fall back to
 from __future__ import annotations
 
 import asyncio
+import reprlib
 import time
 from typing import Any
 
 import httpx
 import jwt as pyjwt
 import structlog
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from jwt.exceptions import (
     InvalidTokenError,
-    PyJWKError,
     PyJWTError,
 )
 
@@ -68,6 +69,26 @@ _FORCED_REFRESH_COOLDOWN_S = 30
 # Cognito's own kids are ~44 chars, so 64 truncates nothing real.
 _MAX_KID_CHARS = 64
 
+# What reading a token's unverified header can raise for a bearer the caller
+# chose, as in `coord_jwks`: PyJWT answers most malformed headers with
+# ``InvalidTokenError``, but lets ``json.loads``'s ``RecursionError`` (a header
+# nested past the interpreter's C recursion limit, a bearer of a few KB) and
+# encoding's ``UnicodeEncodeError`` (a lone surrogate, a ``ValueError``) leave
+# as they are. Either is a token that does not parse, never a 500.
+_UNPARSEABLE_HEADER_ERRORS = (InvalidTokenError, ValueError, RecursionError)
+
+# Cap on PyJWT's text where a refused header's error reaches an exception
+# message, which `cognito_user` logs. Matches `coord_jwks._MAX_HEADER_ERROR_CHARS`,
+# for the same reason: PyJWT echoes an unsupported ``crit`` entry whole.
+_MAX_HEADER_ERROR_CHARS = 120
+
+# Cap on what a refusal quotes of the JWKS URL's answer. Matches
+# `coord_jwks._MAX_SERVED_TEXT_CHARS`: a response that is not JSON, a body
+# that is no JWK Set in its ``reprlib`` form, bounded in depth as well, and
+# PyJWT's text for an entry it cannot load, which can embed the whole entry,
+# since each refusal is logged and a fetch's on every fetch.
+_MAX_SERVED_TEXT_CHARS = 200
+
 # Clock-skew tolerance for ``exp`` / ``iat`` validation. Web and Cognito
 # run on different clocks; standard distributed-JWT practice is 30-60s.
 # 30s matches the coord verifier's floor.
@@ -85,6 +106,40 @@ class CognitoJWKSUnavailableError(RuntimeError):
 
 class CognitoTokenInvalidError(RuntimeError):
     """Raised when a presented Cognito JWT fails verification."""
+
+
+def _usable_cognito_jwks(body: Any, *, url: str) -> dict[str, Any]:
+    """``body`` as a JWK Set whose ``keys`` holds only entries a lookup can read.
+
+    The same rule as ``coord_jwks._usable_coord_jwks``: a body that is not an
+    object, or whose ``keys`` is absent or not an array, is no JWK Set (the
+    fetch failed), and an entry that is not an object is dropped, as RFC 7517
+    section 5 has a reader ignore a JWK it cannot use. Without it a ``null``
+    ``keys`` was cached before anything read it, and a string entry stayed in
+    the cached set. The lookup in ``_find_jwk`` then raised ``TypeError`` or
+    ``AttributeError`` before the kid-miss refetch, and ``verify_token``
+    answers that as an unavailable JWKS. Every Cognito token was refused as a
+    503 for the life of the process, which is how long the set is cached.
+    """
+    if not isinstance(body, dict) or "keys" not in body:
+        served = reprlib.repr(body)[:_MAX_SERVED_TEXT_CHARS]
+        raise CognitoJWKSUnavailableError(
+            f"Cognito JWKS missing 'keys' field: url={url} {served}"
+        )
+    keys = body["keys"]
+    if not isinstance(keys, list):
+        raise CognitoJWKSUnavailableError(
+            f"Cognito JWKS 'keys' is not an array: url={url} type={type(keys).__name__}"
+        )
+    usable = [key for key in keys if isinstance(key, dict)]
+    if len(usable) != len(keys):
+        logger.warning(
+            "cognito_jwks_entries_dropped",
+            jwks_url=url,
+            dropped=len(keys) - len(usable),
+            kept=len(usable),
+        )
+    return {**body, "keys": usable}
 
 
 class CognitoJWKSClient:
@@ -150,8 +205,11 @@ class CognitoJWKSClient:
         """
         return self._jwks_url
 
-    async def _fetch_jwks(self) -> dict[str, Any]:
-        """Fetch the pool JWKS over HTTP. Raises on any failure.
+    async def _fetch_jwks(self) -> Any:
+        """Fetch the pool JWKS over HTTP and parse it. Raises on any failure.
+
+        Its shape is ``_usable_cognito_jwks``'s to check, which ``_get_jwks`` runs on
+        whatever this returns.
 
         Every raise names the URL dialled AND, for a transport fault, the
         underlying exception's concrete class — the same rule
@@ -176,22 +234,18 @@ class CognitoJWKSClient:
         if resp.status_code != 200:
             raise CognitoJWKSUnavailableError(
                 f"Cognito JWKS fetch failed: url={url} "
-                f"HTTP {resp.status_code} {resp.text[:200]}"
+                f"HTTP {resp.status_code} {resp.text[:_MAX_SERVED_TEXT_CHARS]}"
             )
 
+        # ``json.loads`` raises ``RecursionError``, not ``ValueError``, for a body
+        # nested past the interpreter's C recursion limit.
         try:
-            body = resp.json()
-        except ValueError as exc:
+            return resp.json()
+        except (ValueError, RecursionError) as exc:
             raise CognitoJWKSUnavailableError(
-                f"Cognito JWKS response not JSON: url={url} {resp.text[:200]}"
+                f"Cognito JWKS response not JSON: url={url} "
+                f"{resp.text[:_MAX_SERVED_TEXT_CHARS]}"
             ) from exc
-
-        if not isinstance(body, dict) or "keys" not in body:
-            raise CognitoJWKSUnavailableError(
-                f"Cognito JWKS missing 'keys' field: url={url} {body!r}"
-            )
-
-        return body
 
     async def _get_jwks(self, *, force_refresh: bool) -> dict[str, Any]:
         """Return the cached JWKS, (re)fetching when absent or forced.
@@ -229,7 +283,7 @@ class CognitoJWKSClient:
                     return self._jwks
                 self._forced_at = now
 
-            jwks = await self._fetch_jwks()
+            jwks = _usable_cognito_jwks(await self._fetch_jwks(), url=self._jwks_url)
             self._jwks = jwks
             logger.info(
                 "cognito_jwks_fetched",
@@ -263,8 +317,10 @@ class CognitoJWKSClient:
         # re-validates the algorithm against the allowlist before any crypto.
         try:
             header = pyjwt.get_unverified_header(token)
-        except InvalidTokenError as exc:
-            raise CognitoTokenInvalidError(f"token header malformed: {exc}") from exc
+        except _UNPARSEABLE_HEADER_ERRORS as exc:
+            raise CognitoTokenInvalidError(
+                f"token header malformed: {str(exc)[:_MAX_HEADER_ERROR_CHARS]}"
+            ) from exc
 
         kid = header.get("kid")
         if not kid:
@@ -290,12 +346,39 @@ class CognitoJWKSClient:
         if jwk_dict is None:
             raise CognitoTokenInvalidError(f"no JWK with kid={kid!r} in Cognito JWKS")
 
+        # PyJWK refuses a key it cannot load with more than PyJWKError: an
+        # InvalidKeyError, a ValueError, a TypeError, a KeyError or a
+        # NotImplementedError, as `coord_jwks.verify_token` lists, and a
+        # RecursionError when the text naming an entry nested deeper than the C
+        # stack can repr overflows it. Each is a key no token verifies with, so
+        # each refuses the token rather than answering it 500. Some of those
+        # texts embed the whole entry, so the refusal quotes at most
+        # `_MAX_SERVED_TEXT_CHARS` of it.
         try:
             jwk = pyjwt.PyJWK(jwk_dict)
-        except PyJWKError as exc:
+        except (
+            PyJWTError,
+            ValueError,
+            NotImplementedError,
+            TypeError,
+            KeyError,
+            RecursionError,
+        ) as exc:
             raise CognitoTokenInvalidError(
-                f"JWK materialization failed: {exc}"
+                f"JWK materialization failed: {str(exc)[:_MAX_SERVED_TEXT_CHARS]}"
             ) from exc
+
+        # Cognito signs RS256 with RSA key pairs, so a key that loads as anything
+        # but an RSA public key is refused before PyJWT sees it. PyJWT raised a
+        # bare TypeError preparing an EC or Ed25519 key for an RS256 header, and
+        # an entry that carries its private half loads as a private key, which
+        # PyJWT's RSA verify cannot use (an AttributeError). Each was a 500 at
+        # every caller where a 401 belongs; `coord_jwks.verify_token` refuses both.
+        if not isinstance(jwk.key, RSAPublicKey):
+            raise CognitoTokenInvalidError(
+                f"JWK kid={kid!r} loads as {type(jwk.key).__name__}, which is not "
+                f"an RSA public key"
+            )
 
         # Verify signature + iss + exp. Audience is checked manually below
         # because Cognito splits the app-client id across ``aud`` (ID
