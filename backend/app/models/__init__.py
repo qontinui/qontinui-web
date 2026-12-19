@@ -54,7 +54,6 @@ from app.models.collaboration import (
     ResourceType,
 )
 from app.models.custom_function import CustomFunction
-from app.models.design_policy import DesignPolicy
 from app.models.design_refs import DESIGN_REFS_MODELS  # noqa: F401
 from app.models.detected_issue import DetectedIssue
 from app.models.device import Device
@@ -309,8 +308,6 @@ __all__ = [
     # Presentation scope (web.presentation_scopes) — plan
     # 2026-10-23-console-presentation-spaces D3.3
     "PresentationScope",
-    # Design/UX Policies
-    "DesignPolicy",
     # Discoveries
     "Discovery",
     # State Discovery

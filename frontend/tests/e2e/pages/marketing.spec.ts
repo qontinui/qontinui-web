@@ -202,15 +202,23 @@ test.describe("Runner Page (/runner)", () => {
     await expect(page.getByText("Monitor and iterate")).toBeVisible();
   });
 
-  test("shows Security & Code Signing section", async ({ page }) => {
+  test("shows Security & verification section", async ({ page }) => {
     await page.goto("/runner");
     await page.waitForLoadState("domcontentloaded");
 
-    await expect(page.getByText("Security & Code Signing")).toBeVisible({
-      timeout: 10000,
-    });
+    await expect(
+      page.getByRole("heading", { name: "Security & verification" })
+    ).toBeVisible({ timeout: 10000 });
 
-    await expect(page.getByText(/SignPath Foundation/i).first()).toBeVisible();
+    // The installers are not platform code-signed yet, so the section says so
+    // and sends the reader to the install guide's SmartScreen/Gatekeeper steps.
+    await expect(page.getByText(/not yet platform code-signed/i)).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "installation guide", exact: true })
+    ).toHaveAttribute("href", "/docs/runner/installation");
+    // The section used to claim SignPath-signed installers, which was false;
+    // that claim must not come back beside the new paragraph.
+    await expect(page.getByText(/SignPath/i)).toHaveCount(0);
   });
 
   test("has bottom CTA section", async ({ page }) => {

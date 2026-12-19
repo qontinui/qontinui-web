@@ -325,7 +325,7 @@ const workflowSchema = z.object({
   format: z.literal('graph'),
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
   actions: z.array(actionSchema),
-  connections: z.record(z.any()),
+  connections: z.record(z.string(), z.any()),
 });
 ```
 

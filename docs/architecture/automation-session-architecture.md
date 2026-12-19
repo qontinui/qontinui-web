@@ -624,6 +624,5 @@ When `AutomationSession` is deleted:
 
 - [WebSocket Implementation Summary](/backend/docs/AUTOMATION_WEBSOCKET_IMPLEMENTATION_SUMMARY.md)
 - [Video Export Implementation](/backend/docs/video-upload-implementation.md)
-- [Background Tasks Documentation](/backend/docs/BACKGROUND_TASKS.md)
 - [ARQ Documentation](https://arq-docs.helpmanual.io/)
 - [OpenCV Video Writing](https://docs.opencv.org/4.x/dd/d43/tutorial_py_video_display.html)

@@ -1,0 +1,106 @@
+name: Frontend npm audit
+
+# THE GATE LOGIC LIVES IN `frontend/scripts/ci-npm-audit-gate.mjs`, not here:
+# its header states both arms, the grace window, the waiver rules and the exit
+# codes, and `frontend/scripts/ci-npm-audit-gate.test.mjs` proves them. Plan
+# 2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes,
+# Phase 2: a high or critical advisory in frontend/package-lock.json, in any
+# dependency scope, fails this check when a change introduces it, or when its
+# grace has ended and no unexpired waiver in frontend/npm-audit-waivers.json
+# names the plan and phase that fix it. An audit that could not run is red
+# (`could not audit`), never green.
+#
+# ITS OWN WORKFLOW, deliberately: coord's `ci-not-green` predicate holds a PR
+# on any red check, required or not, so this gate holds the merge train with
+# no ruleset change.
+#
+# NO `paths:` FILTER on any trigger, deliberately. An advisory ages, and a
+# waiver expires, on a tree nobody touched: a path-scoped gate would leave its
+# last verdict standing on main and coord would read a stale head. The daily
+# `schedule` run judges main as it stands (it has no BASE, so only the
+# absolute arm runs, and the log says so).
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '23 6 * * *' # 06:23 UTC daily
+
+# Least privilege for GITHUB_TOKEN (zizmor excessive-permissions). A job
+# that needs more declares its own `permissions:`.
+permissions:
+  contents: read
+
+# PR-SCOPED SUPERSESSION (shared hosted-job cap relief, 2026-10-05). A FIRST-
+# attempt `pull_request` run joins a per-workflow, per-PR group and cancels the
+# run it supersedes there: a `synchronize` cancels the older head's run, and a
+# `reopened` cancels the same-head run it re-does (coord's ci-abandoned
+# recovery is a close+reopen). Every OTHER run -- this file's push to main
+# and its schedule, and EVERY re-run (run_attempt > 1) -- gets a
+# group unique to its run id + attempt, so it is never cancelled, never reaped
+# while pending, and never queues behind anything.
+# The group is ONE expression on purpose: coord models a group template by
+# interpolating only `github.event_name` / `github.ref` and collapsing every
+# other expression to "" (qontinui-coord ci_observer.rs resolve_group_template),
+# and run_is_reaper_at_risk never matches an empty group, so no push run here is
+# modelled as reapable by a land.
+concurrency:
+  group: ${{ (github.event_name == 'pull_request' && github.run_attempt == 1) && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}-{2}', github.workflow, github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+
+jobs:
+  npm-audit-gate:
+    name: npm audit gate
+    # Job cap. The gate keeps a run budget, RUN_BUDGET_MS (20 min from its
+    # start): no git or npm child, retry pause or date read starts once it is
+    # spent, every child is killed at the smaller of its own bound and the
+    # time left, and a run cut short that way ends with exit 1, no verdict,
+    # which is red (a date read already in flight keeps its own 20 s bound).
+    # Its own bounds alone can pass 20 min: each npm audit attempt is killed
+    # at 180 s and tried twice with a 15 s pause, for HEAD and for BASE (12.5
+    # min at worst); each advisory date read is bounded at 20 s, tried twice
+    # with a 3 s pause, 6 at a time (about 5 min if all 37 waived advisories
+    # lost their waivers at once); each git call is bounded at 3 min, and
+    # resolving BASE makes at most seven fetches and one `git ls-remote`. This
+    # cap sits above the budget, with room for checkout and setup-node,
+    # because a job killed here concludes `cancelled`, which coord's main
+    # baseline does not read as red. NO run of this job has been measured yet
+    # (it is new): re-size the cap and the budget from measured runs.
+    timeout-minutes: 30
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_NPM_AUDIT || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          # Depth 1 is enough: the gate fetches the history its BASE needs
+          # from the public origin, with no credential: HEAD's parents, then
+          # 50 and 1000 commits deeper, and the whole history only when those
+          # do not reach BASE.
+          fetch-depth: 1
+
+      # Pinned like frontend-ci.yml's, so the gate does not run on whatever
+      # Node the runner image carries. No package cache: nothing is installed
+      # (the gate imports Node built-ins only, and npm audits the lock alone).
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: npm audit gate
+        working-directory: frontend
+        env:
+          # Reads advisory dates from api.github.com (read-only, public data).
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        # Exit 0 passes; 1 (no verdict: could not audit, a git command failed,
+        # or the run budget ran out), 2 (BASE unknown, or a malformed event
+        # sha), 3, 4 and 5 (the arms that fired) all fail the step. Never
+        # `|| true`.
+        run: node scripts/ci-npm-audit-gate.mjs

@@ -1,7 +1,7 @@
 """Drop the writer-less testing / visual-regression / video-capture store.
 
 Revision ID: testing_runs_02_drop_unwritten_store
-Revises: coord_forecast_scored_idx_01
+Revises: overlord_06_label_written
 Create Date: 2026-11-09
 
 Phase 3 of plan
@@ -75,7 +75,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "testing_runs_02_drop_unwritten_store"
-down_revision: str | None = "coord_forecast_scored_idx_01"
+down_revision: str | None = "overlord_06_label_written"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

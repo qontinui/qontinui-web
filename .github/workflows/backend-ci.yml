@@ -6,6 +6,11 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-ci.yml'
+      # Read by tests/test_vercel_deploys_main_only.py: Vercel reads
+      # frontend/vercel.json, the Root Directory's file, for
+      # git.deploymentEnabled, and the repo-root copy only when that file is absent.
+      - 'vercel.json'
+      - 'frontend/vercel.json'
       # Read by tests/test_secret_scan_download_guard.py and
       # tests/test_gitleaks_harness_guard.py: the gitleaks fetch script, its
       # harness-diff guard and the workflow that pins and runs them.
@@ -136,6 +141,11 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-ci.yml'
+      # Read by tests/test_vercel_deploys_main_only.py: Vercel reads
+      # frontend/vercel.json, the Root Directory's file, for
+      # git.deploymentEnabled, and the repo-root copy only when that file is absent.
+      - 'vercel.json'
+      - 'frontend/vercel.json'
       # Read by tests/test_secret_scan_download_guard.py and
       # tests/test_gitleaks_harness_guard.py: the gitleaks fetch script, its
       # harness-diff guard and the workflow that pins and runs them.
@@ -696,9 +706,9 @@ jobs:
           # Two snapshots, two processes (the app is built at import time, so
           # one process cannot re-import with different env): the extended spec
           # (with the cloud-control sibling CI installs) and the BASE spec
-          # (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1 — the surface prod
-          # api.qontinui.io actually serves; coord's route-serving observer
-          # reads this one).
+          # (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1 — the OSS surface). Prod
+          # serves the extended spec, and coord's route-serving observer reads
+          # the extended one (route_serving_observer.rs OPENAPI_RAW_URL).
           poetry run python scripts/export_openapi.py
           poetry run python scripts/export_openapi.py --base
           if ! git -C "$GITHUB_WORKSPACE" diff --exit-code \
@@ -1050,32 +1060,6 @@ jobs:
           if [ "$elapsed_min" -ge "$SOFT_BUDGET_MINUTES" ]; then
             echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: either make the job faster or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
           fi
-
-      - name: Upload coverage to Codecov
-        # `continue-on-error`, not only `fail_ci_if_error: false` below: that
-        # input covers an UPLOAD the uploader reports as failed, but NOT the
-        # action crashing before it uploads. Measured on the 2026-10-05 nightly
-        # (run 37280089560): Codecov's endpoint refused the TLS handshake
-        # (`write EPROTO ... SSL alert number 40`), the action threw, and all
-        # six shards concluded `failure` with every test passing -- which reds
-        # the `Run Tests` aggregate and turns the `shard-headroom` alarm to
-        # `unknown` (a failed shard is not a measurement). This upload is
-        # coverage telemetry, never a verdict on the suite, so it must not be
-        # able to fail the job. Pinned by
-        # backend/tests/test_codecov_upload_cannot_red_a_shard.py.
-        continue-on-error: true
-        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4.6.0
-        with:
-          files: ./backend/coverage.xml
-          # One flag, one partial upload per shard: Codecov merges uploads per
-          # commit, so the flag stays `backend` and the union is the suite's
-          # coverage. The NAME is shard-scoped so the uploads are distinguishable
-          # in Codecov's own UI rather than N rows called the same thing.
-          # `fail_ci_if_error: false` (below), together with `continue-on-error`
-          # above, is why a merge surprise here cannot red the lane.
-          flags: backend
-          name: backend-coverage-shard-${{ matrix.shard }}
-          fail_ci_if_error: false
 
       - name: Upload coverage artifacts
         if: always()
@@ -1778,8 +1762,8 @@ jobs:
     # shard SKIPS this job, and a skipped check is not a red check -- the
     # aggregate would go MISSING at exactly the moment it needs to say no.
     if: always()
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
     timeout-minutes: 5
     # Job-level, replacing the workflow default for this job only. `checks:
     # read` is the setup-death declarer's read of the shards' check-run
@@ -1971,8 +1955,8 @@ jobs:
     # `always()` so a failed or budget-cancelled shard still gets measured --
     # a shard cancelled AT its budget is the loudest over_margin there is.
     if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
     timeout-minutes: 5
     # Same scopes as the workflow-level `permissions:` today; restated here so
     # the jobs read this job makes (`actions: read`) survives any later

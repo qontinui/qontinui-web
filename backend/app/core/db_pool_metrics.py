@@ -2,9 +2,8 @@
 
 The backend's operational metric surface is structured logging (structlog ->
 JSON ``logs/app.log``; see ``database_pool_configured`` in ``app.db.session``)
-plus the polled ``/health`` endpoint. There is no Prometheus registry, and
-``MetricsMiddleware`` tracks per-user API metrics only — so pool gauges follow
-the existing idioms rather than inventing a new metrics system:
+plus the polled ``/health`` endpoint. There is no Prometheus registry, so pool
+gauges follow the existing idioms rather than inventing a new metrics system:
 
 * ``pool_stats`` computes the gauge snapshot (checked-out, overflow, size,
   capacity, occupancy) from the engine pool's sync facade.
@@ -12,7 +11,7 @@ the existing idioms rather than inventing a new metrics system:
   occupancy crosses the threshold, debounced so a saturated pool does not
   spam a warning per request.
 * ``observe_async_engine_pool`` glues both to the app engine; it is sampled
-  per-request by ``MetricsMiddleware`` and exposed to pollers via ``/health``.
+  per-request by ``DbPoolSamplerMiddleware`` and exposed to pollers via ``/health``.
 
 The typed 503 handlers in ``app.middleware.error_handler`` are the saturation
 *alarm* signal (``db_pool_exhausted`` logs every pool-checkout timeout). An
@@ -104,7 +103,7 @@ class PoolOccupancyWatcher:
         return True
 
 
-# Process-wide watcher shared by MetricsMiddleware and /health.
+# Process-wide watcher shared by DbPoolSamplerMiddleware and /health.
 pool_watcher = PoolOccupancyWatcher()
 
 

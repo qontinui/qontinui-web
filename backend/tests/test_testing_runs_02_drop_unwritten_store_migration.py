@@ -28,7 +28,7 @@ from tests._alembic_harness import (
 
 _REVISION_ID = "testing_runs_02_drop_unwritten_store"
 # MUST equal the revision's own down_revision (first test enforces it).
-_PARENT_REVISION_ID = "coord_forecast_scored_idx_01"
+_PARENT_REVISION_ID = "overlord_06_label_written"
 
 _DROPPED = frozenset(
     {

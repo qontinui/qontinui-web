@@ -13,10 +13,6 @@ from app.worker.tasks import (
     cleanup_token_blacklist,
     process_uploaded_image,
     run_training_job_task,
-    send_analytics_report_task,
-    send_email_task,
-    send_password_reset_email_task,
-    send_verification_email_task,
 )
 from app.worker.tasks.partition_tasks import (
     auto_create_partitions,
@@ -65,11 +61,6 @@ class WorkerSettings:
 
     # Task functions
     functions = [
-        # Email tasks
-        send_email_task,
-        send_verification_email_task,
-        send_password_reset_email_task,
-        send_analytics_report_task,
         # Image processing tasks
         process_uploaded_image,
         # Training tasks
@@ -96,15 +87,3 @@ class WorkerSettings:
     # Add partition management cron jobs
     # Schedule: Weekly on Sundays (1 AM and 3 AM UTC)
     cron_jobs.extend(get_partition_cron_jobs())
-
-    # Example: Commented out old cron jobs for reference
-    # Weekly analytics report for admin (user_id=1)
-    # cron_jobs.extend([
-    #     {
-    #         "function": send_analytics_report_task,
-    #         "kwargs": {"user_id": 1, "report_type": "weekly"},
-    #         "weekday": 1,  # Monday
-    #         "hour": 9,
-    #         "minute": 0,
-    #     },
-    # ])

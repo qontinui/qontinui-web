@@ -107,10 +107,6 @@ const ACTIVE_TENANT_URL_PREFIXES = [
   // to coord itself. Mounted at `/admin`, so the agent-sessions entry above
   // does not cover it.
   "/api/v1/admin/prompt-injections",
-  // Design policies — web-DB rows keyed on the tenant `get_tenant_id` /
-  // `require_coord_tenant_admin` return, which coord's `/me` resolves to the
-  // selected project for a member.
-  "/api/v1/design-policies",
   // Digital twin — coord proxies behind `get_tenant_id` /
   // `capture_caller_bearer`; coord membership-checks the override.
   "/api/v1/digital-twin/",
@@ -436,8 +432,8 @@ export async function readAnswerJson<T>(response: Response): Promise<T> {
 }
 
 /**
- * Default client-side fetch timeout. Sized to cover an Elastic Beanstalk
- * cold-start (~10-15s) plus normal request latency, but small enough that a
+ * Default client-side fetch timeout. Sized to cover a slow backend answer
+ * plus normal request latency, but small enough that a
  * truly stuck request fails fast. Per-request `timeoutMs` overrides this.
  */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;

@@ -87,7 +87,6 @@
   "tests/test_cmtland_01_commit_land_proofs_migration.py": 24.5,
   "tests/test_co_pilot_preference_schema.py": 0.0,
   "tests/test_code_security.py": 0.1,
-  "tests/test_codecov_upload_cannot_red_a_shard.py": 3.3,
   "tests/test_cognito_admin_groups.py": 0.0,
   "tests/test_cognito_admin_pagination.py": 0.1,
   "tests/test_cognito_dual_accept.py": 0.5,

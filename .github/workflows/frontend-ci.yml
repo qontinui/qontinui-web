@@ -19,6 +19,11 @@ on:
       # here, not fail a later frontend PR. The test asserts this entry
       # appears in BOTH filters.
       - "backend/app/api/admin_deps.py"
+      # The npm audit workflow, which frontend/scripts/ci-npm-audit-gate.test.mjs
+      # reads (its job's timeout-minutes, the PR_HEAD_SHA it passes): a PR that
+      # edits only that workflow must run those tests here. The test asserts
+      # this entry appears in BOTH filters.
+      - ".github/workflows/frontend-npm-audit.yml"
   push:
     branches: [main, develop]
     paths:
@@ -34,6 +39,8 @@ on:
       - ".github/actions/spawn-contract/**"
       # Read by src/lib/api/fleet.test.ts; see the pull_request filter above.
       - "backend/app/api/admin_deps.py"
+      # Read by scripts/ci-npm-audit-gate.test.mjs; see the pull_request filter above.
+      - ".github/workflows/frontend-npm-audit.yml"
   workflow_dispatch:
     inputs:
       # The seeded randomized-order run (plan
@@ -87,27 +94,24 @@ jobs:
   lint-and-typecheck:
     # Job cap, sized against the LOADED mode (plan
     # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
-    # D4): cap = max(5, 2 x the loaded-mode maximum). The 20 it replaces was
+    # D4): cap = max(5, 2 x the loaded-mode maximum). The 20 that preceded it was
     # 2 x the max of 40 GREEN runs measured 2026-09-23 (plan
     # 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2),
-    # and the unit suite outgrew it: on 2026-12-08 runs 48131047426,
-    # 48090247994 (a push to main) and 48089882358 were cancelled at 20 min
-    # inside the unit step. That step now runs as the `unit-oss` shards below,
-    # so this job's loaded maximum is what remains: the steps before the old
-    # unit step took up to 627 s (run 48090247994, job 147561609510; 239 s on
-    # run 48131047426), and the inventory and the two advisory steps after it
-    # took 7 s (green run 48127359815), so about 10.6 min. 2 x 10.6 = 21.2,
-    # and the bound is 25, not 22, because what makes lint and tsc slow on
-    # some runs is not yet attributed (the plan's F1). The plan's Phase 3
-    # re-sizes it from a week of measured loaded runs.
+    # and the unit suite outgrew it; the unit suite now runs as the `unit-oss`
+    # shards below. Phase 1 set 25 from a projection. Phase 3 measured it over
+    # the plan's Phase 3 window, the 7 days after Phase 1 landed
+    # (2026-12-11T00:48Z to 2026-12-18T00:48Z: 116 runs, the jobs of 69 read
+    # by REST): no cancel at the bound, and the slowest green run took 1268 s
+    # (run 48865280656; Lint up to 597 s and TypeScript check up to 568 s on
+    # the loaded runs). 2 x 21.13 min = 42.3, so 43.
     #
-    # The soft budget in this job's last step is 17 of these 25 minutes: the
+    # The soft budget in this job's last step is 30 of these 43 minutes: the
     # two numbers move together, and that step's JOB_TIMEOUT_MINUTES must equal
     # this value (backend/tests/test_ci_timeout_marker.py asserts it).
-    timeout-minutes: 25
+    timeout-minutes: 43
     name: Lint and TypeScript check
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-4g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-4g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
     env:
       # vitest defaults to nproc - 1 workers: 3 on the hosted 4-core VM, 127 on
       # a nawa runner. Pin the hosted value on both lanes.
@@ -171,7 +175,7 @@ jobs:
             exit 1
           fi
 
-      # `npm run lint` is `next lint` (src/) followed by `lint:config`: the
+      # `npm run lint` is the ESLint CLI over src/ followed by `lint:config`: the
       # files beside src/ — next.config.mjs, config/ (the rewrite resolver)
       # and scripts/ — get the full rule set too,
       # @qontinui-web/no-dev-stack-fallback included. Errors fail; console
@@ -197,7 +201,7 @@ jobs:
         working-directory: ./frontend
         run: npm run type-check:spec-ci
 
-      # The unit suite does not run in this job. It runs as the four `unit-oss`
+      # The unit suite does not run in this job. It runs as the `unit-oss`
       # shards below, under their `Unit tests (OSS)` aggregate.
 
       # The image-slot placeholder inventory (plan
@@ -270,11 +274,11 @@ jobs:
       - name: Warn if the job is approaching its budget
         if: success()
         env:
-          # 17 of the 25-minute bound (68%): the body compares WHOLE minutes,
-          # and 17 is the whole minute nearest 70% that stays below it. Move it
-          # with `timeout-minutes`, and keep JOB_TIMEOUT_MINUTES equal to that.
-          SOFT_BUDGET_MINUTES: '17'
-          JOB_TIMEOUT_MINUTES: '25'
+          # 30 of the 43-minute bound (70%, rounded down): the body compares
+          # WHOLE minutes. Move it with `timeout-minutes`, and keep
+          # JOB_TIMEOUT_MINUTES equal to that.
+          SOFT_BUDGET_MINUTES: '30'
+          JOB_TIMEOUT_MINUTES: '43'
           # The per-site text the shared body interpolates.
           JOB_LABEL: Frontend CI lint and type-check
           BUDGET_STAKES: >-
@@ -310,7 +314,7 @@ jobs:
             echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: either make the job faster or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
           fi
 
-  # The OSS unit suite as four parallel shards (plan
+  # The OSS unit suite as parallel shards (plan
   # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
   # Phase 1, D1). It ran whole inside `lint-and-typecheck` until then, and on
   # a loaded runner it no longer fit that job's bound. Each shard runs
@@ -323,32 +327,39 @@ jobs:
   # suite; a shard that did not pass reds the lane at the gate's first
   # step, and that check is skipped.
   #
-  # The shard count is 4 in three places that move together: this matrix, the
-  # `/4` of the test step's `--shard`, and `unit-oss-gate`'s EXPECTED_SHARDS.
+  # The shard count is 6 in three places that move together: this matrix, the
+  # `/6` of the test step's `--shard`, and `unit-oss-gate`'s EXPECTED_SHARDS.
   # The job's name reads it from `strategy.job-total`, and the gate's texts
   # from EXPECTED_SHARDS. frontend/scripts/verify-unit-shards.test.mjs asserts
   # all of this, and that every `--bound-seconds` here is this job's
   # `timeout-minutes` in seconds.
   unit-oss:
     name: Unit tests (OSS) (shard ${{ matrix.shard }}/${{ strategy.job-total }})
-    # Per shard, sized against the loaded mode (the plan's D4): about 44-54 s
-    # of setup plus about 1320 / 4 = 330 s of tests (1320 s is the largest
-    # composed unit step measured, attempt 1 of run 48089882358; no loaded run
-    # finished the OSS one), so about 6 to 8 min with the heaviest file or
-    # group on one shard. max(5, 2 x 8) = 16, rounded up to 20 because no
-    # shard had run when it was set. The `--bound-seconds 1200` of the
-    # unit-shard and unit-lane lines is this bound in seconds: change them
-    # together (the test named above the job asserts it).
-    timeout-minutes: 20
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-4g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
+    # Per shard, sized against the loaded mode (the plan's D4). Phase 1 set
+    # 20 at 4 shards from a projection. Phase 3 measured the shards over
+    # the plan's Phase 3 window, the 7 days after Phase 1 landed
+    # (2026-12-11T00:48Z to 2026-12-18T00:48Z: 116 runs, the jobs of 69 read
+    # by REST): the slowest shard job that ran to its end took 1153 s (run
+    # 48920514608, OSS shard 3/4, red on its tests), against the 1200 s bound,
+    # and 2 x 19.2 min = 38.4, so 39. The same reading raised the count from
+    # 4 to 6, as the plan's Phase 3 step 3 does once a lane's slowest shard
+    # passes half its bound while the heaviest single file stays well under a
+    # shard's share (69.3 s, `page.reach.test.tsx`, against 1112 / 6 = 185 s
+    # of test time per shard in main run 49825224476). The bound is kept on
+    # the 4-shard measurement until 6-shard runs are read. The
+    # `--bound-seconds 2340` of the unit-shard and unit-lane lines is this
+    # bound in seconds: change them together (the test named above the job
+    # asserts it).
+    timeout-minutes: 39
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-4g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
     strategy:
       # fail-fast OFF: a sibling shard's failure must never CANCEL the others.
       # A cancelled shard concludes `cancelled` with zero failing steps, which
       # reads like a bound cancel, and it hides that shard's own result.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       # As in `lint-and-typecheck`: vitest would otherwise start nproc - 1
       # workers (127 on a nawa runner). Pin the hosted value on both lanes.
@@ -410,7 +421,7 @@ jobs:
           VITEST_SHARD_MANIFEST: unit-manifest.json
           VITEST_SHUFFLE_FILES_SEED: ${{ inputs.shuffle_seed }}
           SHARD: ${{ matrix.shard }}
-        run: npx vitest run --shard="${SHARD}/4" --reporter=default --reporter=github-actions --reporter=json --outputFile.json=unit-report.json
+        run: npx vitest run --shard="${SHARD}/6" --reporter=default --reporter=github-actions --reporter=json --outputFile.json=unit-report.json
 
       # One `unit-shard:` line: order, files, tests, the job's seconds so far
       # (from JOB_START_EPOCH), the tests' seconds, and the bound. It also
@@ -421,7 +432,7 @@ jobs:
       - name: Unit shard line
         if: always()
         working-directory: ./frontend
-        run: node scripts/verify-unit-shards.mjs --shard-line --lane oss --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --bound-seconds 1200
+        run: node scripts/verify-unit-shards.mjs --shard-line --lane oss --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --bound-seconds 2340
 
       # `unit-oss-gate`'s input, kept for a red shard too: the plan's Phase 3
       # reads a red shard's timeouts from its report up to 7 days after its
@@ -459,12 +470,14 @@ jobs:
     # shard SKIPS this job, and a skipped check is not a red check: the lane's
     # verdict would go MISSING at exactly the moment it needs to say no.
     if: always()
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
-    timeout-minutes: 5
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    # max(5, 2 x the loaded maximum): the slowest gate over the plan's
+    # Phase 3 window took 198 s (run 49803193833), 2 x 3.3 min = 6.6, so 7.
+    timeout-minutes: 7
     env:
       # `unit-oss`'s matrix length: see the note above that job.
-      EXPECTED_SHARDS: '4'
+      EXPECTED_SHARDS: '6'
 
     steps:
       - name: Assert every shard succeeded
@@ -534,7 +547,7 @@ jobs:
         env:
           WRITE_DURATIONS: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'test-durations.proposed.json' || '' }}
         run: |
-          args=(--lane oss --expected "$EXPECTED_SHARDS" --bound-seconds 1200)
+          args=(--lane oss --expected "$EXPECTED_SHARDS" --bound-seconds 2340)
           if [ -n "$WRITE_DURATIONS" ]; then
             args+=(--write-durations "$WRITE_DURATIONS")
           fi
@@ -565,11 +578,15 @@ jobs:
     # so the loaded maximum is censored: it is at least 10 min and otherwise
     # UNKNOWN. 20 is the formula max(5, 2 x that maximum) applied to its
     # lower bound, and is itself a lower bound on what the formula wants.
-    # Re-size it again from the loaded maximum once a week of runs at 20 has
-    # been read (the same re-read plan
+    # Re-read by plan
     # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled
-    # Phase 3 does for the other Frontend CI bounds).
-    timeout-minutes: 20
+    # Phase 3 over
+    # the plan's Phase 3 window, the 7 days after Phase 1 landed
+    # (2026-12-11T00:48Z to 2026-12-18T00:48Z: 116 runs, the jobs of 69 read
+    # by REST): the 10 cancelled 10-min runs all predate the raise to 20
+    # (2026-12-12T05:10Z), none since, and the slowest green run took 657 s
+    # (run 48947621435). 2 x 10.95 min = 21.9, so 22.
+    timeout-minutes: 22
     # `frontend/scripts/vercel-install.sh` is what Vercel runs to build the
     # COMPOSED shape for qontinui.io, and it is the one step in that path that
     # nothing else exercises. `composed-cloud-build` below hand-rolls its own
@@ -584,8 +601,11 @@ jobs:
     # two things the deployment depends on — the overlay resolves, and the
     # marker the deployment serves is valid JSON naming that same pin.
     name: Vercel install script (composed deploy path)
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-4g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
+    # ram-16g, not ram-4g: the pinned-composition tsc pulls cloud-control's
+    # sources into the strict graph and needs more than node's default ~2 GB
+    # heap (run 50517658363 died at 2037 MB on msi). The step pins the heap.
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-16g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
 
     steps:
       - name: Checkout qontinui-web
@@ -601,8 +621,8 @@ jobs:
           package-manager-cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-path: frontend/package-lock.json
 
-      # Invoked exactly as the root `vercel.json` invokes it (from the repo
-      # root), so a path that only resolves from `frontend/` fails here.
+      # Invoked from the repo root, not from `frontend/` where Vercel runs it,
+      # so a path that only resolves from `frontend/` fails here.
       - name: Run the deploy install command
         run: bash frontend/scripts/vercel-install.sh --config-source ci
 
@@ -634,6 +654,8 @@ jobs:
       # it is what caught the type defects cloud-control `d89aa6f` repairs.
       - name: TypeScript check (pinned composition)
         working-directory: ./frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run type-check
 
       # The guard the deploy leans on: if the overlay is NOT there, the script
@@ -671,7 +693,7 @@ jobs:
           echo "refusal path OK (exit $rc, no marker written)"
 
   # cloud-control's default-branch head, read ONCE per run, so the composed
-  # lane's five checkouts of it (`composed-cloud-build` and the four
+  # lane's seven checkouts of it (`composed-cloud-build` and the six
   # `unit-composed` shards) all get the same commit. Were each to check out
   # the branch itself, a cloud-control merge between two of those checkouts
   # would let one `Unit tests (composed)` verdict combine shards run against
@@ -682,15 +704,15 @@ jobs:
   # pin. Plan
   # 2026-12-06-web-backend-ci-clones-its-sibling-repos-unpinned-so-a-sibling-break-reds-web-pull-requests
   # converts the composed checkout to frontend/cloud-control.pin; whichever of
-  # the two plans lands second makes that change here, and the five checkouts
+  # the two plans lands second makes that change here, and the seven checkouts
   # follow. cloud-control is public, so the read needs no token.
   cloud-control-head:
     name: Resolve cloud-control's head
     # One network read of one ref. 5 is the job-cap formula's floor,
     # max(5, 2 x the loaded maximum).
     timeout-minutes: 5
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
     outputs:
       sha: ${{ steps.head.outputs.sha }}
 
@@ -714,26 +736,28 @@ jobs:
           echo "qontinui-cloud-control HEAD: ${sha}"
 
   composed-cloud-build:
-    # Job cap, re-read against the LOADED mode (plan
+    # Job cap, sized against the LOADED mode (plan
     # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
-    # D4) and left at 30. The 30 was 2 x the max of 40 GREEN runs measured
-    # 2026-09-23 (p50 9.76 / p90 10.24 / max 12.80 min; plan
-    # 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2).
-    # On 2026-12-08 the loaded runs cancelled this job at 30 min inside
-    # "Build (composed)", after a unit step of 1146 to 1320 s (runs
-    # 48131047426 and 48090247994, and both attempts of 48089882358, whose
-    # attempt 1 ran 1320 s, the largest measured). That step now runs as the
-    # `unit-composed` shards below. What remains is about 244 s before the old
-    # unit step (derived from run 48131047426's job ends) plus the build,
-    # whose loaded duration is UNKNOWN: the two runs re-read by step,
-    # 48131047426 and 48090247994, cancelled it before it finished, at 373 s
-    # and at 43 s. So max(5, 2 x the loaded-mode maximum) has no input yet, and
-    # the bound stays at 30 until the plan's Phase 3 measures the loaded build.
+    # D4): max(5, 2 x the loaded-mode maximum). The 30 that preceded it was
+    # 2 x the max of 40 GREEN runs measured 2026-09-23 (plan
+    # 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2),
+    # and Phase 1 left it there because the loaded build had never finished.
+    # Phase 3 measured it over
+    # the plan's Phase 3 window, the 7 days after Phase 1 landed
+    # (2026-12-11T00:48Z to 2026-12-18T00:48Z: 116 runs, the jobs of 69 read
+    # by REST): with the unit suite moved to the `unit-composed` shards, this
+    # job was still cancelled at 30 min inside "Build (composed)" in 5 runs
+    # (48892112956, 48910116095, 48920521212, 48923821876, 48924372311, all
+    # between 2026-12-11T22:46Z and 2026-12-12T03:19Z; lint up to 615 s,
+    # type-check up to 456 s before the build), and the slowest green run
+    # took 1747 s (run 48880946318). The loaded maximum is therefore at least
+    # the 1833 s of the longest cancelled run and otherwise UNKNOWN: 62 is
+    # the formula on that lower bound, 2 x 30.55 min = 61.1, so 62.
     #
-    # The soft budget in this job's last step is 21 of these 30 minutes: the
+    # The soft budget in this job's last step is 43 of these 62 minutes: the
     # two numbers move together, and that step's JOB_TIMEOUT_MINUTES must equal
     # this value (backend/tests/test_ci_timeout_marker.py asserts it).
-    timeout-minutes: 30
+    timeout-minutes: 62
     # `lint-and-typecheck` lints and type-checks the OSS-only shape, which is
     # the ONLY shape any CI exercised before this job existed — and it is the
     # shape in which @qontinui/cloud-control registers nothing by design. So
@@ -765,8 +789,8 @@ jobs:
     # build.
     needs: [cloud-control-head]
     if: ${{ !cancelled() }}
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-16g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-16g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
     # No VITEST_MAX_WORKERS pin, and no "Fleet-noun vocabulary (pinned)" or
     # "Spawn contract (pinned)" step: nothing in this job runs vitest any more,
     # and those two steps' only readers are unit-test files, which moved with
@@ -841,7 +865,7 @@ jobs:
         working-directory: ./frontend
         run: npm run type-check
 
-      # The composed unit suite does not run in this job. It runs as the four
+      # The composed unit suite does not run in this job. It runs as the
       # `unit-composed` shards below, under their `Unit tests (composed)`
       # aggregate.
 
@@ -873,10 +897,11 @@ jobs:
       - name: Warn if the job is approaching its budget
         if: success()
         env:
-          # 21 of the 30-minute bound (70%), in whole minutes. Move it with
-          # `timeout-minutes`, and keep JOB_TIMEOUT_MINUTES equal to that.
-          SOFT_BUDGET_MINUTES: '21'
-          JOB_TIMEOUT_MINUTES: '30'
+          # 43 of the 62-minute bound (70%, rounded down), in whole minutes.
+          # Move it with `timeout-minutes`, and keep JOB_TIMEOUT_MINUTES equal
+          # to that.
+          SOFT_BUDGET_MINUTES: '43'
+          JOB_TIMEOUT_MINUTES: '62'
           # The per-site text the shared body interpolates.
           JOB_LABEL: Frontend CI composed cloud build
           BUDGET_STAKES: >-
@@ -912,7 +937,7 @@ jobs:
             echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: either make the job faster or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
           fi
 
-  # The composed unit suite as four parallel shards (plan
+  # The composed unit suite as parallel shards (plan
   # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
   # Phase 1, D1): `unit-oss`'s shape over the composed cloud shape. It ran
   # whole inside `composed-cloud-build` until then. Both lanes collect the
@@ -921,8 +946,8 @@ jobs:
   # cases run in one shape only, so neither lane's run is a superset of the
   # other's and both stay whole.
   #
-  # The shard count is 4 in three places that move together: this matrix, the
-  # `/4` of the test step's `--shard`, and `unit-composed-gate`'s
+  # The shard count is 6 in three places that move together: this matrix, the
+  # `/6` of the test step's `--shard`, and `unit-composed-gate`'s
   # EXPECTED_SHARDS. The job's name reads it from `strategy.job-total`, and the
   # gate's texts from EXPECTED_SHARDS. frontend/scripts/verify-unit-shards.test.mjs
   # asserts all of this, and that every `--bound-seconds` here is this job's
@@ -932,19 +957,19 @@ jobs:
     # One cloud-control commit for the whole composed lane: see
     # `cloud-control-head`.
     needs: [cloud-control-head]
-    # Per shard, as `unit-oss` (the plan's D4); the 1320 s that bound divides
-    # by four is this lane's own largest unit step.
-    timeout-minutes: 20
+    # Per shard, as `unit-oss` (the plan's D4, re-sized by its Phase 3): the
+    # slowest composed shard job over the same window took 1061 s (run
+    # 48923821876), under the OSS lane's 1153 s, so both lanes share 39.
+    timeout-minutes: 39
     # `composed-cloud-build`'s pools and class. A shard's own peak is not
-    # measured yet, and on the nawa arm the class does not narrow where it
-    # runs: every nawa unit is 60 GiB and carries every class up to ram-40g.
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-16g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
+    # measured yet; the class is the one that job declares.
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-16g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
     strategy:
       # fail-fast OFF, for the reason `unit-oss` gives.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       # As in `unit-oss`.
       VITEST_MAX_WORKERS: 3
@@ -961,7 +986,7 @@ jobs:
           persist-credentials: false
 
       # As `composed-cloud-build` has it: cloud-control's default branch at
-      # the one commit `cloud-control-head` read for this run, so the four
+      # the one commit `cloud-control-head` read for this run, so the six
       # shards and that job test the same cloud-control. It floats from run to
       # run, deliberately; plan
       # 2026-12-06-web-backend-ci-clones-its-sibling-repos-unpinned-so-a-sibling-break-reds-web-pull-requests
@@ -1015,13 +1040,13 @@ jobs:
           VITEST_SHARD_MANIFEST: unit-manifest.json
           VITEST_SHUFFLE_FILES_SEED: ${{ inputs.shuffle_seed }}
           SHARD: ${{ matrix.shard }}
-        run: npx vitest run --shard="${SHARD}/4" --reporter=default --reporter=github-actions --reporter=json --outputFile.json=unit-report.json
+        run: npx vitest run --shard="${SHARD}/6" --reporter=default --reporter=github-actions --reporter=json --outputFile.json=unit-report.json
 
       # As in `unit-oss`.
       - name: Unit shard line
         if: always()
         working-directory: ./frontend
-        run: node scripts/verify-unit-shards.mjs --shard-line --lane composed --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --bound-seconds 1200
+        run: node scripts/verify-unit-shards.mjs --shard-line --lane composed --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --bound-seconds 2340
 
       # `unit-composed-gate`'s input; kept 14 days, as in `unit-oss`.
       - name: Upload the shard's manifest, report and timing
@@ -1044,12 +1069,14 @@ jobs:
     needs: [unit-composed]
     # Required, as in `unit-oss-gate`: a skipped check is not a red one.
     if: always()
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
-    timeout-minutes: 5
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    # max(5, 2 x the loaded maximum): the slowest gate over the plan's
+    # Phase 3 window took 198 s (run 49803193833), 2 x 3.3 min = 6.6, so 7.
+    timeout-minutes: 7
     env:
       # `unit-composed`'s matrix length: see the note above that job.
-      EXPECTED_SHARDS: '4'
+      EXPECTED_SHARDS: '6'
 
     steps:
       - name: Assert every shard succeeded
@@ -1102,7 +1129,7 @@ jobs:
         env:
           WRITE_DURATIONS: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'test-durations.proposed.json' || '' }}
         run: |
-          args=(--lane composed --expected "$EXPECTED_SHARDS" --bound-seconds 1200)
+          args=(--lane composed --expected "$EXPECTED_SHARDS" --bound-seconds 2340)
           if [ -n "$WRITE_DURATIONS" ]; then
             args+=(--write-durations "$WRITE_DURATIONS")
           fi

@@ -2713,6 +2713,10 @@
                 "type": "string"
               },
               {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -2755,6 +2759,10 @@
                   "role_closes_agent_lane",
                   "at_capacity"
                 ],
+                "type": "string"
+              },
+              {
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -2805,6 +2813,10 @@
                 "type": "string"
               },
               {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -2848,6 +2860,10 @@
                   "role_closes_agent_lane",
                   "at_capacity"
                 ],
+                "type": "string"
+              },
+              {
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -17084,308 +17100,6 @@
           }
         },
         "title": "DescriptionUpdate",
-        "type": "object"
-      },
-      "DesignPolicyCreate": {
-        "description": "Schema for creating a design policy.",
-        "properties": {
-          "applies_to": {
-            "default": "",
-            "maxLength": 255,
-            "title": "Applies To",
-            "type": "string"
-          },
-          "category": {
-            "default": "",
-            "maxLength": 50,
-            "title": "Category",
-            "type": "string"
-          },
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "enforcement": {
-            "default": "",
-            "title": "Enforcement",
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 255,
-            "title": "Name",
-            "type": "string"
-          },
-          "principle": {
-            "default": "",
-            "title": "Principle",
-            "type": "string"
-          },
-          "rationale": {
-            "default": "",
-            "title": "Rationale",
-            "type": "string"
-          },
-          "severity": {
-            "default": "info",
-            "enum": [
-              "info",
-              "warning",
-              "error"
-            ],
-            "title": "Severity",
-            "type": "string"
-          },
-          "slug": {
-            "maxLength": 100,
-            "title": "Slug",
-            "type": "string"
-          },
-          "sort_order": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Sort Order",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "slug",
-          "name"
-        ],
-        "title": "DesignPolicyCreate",
-        "type": "object"
-      },
-      "DesignPolicyListResponse": {
-        "description": "List response for design policies.",
-        "properties": {
-          "count": {
-            "title": "Count",
-            "type": "integer"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/DesignPolicyResponse"
-            },
-            "title": "Items",
-            "type": "array"
-          }
-        },
-        "required": [
-          "items",
-          "count"
-        ],
-        "title": "DesignPolicyListResponse",
-        "type": "object"
-      },
-      "DesignPolicyResponse": {
-        "description": "Response schema for a design policy.",
-        "properties": {
-          "applies_to": {
-            "default": "",
-            "maxLength": 255,
-            "title": "Applies To",
-            "type": "string"
-          },
-          "category": {
-            "default": "",
-            "maxLength": 50,
-            "title": "Category",
-            "type": "string"
-          },
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
-          },
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "enforcement": {
-            "default": "",
-            "title": "Enforcement",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "is_built_in": {
-            "title": "Is Built In",
-            "type": "boolean"
-          },
-          "name": {
-            "maxLength": 255,
-            "title": "Name",
-            "type": "string"
-          },
-          "principle": {
-            "default": "",
-            "title": "Principle",
-            "type": "string"
-          },
-          "rationale": {
-            "default": "",
-            "title": "Rationale",
-            "type": "string"
-          },
-          "severity": {
-            "default": "info",
-            "enum": [
-              "info",
-              "warning",
-              "error"
-            ],
-            "title": "Severity",
-            "type": "string"
-          },
-          "slug": {
-            "maxLength": 100,
-            "title": "Slug",
-            "type": "string"
-          },
-          "sort_order": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Sort Order",
-            "type": "integer"
-          },
-          "tenant_id": {
-            "format": "uuid",
-            "title": "Tenant Id",
-            "type": "string"
-          },
-          "updated_at": {
-            "title": "Updated At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "slug",
-          "name",
-          "id",
-          "tenant_id",
-          "is_built_in",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "DesignPolicyResponse",
-        "type": "object"
-      },
-      "DesignPolicyUpdate": {
-        "description": "Schema for updating a design policy (all fields optional).",
-        "properties": {
-          "applies_to": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Applies To"
-          },
-          "category": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category"
-          },
-          "enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Enabled"
-          },
-          "enforcement": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Enforcement"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "principle": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Principle"
-          },
-          "rationale": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rationale"
-          },
-          "severity": {
-            "anyOf": [
-              {
-                "enum": [
-                  "info",
-                  "warning",
-                  "error"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Severity"
-          },
-          "sort_order": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sort Order"
-          }
-        },
-        "title": "DesignPolicyUpdate",
         "type": "object"
       },
       "DesignRefComparisonCreate": {
@@ -39127,6 +38841,10 @@
                 "type": "string"
               },
               {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -40671,6 +40389,18 @@
         "additionalProperties": false,
         "description": "``extra='forbid'``: a stray ``label_source`` is a 422, not ignored.",
         "properties": {
+          "claude_code_session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claude Code Session Id"
+          },
           "intervention_id": {
             "format": "uuid",
             "title": "Intervention Id",
@@ -40678,6 +40408,18 @@
           },
           "label_kind": {
             "$ref": "#/components/schemas/LabelKind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           },
           "operator_label": {
             "anyOf": [
@@ -40688,6 +40430,18 @@
                 "type": "null"
               }
             ]
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
           }
         },
         "required": [
@@ -44288,6 +44042,21 @@
           "actual_end": {
             "$ref": "#/components/schemas/Resolved_date_"
           },
+          "actual_end_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "shipped",
+                  "attested"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual End Basis"
+          },
           "actual_start": {
             "$ref": "#/components/schemas/Resolved_date_"
           },
@@ -44448,16 +44217,24 @@
             "type": "string"
           },
           "reason": {
-            "enum": [
-              "not_a_paired_device",
-              "offline",
-              "missing_capabilities",
-              "drained",
-              "role_closes_agent_lane",
-              "at_capacity"
+            "anyOf": [
+              {
+                "enum": [
+                  "not_a_paired_device",
+                  "offline",
+                  "missing_capabilities",
+                  "drained",
+                  "role_closes_agent_lane",
+                  "at_capacity"
+                ],
+                "type": "string"
+              },
+              {
+                "minLength": 1,
+                "type": "string"
+              }
             ],
-            "title": "Reason",
-            "type": "string"
+            "title": "Reason"
           }
         },
         "required": [
@@ -53583,21 +53360,6 @@
         "title": "ReposApplyDispatchResponse",
         "type": "object"
       },
-      "ResendDeviceVerificationRequest": {
-        "description": "Request to resend device verification email.",
-        "properties": {
-          "device_id": {
-            "format": "uuid",
-            "title": "Device Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "device_id"
-        ],
-        "title": "ResendDeviceVerificationRequest",
-        "type": "object"
-      },
       "ResolveRequest": {
         "description": "Request body for resolving an issue.",
         "properties": {
@@ -53651,6 +53413,10 @@
                   "role_closes_agent_lane",
                   "at_capacity"
                 ],
+                "type": "string"
+              },
+              {
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -53746,6 +53512,7 @@
                   "not_declared",
                   "not_recorded",
                   "ship_retracted",
+                  "attestation_retracted",
                   "tenant_mismatch",
                   "unparseable",
                   "truncated",
@@ -53827,6 +53594,7 @@
                   "not_declared",
                   "not_recorded",
                   "ship_retracted",
+                  "attestation_retracted",
                   "tenant_mismatch",
                   "unparseable",
                   "truncated",
@@ -53914,6 +53682,7 @@
                   "not_declared",
                   "not_recorded",
                   "ship_retracted",
+                  "attestation_retracted",
                   "tenant_mismatch",
                   "unparseable",
                   "truncated",
@@ -54002,6 +53771,7 @@
                   "not_declared",
                   "not_recorded",
                   "ship_retracted",
+                  "attestation_retracted",
                   "tenant_mismatch",
                   "unparseable",
                   "truncated",
@@ -54083,6 +53853,7 @@
                   "not_declared",
                   "not_recorded",
                   "ship_retracted",
+                  "attestation_retracted",
                   "tenant_mismatch",
                   "unparseable",
                   "truncated",
@@ -54166,6 +53937,7 @@
                   "not_declared",
                   "not_recorded",
                   "ship_retracted",
+                  "attestation_retracted",
                   "tenant_mismatch",
                   "unparseable",
                   "truncated",
@@ -54251,6 +54023,7 @@
                   "not_declared",
                   "not_recorded",
                   "ship_retracted",
+                  "attestation_retracted",
                   "tenant_mismatch",
                   "unparseable",
                   "truncated",
@@ -54336,6 +54109,7 @@
                   "not_declared",
                   "not_recorded",
                   "ship_retracted",
+                  "attestation_retracted",
                   "tenant_mismatch",
                   "unparseable",
                   "truncated",
@@ -82184,9 +81958,174 @@
         ]
       }
     },
+    "/api/v1/admin/coord/overlord/interventions": {
+      "get": {
+        "description": "Proxy coord's ``GET /coord/overlord/interventions`` for the ledger page.\n\nAnswers coord's page untouched: ``{ok, interventions, total_matching,\ntruncated, limit, offset}``, newest observation first, each entry one\nintervention's NEWEST row flattened beside its ``history`` (oldest first),\n``history_len`` and ``history_truncated``. Filters apply to each chain's\nnewest row (``unlabelled=true``: that row carries no label).",
+        "operationId": "api_v1_admin_coord_overlord_interventions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "claude_code_session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Claude Code Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stop_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stop Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "verb",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Verb"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unlabelled",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unlabelled"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "List Overlord Interventions",
+        "tags": [
+          "overlord"
+        ]
+      }
+    },
     "/api/v1/admin/coord/overlord/labels": {
       "post": {
-        "description": "Append the operator's label to an intervention; return coord's new row.",
+        "description": "Append the operator's label to an intervention; return coord's new row.\n\nWith a ``note`` the answer also carries ``note_stored``, and on ``false``\n``note_refused`` (coord's ``{error, field}``): the label landed without it.",
         "operationId": "api_v1_admin_coord_overlord_labels_post",
         "requestBody": {
           "content": {
@@ -85280,26 +85219,6 @@
         ]
       }
     },
-    "/api/v1/analytics/download": {
-      "post": {
-        "description": "Track runner download events (public endpoint, no auth required)\n\nPrivacy-friendly approach:\n- IP addresses are anonymized (last octet removed for IPv4)\n- A separate hash is stored for counting unique downloads\n- User agent is captured for browser/OS statistics\n- No cookies or fingerprinting used",
-        "operationId": "api_v1_analytics_download_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Track Download",
-        "tags": [
-          "analytics"
-        ]
-      }
-    },
     "/api/v1/analytics/metrics": {
       "get": {
         "description": "Get detailed metrics for the current user\n\nQuery params:\n    - metric_type: Filter by metric type (api_call, project_created, etc.)\n    - days: Number of days to look back (default 7)\n\nReturns:\n    List of metrics with timestamps and values",
@@ -86386,56 +86305,6 @@
         ]
       }
     },
-    "/api/v1/auth/resend-device-verification": {
-      "post": {
-        "description": "Resend device verification email.\n\nRate limited to 3 attempts per 5 minutes to prevent email spam.\n\nArgs:\n    request_data: Contains device_id to resend verification for\n\nReturns:\n    Success message if email sent",
-        "operationId": "api_v1_auth_resend_device_verification_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResendDeviceVerificationRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Resend Device Verification Api V1 Auth Resend Device Verification Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Resend Device Verification",
-        "tags": [
-          "auth",
-          "auth"
-        ]
-      }
-    },
     "/api/v1/auth/users/me": {
       "get": {
         "operationId": "api_v1_auth_users_me_get",
@@ -86735,52 +86604,6 @@
         "tags": [
           "auth",
           "users"
-        ]
-      }
-    },
-    "/api/v1/auth/verify-device/{token}": {
-      "get": {
-        "description": "Verify a device using a verification token from email.\n\nArgs:\n    token: Verification token from email link\n\nReturns:\n    Success message if device verified",
-        "operationId": "api_v1_auth_verify_device_token_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "title": "Token",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Verify Device Api V1 Auth Verify Device  Token  Get",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Verify Device",
-        "tags": [
-          "auth",
-          "auth"
         ]
       }
     },
@@ -93444,199 +93267,6 @@
         "summary": "Get Confidence Histogram",
         "tags": [
           "training-datasets"
-        ]
-      }
-    },
-    "/api/v1/design-policies/": {
-      "get": {
-        "operationId": "api_v1_design_policies_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DesignPolicyListResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "List design policies for the caller's tenant",
-        "tags": [
-          "design-policies"
-        ]
-      },
-      "post": {
-        "operationId": "api_v1_design_policies_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DesignPolicyCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DesignPolicyResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Create a custom design policy",
-        "tags": [
-          "design-policies"
-        ]
-      }
-    },
-    "/api/v1/design-policies/reset": {
-      "post": {
-        "operationId": "api_v1_design_policies_reset_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DesignPolicyListResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Reset design policies to the built-in defaults",
-        "tags": [
-          "design-policies"
-        ]
-      }
-    },
-    "/api/v1/design-policies/{policy_id}": {
-      "delete": {
-        "operationId": "api_v1_design_policies_policy_id_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "policy_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Policy Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Delete a custom design policy",
-        "tags": [
-          "design-policies"
-        ]
-      },
-      "put": {
-        "operationId": "api_v1_design_policies_policy_id_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "policy_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Policy Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DesignPolicyUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DesignPolicyResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Update a design policy",
-        "tags": [
-          "design-policies"
         ]
       }
     },

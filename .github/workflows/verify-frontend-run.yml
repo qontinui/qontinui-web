@@ -3,12 +3,13 @@ name: Verify Frontend Deploy (run)
 # Post-deploy behavioral smoke for the qontinui-web FRONTEND + auto-rollback.
 #
 # The frontend has no GitHub Actions deploy workflow: it auto-deploys via
-# Vercel's Git integration (vercel.json `git.deploymentEnabled: true`), which
-# builds a PRODUCTION deployment for each push to main. This workflow runs on
-# that same push, waits for Vercel's production deployment of the pushed
-# commit to reach READY, and then hangs a behavioral smoke off it -- the
-# frontend half of replacing the removed manual deploy gate (the backend half
-# is the behavioral smoke + circuit-breaker rollback in deploy-web.yml).
+# Vercel's Git integration (`frontend/vercel.json` `git.deploymentEnabled`,
+# `main`: true), which builds a PRODUCTION deployment for each push to main.
+# This workflow runs on that same push, waits for Vercel's production
+# deployment of the pushed commit to reach READY, and then hangs a
+# behavioral smoke off it -- the frontend half of replacing the removed
+# manual deploy gate (the backend half is the behavioral smoke +
+# circuit-breaker rollback in deploy-web.yml).
 #
 # What the smoke checks: it drives a headless Chromium over the app's PUBLIC
 # routes on the freshly-deployed prod URL and asserts the SAME run-level

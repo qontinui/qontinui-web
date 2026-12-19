@@ -63,15 +63,25 @@ from pathlib import Path
 #: ``InvalidRequest.detail``, a dataclass attribute this syntactic detector does
 #: not count (device_bridge_ws.py 8 -> 7, runner_relay.py 0). Moving it to
 #: ``refusal_error`` belongs in its own change.
-#: 785: the line above says 788 but the pinned value was 785; the 3-refusal
-#: difference came from main-side changes that recorded no note here.
-#: 759 (from 785), plan 2026-11-06-verification-stores-nothing-writes-are-
+#: 785 (from 788), f69c1a00c: the three bare refusals of the deleted
+#: mock-execute and PDF report routes. A deletion, not a conversion.
+#: 782 (from 785), plan 2026-11-19-design-surface-defects-and-stale-records-
+#: found-by-the-design-loop-study Phase 2: the three bare refusals of the
+#: design-policy routes left with them when the routes were deleted (the
+#: design_policies table itself is dropped by a later revision, once this
+#: code removal is deployed). A deletion, not a conversion. (Measured as 786 from
+#: 789 on #2324's own base; rebased onto main's 785 by its adoption.)
+#: 779 (from 782), 2026-12-19, plan 2026-12-07-the-factory-arq-path-enqueues-
+#: into-a-queue-nothing-reads Phase 2: the three bare refusals of
+#: ``endpoints/auth/verification.py`` left with the file when the
+#: device-verification routes were deleted. A deletion, not a conversion.
+#: 753 (from 779), plan 2026-11-06-verification-stores-nothing-writes-are-
 #: deleted-and-their-open-write-doors-close Phase 3: the 26 bare refusals of the deleted
 #: writer-less testing store (``endpoints/testing/deps.py`` 4,
 #: ``query_endpoints.py`` 1, ``runner_endpoints.py`` 2, ``visual_baselines.py``
 #: 11, ``visual_comparison.py`` 8) left with their files. A deletion, not a
 #: conversion.
-BASELINE = 759
+BASELINE = 753
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
