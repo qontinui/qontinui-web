@@ -129,6 +129,10 @@ describe("the provider-reported spend on the Costs page", () => {
 
   it("sits on the same page, beside the ledger's sections", async () => {
     render(<CostsPage />);
+    // "As the providers report it" renders while the spend summary is still
+    // loading, and every section below it renders after its own read settles,
+    // so each heading is awaited rather than read synchronously (a sync read
+    // lost that race on a loaded CI shard).
     await screen.findByRole("heading", { name: "As the providers report it" });
     for (const title of [
       "Day by day",
@@ -140,7 +144,7 @@ describe("the provider-reported spend on the Costs page", () => {
       "Costs",
       "By category",
     ]) {
-      expect(screen.getByRole("heading", { name: title })).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: title })).toBeTruthy();
     }
   });
 

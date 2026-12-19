@@ -310,7 +310,7 @@ What remains is not a gap but a **symmetric coupling**, and it is intended:
 Neither job pins a SHA, deliberately — a pin would make each gate go stale
 silently, and drift against the other repo's `main` is the thing they exist to
 report. (qontinui-web reads cloud-control's `main` once per run, in the
-`cloud-control-head` job, so its composed build and all four composed unit
+`cloud-control-head` job, so its composed build and all six composed unit
 shards test the same commit: one read of the moving branch, not a pin.) The
 consequence is that a route addition is red on both sides at once
 until one lands, which is why _Adding a route_ still says to land cloud-control
@@ -564,8 +564,8 @@ before adding a step, because two of the cells that look like coverage are not.
 
 | Lane                                                      | Shape             | lint               | type-check                           | unit tests                                                                           | build |
 | --------------------------------------------------------- | ----------------- | ------------------ | ------------------------------------ | ------------------------------------------------------------------------------------ | ----- |
-| **qontinui-web** Actions — `lint-and-typecheck`           | OSS-only          | ✅                 | ✅                                   | ✅ in its own jobs: four `unit-oss` shards, one verdict `Unit tests (OSS)`           | —     |
-| **qontinui-web** Actions — `composed-cloud-build`         | composed          | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ in its own jobs: four `unit-composed` shards, one verdict `Unit tests (composed)` | ✅    |
+| **qontinui-web** Actions — `lint-and-typecheck`           | OSS-only          | ✅                 | ✅                                   | ✅ in its own jobs: six `unit-oss` shards, one verdict `Unit tests (OSS)`            | —     |
+| **qontinui-web** Actions — `composed-cloud-build`         | composed          | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ in its own jobs: six `unit-composed` shards, one verdict `Unit tests (composed)`  | ✅    |
 | **qontinui-web** local-CI (`.qontinui/ci.toml`)           | both, in sequence | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅                                                                                   | ✅    |
 | **qontinui-cloud-control** Actions — `composed-typecheck` | composed          | —                  | ✅                                   | ✅                                                                                   | —     |
 | **qontinui-cloud-control** local-CI (`.qontinui/ci.toml`) | —                 | —                  | —                                    | —                                                                                    | —     |
@@ -593,20 +593,24 @@ route that should exist but stay unmounted goes in that test's `UNMOUNTED` list.
 
 ### Two things that look like coverage and are not
 
-**1. Lint never reaches cloud-control's sources, in any lane.** `.eslintrc.json`
-`ignorePatterns` contains `"node_modules/"`, and the overlay links the package
-to exactly `frontend/node_modules/@qontinui/cloud-control`. The `@cloud/*` alias
-does not change this — ESLint takes its file set from directory globs, never
-from the module graph, so an alias changes _resolution_ and not _which files are
-linted_. Type-check is different precisely because `tsc` follows imports.
+**1. Lint never reaches cloud-control's sources, in any lane.** `npm run lint`
+runs the ESLint CLI over `src/`, then `lint:config` over `next.config.mjs`,
+`config/` and `scripts/`. The overlay links the package to exactly
+`frontend/node_modules/@qontinui/cloud-control`, which is in none of those, and
+flat config ignores `**/node_modules/` (`eslint.config.mjs` lists
+`node_modules/**` as well). The `@cloud/*` alias does not change this — ESLint
+takes its file set from directory globs, never from the module graph, so an
+alias changes _resolution_ and not _which files are linted_. Type-check is
+different precisely because `tsc` follows imports.
 
 **2. `Lint (composed)` is therefore a duplicate of the OSS `Lint`** — the same
-file set, the same rules, and no type-aware rules configured (`.eslintrc.json`
-extends `next/core-web-vitals` + `next/typescript` and sets no
-`parserOptions.project`). It cannot report anything the OSS lint did not. It is
-kept for now because a symmetric job list is easier to reason about than an
-asymmetric one, and it costs seconds — but it is a removal candidate, and if it
-goes it must go from `.qontinui/ci.toml` in the same PR.
+file set, the same rules, and no type-aware rules configured
+(`eslint.config.mjs` spreads eslint-config-next's `core-web-vitals` and
+`typescript` configs and sets no `parserOptions.project`). It cannot report
+anything the OSS lint did not. It is kept for now because a symmetric job list
+is easier to reason about than an asymmetric one, and it costs seconds — but it
+is a removal candidate, and if it goes it must go from `.qontinui/ci.toml` in
+the same PR.
 
 ### The local-CI lane
 

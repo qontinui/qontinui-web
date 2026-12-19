@@ -2439,6 +2439,10 @@
                 "type": "string"
               },
               {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -2481,6 +2485,10 @@
                   "role_closes_agent_lane",
                   "at_capacity"
                 ],
+                "type": "string"
+              },
+              {
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -2531,6 +2539,10 @@
                 "type": "string"
               },
               {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -2574,6 +2586,10 @@
                   "role_closes_agent_lane",
                   "at_capacity"
                 ],
+                "type": "string"
+              },
+              {
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -40528,6 +40544,10 @@
                 "type": "string"
               },
               {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -42043,6 +42063,18 @@
         "additionalProperties": false,
         "description": "``extra='forbid'``: a stray ``label_source`` is a 422, not ignored.",
         "properties": {
+          "claude_code_session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claude Code Session Id"
+          },
           "intervention_id": {
             "format": "uuid",
             "title": "Intervention Id",
@@ -42050,6 +42082,18 @@
           },
           "label_kind": {
             "$ref": "#/components/schemas/LabelKind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           },
           "operator_label": {
             "anyOf": [
@@ -42060,6 +42104,18 @@
                 "type": "null"
               }
             ]
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
           }
         },
         "required": [
@@ -45835,16 +45891,24 @@
             "type": "string"
           },
           "reason": {
-            "enum": [
-              "not_a_paired_device",
-              "offline",
-              "missing_capabilities",
-              "drained",
-              "role_closes_agent_lane",
-              "at_capacity"
+            "anyOf": [
+              {
+                "enum": [
+                  "not_a_paired_device",
+                  "offline",
+                  "missing_capabilities",
+                  "drained",
+                  "role_closes_agent_lane",
+                  "at_capacity"
+                ],
+                "type": "string"
+              },
+              {
+                "minLength": 1,
+                "type": "string"
+              }
             ],
-            "title": "Reason",
-            "type": "string"
+            "title": "Reason"
           }
         },
         "required": [
@@ -54978,6 +55042,10 @@
                   "role_closes_agent_lane",
                   "at_capacity"
                 ],
+                "type": "string"
+              },
+              {
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -83985,9 +84053,174 @@
         ]
       }
     },
+    "/api/v1/admin/coord/overlord/interventions": {
+      "get": {
+        "description": "Proxy coord's ``GET /coord/overlord/interventions`` for the ledger page.\n\nAnswers coord's page untouched: ``{ok, interventions, total_matching,\ntruncated, limit, offset}``, newest observation first, each entry one\nintervention's NEWEST row flattened beside its ``history`` (oldest first),\n``history_len`` and ``history_truncated``. Filters apply to each chain's\nnewest row (``unlabelled=true``: that row carries no label).",
+        "operationId": "api_v1_admin_coord_overlord_interventions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "claude_code_session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Claude Code Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stop_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stop Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "verb",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Verb"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unlabelled",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unlabelled"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "List Overlord Interventions",
+        "tags": [
+          "overlord"
+        ]
+      }
+    },
     "/api/v1/admin/coord/overlord/labels": {
       "post": {
-        "description": "Append the operator's label to an intervention; return coord's new row.",
+        "description": "Append the operator's label to an intervention; return coord's new row.\n\nWith a ``note`` the answer also carries ``note_stored``, and on ``false``\n``note_refused`` (coord's ``{error, field}``): the label landed without it.",
         "operationId": "api_v1_admin_coord_overlord_labels_post",
         "requestBody": {
           "content": {

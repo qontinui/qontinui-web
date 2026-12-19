@@ -30,6 +30,8 @@ export const loginFormSchema = z.object({
 });
 
 export type LoginFormData = z.infer<typeof loginFormSchema>;
+// What the form holds before the resolver applies remember_me's default.
+export type LoginFormInput = z.input<typeof loginFormSchema>;
 
 export const registerFormSchema = z
   .object({

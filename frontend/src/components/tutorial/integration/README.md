@@ -123,7 +123,7 @@ Component that monitors conditions and auto-triggers tutorials.
 
 ```tsx
 import { TutorialTrigger } from "@/components/tutorial/integration";
-import { tutorials } from "@/data/tutorials";
+import { tutorials } from "@/components/tutorial";
 
 function App() {
   return (
@@ -186,7 +186,7 @@ UI component for browsing and launching tutorials.
 ```tsx
 import { useState } from "react";
 import { TutorialMenu } from "@/components/tutorial/integration";
-import { tutorials } from "@/data/tutorials";
+import { tutorials } from "@/components/tutorial";
 
 function HelpMenu() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -252,7 +252,7 @@ Here's a complete example integrating all components:
 import { TutorialProvider } from "@/components/tutorial/integration";
 import { TutorialTrigger } from "@/components/tutorial/integration";
 import "@/components/tutorial/integration/tutorial-targets.css";
-import { tutorials } from "@/data/tutorials";
+import { tutorials } from "@/components/tutorial";
 
 function App() {
   return (
@@ -266,7 +266,7 @@ function App() {
 // MainLayout.tsx
 import { useState } from "react";
 import { TutorialMenu } from "@/components/tutorial/integration";
-import { tutorials } from "@/data/tutorials";
+import { tutorials } from "@/components/tutorial";
 
 function MainLayout() {
   const [menuOpen, setMenuOpen] = useState(false);

@@ -286,13 +286,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      # Node 20 was the sole entry of the old job's `node-version` matrix; it
-      # is pinned here rather than exposed as an input nobody varies.
-      - name: Set up Node.js 20
+      # Node 22, as in every other workflow here: katex 0.18.5 and later
+      # depend on commander 15, which declares node >=22.12.0. Pinned here
+      # rather than exposed as an input nobody varies.
+      - name: Set up Node.js 22
         id: setup_node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: 20
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
@@ -1486,14 +1487,14 @@ jobs:
             Self-hosted: host provisioned|${{ steps.host_provisioned.outcome }}|${{ steps.host_provisioned.conclusion }}
             Clone sibling dependencies|${{ steps.siblings.outcome }}|${{ steps.siblings.conclusion }}
             Set up Python|${{ steps.setup_python.outcome }}|${{ steps.setup_python.conclusion }}
-            Set up Node.js 20|${{ steps.setup_node.outcome }}|${{ steps.setup_node.conclusion }}
+            Set up Node.js 22|${{ steps.setup_node.outcome }}|${{ steps.setup_node.conclusion }}
             Install Playwright browser system deps (apt)|${{ steps.apt_playwright.outcome }}|${{ steps.apt_playwright.conclusion }}
             Install postgresql-client|${{ steps.apt_psql.outcome }}|${{ steps.apt_psql.conclusion }}
           VERDICT_STEPS: |
             Create runner schema|${{ steps.runner_schema.outcome }}|${{ steps.runner_schema.conclusion }}
             Run database migrations|${{ steps.migrations.outcome }}|${{ steps.migrations.conclusion }}
             Run frontend E2E tests|${{ steps.e2e_tests.outcome }}|${{ steps.e2e_tests.conclusion }}
-          # Plus the frontend lockfile: `Set up Node.js 20` caches on
+          # Plus the frontend lockfile: `Set up Node.js 22` caches on
           # frontend/package-lock.json (and fails when it is missing), and
           # `apt_playwright` runs `npx playwright install-deps chromium` from
           # ./frontend, so its apt package list follows the Playwright version
