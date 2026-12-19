@@ -88,4 +88,4 @@ jobs:
         # Exits 1 naming each colliding group (full paths, or TS/JS module
         # stems), and 2 if the index came back empty or git itself errored — a
         # scan that proved nothing is an unknown, never a pass.
-        run: python scripts/ci/check_path_case_collisions.py
+        run: python3 scripts/ci/check_path_case_collisions.py

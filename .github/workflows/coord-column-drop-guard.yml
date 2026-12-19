@@ -169,4 +169,4 @@ jobs:
         # drop in the diff — exits 0 offline.
         env:
           BASE_REF: ${{ steps.base.outputs.base }}
-        run: python scripts/ci/check_coord_column_drops.py --base-ref "${BASE_REF}"
+        run: python3 scripts/ci/check_coord_column_drops.py --base-ref "${BASE_REF}"

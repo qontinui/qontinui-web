@@ -84,4 +84,4 @@ jobs:
       - name: Scan backend/app for qontinui.* boundary violations
         # Exits 1 on a violation and 2 if it scanned nothing — a gate that
         # passed because its input set was empty is not a pass.
-        run: python scripts/ci/check_web_boundary.py
+        run: python3 scripts/ci/check_web_boundary.py

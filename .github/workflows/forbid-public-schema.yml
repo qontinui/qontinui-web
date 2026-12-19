@@ -80,4 +80,4 @@ jobs:
         # Exits 1 on a forbidden reference, and 2 if the pathspec set selected
         # no tracked files or `git grep` itself errored — the shell original
         # ended in `|| true`, which turned both of those into a silent pass.
-        run: python scripts/ci/check_forbidden_public_schema.py
+        run: python3 scripts/ci/check_forbidden_public_schema.py

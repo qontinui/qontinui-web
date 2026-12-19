@@ -156,4 +156,4 @@ jobs:
         # fetched above — and 2 when the scan proved nothing: no revision
         # files, no parseable revisions, or a zero-head chain (a cycle). None
         # of those are a pass.
-        run: python scripts/ci/count_alembic_heads.py --baseline-ref origin/main
+        run: python3 scripts/ci/count_alembic_heads.py --baseline-ref origin/main

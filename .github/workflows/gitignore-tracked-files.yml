@@ -82,4 +82,4 @@ jobs:
         # Exits 1 naming each offending path and the .gitignore line that
         # matches it, and 2 if the index came back empty or git itself errored —
         # a scan that proved nothing is an unknown, never a pass.
-        run: python scripts/ci/check_tracked_ignored.py
+        run: python3 scripts/ci/check_tracked_ignored.py
