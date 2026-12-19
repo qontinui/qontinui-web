@@ -196,31 +196,13 @@ class DeviceSessionService:
         """
         Mark a device as trusted.
 
-        If DEVICE_VERIFICATION_REQUIRED_FOR_TRUSTED is enabled,
-        the device must be email verified before it can be trusted.
-
         Args:
             db: Database session
             device_session: DeviceSession to trust
 
         Returns:
             Updated DeviceSession
-
-        Raises:
-            ValueError: If device verification is required but device is not verified
         """
-        from app.core.config import settings
-
-        # Check if verification is required before trusting
-        if (
-            settings.DEVICE_VERIFICATION_REQUIRED_FOR_TRUSTED
-            and not device_session.email_verified
-        ):
-            raise ValueError(
-                "Device must be email verified before it can be marked as trusted. "
-                "Please verify the device via email first."
-            )
-
         device_session.is_trusted = True
         await db.commit()
         await db.refresh(device_session)

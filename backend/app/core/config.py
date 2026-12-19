@@ -518,12 +518,6 @@ class Settings(BaseSettings):
         description="Cron schedule for cleanup jobs (format: minute hour day month weekday)",
     )
 
-    # Device verification settings
-    DEVICE_VERIFICATION_REQUIRED_FOR_TRUSTED: bool = Field(
-        default=True,
-        description="Device must be verified before it can be marked as trusted",
-    )
-
     # Runner token settings
     RUNNER_TOKEN_DEFAULT_EXPIRY_DAYS: int = Field(
         default=90,

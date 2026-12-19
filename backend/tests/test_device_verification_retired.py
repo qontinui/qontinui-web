@@ -206,3 +206,13 @@ def test_require_device_verification_setting_is_gone() -> None:
     assert "REQUIRE_DEVICE_VERIFICATION" not in Settings.model_fields, (
         "Settings declares REQUIRE_DEVICE_VERIFICATION again; nothing reads it"
     )
+
+
+def test_trust_device_has_no_email_verification_gate() -> None:
+    """The verify-by-email flow is gone, so trusting must not demand it."""
+    from app.core.config import Settings
+
+    assert "DEVICE_VERIFICATION_REQUIRED_FOR_TRUSTED" not in Settings.model_fields, (
+        "Settings declares DEVICE_VERIFICATION_REQUIRED_FOR_TRUSTED again; "
+        "with no way to verify a device, trusting would always fail"
+    )
