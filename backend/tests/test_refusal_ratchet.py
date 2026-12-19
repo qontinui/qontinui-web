@@ -71,7 +71,11 @@ from pathlib import Path
 #: design_policies table itself is dropped by a later revision, once this
 #: code removal is deployed). A deletion, not a conversion. (Measured as 786 from
 #: 789 on #2324's own base; rebased onto main's 785 by its adoption.)
-BASELINE = 782
+#: 779 (from 782), 2026-12-19, plan 2026-12-07-the-factory-arq-path-enqueues-
+#: into-a-queue-nothing-reads Phase 2: the three bare refusals of
+#: ``endpoints/auth/verification.py`` left with the file when the
+#: device-verification routes were deleted. A deletion, not a conversion.
+BASELINE = 779
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

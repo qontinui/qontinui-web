@@ -54765,21 +54765,6 @@
         "title": "ReposApplyDispatchResponse",
         "type": "object"
       },
-      "ResendDeviceVerificationRequest": {
-        "description": "Request to resend device verification email.",
-        "properties": {
-          "device_id": {
-            "format": "uuid",
-            "title": "Device Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "device_id"
-        ],
-        "title": "ResendDeviceVerificationRequest",
-        "type": "object"
-      },
       "ResolveRequest": {
         "description": "Request body for resolving an issue.",
         "properties": {
@@ -87615,56 +87600,6 @@
         ]
       }
     },
-    "/api/v1/auth/resend-device-verification": {
-      "post": {
-        "description": "Resend device verification email.\n\nRate limited to 3 attempts per 5 minutes to prevent email spam.\n\nArgs:\n    request_data: Contains device_id to resend verification for\n\nReturns:\n    Success message if email sent",
-        "operationId": "api_v1_auth_resend_device_verification_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResendDeviceVerificationRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Resend Device Verification Api V1 Auth Resend Device Verification Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Resend Device Verification",
-        "tags": [
-          "auth",
-          "auth"
-        ]
-      }
-    },
     "/api/v1/auth/users/me": {
       "get": {
         "operationId": "api_v1_auth_users_me_get",
@@ -87964,52 +87899,6 @@
         "tags": [
           "auth",
           "users"
-        ]
-      }
-    },
-    "/api/v1/auth/verify-device/{token}": {
-      "get": {
-        "description": "Verify a device using a verification token from email.\n\nArgs:\n    token: Verification token from email link\n\nReturns:\n    Success message if device verified",
-        "operationId": "api_v1_auth_verify_device_token_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "title": "Token",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Verify Device Api V1 Auth Verify Device  Token  Get",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Verify Device",
-        "tags": [
-          "auth",
-          "auth"
         ]
       }
     },

@@ -1862,34 +1862,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/resend-device-verification": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Resend Device Verification
-         * @description Resend device verification email.
-         *
-         *     Rate limited to 3 attempts per 5 minutes to prevent email spam.
-         *
-         *     Args:
-         *         request_data: Contains device_id to resend verification for
-         *
-         *     Returns:
-         *         Success message if email sent
-         */
-        post: operations["api_v1_auth_resend_device_verification_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/auth/users/me": {
         parameters: {
             query?: never;
@@ -1925,32 +1897,6 @@ export interface paths {
         head?: never;
         /** Users:Patch User */
         patch: operations["api_v1_auth_users_id_patch"];
-        trace?: never;
-    };
-    "/api/v1/auth/verify-device/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Verify Device
-         * @description Verify a device using a verification token from email.
-         *
-         *     Args:
-         *         token: Verification token from email link
-         *
-         *     Returns:
-         *         Success message if device verified
-         */
-        get: operations["api_v1_auth_verify_device_token_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/automation/screenshots/{screenshot_id}/inputs": {
@@ -53309,17 +53255,6 @@ export interface components {
             dispatched: boolean;
         };
         /**
-         * ResendDeviceVerificationRequest
-         * @description Request to resend device verification email.
-         */
-        ResendDeviceVerificationRequest: {
-            /**
-             * Device Id
-             * Format: uuid
-             */
-            device_id: string;
-        };
-        /**
          * ResolveRequest
          * @description Request body for resolving an issue.
          */
@@ -67862,41 +67797,6 @@ export interface operations {
             };
         };
     };
-    api_v1_auth_resend_device_verification_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResendDeviceVerificationRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_auth_users_me_get: {
         parameters: {
             query?: never;
@@ -68128,39 +68028,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_auth_verify_device_token_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
             };
             /** @description Validation Error */
             422: {

@@ -519,10 +519,6 @@ class Settings(BaseSettings):
     )
 
     # Device verification settings
-    REQUIRE_DEVICE_VERIFICATION: bool = Field(
-        default=False,
-        description="Require email verification for new devices (optional feature)",
-    )
     DEVICE_VERIFICATION_REQUIRED_FOR_TRUSTED: bool = Field(
         default=True,
         description="Device must be verified before it can be marked as trusted",
