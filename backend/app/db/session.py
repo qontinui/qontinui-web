@@ -12,9 +12,21 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
+#: Every engine leaves a statement's bound values out of the text of the
+#: errors it raises (and out of ``echo``). That text is logged (``error=str(e)``
+#: on the error handler's ERROR lines) and so reaches Sentry, and a statement
+#: can bind a credential: a redeem looks its pair code up by value, so a
+#: database failure mid-redeem would otherwise print a code that is still
+#: redeemable. The setting reaches no further than SQLAlchemy's rendering of
+#: the bound values. The same ERROR line's ``path``, like every request log
+#: line's, still names a redeem's code (Sentry's filters scrub it there; the log
+#: keeps it), and the error's text still carries the driver's own message, in
+#: which a unique violation's DETAIL names the key's value.
+HIDE_PARAMETERS = True
+
 # Sync engine only for Alembic migrations and init_db
 database_url_str = str(settings.DATABASE_URL)
-sync_engine = create_engine(database_url_str)
+sync_engine = create_engine(database_url_str, hide_parameters=HIDE_PARAMETERS)
 
 # Export as 'engine' for Alembic
 engine = sync_engine
@@ -104,6 +116,7 @@ async_engine = create_async_engine(
     pool_pre_ping=pool_pre_ping,  # Test connection validity before checkout
     pool_use_lifo=True,  # LIFO ordering for better connection locality
     connect_args=connect_args,
+    hide_parameters=HIDE_PARAMETERS,
 )
 
 # Log pool configuration on startup
@@ -155,6 +168,7 @@ def run_db_task_in_fresh_loop[T](
             async_database_url,
             poolclass=NullPool,
             connect_args=connect_args,
+            hide_parameters=HIDE_PARAMETERS,
         )
         try:
             maker = async_sessionmaker(

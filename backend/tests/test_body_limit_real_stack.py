@@ -24,12 +24,13 @@ import json
 import logging
 from collections.abc import Iterator
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
+from app.core.log_sanitizer import is_unlogged_caller_path
 from app.middleware.body_limit import BodyLimit, BodyLimitMiddleware
 
 pytestmark = pytest.mark.asyncio
@@ -143,6 +144,24 @@ def _events(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, Any]
     return found
 
 
+def _served_request_id(
+    headers: dict[bytes, bytes], path: str, caller_request_id: str
+) -> str:
+    """The request id the server used, which its log lines carry.
+
+    A route echoes the caller's ``X-Request-ID``. A path whose caller is never
+    logged (the client-telemetry ingest) mints its own instead, so no log line
+    on it carries text the caller chose (D6 of plan
+    2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry).
+    """
+    served = headers.get(b"x-request-id", b"").decode()
+    if is_unlogged_caller_path(path):
+        assert served == str(UUID(served)), served
+    else:
+        assert served == caller_request_id
+    return served
+
+
 @pytest.mark.parametrize(("route", "limit"), _LIMITS, ids=_IDS)
 async def test_a_chunked_body_past_the_cap_is_a_413_naming_the_cap(
     route: tuple[str, str], limit: BodyLimit, caplog: pytest.LogCaptureFixture
@@ -164,19 +183,23 @@ async def test_a_chunked_body_past_the_cap_is_a_413_naming_the_cap(
         )
     assert status == 413, body[:300]
     _assert_the_one_refusal(body, limit, path)
-    assert headers.get(b"x-request-id") == request_id.encode()
+    served_id = _served_request_id(headers, path, request_id)
     # What the logging layers RECORD is the 413 the client received — and the
-    # cap's own line names the request.
+    # cap's own line names the request. A path whose caller is never logged
+    # (the client-telemetry ingest: no request line, so no address, D6 of plan
+    # 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry)
+    # records no request line at all, the 413 included.
     completed = [
         e
         for e in _events(caplog, "request_completed")
-        if e.get("request_id") == request_id
+        if e.get("request_id") == served_id
     ]
-    assert [e["status_code"] for e in completed] == [413], completed
+    expected = [] if is_unlogged_caller_path(path) else [413]
+    assert [e["status_code"] for e in completed] == expected, completed
     refused = [
         e
         for e in _events(caplog, "request_body_too_large")
-        if e.get("request_id") == request_id
+        if e.get("request_id") == served_id
     ]
     assert len(refused) == 1 and refused[0]["received_bytes"] > limit.max_bytes
 
@@ -200,11 +223,11 @@ async def test_a_declared_length_past_the_cap_is_refused_unread(
         )
     assert status == 413
     _assert_the_one_refusal(body, limit, path)
-    assert headers.get(b"x-request-id") == request_id.encode()
+    served_id = _served_request_id(headers, path, request_id)
     refused = [
         e
         for e in _events(caplog, "request_body_too_large")
-        if e.get("request_id") == request_id
+        if e.get("request_id") == served_id
     ]
     assert len(refused) == 1 and refused[0]["declared_bytes"] == limit.max_bytes + 1
 

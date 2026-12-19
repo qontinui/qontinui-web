@@ -12,17 +12,27 @@ plus the kid-miss forced-refresh path and the process-lifetime cache.
 
 from __future__ import annotations
 
+import base64
+import json
 import time
 from typing import Any
 
+import httpx
 import jwt as pyjwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+from jwt.algorithms import ECAlgorithm, OKPAlgorithm, RSAAlgorithm
 
+from app.services import cognito_jwks as cognito_jwks_module
 from app.services.cognito_jwks import (
     _MAX_KID_CHARS,
     CognitoJWKSClient,
+    CognitoJWKSUnavailableError,
     CognitoTokenInvalidError,
+)
+from tests.services._jwks_key_matrix import (
+    MALFORMED_JWKS_KEY_COUNT,
+    malformed_jwks_keys,
 )
 
 _ISSUER = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_rgTB9dbZ1"
@@ -219,6 +229,281 @@ async def test_verify_malformed_token_rejected() -> None:
     client = _FakeClient({"keys": [jwk]})
     with pytest.raises(CognitoTokenInvalidError):
         await client.verify_token("not-a-jwt")
+
+
+@pytest.mark.parametrize(
+    ("token", "escapes_as"),
+    [
+        pytest.param(
+            base64.urlsafe_b64encode(b"[" * 50_000).rstrip(b"=").decode("ascii")
+            + ".e30.c2ln",
+            RecursionError,
+            id="nested",
+        ),
+        pytest.param("\ud800.e30.c2ln", UnicodeEncodeError, id="lone-surrogate"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_header_pyjwt_cannot_read_is_invalid(
+    token: str, escapes_as: type[Exception]
+) -> None:
+    """PyJWT lets ``json.loads``'s ``RecursionError`` (a header nested past the
+    C recursion limit) and encoding's ``UnicodeEncodeError`` (a lone surrogate,
+    which ``/identities/link``'s JSON ``id_token`` can carry) out of its header
+    parse. Neither caller catches either, so each was a 500 on every route that
+    signs a person in. Each is a token that does not parse."""
+    with pytest.raises(escapes_as):
+        pyjwt.get_unverified_header(token)  # what the verifier must catch
+    _, jwk = _rsa_keypair()
+    client = _FakeClient({"keys": [jwk]})
+
+    with pytest.raises(CognitoTokenInvalidError) as exc:
+        await client.verify_token(token)
+    assert "header malformed" in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_a_header_error_pyjwt_echoes_is_capped_in_the_refusal() -> None:
+    """PyJWT names an unsupported ``crit`` entry in its error whole, and the
+    refusal's message, which ``cognito_user`` logs, carried that text: a caller
+    chose the content and the size of a log write. The text is cut at
+    ``_MAX_HEADER_ERROR_CHARS``, as the coord verifier cuts it."""
+    header = {"alg": "RS256", "typ": "JWT", "crit": ["crit-" + "x" * 5000]}
+    segment = base64.urlsafe_b64encode(json.dumps(header).encode()).rstrip(b"=")
+    token = f"{segment.decode('ascii')}.e30.c2ln"
+    with pytest.raises(pyjwt.InvalidTokenError, match="Unsupported critical"):
+        pyjwt.get_unverified_header(token)  # what echoes the entry
+    _, jwk = _rsa_keypair()
+    client = _FakeClient({"keys": [jwk]})
+
+    with pytest.raises(CognitoTokenInvalidError) as exc_info:
+        await client.verify_token(token)
+    message = str(exc_info.value)
+    assert message.startswith("token header malformed: Unsupported critical")
+    assert "x" * 200 not in message
+    cap = cognito_jwks_module._MAX_HEADER_ERROR_CHARS
+    assert len(message) <= len("token header malformed: ") + cap
+
+
+@pytest.mark.asyncio
+async def test_a_jwks_body_nested_past_the_recursion_limit_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``json.loads`` raises ``RecursionError``, not ``ValueError``, for a body
+    nested past the C recursion limit, and the fetch caught only
+    ``ValueError``. ``verify_token``'s guard turned it into an unavailable
+    JWKS whose message was the recursion error's, naming no URL. It is a body
+    that is not JSON, and the refusal names the URL dialled."""
+    nested = b"[" * 50_000
+    with pytest.raises(RecursionError):
+        json.loads(nested)  # what the fetch must catch
+
+    class _NestedBodyClient:
+        def __init__(self, *a: Any, **kw: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *a: Any) -> bool:
+            return False
+
+        async def get(self, url: str) -> httpx.Response:
+            request = httpx.Request("GET", url)
+            return httpx.Response(200, content=nested, request=request)
+
+    monkeypatch.setattr(
+        "app.services.cognito_jwks.httpx.AsyncClient", _NestedBodyClient
+    )
+    client = CognitoJWKSClient(issuer=_ISSUER, allowed_audiences=[_WEB_CLIENT])
+    private, _ = _rsa_keypair()
+
+    with pytest.raises(CognitoJWKSUnavailableError, match="not JSON") as exc_info:
+        await client.verify_token(_mint(private, _id_token_claims()))
+    assert f"{_ISSUER}/.well-known/jwks.json" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_no_malformed_jwks_key_raises_past_verify_token() -> None:
+    """The coord verifier's sweep, run on this one: each key type with one
+    field set to each JSON value in turn, and each RSA and EC key with both of
+    its key-material fields set to every pair of those values, under the
+    token's kid. Every one is a refusal of the token. PyJWK refuses a key it
+    cannot load with errors beyond ``PyJWKError``, which alone was caught, and
+    each reached every caller as a 500."""
+    private, _ = _rsa_keypair()
+    token = _mint(private, _id_token_claims(), kid="cognito-sweep")
+    keys = malformed_jwks_keys()
+    assert len(keys) == MALFORMED_JWKS_KEY_COUNT
+    escaped: list[tuple[dict[str, Any], str]] = []
+    for key in keys:
+        client = _FakeClient({"keys": [{**key, "kid": "cognito-sweep"}]})
+        try:
+            await client.verify_token(token)
+        except CognitoTokenInvalidError:
+            continue
+        except Exception as exc:  # noqa: BLE001 - what the sweep looks for
+            escaped.append((key, type(exc).__name__))
+        else:
+            escaped.append((key, "verified"))
+    assert escaped == []
+
+
+def _jwk_of(key: Any, to_jwk: Any) -> dict[str, Any]:
+    jwk: dict[str, Any] = json.loads(to_jwk(key))
+    jwk["kid"] = _KID
+    return jwk
+
+
+@pytest.mark.parametrize(
+    ("make_jwk", "loads_as"),
+    [
+        pytest.param(
+            lambda private: {**_jwk_of(private, RSAAlgorithm.to_jwk), "alg": "RS256"},
+            "RSAPrivateKey",
+            id="rsa-with-its-private-half",
+        ),
+        pytest.param(
+            lambda _: _jwk_of(
+                ec.generate_private_key(ec.SECP256R1()).public_key(),
+                ECAlgorithm.to_jwk,
+            ),
+            "ECPublicKey",
+            id="ec-p256-public",
+        ),
+        pytest.param(
+            lambda _: _jwk_of(
+                ed25519.Ed25519PrivateKey.generate().public_key(),
+                OKPAlgorithm.to_jwk,
+            ),
+            "Ed25519PublicKey",
+            id="ed25519-public",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_jwks_key_that_is_no_rsa_public_key_is_refused(
+    make_jwk: Any, loads_as: str
+) -> None:
+    """Cognito signs RS256 with RSA key pairs. An EC or Ed25519 key under the
+    token's kid made PyJWT raise a bare ``TypeError`` preparing it for RS256,
+    and an RSA entry that carries its private half loads as a private key,
+    which PyJWT's RSA verify cannot use (an ``AttributeError``). Each was a 500
+    at every caller; each is now a refusal naming what the key loaded as."""
+    private, _ = _rsa_keypair()
+    token = _mint(private, _id_token_claims())
+    client = _FakeClient({"keys": [make_jwk(private)]})
+
+    with pytest.raises(CognitoTokenInvalidError, match="not an RSA public key") as exc:
+        await client.verify_token(token)
+    assert loads_as in str(exc.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keys", [None, _KID, 7, {"kid": _KID}])
+async def test_a_jwks_whose_keys_is_no_array_is_unavailable_and_never_cached(
+    keys: Any,
+) -> None:
+    """A set whose ``keys`` is no array is no JWK Set, so the fetch failed,
+    and nothing is cached: the next request fetches again. Before, a ``null``
+    ``keys`` was cached for the life of the process as the fetch logged its
+    size, and every later token was refused as an unavailable JWKS."""
+    private, _ = _rsa_keypair()
+    client = _FakeClient({"keys": keys})
+    token = _mint(private, _id_token_claims())
+    for _ in range(2):
+        with pytest.raises(CognitoJWKSUnavailableError, match="'keys' is not an array"):
+            await client.verify_token(token)
+    assert client.fetch_count == 2
+
+
+@pytest.mark.asyncio
+async def test_a_jwks_entry_that_is_no_object_is_dropped_and_the_rest_still_verify() -> (
+    None
+):
+    """RFC 7517 section 5 has a reader ignore a JWK it cannot use. An entry
+    that is not an object is dropped, and a token whose key is among the other
+    entries verifies. Before, the key lookup raised ``AttributeError`` at the
+    first entry that was not an object, and every token was refused as an
+    unavailable JWKS."""
+    private, jwk = _rsa_keypair()
+    junk: list[Any] = [None, _KID, 7, [_KID], True]
+    client = _FakeClient({"keys": [*junk, jwk]})
+
+    claims = await client.verify_token(_mint(private, _id_token_claims()))
+
+    assert claims["iss"] == _ISSUER
+
+
+@pytest.mark.asyncio
+async def test_the_cache_door_keeps_only_a_jwks_object_entries() -> None:
+    """``_get_jwks`` caches a served set with every entry that is not an object
+    dropped, so no key lookup meets one."""
+    _, jwk = _rsa_keypair()
+    junk: list[Any] = [None, _KID, 7, [_KID], True]
+    client = _FakeClient({"keys": [*junk, jwk]})
+
+    assert (await client._get_jwks(force_refresh=False))["keys"] == [jwk]
+
+
+@pytest.mark.asyncio
+async def test_a_served_body_that_is_no_jwk_set_is_quoted_only_in_part() -> None:
+    """The refusal of a body with no ``keys`` quotes at most
+    ``_MAX_SERVED_TEXT_CHARS`` of the body's ``reprlib`` form, as the not-JSON
+    refusal quotes the response. Nothing is cached, so a misconfigured URL's
+    page is refused, and logged, on every sign-in. Before, the refusal quoted
+    the body's whole repr each time."""
+    page = {"error": "x" * 100_000, "rows": [[["cell"] * 1_000] * 100]}
+    client = _FakeClient(page)
+
+    with pytest.raises(CognitoJWKSUnavailableError) as raised:
+        await client._get_jwks(force_refresh=False)
+
+    message = str(raised.value)
+    assert "x" * 1_000 not in message
+    prefix = f"Cognito JWKS missing 'keys' field: url={_ISSUER}/.well-known/jwks.json "
+    assert message.startswith(prefix)
+    assert len(message) - len(prefix) <= cognito_jwks_module._MAX_SERVED_TEXT_CHARS
+
+
+@pytest.mark.asyncio
+async def test_an_entry_pyjwt_cannot_load_is_quoted_only_in_part() -> None:
+    """PyJWT's text for an entry it cannot load can embed the whole entry
+    ("kty is not found: {...}"), and the refusal is logged on every sign-in
+    whose token names that entry's kid. The refusal quotes at most
+    ``_MAX_SERVED_TEXT_CHARS`` of the text. Before, it quoted all of it."""
+    private, jwk = _rsa_keypair()
+    del jwk["kty"]
+    client = _FakeClient({"keys": [{**jwk, "x5c": ["x" * 100_000]}]})
+
+    with pytest.raises(CognitoTokenInvalidError) as raised:
+        await client.verify_token(_mint(private, _id_token_claims()))
+
+    message = str(raised.value)
+    assert "x" * 1_000 not in message
+    assert message.startswith("JWK materialization failed: kty is not found: ")
+    assert (
+        len(message) - len("JWK materialization failed: ")
+        <= cognito_jwks_module._MAX_SERVED_TEXT_CHARS
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_entry_too_deep_to_name_is_a_refusal_not_a_500() -> None:
+    """PyJWT names an entry it cannot load in its text ("kty is not found:
+    {...}"), and building that text for an entry nested deeper than the C
+    stack can repr raises RecursionError. It is a refusal, as every other key
+    PyJWT cannot use is. Before, it escaped ``verify_token`` as a 500 for every
+    sign-in whose token named that entry's kid, for the life of the process."""
+    private, jwk = _rsa_keypair()
+    del jwk["kty"]
+    nested: Any = "x"
+    for _ in range(100_000):
+        nested = [nested]
+    client = _FakeClient({"keys": [{**jwk, "x5c": nested}]})
+
+    with pytest.raises(CognitoTokenInvalidError, match="JWK materialization failed"):
+        await client.verify_token(_mint(private, _id_token_claims()))
 
 
 # ---------------------------------------------------------------------------

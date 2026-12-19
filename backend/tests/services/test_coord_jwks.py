@@ -18,20 +18,25 @@ serialize the public side into a coord-shaped JWKS, stub
 from __future__ import annotations
 
 import base64
+import json
 import time
 from typing import Any
 
+import httpx
 import jwt as pyjwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
 )
+from jwt.algorithms import RSAAlgorithm, get_default_algorithms
 
 from app.core.config import settings
 from app.services import coord_jwks as coord_jwks_module
 from app.services.coord_jwks import (
     _MAX_KID_CHARS,
     CoordJWKSClient,
+    CoordJWKSUnavailableError,
     CoordTokenExpiredError,
     CoordTokenForeignIssuerError,
     CoordTokenInvalidError,
@@ -40,6 +45,10 @@ from app.services.coord_jwks import (
     identity_mismatch_remedy_fields,
     token_rejection_examples,
     warn_if_device_coord_split,
+)
+from tests.services._jwks_key_matrix import (
+    MALFORMED_JWKS_KEY_COUNT,
+    malformed_jwks_keys,
 )
 
 # ---------------------------------------------------------------------------
@@ -115,13 +124,16 @@ def _coord_claims(*, exp_in: int = 14400, iat_offset: int = 0) -> dict[str, Any]
 
 
 class _FakeClient(CoordJWKSClient):
-    """Bypass the HTTP fetch — use a pre-baked JWKS in-process."""
+    """Bypass the HTTP fetch — use a pre-baked JWKS in-process, and count
+    the fetches."""
 
     def __init__(self, jwks: dict[str, Any]) -> None:
         super().__init__(coord_url="http://test")
         self._baked = jwks
+        self.fetch_count = 0
 
     async def _fetch_jwks(self) -> dict[str, Any]:
+        self.fetch_count += 1
         return self._baked
 
 
@@ -244,6 +256,423 @@ async def test_verify_malformed_token_rejected() -> None:
 
     with pytest.raises(CoordTokenInvalidError):
         await client.verify_token("not-a-jwt")
+
+
+def _with_header_alg(token: str, alg: str) -> str:
+    """``token`` with its header's ``alg`` replaced; payload and signature kept."""
+    header, payload, signature = token.split(".")
+    fields = json.loads(base64.urlsafe_b64decode(header + "=" * (-len(header) % 4)))
+    fields["alg"] = alg
+    return f"{_b64url_no_pad(json.dumps(fields).encode())}.{payload}.{signature}"
+
+
+@pytest.mark.parametrize("alg", ["RS256", "ES256"])
+@pytest.mark.asyncio
+async def test_a_header_naming_another_algorithm_for_coords_key_is_invalid(
+    alg: str,
+) -> None:
+    """The algorithm follows the key. Coord's Ed25519 kid under a header naming
+    RS256 or ES256 used to reach PyJWT, which raised a bare ``TypeError``
+    preparing the Ed25519 key for that algorithm: a 500 at every caller (the
+    memory routes, the device dependency, the client-telemetry window) where a
+    401 belongs."""
+    private, jwk = _ed25519_keypair()
+    client = _FakeClient(jwks={"keys": [jwk]})
+    token = _with_header_alg(_mint_jwt(private, _coord_claims()), alg)
+
+    with pytest.raises(CoordTokenInvalidError) as exc_info:
+        await client.verify_token(token)
+    assert "verification failed" in str(exc_info.value).lower()
+
+
+#: Bearers whose unverified header PyJWT cannot read, and the error it lets
+#: out of its parse for each: 50,000 unclosed ``[``, past every platform's C
+#: recursion limit inside ``json.loads``, and a lone surrogate, which a JSON
+#: body (the relay's grant) can carry and encoding refuses.
+_HEADERS_PYJWT_LETS_AN_ERROR_OUT_OF = [
+    pytest.param(
+        f"{_b64url_no_pad(b'[' * 50_000)}.e30.c2ln", RecursionError, id="nested"
+    ),
+    pytest.param("\ud800.e30.c2ln", UnicodeEncodeError, id="lone-surrogate"),
+]
+
+
+@pytest.mark.parametrize(("token", "escapes_as"), _HEADERS_PYJWT_LETS_AN_ERROR_OUT_OF)
+@pytest.mark.asyncio
+async def test_a_header_pyjwt_cannot_read_is_invalid_and_names_no_family(
+    token: str, escapes_as: type[Exception]
+) -> None:
+    """PyJWT lets these two errors out of its header parse, and each reached
+    every caller as a 500: the client-telemetry window, which anyone can call,
+    the device dependency, the memory routes, the overview's family check and
+    the relay's grant. Each is a token that does not parse."""
+    from app.services.coord_jwks import kid_outside_coord_family
+
+    with pytest.raises(escapes_as):
+        pyjwt.get_unverified_header(token)  # what the verifier must catch
+    _, jwk = _ed25519_keypair()
+    client = _FakeClient(jwks={"keys": [jwk]})
+
+    with pytest.raises(CoordTokenInvalidError) as exc_info:
+        await client.verify_token(token)
+    assert "header malformed" in str(exc_info.value)
+    assert kid_outside_coord_family(token) is False
+
+
+@pytest.mark.asyncio
+async def test_a_header_error_pyjwt_echoes_is_capped_in_the_refusal() -> None:
+    """PyJWT names an unsupported ``crit`` entry in its error whole, and the
+    refusal's message, which callers log, carried that text: a caller chose the
+    content and the size of a log write, as the kid could before it was capped.
+    The text is cut at ``_MAX_HEADER_ERROR_CHARS``."""
+    header = {"alg": "EdDSA", "typ": "JWT", "crit": ["crit-" + "x" * 5000]}
+    token = f"{_b64url_no_pad(json.dumps(header).encode())}.e30.c2ln"
+    with pytest.raises(pyjwt.InvalidTokenError, match="Unsupported critical"):
+        pyjwt.get_unverified_header(token)  # what echoes the entry
+    _, jwk = _ed25519_keypair()
+    client = _FakeClient(jwks={"keys": [jwk]})
+
+    with pytest.raises(CoordTokenInvalidError) as exc_info:
+        await client.verify_token(token)
+    message = str(exc_info.value)
+    assert message.startswith("token header malformed: Unsupported critical")
+    assert "x" * 200 not in message
+    cap = coord_jwks_module._MAX_HEADER_ERROR_CHARS
+    assert len(message) <= len("token header malformed: ") + cap
+
+
+@pytest.mark.asyncio
+async def test_an_rs256_key_in_the_jwks_still_verifies_its_own_tokens() -> None:
+    """The asymmetric cutover the allowlist keeps open: a JWKS key that names
+    RS256 verifies an RS256 token, with no web-side change."""
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = RSAAlgorithm.to_jwk(private.public_key(), as_dict=True)
+    jwk.update({"kid": "coord-rsa-v1", "alg": "RS256", "use": "sig"})
+    client = _FakeClient(jwks={"keys": [jwk]})
+    token = pyjwt.encode(
+        _coord_claims(),
+        private,
+        algorithm="RS256",
+        headers={"kid": "coord-rsa-v1", "typ": "JWT"},
+    )
+
+    claims = await client.verify_token(token)
+    assert claims["sub_type"] == "device"
+
+
+def _private_signing_key(algorithm: str) -> Any:
+    if algorithm == "RS256":
+        return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    if algorithm == "ES256":
+        return ec.generate_private_key(ec.SECP256R1())
+    return Ed25519PrivateKey.generate()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("algorithm", ["RS256", "ES256", "EdDSA"])
+async def test_a_jwks_key_that_carries_its_private_half_is_refused(
+    algorithm: str,
+) -> None:
+    """A JWKS publishes public keys; this entry carries ``d`` too, and the
+    token is signed with that very key. PyJWT's RSA verify cannot use the
+    private key it loads (an ``AttributeError``, a 500 at every caller), and
+    its EC and EdDSA verifies accept the token through the public half they
+    derive. A key that is no longer secret proves nothing about who signed."""
+    private = _private_signing_key(algorithm)
+    jwk = get_default_algorithms()[algorithm].to_jwk(private, as_dict=True)
+    assert "d" in jwk
+    jwk.update({"kid": "coord-private", "alg": algorithm})
+    client = _FakeClient(jwks={"keys": [jwk]})
+    token = pyjwt.encode(
+        _coord_claims(),
+        private,
+        algorithm=algorithm,
+        headers={"kid": "coord-private", "typ": "JWT"},
+    )
+
+    with pytest.raises(CoordTokenInvalidError) as exc_info:
+        await client.verify_token(token)
+    assert "not a public key" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_a_jwks_key_coord_does_not_sign_with_is_refused() -> None:
+    """An HMAC key in the JWKS verifies nothing: coord is a key-pair issuer."""
+    secret = b"k" * 32
+    jwk = {
+        "kty": "oct",
+        "k": _b64url_no_pad(secret),
+        "kid": "coord-hmac",
+        "alg": "HS256",
+    }
+    client = _FakeClient(jwks={"keys": [jwk]})
+    token = pyjwt.encode(
+        _coord_claims(), secret, algorithm="HS256", headers={"kid": "coord-hmac"}
+    )
+
+    with pytest.raises(CoordTokenInvalidError) as exc_info:
+        await client.verify_token(token)
+    assert "does not sign with" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    ("unusable", "raised_by"),
+    [
+        ({"kty": "OKP", "crv": "X25519", "x": "AAAA"}, "InvalidKeyError"),
+        ({"kty": "ZZZ"}, "InvalidKeyError"),
+        ({"kty": "OKP", "crv": "Ed25519", "x": "AAAA"}, "InvalidKeyError"),
+        ({"kty": "RSA", "n": "AQAB", "e": "AQAB"}, "ValueError"),
+        ({"kty": "OKP", "crv": "Ed25519", "x": "AAAA", "alg": "HS999"}, "PyJWKError"),
+        (
+            {"kty": "OKP", "crv": "Ed25519", "x": "AAAA", "alg": "none"},
+            "NotImplementedError",
+        ),
+        ({"kty": "OKP", "crv": "Ed25519", "x": "AAAA", "alg": ["EdDSA"]}, "TypeError"),
+        ({"kty": "oct"}, "KeyError"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_jwks_key_no_token_can_verify_with_is_invalid(
+    unusable: dict[str, Any], raised_by: str
+) -> None:
+    """Each error PyJWK raises for a key it cannot use is a refusal of the
+    token, never the 500 an uncaught ``InvalidKeyError``, ``ValueError``,
+    ``NotImplementedError``, ``TypeError`` or ``KeyError`` would be at every
+    caller."""
+    private, _ = _ed25519_keypair()
+    client = _FakeClient(jwks={"keys": [{**unusable, "kid": "coord-unusable"}]})
+    token = pyjwt.encode(
+        _coord_claims(),
+        private,
+        algorithm="EdDSA",
+        headers={"kid": "coord-unusable", "typ": "JWT"},
+    )
+
+    with pytest.raises(CoordTokenInvalidError) as exc_info:
+        await client.verify_token(token)
+    assert "JWK materialization failed" in str(exc_info.value)
+    assert type(exc_info.value.__cause__).__name__ == raised_by
+
+
+@pytest.mark.asyncio
+async def test_no_malformed_jwks_key_raises_past_verify_token() -> None:
+    """Each key type with one field set to each JSON value in turn (810 keys),
+    and each RSA and EC key with both of its key-material fields set to every
+    pair of those values (867 more), down to the EC point check: every one is
+    a refusal of the token. An error that escaped ``verify_token`` would be a
+    500 at every caller, and the list above names the five PyJWK raises; this
+    sweep is what says a key PyJWK cannot load raises no sixth. A key it does
+    load, carrying its private half, is the test above's."""
+    private, _ = _ed25519_keypair()
+    token = pyjwt.encode(
+        _coord_claims(),
+        private,
+        algorithm="EdDSA",
+        headers={"kid": "coord-sweep", "typ": "JWT"},
+    )
+    keys = malformed_jwks_keys()
+    assert len(keys) == MALFORMED_JWKS_KEY_COUNT
+    escaped: list[tuple[dict[str, Any], str]] = []
+    for key in keys:
+        client = _FakeClient(jwks={"keys": [{**key, "kid": "coord-sweep"}]})
+        try:
+            await client.verify_token(token)
+        except CoordTokenInvalidError:
+            continue
+        except Exception as exc:  # noqa: BLE001 - what the sweep looks for
+            escaped.append((key, type(exc).__name__))
+        else:
+            escaped.append((key, "verified"))
+    assert escaped == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keys", [None, "coord-ed25519-v1", 7, {"kid": "coord-x"}])
+async def test_a_jwks_whose_keys_is_no_array_is_unavailable_every_time(
+    keys: Any,
+) -> None:
+    """A set whose ``keys`` is no array is no JWK Set, so the fetch failed:
+    every caller answers it as an unavailable JWKS, and nothing is cached, so
+    the next request fetches again. Before, a ``null`` ``keys`` was cached as
+    the fetch logged its size, and the second request's key lookup raised
+    ``TypeError``: a 500 for the rest of the TTL."""
+    private, _ = _ed25519_keypair()
+    client = _FakeClient(jwks={"keys": keys})
+    token = _mint_jwt(private, _coord_claims())
+    for _ in range(2):
+        with pytest.raises(CoordJWKSUnavailableError, match="'keys' is not an array"):
+            await client.verify_token(token)
+    assert client.fetch_count == 2
+
+
+@pytest.mark.asyncio
+async def test_a_jwks_entry_that_is_no_object_is_dropped_and_the_rest_still_verify() -> (
+    None
+):
+    """RFC 7517 section 5 has a reader ignore a JWK it cannot use. An entry
+    that is not an object is dropped: a token whose key is among the other
+    entries verifies, and a token whose key is not is refused as foreign,
+    never a 500. Before, the key lookup read each entry with ``.get`` and
+    raised ``AttributeError`` at the first that was not an object."""
+    private, jwk = _ed25519_keypair()
+    junk: list[Any] = [None, "coord-ed25519-v1", 7, ["coord-ed25519-v1"], True]
+    token = _mint_jwt(private, _coord_claims())
+
+    claims = await _FakeClient(jwks={"keys": [*junk, jwk, *junk]}).verify_token(token)
+    assert claims["iss"] == "qontinui-coord"
+
+    with pytest.raises(CoordTokenForeignIssuerError):
+        await _FakeClient(jwks={"keys": junk}).verify_token(token)
+
+
+@pytest.mark.asyncio
+async def test_the_cache_door_keeps_only_a_jwks_object_entries() -> None:
+    """``get_jwks`` caches a served set with every entry that is not an object
+    dropped, so no key lookup meets one."""
+    _, jwk = _ed25519_keypair()
+    junk: list[Any] = [None, "coord-ed25519-v1", 7, ["coord-ed25519-v1"], True]
+    client = _FakeClient(jwks={"keys": [*junk, jwk, *junk]})
+
+    assert (await client.get_jwks())["keys"] == [jwk]
+
+
+@pytest.mark.asyncio
+async def test_a_served_body_that_is_no_jwk_set_is_quoted_only_in_part() -> None:
+    """The refusal of a body with no ``keys`` quotes it, and every caller logs
+    that refusal at ERROR on every fetch, since nothing is cached. It quotes at
+    most ``_MAX_SERVED_TEXT_CHARS`` of the body's ``reprlib`` form, as the
+    not-JSON refusal quotes the response. Before, it quoted the body's whole
+    repr: all of a large page a misconfigured URL serves, each time."""
+    page = {"error": "x" * 100_000, "rows": [[["cell"] * 1_000] * 100]}
+    client = _FakeClient(jwks=page)
+
+    with pytest.raises(CoordJWKSUnavailableError) as raised:
+        await client.get_jwks()
+
+    message = str(raised.value)
+    assert "x" * 1_000 not in message
+    prefix = f"coord JWKS missing 'keys' field: url={client._jwks_url} "
+    assert message.startswith(prefix)
+    assert len(message) - len(prefix) <= coord_jwks_module._MAX_SERVED_TEXT_CHARS
+
+
+@pytest.mark.asyncio
+async def test_an_entry_pyjwt_cannot_load_is_quoted_only_in_part() -> None:
+    """PyJWT's text for an entry it cannot load can embed the whole entry
+    ("kty is not found: {...}"), and both terminal callers log the refusal on
+    every request whose token names that entry's kid. The refusal quotes at
+    most ``_MAX_SERVED_TEXT_CHARS`` of the text. Before, it quoted all of it:
+    the whole of an entry a misconfigured URL serves, each time."""
+    private, jwk = _ed25519_keypair()
+    del jwk["kty"]
+    client = _FakeClient(jwks={"keys": [{**jwk, "x5c": ["x" * 100_000]}]})
+
+    with pytest.raises(CoordTokenInvalidError) as raised:
+        await client.verify_token(_mint_jwt(private, _coord_claims()))
+
+    message = str(raised.value)
+    assert "x" * 1_000 not in message
+    prefix = "JWK materialization failed: kty is not found: "
+    assert message.startswith(prefix)
+    assert (
+        len(message) - len("JWK materialization failed: ")
+        <= coord_jwks_module._MAX_SERVED_TEXT_CHARS
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_entry_too_deep_to_name_is_a_refusal_not_a_500() -> None:
+    """PyJWT names an entry it cannot load in its text ("kty is not found:
+    {...}"), and building that text for an entry nested deeper than the C
+    stack can repr raises RecursionError. It is a refusal, as every other key
+    PyJWT cannot use is. Before, it escaped ``verify_token`` as a 500 at every
+    coord-token route whose token named that entry's kid."""
+    private, jwk = _ed25519_keypair()
+    del jwk["kty"]
+    nested: Any = "x"
+    for _ in range(100_000):
+        nested = [nested]
+    client = _FakeClient(jwks={"keys": [{**jwk, "x5c": nested}]})
+
+    with pytest.raises(CoordTokenInvalidError, match="JWK materialization failed"):
+        await client.verify_token(_mint_jwt(private, _coord_claims()))
+
+
+@pytest.mark.asyncio
+async def test_a_foreign_issuer_refusal_names_the_served_kids_only_in_part() -> None:
+    """The foreign-issuer refusal names the kids the JWKS serves, and both
+    terminal callers log it and its ``served_kids``. The served set chooses how
+    many kids it serves and how long each one is, so the refusal names at most
+    ``_MAX_SERVED_KIDS``, each cut to ``_MAX_KID_CHARS``, and counts the rest.
+    A kid that is no string is named in its ``reprlib`` form. Before, every
+    served kid was named whole."""
+    private, jwk = _ed25519_keypair()
+    nested: Any = "k"
+    for _ in range(200):
+        nested = [nested]
+    served = [{**jwk, "kid": nested}]
+    served += [{**jwk, "kid": f"{i:02d}" + "q" * 1_000} for i in range(20)]
+    client = _FakeClient(jwks={"keys": served})
+
+    with pytest.raises(CoordTokenForeignIssuerError) as raised:
+        await client.verify_token(_mint_jwt(private, _coord_claims()))
+
+    exc = raised.value
+    cap = coord_jwks_module._MAX_SERVED_KIDS
+    assert len(exc.served_kids) == cap
+    assert all(len(kid) <= _MAX_KID_CHARS for kid in exc.served_kids)
+    assert exc.served_kids[0].startswith("[[[")
+    assert exc.served_kids[1] == "00" + "q" * (_MAX_KID_CHARS - 2)
+    assert "q" * 1_000 not in str(exc)
+    assert f" and {len(served) - cap} more) " in str(exc)
+
+
+def _serving(*bodies: bytes) -> type:
+    """An ``httpx.AsyncClient`` stand-in whose GETs answer 200 with each body
+    in turn, parsed by httpx's own ``Response.json``."""
+    served = list(bodies)
+
+    class _Client:
+        def __init__(self, *a: Any, **kw: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *a: Any) -> bool:
+            return False
+
+        async def get(self, url: str) -> httpx.Response:
+            request = httpx.Request("GET", url)
+            return httpx.Response(200, content=served.pop(0), request=request)
+
+    return _Client
+
+
+@pytest.mark.asyncio
+async def test_a_refetched_jwks_nested_past_the_recursion_limit_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A kid miss refetches the JWKS outside the first read's guard.
+    ``json.loads`` raises ``RecursionError``, not ``ValueError``, for a body
+    nested past the C recursion limit, and the fetch caught only
+    ``ValueError``, so such a body on the refetch reached every caller as a
+    500. It is a body that is not JSON: the JWKS is unavailable, and the
+    message names the URL, as the fetch's other refusals do."""
+    nested = b"[" * 50_000
+    with pytest.raises(RecursionError):
+        json.loads(nested)  # what the fetch must catch
+    private, served_jwk = _ed25519_keypair()
+    served_jwk["kid"] = _thumbprint_kid("00ff00ff00ff00ff")  # not the token's
+    monkeypatch.setattr(
+        "app.services.coord_jwks.httpx.AsyncClient",
+        _serving(json.dumps({"keys": [served_jwk]}).encode(), nested),
+    )
+    client = CoordJWKSClient(coord_url="https://coord.example.test")
+
+    with pytest.raises(CoordJWKSUnavailableError, match="not JSON") as exc_info:
+        await client.verify_token(_mint_jwt(private, _coord_claims()))
+    assert "https://coord.example.test/coord/auth/jwks" in str(exc_info.value)
 
 
 # ---------------------------------------------------------------------------
@@ -636,6 +1065,38 @@ async def test_kid_miss_refetches_and_recovers_within_the_ttl() -> None:
 
     assert claims["iss"] == "qontinui-coord"
     assert client.fetches == 2, "the kid miss must force exactly one re-fetch"
+
+
+class _RefetchRaisesClient(CoordJWKSClient):
+    """Serves ``first``, then raises ``error`` on every later fetch."""
+
+    def __init__(self, first: dict[str, Any], error: Exception) -> None:
+        super().__init__(coord_url="http://test")
+        self._first = first
+        self._error = error
+        self.fetches = 0
+
+    async def _fetch_jwks(self) -> dict[str, Any]:
+        self.fetches += 1
+        if self.fetches == 1:
+            return self._first
+        raise self._error
+
+
+@pytest.mark.asyncio
+async def test_a_kid_miss_refetch_that_raises_is_unavailable_as_the_first_read_is() -> (
+    None
+):
+    """``verify_token`` answers any error from its first JWKS read as an
+    unavailable JWKS. The kid miss's forced refetch had no such guard, so an
+    error the fetch did not convert reached the caller as a 500."""
+    private, served_jwk = _ed25519_keypair()
+    served_jwk["kid"] = _thumbprint_kid("00ff00ff00ff00ff")  # not the token's
+    client = _RefetchRaisesClient({"keys": [served_jwk]}, RuntimeError("refetch"))
+
+    with pytest.raises(CoordJWKSUnavailableError, match="refetch"):
+        await client.verify_token(_mint_jwt(private, _coord_claims()))
+    assert client.fetches == 2
 
 
 @pytest.mark.asyncio

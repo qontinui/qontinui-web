@@ -160,9 +160,15 @@ async def mint_pair_code(
         )
         return row
 
+    # Never the violation's text: the driver appends PostgreSQL's DETAIL, and a
+    # collision's reads "Key (code)=(<code>) already exists." -- another row's
+    # code, which this error would carry into the error log and to Sentry.
+    # ``hide_parameters`` hides bound values, not the driver's own message.
+    sqlstate = getattr(getattr(last_exc, "orig", None), "sqlstate", None)
     raise RuntimeError(
-        f"failed to mint pair code after {MAX_MINT_RETRIES} attempts: {last_exc}"
-    )
+        f"failed to mint pair code after {MAX_MINT_RETRIES} attempts "
+        f"(the last IntegrityError's sqlstate: {sqlstate})"
+    ) from None
 
 
 # ---------------------------------------------------------------------------

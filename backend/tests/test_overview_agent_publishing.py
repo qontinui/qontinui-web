@@ -26,6 +26,7 @@ which must never see a device bearer.
 
 from __future__ import annotations
 
+import base64
 import types
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -500,6 +501,51 @@ class TestDevicePrincipal:
             response = await _create(client, _publish())
         assert response.status_code == 401, response.text
         assert coord.requests == []
+
+    async def test_a_bearer_whose_header_pyjwt_cannot_read_is_a_401(
+        self, async_db_session, coord: FakeCoord, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A header nested past the C recursion limit makes PyJWT's
+        ``json.loads`` raise ``RecursionError``, which left the family check
+        and the verifier alike: a 500 on a door any bearer reaches. It is a
+        bearer that does not parse."""
+        from app.services import coord_jwks
+
+        async def _jwks() -> dict[str, Any]:
+            return {"keys": []}
+
+        monkeypatch.setattr(coord_jwks.coord_jwks_client, "get_jwks", _jwks)
+        nested = base64.urlsafe_b64encode(b"[" * 50_000).rstrip(b"=").decode("ascii")
+        app = _app(async_db_session)
+        async with _client(app, token=f"{nested}.e30.c2ln") as client:
+            response = await _create(client, _publish())
+        assert response.status_code == 401, response.text
+        assert coord.requests == []
+
+    async def test_a_bearer_whose_header_pyjwt_cannot_read_is_asked_to_sign_in(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The family check cannot read the header, so it leaves the bearer to
+        coord's verifier, which refuses it as ``failed_verification``: the
+        stale sign-in an unparseable bearer gets, not a ``RecursionError``."""
+        from app.overview.permissions import get_overview_principal
+        from app.services import coord_jwks
+
+        async def _jwks() -> dict[str, Any]:
+            return {"keys": []}
+
+        monkeypatch.setattr(coord_jwks.coord_jwks_client, "get_jwks", _jwks)
+        nested = base64.urlsafe_b64encode(b"[" * 50_000).rstrip(b"=").decode("ascii")
+        bearer = HTTPAuthorizationCredentials(
+            scheme="Bearer", credentials=f"{nested}.e30.c2ln"
+        )
+        with pytest.raises(RefusalHTTPException) as caught:
+            await get_overview_principal(user=None, credentials=bearer)
+        refusal = caught.value.refusal
+        assert caught.value.status_code == 401
+        assert refusal.code == RefusalCode.authentication_required
+        assert refusal.next_action.kind == NextActionKind.sign_in
+        assert refusal.discriminator == "failed_verification"
 
     async def test_an_unparseable_bearer_is_asked_to_sign_in(
         self, monkeypatch: pytest.MonkeyPatch

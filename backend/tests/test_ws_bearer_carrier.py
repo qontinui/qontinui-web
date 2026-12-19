@@ -617,7 +617,7 @@ def _ws_event(**extra: Any) -> Any:
 
 def _assert_ws_scrubbed(request: dict[str, Any]) -> None:
     assert request["headers"] == {"User-Agent": "ua"}
-    assert request["query_string"] == REDACTED_VALUE
+    assert request["query_string"] == "[Filtered]"
     assert request["url"] == f"https://api.example/api/v1/ws/x?{REDACTED_VALUE}#frag"
     for secret in ("t1", "t2", "t3", "t4", "t5"):
         assert secret not in str(request)
@@ -650,7 +650,7 @@ def test_sentry_init_wires_the_transaction_scrub(
     assert captured["before_send_transaction"] is before_send_transaction_filter
 
 
-def test_sentry_scrub_leaves_a_query_without_a_bearer_alone() -> None:
+def test_sentry_scrub_leaves_a_url_without_a_bearer_alone() -> None:
     event: Any = {
         "request": {"url": "https://a/x?page=2#f", "query_string": "page=2&q=a"}
     }
@@ -658,7 +658,8 @@ def test_sentry_scrub_leaves_a_query_without_a_bearer_alone() -> None:
     assert out is not None
     assert out["request"] == {
         "url": "https://a/x?page=2#f",
-        "query_string": "page=2&q=a",
+        # Every route's query string is filtered, whatever it names.
+        "query_string": "[Filtered]",
     }
 
 
@@ -668,3 +669,26 @@ def test_sentry_scrub_tolerates_an_event_without_a_request() -> None:
 
 def test_token_is_a_credential_query_param() -> None:
     assert "token" in CREDENTIAL_QUERY_PARAMS
+
+
+def test_a_host_header_with_a_token_query_cannot_hide_the_ingest_from_the_scrub() -> (
+    None
+):
+    """The WebSocket scrub rewrites the URL from its first ``?``. Run before the
+    ingest's own scrub, it would cut away the path that names the ingest."""
+    host = "api.example:?token=x"
+    path = "/api/v1/client-telemetry/events"
+
+    def event() -> Any:
+        return {
+            "request": {
+                "url": f"https://{host}{path}",
+                "method": "POST",
+                "headers": {"Host": host, "User-Agent": "ua"},
+            }
+        }
+
+    out = before_send_filter(event(), {})
+    assert out is not None
+    assert out["request"] == {"url": path, "method": "POST"}
+    assert before_send_transaction_filter(event(), {}) is None
