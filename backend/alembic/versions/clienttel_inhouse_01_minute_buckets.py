@@ -59,6 +59,11 @@ for web-side operational tables that belong to no product surface, the same
 call ``build_records_01_export`` made. Nothing outside this backend names the
 table, so the move changes no other repo.
 
+Re-runnable: the table and its index are created ``IF NOT EXISTS``, because a
+later revision's re-run test (``test_plan_library_13_search_tsv_and_slug_trgm_migration``
+``test_a_rerun_over_an_invalid_index_fails_loudly``) stamps back to an earlier
+parent and replays every revision after it, this one included.
+
 Hand-authored, never ``--autogenerate``d. The table has no SQLAlchemy model:
 ``app/services/client_telemetry_store.py`` speaks plain SQL, as
 ``app/jobs/journey_edge_retention.py`` does for its table.
@@ -139,16 +144,18 @@ def upgrade() -> None:
             name="ck_client_telemetry_minute_buckets_kind",
         ),
         schema="web",
+        if_not_exists=True,
     )
     op.create_index(
         _INDEX,
         _TABLE,
         ["surface", "origin", "bucket_start"],
         schema="web",
+        if_not_exists=True,
     )
 
 
 def downgrade() -> None:
     """Drop the index and the table this revision created."""
-    op.drop_index(_INDEX, table_name=_TABLE, schema="web")
-    op.drop_table(_TABLE, schema="web")
+    op.drop_index(_INDEX, table_name=_TABLE, schema="web", if_exists=True)
+    op.drop_table(_TABLE, schema="web", if_exists=True)
