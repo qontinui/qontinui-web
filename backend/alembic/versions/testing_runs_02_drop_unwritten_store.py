@@ -66,8 +66,9 @@ Mechanics
 
 Replay: a re-run after ``alembic stamp`` (the plan_library_13 invalid-index
 test does exactly this) finds every table already gone. Step 1 then passes as
-a no-op, and steps 3-4 use ``IF EXISTS``. Only a PARTIAL drop set (some tables
-present, some absent) still refuses, since that is a schema this revision does
+a no-op, step 3 uses ``IF EXISTS`` and step 4 skips when every type is gone.
+Only a PARTIAL drop set (some tables, or some types, present and some absent)
+still refuses, since that is a schema this revision does
 not describe.
 
 ``downgrade()`` re-creates the dropped schema exactly as ``pg_dump`` saw it at
@@ -141,8 +142,8 @@ BEGIN
     -- Some gone, some present: the drop set no longer matches the schema.
     IF array_length(absent, 1) IS NOT NULL THEN
         RAISE EXCEPTION
-            'testing_runs_02: project.% does not exist; the drop set no '
-            'longer matches the schema', absent;
+            'testing_runs_02: project table(s) % do not exist; the drop set '
+            'no longer matches the schema', absent;
     END IF;
     FOREACH tbl IN ARRAY {_SQL_ARRAY} LOOP
         EXECUTE format('LOCK TABLE project.%I IN ACCESS EXCLUSIVE MODE', tbl);
@@ -194,7 +195,22 @@ DO $$
 DECLARE
     typ text;
     users text;
+    absent text[] := ARRAY[]::text[];
 BEGIN
+    FOREACH typ IN ARRAY {_ENUM_ARRAY} LOOP
+        IF to_regtype(format('public.%I', typ)) IS NULL THEN
+            absent := absent || typ;
+        END IF;
+    END LOOP;
+    -- Every type gone: a replay. Some gone: drift this revision refuses.
+    IF array_length(absent, 1) = array_length({_ENUM_ARRAY}, 1) THEN
+        RETURN;
+    END IF;
+    IF array_length(absent, 1) IS NOT NULL THEN
+        RAISE EXCEPTION
+            'testing_runs_02: enum type(s) % do not exist; the drop set no '
+            'longer matches the schema', absent;
+    END IF;
     FOREACH typ IN ARRAY {_ENUM_ARRAY} LOOP
         SELECT string_agg(format('%s.%s.%s', ns.nspname, c.relname, a.attname), ', ')
         INTO users
@@ -209,7 +225,7 @@ BEGIN
             RAISE EXCEPTION
                 'testing_runs_02: enum public.% is still used by %', typ, users;
         END IF;
-        EXECUTE format('DROP TYPE IF EXISTS public.%I', typ);
+        EXECUTE format('DROP TYPE public.%I', typ);
     END LOOP;
 END $$;
 """

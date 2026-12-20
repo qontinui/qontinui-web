@@ -374,8 +374,42 @@ def test_live_replay_after_stamp_is_a_no_op() -> None:
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+        with engine.connect() as conn:
+            version = conn.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalar()
+            types = conn.execute(
+                text(
+                    "SELECT typname FROM pg_type t JOIN pg_namespace n "
+                    "ON n.oid = t.typnamespace "
+                    "WHERE n.nspname = 'public' AND typname = ANY(:e)"
+                ),
+                {"e": sorted(_DROPPED_ENUMS)},
+            ).all()
+        assert version == _REVISION_ID
+        assert types == []
         for table in _DROPPED:
             assert not table_exists(engine, "project", table), table
+
+
+def test_live_partial_enum_set_refuses() -> None:
+    """Every table present but one enum missing is drift; it refuses."""
+    admin_url = _admin_url_or_skip()
+    with ephemeral_database(admin_url, "tr02enumdrift") as (engine, db_url):
+        run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "ALTER TABLE project.test_deficiencies "
+                    "ALTER COLUMN severity TYPE text"
+                )
+            )
+            conn.execute(text("DROP TYPE public.deficiencyseverity"))
+        result = run_alembic(
+            backend_root(), db_url, "upgrade", _REVISION_ID, expect_success=False
+        )
+        assert result.returncode != 0
+        assert "enum type(s) {deficiencyseverity} do not exist" in result.stderr
 
 
 def test_live_partial_drop_set_still_refuses() -> None:
