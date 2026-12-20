@@ -52,6 +52,12 @@ regexes = [
   # `expiration=30` as the "secret". It is a lifetime in days. Anchored so it
   # matches that extracted value only. Same range-scan rationale as above.
   '''^expiration=30$''',
+  # backend/tests/test_client_telemetry.py annotates a fixture parameter as
+  # `coord_key: Ed25519PrivateKey`: generic-api-key reads `key: <identifier>`
+  # as a key assignment and extracts the TYPE NAME `Ed25519PrivateKey` as the
+  # "secret". It is a class from `cryptography`, not a value. Anchored so it
+  # matches that extracted type name only. Same range-scan rationale as above.
+  '''^Ed25519PrivateKey$''',
   # Fabricated session-key UUIDs in the overlord flow page fixture
   # (frontend/src/app/(app)/admin/coord/overlord/flow/__fixtures__/flow.ts):
   # coord's closed-session rows carry their session id in a field named
