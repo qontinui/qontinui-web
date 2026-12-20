@@ -64,6 +64,12 @@ Mechanics
    table's indexes, sequences and outbound FKs.
 4. ``DROP TYPE`` for the eight enums, refusing if any column still uses one.
 
+Replay: a re-run after ``alembic stamp`` (the plan_library_13 invalid-index
+test does exactly this) finds every table already gone. Step 1 then passes as
+a no-op, and steps 3-4 use ``IF EXISTS``. Only a PARTIAL drop set (some tables
+present, some absent) still refuses, since that is a schema this revision does
+not describe.
+
 ``downgrade()`` re-creates the dropped schema exactly as ``pg_dump`` saw it at
 the parent revision (``_RESTORE_SQL``), so the reversal check's before/after
 schema comparison holds. By the precondition above the tables were empty, so
@@ -119,13 +125,26 @@ DECLARE
     tbl text;
     n bigint;
     nonempty text[] := ARRAY[]::text[];
+    absent text[] := ARRAY[]::text[];
 BEGIN
     FOREACH tbl IN ARRAY {_SQL_ARRAY} LOOP
         IF to_regclass(format('project.%I', tbl)) IS NULL THEN
-            RAISE EXCEPTION
-                'testing_runs_02: project.% does not exist; the drop set no '
-                'longer matches the schema', tbl;
+            absent := absent || tbl;
         END IF;
+    END LOOP;
+    -- Every table gone: a replay after ``alembic stamp`` re-runs this revision
+    -- on a database where it already ran. Nothing to check or drop.
+    IF array_length(absent, 1) = array_length({_SQL_ARRAY}, 1) THEN
+        RAISE NOTICE 'testing_runs_02: drop set already absent (replay); no-op';
+        RETURN;
+    END IF;
+    -- Some gone, some present: the drop set no longer matches the schema.
+    IF array_length(absent, 1) IS NOT NULL THEN
+        RAISE EXCEPTION
+            'testing_runs_02: project.% does not exist; the drop set no '
+            'longer matches the schema', absent;
+    END IF;
+    FOREACH tbl IN ARRAY {_SQL_ARRAY} LOOP
         EXECUTE format('LOCK TABLE project.%I IN ACCESS EXCLUSIVE MODE', tbl);
     END LOOP;
     FOREACH tbl IN ARRAY {_SQL_ARRAY} LOOP
@@ -190,7 +209,7 @@ BEGIN
             RAISE EXCEPTION
                 'testing_runs_02: enum public.% is still used by %', typ, users;
         END IF;
-        EXECUTE format('DROP TYPE public.%I', typ);
+        EXECUTE format('DROP TYPE IF EXISTS public.%I', typ);
     END LOOP;
 END $$;
 """
@@ -1155,20 +1174,20 @@ COMMENT ON COLUMN project.visual_comparison_results.threshold_used IS 'Threshold
 def upgrade() -> None:
     op.execute(_ASSERT_EMPTY_SQL)
     op.execute(_DROP_INBOUND_FKS_SQL)
-    op.drop_table("visual_comparison_results", schema="project")
-    op.drop_table("visual_baselines", schema="project")
-    op.drop_table("test_screenshots", schema="project")
-    op.drop_table("test_deficiencies", schema="project")
-    op.drop_table("coverage_snapshots", schema="project")
-    op.drop_table("path_discoveries", schema="project")
-    op.drop_table("historical_results", schema="project")
-    op.drop_table("transition_executions", schema="project")
-    op.drop_table("software_test_runs", schema="project")
-    op.drop_table("transition_reliability", schema="project")
-    op.drop_table("action_frames", schema="project")
-    op.drop_table("frame_index", schema="project")
-    op.drop_table("input_events", schema="project")
-    op.drop_table("video_capture_sessions", schema="project")
+    op.drop_table("visual_comparison_results", schema="project", if_exists=True)
+    op.drop_table("visual_baselines", schema="project", if_exists=True)
+    op.drop_table("test_screenshots", schema="project", if_exists=True)
+    op.drop_table("test_deficiencies", schema="project", if_exists=True)
+    op.drop_table("coverage_snapshots", schema="project", if_exists=True)
+    op.drop_table("path_discoveries", schema="project", if_exists=True)
+    op.drop_table("historical_results", schema="project", if_exists=True)
+    op.drop_table("transition_executions", schema="project", if_exists=True)
+    op.drop_table("software_test_runs", schema="project", if_exists=True)
+    op.drop_table("transition_reliability", schema="project", if_exists=True)
+    op.drop_table("action_frames", schema="project", if_exists=True)
+    op.drop_table("frame_index", schema="project", if_exists=True)
+    op.drop_table("input_events", schema="project", if_exists=True)
+    op.drop_table("video_capture_sessions", schema="project", if_exists=True)
     op.execute(_DROP_ENUMS_SQL)
 
 

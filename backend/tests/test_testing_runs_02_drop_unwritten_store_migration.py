@@ -116,7 +116,8 @@ def test_upgrade_checks_emptiness_before_dropping_anything(
             calls.append(("execute", str(sql)))
 
         @staticmethod
-        def drop_table(name: str, schema: str) -> None:
+        def drop_table(name: str, schema: str, if_exists: bool = False) -> None:
+            assert if_exists, f"{schema}.{name}: a replay needs IF EXISTS"
             calls.append(("drop_table", f"{schema}.{name}"))
 
     monkeypatch.setattr(module, "op", _Op)
@@ -363,3 +364,31 @@ def test_live_walk_refuses_when_another_table_uses_a_dropped_enum() -> None:
         assert "tr02_enum_user.status" in result.stderr
         for table in _DROPPED:
             assert table_exists(engine, "project", table), table
+
+
+def test_live_replay_after_stamp_is_a_no_op() -> None:
+    """A re-run after ``alembic stamp`` (as the plan_library_13 invalid-index
+    test does) finds the drop set gone and must pass, not refuse."""
+    admin_url = _admin_url_or_skip()
+    with ephemeral_database(admin_url, "tr02replay") as (engine, db_url):
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+        run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
+        run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
+        for table in _DROPPED:
+            assert not table_exists(engine, "project", table), table
+
+
+def test_live_partial_drop_set_still_refuses() -> None:
+    """Some tables present, some absent is a schema this revision does not
+    describe; it refuses rather than half-dropping."""
+    admin_url = _admin_url_or_skip()
+    with ephemeral_database(admin_url, "tr02partial") as (engine, db_url):
+        run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
+        with engine.begin() as conn:
+            conn.execute(text("DROP TABLE project.transition_reliability"))
+        result = run_alembic(
+            backend_root(), db_url, "upgrade", _REVISION_ID, expect_success=False
+        )
+        assert result.returncode != 0
+        assert "the drop set no longer matches the schema" in result.stderr
+        assert table_exists(engine, "project", "software_test_runs")
