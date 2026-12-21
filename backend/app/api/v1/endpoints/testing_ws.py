@@ -18,15 +18,14 @@ router = APIRouter()
 @router.websocket("/ws/testing/runner")
 async def websocket_testing_runner_endpoint(
     websocket: WebSocket,
-    token: str | None = None,
 ) -> None:
     """WebSocket endpoint for test execution streaming from runners.
 
     Connection URL:
-        ws://localhost:8000/api/v1/testing/ws/testing/runner?token=<jwt_token>
+        ws://localhost:8000/api/v1/testing/ws/testing/runner
 
-    Query Parameters:
-        token: JWT access token for authentication
+    Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``
+    subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).
 
     Message Types (Client -> Server):
         - session_start: Start new test session
@@ -66,4 +65,4 @@ async def websocket_testing_runner_endpoint(
         - Automatic heartbeat/ping-pong
         - Rate limiting: 5 connections/min per IP, 100 messages/min per session
     """
-    await testing_handler.handle_connection(websocket, token=token)
+    await testing_handler.handle_connection(websocket)

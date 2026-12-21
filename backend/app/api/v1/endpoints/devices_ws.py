@@ -55,6 +55,7 @@ from qontinui_schemas.common import utc_now
 from sqlalchemy.exc import IntegrityError
 from starlette.websockets import WebSocketState
 
+from app.api.deps import accept_ws, resolve_ws_bearer
 from app.config.redis_config import get_redis
 from app.crud import device_connection as device_connection_crud
 from app.crud import device_crud
@@ -763,22 +764,18 @@ async def websocket_device_unified_endpoint(websocket: WebSocket) -> None:
     """Unified device-side WebSocket endpoint.
 
     URL: ``wss://{backend}/api/v1/devices/ws``
-    Auth: ``Authorization: Bearer <coord-device-jwt>`` HEADER.
+    Auth: ``Authorization: Bearer <coord-device-jwt>`` HEADER (the runner),
+    else the ``qontinui.bearer`` subprotocol or the legacy ``?token=``
+    (:func:`app.api.deps.resolve_ws_bearer`). Never the Cognito
+    ``access_token`` cookie — that is a user token, not a device JWT.
     """
-    await websocket.accept()
-
     # ------------------------------------------------------------------
     # 1. Authenticate via coord-issued device-token JWT verified locally
-    #    against coord's JWKS (1h cache).
+    #    against coord's JWKS (1h cache). The bearer is resolved before the
+    #    accept so the accept can select the ``qontinui.bearer`` subprotocol.
     # ------------------------------------------------------------------
-    auth_header = websocket.headers.get("authorization") or websocket.headers.get(
-        "Authorization"
-    )
-    if not auth_header or not auth_header.lower().startswith("bearer "):
-        # Fallback to ``?token=`` query string for browser-side WS clients.
-        token = websocket.query_params.get("token")
-    else:
-        token = auth_header.split(" ", 1)[1].strip()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     if not token:
         await reject(websocket, "Missing device-token bearer.")
