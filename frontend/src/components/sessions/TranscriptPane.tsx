@@ -253,7 +253,7 @@ export function TranscriptPane({
       {state.phase === "empty" &&
         notice(
           <ScrollText className="size-3.5" />,
-          "No transcript synced for this session — cloud sync may be off on the runner."
+          "No transcript synced for this session — coord sync may be off on the runner."
         )}
 
       {state.phase === "error" && (
