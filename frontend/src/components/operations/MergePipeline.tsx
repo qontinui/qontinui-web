@@ -128,7 +128,8 @@ import { useTrainHealth } from "./useTrainHealth";
 import { usePrCheckDetails } from "./usePrCheckDetails";
 import { buildRepoTrainRows, buildTrainSummary } from "./trainActivity";
 import { redactSecrets } from "./mergeTypes";
-import type { BlastRadiusBlock, MergeEconomics } from "./mergeTypes";
+import type { BlastRadiusBlock, MergeEconomics, NextStep } from "./mergeTypes";
+import { NextStepCell, NextStepDetail } from "./NextStepView";
 import {
   buildPipelineRows,
   candidateChurnBadgeLabel,
@@ -143,6 +144,8 @@ import {
   fusePipelinePrs,
   matchesFilter,
   matchesQuery,
+  rowAttention,
+  rowNextStep,
   rowSubmittedMs,
   UNKNOWN_DWELL_NOTE,
   unstableHasFailure,
@@ -255,9 +258,6 @@ function commitHref(repo: string, sha: string): string {
 
 /** The coord close_cause of a rebase fast-forward land. */
 const FF_LAND_CLOSE_CAUSE = "commits_landed_via_other_pr";
-
-
-
 
 // ----------------------------------------------------------------------------
 // Health strip
@@ -418,8 +418,7 @@ function FailingChecks({ row }: { row: PipelineRow }) {
   if ((failed === null || failed.length === 0) && fallbackNames.length === 0)
     return null;
 
-  const chipClass =
-    `font-mono text-[11px] ${AUTHOR_RED}`;
+  const chipClass = `font-mono text-[11px] ${AUTHOR_RED}`;
   return (
     <div className="space-y-1" data-testid="failing-checks">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground m-0">
@@ -600,7 +599,10 @@ function AttemptHistory({ row }: { row: PipelineRow }) {
               error string reaches the DOM. An earlier attempt's error is the
               one thing the flat stream showed that nothing else did. */}
           {a.error && (
-            <span className="text-red-300 truncate" title={redactSecrets(a.error)}>
+            <span
+              className="text-red-300 truncate"
+              title={redactSecrets(a.error)}
+            >
               {redactSecrets(a.error)}
             </span>
           )}
@@ -614,11 +616,14 @@ function RowDetail({
   row,
   gateBlock,
   onActed,
+  nextStep = null,
 }: {
   row: PipelineRow;
   /** coord's blast-radius decision for THIS PR, when it has one. */
   gateBlock: BlastRadiusBlock | null;
   onActed: () => void;
+  /** coord's next step for this PR; `null` = not served (the fallback). */
+  nextStep?: NextStep | null;
 }) {
   const active = row.activeProposal;
   // The five R5 slots, in the order `<RecordDetail>` fixes them: why →
@@ -629,6 +634,12 @@ function RowDetail({
     <RecordDetail
       why={
         <>
+          {/* coord's own next step, first: it is the answer to "what happens
+              to this PR next", and the derived reason below is the page's
+              second opinion. */}
+          {nextStep && (
+            <NextStepDetail step={nextStep} derivedLabel={row.status.label} />
+          )}
           {/* why, in plain language */}
           {row.status.reason && (
             <p className="text-[13px] text-foreground/85 m-0">
@@ -751,9 +762,7 @@ function RowDetail({
             )}
             {row.agentId && (
               <Button asChild size="sm" variant="outline">
-                <Link href="/sessions">
-                  Agent {row.agentId.slice(0, 8)}
-                </Link>
+                <Link href="/sessions">Agent {row.agentId.slice(0, 8)}</Link>
               </Button>
             )}
             <PrHoldControl
@@ -851,13 +860,23 @@ function PipelineRowDisplay({
   onActed: () => void;
   timeBasis: RowTimeBasis;
 }) {
+  // coord's server-side next step (D1 of plan
+  // `2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack`). When
+  // coord serves one, it is what the row line shows — badge, accent and
+  // reason — and the page's own derived status moves into the detail for
+  // comparison. When it is ABSENT (an older coord) or malformed, the row is
+  // exactly what it was before: absence is UNKNOWN, never "no action". A
+  // multi-repo group row has no single PR to read it from, and a landed row
+  // keeps its "Merged" status. `rowNextStep` / `rowAttention` are the same
+  // reads the tabs, the health strip and the sort use.
+  const nextStep = rowNextStep(row);
   return (
     <RecordRow
       data-testid="pipeline-row"
       rowKey={row.key}
       expanded={expanded}
       onToggle={onToggle}
-      attention={row.status.attention}
+      attention={rowAttention(row)}
       identity={
         row.members
           ? `${row.members.length}-repo change`
@@ -880,11 +899,22 @@ function PipelineRowDisplay({
           )}
         </>
       }
-      status={<StatusBadge status={row.status} palette={PIPELINE_PALETTE} />}
-      reason={row.status.reason}
+      status={
+        nextStep ? (
+          <NextStepCell step={nextStep} />
+        ) : (
+          <StatusBadge status={row.status} palette={PIPELINE_PALETTE} />
+        )
+      }
+      reason={nextStep ? (nextStep.summary ?? undefined) : row.status.reason}
       time={<PipelineRowTime row={row} basis={timeBasis} />}
     >
-      <RowDetail row={row} gateBlock={gateBlock} onActed={onActed} />
+      <RowDetail
+        row={row}
+        gateBlock={gateBlock}
+        onActed={onActed}
+        nextStep={nextStep}
+      />
       <GroupMembers row={row} />
     </RecordRow>
   );

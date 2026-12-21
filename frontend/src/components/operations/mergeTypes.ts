@@ -240,6 +240,174 @@ export interface PrRow {
    */
   hold?: PrHold | null;
   hold_unknown?: boolean;
+  /**
+   * coord's server-side next step for this PR (plan
+   * `2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack`, D1).
+   * ABSENT on a coord build predating it: absence is UNKNOWN, and the page
+   * falls back to its own `prPipeline` derivation — never to "no action".
+   * Read it through `parseNextStep` (`nextStepStatus.ts`), which also drops a
+   * malformed object rather than rendering half of one.
+   */
+  next_step?: NextStep;
+}
+
+// ----------------------------------------------------------------------------
+// coord's `next_step` (D1) and `GET /pr-merge/plan-of-attack` (D2).
+//
+// Mirrors of coord's `pr_merge::next_step` wire shapes across a repo boundary,
+// so nothing compiles them against their source. Every union is widened with
+// `string`: coord may add a variant before this file knows it, and a renderer
+// must floor an unknown value at "we do not know" (`attentionOf`), not crash.
+// ----------------------------------------------------------------------------
+
+/** What happens next to a PR (D1 `next_step.action`). */
+export type NextStepAction =
+  | "close_superseded"
+  | "park_superseded"
+  | "park_draft"
+  | "retarget"
+  | "hold"
+  | "escalate_review"
+  | "land_in_train"
+  | "wait_ci"
+  | "freshen"
+  | "wait_dependency"
+  | "resolve_conflict"
+  | "rebase_stale_base"
+  | "fix_red"
+  | "rerun_infra"
+  | "refresh_verdict"
+  | "diagnose";
+
+/** Who does it (D1 `next_step.actor`). */
+export type NextStepActor =
+  | "coord_train"
+  | "coord"
+  | "agent_session"
+  | "operator"
+  | "author"
+  | "ci"
+  | "nobody";
+
+/** What kind of session the step needs (D1 `next_step.session_kind`). */
+export type NextStepSessionKind =
+  | "fix-red"
+  | "resolve-conflict"
+  | "resolve-conflict-then-fix"
+  | "repoint"
+  | "escalate-review"
+  | "diagnose";
+
+/** How the step was decided (D1 `next_step.evidence`). */
+export type NextStepEvidence = "fresh" | "last_known_same_head" | "unknown";
+
+/** A session holding the PR. `null` on the wire = read, and nobody holds it. */
+export interface NextStepOwnerSession {
+  session_id: string;
+  since?: string | null;
+  via?: "pr_fix_claim" | "continuation" | "intent" | string;
+}
+
+/** coord could not read who holds the PR — UNKNOWN, never "nobody". */
+export interface NextStepOwnerUnknown {
+  unknown: true;
+}
+
+export interface NextStepAttempts {
+  count: number;
+  last_at?: string | null;
+  scope?: "head" | "chain" | string;
+}
+
+export interface NextStepFailureSignature {
+  key: string;
+  checks: string[];
+  cluster_size?: number | null;
+  red_on_default_branch?: boolean | null;
+}
+
+export interface NextStepBlocker {
+  kind:
+    | "pr"
+    | "check_cluster"
+    | "fleet_halt"
+    | "default_branch_red"
+    | "operator"
+    | string;
+  ref?: string | null;
+}
+
+export interface NextStepEta {
+  queue_position?: number | null;
+  queue_depth?: number | null;
+  expected_land_at?: string | null;
+  basis?: string | null;
+}
+
+export interface NextStepPriority {
+  rank?: number | null;
+  score?: number | null;
+  factors?: Record<string, unknown> | null;
+}
+
+/** D1 — one PR's next step, derived once, server-side, by coord. */
+export interface NextStep {
+  action: NextStepAction | string;
+  actor: NextStepActor | string;
+  session_kind?: NextStepSessionKind | string | null;
+  skill?: string | null;
+  reason_code?: string | null;
+  summary?: string | null;
+  evidence?: NextStepEvidence | string | null;
+  evidence_age_secs?: number | null;
+  owner_session?: NextStepOwnerSession | NextStepOwnerUnknown | null;
+  attempts?: NextStepAttempts | null;
+  failure_signature?: NextStepFailureSignature | null;
+  blocked_by?: NextStepBlocker[] | null;
+  unblocks?: string[] | null;
+  eta?: NextStepEta | null;
+  priority?: NextStepPriority | null;
+}
+
+/** D2 — a condition that stops work across the fleet, not one PR. */
+export interface PlanOfAttackFleetBlocker {
+  kind: "repair_dispatch_halted" | "verdicts_stale" | string;
+  reason?: string | null;
+  affected_prs?: number | null;
+  remedy?: string | null;
+}
+
+/**
+ * A PR reference inside a work item. D2 leaves the element shape of
+ * `prs: [...]` open, so a reader accepts the `owner/repo#n` string D1 uses
+ * for `unblocks`, or an object naming the repo and number.
+ */
+export type PlanOfAttackPrRef =
+  | string
+  | { repo: string; pr_number?: number; pr?: number; number?: number };
+
+/** D2 — one ranked unit of work: a shared-cause cluster or a single PR. */
+export interface PlanOfAttackWorkItem {
+  rank: number;
+  kind: "check_cluster" | "pr" | string;
+  repo?: string | null;
+  signature?: NextStepFailureSignature | null;
+  prs?: PlanOfAttackPrRef[] | null;
+  pr?: string | null;
+  next_step?: NextStep | null;
+  session_kind?: NextStepSessionKind | string | null;
+  why?: string | null;
+}
+
+/** D2 — `GET /pr-merge/plan-of-attack`, the tenant-wide ranked work list. */
+export interface PlanOfAttack {
+  generated_at?: string | null;
+  fleet_blockers?: PlanOfAttackFleetBlocker[] | null;
+  work_items?: PlanOfAttackWorkItem[] | null;
+  /** Items whose `owner_session` is live — kept, so nobody double-assigns. */
+  claimed?: PlanOfAttackWorkItem[] | null;
+  no_action?: Record<string, number> | null;
+  counts_by_action?: Record<string, number> | null;
 }
 
 export interface PrListResponse {

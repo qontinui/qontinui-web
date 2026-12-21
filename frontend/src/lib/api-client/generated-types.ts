@@ -17143,6 +17143,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/pr-merge/plan-of-attack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Pr Merge Plan Of Attack
+         * @description coord's tenant-wide ranked work list — proxies coord's
+         *     ``GET /pr-merge/plan-of-attack`` (plan
+         *     2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack, D2).
+         *
+         *     Backs the pipeline page's "Plan of attack" panel: fleet blockers, ranked
+         *     work items (shared-cause check clusters and single PRs), the ``claimed``
+         *     sub-list, and the no-action tallies. coord's body is returned verbatim.
+         *
+         *     A 404 from coord — a build that predates the route — is answered with
+         *     ``{"plan_of_attack_unavailable": true, "reason": "coord_route_absent"}``,
+         *     which the panel renders as "coord does not serve a plan of attack yet".
+         *     It is deliberately NOT ``{}``: an empty body would read as an empty plan,
+         *     i.e. "nothing to do", which is the opposite of what an absent route means.
+         *     Every other failure (a coord outage, a timeout) is raised, so the panel
+         *     can say the read failed rather than guess. Like ``/pr-merge/prs`` this is
+         *     a list read over every open PR, so it gets that read's timeout.
+         */
+        get: operations["api_v1_operations_pr_merge_plan_of_attack_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/pr-merge/proposals/{proposal_id}/cancel": {
         parameters: {
             query?: never;
@@ -89363,6 +89398,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_pr_merge_plan_of_attack_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

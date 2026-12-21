@@ -36,6 +36,14 @@
 import type { AttentionMap, AuditablePalette } from "./attention";
 import { AUTHOR_GLYPH_KINDS, STATUS_BADGE_CLASS } from "./statusRow";
 import { ATTENTION_BY_KIND as PIPELINE_ATTENTION } from "@/components/operations/prPipeline";
+// coord's per-PR next step on the same page (plan
+// `2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack`): keyed
+// on WHO acts, so its table is its own.
+import {
+  NEXT_STEP_ATTENTION_BY_ACTOR,
+  NEXT_STEP_AUTHOR_GLYPH_ACTORS,
+} from "@/components/operations/nextStepStatus";
+import { NEXT_STEP_ACTOR_CLASS } from "@/components/operations/NextStepView";
 // The operator's one screen — plan
 // `2026-09-20-what-is-the-state-of-my-projects-and-what-needs-me-is-answerable-from-one-screen`
 // Phase 4. The console's landing page; its table lives beside the other
@@ -471,6 +479,18 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     palette: {
       badgeClass: STATUS_BADGE_CLASS,
       authorGlyphKinds: AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
+  {
+    // author / agent_session / operator must do work → red; coord will clear
+    // it → amber; train, CI and nobody are calm; an actor this build does not
+    // know is the ignorance floor.
+    surface: "PR next step (/admin/coord/pipeline)",
+    module: "components/operations/nextStepStatus.ts",
+    attentionByKind: NEXT_STEP_ATTENTION_BY_ACTOR,
+    palette: {
+      badgeClass: NEXT_STEP_ACTOR_CLASS,
+      authorGlyphKinds: NEXT_STEP_AUTHOR_GLYPH_ACTORS as ReadonlySet<string>,
     },
   },
   // --- Phase 3 Wave 1 -------------------------------------------------------

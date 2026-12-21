@@ -20,6 +20,7 @@ import type { MergePipelineData } from "./useMergePipelineData";
 import type {
   BlastRadiusBlock,
   MergeEconomics,
+  NextStep,
   PrRow,
   ProposalDetail,
 } from "./mergeTypes";
@@ -964,9 +965,15 @@ describe("MergePipeline", () => {
     expect(screen.queryByTestId("pipeline-empty")).toBeNull();
     expect(screen.getByText("Connecting…")).toBeInTheDocument();
     // ...nor with counts of rows nobody fetched.
-    expect(screen.getByTestId("pipeline-filter-in-flight")).toHaveTextContent("–");
-    expect(screen.getByTestId("pipeline-filter-in-flight")).not.toHaveTextContent("0");
-    expect(screen.getByTestId("pipeline-health")).toHaveTextContent("in flight –");
+    expect(screen.getByTestId("pipeline-filter-in-flight")).toHaveTextContent(
+      "–"
+    );
+    expect(
+      screen.getByTestId("pipeline-filter-in-flight")
+    ).not.toHaveTextContent("0");
+    expect(screen.getByTestId("pipeline-health")).toHaveTextContent(
+      "in flight –"
+    );
   });
 
   it("shows no PR-read notice when the last read succeeded", () => {
@@ -1388,7 +1395,9 @@ describe("MergePipeline", () => {
         screen.getByText(/Release the hold on #900\?/)
       ).toBeInTheDocument();
       expect(
-        screen.getByText(/coord\s+lands it automatically once nothing else blocks it/i)
+        screen.getByText(
+          /coord\s+lands it automatically once nothing else blocks it/i
+        )
       ).toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId("pr-hold-release-confirm"));
@@ -1878,9 +1887,7 @@ describe("MergePipeline gate-holds health badge", () => {
     // failure mode the console's absence-is-not-zero rule exists for.
     hookData.current.gateTotalBlocks = null;
     render(<MergePipeline />);
-    expect(
-      screen.queryByTestId("pipeline-gate-holds")
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pipeline-gate-holds")).not.toBeInTheDocument();
   });
 
   it("renders a MEASURED zero, because that is a fact", () => {
@@ -2006,9 +2013,9 @@ describe("MergePipeline attempt history replaces the raw stream", () => {
     expect(screen.queryByTestId("gate-decisions")).not.toBeInTheDocument();
     expect(screen.queryByTestId("raw-proposals")).not.toBeInTheDocument();
     // …but the signal survives the collapse, on the panel header.
-    expect(screen.getByTestId("coord-internals-orphan-gates")).toHaveTextContent(
-      "1 unlisted"
-    );
+    expect(
+      screen.getByTestId("coord-internals-orphan-gates")
+    ).toHaveTextContent("1 unlisted");
   });
 });
 
@@ -2157,7 +2164,9 @@ describe("MergePipeline gate join across row shapes", () => {
     window.localStorage.setItem("fleet:coord-internals", "1");
 
     render(<MergePipeline />);
-    fireEvent.click(screen.getByTestId("pipeline-row").querySelector("button")!);
+    fireEvent.click(
+      screen.getByTestId("pipeline-row").querySelector("button")!
+    );
     expect(screen.queryByTestId("row-gate-decision")).not.toBeInTheDocument();
     // It is residue instead — visible, not dropped.
     expect(screen.getByTestId("gate-decisions")).toHaveTextContent(
@@ -2227,5 +2236,256 @@ describe("MergePipeline BEHIND count badge", () => {
     expect(badge).toHaveTextContent(/^behind 0$/);
     expect(badge.className).not.toContain("text-red-200");
     expect(badge.className).not.toContain("text-amber-200");
+  });
+});
+
+// ----------------------------------------------------------------------------
+// coord's per-PR next step (plan
+// `2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack`, D1/D3).
+// ----------------------------------------------------------------------------
+
+describe("MergePipeline next-step column", () => {
+  const nextStep = (overrides: Partial<NextStep> = {}): NextStep => ({
+    action: "fix_red",
+    actor: "agent_session",
+    session_kind: "fix-red",
+    skill: "/babysit-prs",
+    reason_code: "intrinsic_red:frontmatter (7)",
+    summary: "Fix the failing frontmatter check.",
+    evidence: "fresh",
+    owner_session: null,
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    hookData.current = {
+      ...hookData.current,
+      proposals: [],
+      prs: [],
+      mergedPrs: null,
+      prsLoaded: true,
+      gateBlocks: [],
+    };
+  });
+
+  it("FALLBACK: a row with no next_step shows the page's own derived status, unchanged", () => {
+    hookData.current.prs = [pr()];
+    hookData.current.proposals = [proposal({ status: "dry-rebasing" })];
+    render(<MergePipeline />);
+
+    expect(screen.queryByTestId("next-step-cell")).not.toBeInTheDocument();
+    expect(screen.getByText("Testing merge")).toBeInTheDocument();
+  });
+
+  it("FALLBACK: a malformed next_step is treated as absent, not as 'no action'", () => {
+    hookData.current.prs = [
+      pr({ next_step: { summary: "no action/actor" } as unknown as NextStep }),
+    ];
+    hookData.current.proposals = [proposal({ status: "dry-rebasing" })];
+    render(<MergePipeline />);
+
+    expect(screen.queryByTestId("next-step-cell")).not.toBeInTheDocument();
+    expect(screen.getByText("Testing merge")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["author", "author", "author"],
+    ["agent_session", "author", "agent session"],
+    ["operator", "author", "operator"],
+    ["coord", "waiting", "coord"],
+    ["coord_train", undefined, "merge train"],
+    ["ci", undefined, "CI"],
+    ["nobody", undefined, "nobody"],
+  ] as const)(
+    "actor %s → row attention %s, chip '%s'",
+    (actor, attention, chip) => {
+      hookData.current.prs = [pr({ next_step: nextStep({ actor }) })];
+      render(<MergePipeline />);
+
+      const cell = screen.getByTestId("next-step-cell");
+      expect(cell.dataset.nextStepActor).toBe(actor);
+      const badge = within(cell).getByText(/Fix failing checks/);
+      expect(
+        badge.closest("[data-status-kind]")?.getAttribute("data-status-kind")
+      ).toBe(actor);
+      const red = attention === "author";
+      expect(badge.closest("[data-status-kind]")?.className ?? "").toMatch(
+        red ? /\bbg-red-/ : /^(?!.*\bbg-red-)/
+      );
+      expect(within(cell).getByTestId("next-step-actor")).toHaveTextContent(
+        chip
+      );
+      const line = screen
+        .getByTestId("pipeline-row")
+        .querySelector("[data-console-row]");
+      expect(line?.getAttribute("data-attention") ?? undefined).toBe(
+        attention ?? "none"
+      );
+    }
+  );
+
+  it("shows session kind + skill, owner, attempts and non-fresh evidence on the row", () => {
+    hookData.current.prs = [
+      pr({
+        next_step: nextStep({
+          owner_session: {
+            session_id: "0123456789abcdef",
+            via: "pr_fix_claim",
+          },
+          attempts: { count: 3, scope: "head" },
+          evidence: "last_known_same_head",
+          evidence_age_secs: 1200,
+        }),
+      }),
+    ];
+    render(<MergePipeline />);
+
+    const cell = screen.getByTestId("next-step-cell");
+    expect(
+      within(cell).getByTestId("next-step-session-kind")
+    ).toHaveTextContent("fix-red · /babysit-prs");
+    expect(within(cell).getByTestId("next-step-owner")).toHaveTextContent(
+      "held by 01234567"
+    );
+    expect(within(cell).getByTestId("next-step-attempts")).toHaveTextContent(
+      "3× tried"
+    );
+    expect(within(cell).getByTestId("next-step-evidence")).toHaveTextContent(
+      "last known verdict (same head, 20m old)"
+    );
+  });
+
+  it("an unknown owner is said on the row; a known nobody shows no chip", () => {
+    const unknown = nextStep();
+    delete unknown.owner_session;
+    hookData.current.prs = [
+      pr({ branch: "b1", pr_number: 1, next_step: unknown }),
+      pr({
+        branch: "b2",
+        pr_number: 2,
+        next_step: nextStep({ owner_session: null }),
+      }),
+    ];
+    render(<MergePipeline />);
+    expect(screen.getAllByTestId("next-step-owner-unknown-chip")).toHaveLength(
+      1
+    );
+  });
+
+  it("coord's attention drives the Needs-attention tab, not the derived status", () => {
+    // Derived: the conflict proposal makes b-conflict an author row and b-ok a
+    // calm one. coord disagrees on both, and coord wins wherever it answered.
+    hookData.current.prs = [
+      pr({
+        branch: "b-conflict",
+        pr_number: 1,
+        next_step: nextStep({ action: "park_superseded", actor: "nobody" }),
+      }),
+      pr({
+        branch: "b-ok",
+        pr_number: 2,
+        next_step: nextStep({ action: "fix_red", actor: "agent_session" }),
+      }),
+    ];
+    hookData.current.proposals = [
+      proposal({
+        proposal_id: "c",
+        status: "conflict",
+        repos: [
+          {
+            repo: "qontinui/qontinui-web",
+            branch: "b-conflict",
+            head_sha: "x",
+          },
+        ],
+      }),
+    ];
+    render(<MergePipeline />);
+    fireEvent.click(screen.getByTestId("pipeline-filter-attention"));
+    const rows = screen.getAllByTestId("pipeline-row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("qontinui-web#2");
+  });
+
+  it("a landed row keeps its Merged status even if coord attached a next step", () => {
+    hookData.current.prs = [];
+    hookData.current.mergedPrs = [
+      pr({
+        pr_state: "merged",
+        merged_at: new Date().toISOString(),
+        next_step: nextStep({ action: "close_superseded", actor: "coord" }),
+      }),
+    ];
+    render(<MergePipeline />);
+    fireEvent.click(screen.getByTestId("pipeline-filter-merged"));
+    expect(screen.queryByTestId("next-step-cell")).not.toBeInTheDocument();
+    expect(
+      document.querySelector('[data-status-kind="merged"]')
+    ).toBeInTheDocument();
+  });
+
+  it("a fresh verdict carries no evidence chip", () => {
+    hookData.current.prs = [pr({ next_step: nextStep() })];
+    render(<MergePipeline />);
+    expect(screen.queryByTestId("next-step-evidence")).not.toBeInTheDocument();
+  });
+
+  it("land_in_train shows the queue position", () => {
+    hookData.current.prs = [
+      pr({
+        next_step: nextStep({
+          action: "land_in_train",
+          actor: "coord_train",
+          session_kind: null,
+          skill: null,
+          eta: {
+            queue_position: 4,
+            queue_depth: 15,
+            basis: "p90_candidate_ci",
+          },
+        }),
+      }),
+    ];
+    render(<MergePipeline />);
+    expect(screen.getByTestId("next-step-queue")).toHaveTextContent(
+      "#4 of 15 in queue"
+    );
+    expect(screen.getByText("Landing in train")).toBeInTheDocument();
+  });
+
+  it("the expanded detail spells out coord's step and keeps the page's own read beside it", () => {
+    hookData.current.prs = [
+      pr({
+        next_step: nextStep({
+          owner_session: { unknown: true },
+          unblocks: ["qontinui/qontinui-coord#5250"],
+          failure_signature: {
+            key: "k",
+            checks: ["frontmatter (7)"],
+            cluster_size: 32,
+            red_on_default_branch: false,
+          },
+        }),
+      }),
+    ];
+    render(<MergePipeline />);
+    fireEvent.click(
+      screen.getByTestId("pipeline-row").querySelector("[data-console-row]")!
+    );
+
+    const detail = screen.getByTestId("next-step-detail");
+    expect(detail).toHaveTextContent("Fix the failing frontmatter check.");
+    // owner unknown is said, never collapsed to "nobody".
+    expect(
+      within(detail).getByTestId("next-step-owner-unknown")
+    ).toHaveTextContent("unknown");
+    expect(detail).toHaveTextContent("shared by 32 open PRs");
+    expect(detail).toHaveTextContent("green on the default branch");
+    expect(within(detail).getByText("qontinui-coord#5250")).toHaveAttribute(
+      "href",
+      "https://github.com/qontinui/qontinui-coord/pull/5250"
+    );
+    expect(detail).toHaveTextContent("Page's own read");
   });
 });

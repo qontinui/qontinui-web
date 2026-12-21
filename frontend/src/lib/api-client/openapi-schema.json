@@ -126948,6 +126948,28 @@
         ]
       }
     },
+    "/api/v1/operations/pr-merge/plan-of-attack": {
+      "get": {
+        "description": "coord's tenant-wide ranked work list \u2014 proxies coord's\n``GET /pr-merge/plan-of-attack`` (plan\n2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack, D2).\n\nBacks the pipeline page's \"Plan of attack\" panel: fleet blockers, ranked\nwork items (shared-cause check clusters and single PRs), the ``claimed``\nsub-list, and the no-action tallies. coord's body is returned verbatim.\n\nA 404 from coord \u2014 a build that predates the route \u2014 is answered with\n``{\"plan_of_attack_unavailable\": true, \"reason\": \"coord_route_absent\"}``,\nwhich the panel renders as \"coord does not serve a plan of attack yet\".\nIt is deliberately NOT ``{}``: an empty body would read as an empty plan,\ni.e. \"nothing to do\", which is the opposite of what an absent route means.\nEvery other failure (a coord outage, a timeout) is raised, so the panel\ncan say the read failed rather than guess. Like ``/pr-merge/prs`` this is\na list read over every open PR, so it gets that read's timeout.",
+        "operationId": "api_v1_operations_pr_merge_plan_of_attack_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Pr Merge Plan Of Attack Api V1 Operations Pr Merge Plan Of Attack Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Pr Merge Plan Of Attack",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/v1/operations/pr-merge/proposals/{proposal_id}/cancel": {
       "post": {
         "description": "Cancel a stuck merge proposal \u2014 the lever that clears today's wedge.\n\nProxies coord's ``POST /pr-merge/proposals/:proposal_id/cancel``, the same\nroute coord's own MCP cancel tool drives, so the web and agent paths land\non one core and cannot diverge in effect.\n\nDESTRUCTIVE-SHAPED: coord deletes the merge-candidate ref and comments on\nthe linked PR. The web card states both before the click.\n\nCoord's answers, all forwarded verbatim (status + body):\n\n- ``200 {\"proposal_id\", \"previous_status\", \"status\": \"cancelled\"}``\n- ``409 {\"error\": \"land_in_flight\", \u2026}`` \u2014 a ``landing`` row's\n  fast-forward push may already be executing; coord refuses rather than\n  risk a half-landed merge.\n- ``409 {\"error\": \"batch_in_flight\", \u2026}`` \u2014 the commits are already in a\n  batch's combined tip, so a \"cancelled\" member would land anyway.\n- ``409 {\"error\": \"proposal already in terminal status: <s>\", \u2026}`` \u2014 the\n  idempotence answer. A second cancel is a 409, never a double effect.\n- ``404 {\"error\": \"proposal_not_found_in_tenant_scope\", \u2026}`` \u2014 unknown OR\n  cross-tenant. Deliberately 404 and not 403 so it cannot leak whether the\n  row exists; it must surface as \"not found\", never as \"forbidden\".",

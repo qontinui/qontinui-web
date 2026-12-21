@@ -16,6 +16,12 @@
 import type { Attention } from "@/components/console/attention";
 import { redactSecrets } from "./mergeTypes";
 import {
+  actorKindOf,
+  nextStepAttention,
+  parseNextStep,
+  type NextStepActorKind,
+} from "./nextStepStatus";
+import {
   freshenStateOf,
   isFreshenPromiseToken,
   PR_ATTENTION_BY_MERGE_STATUS,
@@ -24,6 +30,7 @@ import {
 import type {
   FreshenState,
   MergeEconomics,
+  NextStep,
   PrRow,
   ProposalDetail,
   ProposalStatus,
@@ -318,10 +325,10 @@ function statusFromProposal(p: ProposalDetail): UnifiedStatus {
         reason:
           paths.length > 0
             ? `overlapping files: ${paths.slice(0, 2).join(", ")}${paths.length > 2 ? "…" : ""}`
-            // `||` not `??` — an empty-string error is not nullish and would
+            : // `||` not `??` — an empty-string error is not nullish and would
               // otherwise win, yielding a blank reason instead of this copy.
-              : (redactSecrets(p.error) ||
-              "overlapping files — lands after the other PR"),
+              redactSecrets(p.error) ||
+              "overlapping files — lands after the other PR",
         attention: "waiting",
       };
     }
@@ -1667,8 +1674,56 @@ const KIND_RANK: Record<UnifiedStatusKind, number> = {
   merged: 10,
 };
 
+/**
+ * Where a row coord served a next step for sorts, by WHO acts — the same
+ * bands `KIND_RANK` uses (0 act-now, 1 waiting on others, 2 landing, 3-4 CI,
+ * 6 queued/idle, 9 parked), so a row with coord's step and a row without one
+ * interleave on one scale.
+ */
+const NEXT_STEP_ACTOR_RANK: Readonly<Record<NextStepActorKind, number>> = {
+  author: 0,
+  agent_session: 0,
+  operator: 0,
+  coord: 1,
+  unknown: 1,
+  coord_train: 2,
+  ci: 3,
+  nobody: 9,
+};
+
+/**
+ * coord's server-side next step for a row (plan
+ * `2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack`, D1), or
+ * `null` — absent (an older coord), malformed, a multi-repo group (no single
+ * PR to read it from), or a LANDED row, whose "Merged" status coord's step
+ * must not overwrite. `null` means the page's own derivation stands.
+ */
+export function rowNextStep(row: PipelineRow): NextStep | null {
+  if (row.members !== null || row.pr === null) return null;
+  if (row.status.kind === "merged") return null;
+  return parseNextStep(row.pr.next_step);
+}
+
+/**
+ * The row's EFFECTIVE attention: coord's actor attention when it served a
+ * next step, else the derived status's. Every consumer of "who must act" —
+ * the accent, the Needs-attention tab, the health strip's count, the sort —
+ * reads this one value, so the page cannot disagree with itself.
+ */
+export function rowAttention(row: PipelineRow): Attention {
+  const step = rowNextStep(row);
+  return step ? nextStepAttention(step) : row.status.attention;
+}
+
+function rowRank(row: PipelineRow): number {
+  const step = rowNextStep(row);
+  return step
+    ? NEXT_STEP_ACTOR_RANK[actorKindOf(step.actor)]
+    : KIND_RANK[row.status.kind];
+}
+
 function compareRows(a: PipelineRow, b: PipelineRow): number {
-  const rank = KIND_RANK[a.status.kind] - KIND_RANK[b.status.kind];
+  const rank = rowRank(a) - rowRank(b);
   if (rank !== 0) return rank;
   // Merged rows order by LAND time, newest first — that is what the merged
   // tab is a record of. Rows whose coord deploy carries no `merged_at` fall
@@ -1768,7 +1823,7 @@ export function matchesFilter(row: PipelineRow, f: PipelineFilter): boolean {
     case "all":
       return true;
     case "attention":
-      return row.status.attention !== "none";
+      return rowAttention(row) !== "none";
     case "in-flight": {
       // A landed PR is never in flight, whatever its proposal still says. The
       // proposal can lag the land — a PR merged by the merge button leaves
@@ -2054,7 +2109,7 @@ export function derivePipelineHealth(
       p.status === "landing"
   ).length;
   const needsAttention = rows.filter(
-    (r) => r.status.attention === "author"
+    (r) => rowAttention(r) === "author"
   ).length;
   // Rows the page cannot age. Only PR rows ever carry the stamp
   // (`escalateIfStale`), so — unlike the row-wise sum `conflicted` had to
