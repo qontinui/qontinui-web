@@ -134,15 +134,35 @@ class WebSocketLogQueryRedactionFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
-        if (
-            isinstance(record.msg, str)
-            and '"WebSocket %s"' in record.msg
-            and isinstance(args, tuple)
-            and len(args) >= 2
-            and isinstance(args[1], str)
-        ):
+        msg = record.msg
+        if not (isinstance(msg, str) and isinstance(args, tuple)):
+            return True
+        if '"WebSocket %s"' in msg and len(args) >= 2 and isinstance(args[1], str):
             record.args = (args[0], sanitize_request_target(args[1]), *args[2:])
+        # At DEBUG the websockets library logs the raw handshake on this same
+        # logger: the request line, then one record per header.
+        elif msg == "< GET %s HTTP/1.1" and len(args) == 1 and isinstance(args[0], str):
+            record.args = (sanitize_request_target(args[0]),)
+        elif (
+            msg == "< %s: %s"
+            and len(args) == 2
+            and isinstance(args[0], str)
+            and args[0].lower() in _CREDENTIAL_HANDSHAKE_HEADERS
+        ):
+            record.args = (args[0], REDACTED_VALUE)
         return True
+
+
+#: Handshake headers whose value is a credential, lower-cased.
+_CREDENTIAL_HANDSHAKE_HEADERS = {
+    "authorization",
+    "cookie",
+    "sec-websocket-protocol",
+    "x-api-key",
+    "x-access-token",
+    "x-machine-key",
+    "x-device-machine-key",
+}
 
 
 def install_access_log_redaction() -> None:
