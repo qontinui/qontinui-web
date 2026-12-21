@@ -120,13 +120,44 @@ class AccessLogQueryRedactionFilter(logging.Filter):
         return True
 
 
+class WebSocketLogQueryRedactionFilter(logging.Filter):
+    """Redact credential query params from uvicorn's WebSocket handshake lines.
+
+    uvicorn does not log a WebSocket handshake on ``uvicorn.access``: every
+    websockets / wsproto implementation logs ``'%s - "WebSocket %s" [accepted]'``
+    (also ``... 403`` and ``... %d``) on ``uvicorn.error`` with args
+    ``(client_addr, path_with_query_string, ...)``. The WebSocket routes take
+    their bearer token as ``?token=``, so without this filter every accepted
+    connection wrote a live Cognito ID token or device JWT into the log
+    (finding d1971170, production web container). Never drops a record.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if (
+            isinstance(record.msg, str)
+            and '"WebSocket %s"' in record.msg
+            and isinstance(args, tuple)
+            and len(args) >= 2
+            and isinstance(args[1], str)
+        ):
+            record.args = (args[0], sanitize_request_target(args[1]), *args[2:])
+        return True
+
+
 def install_access_log_redaction() -> None:
-    """Attach :class:`AccessLogQueryRedactionFilter` to ``uvicorn.access`` once."""
-    access_logger = logging.getLogger("uvicorn.access")
-    if not any(
-        isinstance(f, AccessLogQueryRedactionFilter) for f in access_logger.filters
+    """Attach the query-redaction filters to uvicorn's loggers, once each.
+
+    ``uvicorn.access`` carries HTTP request lines; ``uvicorn.error`` carries the
+    WebSocket handshake lines (see :class:`WebSocketLogQueryRedactionFilter`).
+    """
+    for name, filter_type in (
+        ("uvicorn.access", AccessLogQueryRedactionFilter),
+        ("uvicorn.error", WebSocketLogQueryRedactionFilter),
     ):
-        access_logger.addFilter(AccessLogQueryRedactionFilter())
+        target = logging.getLogger(name)
+        if not any(isinstance(f, filter_type) for f in target.filters):
+            target.addFilter(filter_type())
 
 
 def is_sensitive_field(field_name: str) -> bool:

@@ -115,3 +115,126 @@ def test_logging_setup_installs_the_access_log_filter_once() -> None:
         if isinstance(f, AccessLogQueryRedactionFilter)
     ]
     assert len(filters) == 1
+
+
+# --- uvicorn WebSocket handshake lines (logged on uvicorn.error) -----------
+
+
+def _ws_record(msg: str, args: tuple) -> logging.LogRecord:
+    return logging.LogRecord(
+        "uvicorn.error", logging.INFO, __file__, 1, msg, args, None
+    )
+
+
+def test_websocket_log_filter_redacts_the_token_query_param() -> None:
+    from app.core.log_sanitizer import (
+        REDACTED_VALUE,
+        WebSocketLogQueryRedactionFilter,
+    )
+
+    flt = WebSocketLogQueryRedactionFilter()
+    target = (
+        "/api/v1/operations/coord-events/ws?subscribe=merge"
+        "&token=eyJhbGc.SECRETPAYLOAD.SIG&active_tenant=t-1"
+    )
+    for msg, args in (
+        ('%s - "WebSocket %s" [accepted]', ("10.0.0.1:5000", target)),
+        ('%s - "WebSocket %s" 403', ("10.0.0.1:5000", target)),
+        ('%s - "WebSocket %s" %d', ("10.0.0.1:5000", target, 500)),
+    ):
+        record = _ws_record(msg, args)
+        assert flt.filter(record) is True
+        message = record.getMessage()
+        assert "SECRETPAYLOAD" not in message
+        assert f"token={REDACTED_VALUE}" in message
+        assert "subscribe=merge" in message and "active_tenant=t-1" in message
+
+
+def test_websocket_log_filter_leaves_other_error_records_alone() -> None:
+    from app.core.log_sanitizer import WebSocketLogQueryRedactionFilter
+
+    record = _ws_record("Started server process [%d]", (42,))
+    assert WebSocketLogQueryRedactionFilter().filter(record) is True
+    assert record.getMessage() == "Started server process [42]"
+
+
+def test_logging_setup_installs_the_websocket_log_filter_once() -> None:
+    import app.main  # noqa: F401  (runs configure_logging)
+    from app.core.log_sanitizer import (
+        WebSocketLogQueryRedactionFilter,
+        install_access_log_redaction,
+    )
+
+    install_access_log_redaction()
+    filters = [
+        f
+        for f in logging.getLogger("uvicorn.error").filters
+        if isinstance(f, WebSocketLogQueryRedactionFilter)
+    ]
+    assert len(filters) == 1
+
+
+def test_uvicorn_logs_a_real_websocket_handshake_without_its_token() -> None:
+    """End to end: a real uvicorn server, a real WebSocket client, the real filter.
+
+    Without the filter the ``[accepted]`` line carries the token; this proves the
+    record uvicorn actually emits is the shape the filter rewrites.
+    """
+    import asyncio
+    import socket
+
+    import uvicorn
+    import websockets
+    from starlette.applications import Starlette
+    from starlette.routing import WebSocketRoute
+
+    from app.core.log_sanitizer import install_access_log_redaction
+
+    async def endpoint(ws):  # type: ignore[no-untyped-def]
+        await ws.accept()
+        await ws.close()
+
+    app = Starlette(routes=[WebSocketRoute("/ws", endpoint)])
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    seen: list[str] = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            seen.append(record.getMessage())
+
+    capture = _Capture()
+    error_logger = logging.getLogger("uvicorn.error")
+
+    async def run() -> None:
+        config = uvicorn.Config(
+            app, host="127.0.0.1", port=port, log_config=None, lifespan="off"
+        )
+        server = uvicorn.Server(config)
+        task = asyncio.create_task(server.serve())
+        while not server.started:
+            await asyncio.sleep(0.01)
+        async with websockets.connect(
+            f"ws://127.0.0.1:{port}/ws?token=SECRETTOKEN&x=1"
+        ) as c:
+            try:
+                await c.recv()
+            except websockets.ConnectionClosed:
+                pass
+        server.should_exit = True
+        await task
+
+    error_logger.addHandler(capture)
+    old_level = error_logger.level
+    error_logger.setLevel(logging.INFO)
+    try:
+        install_access_log_redaction()
+        asyncio.run(run())
+    finally:
+        error_logger.removeHandler(capture)
+        error_logger.setLevel(old_level)
+    handshake = [m for m in seen if '"WebSocket /ws' in m]
+    assert handshake, f"uvicorn logged no WebSocket handshake line: {seen}"
+    assert all("SECRETTOKEN" not in m for m in seen)
