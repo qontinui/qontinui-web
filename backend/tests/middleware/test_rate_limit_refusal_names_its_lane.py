@@ -958,8 +958,12 @@ def test_every_429_emitted_in_app_carries_the_refusal_headers() -> None:
         emissions.append(where)
         if not _headers_from_refusal_helper(node):
             missing.append(where)
-    # Positive control: the walk finds the 429s it exists to police.
-    assert len(emissions) >= 4, emissions
+    # Positive control: the walk finds the 429s it exists to police. 3 since
+    # 2026-12-19 (from 4): the resend-device-verification refusal left with
+    # ``endpoints/auth/verification.py``, deleted by plan
+    # 2026-12-07-the-factory-arq-path-enqueues-into-a-queue-nothing-reads
+    # Phase 2. A deletion; every remaining 429 still carries the headers.
+    assert len(emissions) >= 3, emissions
     assert not missing, "429 without headers=refusal_headers(...): " + ", ".join(
         missing
     )

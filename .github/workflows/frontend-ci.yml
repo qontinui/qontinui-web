@@ -110,8 +110,8 @@ jobs:
     # this value (backend/tests/test_ci_timeout_marker.py asserts it).
     timeout-minutes: 43
     name: Lint and TypeScript check
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-4g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-4g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
     env:
       # vitest defaults to nproc - 1 workers: 3 on the hosted 4-core VM, 127 on
       # a nawa runner. Pin the hosted value on both lanes.
@@ -351,8 +351,8 @@ jobs:
     # bound in seconds: change them together (the test named above the job
     # asserts it).
     timeout-minutes: 39
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-4g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-4g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
     strategy:
       # fail-fast OFF: a sibling shard's failure must never CANCEL the others.
       # A cancelled shard concludes `cancelled` with zero failing steps, which
@@ -470,8 +470,8 @@ jobs:
     # shard SKIPS this job, and a skipped check is not a red check: the lane's
     # verdict would go MISSING at exactly the moment it needs to say no.
     if: always()
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
     # max(5, 2 x the loaded maximum): the slowest gate over the plan's
     # Phase 3 window took 198 s (run 49803193833), 2 x 3.3 min = 6.6, so 7.
     timeout-minutes: 7
@@ -601,8 +601,11 @@ jobs:
     # two things the deployment depends on — the overlay resolves, and the
     # marker the deployment serves is valid JSON naming that same pin.
     name: Vercel install script (composed deploy path)
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-4g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
+    # ram-16g, not ram-4g: the pinned-composition tsc pulls cloud-control's
+    # sources into the strict graph and needs more than node's default ~2 GB
+    # heap (run 50517658363 died at 2037 MB on msi). The step pins the heap.
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-16g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
 
     steps:
       - name: Checkout qontinui-web
@@ -651,6 +654,8 @@ jobs:
       # it is what caught the type defects cloud-control `d89aa6f` repairs.
       - name: TypeScript check (pinned composition)
         working-directory: ./frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run type-check
 
       # The guard the deploy leans on: if the overlay is NOT there, the script
@@ -706,8 +711,8 @@ jobs:
     # One network read of one ref. 5 is the job-cap formula's floor,
     # max(5, 2 x the loaded maximum).
     timeout-minutes: 5
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
     outputs:
       sha: ${{ steps.head.outputs.sha }}
 
@@ -784,8 +789,8 @@ jobs:
     # build.
     needs: [cloud-control-head]
     if: ${{ !cancelled() }}
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-16g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-16g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
     # No VITEST_MAX_WORKERS pin, and no "Fleet-noun vocabulary (pinned)" or
     # "Spawn contract (pinned)" step: nothing in this job runs vitest any more,
     # and those two steps' only readers are unit-test files, which moved with
@@ -957,10 +962,9 @@ jobs:
     # 48923821876), under the OSS lane's 1153 s, so both lanes share 39.
     timeout-minutes: 39
     # `composed-cloud-build`'s pools and class. A shard's own peak is not
-    # measured yet, and on the nawa arm the class does not narrow where it
-    # runs: every nawa unit is 60 GiB and carries every class up to ram-40g.
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-16g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
+    # measured yet; the class is the one that job declares.
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-16g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
     strategy:
       # fail-fast OFF, for the reason `unit-oss` gives.
       fail-fast: false
@@ -1065,8 +1069,8 @@ jobs:
     needs: [unit-composed]
     # Required, as in `unit-oss-gate`: a skipped check is not a red one.
     if: always()
-    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
     # max(5, 2 x the loaded maximum): the slowest gate over the plan's
     # Phase 3 window took 198 s (run 49803193833), 2 x 3.3 min = 6.6, so 7.
     timeout-minutes: 7

@@ -41854,6 +41854,18 @@
         "additionalProperties": false,
         "description": "``extra='forbid'``: a stray ``label_source`` is a 422, not ignored.",
         "properties": {
+          "claude_code_session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claude Code Session Id"
+          },
           "intervention_id": {
             "format": "uuid",
             "title": "Intervention Id",
@@ -41861,6 +41873,18 @@
           },
           "label_kind": {
             "$ref": "#/components/schemas/LabelKind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           },
           "operator_label": {
             "anyOf": [
@@ -41871,6 +41895,18 @@
                 "type": "null"
               }
             ]
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
           }
         },
         "required": [
@@ -54727,21 +54763,6 @@
           "confirm"
         ],
         "title": "ReposApplyDispatchResponse",
-        "type": "object"
-      },
-      "ResendDeviceVerificationRequest": {
-        "description": "Request to resend device verification email.",
-        "properties": {
-          "device_id": {
-            "format": "uuid",
-            "title": "Device Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "device_id"
-        ],
-        "title": "ResendDeviceVerificationRequest",
         "type": "object"
       },
       "ResolveRequest": {
@@ -83808,9 +83829,174 @@
         ]
       }
     },
+    "/api/v1/admin/coord/overlord/interventions": {
+      "get": {
+        "description": "Proxy coord's ``GET /coord/overlord/interventions`` for the ledger page.\n\nAnswers coord's page untouched: ``{ok, interventions, total_matching,\ntruncated, limit, offset}``, newest observation first, each entry one\nintervention's NEWEST row flattened beside its ``history`` (oldest first),\n``history_len`` and ``history_truncated``. Filters apply to each chain's\nnewest row (``unlabelled=true``: that row carries no label).",
+        "operationId": "api_v1_admin_coord_overlord_interventions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "claude_code_session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Claude Code Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stop_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stop Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "verb",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Verb"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unlabelled",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unlabelled"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "List Overlord Interventions",
+        "tags": [
+          "overlord"
+        ]
+      }
+    },
     "/api/v1/admin/coord/overlord/labels": {
       "post": {
-        "description": "Append the operator's label to an intervention; return coord's new row.",
+        "description": "Append the operator's label to an intervention; return coord's new row.\n\nWith a ``note`` the answer also carries ``note_stored``, and on ``false``\n``note_refused`` (coord's ``{error, field}``): the label landed without it.",
         "operationId": "api_v1_admin_coord_overlord_labels_post",
         "requestBody": {
           "content": {
@@ -87414,56 +87600,6 @@
         ]
       }
     },
-    "/api/v1/auth/resend-device-verification": {
-      "post": {
-        "description": "Resend device verification email.\n\nRate limited to 3 attempts per 5 minutes to prevent email spam.\n\nArgs:\n    request_data: Contains device_id to resend verification for\n\nReturns:\n    Success message if email sent",
-        "operationId": "api_v1_auth_resend_device_verification_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResendDeviceVerificationRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Resend Device Verification Api V1 Auth Resend Device Verification Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Resend Device Verification",
-        "tags": [
-          "auth",
-          "auth"
-        ]
-      }
-    },
     "/api/v1/auth/users/me": {
       "get": {
         "operationId": "api_v1_auth_users_me_get",
@@ -87763,52 +87899,6 @@
         "tags": [
           "auth",
           "users"
-        ]
-      }
-    },
-    "/api/v1/auth/verify-device/{token}": {
-      "get": {
-        "description": "Verify a device using a verification token from email.\n\nArgs:\n    token: Verification token from email link\n\nReturns:\n    Success message if device verified",
-        "operationId": "api_v1_auth_verify_device_token_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "title": "Token",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Verify Device Api V1 Auth Verify Device  Token  Get",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Verify Device",
-        "tags": [
-          "auth",
-          "auth"
         ]
       }
     },
@@ -123842,6 +123932,28 @@
           }
         },
         "summary": "Get Pr Merge Blast Radius Blocks",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/pr-merge/cross-tenant-repos": {
+      "get": {
+        "description": "coord's cross-tenant enrollment census alone \u2014 proxies coord's\n``GET /pr-merge/cross-tenant-repos``.\n\nBacks the onboarding page's \"Held here, governed elsewhere\" card. That\ncard used to read the census out of ``/pr-merge/health``, which assembles\na dozen other reads before it, and on a loaded coord the whole assembly\noverran this proxy's 5 s timeout: on 2026-12-21 the card rendered UNKNOWN\non 4 of 4 loads (coord finding f4bd6ae6; prod web logs show the health\nread ending at the 5 s timeout) while the census it needed is one query.\n\nBody: ``cross_tenant_repos`` (a list; ``[]`` is the measured empty set),\nor ``cross_tenant_repos: null`` plus ``cross_tenant_repos_error`` when\ncoord's read failed. Both are passed through verbatim \u2014 the card renders\nthe second as UNKNOWN, never as \"nothing held elsewhere\".\n\nNO ``{}`` FALLBACK, unlike ``/pr-merge/health``: a coord timeout or outage\nis raised so the card can say which status it saw. The one exception is a\n404 from a coord build that predates the route, which falls back to the\ncensus fields of ``/pr-merge/health`` on that route's usual 5 s budget \u2014\ni.e. the OLD behaviour, slow read included, until coord ships the route.\nThat keeps the web and coord deploys order-independent; it does not make\nthe card fast before coord's half is live.",
+        "operationId": "api_v1_operations_pr_merge_cross_tenant_repos_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Pr Merge Cross Tenant Repos Api V1 Operations Pr Merge Cross Tenant Repos Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Pr Merge Cross Tenant Repos",
         "tags": [
           "operations"
         ]

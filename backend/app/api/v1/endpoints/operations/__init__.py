@@ -1515,6 +1515,56 @@ async def get_pr_merge_health(
         raise
 
 
+# The census is ONE SQL read on coord, so it gets a budget of its own rather
+# than inheriting whatever the slowest console read needs.
+_COORD_CROSS_TENANT_CENSUS_TIMEOUT = httpx.Timeout(4.0, connect=2.0)
+_CROSS_TENANT_CENSUS_FIELDS = ("cross_tenant_repos", "cross_tenant_repos_error")
+
+
+@router.get("/pr-merge/cross-tenant-repos")
+async def get_pr_merge_cross_tenant_repos(
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> Any:
+    """coord's cross-tenant enrollment census alone — proxies coord's
+    ``GET /pr-merge/cross-tenant-repos``.
+
+    Backs the onboarding page's "Held here, governed elsewhere" card. That
+    card used to read the census out of ``/pr-merge/health``, which assembles
+    a dozen other reads before it, and on a loaded coord the whole assembly
+    overran this proxy's 5 s timeout: on 2026-12-21 the card rendered UNKNOWN
+    on 4 of 4 loads (coord finding f4bd6ae6; prod web logs show the health
+    read ending at the 5 s timeout) while the census it needed is one query.
+
+    Body: ``cross_tenant_repos`` (a list; ``[]`` is the measured empty set),
+    or ``cross_tenant_repos: null`` plus ``cross_tenant_repos_error`` when
+    coord's read failed. Both are passed through verbatim — the card renders
+    the second as UNKNOWN, never as "nothing held elsewhere".
+
+    NO ``{}`` FALLBACK, unlike ``/pr-merge/health``: a coord timeout or outage
+    is raised so the card can say which status it saw. The one exception is a
+    404 from a coord build that predates the route, which falls back to the
+    census fields of ``/pr-merge/health`` on that route's usual 5 s budget —
+    i.e. the OLD behaviour, slow read included, until coord ships the route.
+    That keeps the web and coord deploys order-independent; it does not make
+    the card fast before coord's half is live.
+    """
+    try:
+        return await _proxy_coord_get(
+            "/pr-merge/cross-tenant-repos",
+            tenant_id=tenant_id,
+            timeout=_COORD_CROSS_TENANT_CENSUS_TIMEOUT,
+        )
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+    health = await _proxy_coord_get(
+        "/pr-merge/health", tenant_id=tenant_id, timeout=_COORD_TIMEOUT
+    )
+    if not isinstance(health, dict):
+        return {}
+    return {k: health[k] for k in _CROSS_TENANT_CENSUS_FIELDS if k in health}
+
+
 @router.get("/pr-merge/prs/{repo:path}/{pr_number}/checks")
 async def get_pr_merge_pr_checks(
     repo: str,

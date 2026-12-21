@@ -419,6 +419,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/coord/overlord/interventions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Overlord Interventions
+         * @description Proxy coord's ``GET /coord/overlord/interventions`` for the ledger page.
+         *
+         *     Answers coord's page untouched: ``{ok, interventions, total_matching,
+         *     truncated, limit, offset}``, newest observation first, each entry one
+         *     intervention's NEWEST row flattened beside its ``history`` (oldest first),
+         *     ``history_len`` and ``history_truncated``. Filters apply to each chain's
+         *     newest row (``unlabelled=true``: that row carries no label).
+         */
+        get: operations["api_v1_admin_coord_overlord_interventions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/coord/overlord/labels": {
         parameters: {
             query?: never;
@@ -431,6 +457,9 @@ export interface paths {
         /**
          * Post Overlord Label
          * @description Append the operator's label to an intervention; return coord's new row.
+         *
+         *     With a ``note`` the answer also carries ``note_stored``, and on ``false``
+         *     ``note_refused`` (coord's ``{error, field}``): the label landed without it.
          */
         post: operations["api_v1_admin_coord_overlord_labels_post"];
         delete?: never;
@@ -1833,34 +1862,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/resend-device-verification": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Resend Device Verification
-         * @description Resend device verification email.
-         *
-         *     Rate limited to 3 attempts per 5 minutes to prevent email spam.
-         *
-         *     Args:
-         *         request_data: Contains device_id to resend verification for
-         *
-         *     Returns:
-         *         Success message if email sent
-         */
-        post: operations["api_v1_auth_resend_device_verification_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/auth/users/me": {
         parameters: {
             query?: never;
@@ -1896,32 +1897,6 @@ export interface paths {
         head?: never;
         /** Users:Patch User */
         patch: operations["api_v1_auth_users_id_patch"];
-        trace?: never;
-    };
-    "/api/v1/auth/verify-device/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Verify Device
-         * @description Verify a device using a verification token from email.
-         *
-         *     Args:
-         *         token: Verification token from email link
-         *
-         *     Returns:
-         *         Success message if device verified
-         */
-        get: operations["api_v1_auth_verify_device_token_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/automation/screenshots/{screenshot_id}/inputs": {
@@ -16276,6 +16251,47 @@ export interface paths {
          *     developer — not only an operator — can see why their PR was held.
          */
         get: operations["api_v1_operations_pr_merge_blast_radius_blocks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/pr-merge/cross-tenant-repos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Pr Merge Cross Tenant Repos
+         * @description coord's cross-tenant enrollment census alone — proxies coord's
+         *     ``GET /pr-merge/cross-tenant-repos``.
+         *
+         *     Backs the onboarding page's "Held here, governed elsewhere" card. That
+         *     card used to read the census out of ``/pr-merge/health``, which assembles
+         *     a dozen other reads before it, and on a loaded coord the whole assembly
+         *     overran this proxy's 5 s timeout: on 2026-12-21 the card rendered UNKNOWN
+         *     on 4 of 4 loads (coord finding f4bd6ae6; prod web logs show the health
+         *     read ending at the 5 s timeout) while the census it needed is one query.
+         *
+         *     Body: ``cross_tenant_repos`` (a list; ``[]`` is the measured empty set),
+         *     or ``cross_tenant_repos: null`` plus ``cross_tenant_repos_error`` when
+         *     coord's read failed. Both are passed through verbatim — the card renders
+         *     the second as UNKNOWN, never as "nothing held elsewhere".
+         *
+         *     NO ``{}`` FALLBACK, unlike ``/pr-merge/health``: a coord timeout or outage
+         *     is raised so the card can say which status it saw. The one exception is a
+         *     404 from a coord build that predates the route, which falls back to the
+         *     census fields of ``/pr-merge/health`` on that route's usual 5 s budget —
+         *     i.e. the OLD behaviour, slow read included, until coord ships the route.
+         *     That keeps the web and coord deploys order-independent; it does not make
+         *     the card fast before coord's half is live.
+         */
+        get: operations["api_v1_operations_pr_merge_cross_tenant_repos_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -47944,13 +47960,19 @@ export interface components {
          * @description ``extra='forbid'``: a stray ``label_source`` is a 422, not ignored.
          */
         OverlordLabelRequest: {
+            /** Claude Code Session Id */
+            claude_code_session_id?: string | null;
             /**
              * Intervention Id
              * Format: uuid
              */
             intervention_id: string;
             label_kind: components["schemas"]["LabelKind"];
+            /** Note */
+            note?: string | null;
             operator_label?: components["schemas"]["OperatorLabel"] | null;
+            /** Session Id */
+            session_id?: string | null;
         };
         /**
          * OverviewSettingsRead
@@ -53272,17 +53294,6 @@ export interface components {
             detail?: string | null;
             /** Dispatched */
             dispatched: boolean;
-        };
-        /**
-         * ResendDeviceVerificationRequest
-         * @description Request to resend device verification email.
-         */
-        ResendDeviceVerificationRequest: {
-            /**
-             * Device Id
-             * Format: uuid
-             */
-            device_id: string;
         };
         /**
          * ResolveRequest
@@ -65539,6 +65550,44 @@ export interface operations {
             };
         };
     };
+    api_v1_admin_coord_overlord_interventions_get: {
+        parameters: {
+            query?: {
+                session_id?: string | null;
+                claude_code_session_id?: string | null;
+                stop_class?: string | null;
+                verb?: string | null;
+                mode?: string | null;
+                unlabelled?: string | null;
+                limit?: string | null;
+                offset?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_admin_coord_overlord_labels_post: {
         parameters: {
             query?: never;
@@ -67789,41 +67838,6 @@ export interface operations {
             };
         };
     };
-    api_v1_auth_resend_device_verification_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResendDeviceVerificationRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_auth_users_me_get: {
         parameters: {
             query?: never;
@@ -68055,39 +68069,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_auth_verify_device_token_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
             };
             /** @description Validation Error */
             422: {
@@ -88704,6 +88685,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_pr_merge_cross_tenant_repos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

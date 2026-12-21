@@ -37,9 +37,23 @@
  * device is capped", which is what a `?? []` would have said, and it is not an
  * error banner either, because a console that shouts through a planned deploy
  * window teaches the operator to stop reading it.
+ *
+ * ## A 404 backs the poll off to a slow re-probe
+ *
+ * The "window" above did not stay a window: coord's half of A3
+ * (qontinui-coord#2772) was closed unlanded on 2026-12-09 and its plan went
+ * back to draft, so every 30 s tick of an open page was a guaranteed 404 that
+ * still cost the web proxy a coord round trip (measured on prod 2026-12-21:
+ * 120 of 120 polls answered 404 at ~535 ms each, finding c044ae04). A 404 is a
+ * fact about the coord BUILD, which changes only on a deploy, so after one the
+ * interval ticks are skipped until {@link FLEET_WORKTREE_CAP_ROUTE_ABSENT_REPROBE_MS}
+ * has passed, and then the route is asked once more. The UNKNOWN reading stays
+ * on screen throughout — skipping a tick does not change what is known. An
+ * explicit `refresh()` (a write on this page) always asks at once. Any other
+ * failure (5xx, timeout) keeps the normal cadence: those are transient.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import {
   fetchFleetWorktreeCap,
@@ -58,6 +72,14 @@ import {
 /** Poll cadence. Slow on purpose — see the module doc. */
 export const FLEET_WORKTREE_CAP_POLL_MS = 30_000;
 
+/**
+ * After the route answers 404, how long interval ticks are skipped before it
+ * is asked again. A 404 means this coord build has no such route; it can only
+ * change on a coord deploy, and ten minutes is well inside how soon an
+ * operator would look for a just-deployed control.
+ */
+export const FLEET_WORKTREE_CAP_ROUTE_ABSENT_REPROBE_MS = 10 * 60_000;
+
 const LOADING: FleetWorktreeCapRead = { state: "loading" };
 
 export interface UseFleetWorktreeCapResult {
@@ -68,15 +90,34 @@ export interface UseFleetWorktreeCapResult {
 
 export function useFleetWorktreeCap(): UseFleetWorktreeCapResult {
   const [read, setRead] = useState<FleetWorktreeCapRead>(LOADING);
+  // Epoch ms before which interval ticks skip the request because the route
+  // answered 404 (see "A 404 backs the poll off"). 0 = ask normally.
+  const routeAbsentUntilRef = useRef(0);
+  // Set by an explicit `refresh()` and consumed by the next poll to START. A
+  // flag rather than clearing the deadline: a refresh that arrives while a
+  // tick is in flight runs as a trailing poll, and that in-flight tick's own
+  // 404 would re-arm a cleared deadline before the trailing poll reads it.
+  const forceNextRef = useRef(false);
 
   const poll = useCallback(async (isCurrent: () => boolean) => {
+    const forced = forceNextRef.current;
+    forceNextRef.current = false;
+    if (!forced && Date.now() < routeAbsentUntilRef.current) return;
+    // The re-probe deadline counts from when the request was SENT, so a slow
+    // 404 does not push the re-probe one tick later.
+    const startedAt = Date.now();
     let next: FleetWorktreeCapRead;
     try {
       next = parseFleetWorktreeCap(
         await fetchFleetWorktreeCap(COORD_DASHBOARD_POLL_OPTIONS)
       );
+      routeAbsentUntilRef.current = 0;
     } catch (err) {
       const status = httpStatusOf(err);
+      routeAbsentUntilRef.current =
+        status === 404
+          ? startedAt + FLEET_WORKTREE_CAP_ROUTE_ABSENT_REPROBE_MS
+          : 0;
       if (status === 404) {
         next = {
           state: "unknown",
@@ -111,7 +152,16 @@ export function useFleetWorktreeCap(): UseFleetWorktreeCapResult {
     if (isCurrent()) setRead(next);
   }, []);
 
-  const { refresh } = useSingleFlightPoll(poll, FLEET_WORKTREE_CAP_POLL_MS);
+  const { refresh: pollNow } = useSingleFlightPoll(
+    poll,
+    FLEET_WORKTREE_CAP_POLL_MS
+  );
+
+  // An explicit refresh (this page's own write) always asks, backoff or not.
+  const refresh = useCallback(() => {
+    forceNextRef.current = true;
+    return pollNow();
+  }, [pollNow]);
 
   return { read, refresh };
 }
