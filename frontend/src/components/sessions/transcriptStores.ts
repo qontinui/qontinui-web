@@ -47,7 +47,7 @@ export type TranscriptTier = OutputTier;
  * `silent` is the state worth reading twice: coord answered both tiers and
  * served no chunks. That is still not "there is no transcript" — a coord with
  * no cold tier configured answers 503 on the second read, and a runner with
- * cloud sync off never uploaded one. It renders `–`.
+ * coord sync off never uploaded one. It renders `–`.
  */
 export type LiveTranscript =
   | { state: "not-applicable"; why: string }
@@ -144,7 +144,7 @@ export function liveTranscriptIndicator(live: LiveTranscript): StoreIndicator {
       return {
         label: UNKNOWN_DASH,
         title:
-          "coord served no transcript chunks from either tier. That is NOT proof none was recorded: a cold tier that is not configured answers 503, and a runner with cloud sync off never uploaded one. Unknown.",
+          "coord served no transcript chunks from either tier. That is NOT proof none was recorded: a cold tier that is not configured answers 503, and a runner with coord sync off never uploaded one. Unknown.",
         unknown: true,
       };
     case "failed":
