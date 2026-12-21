@@ -10,11 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const ACTIVE = "c231d9da-0ca8-4fe4-bd81-0e3d6c20339a";
 const PIZZERIA = "7ac125b6-391b-4d64-8493-27305b25c5b9";
 
-const fetchTrainHealth = vi.fn();
+const fetchCrossTenantRepos = vi.fn();
 const unenrollRepo = vi.fn();
 
 vi.mock("@/lib/api/operations/prMerge", () => ({
-  fetchTrainHealth: () => fetchTrainHealth(),
+  fetchCrossTenantRepos: () => fetchCrossTenantRepos(),
 }));
 vi.mock("@/lib/api/operations/prMergeOnboarding", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/operations/prMergeOnboarding")>()),
@@ -149,12 +149,14 @@ describe("heldElsewhere", () => {
 
 describe("HeldElsewhereRepos card", () => {
   beforeEach(() => {
-    fetchTrainHealth.mockReset();
+    fetchCrossTenantRepos.mockReset();
     unenrollRepo.mockReset();
   });
 
   it("lists a foreign enrollment of the active tenant with its governing tenant", async () => {
-    fetchTrainHealth.mockResolvedValue({ cross_tenant_repos: [PORTOFINO] });
+    fetchCrossTenantRepos.mockResolvedValue({
+      cross_tenant_repos: [PORTOFINO],
+    });
     await act(async () => {
       render(<HeldElsewhereRepos />);
     });
@@ -165,8 +167,8 @@ describe("HeldElsewhereRepos card", () => {
     ).toContain("governed by Pizzeria");
   });
 
-  it("says UNKNOWN, not empty, when the health proxy degrades to {}", async () => {
-    fetchTrainHealth.mockResolvedValue({});
+  it("says UNKNOWN, not empty, when the census field is absent", async () => {
+    fetchCrossTenantRepos.mockResolvedValue({});
     await act(async () => {
       render(<HeldElsewhereRepos />);
     });
@@ -174,8 +176,28 @@ describe("HeldElsewhereRepos card", () => {
     expect(screen.queryByTestId("held-elsewhere-empty")).toBeNull();
   });
 
+  it("collapses a gateway's HTML error page to its status and one line", async () => {
+    fetchCrossTenantRepos.mockRejectedValue(
+      new Error(
+        "GET /api/v1/operations/pr-merge/cross-tenant-repos failed: 504 - " +
+          "<!DOCTYPE html><html><head><title>qontinui.io | 504: Gateway time-out</title>" +
+          '</head><body><div id="cf-wrapper">' +
+          "x".repeat(4000) +
+          "</div></body></html>"
+      )
+    );
+    await act(async () => {
+      render(<HeldElsewhereRepos />);
+    });
+    const line = screen.getByTestId("held-elsewhere-unknown").textContent ?? "";
+    expect(line).toContain("504");
+    expect(line).not.toContain("<");
+    expect(line).not.toContain("DOCTYPE");
+    expect(line.length).toBeLessThan(400);
+  });
+
   it("says the measured empty set when the census lists nothing of ours", async () => {
-    fetchTrainHealth.mockResolvedValue({ cross_tenant_repos: [] });
+    fetchCrossTenantRepos.mockResolvedValue({ cross_tenant_repos: [] });
     await act(async () => {
       render(<HeldElsewhereRepos />);
     });
@@ -183,7 +205,9 @@ describe("HeldElsewhereRepos card", () => {
   });
 
   it("opens the consent dialog from the expanded row", async () => {
-    fetchTrainHealth.mockResolvedValue({ cross_tenant_repos: [PORTOFINO] });
+    fetchCrossTenantRepos.mockResolvedValue({
+      cross_tenant_repos: [PORTOFINO],
+    });
     await act(async () => {
       render(<HeldElsewhereRepos />);
     });
@@ -224,7 +248,7 @@ describe("HeldElsewhereRepos removal read-back", () => {
   const REPO = "portofino-pizzeria/web";
 
   beforeEach(() => {
-    fetchTrainHealth.mockReset();
+    fetchCrossTenantRepos.mockReset();
     unenrollRepo.mockReset();
     storedTenant = ACTIVE;
     vi.useFakeTimers();
@@ -256,7 +280,7 @@ describe("HeldElsewhereRepos removal read-back", () => {
 
   it("reads done only once a re-read no longer lists this tenant's row", async () => {
     unenrollRepo.mockResolvedValue(undefined);
-    fetchTrainHealth
+    fetchCrossTenantRepos
       .mockResolvedValueOnce({ cross_tenant_repos: [PORTOFINO] })
       .mockResolvedValueOnce({ cross_tenant_repos: [PORTOFINO] })
       .mockResolvedValue({ cross_tenant_repos: [] });
@@ -271,7 +295,9 @@ describe("HeldElsewhereRepos removal read-back", () => {
 
   it("says UNKNOWN when the row is still listed at the cap", async () => {
     unenrollRepo.mockResolvedValue(undefined);
-    fetchTrainHealth.mockResolvedValue({ cross_tenant_repos: [PORTOFINO] });
+    fetchCrossTenantRepos.mockResolvedValue({
+      cross_tenant_repos: [PORTOFINO],
+    });
     await confirmRemoval();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(40_000);
@@ -284,7 +310,7 @@ describe("HeldElsewhereRepos removal read-back", () => {
 
   it("says UNKNOWN, never done, when the re-reads degrade to {}", async () => {
     unenrollRepo.mockResolvedValue(undefined);
-    fetchTrainHealth
+    fetchCrossTenantRepos
       .mockResolvedValueOnce({ cross_tenant_repos: [PORTOFINO] })
       .mockResolvedValue({});
     await confirmRemoval();
@@ -296,7 +322,7 @@ describe("HeldElsewhereRepos removal read-back", () => {
 
   it("says UNKNOWN when the browser's project moves during the read-back", async () => {
     unenrollRepo.mockResolvedValue(undefined);
-    fetchTrainHealth
+    fetchCrossTenantRepos
       .mockResolvedValueOnce({ cross_tenant_repos: [PORTOFINO] })
       .mockResolvedValue({ cross_tenant_repos: [] });
     await act(async () => {
@@ -324,10 +350,12 @@ describe("HeldElsewhereRepos removal read-back", () => {
         `DELETE /api/v1/operations/pr-merge/onboarding/repos/${REPO} failed: 403 - {"error":"strategy_admin_required"}`
       )
     );
-    fetchTrainHealth.mockResolvedValue({ cross_tenant_repos: [PORTOFINO] });
+    fetchCrossTenantRepos.mockResolvedValue({
+      cross_tenant_repos: [PORTOFINO],
+    });
     await confirmRemoval();
     expect(outcome()).toBe("refused");
     // The initial read, then the one re-read after the refusal.
-    expect(fetchTrainHealth).toHaveBeenCalledTimes(2);
+    expect(fetchCrossTenantRepos).toHaveBeenCalledTimes(2);
   });
 });

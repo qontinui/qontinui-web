@@ -125995,6 +125995,28 @@
         ]
       }
     },
+    "/api/v1/operations/pr-merge/cross-tenant-repos": {
+      "get": {
+        "description": "coord's cross-tenant enrollment census alone \u2014 proxies coord's\n``GET /pr-merge/cross-tenant-repos``.\n\nBacks the onboarding page's \"Held here, governed elsewhere\" card. That\ncard used to read the census out of ``/pr-merge/health``, which assembles\na dozen other reads before it, and on a loaded coord the whole assembly\noverran this proxy's 5 s timeout: on 2026-12-21 the card rendered UNKNOWN\non 4 of 4 loads (coord finding f4bd6ae6; prod web logs show the health\nread ending at the 5 s timeout) while the census it needed is one query.\n\nBody: ``cross_tenant_repos`` (a list; ``[]`` is the measured empty set),\nor ``cross_tenant_repos: null`` plus ``cross_tenant_repos_error`` when\ncoord's read failed. Both are passed through verbatim \u2014 the card renders\nthe second as UNKNOWN, never as \"nothing held elsewhere\".\n\nNO ``{}`` FALLBACK, unlike ``/pr-merge/health``: a coord timeout or outage\nis raised so the card can say which status it saw. The one exception is a\n404 from a coord build that predates the route, which falls back to the\ncensus fields of ``/pr-merge/health`` on that route's usual 5 s budget \u2014\ni.e. the OLD behaviour, slow read included, until coord ships the route.\nThat keeps the web and coord deploys order-independent; it does not make\nthe card fast before coord's half is live.",
+        "operationId": "api_v1_operations_pr_merge_cross_tenant_repos_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Pr Merge Cross Tenant Repos Api V1 Operations Pr Merge Cross Tenant Repos Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Pr Merge Cross Tenant Repos",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/v1/operations/pr-merge/decisions/{owner}/{name}/{pr}": {
       "get": {
         "description": "Tenant-scoped decision history for a single PR.\n\nProxies coord's ``GET /pr-merge/decisions/:owner/:name/:pr``\n(``specialist_query::get_decisions``) \u2014 the per-PR gate-evaluation\ntrail (verdict, block reason, coverage/graph-availability). Backs the\ndeep-link from a PR's check run / the gate-decisions row into the\ndetail view.\n\n``get_tenant_id``-gated (any tenant member, read-only): the affected\ndeveloper sees their own PR's decision trail. Coord scopes the query to\nthe bearer's tenant.",

@@ -136,6 +136,7 @@ GET /api/v1/operations/plans/{slug}/attribution get_coord_plan_attribution Any N
 GET /api/v1/operations/plans/{slug}/history get_coord_plan_history Any None True tags=operations [get_tenant_id]
 GET /api/v1/operations/post-merge-followup-scope get_post_merge_followup_scope PostMergeFollowupScopeView None True tags=operations [get_tenant_id, Authenticator.current_user.<locals>.current_user_dependency, get_user_manager, get_user_db, get_async_db, CookieOrBearerScheme(), get_jwt_strategy]
 GET /api/v1/operations/pr-merge/blast-radius-blocks get_pr_merge_blast_radius_blocks Any None True tags=operations [get_tenant_id]
+GET /api/v1/operations/pr-merge/cross-tenant-repos get_pr_merge_cross_tenant_repos Any None True tags=operations [get_tenant_id]
 GET /api/v1/operations/pr-merge/decisions/{owner}/{name}/{pr} get_pr_merge_decisions Any None True tags=operations [get_tenant_id]
 GET /api/v1/operations/pr-merge/graph get_pr_merge_graph Any None True tags=operations [get_tenant_id]
 GET /api/v1/operations/pr-merge/health get_pr_merge_health Any None True tags=operations [get_tenant_id]
