@@ -82,6 +82,7 @@ import { ConnectedOrgs } from "@/components/operations/ConnectedOrgs";
 import { InstallGitHubAppButton } from "@/components/operations/InstallGitHubAppButton";
 import { OnboardingDoctor } from "@/components/operations/OnboardingDoctor";
 import { RepoTenantBindings } from "@/components/operations/RepoTenantBindings";
+import { HeldElsewhereRepos } from "@/components/operations/HeldElsewhereRepos";
 import { Badge } from "@/components/ui/badge";
 import { Loader2 } from "lucide-react";
 import { StatusBadge } from "@/components/console";
@@ -715,6 +716,12 @@ export default function OnboardingStatusPage() {
       {phase === null && !repo && (
         <RepoTenantBindings onChanged={onBindingsChanged} />
       )}
+
+      {/* Repositories this tenant HOLDS while another tenant governs them
+          (coord's `foreign_enrollment` and kin): under neither card above,
+          so the Un-enroll could not reach them. Listed from coord's
+          cross-tenant census, with the hold's removal on each row. */}
+      {phase === null && !repo && <HeldElsewhereRepos />}
 
       {phase === "handoff" && (
         <ClaimBanner
