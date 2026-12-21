@@ -32,6 +32,7 @@ from app.api.deps import (
 from app.core import ws_auth_metrics
 from app.core.log_sanitizer import CREDENTIAL_QUERY_PARAMS, REDACTED_VALUE
 from app.core.sentry_config import before_send_filter, before_send_transaction_filter
+from tests._ops_patch import setattr_ops
 
 
 class _FakeWS:
@@ -382,7 +383,7 @@ def test_a_cookie_only_handshake_to_an_operations_route_is_refused(
         called.append(token)
         return SimpleNamespace(id=uuid4())
 
-    monkeypatch.setattr(operations, "get_current_user_from_ws", _user)
+    setattr_ops(monkeypatch, "get_current_user_from_ws", _user)
     route = "/api/v1/operations/device-status/ws"
     app = FastAPI()
     app.add_api_websocket_route(route, operations.websocket_device_status)
