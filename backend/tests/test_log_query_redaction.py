@@ -215,6 +215,9 @@ def test_uvicorn_logs_a_real_websocket_handshake_without_its_token() -> None:
         server = uvicorn.Server(config)
         task = asyncio.create_task(server.serve())
         while not server.started:
+            if task.done():
+                task.result()  # surface the startup failure
+                raise AssertionError("uvicorn exited before it started")
             await asyncio.sleep(0.01)
         async with websockets.connect(
             f"ws://127.0.0.1:{port}/ws?token=SECRETTOKEN&x=1"
@@ -231,10 +234,29 @@ def test_uvicorn_logs_a_real_websocket_handshake_without_its_token() -> None:
     error_logger.setLevel(logging.INFO)
     try:
         install_access_log_redaction()
-        asyncio.run(run())
+        asyncio.run(asyncio.wait_for(run(), 30))
     finally:
         error_logger.removeHandler(capture)
         error_logger.setLevel(old_level)
     handshake = [m for m in seen if '"WebSocket /ws' in m]
     assert handshake, f"uvicorn logged no WebSocket handshake line: {seen}"
     assert all("SECRETTOKEN" not in m for m in seen)
+
+
+def test_websocket_log_filter_redacts_the_debug_handshake_records() -> None:
+    from app.core.log_sanitizer import (
+        REDACTED_VALUE,
+        WebSocketLogQueryRedactionFilter,
+    )
+
+    flt = WebSocketLogQueryRedactionFilter()
+    line = _ws_record("< GET %s HTTP/1.1", ("/ws?token=SECRETQ&x=1",))
+    flt.filter(line)
+    assert "SECRETQ" not in line.getMessage() and "x=1" in line.getMessage()
+    for name in ("Authorization", "Sec-WebSocket-Protocol", "Cookie"):
+        header = _ws_record("< %s: %s", (name, "SECRETH"))
+        flt.filter(header)
+        assert header.getMessage() == f"< {name}: {REDACTED_VALUE}"
+    plain = _ws_record("< %s: %s", ("Host", "example.test"))
+    flt.filter(plain)
+    assert plain.getMessage() == "< Host: example.test"
