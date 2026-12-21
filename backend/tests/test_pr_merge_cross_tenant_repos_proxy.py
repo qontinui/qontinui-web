@@ -18,13 +18,14 @@ contract:
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
 
 from app.api.v1.endpoints import operations as ops
+from tests._ops_patch import patch_ops
 
 CENSUS = {
     "cross_tenant_repos": [
@@ -43,7 +44,7 @@ CENSUS = {
 async def test_calls_the_census_route_with_its_own_timeout() -> None:
     tenant = uuid4()
     proxy = AsyncMock(return_value=CENSUS)
-    with patch.object(ops, "_proxy_coord_get", proxy):
+    with patch_ops("_proxy_coord_get", new=proxy):
         body = await ops.get_pr_merge_cross_tenant_repos(tenant_id=tenant)
     assert body == CENSUS
     proxy.assert_awaited_once()
@@ -60,7 +61,7 @@ async def test_a_failed_coord_read_passes_through_as_unknown() -> None:
         "cross_tenant_repos": None,
         "cross_tenant_repos_error": "PG pool acquire: timed out",
     }
-    with patch.object(ops, "_proxy_coord_get", AsyncMock(return_value=failed)):
+    with patch_ops("_proxy_coord_get", new=AsyncMock(return_value=failed)):
         body = await ops.get_pr_merge_cross_tenant_repos(tenant_id=uuid4())
     assert body == failed
 
@@ -69,7 +70,7 @@ async def test_a_failed_coord_read_passes_through_as_unknown() -> None:
 @pytest.mark.parametrize("status", [502, 503, 504])
 async def test_a_coord_outage_is_raised_not_degraded_to_empty(status: int) -> None:
     proxy = AsyncMock(side_effect=HTTPException(status_code=status, detail="x"))
-    with patch.object(ops, "_proxy_coord_get", proxy):
+    with patch_ops("_proxy_coord_get", new=proxy):
         with pytest.raises(HTTPException) as exc:
             await ops.get_pr_merge_cross_tenant_repos(tenant_id=uuid4())
     assert exc.value.status_code == status
@@ -82,7 +83,7 @@ async def test_a_coord_predating_the_route_falls_back_to_health_census_fields() 
     proxy = AsyncMock(
         side_effect=[HTTPException(status_code=404, detail="Not Found"), health]
     )
-    with patch.object(ops, "_proxy_coord_get", proxy):
+    with patch_ops("_proxy_coord_get", new=proxy):
         body = await ops.get_pr_merge_cross_tenant_repos(tenant_id=uuid4())
     assert body == CENSUS
     assert proxy.call_args_list[1].args == ("/pr-merge/health",)
@@ -97,7 +98,7 @@ async def test_a_failed_fallback_health_read_is_raised(status: int) -> None:
             HTTPException(status_code=status, detail="x"),
         ]
     )
-    with patch.object(ops, "_proxy_coord_get", proxy):
+    with patch_ops("_proxy_coord_get", new=proxy):
         with pytest.raises(HTTPException) as exc:
             await ops.get_pr_merge_cross_tenant_repos(tenant_id=uuid4())
     assert exc.value.status_code == status
@@ -106,6 +107,6 @@ async def test_a_failed_fallback_health_read_is_raised(status: int) -> None:
 @pytest.mark.asyncio
 async def test_a_non_object_fallback_health_body_reads_as_no_census() -> None:
     proxy = AsyncMock(side_effect=[HTTPException(status_code=404, detail="x"), []])
-    with patch.object(ops, "_proxy_coord_get", proxy):
+    with patch_ops("_proxy_coord_get", new=proxy):
         body = await ops.get_pr_merge_cross_tenant_repos(tenant_id=uuid4())
     assert body == {}
