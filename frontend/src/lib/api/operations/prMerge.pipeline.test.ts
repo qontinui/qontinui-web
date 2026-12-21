@@ -22,6 +22,7 @@ const {
   actOnMergeSuggestion,
   cancelMergeProposal,
   fetchBlastRadiusBlocks,
+  fetchCrossTenantRepos,
   fetchMergeQueue,
   fetchMergeSuggestions,
   fetchOpenPrs,
@@ -144,6 +145,16 @@ describe("prMerge pipeline + recovery client", () => {
     await expect(fetchTrainHealth()).resolves.toEqual(body);
     expect(fetchMock.mock.calls[0]).toEqual([
       "/api/v1/operations/pr-merge/health",
+      GET,
+    ]);
+  });
+
+  it("fetchCrossTenantRepos GETs the census-only route, not /pr-merge/health", async () => {
+    const body = { cross_tenant_repos: [] };
+    fetchMock.mockResolvedValueOnce(answer(body));
+    await expect(fetchCrossTenantRepos()).resolves.toEqual(body);
+    expect(fetchMock.mock.calls[0]).toEqual([
+      "/api/v1/operations/pr-merge/cross-tenant-repos",
       GET,
     ]);
   });
