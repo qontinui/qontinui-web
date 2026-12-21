@@ -16,7 +16,7 @@ _CHAIN = (
     (
         "coord_webhook_deliveries_01_create.py",
         "coord_webhook_deliveries_01",
-        "coord_forecast_scored_idx_01",
+        "overlord_06_label_written",
     ),
     (
         "coord_ci_job_queue_waits_01_create.py",
