@@ -162,6 +162,9 @@ _CREDENTIAL_HANDSHAKE_HEADERS = {
     "x-access-token",
     "x-machine-key",
     "x-device-machine-key",
+    "x-coord-admin-secret",
+    "x-csrf-token",
+    "x-metrics-token",
 }
 
 
