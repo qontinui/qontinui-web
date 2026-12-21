@@ -16259,6 +16259,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/pr-merge/cross-tenant-repos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Pr Merge Cross Tenant Repos
+         * @description coord's cross-tenant enrollment census alone — proxies coord's
+         *     ``GET /pr-merge/cross-tenant-repos``.
+         *
+         *     Backs the onboarding page's "Held here, governed elsewhere" card. That
+         *     card used to read the census out of ``/pr-merge/health``, which assembles
+         *     a dozen other reads before it, and on a loaded coord the whole assembly
+         *     overran this proxy's 5 s timeout: on 2026-12-21 the card rendered UNKNOWN
+         *     on 4 of 4 loads (coord finding f4bd6ae6; prod web logs show the health
+         *     read ending at the 5 s timeout) while the census it needed is one query.
+         *
+         *     Body: ``cross_tenant_repos`` (a list; ``[]`` is the measured empty set),
+         *     or ``cross_tenant_repos: null`` plus ``cross_tenant_repos_error`` when
+         *     coord's read failed. Both are passed through verbatim — the card renders
+         *     the second as UNKNOWN, never as "nothing held elsewhere".
+         *
+         *     NO ``{}`` FALLBACK, unlike ``/pr-merge/health``: a coord timeout or outage
+         *     is raised so the card can say which status it saw. The one exception is a
+         *     404 from a coord build that predates the route, which falls back to the
+         *     census fields of ``/pr-merge/health`` on that route's usual 5 s budget —
+         *     i.e. the OLD behaviour, slow read included, until coord ships the route.
+         *     That keeps the web and coord deploys order-independent; it does not make
+         *     the card fast before coord's half is live.
+         */
+        get: operations["api_v1_operations_pr_merge_cross_tenant_repos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/pr-merge/decisions/{owner}/{name}/{pr}": {
         parameters: {
             query?: never;
@@ -88644,6 +88685,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_pr_merge_cross_tenant_repos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

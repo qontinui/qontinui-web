@@ -15,13 +15,18 @@
  * whose org is bound to the pizzeria tenant, and the operator could not remove
  * them from this page.
  *
- * SOURCE. coord's cross-tenant census, `cross_tenant_repos` on
- * `GET /pr-merge/health` (the same rendering `coord_query_train_activity`
- * serves, `data::tenant_repos::cross_tenant_repos_fields`), proxied by the web
- * backend. The web proxy degrades a coord 404/502/503/504 to `{}`, and coord answers
- * `cross_tenant_repos: null` + `cross_tenant_repos_error` when its read fails,
- * so an absent or null field is UNKNOWN here — never "nothing held elsewhere"
- * (served policy `verification-and-evidence` `silent-empty-is-unknown`).
+ * SOURCE. coord's cross-tenant census, `cross_tenant_repos`, read through its
+ * own door: web `GET /pr-merge/cross-tenant-repos` → coord
+ * `GET /pr-merge/cross-tenant-repos` (the same rendering `/pr-merge/health`
+ * and `coord_query_train_activity` embed,
+ * `data::tenant_repos::cross_tenant_repos_fields`). It used to come off
+ * `/pr-merge/health`, whose dozen other reads overran the proxy's 5 s timeout
+ * on a loaded coord, so the card read UNKNOWN on 4 of 4 loads (2026-12-21,
+ * coord finding `f4bd6ae6`). A
+ * failed request is UNKNOWN with its status; coord answers
+ * `cross_tenant_repos: null` + `cross_tenant_repos_error` when its read fails;
+ * an absent field is UNKNOWN too — never "nothing held elsewhere" (served
+ * policy `verification-and-evidence` `silent-empty-is-unknown`).
  *
  * THE ACTION is the existing un-enroll door (`unenrollRepo` → web DELETE
  * `/pr-merge/onboarding/repos/{repo}` → coord `pr_merge::unenroll::unenroll_repo`),
@@ -55,7 +60,8 @@ import {
 } from "@/components/console";
 import { useAuth } from "@/contexts/auth-context";
 import { useTenant, type Tenant } from "@/contexts/tenant-context";
-import { fetchTrainHealth } from "@/lib/api/operations/prMerge";
+import { operationsErrorMessage } from "@/lib/api/operations/base";
+import { fetchCrossTenantRepos } from "@/lib/api/operations/prMerge";
 import { unenrollRepo } from "@/lib/api/operations/prMergeOnboarding";
 import { isActiveTenantCoordAdmin } from "@/lib/coord-admin";
 import { readActiveTenantId } from "@/services/http-client";
@@ -107,9 +113,9 @@ export type CensusRead =
   | { state: "unknown"; reason: string };
 
 /**
- * Read the census out of a `/pr-merge/health` body. Absent (the proxy's `{}`
- * fallback, or a coord predating the field) and `null` (coord's own failed
- * read, with `cross_tenant_repos_error`) are both UNKNOWN.
+ * Read the census out of a census (or `/pr-merge/health`) body. Absent (a
+ * coord predating the field) and `null` (coord's own failed read, with
+ * `cross_tenant_repos_error`) are both UNKNOWN.
  */
 export function readCensus(health: unknown): CensusRead {
   const body =
@@ -130,7 +136,7 @@ export function readCensus(health: unknown): CensusRead {
   return {
     state: "unknown",
     reason:
-      "coord's merge-train health answered without a cross-tenant census (coord unreachable, or a build that predates it)",
+      "coord answered without a cross-tenant census (a coord build that predates it)",
   };
 }
 
@@ -328,13 +334,13 @@ export function HeldElsewhereRepos() {
     const seq = ++readSeq.current;
     let next: CensusRead;
     try {
-      next = readCensus(await fetchTrainHealth());
+      next = readCensus(await fetchCrossTenantRepos());
     } catch (err) {
+      // `operationsErrorMessage` reduces a rejected body to status + one
+      // sentence, so a gateway's HTML error page never lands in this line.
       next = {
         state: "unknown",
-        reason: `the merge-train health read failed: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        reason: `the cross-tenant census read failed: ${operationsErrorMessage(err)}`,
       };
     }
     if (seq === readSeq.current) {

@@ -634,6 +634,24 @@ export async function fetchTrainHealth(): Promise<TrainHealth> {
   return readJson<TrainHealth>(res, `GET ${url}`);
 }
 
+/** The census half of a `/pr-merge/health` body, served on its own. */
+export interface CrossTenantCensusBody {
+  /** A list (`[]` is the measured empty set); `null` = coord's read failed. */
+  cross_tenant_repos?: unknown[] | null;
+  cross_tenant_repos_error?: string;
+}
+
+/**
+ * `GET /pr-merge/cross-tenant-repos` — `get_pr_merge_cross_tenant_repos`,
+ * coord's cross-tenant enrollment census without the rest of the train-health
+ * assembly (which can outrun the proxy's timeout on a loaded coord).
+ */
+export async function fetchCrossTenantRepos(): Promise<CrossTenantCensusBody> {
+  const url = `${OPERATIONS_BASE}/pr-merge/cross-tenant-repos`;
+  const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
+  return readJson<CrossTenantCensusBody>(res, `GET ${url}`);
+}
+
 /**
  * `GET /pr-merge/prs/{repo:path}/{pr_number}/checks` —
  * `get_pr_merge_pr_checks`, one PR's per-check breakdown. `repo` is
