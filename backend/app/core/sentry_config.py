@@ -15,8 +15,11 @@ Features:
 import logging
 import os
 from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import unquote_plus
 
 import structlog
+
+from app.core.log_sanitizer import REDACTED_VALUE
 
 if TYPE_CHECKING:
     from sentry_sdk.types import Event, Hint
@@ -87,6 +90,10 @@ def configure_sentry(
             send_default_pii=False,  # Don't send user data automatically
             # Filtering
             before_send=before_send_filter,
+            # Span streaming (`_experiments={"trace_lifecycle": "stream"}`)
+            # bypasses before_send_transaction: enabling it means revisiting
+            # the WebSocket credential scrub.
+            before_send_transaction=before_send_transaction_filter,
             before_breadcrumb=before_breadcrumb_filter,
             # Debug
             debug=environment == "development",
@@ -118,6 +125,7 @@ def before_send_filter(event: "Event", hint: "Hint") -> "Event | None":
         Filtered event or None to drop the event
     """
     _scrub_spend_credentials(event)
+    _scrub_ws_credentials(event)
 
     # Don't send health check errors
     request = event.get("request")
@@ -176,6 +184,78 @@ def _scrub_spend_credentials(event: Any) -> None:
                 "app.spend"
             ):
                 frame.pop("vars", None)
+
+
+#: Query parameters whose values a WebSocket handshake may carry as a bearer.
+_WS_CREDENTIAL_QUERY_PARAMS = frozenset({"token", "access_token", "id_token"})
+
+
+def _query_carries_ws_credential(query: str) -> bool:
+    """True when any ``name=`` in ``query`` is a WebSocket bearer param.
+
+    Sentry may hand the query over raw or already unquoted, so splitting it
+    into values is not trustworthy (an unquoted value can contain ``&``);
+    only the parameter NAMES are inspected, and the caller replaces the whole
+    query when any matches.
+    """
+    for piece in query.split("&"):
+        name, _eq, _value = piece.partition("=")
+        if unquote_plus(name).strip().lower() in _WS_CREDENTIAL_QUERY_PARAMS:
+            return True
+    return False
+
+
+def _scrub_ws_credentials(event: Any) -> None:
+    """Never ship a WebSocket bearer (plan
+    2026-12-21-websocket-bearer-tokens-ride-the-url-query-and-reach-every-log-layer).
+
+    A browser carries its bearer in the ``Sec-WebSocket-Protocol`` offer
+    (``qontinui.bearer, <token>``), so that header is dropped whole; and the
+    query of ``request.query_string`` and of ``request.url`` is replaced
+    whole by the redaction marker whenever it names a ``token`` /
+    ``access_token`` / ``id_token`` parameter.
+    """
+    request = event.get("request")
+    if not isinstance(request, dict):
+        return
+    headers = request.get("headers")
+    if isinstance(headers, dict):
+        for key in [k for k in headers if str(k).lower() == "sec-websocket-protocol"]:
+            headers.pop(key, None)
+    elif isinstance(headers, list):
+        request["headers"] = [
+            pair
+            for pair in headers
+            if not (
+                isinstance(pair, list | tuple)
+                and pair
+                and str(pair[0]).lower() == "sec-websocket-protocol"
+            )
+        ]
+    query_string = request.get("query_string")
+    if (
+        isinstance(query_string, str)
+        and query_string
+        and _query_carries_ws_credential(query_string)
+    ):
+        request["query_string"] = REDACTED_VALUE
+    url = request.get("url")
+    if isinstance(url, str) and "?" in url:
+        base, _, rest = url.partition("?")
+        query, hash_sep, fragment = rest.partition("#")
+        if _query_carries_ws_credential(query):
+            request["url"] = f"{base}?{REDACTED_VALUE}{hash_sep}{fragment}"
+
+
+def before_send_transaction_filter(event: "Event", hint: "Hint") -> "Event | None":
+    """Scrub WebSocket bearers from TRANSACTION events too.
+
+    ``before_send`` sees only error events; sentry-sdk's ASGI integration
+    attaches the handshake's headers (``sec-websocket-protocol`` is not in
+    its own filtered list) and query string to sampled transactions as well.
+    """
+    _scrub_ws_credentials(event)
+    return event
 
 
 def before_breadcrumb_filter(

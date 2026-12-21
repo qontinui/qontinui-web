@@ -545,6 +545,7 @@ class _ChatClient:
 
     def __init__(self) -> None:
         self.cookies: dict[str, str] = {}
+        self.query_params: dict[str, str] = {"token": "a-valid-user-token"}
         self.client_state = WebSocketState.CONNECTED
         self.application_state = WebSocketState.CONNECTED
         self.sent: list[dict[str, Any]] = []
@@ -594,7 +595,6 @@ async def _open_chat_socket(
     await runner_chat_ws.websocket_runner_chat_endpoint(
         client,  # type: ignore[arg-type]
         runner_id=_CHAT_DEVICE,
-        token="a-valid-user-token",
     )
     return client, manager
 

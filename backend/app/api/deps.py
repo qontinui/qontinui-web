@@ -16,6 +16,10 @@ __all__ = [
     "get_current_superuser_async",
     "get_verified_user_async",
     "get_current_user_from_ws",
+    "resolve_ws_bearer",
+    "ws_bearer_subprotocol",
+    "accept_ws",
+    "WS_BEARER_SUBPROTOCOL",
     "get_authenticated_device",
     "get_authenticated_device_user",
     "get_reporting_device",
@@ -27,10 +31,11 @@ __all__ = [
     "ActorKind",
 ]
 
+from typing import Any
 from uuid import UUID
 
 import structlog
-from fastapi import HTTPException, status
+from fastapi import HTTPException, WebSocket, status
 
 from app.core.refusal import (
     GlossaryTerm,
@@ -39,6 +44,7 @@ from app.core.refusal import (
     RefusalHTTPException,
     refusal_error,
 )
+from app.core.ws_auth_metrics import WsAuthCarrier, record_ws_auth_carrier
 from app.models.user import User
 
 logger = structlog.get_logger(__name__)
@@ -63,9 +69,169 @@ get_current_superuser_async = current_superuser
 get_verified_user_async = current_verified_user
 
 
-async def get_current_user_from_ws(token: str) -> User:
+#: The ``Sec-WebSocket-Protocol`` marker a browser client offers so the
+#: bearer can ride the handshake instead of the URL. A browser WebSocket
+#: cannot set ``Authorization``, but it can offer subprotocols:
+#: ``new WebSocket(url, ["qontinui.bearer", token])``. The token is the item
+#: offered right after the marker. The server selects the MARKER only — the
+#: token is never echoed back in the response header.
+WS_BEARER_SUBPROTOCOL = "qontinui.bearer"
+
+
+def _ws_offered_subprotocols(websocket: Any) -> list[str]:
+    """The subprotocols the client offered, in offer order.
+
+    Prefers the ASGI scope's parsed ``subprotocols`` list and falls back to
+    splitting the raw ``Sec-WebSocket-Protocol`` header.
+    """
+    scope = getattr(websocket, "scope", None)
+    if isinstance(scope, dict):
+        offered = scope.get("subprotocols")
+        if isinstance(offered, list | tuple):
+            return [p.strip() for p in offered if isinstance(p, str) and p.strip()]
+    raw = _ws_header(websocket, "sec-websocket-protocol")
+    if not raw:
+        return []
+    return [p.strip() for p in raw.split(",") if p.strip()]
+
+
+def _ws_header(websocket: Any, name: str) -> str | None:
+    headers = getattr(websocket, "headers", None)
+    if headers is None:
+        return None
+    if isinstance(headers, dict):
+        # A plain mapping is case-sensitive; Starlette's Headers is not.
+        for key, value in headers.items():
+            if isinstance(key, str) and key.lower() == name:
+                return value if isinstance(value, str) else None
+        return None
+    try:
+        value = headers.get(name)
+    except Exception:  # noqa: BLE001 — a fake or odd mapping is "absent"
+        return None
+    return value if isinstance(value, str) else None
+
+
+def _ws_route_template(websocket: Any) -> str:
+    """The matched route's path template — never the concrete URL, so the
+    metric label carries no ids and its cardinality stays bounded."""
+    scope = getattr(websocket, "scope", None)
+    if isinstance(scope, dict):
+        route = scope.get("route")
+        path = getattr(route, "path", None)
+        if isinstance(path, str) and path:
+            return path
+    return "unknown"
+
+
+def _ws_bearer_unrecorded(
+    websocket: Any, *, allow_cookie: bool
+) -> tuple[str | None, WsAuthCarrier]:
+    # 1. Authorization: Bearer <t>. A Bearer header with an EMPTY value is
+    #    still the header carrier: it is refused as a missing bearer rather
+    #    than falling through to a weaker carrier (devices_ws's old rule).
+    auth_header = _ws_header(websocket, "authorization")
+    if auth_header:
+        scheme, _sep, rest = auth_header.strip().partition(" ")
+        if scheme.lower() == "bearer":
+            return (rest.strip() or None), "header"
+
+    # 2. Sec-WebSocket-Protocol: qontinui.bearer, <t>
+    offered = _ws_offered_subprotocols(websocket)
+    if WS_BEARER_SUBPROTOCOL in offered:
+        index = offered.index(WS_BEARER_SUBPROTOCOL)
+        if index + 1 < len(offered):
+            candidate = offered[index + 1]
+            if candidate and candidate != WS_BEARER_SUBPROTOCOL:
+                return candidate, "subprotocol"
+
+    # 3. ?token= query param — the URL carrier, kept as a fallback until the
+    #    clients have moved off it (it lands in every proxy and access log).
+    #    It precedes the cookie, as the pre-resolver ``token or cookie`` did,
+    #    so a stale cookie never shadows a freshly presented token.
+    query = getattr(websocket, "query_params", None)
+    if query is not None:
+        try:
+            value = query.get("token")
+        except Exception:  # noqa: BLE001
+            value = None
+        if isinstance(value, str) and value:
+            return value, "query"
+
+    # 4. access_token cookie — only where the route opted in. A browser
+    #    attaches cookies to a cross-site WebSocket handshake and no route
+    #    checks Origin, so accepting the cookie is cross-site WebSocket
+    #    hijacking exposure; it stays on only the routes that already read it.
+    if allow_cookie:
+        cookies = getattr(websocket, "cookies", None)
+        if isinstance(cookies, dict):
+            cookie = cookies.get("access_token")
+            if isinstance(cookie, str) and cookie:
+                return cookie, "cookie"
+
+    return None, "none"
+
+
+def resolve_ws_bearer(
+    websocket: WebSocket, *, allow_cookie: bool = False
+) -> tuple[str | None, WsAuthCarrier]:
+    """Find a WebSocket handshake's bearer token and the carrier it rode.
+
+    Lookup order, first hit wins:
+
+    1. ``Authorization: Bearer <token>`` header (non-browser clients);
+    2. a ``Sec-WebSocket-Protocol`` offer containing
+       ``qontinui.bearer, <token>`` — the token is the item right after the
+       marker (browser clients);
+    3. the ``token`` query parameter (legacy; the URL is logged by every
+       proxy layer, so this carrier is being retired);
+    4. the ``access_token`` cookie — ONLY when ``allow_cookie`` is true.
+       Default off: a cookie rides a cross-site handshake (no route checks
+       Origin), so only routes that read the cookie before this resolver
+       existed pass ``allow_cookie=True``.
+
+    Returns ``(token, carrier)`` with carrier one of ``header``,
+    ``subprotocol``, ``query``, ``cookie`` or ``none`` (token ``None``).
+    Each call counts one handshake on ``ws_auth_carrier{route,carrier}``, so
+    a route calls it exactly once per connection. Call it BEFORE
+    ``accept()``, then accept through :func:`accept_ws`.
+    """
+    token, carrier = _ws_bearer_unrecorded(websocket, allow_cookie=allow_cookie)
+    record_ws_auth_carrier(_ws_route_template(websocket), carrier)
+    return token, carrier
+
+
+def ws_bearer_subprotocol(websocket: WebSocket) -> str | None:
+    """The subprotocol to select on accept: the bearer MARKER when the client
+    offered it (a browser closes a socket whose offered subprotocols the
+    server ignored), else ``None``. Never the token."""
+    if WS_BEARER_SUBPROTOCOL in _ws_offered_subprotocols(websocket):
+        return WS_BEARER_SUBPROTOCOL
+    return None
+
+
+async def accept_ws(websocket: WebSocket) -> None:
+    """``websocket.accept()`` selecting ``qontinui.bearer`` only when offered."""
+    subprotocol = ws_bearer_subprotocol(websocket)
+    if subprotocol is None:
+        await websocket.accept()
+    else:
+        await websocket.accept(subprotocol=subprotocol)
+
+
+async def get_current_user_from_ws(
+    token: str | None = None,
+    *,
+    websocket: WebSocket | None = None,
+    allow_cookie: bool = False,
+) -> User:
     """
     Authenticate a WebSocket connection from a Cognito access token.
+
+    Pass the token a route already resolved with :func:`resolve_ws_bearer`,
+    or pass ``websocket=`` alone to resolve it here (header, subprotocol,
+    query, then — with ``allow_cookie`` — the cookie; see
+    :func:`resolve_ws_bearer`).
 
     This is the WebSocket equivalent of the ``current_active_user`` HTTP
     dependency and goes through the *same* single Cognito verification +
@@ -90,6 +256,9 @@ async def get_current_user_from_ws(token: str) -> User:
         verify_cognito_token_and_resolve_user,
     )
     from app.db.session import AsyncSessionLocal
+
+    if token is None and websocket is not None:
+        token, _carrier = resolve_ws_bearer(websocket, allow_cookie=allow_cookie)
 
     if not token:
         raise HTTPException(

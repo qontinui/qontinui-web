@@ -73,11 +73,13 @@ from websockets.asyncio.client import connect as websockets_connect  # noqa: E40
 
 from app.api.admin_deps import require_admin
 from app.api.deps import (
+    accept_ws,
     current_active_user_optional,
     get_async_db,
     get_audit_actor_user_optional,
     get_current_active_user_async,
     get_current_user_from_ws,
+    resolve_ws_bearer,
 )
 from app.api.v1.endpoints.devices import _recent_crash_from, devices_to_wire
 from app.core import bounded_read
@@ -9956,10 +9958,10 @@ async def websocket_device_status(
     - Coord unreachable / mint failed → close browser with 1011 + an
       error frame so the frontend can fall back to polling.
     """
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     # --- Browser-side auth ------------------------------------------------
-    token = websocket.query_params.get("token")
     if not token:
         await safe_send_json(
             websocket, {"type": "error", "error": "Missing authentication token"}
@@ -10172,7 +10174,7 @@ async def websocket_coord_events(
        (`active_tenant` optional, as on the device-status bridge).
     2. `subscribe` is checked against `COORD_EVENTS_SUBSCRIPTIONS`
        (`merge` | `claims` | `branches`); anything else closes
-       1008 `unknown_subscription` before the token is even read.
+       1008 `unknown_subscription` before the token is even verified.
     3. Auth + effective-tenant resolution, exactly as
        :func:`websocket_device_status`.
     4. Mint the tenant-scoped coord service JWT (same mint as the
@@ -10211,7 +10213,8 @@ async def websocket_coord_events(
     does not map) is reported with its HTTP status rather than as
     "unreachable", because those are two different remediations.
     """
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     # --- Subscription allowlist -------------------------------------------
     # First, and before auth: the set is static and public, so refusing an
@@ -10234,7 +10237,6 @@ async def websocket_coord_events(
         return
 
     # --- Browser-side auth ------------------------------------------------
-    token = websocket.query_params.get("token")
     if not token:
         await safe_send_json(
             websocket, {"type": "error", "error": "Missing authentication token"}
@@ -10936,10 +10938,10 @@ async def websocket_ci_status(
     the hook reconnects; mint/connect failure → 1011 + error frame so
     the frontend falls back to polling.
     """
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     # --- Browser-side auth ------------------------------------------------
-    token = websocket.query_params.get("token")
     if not token:
         await safe_send_json(
             websocket, {"type": "error", "error": "Missing authentication token"}

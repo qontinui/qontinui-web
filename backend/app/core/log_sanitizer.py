@@ -53,9 +53,12 @@ REDACTED_VALUE = "***REDACTED***"
 #: Query-parameter names that carry a credential but match no SENSITIVE_FIELDS
 #: substring, compared lower-cased and exactly (a substring rule on these
 #: would redact ordinary fields such as ``error_code``). Covers the local
-#: storage signer (``signature``), S3 SigV4/SigV2 presigned URLs, and OAuth
-#: authorization codes.
+#: storage signer (``signature``), S3 SigV4/SigV2 presigned URLs, OAuth
+#: authorization codes, and the legacy WebSocket ``?token=`` bearer (listed
+#: explicitly even though ``token`` is also a SENSITIVE_FIELDS substring, so
+#: the WS carrier does not depend on that broader list staying as it is).
 CREDENTIAL_QUERY_PARAMS = {
+    "token",
     "signature",
     "sig",
     "x-amz-signature",

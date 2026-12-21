@@ -15,7 +15,7 @@ from fastapi import APIRouter, WebSocket
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 
-from app.api.deps import get_current_user_from_ws
+from app.api.deps import accept_ws, get_current_user_from_ws, resolve_ws_bearer
 from app.config.redis_config import get_redis
 from app.db.session import AsyncSessionLocal
 from app.models.device import Device
@@ -39,19 +39,20 @@ class CommandMessage(BaseModel):
 async def websocket_runner_command_endpoint(
     websocket: WebSocket,
     runner_id: UUID,
-    token: str | None = None,
 ) -> None:
     """WebSocket endpoint for frontend → runner command relay.
 
-    URL: ``ws://localhost:8000/api/v1/runners/{runner_id}/command?token=<jwt>``
+    URL: ``ws://localhost:8000/api/v1/runners/{runner_id}/command``
+    Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``
+    subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).
     """
-    await websocket.accept()
+    auth_token, _carrier = resolve_ws_bearer(websocket, allow_cookie=True)
+    await accept_ws(websocket)
 
     user: User | None = None
     manager = None
 
     try:
-        auth_token: str | None = token or websocket.cookies.get("access_token")
         if not auth_token:
             await reject(
                 websocket,
