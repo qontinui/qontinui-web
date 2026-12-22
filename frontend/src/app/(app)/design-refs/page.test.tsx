@@ -107,6 +107,9 @@ describe("/design-refs", () => {
     expect(screen.getByTestId("design-refs-add-invalid")).toHaveTextContent(
       "file:///etc/passwd"
     );
+    expect(
+      screen.getByTestId("design-refs-add-urls")
+    ).toHaveAccessibleDescription(/file:\/\/\/etc\/passwd/);
     expect(screen.getByTestId("design-refs-add-submit")).toBeDisabled();
     fireEvent.change(screen.getByTestId("design-refs-add-urls"), {
       target: { value: "https://a.example" },

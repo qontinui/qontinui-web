@@ -116,6 +116,10 @@ export function AddView({ jobs, onSubmitted }: AddViewProps) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={"https://example.com/pricing\nhttps://another.example"}
+            aria-invalid={invalid.length > 0}
+            aria-describedby={
+              invalid.length > 0 ? "design-refs-add-invalid" : undefined
+            }
             data-testid="design-refs-add-urls"
             data-ui-bridge-id="design-refs-add-urls"
           />
@@ -133,12 +137,12 @@ export function AddView({ jobs, onSubmitted }: AddViewProps) {
 
         {invalid.length > 0 && (
           <div
-            role="status"
-            className="text-xs text-amber-300"
+            id="design-refs-add-invalid"
+            className="text-xs text-muted-foreground"
             data-testid="design-refs-add-invalid"
           >
-            Not a web address. Start each entry with http:// or https://, or
-            remove it to submit:
+            Not a full web address (http:// or https://, then a site name). Fix
+            or remove to submit:
             <ul className="mt-1 space-y-0.5 font-mono break-all">
               {invalid.map((entry) => (
                 <li key={entry}>{entry}</li>

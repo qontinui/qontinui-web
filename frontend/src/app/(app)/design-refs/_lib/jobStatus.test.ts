@@ -167,6 +167,7 @@ describe("parseUrlList", () => {
     "https://",
     "https:///pricing",
     "https://?q=1",
+    "https://a.example:99999/",
   ])("sets aside %s, which is not an http(s) URL with a host", (entry) => {
     expect(parseUrlList(`https://a.example ${entry}`)).toEqual({
       urls: ["https://a.example"],
