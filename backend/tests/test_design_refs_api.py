@@ -3141,21 +3141,22 @@ class TestJobsAndCuration:
                 submitter_kind="operator",
                 submitter_id="test",
             )
-            for state in ("queued", "proposed")
+            for state in ("queued", "proposed", "failed")
         ]
         a.db.add_all(jobs)
         await a.db.commit()
-        queued, proposed = (str(job.id) for job in jobs)
+        queued, proposed, failed = (str(job.id) for job in jobs)
         assert await a.ok("POST", "/capture-jobs/claim", json={"worker": "w1"}) is None
         stopped = await a.ok("GET", f"/capture-jobs/{queued}")
         assert stopped["state"] == "cancelled"
         a.as_("operator")
-        retry = await a.http.post(f"{API}/capture-jobs/{queued}/retry")
+        retry = await a.http.post(f"{API}/capture-jobs/{failed}/retry", json={})
         approve = await a.http.patch(
             f"{API}/capture-jobs/{proposed}", json={"state": "queued"}
         )
         for resp in (retry, approve):
             assert resp.status_code == 422, resp.text
+            assert "invalid_url" in resp.text, resp.text
 
     async def test_claim_cancels_a_job_the_list_already_covers(
         self, a: Harness
