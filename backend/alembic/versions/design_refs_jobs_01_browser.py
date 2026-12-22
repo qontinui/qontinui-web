@@ -103,8 +103,6 @@ def _add_column_or_verify(
 
 
 def upgrade() -> None:
-    # Do not queue behind a long reader of the capture queue; fail and retry.
-    op.execute("SET LOCAL lock_timeout = '3s'")
     _add_column_or_verify(
         "browser",
         "varchar(16) NOT NULL DEFAULT 'launched'",
@@ -172,7 +170,6 @@ def upgrade() -> None:
         $$;
         """
     )
-    op.execute("RESET lock_timeout")
 
 
 def downgrade() -> None:
