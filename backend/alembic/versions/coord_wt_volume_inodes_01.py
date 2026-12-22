@@ -1,7 +1,7 @@
 """coord.worktree_volume inode pair, its unread reason, and the volume's purpose
 
 Revision ID: coord_wt_volume_inodes_01
-Revises: design_refs_jobs_02
+Revises: coord_webhook_intake_tables_01
 Create Date: 2026-12-22
 
 Phase 1 of plan
@@ -85,7 +85,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_wt_volume_inodes_01"
-down_revision: str | Sequence[str] | None = "design_refs_jobs_02"
+down_revision: str | Sequence[str] | None = "coord_webhook_intake_tables_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
