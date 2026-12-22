@@ -16,7 +16,7 @@
     "lint": "eslint src --max-warnings 0 --cache --cache-location .next/cache/eslint/ && npm run lint:config",
     "lint:config": "eslint next.config.mjs config scripts",
     "lint:fix": "eslint src --fix && eslint --fix next.config.mjs config scripts",
-    "type-check": "tsc --noEmit -p tsconfig.typecheck.json",
+    "type-check": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc --noEmit -p tsconfig.typecheck.json",
     "type-check:spec-ci": "tsc --noEmit -p tsconfig.spec-ci.json",
     "check:browser-safe-imports": "node scripts/check-browser-safe-imports.mjs",
     "check:doc-refs": "node scripts/check-doc-code-refs.mjs",
