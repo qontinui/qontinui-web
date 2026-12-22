@@ -65,6 +65,14 @@ describe("tierReading", () => {
 });
 
 describe("jobStatus", () => {
+  it("says why the backend cancelled a job", () => {
+    const s = jobStatus(
+      job({ state: "cancelled", error: "on the do-not-capture list" })
+    );
+    expect(s.reason).toBe("on the do-not-capture list");
+    expect(s.attention).toBe("none");
+  });
+
   it("covers every state with a badge class and an attention", () => {
     for (const s of JOB_STATES) {
       expect(JOB_PALETTE.badgeClass[s]).toBeTruthy();

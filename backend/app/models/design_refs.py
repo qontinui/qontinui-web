@@ -691,6 +691,11 @@ class CaptureJob(Base):
     #: operator's user id): ``/complete`` and a running job's field writes are
     #: authorized against it, never against the self-chosen label.
     claimed_by_actor: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Minted per claim and returned to the claimer only: a non-operator write
+    #: must send it, so a stale worker on the same device cannot write.
+    claim_token: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), nullable=True
+    )
     #: The worker's lease: a ``running`` job whose lease has passed is
     #: claimable again, so a dead worker's job is re-queued.
     claimed_until: Mapped[datetime | None] = mapped_column(

@@ -126,6 +126,34 @@ def _storage(root: Path) -> ObjectStorageService:
     return storage
 
 
+_JOB_WRITE_RE = re.compile(rf"{API}/capture-jobs/([0-9a-f-]{{36}})(/complete)?$")
+
+
+class _WorkerClient(httpx.AsyncClient):
+    """An ``AsyncClient`` that keeps each claim's ``claim_token`` and sends it
+    on that job's later PATCH and ``/complete``, as a worker does. A request
+    whose body already names ``claim_token`` is sent as written."""
+
+    def __init__(self, **kw: Any) -> None:
+        super().__init__(**kw)
+        self._tokens: dict[str, str] = {}
+
+    async def request(self, method: str, url: Any, **kw: Any) -> httpx.Response:
+        path = str(url)
+        write = _JOB_WRITE_RE.search(path)
+        body = kw.get("json")
+        if write and method.upper() in ("PATCH", "POST") and body is not None:
+            token = self._tokens.get(write.group(1))
+            if token is not None:
+                kw["json"] = {"claim_token": token, **body}
+        resp = await super().request(method, url, **kw)
+        if path.endswith("/capture-jobs/claim") and resp.status_code == 200:
+            claimed = resp.json()
+            if claimed is not None:
+                self._tokens[claimed["id"]] = claimed["claim_token"]
+        return resp
+
+
 class Harness:
     """One tenant's view of the design-refs router. ``actor`` is swappable
     mid-test: ``"device"`` (an agent's credential, the default),
@@ -184,7 +212,7 @@ class Harness:
             endpoints.PrincipleApprover(tenant_id=tenant, user=self.user)
         )
         self.app.include_router(endpoints.router, prefix=API)
-        self.http = httpx.AsyncClient(
+        self.http = _WorkerClient(
             transport=httpx.ASGITransport(app=self.app), base_url="http://test"
         )
 
@@ -2978,6 +3006,96 @@ class TestJobsAndCuration:
             ("tier_reason", {"robots": "x"}, None),
         ):
             assert row in got, row
+
+    async def test_a_stale_worker_on_the_same_device_cannot_write(
+        self, a: Harness
+    ) -> None:
+        job = await a.ok(
+            "POST", "/capture-jobs", json={"url": "https://st.example", "source": "cli"}
+        )
+        first = await a.ok("POST", "/capture-jobs/claim", json={"worker": "a"})
+        await a.db.execute(
+            text(
+                "UPDATE design_refs.capture_job "
+                "SET claimed_until = now() - interval '1 minute' WHERE id = :id"
+            ),
+            {"id": job["id"]},
+        )
+        await a.db.commit()
+        second = await a.ok("POST", "/capture-jobs/claim", json={"worker": "b"})
+        assert second["id"] == job["id"]
+        assert second["claim_token"] != first["claim_token"]
+        # The token is served by the claim alone.
+        assert "claim_token" not in await a.ok("GET", f"/capture-jobs/{job['id']}")
+        for stale in (first["claim_token"], None):
+            resp = await a.http.patch(
+                f"{API}/capture-jobs/{job['id']}",
+                json={"lease_seconds": 60, "claim_token": stale},
+            )
+            assert resp.status_code == 403, stale
+            assert resp.json()["error"] == "not_the_claimant"
+            resp = await a.post(
+                f"/capture-jobs/{job['id']}/complete",
+                {"outcome": "done", "claim_token": stale},
+            )
+            assert resp.status_code == 403, stale
+        done = await a.ok(
+            "POST",
+            f"/capture-jobs/{job['id']}/complete",
+            json={"outcome": "done", "claim_token": second["claim_token"]},
+        )
+        assert done["state"] == "done"
+
+    async def test_a_takedown_stops_the_domains_existing_jobs(self, a: Harness) -> None:
+        async def job(url: str, source: str = "cli") -> str:
+            made = await a.ok(
+                "POST", "/capture-jobs", json={"url": url, "source": source}
+            )
+            return str(made["id"])
+
+        failed = await job("https://gone.example/a")
+        await a.ok("POST", "/capture-jobs/claim", json={"worker": "w1"})
+        await a.ok(
+            "POST",
+            f"/capture-jobs/{failed}/complete",
+            json={"outcome": "failed", "error": "timeout"},
+        )
+        proposed = await job("https://gone.example/b", "discovery")
+        queued = await job("https://gone.example/c")
+        kept = await job("https://kept.example")
+        a.as_("operator")
+        await a.ok(
+            "POST", "/takedown", json={"domain": "gone.example", "reason": "request"}
+        )
+        retry = await a.post(f"/capture-jobs/{failed}/retry", {})
+        assert retry.status_code == 409 and retry.json()["error"] == "do_not_capture"
+        approve = await a.http.patch(
+            f"{API}/capture-jobs/{proposed}", json={"state": "queued"}
+        )
+        assert approve.status_code == 409
+        assert approve.json()["error"] == "do_not_capture"
+        a.as_("device")
+        claimed = await a.ok("POST", "/capture-jobs/claim", json={"worker": "w1"})
+        assert claimed["id"] == kept
+        stopped = await a.ok("GET", f"/capture-jobs/{queued}")
+        assert stopped["state"] == "cancelled"
+        assert "do-not-capture" in stopped["error"]
+
+    async def test_a_url_that_cannot_be_captured_is_refused(self, a: Harness) -> None:
+        bad = ["see", "example.com/x", "file:///etc/passwd", "https://", "http://a b"]
+        for url in bad:
+            resp = await a.post("/capture-jobs", {"url": url, "source": "cli"})
+            assert resp.status_code == 422, url
+            assert resp.json()["error"] == "invalid_url", url
+        batch = await a.ok(
+            "POST",
+            "/capture-jobs/batch",
+            json={"urls": ["see", "HTTPS://ok.example/x"], "source": "cli"},
+        )
+        assert [j["url"] for j in batch["created"]] == ["HTTPS://ok.example/x"]
+        assert [(r["url"], r["error"]) for r in batch["refused"]] == [
+            ("see", "invalid_url")
+        ]
 
     async def test_a_lapsed_lease_moves_the_job_to_its_new_claimant(
         self, a: Harness

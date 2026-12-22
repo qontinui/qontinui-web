@@ -170,6 +170,17 @@ def url_domain_and_path(url: str) -> tuple[str, str]:
     return normalise_domain(host), "/" + path.split("?", 1)[0].split("#", 1)[0]
 
 
+def is_capturable_url(url: str) -> bool:
+    """An ``http(s)`` URL with a host and no whitespace."""
+    if any(c.isspace() for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+        return parts.scheme in ("http", "https") and bool(parts.hostname)
+    except ValueError:
+        return False
+
+
 async def blocked_by_do_not_capture(
     db: AsyncSession, tenant_id: UUID, url: str
 ) -> DoNotCapture | None:
@@ -1891,6 +1902,7 @@ __all__ = [
     "facts_visible",
     "flagged_keys",
     "intake_split",
+    "is_capturable_url",
     "is_agent_reference",
     "is_agent_reference_state",
     "is_hidden_holdout",

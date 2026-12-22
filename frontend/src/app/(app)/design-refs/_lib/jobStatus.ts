@@ -80,6 +80,10 @@ export function jobStatus(job: CaptureJob): RowStatus<CaptureJobState> {
   let reason: string | undefined;
   if (job.state === "failed") {
     reason = job.error ?? "The worker gave no reason.";
+  } else if (job.state === "cancelled" && job.error) {
+    // The backend cancels a queued job whose URL joined the do-not-capture
+    // list, and says so here.
+    reason = job.error;
   } else if (job.state === "proposed") {
     reason =
       "A discovery agent proposed this URL; nothing is captured until you approve it.";

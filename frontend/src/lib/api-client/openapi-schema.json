@@ -8156,10 +8156,233 @@
         "title": "CaptureJobClaim",
         "type": "object"
       },
+      "CaptureJobClaimOut": {
+        "description": "A claimed job. ``claim_token`` is served here and nowhere else.",
+        "properties": {
+          "browser": {
+            "enum": [
+              "launched",
+              "attached"
+            ],
+            "title": "Browser",
+            "type": "string"
+          },
+          "claim_token": {
+            "format": "uuid",
+            "title": "Claim Token",
+            "type": "string"
+          },
+          "claimed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed By"
+          },
+          "claimed_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed Until"
+          },
+          "crawl_depth": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crawl Depth"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "derived_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "private",
+                  "public"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derived Tier"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "flow_goal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Goal"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_reproduction": {
+            "title": "Is Reproduction",
+            "type": "boolean"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "scope_kind": {
+            "enum": [
+              "page",
+              "crawl",
+              "flow"
+            ],
+            "title": "Scope Kind",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "operator",
+              "cli",
+              "mcp",
+              "discovery"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "rejected",
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "submitter_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitter Id"
+          },
+          "submitter_kind": {
+            "title": "Submitter Kind",
+            "type": "string"
+          },
+          "tier_reason": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier Reason"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "domain",
+          "scope_kind",
+          "crawl_depth",
+          "flow_goal",
+          "notes",
+          "source",
+          "submitter_kind",
+          "submitter_id",
+          "is_reproduction",
+          "state",
+          "browser",
+          "claimed_by",
+          "claimed_until",
+          "derived_tier",
+          "tier_reason",
+          "error",
+          "created_at",
+          "updated_at",
+          "claim_token"
+        ],
+        "title": "CaptureJobClaimOut",
+        "type": "object"
+      },
       "CaptureJobComplete": {
         "additionalProperties": false,
-        "description": "The end of a running job. ``failed`` carries the reason.\n\nWho may send it is decided by the caller's credential, not by the body: the\ncredential that claimed the job, or an operator.",
+        "description": "The end of a running job. ``failed`` carries the reason.\n\nWho may send it: an operator, or the credential that claimed the job\ntogether with the ``claim_token`` that claim returned.",
         "properties": {
+          "claim_token": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claim Token"
+          },
           "error": {
             "anyOf": [
               {
@@ -8500,8 +8723,20 @@
       },
       "CaptureJobUpdate": {
         "additionalProperties": false,
-        "description": "A worker's or operator's move of one job. Finishing a running job is\n``/complete``'s and re-queueing a failed one is ``/retry``'s, not this;\nthe one deliberate exception is an operator's ``running -> cancelled``.\nWhile a job runs, only its claimant (or an operator) writes its fields.",
+        "description": "A worker's or operator's move of one job. Finishing a running job is\n``/complete``'s and re-queueing a failed one is ``/retry``'s, not this;\nthe one deliberate exception is an operator's ``running -> cancelled``.\nWhile a job runs, only its claimant (or an operator) writes its fields;\nthe claimant sends the ``claim_token`` its claim returned.",
         "properties": {
+          "claim_token": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claim Token"
+          },
           "derived_tier": {
             "anyOf": [
               {
@@ -96905,7 +97140,7 @@
     },
     "/api/v1/design-refs/capture-jobs/claim": {
       "post": {
-        "description": "Lease the oldest queued job \u2014 or a running one whose lease lapsed (a\ndead worker's job is re-queued this way). ``null`` when none waits.",
+        "description": "Lease the oldest queued job \u2014 or a running one whose lease lapsed (a\ndead worker's job is re-queued this way). ``null`` when none waits. A job\nwhose URL has joined the do-not-capture list since it was queued is\ncancelled here instead of being handed out.",
         "operationId": "api_v1_design_refs_capture_jobs_claim_post",
         "requestBody": {
           "content": {
@@ -96924,7 +97159,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/CaptureJobOut"
+                      "$ref": "#/components/schemas/CaptureJobClaimOut"
                     },
                     {
                       "type": "null"
@@ -97073,7 +97308,7 @@
     },
     "/api/v1/design-refs/capture-jobs/{job_id}/complete": {
       "post": {
-        "description": "The one door that FINISHES a running job: ``done``, or ``failed`` with\nthe reason the Jobs view shows. A non-operator completes only a job its own\ncredential claimed (its ``_claimant_key`` equals the job's\n``claimed_by_actor``; otherwise 403 ``not_the_claimant``); an operator may\ncomplete any running job, and that completion is written to the correction\nlog. The deliberate exception is an operator's PATCH ``running ->\ncancelled``, which stops a running job without finishing it.\n\nA job already ``running`` when ``design_refs_jobs_01`` deployed has\n``claimed_by_actor`` NULL, so no worker can complete it here: it finishes\nwhen its lease lapses and a worker re-claims it (which records the\nclaimant), or an operator completes it.",
+        "description": "The one door that FINISHES a running job: ``done``, or ``failed`` with\nthe reason the Jobs view shows. A non-operator completes only a job its own\nclaim holds (its ``_claimant_key`` equals the job's ``claimed_by_actor``\nand it sends the job's ``claim_token``; otherwise 403\n``not_the_claimant``); an operator may\ncomplete any running job, and that completion is written to the correction\nlog. The deliberate exception is an operator's PATCH ``running ->\ncancelled``, which stops a running job without finishing it.\n\nA job already ``running`` when ``design_refs_jobs_01`` deployed has\n``claimed_by_actor`` NULL, so no worker can complete it here: it finishes\nwhen its lease lapses and a worker re-claims it (which records the\nclaimant), or an operator completes it.",
         "operationId": "api_v1_design_refs_capture_jobs_job_id_complete_post",
         "parameters": [
           {
