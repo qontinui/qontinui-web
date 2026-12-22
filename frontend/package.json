@@ -108,7 +108,6 @@
     "react-markdown": "^10.1.0",
     "react-window": "^2.2.7",
     "recharts": "^3.2.1",
-    "rehype-raw": "^7.0.0",
     "remark-gfm": "^4.0.1",
     "remotion": "4.0.529",
     "sonner": "^2.0.7",

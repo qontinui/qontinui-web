@@ -115,7 +115,7 @@ import { ActionCommentsPanel } from "@/components/workflow-documentation";
 These components require additional dependencies for full markdown and diagram support:
 
 ```bash
-npm install react-markdown remark-gfm rehype-highlight rehype-raw rehype-sanitize
+npm install react-markdown remark-gfm rehype-highlight rehype-sanitize
 npm install @mermaid-js/mermaid-react prismjs
 npm install @types/prismjs --save-dev
 ```
@@ -125,10 +125,9 @@ npm install @types/prismjs --save-dev
 1. **react-markdown**: Render markdown content
 2. **remark-gfm**: GitHub Flavored Markdown support (tables, task lists, etc.)
 3. **rehype-highlight**: Syntax highlighting for code blocks
-4. **rehype-raw**: Support raw HTML in markdown
-5. **rehype-sanitize**: Sanitize HTML to prevent XSS
-6. **@mermaid-js/mermaid-react**: Render Mermaid diagrams
-7. **prismjs**: Syntax highlighting themes
+4. **rehype-sanitize**: Sanitize HTML to prevent XSS
+5. **@mermaid-js/mermaid-react**: Render Mermaid diagrams
+6. **prismjs**: Syntax highlighting themes
 
 ## Enhanced Implementation
 
@@ -142,14 +141,13 @@ Replace the `generatePreview()` function with:
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import rehypeRaw from "rehype-raw";
 import "prismjs/themes/prism-tomorrow.css"; // Or your preferred theme
 
 const generatePreview = () => {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
-      rehypePlugins={[rehypeHighlight, rehypeRaw]}
+      rehypePlugins={[rehypeHighlight]}
       components={{
         code({ node, inline, className, children, ...props }) {
           const match = /language-(\w+)/.exec(className || "");
@@ -193,7 +191,6 @@ Replace the `renderContent()` function with:
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import { Mermaid } from "@mermaid-js/mermaid-react";
 import "prismjs/themes/prism-tomorrow.css";
@@ -202,7 +199,7 @@ const renderContent = (content: string) => {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
-      rehypePlugins={[rehypeHighlight, rehypeRaw, rehypeSanitize]}
+      rehypePlugins={[rehypeHighlight, rehypeSanitize]}
       components={{
         code({ node, inline, className, children, ...props }) {
           const match = /language-(\w+)/.exec(className || "");
