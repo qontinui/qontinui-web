@@ -1,7 +1,7 @@
 """web.client_telemetry_minute_buckets — the in-house client-telemetry aggregate.
 
 Revision ID: clienttel_inhouse_01_minute_buckets
-Revises: overlord_06_label_written
+Revises: coord_wt_volume_inodes_01
 Create Date: 2026-12-19
 
 Phase 5 (W1) of plan
@@ -77,7 +77,7 @@ from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION
 from alembic import op
 
 revision: str = "clienttel_inhouse_01_minute_buckets"
-down_revision: str | Sequence[str] | None = "overlord_06_label_written"
+down_revision: str | Sequence[str] | None = "coord_wt_volume_inodes_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
