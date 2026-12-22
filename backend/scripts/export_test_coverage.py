@@ -64,6 +64,8 @@ import xml.etree.ElementTree as ET
 
 REPO = "qontinui-web"
 DEFAULT_COORD_URL = "https://coord.qontinui.io"
+#: The edge in front of coord answers urllib's default agent 403 ("error code: 1010").
+USER_AGENT = "qontinui-web-export-test-coverage"
 OBSERVE_PATH = "/coord/test-coverage/observe"
 RESULTS_PATH = "/coord/test-results/ingest"
 DEFAULT_JUNIT_XML = "junit-results.xml"
@@ -271,7 +273,10 @@ def _log_response_body(url: str, status: int, body: str) -> None:
 def post_json(url: str, payload: dict, *, timeout: float = 30.0) -> None:
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
-        url, data=data, headers={"Content-Type": "application/json"}, method="POST"
+        url,
+        data=data,
+        headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
+        method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         status = resp.getcode()

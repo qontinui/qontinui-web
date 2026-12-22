@@ -1356,6 +1356,20 @@ def test_a_request_carrying_a_control_character_never_echoes_the_bearer(monkeypa
     assert exc.value.__cause__ is None and exc.value.__suppress_context__
 
 
+def test_the_request_names_itself_to_the_edge(monkeypatch):
+    """The edge in front of coord refuses urllib's default agent."""
+    sent = []
+
+    def refuse(request, timeout):
+        sent.append(request.get_header("User-agent"))
+        raise OSError("stop here")
+
+    monkeypatch.setattr(seeder.urllib.request, "urlopen", refuse)
+    with pytest.raises(seeder.CoordUnreachableError):
+        REAL_HTTP_JSON("https://coord.example/coord/agent-registry", None)
+    assert sent == [seeder.USER_AGENT]
+
+
 # ---- entering through `retire_orphans`, the production entry --------------
 # Each test below calls the seeder's `retire_orphans` itself and names no other
 # function the change added: what it observes is the guard as the entry point
