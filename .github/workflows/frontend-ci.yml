@@ -603,7 +603,8 @@ jobs:
     name: Vercel install script (composed deploy path)
     # ram-16g, not ram-4g: the pinned-composition tsc pulls cloud-control's
     # sources into the strict graph and needs more than node's default ~2 GB
-    # heap (run 50517658363 died at 2037 MB on msi). The step pins the heap.
+    # heap (run 50517658363 died at 2037 MB on msi). The `type-check` script
+    # pins the heap (frontend/package.json).
     # coord-pools: [self-hosted, Linux, X64, qontinui, ram-16g] | [ubuntu-latest]
     runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
 
@@ -654,8 +655,6 @@ jobs:
       # it is what caught the type defects cloud-control `d89aa6f` repairs.
       - name: TypeScript check (pinned composition)
         working-directory: ./frontend
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run type-check
 
       # The guard the deploy leans on: if the overlay is NOT there, the script

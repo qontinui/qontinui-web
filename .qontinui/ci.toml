@@ -441,8 +441,8 @@ working_dir = "frontend"
 [[steps]]
 name = "frontend-typecheck"
 # frontend-ci.yml "TypeScript check" -> package.json `type-check` =
-# `tsc --noEmit -p tsconfig.typecheck.json`. Both lanes invoke the SCRIPT, so
-# they cannot drift on which config is used.
+# tsc with `-p tsconfig.typecheck.json`. Both lanes invoke the SCRIPT, so
+# they cannot drift on which config is used or on its heap limit.
 #
 # THE `-p` IS LOAD-BEARING AND THIS COMMENT USED TO GET IT WRONG. It said the
 # workflow ran a bare `npx tsc --noEmit` and that the script was "the same

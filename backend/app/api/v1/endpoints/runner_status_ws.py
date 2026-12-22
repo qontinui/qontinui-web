@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, WebSocket, status
 from redis import asyncio as aioredis
 from starlette.websockets import WebSocketState
 
-from app.api.deps import get_current_user_from_ws
+from app.api.deps import accept_ws, get_current_user_from_ws, resolve_ws_bearer
 from app.api.v1.endpoints.devices import devices_to_wire
 from app.config.redis_config import get_redis
 from app.core.config import settings
@@ -62,9 +62,9 @@ async def websocket_runner_status(
         )
         return
 
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
-    token = websocket.query_params.get("token")
     if not token:
         await safe_send_json(
             websocket, {"type": "error", "error": "Missing authentication token"}

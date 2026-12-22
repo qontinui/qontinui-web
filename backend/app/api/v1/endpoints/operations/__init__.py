@@ -73,11 +73,13 @@ from websockets.asyncio.client import connect as websockets_connect  # noqa: E40
 
 from app.api.admin_deps import require_admin
 from app.api.deps import (
+    accept_ws,
     current_active_user_optional,
     get_async_db,
     get_audit_actor_user_optional,
     get_current_active_user_async,
     get_current_user_from_ws,
+    resolve_ws_bearer,
 )
 from app.api.v1.endpoints.devices import _recent_crash_from, devices_to_wire
 from app.core import bounded_read
@@ -1512,6 +1514,48 @@ async def get_pr_merge_health(
     except HTTPException as exc:
         if exc.status_code in (404, 502, 503, 504):
             return {}
+        raise
+
+
+# Marker key the plan-of-attack proxy answers with when coord 404s the route.
+# Mirrored by ``PLAN_OF_ATTACK_UNAVAILABLE_KEY`` in the frontend's
+# ``lib/api/operations/prMerge.ts``.
+_PLAN_OF_ATTACK_UNAVAILABLE_KEY = "plan_of_attack_unavailable"
+
+
+@router.get("/pr-merge/plan-of-attack")
+async def get_pr_merge_plan_of_attack(
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> Any:
+    """coord's tenant-wide ranked work list — proxies coord's
+    ``GET /pr-merge/plan-of-attack`` (plan
+    2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack, D2).
+
+    Backs the pipeline page's "Plan of attack" panel: fleet blockers, ranked
+    work items (shared-cause check clusters and single PRs), the ``claimed``
+    sub-list, and the no-action tallies. coord's body is returned verbatim.
+
+    A 404 from coord — a build that predates the route — is answered with
+    ``{"plan_of_attack_unavailable": true, "reason": "coord_route_absent"}``,
+    which the panel renders as "coord does not serve a plan of attack yet".
+    It is deliberately NOT ``{}``: an empty body would read as an empty plan,
+    i.e. "nothing to do", which is the opposite of what an absent route means.
+    Every other failure (a coord outage, a timeout) is raised, so the panel
+    can say the read failed rather than guess. Like ``/pr-merge/prs`` this is
+    a list read over every open PR, so it gets that read's timeout.
+    """
+    try:
+        return await _proxy_coord_get(
+            "/pr-merge/plan-of-attack",
+            tenant_id=tenant_id,
+            timeout=_COORD_PR_LIST_TIMEOUT,
+        )
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return {
+                _PLAN_OF_ATTACK_UNAVAILABLE_KEY: True,
+                "reason": "coord_route_absent",
+            }
         raise
 
 
@@ -10006,10 +10050,10 @@ async def websocket_device_status(
     - Coord unreachable / mint failed → close browser with 1011 + an
       error frame so the frontend can fall back to polling.
     """
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     # --- Browser-side auth ------------------------------------------------
-    token = websocket.query_params.get("token")
     if not token:
         await safe_send_json(
             websocket, {"type": "error", "error": "Missing authentication token"}
@@ -10222,7 +10266,7 @@ async def websocket_coord_events(
        (`active_tenant` optional, as on the device-status bridge).
     2. `subscribe` is checked against `COORD_EVENTS_SUBSCRIPTIONS`
        (`merge` | `claims` | `branches`); anything else closes
-       1008 `unknown_subscription` before the token is even read.
+       1008 `unknown_subscription` before the token is even verified.
     3. Auth + effective-tenant resolution, exactly as
        :func:`websocket_device_status`.
     4. Mint the tenant-scoped coord service JWT (same mint as the
@@ -10261,7 +10305,8 @@ async def websocket_coord_events(
     does not map) is reported with its HTTP status rather than as
     "unreachable", because those are two different remediations.
     """
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     # --- Subscription allowlist -------------------------------------------
     # First, and before auth: the set is static and public, so refusing an
@@ -10284,7 +10329,6 @@ async def websocket_coord_events(
         return
 
     # --- Browser-side auth ------------------------------------------------
-    token = websocket.query_params.get("token")
     if not token:
         await safe_send_json(
             websocket, {"type": "error", "error": "Missing authentication token"}
@@ -10986,10 +11030,10 @@ async def websocket_ci_status(
     the hook reconnects; mint/connect failure → 1011 + error frame so
     the frontend falls back to polling.
     """
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     # --- Browser-side auth ------------------------------------------------
-    token = websocket.query_params.get("token")
     if not token:
         await safe_send_json(
             websocket, {"type": "error", "error": "Missing authentication token"}

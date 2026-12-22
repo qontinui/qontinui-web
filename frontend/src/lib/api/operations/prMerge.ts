@@ -29,6 +29,7 @@ import type {
   BlastRadiusBlock,
   BlastRadiusBlocksResponse,
   MergeEnabledResponse,
+  PlanOfAttack,
   PrListResponse,
   PrRow,
   PrStateResponse,
@@ -39,6 +40,7 @@ import type {
   TrainHealth,
 } from "@/components/operations/mergeTypes";
 import type { OperatorTouchSlo } from "@/components/operations/operatorTouchSlo";
+import { httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { OPERATIONS_BASE, readJson } from "./base";
 
 // ----------------------------------------------------------------------------
@@ -650,6 +652,68 @@ export async function fetchCrossTenantRepos(): Promise<CrossTenantCensusBody> {
   const url = `${OPERATIONS_BASE}/pr-merge/cross-tenant-repos`;
   const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
   return readJson<CrossTenantCensusBody>(res, `GET ${url}`);
+}
+
+/**
+ * The marker key `get_pr_merge_plan_of_attack` answers with when COORD 404s
+ * the route (a coord build predating plan
+ * `2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack` D2).
+ */
+export const PLAN_OF_ATTACK_UNAVAILABLE_KEY = "plan_of_attack_unavailable";
+
+/**
+ * A plan-of-attack read, with "coord does not serve one" kept DISTINCT from an
+ * empty plan. An unavailable read is UNKNOWN: it must never render as "no work
+ * to do".
+ */
+export type PlanOfAttackRead =
+  | { available: true; plan: PlanOfAttack }
+  | {
+      available: false;
+      /** `coord_route_absent` (coord 404) or `web_route_absent` (web 404). */
+      reason: string;
+    };
+
+/**
+ * `GET /pr-merge/plan-of-attack` — `get_pr_merge_plan_of_attack`, coord's
+ * tenant-wide ranked work list (D2). Two "not served" arms resolve
+ * `available: false` instead of rejecting: the backend's marker body for a
+ * coord that 404s the route, and a 404 from a web backend that predates its
+ * own proxy (deploy skew). Every other failure rejects, so the caller can say
+ * the read FAILED rather than that there is nothing to do. A dashboard poll:
+ * no client retries (`maxRetries: 0`).
+ */
+export async function fetchPlanOfAttack(): Promise<PlanOfAttackRead> {
+  const url = `${OPERATIONS_BASE}/pr-merge/plan-of-attack`;
+  const res = await httpClient.fetch(url, {
+    method: "GET",
+    idempotent: true,
+    maxRetries: 0,
+  });
+  let body: unknown;
+  try {
+    body = await readJson<unknown>(res, `GET ${url}`);
+  } catch (err) {
+    if (httpStatusOf(err) === 404) {
+      return { available: false, reason: "web_route_absent" };
+    }
+    throw err;
+  }
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    (body as Record<string, unknown>)[PLAN_OF_ATTACK_UNAVAILABLE_KEY] === true
+  ) {
+    const reason = (body as Record<string, unknown>).reason;
+    return {
+      available: false,
+      reason: typeof reason === "string" ? reason : "coord_route_absent",
+    };
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new Error(`GET ${url}: plan of attack body is not an object`);
+  }
+  return { available: true, plan: body as PlanOfAttack };
 }
 
 /**

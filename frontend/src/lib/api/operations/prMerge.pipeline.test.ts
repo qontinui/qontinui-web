@@ -26,6 +26,7 @@ const {
   fetchMergeSuggestions,
   fetchOpenPrs,
   fetchOpenPrsWithMergedCount,
+  fetchPlanOfAttack,
   fetchPrChecks,
   fetchPrGraph,
   fetchPrMergeVerdict,
@@ -145,6 +146,48 @@ describe("prMerge pipeline + recovery client", () => {
       "/api/v1/operations/pr-merge/health",
       GET,
     ]);
+  });
+
+  it("fetchPlanOfAttack GETs /pr-merge/plan-of-attack as a no-retry poll", async () => {
+    const body = { generated_at: "t", work_items: [], fleet_blockers: [] };
+    fetchMock.mockResolvedValueOnce(answer(body));
+    await expect(fetchPlanOfAttack()).resolves.toEqual({
+      available: true,
+      plan: body,
+    });
+    expect(fetchMock.mock.calls[0]).toEqual([
+      "/api/v1/operations/pr-merge/plan-of-attack",
+      POLL,
+    ]);
+  });
+
+  it("fetchPlanOfAttack reads the backend's coord-404 marker as UNAVAILABLE, not an empty plan", async () => {
+    fetchMock.mockResolvedValueOnce(
+      answer({ plan_of_attack_unavailable: true, reason: "coord_route_absent" })
+    );
+    await expect(fetchPlanOfAttack()).resolves.toEqual({
+      available: false,
+      reason: "coord_route_absent",
+    });
+  });
+
+  it("fetchPlanOfAttack reads a web-backend 404 (deploy skew) as UNAVAILABLE", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("Not Found", { status: 404 }));
+    await expect(fetchPlanOfAttack()).resolves.toEqual({
+      available: false,
+      reason: "web_route_absent",
+    });
+  });
+
+  it("fetchPlanOfAttack rejects on any other failure, so the page can say the read FAILED", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("gateway", { status: 502 }));
+    const err = await fetchPlanOfAttack().catch((e: unknown) => e);
+    expect(httpStatusOf(err)).toBe(502);
+  });
+
+  it("fetchPlanOfAttack rejects a non-object body rather than rendering it as a plan", async () => {
+    fetchMock.mockResolvedValueOnce(answer([]));
+    await expect(fetchPlanOfAttack()).rejects.toThrow(/not an object/);
   });
 
   it("fetchPrChecks percent-encodes the repo, as it always has", async () => {

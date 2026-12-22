@@ -166,6 +166,7 @@ export { MergeDependencyGraph } from "./MergeDependencyGraph";
 export { MigrationQueueTile } from "./MigrationQueueTile";
 export { MergeOrchestrationOnboarding } from "./MergeOrchestrationOnboarding";
 export { MergePipeline } from "./MergePipeline";
+export { PlanOfAttackPanel } from "./PlanOfAttackPanel";
 export { MergeTrainActivity } from "./MergeTrainActivity";
 export { StuckPrRecoveryPanel } from "./StuckPrRecoveryPanel";
 export { TaskRunCard } from "./TaskRunCard";

@@ -91,7 +91,12 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse
 
-from app.api.deps import current_active_user, get_current_user_from_ws
+from app.api.deps import (
+    accept_ws,
+    current_active_user,
+    get_current_user_from_ws,
+    resolve_ws_bearer,
+)
 from app.config.redis_config import get_redis
 from app.core.config import settings
 from app.core.refusal import (
@@ -271,13 +276,15 @@ def _co_located_admin_only_refusal(
 @router.websocket("/ws/device-bridge/device")
 async def device_bridge_device_endpoint(
     websocket: WebSocket,
-    token: str | None = None,
 ) -> None:
     """
     Mobile device connects here to register availability for tunnel relay.
 
     Connection URL:
-        ws://<host>/api/v1/device-bridge/ws/device-bridge/device?token=<jwt>
+        ws://<host>/api/v1/device-bridge/ws/device-bridge/device
+
+    Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``
+    subprotocol, then the legacy ``?token=``; no cookie).
 
     Expected first message (device_register):
         {
@@ -303,7 +310,8 @@ async def device_bridge_device_endpoint(
         )
         return
 
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     user = None
     device_id: str | None = None
@@ -523,13 +531,14 @@ async def device_bridge_device_endpoint(
 async def device_bridge_tunnel_endpoint(
     websocket: WebSocket,
     device_id: str,
-    token: str | None = None,
 ) -> None:
     """
     Runner connects here to open a relay tunnel to a mobile device.
 
     Connection URL:
-        ws://<host>/api/v1/device-bridge/ws/device-bridge/tunnel/{device_id}?token=<jwt>
+        ws://<host>/api/v1/device-bridge/ws/device-bridge/tunnel/{device_id}
+
+    Auth: :func:`app.api.deps.resolve_ws_bearer`, as the device endpoint.
 
     The runner sends tunnel_request messages; the device receives them via
     the device_channel pub/sub and responds with tunnel_response messages
@@ -549,7 +558,8 @@ async def device_bridge_tunnel_endpoint(
         )
         return
 
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     user = None
     service: DeviceBridgeService | None = None

@@ -231,6 +231,37 @@ describe("isGloballyWaivedServerUrl — the presentation scope read", () => {
   });
 });
 
+describe("isGloballyWaivedServerUrl — the design-refs capture-jobs read", () => {
+  const JOBS = "http://localhost:3001/api/v1/design-refs/capture-jobs";
+
+  it("scopes the entry to exactly 502 and 504", () => {
+    const entry = GLOBAL_SERVER_WAIVERS.find((w) =>
+      w.pattern.includes("/api/v1/design-refs/capture-jobs")
+    );
+    expect(entry?.statuses).toEqual([502, 504]);
+  });
+
+  it("waives the 502/504 a missing coord produces on the jobs list", () => {
+    expect(isGloballyWaivedServerUrl(`${JOBS}?limit=200`, 502)).toBe(true);
+    expect(isGloballyWaivedServerUrl(JOBS, 504)).toBe(true);
+  });
+
+  it("still gates a 500 on the jobs list, and every URL near it", () => {
+    expect(isGloballyWaivedServerUrl(`${JOBS}?limit=200`, 500)).toBe(false);
+    for (const url of [
+      `${JOBS}/0b9c2f5e-0000-4000-8000-000000000001`,
+      `${JOBS}/batch`,
+      `${JOBS}/claim`,
+      `${JOBS}/`,
+      `${JOBS}x`,
+      "http://localhost:3001/api/v1/design-refs/sites",
+      "http://localhost:3001/api/v1/x?next=/api/v1/design-refs/capture-jobs",
+    ]) {
+      expect(isGloballyWaivedServerUrl(url, 502), url).toBe(false);
+    }
+  });
+});
+
 describe("isGloballyWaivedServerUrl — the taste inbox read", () => {
   const INBOX = "http://localhost:3001/api/v1/taste/inbox";
 

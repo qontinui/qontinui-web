@@ -4277,6 +4277,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/design-refs/capture-jobs/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One capture job per URL of a pasted list
+         * @description A do-not-capture URL is reported in ``refused`` and does not stop the
+         *     rest; every other URL gets its own job. Entries are stripped, as the
+         *     single-URL door strips its ``url``. An EMPTY entry (``""``) fails the
+         *     schema, so the whole list is a 422; only whitespace-only entries are
+         *     skipped, as are repeats, and a list with nothing left is a 422
+         *     ``no_urls``.
+         */
+        post: operations["api_v1_design_refs_capture_jobs_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/design-refs/capture-jobs/claim": {
         parameters: {
             query?: never;
@@ -4289,7 +4314,9 @@ export interface paths {
         /**
          * Claim Capture Job
          * @description Lease the oldest queued job — or a running one whose lease lapsed (a
-         *     dead worker's job is re-queued this way). ``null`` when none waits.
+         *     dead worker's job is re-queued this way). ``null`` when none waits. A job
+         *     whose URL is invalid, or has joined the do-not-capture list since it was
+         *     queued, is cancelled here instead of being handed out.
          */
         post: operations["api_v1_design_refs_capture_jobs_claim_post"];
         delete?: never;
@@ -4314,6 +4341,60 @@ export interface paths {
         head?: never;
         /** Update Capture Job */
         patch: operations["api_v1_design_refs_capture_jobs_job_id_patch"];
+        trace?: never;
+    };
+    "/api/v1/design-refs/capture-jobs/{job_id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Capture Job
+         * @description The one door that FINISHES a running job: ``done``, or ``failed`` with
+         *     the reason the Jobs view shows. A non-operator completes only a job its own
+         *     claim holds (its ``_claimant_key`` equals the job's ``claimed_by_actor``
+         *     and it sends the job's ``claim_token``; otherwise 403
+         *     ``not_the_claimant``); an operator may
+         *     complete any running job, and that completion is written to the correction
+         *     log. The deliberate exception is an operator's PATCH ``running ->
+         *     cancelled``, which stops a running job without finishing it.
+         *
+         *     A job already ``running`` when ``design_refs_jobs_01`` or
+         *     ``design_refs_jobs_02`` deployed has no ``claimed_by_actor`` or no
+         *     ``claim_token``, so no worker can complete it here: it finishes when its
+         *     lease lapses and a worker re-claims it (which records both), or an
+         *     operator completes it.
+         */
+        post: operations["api_v1_design_refs_capture_jobs_job_id_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/design-refs/capture-jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Capture Job
+         * @description Re-queue a failed job (operator only), optionally as ``attached``. The
+         *     derived tier is cleared so the worker's pre-check derives it afresh.
+         */
+        post: operations["api_v1_design_refs_capture_jobs_job_id_retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/design-refs/capture-sources": {
@@ -17137,6 +17218,41 @@ export interface paths {
          *     (ConnectError → 502, TimeoutException → 504).
          */
         post: operations["api_v1_operations_pr_merge_onboarding_repos_repo_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/pr-merge/plan-of-attack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Pr Merge Plan Of Attack
+         * @description coord's tenant-wide ranked work list — proxies coord's
+         *     ``GET /pr-merge/plan-of-attack`` (plan
+         *     2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack, D2).
+         *
+         *     Backs the pipeline page's "Plan of attack" panel: fleet blockers, ranked
+         *     work items (shared-cause check clusters and single PRs), the ``claimed``
+         *     sub-list, and the no-action tallies. coord's body is returned verbatim.
+         *
+         *     A 404 from coord — a build that predates the route — is answered with
+         *     ``{"plan_of_attack_unavailable": true, "reason": "coord_route_absent"}``,
+         *     which the panel renders as "coord does not serve a plan of attack yet".
+         *     It is deliberately NOT ``{}``: an empty body would read as an empty plan,
+         *     i.e. "nothing to do", which is the opposite of what an absent route means.
+         *     Every other failure (a coord outage, a timeout) is raised, so the panel
+         *     can say the read failed rather than guess. Like ``/pr-merge/prs`` this is
+         *     a list read over every open PR, so it gets that read's timeout.
+         */
+        get: operations["api_v1_operations_pr_merge_plan_of_attack_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -32203,18 +32319,17 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** CaptureJobClaim */
-        CaptureJobClaim: {
+        /**
+         * CaptureJobBatchCreate
+         * @description One job per URL: a pasted list. Scope, notes and flags are shared.
+         */
+        CaptureJobBatchCreate: {
             /**
-             * Lease Seconds
-             * @default 600
+             * Browser
+             * @default launched
+             * @enum {string}
              */
-            lease_seconds: number;
-            /** Worker */
-            worker: string;
-        };
-        /** CaptureJobCreate */
-        CaptureJobCreate: {
+            browser: "launched" | "attached";
             /** Crawl Depth */
             crawl_depth?: number | null;
             /** Flow Goal */
@@ -32238,11 +32353,50 @@ export interface components {
              * @enum {string}
              */
             source: "operator" | "cli" | "mcp" | "discovery";
+            /** Urls */
+            urls: string[];
+        };
+        /** CaptureJobBatchOut */
+        CaptureJobBatchOut: {
+            /** Created */
+            created: components["schemas"]["CaptureJobOut"][];
+            /** Refused */
+            refused: components["schemas"]["CaptureJobBatchRefused"][];
+        };
+        /** CaptureJobBatchRefused */
+        CaptureJobBatchRefused: {
+            /** Error */
+            error: string;
+            /** Message */
+            message: string;
             /** Url */
             url: string;
         };
-        /** CaptureJobOut */
-        CaptureJobOut: {
+        /** CaptureJobClaim */
+        CaptureJobClaim: {
+            /**
+             * Lease Seconds
+             * @default 600
+             */
+            lease_seconds: number;
+            /** Worker */
+            worker: string;
+        };
+        /**
+         * CaptureJobClaimOut
+         * @description A claimed job. ``claim_token`` is served here and nowhere else.
+         */
+        CaptureJobClaimOut: {
+            /**
+             * Browser
+             * @enum {string}
+             */
+            browser: "launched" | "attached";
+            /**
+             * Claim Token
+             * Format: uuid
+             */
+            claim_token: string;
             /** Claimed By */
             claimed_by: string | null;
             /** Claimed Until */
@@ -32303,10 +32457,139 @@ export interface components {
             url: string;
         };
         /**
+         * CaptureJobComplete
+         * @description The end of a running job. ``failed`` carries the reason.
+         *
+         *     Who may send it: an operator, or the credential that claimed the job
+         *     together with the ``claim_token`` that claim returned.
+         */
+        CaptureJobComplete: {
+            /** Claim Token */
+            claim_token?: string | null;
+            /** Error */
+            error?: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "done" | "failed";
+        };
+        /** CaptureJobCreate */
+        CaptureJobCreate: {
+            /**
+             * Browser
+             * @default launched
+             * @enum {string}
+             */
+            browser: "launched" | "attached";
+            /** Crawl Depth */
+            crawl_depth?: number | null;
+            /** Flow Goal */
+            flow_goal?: string | null;
+            /**
+             * Is Reproduction
+             * @default false
+             */
+            is_reproduction: boolean;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Scope Kind
+             * @default page
+             * @enum {string}
+             */
+            scope_kind: "page" | "crawl" | "flow";
+            /**
+             * Source
+             * @default operator
+             * @enum {string}
+             */
+            source: "operator" | "cli" | "mcp" | "discovery";
+            /** Url */
+            url: string;
+        };
+        /** CaptureJobOut */
+        CaptureJobOut: {
+            /**
+             * Browser
+             * @enum {string}
+             */
+            browser: "launched" | "attached";
+            /** Claimed By */
+            claimed_by: string | null;
+            /** Claimed Until */
+            claimed_until: string | null;
+            /** Crawl Depth */
+            crawl_depth: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Derived Tier */
+            derived_tier: ("private" | "public") | null;
+            /** Domain */
+            domain: string;
+            /** Error */
+            error: string | null;
+            /** Flow Goal */
+            flow_goal: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Reproduction */
+            is_reproduction: boolean;
+            /** Notes */
+            notes: string | null;
+            /**
+             * Scope Kind
+             * @enum {string}
+             */
+            scope_kind: "page" | "crawl" | "flow";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "operator" | "cli" | "mcp" | "discovery";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "proposed" | "rejected" | "queued" | "running" | "done" | "failed" | "cancelled";
+            /** Submitter Id */
+            submitter_id: string | null;
+            /** Submitter Kind */
+            submitter_kind: string;
+            /** Tier Reason */
+            tier_reason: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Url */
+            url: string;
+        };
+        /** CaptureJobRetry */
+        CaptureJobRetry: {
+            /** Browser */
+            browser?: ("launched" | "attached") | null;
+        };
+        /**
          * CaptureJobUpdate
-         * @description A worker's or operator's move of one job.
+         * @description A worker's or operator's move of one job. Finishing a running job is
+         *     ``/complete``'s and re-queueing a failed one is ``/retry``'s, not this;
+         *     the one deliberate exception is an operator's ``running -> cancelled``.
+         *     While a job runs, only its claimant (or an operator) writes its fields;
+         *     the claimant sends the ``claim_token`` its claim returned.
          */
         CaptureJobUpdate: {
+            /** Claim Token */
+            claim_token?: string | null;
             /** Derived Tier */
             derived_tier?: ("private" | "public") | null;
             /** Error */
@@ -72037,6 +72320,39 @@ export interface operations {
             };
         };
     };
+    api_v1_design_refs_capture_jobs_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureJobBatchCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureJobBatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_design_refs_capture_jobs_claim_post: {
         parameters: {
             query?: never;
@@ -72056,7 +72372,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaptureJobOut"] | null;
+                    "application/json": components["schemas"]["CaptureJobClaimOut"] | null;
                 };
             };
             /** @description Validation Error */
@@ -72113,6 +72429,76 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CaptureJobUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_design_refs_capture_jobs_job_id_complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureJobComplete"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_design_refs_capture_jobs_job_id_retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureJobRetry"];
             };
         };
         responses: {
@@ -89363,6 +89749,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_pr_merge_plan_of_attack_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
