@@ -134,9 +134,11 @@ describe("the scope is discovered, not listed", () => {
 });
 
 describe("no lens surface renders money outside CostFigure", () => {
+  // Walks the AST of every module in scope: CPU-bound, and measured at 8-19 s on
+  // green CI shards, so the suite-wide 20 s limit fails it on a loaded runner.
   it("finds no currency format, glued symbol, figure or money value in scope", () => {
     expect(scanLensTrees(scope).map(describeCostViolation)).toEqual([]);
-  });
+  }, 90_000);
 
   it("exempts CostFigure by path alone — scanned directly, it is what the rules catch", () => {
     expect(scanLensTrees({ ...scope, files: [COST_HOME] })).toEqual([]);

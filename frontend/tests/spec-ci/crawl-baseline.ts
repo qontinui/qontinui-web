@@ -244,6 +244,29 @@ export const GLOBAL_SERVER_WAIVERS: readonly GlobalServerWaiver[] = [
       "reasoning as the /api/v1/overview/ and /api/v1/taste/inbox entries " +
       "above.",
   },
+  {
+    // Anchored on the PATH and on the end of it (a query string may follow),
+    // so only the job-list READ is covered — not /capture-jobs/{id}, the
+    // batch/claim/retry writes, or any other /api/v1/design-refs/* route.
+    pattern: "^https?://[^/]+/api/v1/design-refs/capture-jobs(?:\\?|$)",
+    statuses: [502, 504],
+    class: "ci-env",
+    note:
+      "CI-ENV-UNAVOIDABLE (hermetic lane), STATUS-SCOPED. GET " +
+      "/api/v1/design-refs/capture-jobs is /design-refs's on-mount jobs read " +
+      "(plan 2026-11-13-design-reference-library-stores-described-web-" +
+      "examples-for-any-project-to-query, Phase 1b). For an operator's " +
+      "session its tenant dependency, get_memory_tenant, resolves the tenant " +
+      "through coord (get_coord_identity -> GET /admin/coord/me) before the " +
+      "handler runs. No coord runs in the hermetic Spec CI stack, so " +
+      "coord_identity._fetch_identity answers 502 (connect error) or 504 " +
+      "(timeout) — Spec CI run 49956081246's backend.log shows the request " +
+      "authenticate, then return 502 in 20ms with no handler query. Those two " +
+      "statuses, and only those, are waived: a 500 from authentication, the " +
+      "DB session or the handler still gates, and the day a coord stub " +
+      "exists the handler's own failures gate with no change here. Same " +
+      "reasoning as the /api/v1/taste/inbox entry above.",
+  },
 ];
 
 // ---------------------------------------------------------------------------
