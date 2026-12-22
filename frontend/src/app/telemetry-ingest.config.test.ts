@@ -16,6 +16,7 @@ interface Rewrite {
   destination: string;
 }
 interface Config {
+  assetPrefix?: string;
   env?: Record<string, string>;
   rewrites: () => Promise<Record<"beforeFiles" | "fallback", Rewrite[]>>;
 }
@@ -50,6 +51,13 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+it("serves this site's scripts from its own origin, by which the beacon knows them", async () => {
+  // From another origin, it would take them for another site's scripts, and drop
+  // the errors a page's window reports of them, as it does for a library that the
+  // site loads from a CDN.
+  expect((await loadConfig()).assetPrefix).toBeUndefined();
 });
 
 it("with an upstream, proxies the path to it and tells the page the path", async () => {

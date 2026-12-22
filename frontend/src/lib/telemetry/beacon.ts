@@ -37,8 +37,8 @@
  *  - honors GPC (``navigator.globalPrivacyControl === true``), DNT
  *    (``navigator.doNotTrack === "1"``) and the opt-out setting this browser
  *    may hold → drops at source;
- *  - filters to OWN-bundle frames only (carve-out: drops third-party /
- *    extension-injected errors, §4.1).
+ *  - drops an error the window reports that comes only from someone else's
+ *    script: a browser extension's, or another site's (§4.1).
  */
 
 import { createInhouseTarget, inhousePath } from "./inhouse-target";
@@ -48,6 +48,8 @@ import {
   browserFamily,
   namesInRoute,
   normalizeErrorMessage,
+  parseStack,
+  type RawFrame,
   type RouteParams,
   scrubFrame,
   scrubHost,
@@ -64,11 +66,7 @@ import {
   createSignatureThrottle,
   type SignatureThrottle,
 } from "./signature-throttle";
-import type {
-  ClientTelemetryEvent,
-  ClientTelemetryFrame,
-  TelemetryTarget,
-} from "./types";
+import type { ClientTelemetryEvent, TelemetryTarget } from "./types";
 
 // --- configuration knobs (conservative defaults) ----------------------------
 
@@ -217,47 +215,54 @@ export function isOptedOut(): boolean {
   return optOutReason() !== null;
 }
 
-// --- own-bundle frame carve-out (§4.1) ---------------------------------------
+// --- whose script an error comes from (§4.1) ---------------------------------
+//
+// Another site's script is one from another origin, even one this site chose to
+// load.
 
 /**
- * Is this stack attributable to OUR OWN bundle (vs a third-party script or a
- * browser extension injecting errors)? The carve-out admits only frames whose
- * file is same-origin or a recognized bundle asset; extension schemes
- * (chrome-extension://, moz-extension://, safari-web-extension://) and clearly
- * cross-origin script files are dropped. With no parseable frames we keep the
- * event (errors with no usable stack are still our own runtime's signal) unless
- * the message clearly came from an extension.
+ * What a browser says in place of an error in another site's script that it
+ * keeps from the page (the HTML standard's "muted errors"). It comes with no
+ * stack, so nothing tells whether ours had called that script.
  */
-function isOwnBundleStack(
-  frames: ClientTelemetryFrame[],
-  pageOrigin: string
-): boolean {
-  if (frames.length === 0) return true;
-  let sawOwn = false;
-  let sawForeign = false;
-  for (const f of frames) {
-    if (!f.file) continue;
-    if (/^[a-z-]+-extension:\/\//i.test(f.file)) {
-      sawForeign = true;
-      continue;
-    }
-    // Relative/bundle-path file (already host-stripped by scrubFrame) → ours.
-    if (f.file.startsWith("/")) {
-      sawOwn = true;
-      continue;
-    }
-    try {
-      const u = new URL(f.file);
-      if (u.origin === pageOrigin) sawOwn = true;
-      else sawForeign = true;
-    } catch {
-      // Unparseable file → treat as ours (bundle-relative).
-      sawOwn = true;
-    }
+const MUTED_ERROR = "Script error.";
+
+/**
+ * Is this the address of a script that an extension or an app put into the page,
+ * or of another site's? ``null`` when it is no address: eval'd code has none,
+ * and says nothing.
+ */
+function isSomeoneElses(file: string): boolean | null {
+  // WebKit masks an extension's address as the second (bug 246010), and gives
+  // the third to a script that an app puts into its web view.
+  if (/^([a-z-]+-extension|webkit-masked-url|user-script):/i.test(file)) {
+    return true;
   }
-  // Admit if any frame is ours; reject only when it's purely foreign.
-  if (sawOwn) return true;
-  return !sawForeign;
+  try {
+    const { protocol, origin } = new URL(file);
+    return /^https?:$/.test(protocol) && origin !== window.location.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Is every script that an error's stack names someone else's? One that names a
+ * script of ours, or none at all, is ours to report. A browser gives only the
+ * innermost frames, Chrome ten and Firefox 128: when all of them are someone
+ * else's, nothing shows that ours made the first call. An inline script that an
+ * extension writes into the page cannot be told from the page's own: a browser
+ * gives it the page's address, or none.
+ *
+ * This needs the frames as the browser gave them. Scrubbing takes the scheme and
+ * the host off a file.
+ *
+ * Not for a failed request. An extension may wrap ``fetch`` too, and a request
+ * of ours can then fail with a stack that names only the extension.
+ */
+function isForeign(frames: RawFrame[]): boolean {
+  const answers = frames.map((frame) => isSomeoneElses(frame.file ?? ""));
+  return answers.includes(true) && !answers.includes(false);
 }
 
 // --- event construction ------------------------------------------------------
@@ -564,12 +569,6 @@ function capture(
   if (isOptedOut()) return;
 
   const stack = partial.stack_top ?? scrubStack(partial._rawStack, MAX_FRAMES);
-  const origin =
-    typeof window !== "undefined" ? (window.location?.origin ?? "") : "";
-
-  // Carve-out: drop third-party / extension-injected errors (§4.1).
-  if (!isOwnBundleStack(stack, origin)) return;
-
   const { _rawStack: _omit, ...rest } = partial;
   void _omit;
   const event = buildEvent({ ...rest, stack_top: stack });
@@ -588,25 +587,20 @@ function handleWindowError(
   const errorName = error?.name ?? "Error";
   const rawMessage =
     typeof message === "string" ? message : (error?.message ?? "");
-  const stack = error?.stack
-    ? scrubStack(error.stack, MAX_FRAMES)
-    : source
-      ? [
-          scrubFrame({
-            symbol: "<global>",
-            file: source,
-            line: lineno,
-            column: colno,
-          }),
-        ]
-      : [];
+  const named = parseStack(error?.stack);
+  // A script that does not parse gives an error whose stack has no frame.
+  const frames =
+    named.length > 0 || !source
+      ? named
+      : [{ symbol: "<global>", file: source, line: lineno, column: colno }];
+  if (rawMessage === MUTED_ERROR || isForeign(frames)) return;
 
   const isHydration = /hydrat/i.test(rawMessage);
   capture({
     kind: isHydration ? "hydration_error" : "window_error",
     error_name: errorName,
     error_message_norm: normalizeErrorMessage(errorName, rawMessage),
-    stack_top: stack,
+    stack_top: frames.slice(0, MAX_FRAMES).map(scrubFrame),
   });
 }
 
@@ -622,11 +616,13 @@ function handleRejection(ev: PromiseRejectionEvent): void {
   } else if (typeof reason === "string") {
     rawMessage = reason;
   }
+  const frames = parseStack(rawStack);
+  if (isForeign(frames)) return;
   capture({
     kind: "unhandled_rejection",
     error_name: errorName,
     error_message_norm: normalizeErrorMessage(errorName, rawMessage),
-    _rawStack: rawStack,
+    stack_top: frames.slice(0, MAX_FRAMES).map(scrubFrame),
   });
 }
 
@@ -1052,10 +1048,6 @@ export function uninstallBeacon(): void {
   state = null;
 }
 
-/** Test-only: is the beacon currently installed? */
-export function __isInstalledForTests(): boolean {
-  return !!state?.installed;
-}
 /**
  * What the opt-out control does: switch reporting on or off, on this page at
  * once and on later ones if the browser keeps the setting.
@@ -1073,3 +1065,7 @@ export function setReporting(on: boolean): void {
   if (on) installBeacon();
 }
 
+/** Test-only: is the beacon currently installed? */
+export function __isInstalledForTests(): boolean {
+  return !!state?.installed;
+}

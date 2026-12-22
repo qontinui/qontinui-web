@@ -182,6 +182,14 @@ describe("scrubStack", () => {
     expect(frames[1].symbol).toBe("fetch");
   });
 
+  it("reads the frame of an unnamed async function, which V8 words its own way", () => {
+    const stack =
+      "Error: boom\n    at async https://qontinui.io/_next/app.js:10:5";
+    expect(scrubStack(stack)).toEqual([
+      { symbol: "<anonymous>", file: "/_next/app.js", line: 10, column: 5 },
+    ]);
+  });
+
   it("parses Firefox/Safari-style stacks", () => {
     const stack = "getCurrentUser@https://qontinui.io/app.js:10:5";
     const frames = scrubStack(stack);

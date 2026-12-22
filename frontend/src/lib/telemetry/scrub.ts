@@ -172,17 +172,20 @@ export function normalizeErrorMessage(
  */
 const BUNDLE_PATH = "/_next/";
 
+/** A stack frame as the browser gave it: its file is still a whole address. */
+export interface RawFrame {
+  symbol?: string;
+  file?: string;
+  line?: number;
+  column?: number;
+}
+
 /**
  * Scrub a single stack frame down to a symbol name + ``file:line`` (§3.2).
  * Strips any URL host/query from the file (keeps a bundle-relative hint only)
  * and drops ``eval``/inline/anonymous synthetic locations.
  */
-export function scrubFrame(frame: {
-  symbol?: string;
-  file?: string;
-  line?: number;
-  column?: number;
-}): ClientTelemetryFrame {
+export function scrubFrame(frame: RawFrame): ClientTelemetryFrame {
   const symbol = (frame.symbol || "<anonymous>").trim() || "<anonymous>";
   let file: string | undefined;
   if (frame.file) {
@@ -211,38 +214,31 @@ export function scrubFrame(frame: {
 }
 
 /**
- * Parse + scrub a raw ``Error.stack`` string into the top ``maxFrames`` frames
- * (symbol + file:line only). Best-effort across Chrome/Firefox/Safari stack
- * formats — anything it cannot confidently parse is dropped rather than shipped
- * raw.
+ * The frames of a raw ``Error.stack`` string, innermost first. Best-effort
+ * across Chrome/Firefox/Safari stack formats: a line it cannot confidently parse
+ * is dropped, never kept raw. The frames still hold whole addresses, so they
+ * leave this browser only through ``scrubFrame``.
  */
+export function parseStack(rawStack: string | undefined): RawFrame[] {
+  const lines = rawStack?.split("\n") ?? [];
+  return lines.map(parseStackLine).filter((frame) => frame !== null);
+}
+
+/** The top ``maxFrames`` of them, each scrubbed to symbol + file:line (§3.2). */
 export function scrubStack(
   rawStack: string | undefined,
   maxFrames = 10
 ): ClientTelemetryFrame[] {
-  if (!rawStack) return [];
-  const lines = rawStack.split("\n");
-  const frames: ClientTelemetryFrame[] = [];
-  for (const line of lines) {
-    const parsed = parseStackLine(line);
-    if (parsed) {
-      frames.push(scrubFrame(parsed));
-      if (frames.length >= maxFrames) break;
-    }
-  }
-  return frames;
+  return parseStack(rawStack).slice(0, maxFrames).map(scrubFrame);
 }
 
-/** Parse one stack line into {symbol, file, line, column}; null if not a frame. */
-function parseStackLine(line: string): {
-  symbol?: string;
-  file?: string;
-  line?: number;
-  column?: number;
-} | null {
+/** Parse one stack line; null if it is not a frame. */
+function parseStackLine(line: string): RawFrame | null {
   const trimmed = line.trim();
-  // V8/Chrome: "at functionName (file:line:col)" or "at file:line:col"
-  const v8 = /^at\s+(?:(.+?)\s+\()?(.+?):(\d+):(\d+)\)?$/.exec(trimmed);
+  // V8/Chrome: "at functionName (file:line:col)". A function without a name is
+  // "at file:line:col", or "at async file:line:col" when it awaits the one above.
+  const v8 =
+    /^at\s+(?:(.+?)\s+\()?(?:async\s+)?(.+?):(\d+):(\d+)\)?$/.exec(trimmed);
   if (v8) {
     return {
       symbol: v8[1],
