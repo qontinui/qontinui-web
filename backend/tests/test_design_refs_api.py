@@ -66,6 +66,7 @@ from app.models import design_refs as models
 from app.models.design_refs import (
     Blob,
     Capture,
+    CaptureJob,
     Correction,
     DesignPrinciple,
     DesignPrincipleEvidence,
@@ -3124,6 +3125,37 @@ class TestJobsAndCuration:
         ):
             resp = await a.post("/capture-jobs", {"url": url, "source": "cli"})
             assert resp.status_code == 422, url
+
+    async def test_a_stored_job_with_an_invalid_url_is_never_queued_or_claimed(
+        self, a: Harness
+    ) -> None:
+        # Stored before the URL check existed: written past the API.
+        jobs = [
+            CaptureJob(
+                tenant_id=a.tenant,
+                url="see",
+                scope_kind="page",
+                domain="see",
+                state=state,
+                source="cli",
+                submitter_kind="operator",
+                submitter_id="test",
+            )
+            for state in ("queued", "proposed")
+        ]
+        a.db.add_all(jobs)
+        await a.db.commit()
+        queued, proposed = (str(job.id) for job in jobs)
+        assert await a.ok("POST", "/capture-jobs/claim", json={"worker": "w1"}) is None
+        stopped = await a.ok("GET", f"/capture-jobs/{queued}")
+        assert stopped["state"] == "cancelled"
+        a.as_("operator")
+        retry = await a.http.post(f"{API}/capture-jobs/{queued}/retry")
+        approve = await a.http.patch(
+            f"{API}/capture-jobs/{proposed}", json={"state": "queued"}
+        )
+        for resp in (retry, approve):
+            assert resp.status_code == 422, resp.text
 
     async def test_claim_cancels_a_job_the_list_already_covers(
         self, a: Harness

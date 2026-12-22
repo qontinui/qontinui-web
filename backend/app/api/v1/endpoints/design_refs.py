@@ -1771,9 +1771,16 @@ def _check_job_source(principal: MemoryPrincipal, source: str) -> None:
 
 
 async def _require_capturable(db: AsyncSession, tenant_id: UUID, url: str) -> None:
-    """Refuse (409) a URL the tenant's do-not-capture list covers. Every door
-    that puts a job in the queue asks, since a takedown can come after the job
-    was made."""
+    """Refuse a URL that is not http(s) with a host (422) or that the tenant's
+    do-not-capture list covers (409). Every door that puts a job in the queue
+    asks: a takedown can come after the job was made, and a stored job can
+    predate the URL check."""
+    if not svc.is_capturable_url(url):
+        raise _refusal(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invalid_url",
+            "A capture URL starts with http:// or https:// and names a host.",
+        )
     blocked = await svc.blocked_by_do_not_capture(db, tenant_id, url)
     if blocked is not None:
         raise _refusal(
@@ -1794,12 +1801,6 @@ async def _new_job(
     """Validate one URL (http(s) with a host, not on the do-not-capture list)
     and add its job (no commit). The tier is NOT set here: the worker's
     pre-check derives it."""
-    if not svc.is_capturable_url(url):
-        raise _refusal(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "invalid_url",
-            "A capture URL starts with http:// or https:// and names a host.",
-        )
     await _require_capturable(db, principal.tenant_id, url)
     domain, _path = svc.url_domain_and_path(url)
     job = CaptureJob(
@@ -1921,8 +1922,8 @@ async def claim_capture_job(
 ) -> CaptureJobClaimOut | None:
     """Lease the oldest queued job — or a running one whose lease lapsed (a
     dead worker's job is re-queued this way). ``null`` when none waits. A job
-    whose URL has joined the do-not-capture list since it was queued is
-    cancelled here instead of being handed out."""
+    whose URL is invalid, or has joined the do-not-capture list since it was
+    queued, is cancelled here instead of being handed out."""
     # Resolved before anything is selected or written: a principal with no
     # device or user id cannot claim (403), since its claim could not be told
     # apart from anyone else's.
@@ -1950,13 +1951,14 @@ async def claim_capture_job(
         if job is None:
             await db.commit()
             return None
-        if (
-            await svc.blocked_by_do_not_capture(db, principal.tenant_id, job.url)
-            is None
-        ):
+        if not svc.is_capturable_url(job.url):
+            error = svc.INVALID_URL_JOB_ERROR
+        elif await svc.blocked_by_do_not_capture(db, principal.tenant_id, job.url):
+            error = svc.DO_NOT_CAPTURE_JOB_ERROR
+        else:
             break
         job.state = "cancelled"
-        job.error = svc.DO_NOT_CAPTURE_JOB_ERROR
+        job.error = error
         job.claimed_until = None
         await db.flush()
     job.state = "running"
@@ -2151,10 +2153,11 @@ async def complete_capture_job(
     log. The deliberate exception is an operator's PATCH ``running ->
     cancelled``, which stops a running job without finishing it.
 
-    A job already ``running`` when ``design_refs_jobs_01`` deployed has
-    ``claimed_by_actor`` NULL, so no worker can complete it here: it finishes
-    when its lease lapses and a worker re-claims it (which records the
-    claimant), or an operator completes it."""
+    A job already ``running`` when ``design_refs_jobs_01`` or
+    ``design_refs_jobs_02`` deployed has no ``claimed_by_actor`` or no
+    ``claim_token``, so no worker can complete it here: it finishes when its
+    lease lapses and a worker re-claims it (which records both), or an
+    operator completes it."""
     job = await _locked_job(db, principal.tenant_id, job_id)
     if job is None:
         raise _not_found("capture_job")

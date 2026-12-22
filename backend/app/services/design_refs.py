@@ -1514,6 +1514,7 @@ async def _record_keys(
 
 
 #: Why a capture job was cancelled, as its ``error`` says it.
+INVALID_URL_JOB_ERROR: Final[str] = "The URL is not an http(s) URL with a host."
 DO_NOT_CAPTURE_JOB_ERROR: Final[str] = "The URL is on the tenant's do-not-capture list."
 
 
@@ -2016,6 +2017,7 @@ __all__ = [
     "blocked_by_do_not_capture",
     "covering_entry",
     "DO_NOT_CAPTURE_JOB_ERROR",
+    "INVALID_URL_JOB_ERROR",
     "Candidates",
     "SearchOutcome",
     "candidate_entities",
