@@ -30,6 +30,7 @@ import {
 } from "@/lib/api/design-refs";
 import {
   JOB_PALETTE,
+  invalidEntryLabel,
   jobStatus,
   parseUrlList,
   tierReading,
@@ -147,7 +148,7 @@ export function AddView({ jobs, onSubmitted }: AddViewProps) {
             to submit:
             <ul className="mt-1 space-y-0.5 font-mono break-all">
               {invalid.map((entry) => (
-                <li key={entry}>{entry}</li>
+                <li key={entry}>{invalidEntryLabel(entry)}</li>
               ))}
             </ul>
           </div>

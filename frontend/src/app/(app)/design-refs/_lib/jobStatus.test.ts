@@ -17,6 +17,7 @@ import {
   JOB_STATES,
   countByState,
   deriveJobsHealth,
+  invalidEntryLabel,
   jobStatus,
   parseUrlList,
   tierReading,
@@ -185,6 +186,20 @@ describe("parseUrlList", () => {
       urls: [longest],
       invalid: [`${longest}a`],
     });
+  });
+
+  it("counts the limit in code points, not UTF-16 units", () => {
+    const base = "https://a.example/";
+    const url = base + "😀".repeat(CAPTURE_JOB_URL_MAX_LENGTH - base.length);
+    expect(parseUrlList(url)).toEqual({ urls: [url], invalid: [] });
+  });
+
+  it("cuts only an over-length rejected entry for display", () => {
+    expect(invalidEntryLabel("see")).toBe("see");
+    const long = "a".repeat(CAPTURE_JOB_URL_MAX_LENGTH + 1);
+    expect(invalidEntryLabel(long)).toBe(
+      `${"a".repeat(80)}… (${long.length} characters)`
+    );
   });
 
   it("accepts any scheme case, a port and an IP host", () => {

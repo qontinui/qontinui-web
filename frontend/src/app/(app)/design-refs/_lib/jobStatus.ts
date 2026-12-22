@@ -252,6 +252,14 @@ function isCaptureUrl(entry: string): boolean {
   );
 }
 
+/** A rejected entry as listed: an over-length one is cut to its start. */
+export function invalidEntryLabel(entry: string): string {
+  const points = [...entry];
+  return points.length > CAPTURE_JOB_URL_MAX_LENGTH
+    ? `${points.slice(0, 80).join("")}… (${points.length} characters)`
+    : entry;
+}
+
 export interface ParsedUrlList {
   urls: string[];
   /** Entries `isCaptureUrl` rejects, as typed. */
