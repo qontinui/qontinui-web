@@ -1339,7 +1339,9 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     ),
     ("POST", f"{_DESIGN_REFS}/capture-jobs/claim"): Ephemeral(
         "leases the oldest queued capture job to this worker — a lease that "
-        "lapses and is re-claimed, asserting nothing a later reader relies on"
+        "lapses and is re-claimed, asserting nothing a later reader relies on. "
+        "A job the do-not-capture list covers is cancelled instead (terminal): "
+        "that restates the operator's takedown, which is the recorded assertion"
     ),
     ("POST", f"{_DESIGN_REFS}/uploads"): Read(
         "computes a blob's content-addressed key and an upload ticket; it "
