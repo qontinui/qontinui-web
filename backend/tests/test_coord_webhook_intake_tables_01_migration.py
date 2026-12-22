@@ -69,3 +69,11 @@ def test_every_index_is_on_a_coord_table_and_is_dropped() -> None:
 def test_downgrade_drops_every_table() -> None:
     dropped = re.findall(r"DROP TABLE IF EXISTS (\S+)\"", _DOWNGRADE)
     assert sorted(dropped) == sorted(_TABLES)
+
+
+def test_every_comment_targets_a_created_coord_table() -> None:
+    tables = re.findall(r"COMMENT ON TABLE (\S+) IS", _UPGRADE)
+    columns = re.findall(r"COMMENT ON COLUMN (\S+)\.\w+ IS", _UPGRADE)
+    assert len(tables) + len(columns) == _UPGRADE.count("COMMENT ON")
+    assert sorted(tables) == sorted(_TABLES)
+    assert set(columns) <= _TABLES
