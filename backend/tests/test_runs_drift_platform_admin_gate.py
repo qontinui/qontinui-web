@@ -328,6 +328,48 @@ def test_a_runners_refusal_of_the_request_keeps_its_status(
     assert "empty run id" in resp.text
 
 
+@pytest.mark.parametrize(
+    ("sent", "forwarded"), [("7", "7"), ("soon", None)], ids=["valid", "invalid"]
+)
+def test_a_runner_429_is_one_to_wait_out_and_names_the_runners_lane(
+    monkeypatch: pytest.MonkeyPatch,
+    sent: str,
+    forwarded: str | None,
+) -> None:
+    """Through the production app, whose middleware names the route."""
+    from app.main import app
+
+    user = MagicMock(id=uuid4(), is_active=True, is_superuser=True)
+    monkeypatch.setitem(
+        app.dependency_overrides, get_current_active_user_async, lambda: user
+    )
+
+    def limited(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            429, json={"error": "slow down"}, headers={"Retry-After": sent}
+        )
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        runs_drift.httpx,
+        "AsyncClient",
+        lambda **kw: real_client(transport=httpx.MockTransport(limited), **kw),
+    )
+
+    resp = TestClient(app).get(LIST_URL)
+
+    assert resp.status_code == 429, resp.text
+    assert "slow down" in resp.json()["message"]
+    refusal = resp.json()["refusal"]
+    assert refusal["code"] == "rate_limited"
+    assert refusal["next_action"]["kind"] == "retry_later"
+    lane = resp.headers["X-RateLimit-Lane"]
+    assert lane.startswith("runner:")
+    assert lane.endswith("/{run_id}/drift")
+    assert resp.headers["X-RateLimit-Key-Kind"] == "upstream"
+    assert resp.headers.get("Retry-After") == forwarded
+
+
 def test_the_runners_not_found_sentence_is_what_the_ui_reads(
     runner: StandInRunner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
