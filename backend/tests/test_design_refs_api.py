@@ -3111,6 +3111,9 @@ class TestJobsAndCuration:
             "https://gone.example\uff61/blog",
             "https://gone.example/blog/x%2f..%2f..%2fz",
             "https://gone.example/a/%2e%2e/blog/x%2f..%2f..%2fz",
+            "https://gone.example/a/../blog//../x",
+            "https://gone.example/a/%2e%2e/blog//%2e%2e/x",
+            "https://gone.example/a%2fb%2fc/../x%2f..%2fblog",
         ):
             resp = await a.post("/capture-jobs", {"url": url, "source": "cli"})
             assert resp.status_code == 409, url

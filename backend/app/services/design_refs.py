@@ -210,22 +210,31 @@ def _canonical_path(path: str) -> str:
     return posixpath.normpath("/" + unquote(path).lstrip("/"))
 
 
-def _browser_path(path: str) -> str:
-    """The path a browser requests: ``.``, ``..`` and their ``%2e`` spellings
-    resolved, every other escape (``%2f`` too) left as part of its segment."""
-    segments = [re.sub("%2e", ".", s, flags=re.I) for s in path.split("/")]
-    resolved = posixpath.normpath("/".join(segments))
-    return "/" + resolved.lstrip("/")
+def _resolve_dot_segments(path: str) -> str:
+    """``.`` and ``..`` (and their ``%2e`` spellings) resolved as a browser
+    does it: an empty segment between two slashes is a segment, so ``..``
+    removes it rather than the segment before it."""
+    kept: list[str] = []
+    for segment in path.removeprefix("/").split("/"):
+        dots = re.sub("%2e", ".", segment, flags=re.I)
+        if dots == "..":
+            del kept[-1:]
+        elif dots != ".":
+            kept.append(segment)
+    return "/" + "/".join(kept)
 
 
 def covering_entry(entries: Iterable[DoNotCapture], url: str) -> DoNotCapture | None:
     """The first of ``entries`` that covers ``url``. The path is compared as
-    written, as a browser requests it, and fully decoded: a server may read
-    any of them."""
+    written, as a browser requests it, and as a server may read either one:
+    decoded, with dot segments resolved, repeated slashes kept or merged."""
     domain, path = url_domain_and_path(url)
     host = _canonical_host(domain)
-    browser = _browser_path(path)
-    paths = (path, browser, unquote(browser), _canonical_path(path))
+    browser = _resolve_dot_segments(path)
+    paths = {path, browser}
+    for sent in (path, browser):
+        decoded = unquote(sent)
+        paths |= {decoded, _resolve_dot_segments(decoded), _canonical_path(sent)}
     for row in entries:
         if _canonical_host(row.domain) != host:
             continue
