@@ -1,8 +1,13 @@
-"""Structural test for the three revisions of R14 intake Phase 1.
+"""Structural test for ``coord_webhook_intake_tables_01`` (R14 intake Phase 1).
 
-``coord_webhook_deliveries_01`` -> ``coord_ci_job_queue_waits_01`` ->
-``coord_stream_consumer_dedup_01``. No database needed: pins the chain, the
-``coord.`` qualification of every DDL object, and that each table has a PK.
+No database needed: pins the three tables, the ``coord.`` qualification of every
+DDL object, that each table has a PK, and that ``downgrade()`` drops everything
+``upgrade()`` creates.
+
+The parent revision is deliberately NOT pinned as a literal. It moves every time
+main gains a migration, and a quoted copy here stops coord re-pointing the
+revision mechanically (its re-point refuses on a parent reference it does not
+recognise).
 """
 
 from __future__ import annotations
@@ -10,46 +15,57 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests._alembic_harness import declared_parent_revision_id
+
 _VERSIONS = Path(__file__).resolve().parents[1] / "alembic" / "versions"
-
-_CHAIN = (
-    (
-        "coord_webhook_deliveries_01_create.py",
-        "coord_webhook_deliveries_01",
-        "overlord_06_label_written",
-    ),
-    (
-        "coord_ci_job_queue_waits_01_create.py",
-        "coord_ci_job_queue_waits_01",
-        "coord_webhook_deliveries_01",
-    ),
-    (
-        "coord_stream_consumer_dedup_01_create.py",
-        "coord_stream_consumer_dedup_01",
-        "coord_ci_job_queue_waits_01",
-    ),
+_REVISION = "coord_webhook_intake_tables_01"
+_SOURCE = (_VERSIONS / "coord_webhook_intake_tables_01_create.py").read_text(
+    encoding="utf-8"
 )
+_CODE = _SOURCE[_SOURCE.index("def upgrade()") :]
+_UPGRADE, _DOWNGRADE = _CODE.split("def downgrade()")
+
+_TABLES = {
+    "coord.webhook_deliveries",
+    "coord.ci_job_queue_waits",
+    "coord.stream_consumer_dedup",
+}
 
 
-def test_chain_is_linear_and_headers_agree() -> None:
-    for filename, rev, parent in _CHAIN:
-        src = (_VERSIONS / filename).read_text(encoding="utf-8")
-        assert f'revision: str = "{rev}"' in src
-        assert f'= "{parent}"' in src
-        assert f"Revises: {parent}" in src
-        assert (_VERSIONS / f"{parent}.py").exists() or any(
-            f'revision: str = "{parent}"' in p.read_text(encoding="utf-8")
-            for p in _VERSIONS.glob("*.py")
+def test_parent_exists_and_header_agrees() -> None:
+    parent = declared_parent_revision_id(_SOURCE, _REVISION)
+    assert f'revision: str = "{_REVISION}"' in _SOURCE
+    assert f"\nRevises: {parent}\n" in _SOURCE
+    assert any(
+        re.search(
+            rf"""^revision\b[^=\n]*=\s*["']{re.escape(parent)}["']""",
+            path.read_text(encoding="utf-8"),
+            re.MULTILINE,
         )
+        for path in _VERSIONS.glob("*.py")
+    ), f"parent {parent} is not a revision in {_VERSIONS}"
 
 
-def test_every_ddl_object_is_coord_qualified_and_tables_have_pk() -> None:
-    for filename, _rev, _parent in _CHAIN:
-        src = (_VERSIONS / filename).read_text(encoding="utf-8")
-        for m in re.finditer(
-            r"(?:CREATE TABLE IF NOT EXISTS|DROP TABLE IF EXISTS)\s+(\S+)", src
-        ):
-            assert m.group(1).startswith("coord."), m.group(0)
-        for m in re.finditer(r"ON\s+(\S+)\s*\(", src):
-            assert m.group(1).startswith("coord."), m.group(0)
-        assert "PRIMARY KEY" in src
+def test_upgrade_creates_exactly_the_three_tables_each_with_a_pk() -> None:
+    creates = re.findall(
+        r"CREATE TABLE IF NOT EXISTS (\S+) \((.*?)\n        \)\n", _UPGRADE, re.DOTALL
+    )
+    assert {name for name, _ in creates} == _TABLES
+    assert _UPGRADE.count("CREATE TABLE") == len(_TABLES)
+    for name, body in creates:
+        assert "PRIMARY KEY (" in body, name
+
+
+def test_every_index_is_on_a_coord_table_and_is_dropped() -> None:
+    created = re.findall(
+        r"CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)\s+ON (\S+) \(", _UPGRADE
+    )
+    assert len(created) == len(re.findall(r"CREATE (?:UNIQUE )?INDEX", _UPGRADE))
+    assert {table for _, table in created} == _TABLES
+    dropped = re.findall(r"DROP INDEX IF EXISTS (\S+)\"", _DOWNGRADE)
+    assert sorted(dropped) == sorted(f"coord.{index}" for index, _ in created)
+
+
+def test_downgrade_drops_every_table() -> None:
+    dropped = re.findall(r"DROP TABLE IF EXISTS (\S+)\"", _DOWNGRADE)
+    assert sorted(dropped) == sorted(_TABLES)
