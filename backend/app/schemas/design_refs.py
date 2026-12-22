@@ -525,13 +525,15 @@ class CaptureJobUpdate(_Strict):
     """A worker's or operator's move of one job. Finishing a running job is
     ``/complete``'s and re-queueing a failed one is ``/retry``'s, not this;
     the one deliberate exception is an operator's ``running -> cancelled``.
-    While a job runs, only its claimant (or an operator) writes its fields."""
+    While a job runs, only its claimant (or an operator) writes its fields;
+    the claimant sends the ``claim_token`` its claim returned."""
 
     state: JobState | None = None
     derived_tier: Tier | None = None
     tier_reason: dict[str, Any] | None = None
     error: str | None = None
     lease_seconds: int | None = Field(default=None, ge=10, le=3600)
+    claim_token: UUID | None = None
 
 
 class CaptureJobBatchCreate(_Strict):
@@ -569,12 +571,13 @@ class CaptureJobRetry(_Strict):
 class CaptureJobComplete(_Strict):
     """The end of a running job. ``failed`` carries the reason.
 
-    Who may send it is decided by the caller's credential, not by the body: the
-    credential that claimed the job, or an operator.
+    Who may send it: an operator, or the credential that claimed the job
+    together with the ``claim_token`` that claim returned.
     """
 
     outcome: Literal["done", "failed"]
     error: str | None = None
+    claim_token: UUID | None = None
 
     @model_validator(mode="after")
     def _reason(self) -> CaptureJobComplete:
@@ -611,6 +614,12 @@ class CaptureJobOut(_Out):
     error: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class CaptureJobClaimOut(CaptureJobOut):
+    """A claimed job. ``claim_token`` is served here and nowhere else."""
+
+    claim_token: UUID
 
 
 class CaptureJobBatchOut(_Out):

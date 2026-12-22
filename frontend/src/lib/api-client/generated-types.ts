@@ -4314,7 +4314,9 @@ export interface paths {
         /**
          * Claim Capture Job
          * @description Lease the oldest queued job — or a running one whose lease lapsed (a
-         *     dead worker's job is re-queued this way). ``null`` when none waits.
+         *     dead worker's job is re-queued this way). ``null`` when none waits. A job
+         *     whose URL has joined the do-not-capture list since it was queued is
+         *     cancelled here instead of being handed out.
          */
         post: operations["api_v1_design_refs_capture_jobs_claim_post"];
         delete?: never;
@@ -4354,8 +4356,9 @@ export interface paths {
          * Complete Capture Job
          * @description The one door that FINISHES a running job: ``done``, or ``failed`` with
          *     the reason the Jobs view shows. A non-operator completes only a job its own
-         *     credential claimed (its ``_claimant_key`` equals the job's
-         *     ``claimed_by_actor``; otherwise 403 ``not_the_claimant``); an operator may
+         *     claim holds (its ``_claimant_key`` equals the job's ``claimed_by_actor``
+         *     and it sends the job's ``claim_token``; otherwise 403
+         *     ``not_the_claimant``); an operator may
          *     complete any running job, and that completion is written to the correction
          *     log. The deliberate exception is an operator's PATCH ``running ->
          *     cancelled``, which stops a running job without finishing it.
@@ -32379,13 +32382,89 @@ export interface components {
             worker: string;
         };
         /**
+         * CaptureJobClaimOut
+         * @description A claimed job. ``claim_token`` is served here and nowhere else.
+         */
+        CaptureJobClaimOut: {
+            /**
+             * Browser
+             * @enum {string}
+             */
+            browser: "launched" | "attached";
+            /**
+             * Claim Token
+             * Format: uuid
+             */
+            claim_token: string;
+            /** Claimed By */
+            claimed_by: string | null;
+            /** Claimed Until */
+            claimed_until: string | null;
+            /** Crawl Depth */
+            crawl_depth: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Derived Tier */
+            derived_tier: ("private" | "public") | null;
+            /** Domain */
+            domain: string;
+            /** Error */
+            error: string | null;
+            /** Flow Goal */
+            flow_goal: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Reproduction */
+            is_reproduction: boolean;
+            /** Notes */
+            notes: string | null;
+            /**
+             * Scope Kind
+             * @enum {string}
+             */
+            scope_kind: "page" | "crawl" | "flow";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "operator" | "cli" | "mcp" | "discovery";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "proposed" | "rejected" | "queued" | "running" | "done" | "failed" | "cancelled";
+            /** Submitter Id */
+            submitter_id: string | null;
+            /** Submitter Kind */
+            submitter_kind: string;
+            /** Tier Reason */
+            tier_reason: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Url */
+            url: string;
+        };
+        /**
          * CaptureJobComplete
          * @description The end of a running job. ``failed`` carries the reason.
          *
-         *     Who may send it is decided by the caller's credential, not by the body: the
-         *     credential that claimed the job, or an operator.
+         *     Who may send it: an operator, or the credential that claimed the job
+         *     together with the ``claim_token`` that claim returned.
          */
         CaptureJobComplete: {
+            /** Claim Token */
+            claim_token?: string | null;
             /** Error */
             error?: string | null;
             /**
@@ -32504,9 +32583,12 @@ export interface components {
          * @description A worker's or operator's move of one job. Finishing a running job is
          *     ``/complete``'s and re-queueing a failed one is ``/retry``'s, not this;
          *     the one deliberate exception is an operator's ``running -> cancelled``.
-         *     While a job runs, only its claimant (or an operator) writes its fields.
+         *     While a job runs, only its claimant (or an operator) writes its fields;
+         *     the claimant sends the ``claim_token`` its claim returned.
          */
         CaptureJobUpdate: {
+            /** Claim Token */
+            claim_token?: string | null;
             /** Derived Tier */
             derived_tier?: ("private" | "public") | null;
             /** Error */
@@ -72289,7 +72371,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaptureJobOut"] | null;
+                    "application/json": components["schemas"]["CaptureJobClaimOut"] | null;
                 };
             };
             /** @description Validation Error */

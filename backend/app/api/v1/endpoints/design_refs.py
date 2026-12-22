@@ -70,7 +70,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Final, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import structlog
 from fastapi import (
@@ -126,6 +126,7 @@ from app.schemas.design_refs import (
     CaptureJobBatchOut,
     CaptureJobBatchRefused,
     CaptureJobClaim,
+    CaptureJobClaimOut,
     CaptureJobComplete,
     CaptureJobCreate,
     CaptureJobOut,
@@ -322,15 +323,26 @@ def _claimant_key(principal: MemoryPrincipal) -> str:
     )
 
 
-def _require_claimant(principal: MemoryPrincipal, job: CaptureJob, action: str) -> None:
-    """Refuse (403) a non-operator whose claimant key is not the job's."""
+def _require_claimant(
+    principal: MemoryPrincipal,
+    job: CaptureJob,
+    claim_token: UUID | None,
+    action: str,
+) -> None:
+    """Refuse (403) a non-operator whose claimant key or claim token is not the
+    job's."""
     if is_operator(principal):
         return
-    if job.claimed_by_actor is None or job.claimed_by_actor != _claimant_key(principal):
+    if (
+        job.claimed_by_actor is None
+        or job.claimed_by_actor != _claimant_key(principal)
+        or job.claim_token is None
+        or job.claim_token != claim_token
+    ):
         raise _refusal(
             status.HTTP_403_FORBIDDEN,
             "not_the_claimant",
-            f"Only the credential that claimed this capture job may {action}.",
+            f"Only the claim that holds this capture job may {action}.",
             claimed_by=job.claimed_by,
         )
 
@@ -1758,16 +1770,11 @@ def _check_job_source(principal: MemoryPrincipal, source: str) -> None:
         )
 
 
-async def _new_job(
-    db: AsyncSession,
-    principal: MemoryPrincipal,
-    *,
-    url: str,
-    body: CaptureJobCreate | CaptureJobBatchCreate,
-) -> CaptureJob:
-    """Validate one URL against the do-not-capture list and add its job (no
-    commit). The tier is NOT set here: the worker's pre-check derives it."""
-    blocked = await svc.blocked_by_do_not_capture(db, principal.tenant_id, url)
+async def _require_capturable(db: AsyncSession, tenant_id: UUID, url: str) -> None:
+    """Refuse (409) a URL the tenant's do-not-capture list covers. Every door
+    that puts a job in the queue asks, since a takedown can come after the job
+    was made."""
+    blocked = await svc.blocked_by_do_not_capture(db, tenant_id, url)
     if blocked is not None:
         raise _refusal(
             status.HTTP_409_CONFLICT,
@@ -1775,6 +1782,25 @@ async def _new_job(
             "This URL is on the tenant's do-not-capture list.",
             entry=blocked.domain + blocked.path_prefix,
         )
+
+
+async def _new_job(
+    db: AsyncSession,
+    principal: MemoryPrincipal,
+    *,
+    url: str,
+    body: CaptureJobCreate | CaptureJobBatchCreate,
+) -> CaptureJob:
+    """Validate one URL (http(s) with a host, not on the do-not-capture list)
+    and add its job (no commit). The tier is NOT set here: the worker's
+    pre-check derives it."""
+    if not svc.is_capturable_url(url):
+        raise _refusal(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invalid_url",
+            "A capture URL starts with http:// or https:// and names a host.",
+        )
+    await _require_capturable(db, principal.tenant_id, url)
     domain, _path = svc.url_domain_and_path(url)
     job = CaptureJob(
         tenant_id=principal.tenant_id,
@@ -1889,41 +1915,58 @@ async def get_capture_job(job_id: UUID, principal: Principal, db: Db) -> Capture
     return CaptureJobOut.model_validate(job)
 
 
-@router.post("/capture-jobs/claim", response_model=CaptureJobOut | None)
+@router.post("/capture-jobs/claim", response_model=CaptureJobClaimOut | None)
 async def claim_capture_job(
     body: CaptureJobClaim, principal: Principal, db: Db
-) -> CaptureJobOut | None:
+) -> CaptureJobClaimOut | None:
     """Lease the oldest queued job — or a running one whose lease lapsed (a
-    dead worker's job is re-queued this way). ``null`` when none waits."""
+    dead worker's job is re-queued this way). ``null`` when none waits. A job
+    whose URL has joined the do-not-capture list since it was queued is
+    cancelled here instead of being handed out."""
     # Resolved before anything is selected or written: a principal with no
     # device or user id cannot claim (403), since its claim could not be told
     # apart from anyone else's.
     claimant = _claimant_key(principal)
     now = datetime.now(UTC)
-    job = (
-        await db.execute(
-            select(CaptureJob)
-            .where(
-                CaptureJob.tenant_id == principal.tenant_id,
-                or_(
-                    CaptureJob.state == "queued",
-                    and_(CaptureJob.state == "running", CaptureJob.claimed_until < now),
-                ),
+    while True:
+        job = (
+            await db.execute(
+                select(CaptureJob)
+                .where(
+                    CaptureJob.tenant_id == principal.tenant_id,
+                    or_(
+                        CaptureJob.state == "queued",
+                        and_(
+                            CaptureJob.state == "running",
+                            CaptureJob.claimed_until < now,
+                        ),
+                    ),
+                )
+                .order_by(CaptureJob.created_at)
+                .limit(1)
+                .with_for_update(skip_locked=True)
             )
-            .order_by(CaptureJob.created_at)
-            .limit(1)
-            .with_for_update(skip_locked=True)
-        )
-    ).scalar_one_or_none()
-    if job is None:
-        return None
+        ).scalar_one_or_none()
+        if job is None:
+            await db.commit()
+            return None
+        if (
+            await svc.blocked_by_do_not_capture(db, principal.tenant_id, job.url)
+            is None
+        ):
+            break
+        job.state = "cancelled"
+        job.error = "The URL is on the tenant's do-not-capture list."
+        job.claimed_until = None
+        await db.flush()
     job.state = "running"
     job.claimed_by = body.worker
     job.claimed_by_actor = claimant
+    job.claim_token = uuid4()
     job.claimed_until = now + timedelta(seconds=body.lease_seconds)
     await db.commit()
     await db.refresh(job)
-    return CaptureJobOut.model_validate(job)
+    return CaptureJobClaimOut.model_validate(job)
 
 
 @router.patch("/capture-jobs/{job_id}", response_model=CaptureJobOut)
@@ -1959,7 +2002,9 @@ async def update_capture_job(
                 f"A {job.state} capture job's fields are not written any more.",
             )
         if job.state == "running":
-            _require_claimant(principal, job, "write to it while it runs")
+            _require_claimant(
+                principal, job, body.claim_token, "write to it while it runs"
+            )
             log_field_writes = is_operator(principal) and (
                 job.claimed_by_actor != _claimant_key(principal)
             )
@@ -1978,6 +2023,8 @@ async def update_capture_job(
             )
         if who == "operator":
             require_operator(principal, f"move a capture job to {body.state}")
+        if body.state == "queued":
+            await _require_capturable(db, principal.tenant_id, job.url)
         if is_operator(principal):
             db.add(
                 _correction(
@@ -2034,6 +2081,7 @@ async def retry_capture_job(
             "invalid_transition",
             f"Only a failed capture job is retried; this one is {job.state}.",
         )
+    await _require_capturable(db, principal.tenant_id, job.url)
     db.add(
         _correction(
             principal.tenant_id,
@@ -2083,6 +2131,7 @@ async def retry_capture_job(
     job.tier_reason = None
     job.claimed_by = None
     job.claimed_by_actor = None
+    job.claim_token = None
     job.claimed_until = None
     await db.commit()
     await db.refresh(job)
@@ -2095,8 +2144,9 @@ async def complete_capture_job(
 ) -> CaptureJobOut:
     """The one door that FINISHES a running job: ``done``, or ``failed`` with
     the reason the Jobs view shows. A non-operator completes only a job its own
-    credential claimed (its ``_claimant_key`` equals the job's
-    ``claimed_by_actor``; otherwise 403 ``not_the_claimant``); an operator may
+    claim holds (its ``_claimant_key`` equals the job's ``claimed_by_actor``
+    and it sends the job's ``claim_token``; otherwise 403
+    ``not_the_claimant``); an operator may
     complete any running job, and that completion is written to the correction
     log. The deliberate exception is an operator's PATCH ``running ->
     cancelled``, which stops a running job without finishing it.
@@ -2140,7 +2190,7 @@ async def complete_capture_job(
                 )
             )
     else:
-        _require_claimant(principal, job, "complete it")
+        _require_claimant(principal, job, body.claim_token, "complete it")
     job.state = body.outcome
     job.error = body.error if body.outcome == "failed" else None
     job.claimed_until = None

@@ -10,6 +10,7 @@ import {
   Scissors,
   Search,
   ImageIcon,
+  Images,
   Camera,
   Box,
   GitBranch,
@@ -294,6 +295,18 @@ export const devNavItems: NavItem[] = [
     route: "/scheduled-runs",
     color: "#0EA5E9",
     group: "Automation",
+  },
+
+  // The design reference library's intake (Add and Jobs). A product route for
+  // every tenant, so it is visible to all authenticated users.
+  {
+    id: "design-refs",
+    label: "Design References",
+    description: "Add web pages to the design library and follow captures",
+    icon: React.createElement(Images, { className: "size-5" }),
+    route: "/design-refs",
+    color: "#F59E0B",
+    group: "Tools",
   },
 
   // Model Cost Comparison — static, admin-maintained dataset (refreshed via

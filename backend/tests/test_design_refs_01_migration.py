@@ -43,6 +43,7 @@ _SPLIT_REVISION_ID = "design_refs_split_intake_01"
 # main carried when it was re-pointed, not off ``design_refs_01``.
 _JOBS_REVISION_ID = "design_refs_jobs_01"
 _JOBS_PARENT_REVISION_ID = "overlord_06_label_written"
+_CLAIM_TOKEN_REVISION_ID = "design_refs_jobs_02"
 _PARENT_REVISION_ID = "coord_subprojects_01"
 
 pytestmark = pytest.mark.skipif(
@@ -173,7 +174,7 @@ def test_design_refs_01_builds_what_the_models_declare() -> None:
                     {"id": site_id},
                 )
 
-        run_alembic(cwd, url, "upgrade", _JOBS_REVISION_ID)
+        run_alembic(cwd, url, "upgrade", _CLAIM_TOKEN_REVISION_ID)
         live = _columns(engine)
         declared = {
             model.__table__.name: {
@@ -204,7 +205,7 @@ def test_design_refs_01_builds_what_the_models_declare() -> None:
                 == 0
             )
 
-        run_alembic(cwd, url, "upgrade", _JOBS_REVISION_ID)
+        run_alembic(cwd, url, "upgrade", _CLAIM_TOKEN_REVISION_ID)
         assert _columns(engine) == declared
 
 
@@ -378,6 +379,18 @@ def test_jobs_01_adds_the_browser_column_to_existing_rows() -> None:
         run_alembic(cwd, url, "downgrade", _JOBS_PARENT_REVISION_ID)
         assert "browser" not in _columns(engine)["capture_job"]
         assert "claimed_by_actor" not in _columns(engine)["capture_job"]
+
+
+def test_jobs_02_adds_and_drops_the_claim_token() -> None:
+    cwd = backend_root()
+    with ephemeral_database(admin_database_url(), "design_refs_jobs_02") as (
+        engine,
+        url,
+    ):
+        run_alembic(cwd, url, "upgrade", _CLAIM_TOKEN_REVISION_ID)
+        assert _columns(engine)["capture_job"]["claim_token"] is True
+        run_alembic(cwd, url, "downgrade", _JOBS_REVISION_ID)
+        assert "claim_token" not in _columns(engine)["capture_job"]
 
 
 def _browser_constraints(engine: Engine) -> int:
