@@ -4315,8 +4315,8 @@ export interface paths {
          * Claim Capture Job
          * @description Lease the oldest queued job — or a running one whose lease lapsed (a
          *     dead worker's job is re-queued this way). ``null`` when none waits. A job
-         *     whose URL has joined the do-not-capture list since it was queued is
-         *     cancelled here instead of being handed out.
+         *     whose URL is invalid, or has joined the do-not-capture list since it was
+         *     queued, is cancelled here instead of being handed out.
          */
         post: operations["api_v1_design_refs_capture_jobs_claim_post"];
         delete?: never;
@@ -4363,10 +4363,11 @@ export interface paths {
          *     log. The deliberate exception is an operator's PATCH ``running ->
          *     cancelled``, which stops a running job without finishing it.
          *
-         *     A job already ``running`` when ``design_refs_jobs_01`` deployed has
-         *     ``claimed_by_actor`` NULL, so no worker can complete it here: it finishes
-         *     when its lease lapses and a worker re-claims it (which records the
-         *     claimant), or an operator completes it.
+         *     A job already ``running`` when ``design_refs_jobs_01`` or
+         *     ``design_refs_jobs_02`` deployed has no ``claimed_by_actor`` or no
+         *     ``claim_token``, so no worker can complete it here: it finishes when its
+         *     lease lapses and a worker re-claims it (which records both), or an
+         *     operator completes it.
          */
         post: operations["api_v1_design_refs_capture_jobs_job_id_complete_post"];
         delete?: never;
