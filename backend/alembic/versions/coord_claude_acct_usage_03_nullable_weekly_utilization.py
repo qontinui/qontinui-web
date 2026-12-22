@@ -1,7 +1,7 @@
 """coord.claude_account_usage — weekly_utilization may be NULL (no reading)
 
 Revision ID: coord_claude_acct_usage_03
-Revises: coord_smckpt_01_success_metric_checkpoint_results
+Revises: clienttel_inhouse_01_minute_buckets
 Create Date: 2026-10-07
 
 Plan ``2026-10-07-mobile-account-usage-stale-tenant-feed-remediation`` item #6,
@@ -21,21 +21,22 @@ every consumer read the placeholder as a measurement: the mobile Account Usage
 card counted those rows as readings and inflated its "N machines" figure. A
 NULL is the honest value: **NULL means "no reading", not 0% and not 100%.**
 
-## Three-repo ordering — this schema half lands FIRST
+## Three-repo ordering
 
 alembic in qontinui-web is the SOLE author of ``coord.*`` schema (served policy
-``production-and-cost`` ``alembic-sole-authorship``). The plan orders #6 as:
+``production-and-cost`` ``alembic-sole-authorship``). The plan's #6 has three
+halves:
 
 1. this revision (column accepts NULL);
-2. qontinui-coord: ``WireAccount.weekly_utilization: Option<f64>`` with
-   ``#[serde(default)]``, read back as ``Option<f64>`` and serialized as
-   ``null``, never ``0.0``;
-3. qontinui-runner: send ``None`` when ``error.is_some() && resets_at.is_none()``.
+2. qontinui-coord: ``WireAccount.weekly_utilization: Option<f64>``, read back as
+   ``Option<f64>`` and served as ``null``, never ``0.0``. Landed as
+   qontinui-coord#5112 ahead of this revision; until this one is applied, an
+   upsert carrying NULL fails 23502 for that account and is logged best-effort;
+3. qontinui-runner: send ``None`` when the probe failed with no reset time.
+   This must not ship before this revision is applied.
 
-Applying this revision ahead of steps 2 and 3 is safe. The coord build in
-production always binds a concrete ``f64`` on insert, so it never writes NULL,
-and its read (``row.try_get(2).unwrap_or(0.0)``) maps a NULL to ``0.0``, which
-is its behavior today. Nothing reads NULL until step 2 ships.
+Applying this revision is safe with any coord or runner build: one that always
+sends a number keeps writing a number.
 
 ## Existing rows are left alone (deliberate)
 
@@ -67,9 +68,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_claude_acct_usage_03"
-down_revision: str | Sequence[str] | None = (
-    "coord_smckpt_01_success_metric_checkpoint_results"
-)
+down_revision: str | Sequence[str] | None = "clienttel_inhouse_01_minute_buckets"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
