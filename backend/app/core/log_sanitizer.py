@@ -18,8 +18,8 @@ from app.core.config import settings
 #: ``2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry``,
 #: D6): this backend logs and stores no address of its caller. The request log
 #: (``LoggingMiddleware``), the request-id middleware's lines, the
-#: ``uvicorn.access`` log and the catch-all exception handler each skip it,
-#: through :func:`is_unlogged_caller_path`. The Sentry filters
+#: ``uvicorn.access`` log, uvicorn's WebSocket handshake lines and the catch-all
+#: exception handler each skip it, through :func:`is_unlogged_caller_path`. The Sentry filters
 #: (``app.core.sentry_config``) compare it with the path of an event's URL, cut
 #: off after the request's ``Host`` header, and look for it anywhere in the URL
 #: only when they cannot cut it there.
@@ -185,7 +185,10 @@ class WebSocketLogQueryRedactionFilter(logging.Filter):
     ``(client_addr, path_with_query_string, ...)``. The WebSocket routes take
     their bearer token as ``?token=``, so without this filter every accepted
     connection wrote a live Cognito ID token or device JWT into the log
-    (finding d1971170, production web container). Never drops a record.
+    (finding d1971170, production web container).
+
+    Drops one kind of record: a handshake to an unlogged-caller path
+    (:func:`is_unlogged_caller_path`), whose line names its caller's address.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -194,6 +197,8 @@ class WebSocketLogQueryRedactionFilter(logging.Filter):
         if not (isinstance(msg, str) and isinstance(args, tuple)):
             return True
         if '"WebSocket %s"' in msg and len(args) >= 2 and isinstance(args[1], str):
+            if is_unlogged_caller_path(args[1]):
+                return False
             record.args = (args[0], sanitize_request_target(args[1]), *args[2:])
         # At DEBUG the websockets library logs the raw handshake on this same
         # logger: the request line, then one record per header.
