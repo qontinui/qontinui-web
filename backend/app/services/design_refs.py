@@ -210,12 +210,22 @@ def _canonical_path(path: str) -> str:
     return posixpath.normpath("/" + unquote(path).lstrip("/"))
 
 
+def _browser_path(path: str) -> str:
+    """The path a browser requests: ``.``, ``..`` and their ``%2e`` spellings
+    resolved, every other escape (``%2f`` too) left as part of its segment."""
+    segments = [re.sub("%2e", ".", s, flags=re.I) for s in path.split("/")]
+    resolved = posixpath.normpath("/".join(segments))
+    return "/" + resolved.lstrip("/")
+
+
 def covering_entry(entries: Iterable[DoNotCapture], url: str) -> DoNotCapture | None:
-    """The first of ``entries`` that covers ``url``. The path is compared both
-    as written and canonicalised: a server may read either."""
+    """The first of ``entries`` that covers ``url``. The path is compared as
+    written, as a browser requests it, and fully decoded: a server may read
+    any of them."""
     domain, path = url_domain_and_path(url)
     host = _canonical_host(domain)
-    paths = (path, _canonical_path(path))
+    browser = _browser_path(path)
+    paths = (path, browser, unquote(browser), _canonical_path(path))
     for row in entries:
         if _canonical_host(row.domain) != host:
             continue
