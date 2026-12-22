@@ -194,6 +194,10 @@ DECLARATION_NAME = "COORD_SCHEMA_DROPS"
 NO_REASON_SERVED = "no reason served"
 FETCH_TIMEOUT_S = 20.0
 FETCH_TRIES = 3
+#: The edge in front of coord answers urllib's default agent ("Python-urllib/3.x")
+#: 403 with "error code: 1010" before coord sees the request, so the fetch names
+#: itself.
+USER_AGENT = "qontinui-web-coord-column-drop-guard"
 WHOLE_TABLE = "*"
 
 #: The machine-readable form of the null-`main` UNKNOWN (plan
@@ -1037,10 +1041,11 @@ def changed_revision_files(base_ref: str) -> list[Path]:
 
 def fetch_manifest(url: str) -> bytes:
     """``GET url`` with the retry budget the docstring states."""
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     last: Exception | None = None
     for attempt in range(1, FETCH_TRIES + 1):
         try:
-            with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT_S) as resp:
+            with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S) as resp:
                 return resp.read()
         except urllib.error.HTTPError as exc:
             last = exc
