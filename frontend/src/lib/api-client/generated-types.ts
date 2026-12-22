@@ -32922,8 +32922,10 @@ export interface components {
          *     loads with any incident kind. ``kinds`` holds the incident kinds observed;
          *     ``hosts`` the ``cors_failure`` / ``fetch_failure`` rows that name a host,
          *     at most 200 hosts of each kind: those seen by the most page loads, then
-         *     with the most events, then first by name. ``hosts_truncated`` says hosts
-         *     were left out, so a host absent from a truncated list was not necessarily unobserved;
+         *     with the most events, then first by name. ``hosts_truncated_kinds`` names
+         *     the kinds with hosts left out: a host of such a kind that is not listed was
+         *     not necessarily unobserved, and since the ingest is public, a sender can
+         *     choose which hosts make the list;
          *     ``auth_callback.page_loads`` the distinct page loads whose ``page_view``
          *     was on ``/auth/callback``. Window bounds are UTC, minute-aligned, start
          *     inclusive and end exclusive.
@@ -32936,8 +32938,8 @@ export interface components {
             estimated_sessions: number;
             /** Hosts */
             hosts: components["schemas"]["TelemetryHostCount"][];
-            /** Hosts Truncated */
-            hosts_truncated: boolean;
+            /** Hosts Truncated Kinds */
+            hosts_truncated_kinds: string[];
             /** Kinds */
             kinds: components["schemas"]["TelemetryKindCount"][];
             /** Observed Sessions */
