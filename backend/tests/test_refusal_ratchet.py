@@ -75,7 +75,13 @@ from pathlib import Path
 #: into-a-queue-nothing-reads Phase 2: the three bare refusals of
 #: ``endpoints/auth/verification.py`` left with the file when the
 #: device-verification routes were deleted. A deletion, not a conversion.
-BASELINE = 779
+#: 753 (from 779), plan 2026-11-06-verification-stores-nothing-writes-are-
+#: deleted-and-their-open-write-doors-close Phase 3: the 26 bare refusals of the deleted
+#: writer-less testing store (``endpoints/testing/deps.py`` 4,
+#: ``query_endpoints.py`` 1, ``runner_endpoints.py`` 2, ``visual_baselines.py``
+#: 11, ``visual_comparison.py`` 8) left with their files. A deletion, not a
+#: conversion.
+BASELINE = 753
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

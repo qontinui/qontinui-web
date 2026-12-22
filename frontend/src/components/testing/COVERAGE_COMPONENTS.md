@@ -372,4 +372,3 @@ For questions or issues with these components, refer to:
 
 - Main Testing README: `src/app/(app)/testing/README.md`
 - Testing Service Documentation: `src/services/testing-service.ts`
-- Backend Coverage Model: `backend/app/models/coverage_snapshot.py`

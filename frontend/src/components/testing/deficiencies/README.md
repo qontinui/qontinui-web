@@ -425,7 +425,7 @@ export function DeficiencyDashboard() {
 
 ## Backend API Endpoints
 
-Expected backend endpoints (reference the model in `backend/app/models/test_deficiency.py`):
+Expected backend endpoints (none exist today; the backend deficiency store was deleted because nothing wrote it):
 
 - `GET /api/deficiencies` - List deficiencies (with filters)
 - `GET /api/deficiencies/:id` - Get single deficiency

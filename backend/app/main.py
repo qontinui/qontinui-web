@@ -619,8 +619,7 @@ async def startup_event():
     # box that exports it for coord work would have the test process mint a real
     # token against coord over the network at boot (fail-fast → raises and kills
     # the whole session) and then keep a `_refresh_loop` task alive for the rest
-    # of it. Device-pairing route tests build their own client and mock the mint;
-    # the live-coord ones live under tests/integration/, which conftest ignores.
+    # of it. Device-pairing route tests build their own client and mock the mint.
     if skip_side_effects:
         logger.info("coord_service_account_startup_skipped", reason="TESTING=1")
     else:

@@ -538,7 +538,9 @@ def _calls_with_the_socket(fn: ast.AsyncFunctionDef) -> set[str]:
 
 def test_every_websocket_route_resolves_its_bearer_through_the_resolver() -> None:
     routes = _websocket_route_functions()
-    assert len(routes) >= 15
+    # Non-vacuity floor. 15 until the writer-less testing store and its
+    # ``testing_ws.py`` route were deleted (verification-stores plan, Phase 3).
+    assert len(routes) >= 14
     for path, fn in routes:
         source = ast.unparse(fn)
         assert "websocket.accept()" not in source, (
