@@ -36,6 +36,17 @@ const BACKEND = resolveUpstream('backend');
 // (including Vercel previews).
 const COORD = resolveUpstream('coord');
 
+// The client beacon's in-house ingest (src/lib/telemetry), on this site's own
+// origin. Its upstream has a variable of its own, TELEMETRY_INGEST_UPSTREAM,
+// because the beacon reports a wrong BACKEND_URL and must not go down with it.
+// Optional: unset on a deploy build it warns, and the site sends no in-house
+// telemetry. Set, page loads report themselves, so the privacy notice has to say
+// so first. Outside tests, this is the one place in the frontend that spells the
+// path by hand; client code is told it through `env` below
+// (src/lib/telemetry/inhouse-target.ts).
+const TELEMETRY = resolveUpstream('telemetry');
+const TELEMETRY_INGEST_PATH = '/api/v1/client-telemetry/events';
+
 // Composed cloud build. `@qontinui/cloud-control` is an OPTIONAL sibling
 // package that side-effect-registers the cloud services/components into
 // `src/lib/extension-slots.ts`. It is linked into node_modules by
@@ -83,6 +94,13 @@ const hideDevOverlays = process.env.NEXT_PUBLIC_HIDE_DEV_OVERLAYS === '1';
 const nextConfig = {
   output: 'standalone',
   ...(hideDevOverlays ? { devIndicators: false } : {}),
+  // Inlined into the client bundle, and it wins over the same name in the
+  // build's environment: a page is told the path exactly when this build's
+  // rewrite below has somewhere to send it.
+  env: {
+    NEXT_PUBLIC_TELEMETRY_INHOUSE_PATH:
+      TELEMETRY.kind === 'url' ? TELEMETRY_INGEST_PATH : '',
+  },
   // `ioredis` powers the UI Bridge cross-instance relay bus (relay.ts passes
   // its static `import IORedis from "ioredis"` to the SDK's
   // `createRedisRelayBus` as `Redis`) and the relay rate limiter
@@ -404,6 +422,11 @@ const nextConfig = {
       // beforeFiles rewrites are checked before pages/public files
       // allowing them to override page routes
       beforeFiles: [
+        // Ahead of the `/api/:path*` fallback, which goes to the backend.
+        {
+          source: TELEMETRY_INGEST_PATH,
+          destination: rewriteDestination(TELEMETRY, TELEMETRY_INGEST_PATH),
+        },
         // UI Bridge SDK endpoint rewrite - allows external clients to access at /__ui-bridge__
         {
           source: '/__ui-bridge__/:path*',

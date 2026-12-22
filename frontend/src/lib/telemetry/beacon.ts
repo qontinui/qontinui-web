@@ -1,41 +1,48 @@
 /**
  * Ξ_ClientTelemetry — the client beacon (plan §3.1 / §3.2 / §3.3 / §3.6).
  *
- * Plan: D:/qontinui-root/plans/2026-05-31-twin-client-telemetry-layer.md
+ * Plans: 2026-05-31-twin-client-telemetry-layer (the § references), and
+ * 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry
+ * (the in-house target and the opt-out setting).
  *
- * ============================================================================
- * ⚠️  COUNSEL-REVIEW GATE — THIS BEACON SHIPS DISABLED BY DEFAULT.  ⚠️
- * ============================================================================
- * Per the plan's bottom gate + §3.6, the LIVE beacon rollout to production
- * users is held behind a counsel review (LIA / DPIA-lite + DPA) where EU/UK
- * users exist. Therefore this code is gated behind an EXPLICIT, opt-in env
- * flag — ``NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED === "1"`` — that is
- * ABSENT/UNSET by default. When the flag is off (the default), ``installBeacon``
- * installs NO listeners and sends NOTHING — it is a pure no-op. Do NOT enable
- * it by default. Do NOT wire it to fire in production until the counsel review
- * clears it. This is non-negotiable.
- * ============================================================================
+ * WHEN IT RUNS. ``NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED`` is the operator's kill
+ * switch: unless it is exactly ``"1"``, ``installBeacon`` installs no listeners
+ * and sends nothing. It is inlined at build, so changing it takes a redeploy.
+ * Whether real users' reports may keep going to Sentry is the operator's to
+ * decide, in coord question a81b6b7d-a504-4a3c-99d4-9b83e0ab6f95.
  *
- * What it does (when enabled AND not opted-out):
+ * WHERE IT SENDS. Up to two targets, each installed only when the build gives
+ * it an address, and each with its own limits, so one refusing never silences
+ * the other:
+ *  - Sentry, at ``NEXT_PUBLIC_TELEMETRY_INGEST_URL``: incidents;
+ *  - the in-house ingest, at ``NEXT_PUBLIC_TELEMETRY_INHOUSE_PATH``: incidents
+ *    and page signals. That is a path on this site's own origin, which the
+ *    server proxies to an upstream with a variable of its own
+ *    (``inhouse-target.ts``).
+ * CRITICAL: neither address is EVER derived from ``NEXT_PUBLIC_API_URL``. The
+ * worked-example bug WAS a wrong API URL, and the sensor must not share the
+ * failure mode it observes (§3.3 / real-user-observation §4 sensor integrity).
+ *
+ * What it does (when enabled AND not opted out):
  *  - installs ``window.onerror``, ``window.onunhandledrejection``, a ``fetch``
  *    wrapper (fetch/CORS/network failures), and a ``securitypolicyviolation``
  *    (CSP) listener;
- *  - on each incident: scrub (§3.2) → build a ClientTelemetryEvent → enqueue;
- *  - transmits via an OBSERVED ``fetch(keepalive:true)`` (``navigator.sendBeacon``
- *    only while the page is hiding, where a fetch may not complete) to a
- *    DEDICATED, hardcoded ingest origin from ``NEXT_PUBLIC_TELEMETRY_INGEST_URL``
- *    — CRITICAL: a SEPARATE env var, NEVER derived from ``NEXT_PUBLIC_API_URL``
- *    (the worked-example bug WAS a wrong API URL; the sensor must not share the
- *    failure mode it observes — §3.3 / real-user-observation §4 sensor
- *    integrity);
- *  - applies client-side sampling + rate-limit + circuit-breaker, a
- *    per-signature burst throttle, and the ingest's own 429 rate-limit window;
- *  - honors GPC (``navigator.globalPrivacyControl === true``) + DNT
- *    (``navigator.doNotTrack === "1"``) → sets ``opt_out`` and drops at source;
+ *  - on each incident: scrub (§3.2) → build a ClientTelemetryEvent → send;
+ *  - transmits via an OBSERVED ``fetch(keepalive:true)`` (to Sentry,
+ *    ``navigator.sendBeacon`` while the page is hiding, where a fetch may not
+ *    complete);
+ *  - applies, per target, a rate-limit + circuit-breaker, a per-signature burst
+ *    throttle, and the ingest's own 429 rate-limit window. Sentry samples each
+ *    incident; the in-house target samples the page load;
+ *  - honors GPC (``navigator.globalPrivacyControl === true``), DNT
+ *    (``navigator.doNotTrack === "1"``) and the opt-out setting this browser
+ *    may hold → drops at source;
  *  - filters to OWN-bundle frames only (carve-out: drops third-party /
  *    extension-injected errors, §4.1).
  */
 
+import { createInhouseTarget, inhousePath } from "./inhouse-target";
+import { startPageSignals, stopPageSignals } from "./page-signals";
 import { resolveRelease } from "./release";
 import {
   browserFamily,
@@ -55,13 +62,17 @@ import {
   createSignatureThrottle,
   type SignatureThrottle,
 } from "./signature-throttle";
-import type { ClientTelemetryEvent, ClientTelemetryFrame } from "./types";
+import type {
+  ClientTelemetryEvent,
+  ClientTelemetryFrame,
+  TelemetryTarget,
+} from "./types";
 
 // --- configuration knobs (conservative defaults) ----------------------------
 
-/** Fraction of incidents to keep (client-side sampling). 1.0 = keep all. */
+/** Fraction of incidents to send to Sentry (client-side sampling). 1.0 = all. */
 const DEFAULT_SAMPLE_RATE = 1.0;
-/** Max events transmitted per rolling window before rate-limiting drops. */
+/** Max events one target is sent per rolling window before the rest drop. */
 const RATE_LIMIT_MAX = 30;
 /** Rolling rate-limit window (ms). */
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -89,33 +100,39 @@ const MAX_RATE_LIMIT_BACKOFF_MS = 60 * 60_000;
 
 // --- module state ------------------------------------------------------------
 
-interface BeaconState {
-  installed: boolean;
-  /** The raw configured ingest URL (a Sentry DSN in DSN-mode, else a generic URL). */
-  ingestUrl: string;
-  /** The endpoint we actually POST to (the Sentry envelope endpoint in DSN-mode). */
-  transmitUrl: string;
-  /** The DSN string when in Sentry-envelope mode; null for the generic raw-JSON contract. */
-  dsn: string | null;
-  /** The host used for self-observation exclusion (DSN host in DSN-mode). */
-  ingestHost: string | null;
-  release: string;
-  sampleRate: number;
+/** One target and its own limits: nothing here is shared between two (D7). */
+interface TargetState {
+  readonly target: TelemetryTarget;
+  /** Origin plus path of the target's URL: how our own requests are told. */
+  readonly endpoint: string | null;
   // rate-limit ring
   sentTimestamps: number[];
   // circuit breaker
   consecutiveFailures: number;
   tripped: boolean;
-  /** Epoch ms before which nothing is sent: the ingest's own 429 window. */
+  /**
+   * Epoch ms before which nothing is sent: the window of a 429, or the back-off
+   * after a send whose outcome is unknown.
+   */
   rateLimitedUntil: number;
   /** Per-incident-signature burst throttle. */
   throttle: SignatureThrottle;
-  /** True between ``pagehide`` and ``pageshow``: only sendBeacon can still deliver. */
+}
+
+interface BeaconState {
+  installed: boolean;
+  targets: TargetState[];
+  release: string;
+  /** True between ``pagehide`` and ``pageshow``: the page is going away. */
   pageHiding: boolean;
+  /** The fetch found at install, bound: what the wrapper and every send call. */
+  originalFetch: typeof fetch;
   // teardown handles
+  prevFetch: typeof fetch;
+  wrappedFetch: typeof fetch | null;
   prevOnError: OnErrorEventHandler | null;
+  onError: OnErrorEventHandler | null;
   prevOnRejection: ((ev: PromiseRejectionEvent) => void) | null;
-  originalFetch: typeof fetch | null;
   cspListener: ((ev: SecurityPolicyViolationEvent) => void) | null;
   pageHideListener: (() => void) | null;
   pageShowListener: (() => void) | null;
@@ -126,25 +143,61 @@ let state: BeaconState | null = null;
 // --- gating ------------------------------------------------------------------
 
 /**
- * The enable gate. The beacon is OFF unless ``NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED``
- * is exactly ``"1"``. Counsel-review gate (see file header) — do not change the
- * default.
+ * The operator's kill switch: the beacon is OFF unless
+ * ``NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED`` is exactly ``"1"`` (see the file
+ * header). Unset is off.
  */
 export function isBeaconEnabled(): boolean {
   return process.env.NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED === "1";
 }
 
+/** Can this build report at all: switched on, with an address to send to? */
+export function isReportingActive(): boolean {
+  return (
+    isBeaconEnabled() && (sentryIngestUrl() !== "" || inhousePath() !== "")
+  );
+}
+
 /**
- * GPC/DNT opt-out check (plan §3.6). When the user signals Global Privacy
- * Control or Do-Not-Track, we drop everything at source.
+ * Where this browser keeps an opt-out made with the in-product control. Only
+ * ``"1"`` opts out. It is the one thing the beacon ever has stored on a device,
+ * and only when a person uses that control.
  */
-export function isOptedOut(): boolean {
-  if (typeof navigator === "undefined") return false;
+const TELEMETRY_OPT_OUT_KEY = "qontinui.telemetry.optOut";
+
+function optOutSaved(): boolean {
+  try {
+    return window.localStorage.getItem(TELEMETRY_OPT_OUT_KEY) === "1";
+  } catch {
+    // No window, or a browser that refuses storage. An opt-out saved before it
+    // began to refuse cannot be read, and does not hold until it can.
+    return false;
+  }
+}
+
+/**
+ * Switched off with the control, in a browser that did not save it. Page memory,
+ * like the uninstalled beacon: both last until the page is loaded again.
+ */
+let offUntilReload = false;
+
+/**
+ * Why nothing may be sent from this browser, or ``null`` when it may:
+ * ``browser_signal`` for Global Privacy Control or Do-Not-Track (plan §3.6),
+ * else ``local_setting`` for the opt-out control, or ``not_saved`` when the
+ * browser did not keep what the control was told.
+ */
+export function optOutReason():
+  | "browser_signal"
+  | "local_setting"
+  | "not_saved"
+  | null {
+  if (typeof navigator === "undefined") return null;
   const nav = navigator as Navigator & {
     globalPrivacyControl?: boolean;
     msDoNotTrack?: string;
   };
-  if (nav.globalPrivacyControl === true) return true;
+  if (nav.globalPrivacyControl === true) return "browser_signal";
   // DNT can live on navigator or window; "1" / "yes" both mean opt-out.
   const dnt =
     nav.doNotTrack ??
@@ -152,8 +205,14 @@ export function isOptedOut(): boolean {
     (typeof window !== "undefined"
       ? (window as Window & { doNotTrack?: string }).doNotTrack
       : undefined);
-  if (dnt === "1" || dnt === "yes") return true;
-  return false;
+  if (dnt === "1" || dnt === "yes") return "browser_signal";
+  if (optOutSaved()) return "local_setting";
+  return offUntilReload ? "not_saved" : null;
+}
+
+/** When this browser is opted out, everything is dropped at source. */
+export function isOptedOut(): boolean {
+  return optOutReason() !== null;
 }
 
 // --- own-bundle frame carve-out (§4.1) ---------------------------------------
@@ -201,19 +260,19 @@ function isOwnBundleStack(
 
 // --- event construction ------------------------------------------------------
 
+/** The route the page is on now, as a template. */
+function currentRouteTemplate(): string {
+  if (typeof window === "undefined") return "/";
+  const { pathname = "/", origin = "" } = window.location ?? {};
+  return scrubPathTemplate(pathname, origin) ?? "/";
+}
+
 function buildEvent(
   partial: Pick<ClientTelemetryEvent, "kind" | "error_name"> &
     Partial<ClientTelemetryEvent>
 ): ClientTelemetryEvent {
   const origin =
     typeof window !== "undefined" ? (window.location?.origin ?? "") : "";
-  const routeTemplate =
-    partial.route_template ??
-    scrubPathTemplate(
-      typeof window !== "undefined" ? (window.location?.pathname ?? "/") : "/",
-      origin
-    ) ??
-    "/";
 
   return {
     event_id: makeUuid(),
@@ -222,7 +281,7 @@ function buildEvent(
     release: state?.release ?? resolveRelease(),
     surface: "web",
     origin,
-    route_template: routeTemplate,
+    route_template: partial.route_template ?? currentRouteTemplate(),
     request_host: partial.request_host,
     request_path_tmpl: partial.request_path_tmpl,
     failure_class: partial.failure_class,
@@ -235,6 +294,8 @@ function buildEvent(
     browser_family: browserFamily(),
     session_hash: getSessionHash(),
     count: partial.count ?? 1,
+    vital_name: partial.vital_name,
+    vital_rating: partial.vital_rating,
     opt_out: false,
   };
 }
@@ -250,17 +311,15 @@ function makeUuid(): string {
 
 // --- transmit ----------------------------------------------------------------
 
-function withinRateLimit(): boolean {
-  if (!state) return false;
-  const now = Date.now();
-  state.sentTimestamps = state.sentTimestamps.filter(
+function withinRateLimit(to: TargetState, now: number): boolean {
+  to.sentTimestamps = to.sentTimestamps.filter(
     (t) => now - t < RATE_LIMIT_WINDOW_MS
   );
-  return state.sentTimestamps.length < RATE_LIMIT_MAX;
+  return to.sentTimestamps.length < RATE_LIMIT_MAX;
 }
 
 /**
- * Identity of an incident for the burst throttle: what makes two "the same".
+ * Identity of an event for the burst throttle: what makes two "the same".
  * The top scrubbed frame and the route keep distinct errors of one class
  * apart; an HTTP-status failure has no frames, so a burst of one status on one
  * path from one route still collapses.
@@ -273,65 +332,113 @@ function signatureOf(event: ClientTelemetryEvent): string {
     event.request_host ?? "",
     event.request_path_tmpl ?? "",
     event.error_message_norm ?? "",
+    event.vital_name ?? "",
+    event.vital_rating ?? "",
     event.route_template,
     top ? `${top.symbol ?? ""}@${top.file ?? ""}:${top.line ?? ""}` : "",
   ].join("|");
 }
 
+/** Give an incident to every target. Each decides for itself whether to send. */
 function transmit(event: ClientTelemetryEvent): void {
   if (!state) return;
-  if (state.tripped) return; // circuit breaker open
+  for (const to of state.targets) transmitTo(to, event);
+}
+
+function transmitTo(to: TargetState, event: ClientTelemetryEvent): void {
+  if (!state) return;
+  if (to.tripped) return; // circuit breaker open
   const now = Date.now();
-  if (now < state.rateLimitedUntil) return; // ingest told us to back off
-  if (!withinRateLimit()) return;
-  if (Math.random() > state.sampleRate) return; // sampling
-  if (!state.throttle.admit(signatureOf(event), now)) return; // identical burst
+  if (now < to.rateLimitedUntil) return; // ingest told us to back off
+  if (!withinRateLimit(to, now)) return;
+  const { eventSampleRate } = to.target;
+  if (eventSampleRate !== undefined && Math.random() > eventSampleRate) return;
+  if (!to.throttle.admit(signatureOf(event), now)) return; // identical burst
 
-  state.sentTimestamps.push(now);
-  // DSN-mode: serialize a Sentry envelope sent as text/plain (CORS-safelisted →
-  // no preflight; auth rides in the envelope header's dsn field). Generic mode:
-  // the raw scrubbed-event JSON to the configured ingest URL (the §3.3 contract).
-  const dsnMode = state.dsn !== null;
-  const body = dsnMode
-    ? toSentryEnvelope(event, state.dsn as string)
-    : JSON.stringify(event);
-  const contentType = dsnMode ? "text/plain;charset=UTF-8" : "application/json";
-  const url = state.transmitUrl;
-
-  // While the page is hiding a fetch may never complete, so hand the envelope
-  // to sendBeacon. Its ``true`` means only "queued": the ingest's answer is
-  // unobservable, so it is neither success nor failure for the breaker.
-  if (state.pageHiding && queueViaSendBeacon(url, body, contentType)) return;
-
-  // The live-page transport: a keepalive fetch whose answer we read, so
-  // Sentry's 429 reaches the rate limiter and a non-2xx reaches the breaker.
+  to.sentTimestamps.push(now);
   // A rejection is an UNKNOWN outcome: the network or the keepalive body quota
   // may have stopped the request before it left, but a CORS-blocked read of an
   // answer the ingest already accepted rejects with the same TypeError, and
   // the two cannot be told apart. So it is never re-sent (that could duplicate
   // an event), it opens the conservative backoff window, and it counts toward
-  // the breaker so a sustained outage stops the beacon. The trailing catch
+  // the breaker so a sustained outage stops the target. The trailing catch
   // keeps a throw in our own handlers from becoming an unhandled rejection
   // that this beacon would then capture about itself.
   try {
-    fetchKeepalive(url, body, contentType)
-      .then(onIngestResponse, onUnknownOutcome)
+    to.target
+      .send(event, { fetch: state.originalFetch, pageHiding: state.pageHiding })
+      ?.then(
+        (res) => onIngestResponse(to, res),
+        () => onUnknownOutcome(to)
+      )
       .catch(() => {
         /* never let the beacon's own bookkeeping surface as an incident */
       });
   } catch {
-    onUnknownOutcome();
+    onUnknownOutcome(to);
   }
 }
 
 /** A send whose outcome could not be observed: back off, and count it. */
-function onUnknownOutcome(): void {
-  if (!state) return;
-  state.rateLimitedUntil = Math.max(
-    state.rateLimitedUntil,
+function onUnknownOutcome(to: TargetState): void {
+  to.rateLimitedUntil = Math.max(
+    to.rateLimitedUntil,
     Date.now() + DEFAULT_RATE_LIMIT_BACKOFF_MS
   );
-  onTransmitFailure();
+  onTransmitFailure(to);
+}
+
+/** The configured Sentry address, or ``""``. */
+function sentryIngestUrl(): string {
+  return process.env.NEXT_PUBLIC_TELEMETRY_INGEST_URL?.trim() ?? "";
+}
+
+/** The Sentry target, or ``null`` when the build has no address for it. */
+function createSentryTarget(): TelemetryTarget | null {
+  const ingestUrl = sentryIngestUrl();
+  if (!ingestUrl) return null;
+
+  // Vendor detection: if the ingest URL parses as a Sentry DSN, serialize a
+  // Sentry envelope sent as text/plain (CORS-safelisted → no preflight; auth
+  // rides in the envelope header's dsn field). Otherwise the raw scrubbed-event
+  // JSON to the configured URL (the §3.3 contract).
+  const dsn = parseDsn(ingestUrl) ? ingestUrl : null;
+  const url = (dsn && envelopeEndpoint(dsn)) || ingestUrl;
+  const contentType = dsn ? "text/plain;charset=UTF-8" : "application/json";
+
+  const sampleRateRaw = process.env.NEXT_PUBLIC_TELEMETRY_SAMPLE_RATE;
+  return {
+    url,
+    eventSampleRate: sampleRateRaw
+      ? Math.max(0, Math.min(1, Number(sampleRateRaw) || DEFAULT_SAMPLE_RATE))
+      : DEFAULT_SAMPLE_RATE,
+    send(event, page) {
+      const body = dsn ? toSentryEnvelope(event, dsn) : JSON.stringify(event);
+      // While the page is hiding a fetch may never complete, so hand the
+      // envelope to sendBeacon. Its ``true`` means only "queued": the ingest's
+      // answer is unobservable, so it is neither success nor failure for the
+      // breaker.
+      if (page.pageHiding && queueViaSendBeacon(url, body, contentType)) {
+        return null;
+      }
+      // The live-page transport: a keepalive fetch whose answer we read, so
+      // Sentry's 429 reaches the rate limiter and a non-2xx the breaker.
+      return page.fetch(url, {
+        method: "POST",
+        body,
+        keepalive: true,
+        // text/plain (DSN mode) is a CORS-safelisted content type, so this POST
+        // is a "simple" request — no preflight against the ingest. Whether the
+        // ingest's CORS answer exposes its rate-limit headers to this page is
+        // unmeasured; when it does not, a 429 falls back to the 60 s default.
+        headers: { "Content-Type": contentType },
+        // No credentials — the ingest origin is decoupled from the app (§3.3)
+        // and we never want to attach app cookies to telemetry.
+        credentials: "omit",
+        mode: "cors",
+      });
+    },
+  };
 }
 
 /** Hand an envelope to sendBeacon; true when the browser queued it. Unobserved. */
@@ -353,48 +460,23 @@ function queueViaSendBeacon(
   }
 }
 
-function fetchKeepalive(
-  url: string,
-  body: string,
-  contentType: string
-): Promise<Response> {
-  // Use the ORIGINAL fetch (captured before we wrapped it) so our own beacon
-  // POST never re-enters the fetch wrapper / observes itself.
-  const f = state?.originalFetch ?? fetch;
-  return f(url, {
-    method: "POST",
-    body,
-    keepalive: true,
-    // text/plain (DSN mode) is a CORS-safelisted content type, so this POST
-    // is a "simple" request — no preflight against the ingest. Whether the
-    // ingest's CORS answer exposes its rate-limit headers to this page is
-    // unmeasured; when it does not, a 429 falls back to the 60 s default.
-    headers: { "Content-Type": contentType },
-    // No credentials — the ingest origin is decoupled from the app (§3.3) and
-    // we never want to attach app cookies to telemetry.
-    credentials: "omit",
-    mode: "cors",
-  });
-}
-
 /**
  * Classify the ingest's answer. A rate-limit signal opens the backoff window
  * whatever the status. A 2xx is success; a 429 is neither (the ingest is up
  * and told us to wait, which the window already honours); any other status
  * is a failure for the breaker.
  */
-function onIngestResponse(res: Response): void {
-  if (!state) return;
+function onIngestResponse(to: TargetState, res: Response): void {
   const backoffMs = rateLimitBackoffMs(res);
   if (backoffMs !== null) {
-    state.rateLimitedUntil = Math.max(
-      state.rateLimitedUntil,
+    to.rateLimitedUntil = Math.max(
+      to.rateLimitedUntil,
       Date.now() + Math.min(backoffMs, MAX_RATE_LIMIT_BACKOFF_MS)
     );
   }
   if (res.status === 429) return;
-  if (res.status >= 200 && res.status < 300) onTransmitSuccess();
-  else onTransmitFailure();
+  if (res.status >= 200 && res.status < 300) to.consecutiveFailures = 0;
+  else onTransmitFailure(to);
 }
 
 /**
@@ -405,7 +487,7 @@ function onIngestResponse(res: Response): void {
  * comma-separated, categories semicolon-separated, empty categories = all)
  * wins when present; else on a 429 ``Retry-After`` (delta-seconds or an
  * HTTP-date); else on a 429 a conservative 60 s default, which also covers a
- * 429 whose headers CORS hides from this page. The beacon sends only error
+ * 429 whose headers CORS hides from this page. Sentry is sent only error
  * events, so only groups that cover the ``error`` category (or every
  * category) apply. The precedence follows Sentry's documented header format;
  * it has not been measured against the live ingest. The caller caps the
@@ -439,17 +521,9 @@ function parseRetryAfterMs(header: string | null): number {
   return DEFAULT_RATE_LIMIT_BACKOFF_MS;
 }
 
-function onTransmitSuccess(): void {
-  if (!state) return;
-  state.consecutiveFailures = 0;
-}
-
-function onTransmitFailure(): void {
-  if (!state) return;
-  state.consecutiveFailures += 1;
-  if (state.consecutiveFailures >= CIRCUIT_BREAKER_THRESHOLD) {
-    state.tripped = true;
-  }
+function onTransmitFailure(to: TargetState): void {
+  to.consecutiveFailures += 1;
+  if (to.consecutiveFailures >= CIRCUIT_BREAKER_THRESHOLD) to.tripped = true;
 }
 
 // --- the central capture path ------------------------------------------------
@@ -636,18 +710,57 @@ export function captureReactError(error: Error, componentStack?: string): void {
   });
 }
 
-function installFetchWrapper(): void {
-  if (!state || typeof window === "undefined") return;
-  const original = window.fetch.bind(window);
-  state.originalFetch = original;
+/**
+ * Report a sign-in, or the linking of a second account, that came back to
+ * ``/auth/callback`` and failed: ``idp_error`` when the identity provider
+ * returned an error, ``exchange_failed`` when it returned a code and this page
+ * could not finish from there. The page does not call this for
+ * ``access_denied``, which is what a person declining looks like.
+ * Only Sentry is told which of the two it was.
+ *
+ * No-op when the beacon is not installed, so the page can call it
+ * unconditionally.
+ */
+export function captureAuthCallbackFailure(
+  reason: "idp_error" | "exchange_failed"
+): void {
+  capture({
+    kind: "auth_callback_failure",
+    error_name: "AuthCallbackFailure",
+    error_message_norm: `AuthCallbackFailure:${reason}`,
+  });
+}
+
+/**
+ * Origin plus path of a request, or ``null`` when it is no URL. The host alone
+ * would not do to tell our own requests by: the in-house target is on this
+ * site's own host, where the app's same-origin requests go too.
+ */
+function endpointOf(rawUrl: string): string | null {
+  try {
+    const { origin, pathname } = new URL(rawUrl, window.location.origin);
+    return origin + pathname;
+  } catch {
+    return null;
+  }
+}
+
+function installFetchWrapper(installed: BeaconState): void {
+  const original = installed.originalFetch;
 
   const wrapped: typeof fetch = async (input, init) => {
     const url = requestUrlOf(input);
-    const host = scrubHost(url);
-    // NEVER observe our OWN beacon traffic (avoid feedback loops + self-noise).
-    if (state && host && state.ingestHost && host === state.ingestHost) {
+    const endpoint = endpointOf(url);
+    if (
+      // Uninstalled, yet still called: a wrapper put on after ours holds it.
+      state !== installed ||
+      // NEVER observe our OWN beacon traffic (feedback loops + self-noise).
+      (endpoint !== null &&
+        installed.targets.some((to) => to.endpoint === endpoint))
+    ) {
       return original(input as RequestInfo, init);
     }
+    const host = scrubHost(url);
     try {
       const res = await original(input as RequestInfo, init);
       // A successful network round-trip. Surface only error statuses, and only
@@ -717,6 +830,7 @@ function installFetchWrapper(): void {
       throw err; // re-throw — we observe, never swallow the app's error
     }
   };
+  installed.wrappedFetch = wrapped;
   window.fetch = wrapped;
 }
 
@@ -757,58 +871,10 @@ function requestUrlOf(input: RequestInfo | URL): string {
 
 // --- install / teardown ------------------------------------------------------
 
-/**
- * Install the beacon. NO-OP unless the counsel-gated flag is on AND the user is
- * not opted out (GPC/DNT). Idempotent — a second call while installed is a
- * no-op. Returns ``true`` if listeners were installed, ``false`` otherwise.
- */
-export function installBeacon(): boolean {
-  // --- the hard gate (see file header — counsel-review gate) ---
-  if (!isBeaconEnabled()) return false;
-  if (typeof window === "undefined") return false; // SSR no-op
-  if (isOptedOut()) return false; // GPC/DNT → drop at source, install nothing
-  if (state?.installed) return true; // idempotent
-
-  const ingestUrl = process.env.NEXT_PUBLIC_TELEMETRY_INGEST_URL;
-  // CRITICAL: a dedicated ingest origin, NEVER derived from NEXT_PUBLIC_API_URL
-  // (§3.3 sensor integrity). With no dedicated ingest URL configured we install
-  // NOTHING — we will not fall back to the app API.
-  if (!ingestUrl || !ingestUrl.trim()) return false;
-
-  // Vendor detection: if the ingest URL parses as a Sentry DSN, switch to the
-  // Sentry-envelope transport; otherwise keep the generic raw-JSON contract.
-  const trimmedIngestUrl = ingestUrl.trim();
-  const parsedDsn = parseDsn(trimmedIngestUrl);
-  const dsn = parsedDsn ? trimmedIngestUrl : null;
-  const transmitUrl =
-    (dsn && envelopeEndpoint(trimmedIngestUrl)) || trimmedIngestUrl;
-
-  // Self-observation exclusion host: the DSN's ingest host in DSN-mode (so the
-  // fetch wrapper never observes our own envelope POST), else the ingest URL host.
-  let ingestHost: string | null = null;
-  if (parsedDsn) {
-    ingestHost = parsedDsn.host;
-  } else {
-    try {
-      ingestHost = new URL(trimmedIngestUrl).host;
-    } catch {
-      ingestHost = null;
-    }
-  }
-
-  const sampleRateRaw = process.env.NEXT_PUBLIC_TELEMETRY_SAMPLE_RATE;
-  const sampleRate = sampleRateRaw
-    ? Math.max(0, Math.min(1, Number(sampleRateRaw) || DEFAULT_SAMPLE_RATE))
-    : DEFAULT_SAMPLE_RATE;
-
-  state = {
-    installed: true,
-    ingestUrl: trimmedIngestUrl,
-    transmitUrl,
-    dsn,
-    ingestHost,
-    release: resolveRelease(),
-    sampleRate,
+function withOwnLimits(target: TelemetryTarget): TargetState {
+  return {
+    target,
+    endpoint: endpointOf(target.url),
     sentTimestamps: [],
     consecutiveFailures: 0,
     tripped: false,
@@ -817,20 +883,55 @@ export function installBeacon(): boolean {
       windowMs: SIGNATURE_THROTTLE_MS,
       max: SIGNATURE_THROTTLE_MAX,
     }),
+  };
+}
+
+/**
+ * Install the beacon. NO-OP unless the kill switch is on, this browser is not
+ * opted out, and a target has an address (the in-house one counts only when
+ * this page load is sampled). Idempotent — a second call while installed is a
+ * no-op. Returns ``true`` if listeners were installed, ``false`` otherwise.
+ */
+export function installBeacon(): boolean {
+  if (!isBeaconEnabled()) return false; // the operator's kill switch
+  if (typeof window === "undefined") return false; // SSR no-op
+  if (isOptedOut()) return false; // drop at source, install nothing
+  if (state?.installed) return true; // idempotent
+
+  const sentry = createSentryTarget();
+  const inhouse = createInhouseTarget();
+  // With no dedicated address configured we install NOTHING — we will not fall
+  // back to the app API (§3.3 sensor integrity).
+  if (!sentry && !inhouse) return false;
+  const inhouseState = inhouse && withOwnLimits(inhouse);
+
+  const installed: BeaconState = {
+    installed: true,
+    targets: [sentry && withOwnLimits(sentry), inhouseState].filter(
+      (to) => to !== null
+    ),
+    release: resolveRelease(),
     pageHiding: false,
+    originalFetch: window.fetch.bind(window),
+    prevFetch: window.fetch,
+    wrappedFetch: null,
     prevOnError: window.onerror ?? null,
+    onError: null,
     prevOnRejection: null,
-    originalFetch: null,
     cspListener: null,
     pageHideListener: null,
     pageShowListener: null,
   };
+  state = installed;
 
   // window.onerror — chain to any previous handler.
-  const prevOnError = window.onerror;
-  window.onerror = function (message, source, lineno, colno, error) {
+  const { prevOnError } = installed;
+  installed.onError = function (message, source, lineno, colno, error) {
     try {
-      handleWindowError(message, source, lineno, colno, error);
+      // Unless uninstalled and still called by a handler put on after ours.
+      if (state === installed) {
+        handleWindowError(message, source, lineno, colno, error);
+      }
     } catch {
       /* never let the beacon break the app */
     }
@@ -839,6 +940,7 @@ export function installBeacon(): boolean {
     }
     return false;
   };
+  window.onerror = installed.onError;
 
   // unhandledrejection
   const rejectionListener = (ev: PromiseRejectionEvent) => {
@@ -862,8 +964,7 @@ export function installBeacon(): boolean {
   state.cspListener = cspListener;
   document.addEventListener("securitypolicyviolation", cspListener);
 
-  // Page lifecycle: while hiding, only sendBeacon can still deliver; a
-  // bfcache restore (pageshow) returns to the observed fetch transport.
+  // Page lifecycle: a bfcache restore (pageshow) undoes a pagehide.
   const pageHideListener = () => {
     if (state) state.pageHiding = true;
   };
@@ -876,19 +977,34 @@ export function installBeacon(): boolean {
   window.addEventListener("pageshow", pageShowListener);
 
   // fetch wrapper (fetch / CORS / network failures)
-  installFetchWrapper();
+  installFetchWrapper(installed);
+
+  // Page signals go to the in-house target alone: Sentry is for incidents.
+  if (inhouseState) {
+    startPageSignals(currentRouteTemplate(), (signal) => {
+      if (isOptedOut()) return; // it may have flipped since install
+      transmitTo(
+        inhouseState,
+        buildEvent({ ...signal, error_name: "", error_message_norm: "" })
+      );
+    });
+  }
 
   return true;
 }
 
 /**
- * Tear down the beacon (restore wrapped globals + remove listeners). Primarily
- * for tests / hot-reload; production installs once and leaves it.
+ * Tear down the beacon: remove its listeners, and put back the globals it
+ * wrapped. Switching reporting off does this on a live page, where other code
+ * may have wrapped the same globals since, as the UI Bridge SDK and the dev
+ * logger wrap ``fetch``. Then ours is inside theirs, and restoring would
+ * discard theirs, so it stays where it is and passes everything through.
  */
 export function uninstallBeacon(): void {
   if (!state) return;
+  stopPageSignals();
   if (typeof window !== "undefined") {
-    if (state.originalFetch) window.fetch = state.originalFetch;
+    if (window.fetch === state.wrappedFetch) window.fetch = state.prevFetch;
     if (state.prevOnRejection)
       window.removeEventListener("unhandledrejection", state.prevOnRejection);
     if (state.cspListener)
@@ -900,7 +1016,7 @@ export function uninstallBeacon(): void {
       window.removeEventListener("pagehide", state.pageHideListener);
     if (state.pageShowListener)
       window.removeEventListener("pageshow", state.pageShowListener);
-    window.onerror = state.prevOnError;
+    if (window.onerror === state.onError) window.onerror = state.prevOnError;
   }
   state = null;
 }
@@ -909,3 +1025,20 @@ export function uninstallBeacon(): void {
 export function __isInstalledForTests(): boolean {
   return !!state?.installed;
 }
+/**
+ * What the opt-out control does: switch reporting on or off, on this page at
+ * once and on later ones if the browser keeps the setting.
+ */
+export function setReporting(on: boolean): void {
+  // Before storage is touched, so off means off whatever the browser answers.
+  if (!on) uninstallBeacon();
+  try {
+    if (on) window.localStorage.removeItem(TELEMETRY_OPT_OUT_KEY);
+    else window.localStorage.setItem(TELEMETRY_OPT_OUT_KEY, "1");
+  } catch {
+    // Storage is refused: read back below, like any other write.
+  }
+  offUntilReload = !on && !optOutSaved();
+  if (on) installBeacon();
+}
+

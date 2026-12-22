@@ -24,7 +24,8 @@
  * BUILD time as well as at runtime: `next.config.mjs` bakes its proxy
  * rewrites from them when the build loads the config (the same rule, mirrored
  * in `config/backend-rewrite.mjs`), while the route handlers read them per
- * request.
+ * request. `TELEMETRY_INGEST_UPSTREAM` is read at build time alone, for one
+ * such rewrite.
  */
 
 /** The service bases this resolver knows. */
@@ -32,6 +33,7 @@ export type EndpointName =
   | "api"
   | "backend"
   | "coord"
+  | "telemetry"
   | "runner"
   | "llama_swap"
   | "runner_db";
@@ -65,6 +67,13 @@ const ENDPOINTS: Record<EndpointName, EndpointSpec> = {
     envVar: "COORD_URL",
     label: "coord service",
     devDefault: "http://localhost:9870",
+  },
+  // No alternate variable: the beacon reports a wrong API address, so its own
+  // must never be derived from one.
+  telemetry: {
+    envVar: "TELEMETRY_INGEST_UPSTREAM",
+    label: "telemetry ingest",
+    devDefault: "http://localhost:8000",
   },
   runner: {
     envVar: "QONTINUI_RUNNER_URL",

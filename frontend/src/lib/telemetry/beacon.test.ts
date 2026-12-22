@@ -22,7 +22,7 @@ function clearOptOut() {
   });
 }
 
-describe("beacon enable gate (counsel-review gate)", () => {
+describe("beacon enable gate (the operator's kill switch)", () => {
   beforeEach(() => {
     uninstallBeacon();
     clearOptOut();
@@ -347,7 +347,7 @@ describe("Sentry DSN-mode transport", () => {
     expect(parsed.request_host).toBe("web.staging.qontinui.io");
   });
 
-  it("self-observation exclusion uses the DSN host (never observes its own envelope POST)", async () => {
+  it("self-observation exclusion uses the envelope endpoint (never observes its own envelope POST)", async () => {
     vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", DSN);
     installFetchCapture();
     installBeacon();

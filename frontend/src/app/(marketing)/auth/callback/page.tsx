@@ -15,6 +15,7 @@ import {
 } from "@/services/auth/cognito-oauth";
 import { linkIdentity } from "@/lib/api/identities";
 import { createLogger } from "@/lib/logger";
+import { captureAuthCallbackFailure } from "@/lib/telemetry/beacon";
 
 const logger = createLogger("AuthCallback");
 
@@ -51,6 +52,12 @@ function AuthCallbackContent() {
       // The hosted UI can redirect back with an error (e.g. user cancelled or
       // an IdP-side failure) instead of a code.
       if (oauthError) {
+        // `access_denied` is how a provider says that the person declined:
+        // their choice, not a failure to report. It can also be the provider's
+        // own refusal (RFC 6749 §4.1.2.1), which looks the same from here.
+        if (oauthError !== "access_denied") {
+          captureAuthCallbackFailure("idp_error");
+        }
         setStatus("error");
         setErrorMessage(
           oauthErrorDescription || `Sign-in was not completed (${oauthError}).`
@@ -121,6 +128,8 @@ function AuthCallbackContent() {
         const dest = next ?? "/admin/coord";
         router.replace(dest);
       } catch (error: unknown) {
+        // First, while the page is still on this route.
+        captureAuthCallbackFailure("exchange_failed");
         consumePkceState();
         logger.error("Cognito callback failed:", error);
 
