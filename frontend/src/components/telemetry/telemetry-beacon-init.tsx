@@ -14,13 +14,36 @@
  * Mounted as a sibling of ``DevDebugInit`` / ``SpecCiInit`` in the root layout.
  */
 
+import {
+  useParams,
+  usePathname,
+  useSelectedLayoutSegments,
+} from "next/navigation";
 import { useReportWebVitals } from "next/web-vitals";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
-import { installBeacon, isBeaconEnabled } from "@/lib/telemetry/beacon";
+import {
+  installBeacon,
+  isBeaconEnabled,
+  setPage,
+} from "@/lib/telemetry/beacon";
 import { reportWebVital } from "@/lib/telemetry/page-signals";
 
+/**
+ * What Next calls the page it shows for an address that matches none. Such an
+ * address has no parameters, so nothing says which parts of it are names.
+ */
+const NOT_FOUND = "/_not-found";
+
 export function TelemetryBeaconInit() {
+  const pathname = usePathname();
+  const params = useParams();
+  const unmatched = useSelectedLayoutSegments()?.[0] === NOT_FOUND;
+  const page = unmatched ? NOT_FOUND : pathname;
+  // A layout effect runs before every ordinary one, so the page is known before
+  // anything installs the beacon: the effect below, or the opt-out control.
+  useLayoutEffect(() => setPage(page, params), [page, params]);
+
   useEffect(() => {
     // installBeacon() is internally gated (flag + opt-out + SSR guard) and
     // idempotent. When disabled it returns immediately without side effects.

@@ -6,7 +6,15 @@
  */
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   __isInstalledForTests,
@@ -15,6 +23,13 @@ import {
 } from "@/lib/telemetry/beacon";
 
 import { TelemetryOptOutToggle } from "./telemetry-opt-out-toggle";
+
+// The page the router shows, for the component that tells the beacon about it.
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/overview/wiki/salary-review",
+  useParams: () => ({ slug: "salary-review" }),
+  useSelectedLayoutSegments: () => ["(app)"],
+}));
 
 const OPT_OUT_KEY = "qontinui.telemetry.optOut";
 const DSN = "https://abc123def456@o4509.ingest.de.sentry.io/1234567";
@@ -176,6 +191,30 @@ describe("what a click does", () => {
     expect(__isInstalledForTests()).toBe(true);
     expect(stateText()).toBe(ON);
   });
+});
+
+it("when it is what installs the beacon, the page's names are known by then", async () => {
+  vi.resetModules(); // a page load of its own: each sends one page_view
+  const control = await import("./telemetry-opt-out-toggle");
+  const { TelemetryBeaconInit } = await import("./telemetry-beacon-init");
+  const beacon = await import("@/lib/telemetry/beacon");
+  onTestFinished(() => beacon.uninstallBeacon());
+  const network = vi.mocked(window.fetch);
+
+  // The harder order: the control's effects run before the other component's.
+  // In the root layout they run after them.
+  render(
+    <>
+      <control.TelemetryOptOutToggle />
+      <TelemetryBeaconInit />
+    </>
+  );
+  const sent = network.mock.calls.map(([, init]) =>
+    JSON.parse(String(init?.body))
+  );
+  expect(sent.map((event) => [event.kind, event.route_template])).toEqual([
+    ["page_view", "/overview/wiki/:id"],
+  ]);
 });
 
 describe("the setting changed in another tab", () => {

@@ -10,6 +10,7 @@
  */
 
 import { readFileSync } from "fs";
+import { NEXT_RSC_UNION_QUERY } from "next/dist/client/components/app-router-headers";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -60,17 +61,24 @@ interface Network {
   inhouseAnswer: () => Response;
   /** May reject, as a blocked request does, or throw at once. */
   sentryAnswer: () => Response | Promise<Response>;
-  appAnswer: () => Response;
+  appAnswer: () => Response | Promise<Response>;
 }
 
 let net: Network;
 let beacon: Beacon | null = null;
 
-/** A fresh page load, with the beacon module loaded and nothing installed. */
-async function pageLoad(): Promise<Beacon> {
+/**
+ * A fresh page load, with the beacon module loaded, told the page as the root
+ * layout tells it, and nothing installed.
+ */
+async function pageLoad(
+  pathname = "/projects/42",
+  params: Record<string, string> = { projectId: "42" }
+): Promise<Beacon> {
   beacon?.uninstallBeacon();
   vi.resetModules();
   beacon = await import("./beacon");
+  beacon.setPage(pathname, params);
   return beacon;
 }
 
@@ -105,7 +113,6 @@ beforeEach(() => {
   browserSignal("globalPrivacyControl", undefined);
   browserSignal("doNotTrack", null);
   window.localStorage.clear();
-  window.history.replaceState(null, "", "/projects/42?tab=files");
   vi.stubEnv("NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED", "1");
   vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", "");
   vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INHOUSE_PATH", PATH);
@@ -262,9 +269,96 @@ describe("the in-house target", () => {
     expect(kinds()).toEqual(["page_view", undefined]);
   });
 
+  it("names in the page's address reach neither target, in its route or a request", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", DSN);
+    const { installBeacon } = await pageLoad("/overview/wiki/salary-review", {
+      slug: "salary-review",
+    });
+    installBeacon();
+    await appRequest("/api/v1/wiki/pages/salary-review");
+
+    expect(net.inhouse.map((s) => s.event.route_template)).toEqual([
+      "/overview/wiki/:id",
+      "/overview/wiki/:id",
+    ]);
+    expect(net.sentry).toHaveLength(1);
+    expect(net.sentry[0]).toContain("/api/v1/wiki/pages/:id");
+    expect(net.sentry[0]).not.toContain("salary");
+  });
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ["is answered with a 504", () => new Response("{}", { status: 504 })],
+    ["is never answered", () => Promise.reject(new TypeError("no network"))],
+    [
+      "has an answer the page may not read",
+      () =>
+        Object.defineProperties(new Response(), {
+          ok: { value: false },
+          status: { value: 0 },
+          type: { value: "opaque" },
+        }),
+    ],
+  ])(
+    "nor when a request %s, or tried again, after the visitor has left",
+    async (_how, fail) => {
+      vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", DSN);
+      const { installBeacon, setPage } = await pageLoad(
+        "/overview/wiki/salary-review",
+        { slug: "salary-review" }
+      );
+      installBeacon();
+      let end!: () => void;
+      net.appAnswer = () =>
+        new Promise((resolve) => (end = () => resolve(fail())));
+      const ask = () =>
+        window.fetch("/api/v1/wiki/pages/salary-review").catch(() => {});
+      const asked = ask();
+      setPage("/settings", {});
+      end();
+      await asked;
+      net.appAnswer = fail;
+      await ask();
+      await settle();
+
+      // The first failure belongs to the page that asked.
+      expect(net.inhouse.map((s) => s.event.route_template)).toEqual([
+        "/overview/wiki/:id",
+        "/overview/wiki/:id",
+        "/settings",
+      ]);
+      expect(net.sentry).toHaveLength(2);
+      for (const envelope of net.sentry) {
+        expect(envelope).toContain("/api/v1/wiki/pages/:id");
+        expect(envelope).not.toContain("salary");
+      }
+    }
+  );
+
+  it("nor when the router's own request for a page fails", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", DSN);
+    const { installBeacon } = await pageLoad("/overview", {});
+    installBeacon();
+    const query = `theme=dark&${NEXT_RSC_UNION_QUERY}=1a2b3`;
+    await appRequest(`/overview/wiki/salary-review?${query}`);
+
+    expect(net.sentry).toHaveLength(1);
+    expect(net.sentry[0]).toContain('"/:page"');
+    expect(net.sentry[0]).not.toContain("salary");
+  });
+
+  it("a route keeps a word that was the name of an earlier page", async () => {
+    const { installBeacon, setPage } = await pageLoad(
+      "/overview/wiki/settings",
+      { slug: "settings" }
+    );
+    setPage("/settings", {});
+    installBeacon();
+    await settle();
+    expect(net.inhouse[0]!.event.route_template).toBe("/settings");
+  });
+
   it("cuts a route to the 200 characters the ingest accepts", async () => {
-    window.history.replaceState(null, "", "/a%20b".repeat(60));
-    const { installBeacon } = await pageLoad();
+    const { installBeacon } = await pageLoad("/a%20b".repeat(60));
     installBeacon();
     await settle();
     expect(net.inhouse[0]!.event.route_template).toHaveLength(200);
@@ -421,10 +515,10 @@ describe("sampling is decided once per page load", () => {
 
 describe("web vitals", () => {
   it("sends LCP, INP and CLS as ratings, on the route of the page_view", async () => {
-    const { installBeacon } = await pageLoad();
+    const { installBeacon, setPage } = await pageLoad();
     installBeacon();
     // A client-side navigation: the vitals are still about the first document.
-    window.history.pushState(null, "", "/settings");
+    setPage("/settings", {});
     const { reportWebVital } = await pageSignals();
     for (const [name, value, rating] of [
       ["LCP", 3000, "needs-improvement"],
@@ -549,7 +643,8 @@ describe("captureAuthCallbackFailure", () => {
   it("reports to both targets, and does nothing when nothing is installed", async () => {
     vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", DSN);
     window.history.replaceState(null, "", "/auth/callback?error=server_error");
-    const { captureAuthCallbackFailure, installBeacon } = await pageLoad();
+    const { captureAuthCallbackFailure, installBeacon } =
+      await pageLoad("/auth/callback");
     captureAuthCallbackFailure("idp_error");
     await settle();
     expect([net.inhouse, net.sentry]).toEqual([[], []]);

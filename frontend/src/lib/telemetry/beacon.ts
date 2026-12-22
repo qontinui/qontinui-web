@@ -46,7 +46,9 @@ import { startPageSignals, stopPageSignals } from "./page-signals";
 import { resolveRelease } from "./release";
 import {
   browserFamily,
+  namesInRoute,
   normalizeErrorMessage,
+  type RouteParams,
   scrubFrame,
   scrubHost,
   scrubPathTemplate,
@@ -260,11 +262,36 @@ function isOwnBundleStack(
 
 // --- event construction ------------------------------------------------------
 
-/** The route the page is on now, as a template. */
-function currentRouteTemplate(): string {
-  if (typeof window === "undefined") return "/";
-  const { pathname = "/", origin = "" } = window.location ?? {};
-  return scrubPathTemplate(pathname, origin) ?? "/";
+/** The route of the page the router shows, as a template. */
+let shownRoute = "/";
+
+/**
+ * Every name the router has given as a route parameter since the page load. A
+ * request can fail, or be tried again, after the visitor has left the page it
+ * was for. A name in an address's query is not among them.
+ */
+const namesSeen = new Set<string>();
+
+/**
+ * Tell the beacon which page the router shows, on every navigation. People
+ * choose parts of many addresses (a wiki page's name, a session's), and only
+ * the router can tell those from the words of the route. The path comes from it
+ * as well, not from the address bar, which Back changes before the router does.
+ */
+export function setPage(pathname: string, params: RouteParams | null): void {
+  const names = namesInRoute(params);
+  for (const name of names) namesSeen.add(name);
+  shownRoute = scrubPathTemplate(pathname, undefined, names) ?? "/";
+}
+
+/**
+ * The path of a request, as a report may name it. The router asks for a page by
+ * that page's address (Next marks the request with ``_rsc``) before it says
+ * which parts of it are names, so there the path is left out.
+ */
+function reportedPath(url: string): string | undefined {
+  if (/[?&]_rsc=/.test(url)) return "/:page";
+  return scrubPathTemplate(url, undefined, namesSeen);
 }
 
 function buildEvent(
@@ -281,7 +308,7 @@ function buildEvent(
     release: state?.release ?? resolveRelease(),
     surface: "web",
     origin,
-    route_template: partial.route_template ?? currentRouteTemplate(),
+    route_template: partial.route_template ?? shownRoute,
     request_host: partial.request_host,
     request_path_tmpl: partial.request_path_tmpl,
     failure_class: partial.failure_class,
@@ -761,6 +788,13 @@ function installFetchWrapper(installed: BeaconState): void {
       return original(input as RequestInfo, init);
     }
     const host = scrubHost(url);
+    // The page that asks. The visitor may have left it when the answer comes.
+    const route_template = shownRoute;
+    const requestFields = () => ({
+      route_template,
+      request_host: host,
+      request_path_tmpl: reportedPath(url),
+    });
     try {
       const res = await original(input as RequestInfo, init);
       // A successful network round-trip. Surface only error statuses, and only
@@ -775,8 +809,7 @@ function installFetchWrapper(installed: BeaconState): void {
           kind: "fetch_failure",
           error_name: "HttpError",
           error_message_norm: `HttpError:${res.status}`,
-          request_host: host,
-          request_path_tmpl: scrubPathTemplate(url),
+          ...requestFields(),
           failure_class: res.status >= 500 ? "http_5xx" : "http_4xx",
           http_status: res.status,
         });
@@ -790,8 +823,7 @@ function installFetchWrapper(installed: BeaconState): void {
           kind: "cors_failure",
           error_name: "OpaqueResponse",
           error_message_norm: "OpaqueResponse:opaque",
-          request_host: host,
-          request_path_tmpl: scrubPathTemplate(url),
+          ...requestFields(),
           failure_class: "opaque",
         });
       }
@@ -822,8 +854,7 @@ function installFetchWrapper(installed: BeaconState): void {
           e?.name ?? "TypeError",
           e?.message
         ),
-        request_host: host,
-        request_path_tmpl: scrubPathTemplate(url),
+        ...requestFields(),
         failure_class: crossOrigin ? "cors" : "network",
         _rawStack: e?.stack,
       });
@@ -981,7 +1012,7 @@ export function installBeacon(): boolean {
 
   // Page signals go to the in-house target alone: Sentry is for incidents.
   if (inhouseState) {
-    startPageSignals(currentRouteTemplate(), (signal) => {
+    startPageSignals(shownRoute, (signal) => {
       if (isOptedOut()) return; // it may have flipped since install
       transmitTo(
         inhouseState,

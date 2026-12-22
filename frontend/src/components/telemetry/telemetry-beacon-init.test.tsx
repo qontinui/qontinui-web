@@ -3,11 +3,13 @@
  * the root layout, so what a page load does is pinned through it: the
  * abort/timeout contract (plan
  * 2026-11-23-an-exec-mode-pass-draws-an-unattributed-load-time-429, Phase 5),
- * and the in-house target with its page signals (plan
+ * and the in-house target, its page signals, and the names it leaves out of an
+ * address (plan
  * 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry,
  * Phase 7).
  */
 import { render } from "@testing-library/react";
+import { UNDERSCORE_NOT_FOUND_ROUTE } from "next/dist/shared/lib/constants";
 import { useReportWebVitals } from "next/web-vitals";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -20,6 +22,18 @@ vi.mock("next/web-vitals", async (original) => {
   const real = await original<typeof import("next/web-vitals")>();
   return { useReportWebVitals: vi.fn(real.useReportWebVitals) };
 });
+
+// The page the router shows. Outside a router the real hooks answer `null` too.
+let page: {
+  pathname: string;
+  params: Record<string, string>;
+  segments: string[];
+} | null = null;
+vi.mock("next/navigation", () => ({
+  usePathname: () => page?.pathname ?? null,
+  useParams: () => page?.params ?? null,
+  useSelectedLayoutSegments: () => page?.segments ?? null,
+}));
 
 const DSN = "https://abc123def456@o4509.ingest.de.sentry.io/1234567";
 const INGEST_HOST = "https://o4509.ingest.de.sentry.io";
@@ -47,11 +61,32 @@ beforeEach(() => {
 afterEach(() => {
   uninstallBeacon();
   vi.unstubAllEnvs();
+  page = null;
+  window.history.replaceState(null, "", "/");
 });
 
 const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 };
+
+/** A site with the in-house target alone: what it is sent, the app's API down. */
+function inhouseSite(): Array<Record<string, unknown>> {
+  vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", "");
+  vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INHOUSE_PATH", "/ingest");
+  const sent: Array<Record<string, unknown>> = [];
+  Object.defineProperty(window, "fetch", {
+    configurable: true,
+    writable: true,
+    value: vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== "/ingest") {
+        return new Response(null, { status: 503 });
+      }
+      sent.push(JSON.parse(String(init?.body)));
+      return new Response(null, { status: 204 });
+    }),
+  });
+  return sent;
+}
 
 it("TelemetryBeaconInit installs a beacon that skips aborts and reports timeouts", async () => {
   const ingest: string[] = [];
@@ -102,23 +137,23 @@ it("TelemetryBeaconInit installs a beacon that skips aborts and reports timeouts
 });
 
 it("TelemetryBeaconInit reports the page load, its web vitals and a failed request in-house", async () => {
-  vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", "");
-  vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INHOUSE_PATH", "/ingest");
-  const sent: Array<Record<string, unknown>> = [];
-  Object.defineProperty(window, "fetch", {
-    configurable: true,
-    writable: true,
-    value: vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) !== "/ingest") {
-        return new Response(null, { status: 503 });
-      }
-      sent.push(JSON.parse(String(init?.body)));
-      return new Response(null, { status: 204 });
-    }),
-  });
-
+  const sent = inhouseSite();
+  page = {
+    pathname: "/overview/wiki/salary-review",
+    params: { slug: "salary-review" },
+    segments: ["(app)", "overview", "wiki", "salary-review"],
+  };
   const { rerender } = render(<TelemetryBeaconInit />);
+  // A client-side navigation. The router percent-encodes `&` in a parameter.
+  page = {
+    pathname: "/admin/coord/computers/josh&co/logs",
+    params: { computerId: "josh%26co" },
+    segments: ["(app)", "admin", "coord", "computers", "josh%26co", "logs"],
+  };
   rerender(<TelemetryBeaconInit />);
+  // Back, which changes the address bar before the router follows.
+  window.history.replaceState(null, "", "/overview/wiki/salary-review");
+
   const callbacks = vi.mocked(useReportWebVitals).mock.calls.map(([f]) => f);
   // A new identity would make the hook register its observers again.
   expect(new Set(callbacks).size).toBe(1);
@@ -128,12 +163,33 @@ it("TelemetryBeaconInit reports the page load, its web vitals and a failed reque
   await settle();
 
   expect(
-    sent.map((e) => [e.kind, e.vital_name ?? e.request_host, e.vital_rating])
+    sent.map((e) => [e.kind, e.vital_name ?? e.request_host, e.route_template])
   ).toEqual([
-    ["page_view", undefined, undefined],
-    ["web_vital", "LCP", "good"],
-    ["fetch_failure", "api.qontinui.example", undefined],
+    ["page_view", undefined, "/overview/wiki/:id"],
+    ["web_vital", "LCP", "/overview/wiki/:id"],
+    [
+      "fetch_failure",
+      "api.qontinui.example",
+      "/admin/coord/computers/:id/logs",
+    ],
   ]);
+});
+
+it("TelemetryBeaconInit reports every address that matches no page as one route", async () => {
+  const sent = inhouseSite();
+  page = {
+    pathname: "/overview/wikis/salary-review",
+    params: {},
+    segments: [UNDERSCORE_NOT_FOUND_ROUTE],
+  };
+  render(<TelemetryBeaconInit />);
+  await window.fetch("https://api.qontinui.example/api/v1/operations/runners");
+  await settle();
+
+  expect(sent.at(-1)).toMatchObject({
+    kind: "fetch_failure",
+    route_template: "/_not-found",
+  });
 });
 
 it("with the kill switch off, TelemetryBeaconInit observes and sends nothing", async () => {

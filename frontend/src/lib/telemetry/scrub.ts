@@ -53,11 +53,16 @@ export function scrubHost(
  * long opaque tokens) with ``:id`` placeholders. Conservative — when in
  * doubt, redact the segment (a stray un-templated id would leak PII).
  *
+ * A name gives itself away by nothing in its shape, so pass the ones an address
+ * has held (``namesInRoute``) as ``names``: they become ``:id`` too. They go by
+ * value, not by place: ``/overview/wiki/overview`` becomes ``/:id/wiki/:id``.
+ *
  * NEVER returns query or fragment. Returns ``undefined`` on unparseable input.
  */
 export function scrubPathTemplate(
   rawUrl: string,
-  baseOrigin?: string
+  baseOrigin?: string,
+  names?: ReadonlySet<string>
 ): string | undefined {
   if (!rawUrl) return undefined;
   let pathname: string;
@@ -76,18 +81,31 @@ export function scrubPathTemplate(
 
   const segments = pathname.split("/").map((seg) => {
     if (seg === "") return seg;
-    if (looksLikeIdentifier(seg)) return ":id";
-    return seg;
+    const text = fullyDecoded(seg);
+    return looksLikeIdentifier(text) || names?.has(text) ? ":id" : seg;
   });
   return segments.join("/") || "/";
 }
 
+/** A page's route parameters, as the router's ``useParams`` gives them. */
+export type RouteParams = Readonly<
+  Record<string, string | string[] | undefined>
+>;
+
 /**
- * Heuristic: does a path segment look like a per-request identifier (vs a
- * static route name)? Conservative toward redaction.
+ * What fills the parameters of the page's route: a wiki page's name in
+ * ``/overview/wiki/[slug]``, a session's in ``/sessions/[key]``.
  */
-function looksLikeIdentifier(seg: string): boolean {
-  const decoded = safeDecode(seg);
+export function namesInRoute(params: RouteParams | null): ReadonlySet<string> {
+  const names = Object.values(params ?? {}).flatMap((value) => value ?? []);
+  return new Set(names.map(fullyDecoded));
+}
+
+/**
+ * Heuristic: does a decoded path segment look like a per-request identifier (vs
+ * a static route name)? Conservative toward redaction.
+ */
+function looksLikeIdentifier(decoded: string): boolean {
   // numeric id
   if (/^\d+$/.test(decoded)) return true;
   // uuid
@@ -104,9 +122,14 @@ function looksLikeIdentifier(seg: string): boolean {
   return false;
 }
 
-function safeDecode(s: string): string {
+/**
+ * Decoded until nothing changes. The router gives a page its parameters still
+ * encoded, so a page that encodes one for a request has encoded it twice.
+ */
+function fullyDecoded(s: string): string {
   try {
-    return decodeURIComponent(s);
+    const decoded = decodeURIComponent(s);
+    return decoded === s ? s : fullyDecoded(decoded);
   } catch {
     return s;
   }
@@ -143,6 +166,13 @@ export function normalizeErrorMessage(
 }
 
 /**
+ * Where Next serves this site's scripts, and never a page. For a script inside a
+ * page's HTML the browser gives the page's address as the file, which is no
+ * bundle hint and may hold a name.
+ */
+const BUNDLE_PATH = "/_next/";
+
+/**
  * Scrub a single stack frame down to a symbol name + ``file:line`` (§3.2).
  * Strips any URL host/query from the file (keeps a bundle-relative hint only)
  * and drops ``eval``/inline/anonymous synthetic locations.
@@ -169,6 +199,7 @@ export function scrubFrame(frame: {
         // Already a bare path or unparseable — strip any query/fragment.
         file = frame.file.split(/[?#]/, 1)[0];
       }
+      if (!file?.startsWith(BUNDLE_PATH)) file = undefined;
     }
   }
   return {
