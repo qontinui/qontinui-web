@@ -235,18 +235,28 @@ export function deriveJobsHealth(
 }
 
 /**
+ * An `http(s)` URL that names a host. The backend decides (it also refuses a
+ * do-not-capture domain); this catches a mistyped entry before it is sent.
+ * The host is matched as written because `new URL` repairs `https:///x`.
+ */
+function isCaptureUrl(entry: string): boolean {
+  return /^https?:\/\/[^/?#\\]/i.test(entry) && URL.canParse(entry);
+}
+
+export interface ParsedUrlList {
+  urls: string[];
+  /** Entries that are not an http(s) URL with a host, as typed. */
+  invalid: string[];
+}
+
+/**
  * One URL per line or whitespace-separated; blanks and repeats collapse. A
  * comma is NOT a separator: it is legal inside a URL (a query value).
  */
-export function parseUrlList(text: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of text.split(/\s+/)) {
-    const url = raw.trim();
-    if (url && !seen.has(url)) {
-      seen.add(url);
-      out.push(url);
-    }
-  }
-  return out;
+export function parseUrlList(text: string): ParsedUrlList {
+  const entries = [...new Set(text.split(/\s+/).filter(Boolean))];
+  return {
+    urls: entries.filter(isCaptureUrl),
+    invalid: entries.filter((e) => !isCaptureUrl(e)),
+  };
 }

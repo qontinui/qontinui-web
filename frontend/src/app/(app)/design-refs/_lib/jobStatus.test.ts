@@ -142,17 +142,44 @@ describe("parseUrlList", () => {
       parseUrlList(
         "https://a.example\n\n  https://b.example \thttps://a.example\n"
       )
-    ).toEqual(["https://a.example", "https://b.example"]);
+    ).toEqual({
+      urls: ["https://a.example", "https://b.example"],
+      invalid: [],
+    });
   });
 
   it("keeps a comma inside a URL's query as part of that URL", () => {
     expect(
       parseUrlList(
         "https://a.example/search?tags=red,blue&x=1\nhttps://b.example"
-      )
+      ).urls
     ).toEqual([
       "https://a.example/search?tags=red,blue&x=1",
       "https://b.example",
     ]);
+  });
+
+  it.each([
+    "see",
+    "file:///etc/passwd",
+    "ftp://a.example",
+    "a.example/pricing",
+    "https://",
+    "https:///pricing",
+    "https://?q=1",
+  ])("sets aside %s, which is not an http(s) URL with a host", (entry) => {
+    expect(parseUrlList(`https://a.example ${entry}`)).toEqual({
+      urls: ["https://a.example"],
+      invalid: [entry],
+    });
+  });
+
+  it("accepts any scheme case, a port and an IP host", () => {
+    const urls = [
+      "HTTPS://A.example",
+      "http://a.example:8080",
+      "http://[::1]/",
+    ];
+    expect(parseUrlList(urls.join("\n"))).toEqual({ urls, invalid: [] });
   });
 });

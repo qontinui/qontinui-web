@@ -55,10 +55,11 @@ export function AddView({ jobs, onSubmitted }: AddViewProps) {
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<CaptureJobBatchResult | null>(null);
 
-  const urls = useMemo(() => parseUrlList(text), [text]);
+  const { urls, invalid } = useMemo(() => parseUrlList(text), [text]);
   const needsGoal = scope === "flow" && goal.trim() === "";
   const tooMany = urls.length > CAPTURE_JOB_BATCH_MAX_URLS;
-  const canSubmit = urls.length > 0 && !tooMany && !needsGoal && !busy;
+  const canSubmit =
+    urls.length > 0 && invalid.length === 0 && !tooMany && !needsGoal && !busy;
 
   // The submitted jobs, kept current from the page's poll so the derived tier
   // appears here without a second request.
@@ -129,6 +130,22 @@ export function AddView({ jobs, onSubmitted }: AddViewProps) {
                 : `${urls.length} URL${urls.length === 1 ? "" : "s"} — one job each.`}
           </span>
         </label>
+
+        {invalid.length > 0 && (
+          <div
+            role="status"
+            className="text-xs text-amber-300"
+            data-testid="design-refs-add-invalid"
+          >
+            Not a web address. Start each entry with http:// or https://, or
+            remove it to submit:
+            <ul className="mt-1 space-y-0.5 font-mono break-all">
+              {invalid.map((entry) => (
+                <li key={entry}>{entry}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-3">
           <label className="space-y-1">

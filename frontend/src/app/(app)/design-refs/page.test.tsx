@@ -99,6 +99,22 @@ describe("/design-refs", () => {
     expect(api.createCaptureJobs).not.toHaveBeenCalled();
   });
 
+  it("names an entry that is not a web address and does not submit it", async () => {
+    await renderPage();
+    fireEvent.change(screen.getByTestId("design-refs-add-urls"), {
+      target: { value: "https://a.example\nfile:///etc/passwd" },
+    });
+    expect(screen.getByTestId("design-refs-add-invalid")).toHaveTextContent(
+      "file:///etc/passwd"
+    );
+    expect(screen.getByTestId("design-refs-add-submit")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("design-refs-add-urls"), {
+      target: { value: "https://a.example" },
+    });
+    expect(screen.queryByTestId("design-refs-add-invalid")).toBeNull();
+    expect(screen.getByTestId("design-refs-add-submit")).toBeEnabled();
+  });
+
   it("creates one job per distinct URL and shows the tier as not derived yet", async () => {
     const created = [
       job({ id: "j1", url: "https://a.example", domain: "a.example" }),
