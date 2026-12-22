@@ -9,10 +9,20 @@
  * test starts the way a browser does.
  */
 
+import { readFileSync } from "fs";
+import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** What the build puts in the variable once the upstream resolves. */
 const PATH = "/api/v1/client-telemetry/events";
+
+/** The backend's published rule for a host: anything else is a 422. */
+const INGEST_HOST = new RegExp(
+  JSON.parse(
+    readFileSync(join(__dirname, "../api-client/openapi-schema.json"), "utf8")
+  ).paths[PATH].post.requestBody.content["application/json"].schema.properties
+    .request_host.anyOf[0].pattern
+);
 const DSN = "https://abc123def456@o4509.ingest.de.sentry.io/1234567";
 const SENTRY = "https://o4509.ingest.de.sentry.io";
 const OPT_OUT_KEY = "qontinui.telemetry.optOut";
@@ -216,6 +226,27 @@ describe("the in-house target", () => {
       failure_class: "http_5xx",
     });
   });
+
+  it.each([
+    // [the address the app called, the host the event carries]
+    ["https://${API_HOST}/v1/x", "__api_host_"],
+    ["https://{{api_host}}:8443/v1/x", "__api_host__:8443"],
+    ['https://"api.example.test"/v1/x', "_api.example.test_"],
+    ["https://backend_api:8000/v1/x", "backend_api:8000"],
+    ["https://[::1]:3001/v1/x", "[::1]:3001"],
+    [`https://${"a".repeat(254)}/v1/x`, undefined],
+  ])(
+    "a failed request to %s is reported with a host the ingest takes",
+    async (url, host) => {
+      const { installBeacon } = await pageLoad();
+      installBeacon();
+      await appRequest(url);
+
+      expect(kinds()).toEqual(["page_view", "fetch_failure"]);
+      expect(net.inhouse[1]!.event.request_host).toBe(host);
+      if (host !== undefined) expect(host).toMatch(INGEST_HOST);
+    }
+  );
 
   it("never observes its own posts, even one that fails", async () => {
     const { installBeacon } = await pageLoad();

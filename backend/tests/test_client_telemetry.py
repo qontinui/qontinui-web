@@ -302,11 +302,20 @@ async def test_route_template_loses_its_query_and_fragment(
         ("release", "rel-1\x00"),
         ("route_template", "/projects/:id\x00"),
         ("route_template", "/projects/\t:id"),
+        # A C1 control, and the two separators a line-oriented reader of the
+        # window splits on.
+        ("surface", "web\x85"),
+        ("release", "rel-1\u2028"),
+        ("route_template", "/projects/\u2029:id"),
         ("release", "r" * 101),
         ("route_template", "/users/someone@example.com"),
         ("route_template", "/" + "a" * 200),
         ("request_host", "API.example.test"),
         ("request_host", "api.example.test/path"),
+        ("request_host", "api.example.test:65536"),
+        # IPv6 comes bracketed from a browser, or it is not a host.
+        ("request_host", "2001:db8::1"),
+        ("request_host", "[2001:db8::1"),
         ("failure_class", "teapot"),
         ("session_hash", "0000000A"),
         ("session_hash", "123456789"),
@@ -336,6 +345,30 @@ async def test_an_invalid_field_is_refused_without_echoing_it(
         assert not [s for s in _strings_in(payload) if value in s]
         assert value not in response.text
     assert await _rows(telemetry_db) == []
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "api.example.test",
+        "localhost:3001",
+        "api.example.test:65535",
+        "[::1]:3001",
+        "[2001:db8::1]",
+        # A container's name: no valid host name, but a page that calls one has
+        # been given a wrong address, which is what the beacon is there to report.
+        "backend_api:8000",
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_host_the_ingest_takes_is_stored_unchanged(
+    client: httpx.AsyncClient, telemetry_db: AsyncSession, host: str
+) -> None:
+    """A refused host would lose the whole incident, so the beacon sends no other
+    kind (``inhouse-target.ts``)."""
+    response = await _post(client, _event(kind="fetch_failure", request_host=host))
+    assert response.status_code == 204, response.text
+    assert [row["request_host"] for row in await _rows(telemetry_db)] == [host]
 
 
 @pytest.mark.parametrize(
@@ -1827,15 +1860,20 @@ def _with_header_algorithm(token: str, algorithm: str) -> str:
     return f"{forged.decode('ascii')}.{payload}.{signature}"
 
 
+@pytest.mark.parametrize("character", ["\x00", "\x85", "\u2028", "\u2029"])
 @pytest.mark.parametrize("field", ["surface", "origin", "release"])
 @pytest.mark.asyncio
 async def test_the_window_refuses_a_control_character_in_a_filter(
-    client: httpx.AsyncClient, coord_key: Ed25519PrivateKey, field: str
+    client: httpx.AsyncClient,
+    coord_key: Ed25519PrivateKey,
+    field: str,
+    character: str,
 ) -> None:
     """A NUL in a filter would reach Postgres as a text parameter, which it
-    refuses: a 500. The filter is refused first."""
+    refuses: a 500. The filter is refused first, as are the three others tried
+    here, which the ingest stores in no field either."""
     values = {"surface": "web", "origin": "qontinui.io", "release": "rel-1"}
-    values[field] += "\x00"
+    values[field] += character
     response = await _window(client, _observer_token(coord_key), **values)
     assert response.status_code == 422, response.text
 
@@ -2201,7 +2239,7 @@ def test_the_stored_kinds_agree_with_the_migration_and_the_beacon() -> None:
     union = re.search(r"export type ClientTelemetryKind =(?P<body>[^;]+);", source)
     assert union is not None, f"ClientTelemetryKind not found in {TYPES_TS}"
     beacon_kinds = tuple(re.findall(r'"([a-z_]+)"', union.group("body")))
-    assert beacon_kinds == store.INCIDENT_KINDS
+    assert beacon_kinds == store.STORED_KINDS
 
 
 def test_origins_normalize_to_https_host() -> None:

@@ -70,6 +70,25 @@ type InhousePayload = Pick<
   | "sample_rate"
 >;
 
+/** A host the ingest takes: its own ``request_host`` pattern, as a test holds it. */
+const ACCEPTED_HOST =
+  /^(\[[0-9a-f:.]{2,45}\]|[a-z0-9._-]{1,253})(:[0-9]{1,5})?$/;
+
+/**
+ * The host of a failed request, as the ingest takes it.
+ *
+ * A wrong address can leave almost anything in a host: ``https://${API_HOST}``,
+ * never filled in, has the host ``${api_host}``. The ingest refuses characters
+ * like those, and with them the event, which is the report of that very fault.
+ * So each is sent as ``_``. A host it would still refuse is left out: a name too
+ * long to exist.
+ */
+function acceptedHost(host: string | undefined): string | undefined {
+  if (host === undefined || ACCEPTED_HOST.test(host)) return host;
+  const plain = host.toLowerCase().replace(/[^a-z0-9._:-]/g, "_");
+  return ACCEPTED_HOST.test(plain) ? plain : undefined;
+}
+
 function toPayload(
   event: ClientTelemetryEvent,
   sampleRate: number
@@ -80,7 +99,7 @@ function toPayload(
     origin: event.origin,
     release: event.release,
     route_template: event.route_template.slice(0, ROUTE_TEMPLATE_MAX),
-    request_host: event.request_host,
+    request_host: acceptedHost(event.request_host),
     failure_class: event.failure_class,
     vital_name: event.vital_name,
     vital_rating: event.vital_rating,
