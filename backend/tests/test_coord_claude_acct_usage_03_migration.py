@@ -17,7 +17,7 @@ import re
 from pathlib import Path
 
 _REVISION_ID = "coord_claude_acct_usage_03"
-_PARENT_ID = "coord_smckpt_01_success_metric_checkpoint_results"
+_PARENT_REVISION_ID = "clienttel_inhouse_01_minute_buckets"
 _FILENAME = "coord_claude_acct_usage_03_nullable_weekly_utilization.py"
 
 _VERSIONS = Path(__file__).resolve().parents[1] / "alembic" / "versions"
@@ -71,7 +71,7 @@ def _sql(fn_name: str) -> str:
 def test_revision_ids_are_wired_to_a_real_parent() -> None:
     assert _module_assignment("revision") == _REVISION_ID
     parent = _module_assignment("down_revision")
-    assert parent == _PARENT_ID
+    assert parent == _PARENT_REVISION_ID
     siblings = {
         m.group(1)
         for p in _VERSIONS.glob("*.py")
