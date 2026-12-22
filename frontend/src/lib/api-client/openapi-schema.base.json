@@ -95082,7 +95082,7 @@
     },
     "/api/v1/design-refs/capture-jobs/claim": {
       "post": {
-        "description": "Lease the oldest queued job \u2014 or a running one whose lease lapsed (a\ndead worker's job is re-queued this way). ``null`` when none waits. A job\nwhose URL has joined the do-not-capture list since it was queued is\ncancelled here instead of being handed out.",
+        "description": "Lease the oldest queued job \u2014 or a running one whose lease lapsed (a\ndead worker's job is re-queued this way). ``null`` when none waits. A job\nwhose URL is invalid, or has joined the do-not-capture list since it was\nqueued, is cancelled here instead of being handed out.",
         "operationId": "api_v1_design_refs_capture_jobs_claim_post",
         "requestBody": {
           "content": {
@@ -95250,7 +95250,7 @@
     },
     "/api/v1/design-refs/capture-jobs/{job_id}/complete": {
       "post": {
-        "description": "The one door that FINISHES a running job: ``done``, or ``failed`` with\nthe reason the Jobs view shows. A non-operator completes only a job its own\nclaim holds (its ``_claimant_key`` equals the job's ``claimed_by_actor``\nand it sends the job's ``claim_token``; otherwise 403\n``not_the_claimant``); an operator may\ncomplete any running job, and that completion is written to the correction\nlog. The deliberate exception is an operator's PATCH ``running ->\ncancelled``, which stops a running job without finishing it.\n\nA job already ``running`` when ``design_refs_jobs_01`` deployed has\n``claimed_by_actor`` NULL, so no worker can complete it here: it finishes\nwhen its lease lapses and a worker re-claims it (which records the\nclaimant), or an operator completes it.",
+        "description": "The one door that FINISHES a running job: ``done``, or ``failed`` with\nthe reason the Jobs view shows. A non-operator completes only a job its own\nclaim holds (its ``_claimant_key`` equals the job's ``claimed_by_actor``\nand it sends the job's ``claim_token``; otherwise 403\n``not_the_claimant``); an operator may\ncomplete any running job, and that completion is written to the correction\nlog. The deliberate exception is an operator's PATCH ``running ->\ncancelled``, which stops a running job without finishing it.\n\nA job already ``running`` when ``design_refs_jobs_01`` or\n``design_refs_jobs_02`` deployed has no ``claimed_by_actor`` or no\n``claim_token``, so no worker can complete it here: it finishes when its\nlease lapses and a worker re-claims it (which records both), or an\noperator completes it.",
         "operationId": "api_v1_design_refs_capture_jobs_job_id_complete_post",
         "parameters": [
           {
