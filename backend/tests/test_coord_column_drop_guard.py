@@ -32,12 +32,14 @@ so that nothing treats them as real revisions: the single-head gate scans only
 ruff never sees a ``.txt``. Every test writes its fixture into ``tmp_path``.
 
 No test touches the network. In-process tests inject a fetcher that FAILS the
-test if called; subprocess tests always pass ``--manifest-json``.
+test if called, or stub ``urlopen`` when the fetch itself is under test;
+subprocess tests always pass ``--manifest-json``.
 """
 
 from __future__ import annotations
 
 import ast
+import http.client
 import io
 import json
 import re
@@ -1671,15 +1673,17 @@ def test_the_gate_names_itself_to_the_edge(
 ) -> None:
     """The edge refuses urllib's default agent, so a real drop could never pass.
 
-    Enters through ``main()`` with its default fetch, the way CI runs it.
+    Enters through ``main()`` with its default fetch, as every lane does.
     """
-    agents: list[str | None] = []
+    agents: list[str] = []
 
     def edge(request, timeout):  # noqa: ANN001, ARG001
         if isinstance(request, str):
             request = urllib.request.Request(request)
-        agents.append(request.get_header("User-agent"))
-        if agents[-1] is None:  # urlopen would send "Python-urllib/3.x"
+        # With no header of its own, urlopen would send "Python-urllib/3.x".
+        agent = request.get_header("User-agent") or "Python-urllib/3.13"
+        agents.append(agent)
+        if agent.startswith("Python-urllib"):
             raise urllib.error.HTTPError(
                 request.full_url, 403, "Forbidden", Message(), None
             )
@@ -1698,8 +1702,8 @@ def test_the_gate_names_itself_to_the_edge(
 def test_fetch_manifest_records_the_http_status(monkeypatch) -> None:
     """The status must survive the fetch, or `main()` cannot tell 401 from 503."""
 
-    def boom(url, timeout):  # noqa: ANN001, ARG001
-        raise urllib.error.HTTPError(url, 404, "nope", Message(), None)
+    def boom(request, timeout):  # noqa: ANN001, ARG001
+        raise urllib.error.HTTPError(request.full_url, 404, "nope", Message(), None)
 
     monkeypatch.setattr(guard.urllib.request, "urlopen", boom)
     with pytest.raises(guard.ManifestUnavailableError) as excinfo:
@@ -1707,12 +1711,87 @@ def test_fetch_manifest_records_the_http_status(monkeypatch) -> None:
     assert excinfo.value.http_status == 404
 
 
+def test_each_try_builds_its_own_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Behind an https proxy urlopen rewrites the Request it is given.
+
+    A Request reused across tries would leave the third one on port 80.
+    """
+    seen: list[urllib.request.Request] = []
+
+    def boom(request, timeout):  # noqa: ANN001, ARG001
+        seen.append(request)
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(guard.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(guard.time, "sleep", lambda _: None)
+    with pytest.raises(guard.ManifestUnavailableError):
+        guard.fetch_manifest("https://coord.example/schema/read-surfaces")
+    assert len(seen) == guard.FETCH_TRIES
+    assert len({id(request) for request in seen}) == guard.FETCH_TRIES
+
+
+def test_a_refusal_quotes_who_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The edge's block and coord's own 403 differ only in the body."""
+
+    def edge(request, timeout):  # noqa: ANN001, ARG001
+        raise urllib.error.HTTPError(
+            request.full_url,
+            403,
+            "Forbidden",
+            Message(),
+            io.BytesIO(b"error code: 1010\n"),
+        )
+
+    monkeypatch.setattr(guard.urllib.request, "urlopen", edge)
+    with pytest.raises(guard.ManifestUnavailableError, match="error code: 1010"):
+        guard.fetch_manifest("https://coord.example/schema/read-surfaces")
+
+
+def test_a_refusal_cut_off_mid_body_is_still_a_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dropped connection must not turn UNKNOWN (exit 2) into a crash (exit 1)."""
+
+    class CutOff(io.BytesIO):
+        def read(self, *_: object) -> bytes:
+            raise http.client.IncompleteRead(b"err")
+
+    def edge(request, timeout):  # noqa: ANN001, ARG001
+        raise urllib.error.HTTPError(
+            request.full_url, 403, "Forbidden", Message(), CutOff()
+        )
+
+    monkeypatch.setattr(guard.urllib.request, "urlopen", edge)
+    with pytest.raises(guard.ManifestUnavailableError) as excinfo:
+        guard.fetch_manifest("https://coord.example/schema/read-surfaces")
+    assert excinfo.value.http_status == 403
+
+
+def test_a_manifest_cut_off_mid_body_is_unknown_not_a_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The same dropped connection on a 200 is retried, then unavailable."""
+    tries: list[int] = []
+
+    class CutOff(io.BytesIO):
+        def read(self, *_: object) -> bytes:
+            tries.append(1)
+            raise http.client.IncompleteRead(b"{")
+
+    monkeypatch.setattr(guard.urllib.request, "urlopen", lambda *_, **__: CutOff())
+    monkeypatch.setattr(guard.time, "sleep", lambda _: None)
+    with pytest.raises(guard.ManifestUnavailableError) as excinfo:
+        guard.fetch_manifest("https://coord.example/schema/read-surfaces")
+    assert excinfo.value.http_status is None
+    assert len(tries) == guard.FETCH_TRIES
+
+
 def test_fetch_manifest_records_no_status_for_a_transport_failure(
     monkeypatch,
 ) -> None:
     """A timeout is not an HTTP status, and must not be reported as one."""
 
-    def boom(url, timeout):  # noqa: ANN001, ARG001
+    def boom(request, timeout):  # noqa: ANN001, ARG001
         raise TimeoutError("timed out")
 
     monkeypatch.setattr(guard.urllib.request, "urlopen", boom)

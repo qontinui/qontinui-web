@@ -114,3 +114,20 @@ def test_junit_xml_is_repeatable_and_defaults_to_the_unsharded_name(
         == 0
     )
     assert seen == [[exporter.DEFAULT_JUNIT_XML], ["a.xml", "b.xml"]]
+
+
+def test_a_post_names_itself_to_the_edge(monkeypatch):
+    """The edge in front of coord refuses urllib's default agent.
+
+    ``run_export`` only warns on a refused POST, so the loss would be silent.
+    """
+    sent = []
+
+    def refuse(request, timeout):
+        sent.append(request.get_header("User-agent"))
+        raise OSError("stop here")
+
+    monkeypatch.setattr(exporter.urllib.request, "urlopen", refuse)
+    with pytest.raises(OSError, match="stop here"):
+        exporter.post_observations("https://coord.example", [{"test_id": "t"}])
+    assert sent == [exporter.USER_AGENT]

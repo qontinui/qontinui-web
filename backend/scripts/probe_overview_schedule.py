@@ -41,6 +41,8 @@ from collections.abc import Callable
 from typing import Any
 
 DEFAULT_BASE = "https://coord.qontinui.io"
+#: The edge in front of coord answers urllib's default agent 403 ("error code: 1010").
+USER_AGENT = "qontinui-web-probe-overview-schedule"
 PAGE = 200
 SCHEDULE_UNIT_CAP = 12  # plan D8: gate reads per schedule unit are capped
 
@@ -382,7 +384,11 @@ def make_getter(
             "header file must hold exactly one 'Authorization: Bearer <token>' line"
         )
     name, _, value = raw.partition(":")
-    headers = {name.strip(): value.strip(), "Accept": "application/json"}
+    headers = {
+        name.strip(): value.strip(),
+        "Accept": "application/json",
+        "User-Agent": USER_AGENT,
+    }
     opener = urllib.request.build_opener(_NoRedirect)
 
     def get(path: str) -> Any:

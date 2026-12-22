@@ -494,10 +494,12 @@ def test_real_getter_sends_the_bearer_refuses_redirects_and_never_echoes_it(
     import http.server
 
     seen: list[tuple[str, str | None]] = []
+    agents: set[str | None] = set()
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             seen.append((self.path, self.headers.get("Authorization")))
+            agents.add(self.headers.get("User-Agent"))
             if self.path == "/redirect":
                 self.send_response(302)
                 self.send_header("Location", "/elsewhere")
@@ -530,6 +532,8 @@ def test_real_getter_sends_the_bearer_refuses_redirects_and_never_echoes_it(
             get("/bad")
         for err in (redirect.value, bad_json.value):
             assert "SECRETSIG" not in str(err)
+        # The edge in front of coord refuses urllib's default agent.
+        assert agents == {probe.USER_AGENT}
     finally:
         srv.shutdown()
 

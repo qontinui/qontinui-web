@@ -153,6 +153,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import http.client
 import json
 import os
 import re
@@ -226,7 +227,8 @@ MAIN_AT_HEAD_PRECONDITION: dict[str, object] = {
 #: 2026-09-06: coord answers an existing-but-forbidden route (``/coord/fleet/
 #: health``) **403**, and an invented one (``/coord/definitely-not-a-route``)
 #: **401** — so a 401 here is the signature of an UNROUTED path, not of an auth
-#: failure. A 404 is the same statement from a host that routes differently.
+#: failure. Re-measured 2026-12-22: coord answers that invented route **404**
+#: now, so both mean the route is absent.
 ROUTE_ABSENT_STATUSES = frozenset({401, 404})
 
 Fetcher = Callable[[str], bytes]
@@ -1039,24 +1041,43 @@ def changed_revision_files(base_ref: str) -> list[Path]:
 # ---------------------------------------------------------------------------
 
 
+def _error_body(exc: urllib.error.HTTPError) -> str:
+    """The start of a refusal's body, which says who refused.
+
+    The edge's block reads ``error code: 1010``; without the body it looks like
+    a 403 from coord.
+    """
+    try:
+        text = exc.read(200).decode("utf-8", "replace")
+    except (OSError, ValueError, http.client.HTTPException):
+        return ""  # a body cut off mid-read must not replace the refusal itself
+    text = " ".join(text.split())
+    return f" [{text}]" if text else ""
+
+
 def fetch_manifest(url: str) -> bytes:
     """``GET url`` with the retry budget the docstring states."""
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     last: Exception | None = None
+    detail = ""
     for attempt in range(1, FETCH_TRIES + 1):
         try:
+            # One Request per try: behind an https proxy urlopen rewrites the one it
+            # is given, and a reused one ends up asking for port 80 in cleartext.
+            request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S) as resp:
                 return resp.read()
         except urllib.error.HTTPError as exc:
             last = exc
+            detail = _error_body(exc)
             if 400 <= exc.code < 500 and exc.code != 429:
                 break  # a 4xx will not change on retry: not deployed, or denied
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (OSError, http.client.HTTPException) as exc:  # URLError is an OSError
             last = exc
+            detail = ""
         if attempt < FETCH_TRIES:
             time.sleep(attempt)
     status = last.code if isinstance(last, urllib.error.HTTPError) else None
-    raise ManifestUnavailableError(f"{url}: {last}", http_status=status)
+    raise ManifestUnavailableError(f"{url}: {last}{detail}", http_status=status)
 
 
 @dataclass
@@ -1377,9 +1398,9 @@ def _explain_unusable_manifest(
     if exc.http_status in ROUTE_ABSENT_STATUSES:
         err(
             f"coord does not SERVE {MANIFEST_ROUTE} (HTTP {exc.http_status}). "
-            "coord answers an UNROUTED path 401 and an existing-but-forbidden one "
-            "403 (measured 2026-09-06), so this is the route being absent, not a "
-            "credential problem: the route shipped in coord PR #2010, so either "
+            "coord answers an UNROUTED path 401 or 404, and an existing-but-forbidden "
+            "one 403 (measured 2026-09-06 and 2026-12-22), so this is the route being "
+            "absent, not a credential problem: the route shipped in coord PR #2010, so either "
             "the serving coord build predates it or --coord-url names a host that "
             "does not route it. There is no manifest for any revision to be "
             "checked against, so this check currently has NO passing shape for a "

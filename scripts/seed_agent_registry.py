@@ -216,6 +216,8 @@ from pathlib import Path, PurePosixPath
 from typing import NoReturn
 
 DEFAULT_COORD_URL = "https://coord.qontinui.io"
+#: The edge in front of coord answers urllib's default agent 403 ("error code: 1010").
+USER_AGENT = "qontinui-web-seed-agent-registry"
 SPAWN_PATH = "in_session_subagent"
 ALLOWED_DISPOSITIONS = ["block", "degrade", "warn_proceed"]
 FANOUT_BOUND = 1
@@ -367,6 +369,7 @@ def http_json(
     try:
         req = urllib.request.Request(url, data=data, method=method)
         req.add_header("Accept", "application/json")
+        req.add_header("User-Agent", USER_AGENT)
         if data is not None:
             req.add_header("Content-Type", "application/json")
         if token:
