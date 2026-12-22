@@ -1956,7 +1956,7 @@ async def claim_capture_job(
         ):
             break
         job.state = "cancelled"
-        job.error = "The URL is on the tenant's do-not-capture list."
+        job.error = svc.DO_NOT_CAPTURE_JOB_ERROR
         job.claimed_until = None
         await db.flush()
     job.state = "running"

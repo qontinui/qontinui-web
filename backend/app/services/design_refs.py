@@ -39,14 +39,16 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import math
+import posixpath
 import re
 import statistics
+import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Final
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
 import structlog
@@ -72,6 +74,7 @@ from app.models.design_refs import (
     MEASURED_FACETS,
     Blob,
     Capture,
+    CaptureJob,
     CaptureSource,
     Comparison,
     Component,
@@ -171,32 +174,59 @@ def url_domain_and_path(url: str) -> tuple[str, str]:
 
 
 def is_capturable_url(url: str) -> bool:
-    """An ``http(s)`` URL with a host and no whitespace."""
-    if any(c.isspace() for c in url):
+    """An ``http(s)`` URL with a host, spelled so the host read here is the one
+    a browser loads: no whitespace or control character, no backslash (a
+    browser reads it as ``/``) and no percent-escape in the host."""
+    if "\\" in url or not url.isprintable() or any(c.isspace() for c in url):
         return False
     try:
         parts = urlsplit(url)
-        return parts.scheme in ("http", "https") and bool(parts.hostname)
+        return (
+            parts.scheme in ("http", "https")
+            and bool(parts.hostname)
+            and "%" not in parts.netloc
+        )
     except ValueError:
         return False
+
+
+def _canonical_host(host: str) -> str:
+    """One spelling per site, for do-not-capture comparison only: compatibility
+    characters folded, IDNA-encoded, no trailing dot, no leading ``www.``."""
+    host = unicodedata.normalize("NFKC", host).lower().rstrip(".")
+    try:
+        host = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        pass
+    return host.removeprefix("www.")
+
+
+def _canonical_path(path: str) -> str:
+    """Percent-escapes decoded, dot segments and repeated slashes resolved."""
+    return posixpath.normpath("/" + unquote(path).lstrip("/"))
+
+
+def covering_entry(entries: Iterable[DoNotCapture], url: str) -> DoNotCapture | None:
+    """The first of ``entries`` that covers ``url``, however it is spelled."""
+    domain, path = url_domain_and_path(url)
+    host, path = _canonical_host(domain), _canonical_path(path)
+    for row in entries:
+        prefix = _canonical_path(row.path_prefix) if row.path_prefix else ""
+        if _canonical_host(row.domain) == host and path_covered(path, prefix):
+            return row
+    return None
 
 
 async def blocked_by_do_not_capture(
     db: AsyncSession, tenant_id: UUID, url: str
 ) -> DoNotCapture | None:
     """The do-not-capture entry covering ``url``, if any."""
-    domain, path = url_domain_and_path(url)
     rows = (
         await db.execute(
-            select(DoNotCapture).where(
-                DoNotCapture.tenant_id == tenant_id, DoNotCapture.domain == domain
-            )
+            select(DoNotCapture).where(DoNotCapture.tenant_id == tenant_id)
         )
     ).scalars()
-    for row in rows:
-        if path_covered(path, row.path_prefix):
-            return row
-    return None
+    return covering_entry(rows, url)
 
 
 def path_covered(path: str, prefix: str) -> bool:
@@ -1453,6 +1483,55 @@ async def _record_keys(
     return keys
 
 
+#: Why a capture job was cancelled, as its ``error`` says it.
+DO_NOT_CAPTURE_JOB_ERROR: Final[str] = "The URL is on the tenant's do-not-capture list."
+
+
+async def _cancel_covered_jobs(
+    db: AsyncSession, tenant_id: UUID, actor_id: str
+) -> None:
+    """Stop every waiting or running job the do-not-capture list now covers. A
+    running job's worker is refused from then on (the job is cancelled)."""
+    entries = (
+        (
+            await db.execute(
+                select(DoNotCapture).where(DoNotCapture.tenant_id == tenant_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    jobs = (
+        await db.execute(
+            select(CaptureJob)
+            .where(
+                CaptureJob.tenant_id == tenant_id,
+                CaptureJob.state.in_(("proposed", "queued", "running")),
+            )
+            .with_for_update()
+        )
+    ).scalars()
+    for job in jobs:
+        if covering_entry(entries, job.url) is None:
+            continue
+        db.add(
+            Correction(
+                tenant_id=tenant_id,
+                target_kind="capture_job",
+                target_id=job.id,
+                field="state",
+                from_value=job.state,
+                to_value="cancelled",
+                actor_kind="operator",
+                actor_id=actor_id,
+            )
+        )
+        job.state = "cancelled"
+        job.error = DO_NOT_CAPTURE_JOB_ERROR
+        job.claimed_until = None
+    await db.flush()
+
+
 async def takedown(
     db: AsyncSession,
     tenant_id: UUID,
@@ -1811,6 +1890,8 @@ async def takedown(
             )
         out.do_not_capture.append(host + prefix)
     await db.flush()
+    if dnc:
+        await _cancel_covered_jobs(db, tenant_id, actor_id)
 
     # ── blobs, reference-counted ──
     # Lock the candidate blob rows FOR UPDATE before counting references: a
@@ -1890,6 +1971,8 @@ __all__ = [
     "blob_key",
     "blob_prefix",
     "blocked_by_do_not_capture",
+    "covering_entry",
+    "DO_NOT_CAPTURE_JOB_ERROR",
     "Candidates",
     "SearchOutcome",
     "candidate_entities",

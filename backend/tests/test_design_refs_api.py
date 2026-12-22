@@ -69,6 +69,7 @@ from app.models.design_refs import (
     Correction,
     DesignPrinciple,
     DesignPrincipleEvidence,
+    DoNotCapture,
     Page,
     PerceptionDimension,
     PerceptionRating,
@@ -3063,23 +3064,93 @@ class TestJobsAndCuration:
         proposed = await job("https://gone.example/b", "discovery")
         queued = await job("https://gone.example/c")
         kept = await job("https://kept.example")
+        running = queued
+        claimed = await a.ok("POST", "/capture-jobs/claim", json={"worker": "w1"})
+        assert claimed["id"] == proposed or claimed["id"] == running
+        queued = await job("https://gone.example/d")
         a.as_("operator")
         await a.ok(
             "POST", "/takedown", json={"domain": "gone.example", "reason": "request"}
         )
         retry = await a.post(f"/capture-jobs/{failed}/retry", {})
         assert retry.status_code == 409 and retry.json()["error"] == "do_not_capture"
-        approve = await a.http.patch(
-            f"{API}/capture-jobs/{proposed}", json={"state": "queued"}
-        )
-        assert approve.status_code == 409
-        assert approve.json()["error"] == "do_not_capture"
         a.as_("device")
         claimed = await a.ok("POST", "/capture-jobs/claim", json={"worker": "w1"})
         assert claimed["id"] == kept
-        stopped = await a.ok("GET", f"/capture-jobs/{queued}")
+        for job_id in (proposed, running, queued):
+            stopped = await a.ok("GET", f"/capture-jobs/{job_id}")
+            assert stopped["state"] == "cancelled", job_id
+            assert "do-not-capture" in stopped["error"]
+        # The worker that held the running job can no longer write or finish it.
+        for resp in (
+            await a.http.patch(
+                f"{API}/capture-jobs/{running}", json={"lease_seconds": 60}
+            ),
+            await a.post(f"/capture-jobs/{running}/complete", {"outcome": "done"}),
+        ):
+            assert resp.status_code == 409, resp.text
+
+    async def test_a_respelled_url_does_not_escape_the_list(self, a: Harness) -> None:
+        a.db.add(
+            DoNotCapture(
+                tenant_id=a.tenant,
+                domain="gone.example",
+                path_prefix="/blog",
+                reason="request",
+                created_by="test",
+            )
+        )
+        await a.db.commit()
+        for url in (
+            "https://gone.example./blog",
+            "https://www.GONE.example/%62log/post",
+            "https://gone.example/x/../blog",
+            "https://gone.example//blog",
+            "https://\uff47one.example/blog",
+        ):
+            resp = await a.post("/capture-jobs", {"url": url, "source": "cli"})
+            assert resp.status_code == 409, url
+        for url in (
+            "https://gone%2eexample/blog",
+            "https://gone.example\\blog",
+            "http://a\x00b",
+        ):
+            resp = await a.post("/capture-jobs", {"url": url, "source": "cli"})
+            assert resp.status_code == 422, url
+
+    async def test_claim_cancels_a_job_the_list_already_covers(
+        self, a: Harness
+    ) -> None:
+        job = await a.ok(
+            "POST",
+            "/capture-jobs",
+            json={"url": "https://old.example", "source": "cli"},
+        )
+        proposal = await a.ok(
+            "POST",
+            "/capture-jobs",
+            json={"url": "https://old.example/p", "source": "discovery"},
+        )
+        # Jobs made before takedowns cancelled them: the entry, but no sweep.
+        a.db.add(
+            DoNotCapture(
+                tenant_id=a.tenant,
+                domain="old.example",
+                path_prefix="",
+                reason="request",
+                created_by="test",
+            )
+        )
+        await a.db.commit()
+        assert await a.ok("POST", "/capture-jobs/claim", json={"worker": "w1"}) is None
+        stopped = await a.ok("GET", f"/capture-jobs/{job['id']}")
         assert stopped["state"] == "cancelled"
-        assert "do-not-capture" in stopped["error"]
+        a.as_("operator")
+        approve = await a.http.patch(
+            f"{API}/capture-jobs/{proposal['id']}", json={"state": "queued"}
+        )
+        assert approve.status_code == 409
+        assert approve.json()["error"] == "do_not_capture"
 
     async def test_a_url_that_cannot_be_captured_is_refused(self, a: Harness) -> None:
         bad = ["see", "example.com/x", "file:///etc/passwd", "https://", "http://a b"]
