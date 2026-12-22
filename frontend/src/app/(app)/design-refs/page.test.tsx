@@ -32,6 +32,7 @@ const api = vi.hoisted(() => ({
   CAPTURE_JOBS_PAGE_LIMIT: 2,
   // A small batch limit, so going over it is cheap to type.
   CAPTURE_JOB_BATCH_MAX_URLS: 2,
+  CAPTURE_JOB_URL_MAX_LENGTH: 4000,
   fetchCaptureJobs: vi.fn(),
   createCaptureJobs: vi.fn(),
   retryCaptureJob: vi.fn(),

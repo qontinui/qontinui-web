@@ -24,7 +24,11 @@ import {
   type RowStatus,
   type StatusPalette,
 } from "@/components/console";
-import type { CaptureJob, CaptureJobState } from "@/lib/api/design-refs";
+import {
+  CAPTURE_JOB_URL_MAX_LENGTH,
+  type CaptureJob,
+  type CaptureJobState,
+} from "@/lib/api/design-refs";
 
 /** The worker writes a tier within seconds of claiming; poll a little faster than the dashboards. */
 export const DESIGN_REFS_POLL_MS = 10_000;
@@ -235,17 +239,22 @@ export function deriveJobsHealth(
 }
 
 /**
- * An `http(s)` URL that names a host. The backend decides (it also refuses a
+ * An `http(s)` URL that names a host and fits the length limit (counted in code
+ * points, as the backend counts). The backend decides (it also refuses a
  * do-not-capture domain); this catches a mistyped entry before it is sent.
  * The host is matched as written because `new URL` repairs `https:///x`.
  */
 function isCaptureUrl(entry: string): boolean {
-  return /^https?:\/\/[^/?#\\]/i.test(entry) && URL.canParse(entry);
+  return (
+    [...entry].length <= CAPTURE_JOB_URL_MAX_LENGTH &&
+    /^https?:\/\/[^/?#\\]/i.test(entry) &&
+    URL.canParse(entry)
+  );
 }
 
 export interface ParsedUrlList {
   urls: string[];
-  /** Entries that are not an http(s) URL with a host, as typed. */
+  /** Entries `isCaptureUrl` rejects, as typed. */
   invalid: string[];
 }
 

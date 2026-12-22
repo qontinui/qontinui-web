@@ -7,7 +7,10 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { CaptureJob } from "@/lib/api/design-refs";
+import {
+  CAPTURE_JOB_URL_MAX_LENGTH,
+  type CaptureJob,
+} from "@/lib/api/design-refs";
 import {
   JOB_ATTENTION_BY_KIND,
   JOB_PALETTE,
@@ -172,6 +175,15 @@ describe("parseUrlList", () => {
     expect(parseUrlList(`https://a.example ${entry}`)).toEqual({
       urls: ["https://a.example"],
       invalid: [entry],
+    });
+  });
+
+  it("sets aside only an entry over the backend's length limit", () => {
+    const base = "https://a.example/";
+    const longest = base + "a".repeat(CAPTURE_JOB_URL_MAX_LENGTH - base.length);
+    expect(parseUrlList(`${longest} ${longest}a`)).toEqual({
+      urls: [longest],
+      invalid: [`${longest}a`],
     });
   });
 

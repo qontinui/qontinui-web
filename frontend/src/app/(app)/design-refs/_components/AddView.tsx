@@ -25,6 +25,7 @@ import type {
 } from "@/lib/api/design-refs";
 import {
   CAPTURE_JOB_BATCH_MAX_URLS,
+  CAPTURE_JOB_URL_MAX_LENGTH,
   createCaptureJobs,
 } from "@/lib/api/design-refs";
 import {
@@ -141,8 +142,9 @@ export function AddView({ jobs, onSubmitted }: AddViewProps) {
             className="text-xs text-muted-foreground"
             data-testid="design-refs-add-invalid"
           >
-            Not a full web address (http:// or https://, then a site name). Fix
-            or remove to submit:
+            Not a full web address (http:// or https://, then a site name), or
+            longer than {CAPTURE_JOB_URL_MAX_LENGTH} characters. Fix or remove
+            to submit:
             <ul className="mt-1 space-y-0.5 font-mono break-all">
               {invalid.map((entry) => (
                 <li key={entry}>{entry}</li>

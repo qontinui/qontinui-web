@@ -38,6 +38,13 @@ export const CAPTURE_JOBS_PAGE_LIMIT = 200;
  */
 export const CAPTURE_JOB_BATCH_MAX_URLS = 200;
 
+/**
+ * The longest one URL of a batch may be; one longer entry fails the whole
+ * list. The backend's `CaptureJobBatchCreate.urls` item `maxLength`, pinned
+ * the same way.
+ */
+export const CAPTURE_JOB_URL_MAX_LENGTH = 4000;
+
 /** The newest jobs first; `state` narrows to one lifecycle state. */
 export async function fetchCaptureJobs(
   options: { state?: CaptureJobState; limit?: number } = {}
