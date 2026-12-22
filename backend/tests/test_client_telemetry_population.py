@@ -284,7 +284,7 @@ async def test_coords_window_read_admits_only_its_observer_token(
         "error_sessions",
         "kinds",
         "hosts",
-        "hosts_truncated",
+        "hosts_truncated_kinds",
         "auth_callback",
         "vitals",
     ]
@@ -312,7 +312,7 @@ async def test_coords_window_read_admits_only_its_observer_token(
                 "sessions": 1,
             }
         ],
-        "hosts_truncated": False,
+        "hosts_truncated_kinds": [],
         "auth_callback": {"page_loads": 1, "failure_sessions": 1},
         "vitals": [
             {"name": "LCP", "rating": "good", "events": 1},

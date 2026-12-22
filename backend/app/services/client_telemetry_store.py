@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, get_args
 
@@ -210,9 +210,9 @@ class TelemetryWindow:
     auth_callback_page_loads: int
     auth_callback_failure_sessions: int
     vitals: list[VitalCount]
-    #: True when a kind had more than :data:`MAX_WINDOW_HOSTS_PER_KIND` hosts,
-    #: so ``hosts`` is not all of them.
-    hosts_truncated: bool = False
+    #: The kinds that had more than :data:`MAX_WINDOW_HOSTS_PER_KIND` hosts, so
+    #: ``hosts`` does not hold all of theirs.
+    hosts_truncated_kinds: list[str] = field(default_factory=list)
 
 
 def _sql_literals(values: tuple[str, ...]) -> str:
@@ -290,8 +290,9 @@ _WINDOW_SQL = f"""
               FROM (SELECT kind, request_host, events, sessions
                       FROM ranked_hosts
                      WHERE position <= {MAX_WINDOW_HOSTS_PER_KIND}) AS h) AS hosts,
-           EXISTS (SELECT 1 FROM ranked_hosts
-                    WHERE position > {MAX_WINDOW_HOSTS_PER_KIND}) AS hosts_truncated,
+           (SELECT coalesce(json_agg(DISTINCT kind ORDER BY kind), '[]')::text
+              FROM ranked_hosts
+             WHERE position > {MAX_WINDOW_HOSTS_PER_KIND}) AS hosts_truncated_kinds,
            (SELECT coalesce(json_agg(v ORDER BY v.vital_name, v.vital_rating),
                             '[]')::text
               FROM (SELECT vital_name, vital_rating, sum(event_count) AS events
@@ -361,7 +362,7 @@ async def read_window(
             )
             for item in json.loads(row.hosts)
         ],
-        hosts_truncated=bool(row.hosts_truncated),
+        hosts_truncated_kinds=json.loads(row.hosts_truncated_kinds),
         auth_callback_page_loads=int(row.auth_callback_page_loads),
         auth_callback_failure_sessions=int(row.auth_callback_failure_sessions),
         vitals=[
