@@ -19,9 +19,9 @@ Why
 ===
 
 On 2026-12-22 the ``/tmp`` tmpfs on one fleet machine held 1,047,794 of its
-1,048,576 inodes while most of its bytes were free, and every session on the
-machine lost its shell. No fleet surface could show it: a volume row carries
-bytes only, and ``/tmp`` is never reported as a volume. The pair belongs to a
+1,048,576 inodes, and the Claude Code Bash tool would not start there. No fleet
+surface could show it: a volume row carries no inode count, and a tmpfs ``/tmp``
+is never reported as a volume. The pair belongs to a
 volume, not to a machine, because the filesystem that fills is usually not the
 one a machine-level sample describes.
 
@@ -36,8 +36,8 @@ failed ``statvfs``, a filesystem with no inode ceiling, and Windows.
 ceiling" cannot hide this fault and "the read failed" can; all three ``NULL``
 means the publisher did not say.
 
-``purpose``: ``NULL`` means a worktree disk, which is what every existing row
-is. ``temp`` marks a temp mount, which the shared volume loaders leave out so
+``purpose``: ``NULL`` means an ordinary mounted volume, whether or not it holds
+worktrees, which is what every existing row is. ``temp`` marks a temp mount, which the shared volume loaders leave out so
 that it cannot change a spawn, placement or disk-floor decision. The marker is
 persisted because every reader loads from this table, so a wire-only marker
 would be lost.
@@ -145,8 +145,9 @@ def upgrade() -> None:
     op.execute(
         """
         COMMENT ON COLUMN coord.worktree_volume.purpose IS
-            'What this volume is for. NULL = a disk that holds worktrees (every '
-            'row before this column). temp = a temp mount such as /tmp, which '
+            'What this volume is for. NULL = an ordinary mounted volume, whether '
+            'or not it holds worktrees (every row before this column). '
+            'temp = a temp mount such as /tmp, which '
             'coord load_latest_volumes leaves out by default so it cannot '
             'change a spawn, placement or disk-floor decision. Written by coord '
             'persist_worktree_census (POST /coord/worktree-census/<device_id>); '
