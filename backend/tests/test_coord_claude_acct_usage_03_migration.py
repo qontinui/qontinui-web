@@ -5,16 +5,30 @@ Plan ``2026-10-07-mobile-account-usage-stale-tenant-feed-remediation`` #6(a):
 ``DEFAULT 0`` so a failed probe can be stored as NULL (= no reading) instead of
 a placeholder 0.0/1.0.
 
-Postgres-free, like ``test_coord_prepaid_balances_01_migration``: AST and source
-assertions over the revision file, pinning the properties a later edit could
-silently regress.
+Two halves: AST and source assertions over the revision file, which need no
+database, and a round trip that writes a real NULL. The round trip skips when no
+test Postgres is reachable. A skip is not a pass: point it at a live instance
+with ``QONTINUI_TEST_PG=host:port``.
 """
 
 from __future__ import annotations
 
 import ast
 import re
+import uuid
 from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+
+from tests._alembic_harness import (
+    admin_database_url,
+    backend_root,
+    can_connect,
+    column_info,
+    ephemeral_database,
+    run_alembic,
+)
 
 _REVISION_ID = "coord_claude_acct_usage_03"
 _PARENT_REVISION_ID = "clienttel_inhouse_01_minute_buckets"
@@ -123,3 +137,59 @@ def test_offline_safe_no_bind_in_either_direction() -> None:
         body = ast.unparse(_function(name))
         assert "get_bind" not in body, f"{name}() needs a live connection"
         assert "inspect" not in body, f"{name}() needs a live connection"
+
+
+@pytest.mark.skipif(
+    not can_connect(admin_database_url()),
+    reason=(
+        "Postgres not reachable at the conftest URL, so the nullable column was "
+        "NOT verified — only the revision source. This skip is not a pass. CI "
+        "provisions a postgres service; locally, set QONTINUI_TEST_PG=host:port."
+    ),
+)
+def test_round_trip_stores_null_then_downgrades_it_to_zero() -> None:
+    """parent → upgrade (NULL is storable) → downgrade (NULL → 0) → re-upgrade."""
+    root = backend_root()
+    table, column = "claude_account_usage", "weekly_utilization"
+    ids = {"tenant_id": uuid.uuid4(), "device_id": uuid.uuid4()}
+    insert = text(
+        """
+        INSERT INTO coord.claude_account_usage
+            (tenant_id, device_id, account_label, weekly_utilization)
+        VALUES (:tenant_id, :device_id, :label, :value)
+        """
+    )
+
+    def readings() -> dict[str, float | None]:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT account_label, weekly_utilization
+                      FROM coord.claude_account_usage
+                     WHERE tenant_id = :tenant_id
+                    """
+                ),
+                {"tenant_id": ids["tenant_id"]},
+            ).all()
+        return {row.account_label: row.weekly_utilization for row in rows}
+
+    with ephemeral_database(admin_database_url(), _REVISION_ID) as (engine, url):
+        run_alembic(root, url, "upgrade", _PARENT_REVISION_ID)
+        before = column_info(engine, table, column)
+        assert before is not None and before[1:] == ("NO", "0"), before
+
+        run_alembic(root, url, "upgrade", _REVISION_ID)
+        nullable = ("double precision", "YES", None)
+        assert column_info(engine, table, column) == nullable
+        with engine.begin() as conn:
+            conn.execute(insert, {**ids, "label": ".failed-probe", "value": None})
+            conn.execute(insert, {**ids, "label": ".measured", "value": 0.34})
+        assert readings() == {".failed-probe": None, ".measured": 0.34}
+
+        run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
+        assert column_info(engine, table, column) == before
+        assert readings() == {".failed-probe": 0.0, ".measured": 0.34}
+
+        run_alembic(root, url, "upgrade", _REVISION_ID)
+        assert column_info(engine, table, column) == nullable
