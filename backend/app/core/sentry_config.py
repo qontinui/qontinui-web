@@ -109,7 +109,8 @@ def configure_sentry(
             before_send=before_send_filter,
             # Span streaming (`_experiments={"trace_lifecycle": "stream"}`)
             # bypasses before_send_transaction: enabling it means revisiting
-            # the WebSocket credential scrub.
+            # everything before_send_transaction_filter does, from the
+            # credential scrubs to dropping the ingest's transactions.
             before_send_transaction=before_send_transaction_filter,
             before_breadcrumb=before_breadcrumb_filter,
             # Debug

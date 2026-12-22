@@ -260,3 +260,20 @@ def test_websocket_log_filter_redacts_the_debug_handshake_records() -> None:
     plain = _ws_record("< %s: %s", ("Host", "example.test"))
     flt.filter(plain)
     assert plain.getMessage() == "< Host: example.test"
+
+
+def test_websocket_log_filter_drops_a_handshake_to_an_unlogged_caller_path() -> None:
+    """uvicorn logs a refused handshake with the caller's address; the
+    client-telemetry ingest leaves no line naming its caller."""
+    from app.core.log_sanitizer import (
+        CLIENT_TELEMETRY_INGEST_PATH,
+        WebSocketLogQueryRedactionFilter,
+    )
+
+    flt = WebSocketLogQueryRedactionFilter()
+    message = '%s - "WebSocket %s" 403'
+    for suffix in ("", "/", "?token=t"):
+        target = CLIENT_TELEMETRY_INGEST_PATH + suffix
+        assert flt.filter(_ws_record(message, ("203.0.113.9:1", target))) is False
+    other = CLIENT_TELEMETRY_INGEST_PATH + "-other"
+    assert flt.filter(_ws_record(message, ("203.0.113.9:1", other))) is True
