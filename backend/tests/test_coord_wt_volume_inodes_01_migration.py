@@ -227,7 +227,7 @@ def test_no_literal_carries_a_bind_parameter() -> None:
 
     ``op.execute(str)`` runs the string through ``text()``. A comment body
     naming the route as ``.../:device_id`` would compile to a bind parameter
-    with no value and fail the upgrade in production, not here.
+    with no value and fail the upgrade when it is applied.
     """
     for name in ("upgrade", "downgrade"):
         for sql in _execute_literals(_function(name)):
@@ -244,7 +244,7 @@ def test_comments_name_the_writer_the_reader_and_the_unknown_arm() -> None:
         assert "/coord/fleet/volumes" in body, col
         assert _PLAN_STEM in body, col
         if col == "purpose":
-            assert "NULL = a disk that holds worktrees" in body, col
+            assert "NULL = an ordinary mounted volume" in body, col
         else:
             assert "read as UNKNOWN, never as healthy" in body, col
         # No doubled apostrophe: the comment body stays a plain literal.
