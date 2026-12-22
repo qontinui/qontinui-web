@@ -79,6 +79,13 @@ STORED_KINDS: tuple[str, ...] = get_args(StoredKind)
 #: The kinds whose ``request_host`` the window's ``hosts`` list reports.
 HOST_KINDS: tuple[str, ...] = ("cors_failure", "fetch_failure")
 
+#: The most entries the window's ``hosts`` list holds FOR EACH of
+#: :data:`HOST_KINDS`, so a flood of one kind cannot push the other's hosts out.
+#: ``request_host`` is the
+#: caller's own text on a public route, so without a bound the number of
+#: distinct hosts, and with it the size of the answer, is the sender's to choose.
+MAX_WINDOW_HOSTS_PER_KIND = 200
+
 #: The route whose page loads ``auth_callback.page_loads`` counts.
 AUTH_CALLBACK_ROUTE = "/auth/callback"
 
@@ -203,6 +210,9 @@ class TelemetryWindow:
     auth_callback_page_loads: int
     auth_callback_failure_sessions: int
     vitals: list[VitalCount]
+    #: True when a kind had more than :data:`MAX_WINDOW_HOSTS_PER_KIND` hosts,
+    #: so ``hosts`` is not all of them.
+    hosts_truncated: bool = False
 
 
 def _sql_literals(values: tuple[str, ...]) -> str:
@@ -240,6 +250,22 @@ _WINDOW_SQL = f"""
             ON t.bucket_start >= bounds.window_start
            AND t.bucket_start < bounds.window_end
          WHERE t.surface = :surface AND t.origin = :origin{{release_filter}}
+    ),
+    by_host AS (
+        SELECT kind, request_host, sum(event_count) AS events,
+               count(DISTINCT session_hash) AS sessions
+          FROM w
+         WHERE kind IN ({_sql_literals(HOST_KINDS)})
+           AND request_host <> ''
+         GROUP BY kind, request_host
+    ),
+    ranked_hosts AS (
+        SELECT kind, request_host, events, sessions,
+               row_number() OVER (
+                   PARTITION BY kind
+                   ORDER BY sessions DESC, events DESC, request_host
+               ) AS position
+          FROM by_host
     )
     SELECT bounds.window_start,
            bounds.window_end,
@@ -261,12 +287,11 @@ _WINDOW_SQL = f"""
                      WHERE kind NOT IN ({_NOT_INCIDENT})
                      GROUP BY kind) AS k) AS kinds,
            (SELECT coalesce(json_agg(h ORDER BY h.kind, h.request_host), '[]')::text
-              FROM (SELECT kind, request_host, sum(event_count) AS events,
-                           count(DISTINCT session_hash) AS sessions
-                      FROM w
-                     WHERE kind IN ({_sql_literals(HOST_KINDS)})
-                       AND request_host <> ''
-                     GROUP BY kind, request_host) AS h) AS hosts,
+              FROM (SELECT kind, request_host, events, sessions
+                      FROM ranked_hosts
+                     WHERE position <= {MAX_WINDOW_HOSTS_PER_KIND}) AS h) AS hosts,
+           EXISTS (SELECT 1 FROM ranked_hosts
+                    WHERE position > {MAX_WINDOW_HOSTS_PER_KIND}) AS hosts_truncated,
            (SELECT coalesce(json_agg(v ORDER BY v.vital_name, v.vital_rating),
                             '[]')::text
               FROM (SELECT vital_name, vital_rating, sum(event_count) AS events
@@ -336,6 +361,7 @@ async def read_window(
             )
             for item in json.loads(row.hosts)
         ],
+        hosts_truncated=bool(row.hosts_truncated),
         auth_callback_page_loads=int(row.auth_callback_page_loads),
         auth_callback_failure_sessions=int(row.auth_callback_failure_sessions),
         vitals=[
