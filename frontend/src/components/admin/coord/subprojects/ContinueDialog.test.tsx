@@ -105,10 +105,13 @@ describe("ContinueDialog", () => {
   it("opens at the served implementation profile, and says where the default came from", async () => {
     fetchPromptDocument.mockResolvedValue(PLAYBOOK);
     renderDialog();
-    expect(
-      await screen.findByTestId("subproject-continue-effort-source")
-    ).toHaveTextContent(
-      "Default max: the implementation profile of agent_playbook/spawn-effort-profiles."
+    // The line is there from the start, and says it is reading until it has.
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("subproject-continue-effort-source")
+      ).toHaveTextContent(
+        "Default max: the implementation profile of agent_playbook/spawn-effort-profiles."
+      )
     );
     expect(fetchPromptDocument).toHaveBeenCalledWith(
       "agent_playbook",
