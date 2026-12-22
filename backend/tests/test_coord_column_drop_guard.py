@@ -38,11 +38,13 @@ test if called; subprocess tests always pass ``--manifest-json``.
 from __future__ import annotations
 
 import ast
+import io
 import json
 import re
 import subprocess
 import sys
 import urllib.error
+import urllib.request
 from email.message import Message
 from pathlib import Path
 
@@ -1662,6 +1664,35 @@ def _http_error(status: int):
         )
 
     return fetch
+
+
+def test_the_gate_names_itself_to_the_edge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The edge refuses urllib's default agent, so a real drop could never pass.
+
+    Enters through ``main()`` with its default fetch, the way CI runs it.
+    """
+    agents: list[str | None] = []
+
+    def edge(request, timeout):  # noqa: ANN001, ARG001
+        if isinstance(request, str):
+            request = urllib.request.Request(request)
+        agents.append(request.get_header("User-agent"))
+        if agents[-1] is None:  # urlopen would send "Python-urllib/3.x"
+            raise urllib.error.HTTPError(
+                request.full_url, 403, "Forbidden", Message(), None
+            )
+        return io.BytesIO(
+            json.dumps(_manifest(("sessions", "id", "sessions.rs"))).encode()
+        )
+
+    monkeypatch.setattr(guard.urllib.request, "urlopen", edge)
+    fixture = _write(
+        tmp_path, "r.py", _drop_column_revision("prompt_documents", "agent_writable")
+    )
+    assert guard.main(["--files", str(fixture)]) == 0
+    assert agents == [guard.USER_AGENT]
 
 
 def test_fetch_manifest_records_the_http_status(monkeypatch) -> None:
