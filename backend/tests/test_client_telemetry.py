@@ -1760,6 +1760,7 @@ FIXTURE_F_WINDOW: dict[str, Any] = {
             "sessions": 1,
         }
     ],
+    "hosts_truncated": False,
     "auth_callback": {"page_loads": 1, "failure_sessions": 1},
     "vitals": [
         {"name": "LCP", "rating": "good", "events": 1},
@@ -1881,6 +1882,7 @@ async def test_the_window_reads_the_same_with_a_scheme_and_by_release(
         "error_sessions": 0,
         "kinds": [],
         "hosts": [],
+        "hosts_truncated": False,
         "auth_callback": {"page_loads": 0, "failure_sessions": 0},
         "vitals": [],
     }
@@ -1961,6 +1963,72 @@ async def test_the_window_counts_complete_minutes_and_each_page_load_once(
         ("fetch_failure", 1, 1),
     ]
     assert window.hosts == []
+
+
+async def _insert_hosts(
+    db: AsyncSession, count: int, *, kind: str = "cors_failure"
+) -> None:
+    """``count`` distinct hosts, one page load each, in the last complete
+    minute."""
+    await db.execute(
+        text(
+            f"INSERT INTO {store.TABLE} (bucket_start, surface, origin, kind, "
+            f"request_host, session_hash, event_count, weight) "
+            f"SELECT date_trunc('minute', now()) - interval '1 minute', 'web', "
+            f"'https://qontinui.io', :kind, "
+            f"'h' || lpad(n::text, 4, '0') || '.test', '00000001', 1, 1 "
+            f"FROM generate_series(1, :count) AS n"
+        ),
+        {"count": count, "kind": kind},
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_window_lists_every_host_up_to_its_bound(
+    telemetry_db: AsyncSession,
+) -> None:
+    await _insert_hosts(telemetry_db, 200)
+    window = await store.read_window(
+        telemetry_db, surface="web", origin="https://qontinui.io", minutes=15
+    )
+    assert len(window.hosts) == 200
+    assert window.hosts_truncated is False
+
+
+@pytest.mark.asyncio
+async def test_the_window_keeps_the_most_seen_hosts_past_its_bound(
+    telemetry_db: AsyncSession,
+) -> None:
+    await _insert_hosts(telemetry_db, 201)
+    # Seen by a second page load, and last by name: it must survive the cut.
+    # The fetch_failure row below it has its own bound, so the 201 forged
+    # cors_failure hosts cannot push it out.
+    for session_hash in ("00000001", "00000002"):
+        await telemetry_db.execute(
+            text(
+                f"INSERT INTO {store.TABLE} (bucket_start, surface, origin, kind, "
+                f"request_host, session_hash, event_count, weight) VALUES "
+                f"(date_trunc('minute', now()) - interval '1 minute', 'web', "
+                f"'https://qontinui.io', 'cors_failure', 'zzz.test', :hash, 1, 1)"
+            ),
+            {"hash": session_hash},
+        )
+    await _insert_hosts(telemetry_db, 1, kind="fetch_failure")
+
+    window = await store.read_window(
+        telemetry_db, surface="web", origin="https://qontinui.io", minutes=15
+    )
+    assert [h.kind for h in window.hosts] == ["cors_failure"] * 200 + ["fetch_failure"]
+    assert window.hosts_truncated is True
+    hosts = [h.request_host for h in window.hosts if h.kind == "cors_failure"]
+    assert "zzz.test" in hosts
+    # The tie among the one-load hosts breaks by name, and the list is still
+    # served in (kind, host) order.
+    assert hosts[0] == "h0001.test"
+    assert "h0200.test" not in hosts and "h0201.test" not in hosts
+    assert [(h.kind, h.request_host) for h in window.hosts] == sorted(
+        (h.kind, h.request_host) for h in window.hosts
+    )
 
 
 # ---------------------------------------------------------------------------

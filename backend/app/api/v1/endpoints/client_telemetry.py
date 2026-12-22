@@ -542,7 +542,10 @@ class ClientTelemetryWindow(BaseModel):
     ``estimated_sessions`` is the rounded sum of ``page_view`` weights (page
     loads the sampled ones stand for); ``error_sessions`` counts distinct page
     loads with any incident kind. ``kinds`` holds the incident kinds observed;
-    ``hosts`` the ``cors_failure`` / ``fetch_failure`` rows that name a host;
+    ``hosts`` the ``cors_failure`` / ``fetch_failure`` rows that name a host,
+    at most 200 hosts of each kind: those seen by the most page loads, then
+    with the most events, then first by name. ``hosts_truncated`` says hosts
+    were left out, so a host absent from a truncated list was not necessarily unobserved;
     ``auth_callback.page_loads`` the distinct page loads whose ``page_view``
     was on ``/auth/callback``. Window bounds are UTC, minute-aligned, start
     inclusive and end exclusive.
@@ -558,6 +561,7 @@ class ClientTelemetryWindow(BaseModel):
     error_sessions: int
     kinds: list[TelemetryKindCount]
     hosts: list[TelemetryHostCount]
+    hosts_truncated: bool
     auth_callback: TelemetryAuthCallback
     vitals: list[TelemetryVitalCount]
 
@@ -628,6 +632,7 @@ async def read_client_telemetry_window(
             )
             for h in window.hosts
         ],
+        hosts_truncated=window.hosts_truncated,
         auth_callback=TelemetryAuthCallback(
             page_loads=window.auth_callback_page_loads,
             failure_sessions=window.auth_callback_failure_sessions,

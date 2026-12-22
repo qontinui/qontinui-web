@@ -10542,7 +10542,7 @@
         "type": "object"
       },
       "ClientTelemetryWindow": {
-        "description": "The window, as coord's observer reads it.\n\n``observed_sessions`` counts distinct page loads over every row;\n``estimated_sessions`` is the rounded sum of ``page_view`` weights (page\nloads the sampled ones stand for); ``error_sessions`` counts distinct page\nloads with any incident kind. ``kinds`` holds the incident kinds observed;\n``hosts`` the ``cors_failure`` / ``fetch_failure`` rows that name a host;\n``auth_callback.page_loads`` the distinct page loads whose ``page_view``\nwas on ``/auth/callback``. Window bounds are UTC, minute-aligned, start\ninclusive and end exclusive.",
+        "description": "The window, as coord's observer reads it.\n\n``observed_sessions`` counts distinct page loads over every row;\n``estimated_sessions`` is the rounded sum of ``page_view`` weights (page\nloads the sampled ones stand for); ``error_sessions`` counts distinct page\nloads with any incident kind. ``kinds`` holds the incident kinds observed;\n``hosts`` the ``cors_failure`` / ``fetch_failure`` rows that name a host,\nat most 200 hosts of each kind: those seen by the most page loads, then\nwith the most events, then first by name. ``hosts_truncated`` says hosts\nwere left out, so a host absent from a truncated list was not necessarily unobserved;\n``auth_callback.page_loads`` the distinct page loads whose ``page_view``\nwas on ``/auth/callback``. Window bounds are UTC, minute-aligned, start\ninclusive and end exclusive.",
         "properties": {
           "auth_callback": {
             "$ref": "#/components/schemas/TelemetryAuthCallback"
@@ -10561,6 +10561,10 @@
             },
             "title": "Hosts",
             "type": "array"
+          },
+          "hosts_truncated": {
+            "title": "Hosts Truncated",
+            "type": "boolean"
           },
           "kinds": {
             "items": {
@@ -10619,6 +10623,7 @@
           "error_sessions",
           "kinds",
           "hosts",
+          "hosts_truncated",
           "auth_callback",
           "vitals"
         ],
