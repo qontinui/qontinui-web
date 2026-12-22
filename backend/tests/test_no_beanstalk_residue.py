@@ -22,7 +22,7 @@ def test_the_beanstalk_files_are_gone() -> None:
 
 def test_no_runner_address_says_localhost() -> None:
     addresses = {
-        "runs_drift.RUNNER_BASE_URL": runs_drift.RUNNER_BASE_URL,
+        "runs_drift.RUNNER_HOST": runs_drift.RUNNER_HOST,
         "workflow_step_type.RUNNER_STEP_TYPES_URL": (
             workflow_step_type.RUNNER_STEP_TYPES_URL
         ),
