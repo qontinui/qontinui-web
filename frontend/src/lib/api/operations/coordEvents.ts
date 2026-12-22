@@ -6,8 +6,9 @@
  * `2026-10-04-web-coord-operator-pages-are-monolith-components-with-hand-typed-urls`,
  * Phase 7 batch 7). Handler mirrored: `websocket_coord_events` in
  * `backend/app/api/v1/endpoints/operations/__init__.py`. Like every
- * `/operations` WebSocket it is ABSOLUTE, built on `wsUrl()`: an upgrade
- * cannot ride the same-origin `/api/:path*` rewrite the REST reads use.
+ * `/operations` WebSocket it is ABSOLUTE, built on `wsUrl()`: the
+ * same-origin `/api/:path*` rewrite the REST reads use does not reliably
+ * carry an upgrade.
  */
 
 import { activeTenantWsParam, wsUrl } from "./base";
