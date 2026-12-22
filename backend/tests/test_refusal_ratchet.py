@@ -81,7 +81,10 @@ from pathlib import Path
 #: ``query_endpoints.py`` 1, ``runner_endpoints.py`` 2, ``visual_baselines.py``
 #: 11, ``visual_comparison.py`` 8) left with their files. A deletion, not a
 #: conversion.
-BASELINE = 753
+#: 740 (from 753), the post-merge follow-up of qontinui-web#2001 (adopts
+#: #2155): ``runs_drift`` moved to ``refusal_error``, and the unmounted
+#: ``rag_export`` route module was deleted.
+BASELINE = 740
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
