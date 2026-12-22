@@ -6,9 +6,9 @@
  * `2026-10-04-web-coord-operator-pages-are-monolith-components-with-hand-typed-urls`,
  * D2 + D5 + D6, Phase 7 batch 3). The REST read calls `httpClient.fetch` on
  * the RELATIVE `OPERATIONS_BASE` (same-origin, D6) with its URL inline and
- * states its retry policy. The push channel is ABSOLUTE: a WebSocket upgrade
- * cannot go through the Next.js rewrite, so {@link deviceStatusWsUrl} is built
- * on `wsUrl()` exactly as `components/operations/utils.ts` built it.
+ * states its retry policy. The push channel is ABSOLUTE: a Next.js rewrite
+ * does not reliably carry a WebSocket upgrade, so {@link deviceStatusWsUrl} is
+ * built on `wsUrl()`.
  *
  * Handlers mirrored: `get_device_status` and `websocket_device_status` in
  * `backend/app/api/v1/endpoints/operations/__init__.py`; the body is

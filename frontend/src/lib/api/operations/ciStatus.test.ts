@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpStatusOf } from "@/components/admin/coord/httpStatus";
 
 /**
@@ -10,15 +10,12 @@ import { httpStatusOf } from "@/components/admin/coord/httpStatus";
  */
 
 const fetchMock = vi.fn();
-const apiConfig = vi.hoisted(() => ({ API_BASE_URL: "https://api.example.test" }));
 
 vi.mock("@/services/service-factory", () => ({
   httpClient: {
     fetch: (...args: unknown[]) => fetchMock(...args),
   },
 }));
-
-vi.mock("@/services/api-config", () => ({ ApiConfig: apiConfig }));
 
 const {
   armNotifyWhenGreen,
@@ -33,7 +30,12 @@ function answer(body: unknown, status = 200): Response {
 }
 
 describe("ciStatus", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_WS_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+  });
   afterEach(() => {
+    vi.unstubAllEnvs();
     fetchMock.mockReset();
     window.localStorage.clear();
   });
@@ -85,9 +87,10 @@ describe("ciStatus", () => {
 
   it("armNotifyWhenGreen rejects a non-2xx with its status readable", async () => {
     fetchMock.mockResolvedValueOnce(new Response("nope", { status: 409 }));
-    const err = await armNotifyWhenGreen({ repo: "o/r", head_sha: "abc" }).catch(
-      (e: unknown) => e
-    );
+    const err = await armNotifyWhenGreen({
+      repo: "o/r",
+      head_sha: "abc",
+    }).catch((e: unknown) => e);
     expect((err as Error).message).toBe(
       "POST /api/v1/operations/ci-status/notify-when-green failed: 409 - nope"
     );
@@ -97,7 +100,11 @@ describe("ciStatus", () => {
   it("fetchCiHosting GETs /ci-hosting and parses the view", async () => {
     const body = {
       domain: "github_hosted_ci",
-      tenant_default: { level: "on", resolved_scope: "tenant", unknown_reason: null },
+      tenant_default: {
+        level: "on",
+        resolved_scope: "tenant",
+        unknown_reason: null,
+      },
       repos: [],
       can_edit: true,
     };

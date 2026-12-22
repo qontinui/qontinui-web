@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Pins the coord-events bridge URL. Moved here, test names unchanged, from
@@ -7,15 +7,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * Phase 7 batch 7).
  */
 
-const apiConfig = vi.hoisted(() => ({ API_BASE_URL: "" }));
-
-vi.mock("@/services/api-config", () => ({ ApiConfig: apiConfig }));
-
 const { coordEventsWsUrl } = await import("./coordEvents");
 
 describe("operations WS URL builders", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_WS_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+  });
   afterEach(() => {
-    apiConfig.API_BASE_URL = "";
+    vi.unstubAllEnvs();
     window.localStorage.clear();
   });
 
@@ -40,7 +40,7 @@ describe("operations WS URL builders", () => {
   });
 
   it("coordEventsWsUrl is the exact absolute wss:// URL, with the active tenant appended", () => {
-    apiConfig.API_BASE_URL = "https://api.qontinui.io";
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.qontinui.io");
     window.localStorage.setItem("qontinui.active_tenant_id", "t-1");
     expect(coordEventsWsUrl("merge", "a b")).toBe(
       "wss://api.qontinui.io/api/v1/operations/coord-events/ws?subscribe=merge&token=a%20b&active_tenant=t-1"

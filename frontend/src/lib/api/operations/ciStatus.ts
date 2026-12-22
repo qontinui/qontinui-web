@@ -12,10 +12,9 @@
  * reads the status with `httpStatusOf`, or words it with
  * `statusOnlyErrorText`.
  *
- * The push channel is the one ABSOLUTE URL here: a WebSocket upgrade cannot go
- * through the Next.js rewrite, so {@link ciStatusWsUrl} is built on
- * `wsUrl()` exactly as `components/operations/utils.ts` built it, token and
- * active tenant in the query string.
+ * The push channel is the one ABSOLUTE URL here: a Next.js rewrite does not
+ * reliably carry a WebSocket upgrade, so {@link ciStatusWsUrl} is built on
+ * `wsUrl()`, token and active tenant in the query string.
  *
  * Wire types are hand-written; each function names the handler it mirrors in
  * `backend/app/api/v1/endpoints/operations/__init__.py`.
