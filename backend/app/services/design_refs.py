@@ -51,6 +51,7 @@ from typing import Any, Final
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
+import idna
 import structlog
 from sqlalchemy import (
     Float,
@@ -174,9 +175,9 @@ def url_domain_and_path(url: str) -> tuple[str, str]:
 
 
 def is_capturable_url(url: str) -> bool:
-    """An ``http(s)`` URL with a host, spelled so the host read here is the one
-    a browser loads: no whitespace or control character, no backslash (a
-    browser reads it as ``/``) and no percent-escape in the host."""
+    """An ``http(s)`` URL with a host, refusing spellings whose host reads
+    differently here and in a browser: whitespace or a control character, a
+    backslash (a browser reads it as ``/``), a percent-escape in the host."""
     if "\\" in url or not url.isprintable() or any(c.isspace() for c in url):
         return False
     try:
@@ -191,14 +192,17 @@ def is_capturable_url(url: str) -> bool:
 
 
 def _canonical_host(host: str) -> str:
-    """One spelling per site, for do-not-capture comparison only: compatibility
-    characters folded, IDNA-encoded, no trailing dot, no leading ``www.``."""
-    host = unicodedata.normalize("NFKC", host).lower().rstrip(".")
+    """One spelling per site, for do-not-capture comparison only: UTS 46
+    mapping as browsers apply it (compatibility characters, ideographic full
+    stops), ASCII form, no trailing dot, no leading ``www.``."""
+    host = unicodedata.normalize("NFKC", host).lower()
     try:
-        host = host.encode("idna").decode("ascii")
-    except UnicodeError:
-        pass
-    return host.removeprefix("www.")
+        host = idna.encode(host.rstrip("."), uts46=True).decode("ascii")
+    except idna.IDNAError:
+        # Not an IDNA name (an underscore, say): compared as written.
+        host = host.replace("\u3002", ".")
+    # Stripped after mapping, which can itself produce a trailing dot.
+    return host.rstrip(".").removeprefix("www.")
 
 
 def _canonical_path(path: str) -> str:
@@ -207,12 +211,19 @@ def _canonical_path(path: str) -> str:
 
 
 def covering_entry(entries: Iterable[DoNotCapture], url: str) -> DoNotCapture | None:
-    """The first of ``entries`` that covers ``url``, however it is spelled."""
+    """The first of ``entries`` that covers ``url``. The path is compared both
+    as written and canonicalised: a server may read either."""
     domain, path = url_domain_and_path(url)
-    host, path = _canonical_host(domain), _canonical_path(path)
+    host = _canonical_host(domain)
+    paths = (path, _canonical_path(path))
     for row in entries:
-        prefix = _canonical_path(row.path_prefix) if row.path_prefix else ""
-        if _canonical_host(row.domain) == host and path_covered(path, prefix):
+        if _canonical_host(row.domain) != host:
+            continue
+        prefixes = (
+            row.path_prefix,
+            row.path_prefix and _canonical_path(row.path_prefix),
+        )
+        if any(path_covered(p, prefix) for p in paths for prefix in prefixes):
             return row
     return None
 
@@ -1501,19 +1512,32 @@ async def _cancel_covered_jobs(
         .scalars()
         .all()
     )
+    open_states = CaptureJob.state.in_(("proposed", "queued", "running"))
+    rows = await db.execute(
+        select(CaptureJob.id, CaptureJob.url).where(
+            CaptureJob.tenant_id == tenant_id, open_states
+        )
+    )
+    covered = [i for i, url in rows.all() if covering_entry(entries, url)]
+    if not covered:
+        return
+    # Only the covered rows are locked, in id order, so claims and writes on
+    # other jobs do not wait and two takedowns cannot deadlock. The state is
+    # re-read under the lock.
     jobs = (
         await db.execute(
             select(CaptureJob)
             .where(
                 CaptureJob.tenant_id == tenant_id,
-                CaptureJob.state.in_(("proposed", "queued", "running")),
+                CaptureJob.id.in_(covered),
+                open_states,
             )
+            .order_by(CaptureJob.id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).scalars()
     for job in jobs:
-        if covering_entry(entries, job.url) is None:
-            continue
         db.add(
             Correction(
                 tenant_id=tenant_id,
