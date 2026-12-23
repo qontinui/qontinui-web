@@ -1,7 +1,7 @@
 """coord.operator_inputs: source, session_initiator and act_class for the transcript backfill
 
 Revision ID: coordinput_02_transcript_backfill_columns
-Revises: coord_claude_acct_usage_03
+Revises: coord_improvement_01_ledger
 Create Date: 2026-12-23
 
 Phase 38 of plan
@@ -64,7 +64,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coordinput_02_transcript_backfill_columns"
-down_revision: str | Sequence[str] | None = "coord_claude_acct_usage_03"
+down_revision: str | Sequence[str] | None = "coord_improvement_01_ledger"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
