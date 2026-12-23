@@ -81,7 +81,12 @@ from pathlib import Path
 #: ``query_endpoints.py`` 1, ``runner_endpoints.py`` 2, ``visual_baselines.py``
 #: 11, ``visual_comparison.py`` 8) left with their files. A deletion, not a
 #: conversion.
-BASELINE = 753
+#: 752 (from 753), plan 2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-
+#: multi-bound-device-cannot-scope-its-plans: the missing-``tenant_id`` 401 of
+#: ``GET /devices/me`` moved into ``DeviceTokenContext.tenant_claim`` and is now
+#: built with ``refusal_error``. A conversion. (The malformed-``tenant_id`` 401
+#: the same change adds beside it is typed from the start, so it never counts.)
+BASELINE = 752
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
