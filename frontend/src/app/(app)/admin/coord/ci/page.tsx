@@ -51,7 +51,7 @@
  * Every number has a freshness stamp beside it (`ci-freshness-*`).
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import {
@@ -137,6 +137,38 @@ function CellText({
   );
 }
 
+/**
+ * On a row narrower than 45rem (a phone) the identity, badge and stamp leave
+ * the label slot no width at all, so the row line wraps and the figures take
+ * the next line. Same threshold at which `RecordRow` drops its reason.
+ */
+const NARROW_ROW_WRAPS =
+  "@max-[45rem]/record-row:[&>button]:flex-wrap @max-[45rem]/record-row:[&>button>*]:max-w-full";
+
+/**
+ * A row's figures. `RecordRow`'s label slot is one clipped line (`truncate`),
+ * so on a laptop-width console the figures past the slot's edge — and the
+ * stamp that dates them — were not on screen at all. The groups wrap onto a
+ * further line instead, and a figure too long for the slot breaks at its own
+ * spaces (`whitespace-normal`, undoing the slot's `nowrap`). A recorded
+ * exception to style guide R2's no-wrap rule.
+ */
+function RowFigures({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs whitespace-normal">
+      {children}
+    </span>
+  );
+}
+
+function FigureGroup({ children }: { children: ReactNode }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      {children}
+    </span>
+  );
+}
+
 /** A freshness stamp: when the fact beside it was observed, or "unknown". */
 function Freshness({
   at,
@@ -215,17 +247,21 @@ function PoolRow({
   return (
     <RecordRow
       data-testid={`ci-pool-row-${group.pool}`}
+      className={NARROW_ROW_WRAPS}
       rowKey={group.pool}
       expanded={expanded}
       onToggle={onToggle}
       attention={status.attention}
       identity={
-        <span className="font-mono text-[11px]" title={poolLabel(group.pool)}>
+        <span
+          className="font-mono text-[11px] whitespace-normal"
+          title={poolLabel(group.pool)}
+        >
           {poolLabel(group.pool)}
         </span>
       }
       label={
-        <span className="inline-flex items-center gap-3 text-xs">
+        <RowFigures>
           <span className="text-muted-foreground">
             {group.members.length} repo{group.members.length === 1 ? "" : "s"}
           </span>
@@ -235,7 +271,7 @@ function PoolRow({
           <CellText reading={cells.queued} label="queued" />
           <CellText reading={cells.oldest} label="oldest" />
           <CellText reading={cells.p90} label="p90 wait" />
-        </span>
+        </RowFigures>
       }
       status={
         <span data-testid="ci-pool-status" data-status={status.kind}>
@@ -395,6 +431,7 @@ function RepoRow({
   return (
     <RecordRow
       data-testid={`ci-repo-row-${row.repo}`}
+      className={NARROW_ROW_WRAPS}
       rowKey={row.repo}
       expanded={expanded}
       onToggle={onToggle}
@@ -405,25 +442,54 @@ function RepoRow({
         </span>
       }
       label={
-        <span className="inline-flex items-center gap-3 text-xs">
+        <RowFigures>
           <CellText
             reading={row.mainVerdict}
             label={row.mainVerdictSubject ?? undefined}
           />
-          <CellText reading={row.prChecks} label="PRs" />
-          <CellText reading={row.candidateP90} label="cand. p90" />
-          <CellText reading={outcomes.content_fail} label="content fail" />
-          <CellText reading={outcomes.infra_shaped} label="infra" />
-          <CellText
-            reading={outcomes.hosted}
-            label="hosted"
-            data-testid={`ci-repo-hosted-${row.repo}`}
-          />
-          <Freshness
-            at={row.outcomesObservedAt}
-            verb="Newest job outcome observed"
-            testId={`ci-freshness-repo-outcomes-${row.repo}`}
-          />
+          <FigureGroup>
+            <CellText reading={row.prChecks} label="PRs" />
+            {row.prChecks.known ? (
+              <Freshness
+                at={row.prChecksObservedAt}
+                verb="PR checks observed"
+                testId={`ci-freshness-prchecks-row-${row.repo}`}
+              />
+            ) : null}
+          </FigureGroup>
+          <FigureGroup>
+            <CellText reading={row.candidateP90} label="cand. p90" />
+            {row.candidateP90.known ? (
+              <Freshness
+                at={economicsAsOf}
+                verb="Merge economics computed"
+                testId={`ci-freshness-economics-row-${row.repo}`}
+              />
+            ) : null}
+          </FigureGroup>
+          <FigureGroup>
+            <CellText reading={outcomes.content_fail} label="content fail" />
+            <CellText reading={outcomes.infra_shaped} label="infra" />
+            <Freshness
+              at={row.outcomesObservedAt}
+              verb="Newest job outcome observed"
+              testId={`ci-freshness-repo-outcomes-${row.repo}`}
+            />
+          </FigureGroup>
+          <FigureGroup>
+            <CellText
+              reading={outcomes.hosted}
+              label="hosted"
+              data-testid={`ci-repo-hosted-${row.repo}`}
+            />
+            {outcomes.hosted.known ? (
+              <Freshness
+                at={row.overview?.hosted?.last_refused_at}
+                verb="Newest hosted refusal"
+                testId={`ci-freshness-hosted-row-${row.repo}`}
+              />
+            ) : null}
+          </FigureGroup>
           {row.poolsWatched === false ? (
             <span
               className="text-muted-foreground"
@@ -433,7 +499,7 @@ function RepoRow({
               no watched pools
             </span>
           ) : null}
-        </span>
+        </RowFigures>
       }
       status={
         <span data-testid="ci-repo-status" data-status={status.kind}>
@@ -499,7 +565,6 @@ function RepoRow({
               <CellText reading={outcomes.infra_shaped} label="infra-shaped" />
               <CellText reading={outcomes.neutral} label="neutral" />
               <CellText reading={outcomes.unknown} label="unclassified" />
-              <CellText reading={outcomes.hosted} label="hosted" />
             </dd>
             <dd className="m-0">
               <Freshness
@@ -507,6 +572,19 @@ function RepoRow({
                 verb="Newest job outcome observed"
                 testId={`ci-freshness-repo-outcomes-detail-${row.repo}`}
               />
+            </dd>
+            <dt className="text-muted-foreground">Hosted jobs refused</dt>
+            <dd className="m-0">
+              <CellText reading={outcomes.hosted} />
+            </dd>
+            <dd className="m-0">
+              {outcomes.hosted.known ? (
+                <Freshness
+                  at={row.overview?.hosted?.last_refused_at}
+                  verb="Newest hosted refusal"
+                  testId={`ci-freshness-hosted-detail-${row.repo}`}
+                />
+              ) : null}
             </dd>
           </dl>
         }

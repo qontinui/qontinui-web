@@ -1216,6 +1216,10 @@ function routeForSpec(
     // consumer) so the cross-repo badge + verified LandRow render
     // deterministically (prod's real list is empty).
     "coord-lands": "/admin/coord/lands",
+    // CI dashboard (slug != route segment). metadata.routeStubs fulfills its
+    // overview, ci-status, economics and settings reads with bodies captured
+    // from a live stack: one unknown pool, one measured pool, four repos.
+    "coord-ci": "/admin/coord/ci",
     // The operations-ratchet readout (plan
     // `2026-09-20-the-second-ratchet-domain-is-operations-and-its-cost-is-compared-to-the-first`
     // Phase 8): one spec per fixture payload, because a spec carries ONE set
@@ -1468,9 +1472,9 @@ async function evaluateSpec(
             durationMs: number;
             error: string | null;
           }> = [];
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw IR shape
           const rawTransitions =
-            (irDoc as { transitions?: any[] }).transitions ?? [];
+            (irDoc as { transitions?: { effect?: string }[] }).transitions ??
+            [];
           for (let i = 0; i < adapted.transitions.length; i++) {
             const t = adapted.transitions[i];
             const effect = rawTransitions[i]?.effect ?? null;

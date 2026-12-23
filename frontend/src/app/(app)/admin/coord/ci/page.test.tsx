@@ -295,6 +295,68 @@ describe("/admin/coord/ci", () => {
     );
   });
 
+  it("dates every known figure on the collapsed repo row, and lets the row wrap", async () => {
+    route(overviewBody([measuredPool()]));
+    render(<CoordCiPage />);
+    const row = await screen.findByTestId(`ci-repo-row-${WEB}`);
+    // Collapsed: the detail, which carries its own stamps, is not mounted.
+    expect(screen.queryByTestId("ci-repo-detail")).toBeNull();
+    const economics = await screen.findByTestId(
+      `ci-freshness-economics-row-${WEB}`
+    );
+    expect(economics.parentElement?.textContent).toContain("cand. p90 10m");
+    expect(
+      screen.getByTestId(`ci-freshness-prchecks-row-${WEB}`).parentElement
+        ?.textContent
+    ).toContain("0 failing");
+    expect(
+      screen.getByTestId(`ci-freshness-repo-outcomes-${WEB}`).parentElement
+        ?.textContent
+    ).toContain("content fail 0");
+    // The label slot is one clipped `nowrap` line; without both classes the
+    // figures are cut off. jsdom has no layout, so this pins the classes only.
+    const figures = economics.parentElement?.parentElement?.className;
+    expect(figures).toContain("flex-wrap");
+    expect(figures).toContain("whitespace-normal");
+    expect(row.className).toContain("flex-wrap");
+  });
+
+  it("dates the hosted refusals by the newest refusal, not by the self-hosted jobs", async () => {
+    const refusedAt = new Date(Date.now() - 20 * 3_600_000).toISOString();
+    route(
+      overviewBody([measuredPool()], {
+        state: "observed",
+        hosted_refused: 12,
+        last_refused_at: refusedAt,
+        billing_refusal: null,
+      })
+    );
+    render(<CoordCiPage />);
+    const stamp = await screen.findByTestId(`ci-freshness-hosted-row-${WEB}`);
+    expect(stamp.textContent).toBe("20h ago");
+    expect(stamp.parentElement?.textContent).toContain("hosted ≥12 refused");
+    // The self-hosted outcome group no longer claims the hosted figure.
+    expect(
+      screen.getByTestId(`ci-freshness-repo-outcomes-${WEB}`).parentElement
+        ?.textContent
+    ).not.toContain("hosted");
+  });
+
+  it("puts no stamp beside a figure that is itself unknown", async () => {
+    ciStream.mockReturnValue({
+      byRepo: new Map(),
+      connected: true,
+      seeded: true,
+      error: null,
+      asOf: NOW_ISO,
+      refetch: vi.fn(),
+    });
+    route(overviewBody([measuredPool()]));
+    render(<CoordCiPage />);
+    await screen.findByTestId(`ci-repo-row-${WEB}`);
+    expect(screen.queryByTestId(`ci-freshness-prchecks-row-${WEB}`)).toBeNull();
+  });
+
   it("a deploy_red repo is its own red row kind, counted apart from main red", async () => {
     ciStream.mockReturnValue({
       byRepo: new Map([[WEB, { ...CI_ROW, main_verdict: "deploy_red" }]]),

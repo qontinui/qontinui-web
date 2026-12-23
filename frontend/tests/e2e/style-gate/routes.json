@@ -84,6 +84,13 @@
       "description": "Authenticated Library landing (src/app/(app)/library/page.tsx). Self-contained category-card grid -- no RequireProject gate, so it renders a stable content surface regardless of selected project."
     },
     {
+      "id": "coord-ci",
+      "path": "/admin/coord/ci",
+      "public": false,
+      "settleMs": 3000,
+      "description": "Authenticated CI dashboard (src/app/(app)/admin/coord/ci/page.tsx). Captured, not scored: style-gate.yml's hardcoded ROUTES list does not name it. The gate's stack runs no coord, so what is captured is the page's UNKNOWN state; the populated state is covered by specs/pages/coord-ci."
+    },
+    {
       "id": "login",
       "path": "/login",
       "public": true,

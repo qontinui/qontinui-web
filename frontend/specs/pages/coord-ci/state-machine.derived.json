@@ -1,0 +1,1007 @@
+{
+  "version": "1.0",
+  "id": "coord-ci",
+  "name": "Coord CI dashboard (admin)",
+  "description": "The CI dashboard (/admin/coord/ci), plan 2026-10-04-ci-dashboard-in-the-dev-ops-console Phase 4. DERIVED from an authed UI Bridge snapshot (GET /control/snapshot, 239 elements, snapshotTakenAtMs 1798003087905, 1280x800): every `id` and `textContains` criterion was asserted against that snapshot by the deriving script. The snapshot was taken on a local stack (coord 80884ec2, web backend, frontend) over seeded coord rows, and metadata.routeStubs carries the bodies that stack served for the same rows: one unknown and one measured pool, four repos. merge-economics is reduced to its as_of and an empty repo list. The stub timestamps are fixed, so the strip also says the overview read is old; the criteria do not depend on that. Read-only.",
+  "provenance": {
+    "source": "ai-generated",
+    "appId": "qontinui-web"
+  },
+  "metadata": {
+    "tags": ["admin", "coord", "ci", "dev-ops", "route-stub"],
+    "routeStubs": [
+      {
+        "urlPattern": "**/api/v1/operations/ci/overview",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "as_of": "2026-12-23T05:17:49.879619587Z",
+          "coverage_note": "Pools are the (repo, runs-on label set) pairs coord's leader observes and persists: queue state from the ci_queue_wait watcher (GitHub Actions job listings; armed repos are visited in turn under a per-tick call budget) and runner eligibility from ci_pool_eligibility (repo-registered runners only — organisation-level runners are not counted). Repo outcome counts are self-hosted jobs only, over 24h, from coord.ci_job_observations. Hosted CI is reported per repo only as the hosted jobs GitHub never started (no runner, no steps) that coord has stored — a floor, never a measured total — beside the repo's open ci_billing_refused alert, which names the billing cause.",
+          "note": null,
+          "pools": [
+            {
+              "repo": "qontinui/qontinui-coord",
+              "pool": "qontinui,self-hosted",
+              "state": "measured",
+              "state_reason": null,
+              "observed_at": "2026-12-23T05:14:46.763310Z",
+              "stale_after_secs": 3600,
+              "poll_ok": true,
+              "poll_complete": true,
+              "queued_jobs": 3,
+              "oldest_queued_age_secs": 240,
+              "threshold_secs": 1800,
+              "p90_wait_secs": 310,
+              "eligibility_state": "eligible",
+              "eligible_runners": 4,
+              "eligible_registrations": 5,
+              "unknown_registrations": 0,
+              "eligible_runners_drained": 1,
+              "eligibility_observed_at": "2026-12-23T05:14:46.763310Z",
+              "required": null,
+              "required_note": "the repo's required-check config (branch protection + rulesets) could not be read completely",
+              "coverage_note": "repo-registered runners only",
+              "open_alerts": []
+            },
+            {
+              "repo": "qontinui/qontinui-runner",
+              "pool": "qontinui,self-hosted",
+              "state": "measured",
+              "state_reason": null,
+              "observed_at": "2026-12-23T05:14:46.763310Z",
+              "stale_after_secs": 3600,
+              "poll_ok": true,
+              "poll_complete": true,
+              "queued_jobs": 1,
+              "oldest_queued_age_secs": 60,
+              "threshold_secs": 1800,
+              "p90_wait_secs": 120,
+              "eligibility_state": "eligible",
+              "eligible_runners": 4,
+              "eligible_registrations": 5,
+              "unknown_registrations": 0,
+              "eligible_runners_drained": 1,
+              "eligibility_observed_at": "2026-12-23T05:14:46.763310Z",
+              "required": null,
+              "required_note": "the repo's required-check config (branch protection + rulesets) could not be read completely",
+              "coverage_note": "repo-registered runners only",
+              "open_alerts": []
+            },
+            {
+              "repo": "qontinui/qontinui-web",
+              "pool": "docker-rootless,qontinui-host-nawa,ram-16g,self-hosted",
+              "state": "unknown",
+              "state_reason": "the latest queue poll for this repo failed — queue counts are not measured",
+              "observed_at": "2026-12-23T05:14:46.763310Z",
+              "stale_after_secs": 3600,
+              "poll_ok": false,
+              "poll_complete": false,
+              "queued_jobs": null,
+              "oldest_queued_age_secs": null,
+              "threshold_secs": 1800,
+              "p90_wait_secs": null,
+              "eligibility_state": "unknown",
+              "eligible_runners": null,
+              "eligible_registrations": null,
+              "unknown_registrations": null,
+              "eligible_runners_drained": null,
+              "eligibility_observed_at": "2026-12-23T05:14:46.763310Z",
+              "required": null,
+              "required_note": "the repo's required-check config (branch protection + rulesets) could not be read completely",
+              "coverage_note": "repo-registered runners only",
+              "open_alerts": []
+            }
+          ],
+          "unattached_alerts": [],
+          "repos": [
+            {
+              "repo": "qontinui/qontinui-claude-config",
+              "window_hours": 24,
+              "state": "never_observed",
+              "state_reason": "coord.ci_job_observations holds no self-hosted job for this repo within its retention",
+              "outcomes": null,
+              "last_observed_at": null,
+              "pools_watched": false,
+              "hosted": {
+                "state": "none_observed",
+                "hosted_refused": null,
+                "last_refused_at": null,
+                "billing_refusal": null,
+                "note": "no hosted job GitHub never started is stored for this repo in the window. That is not a measured zero: hosted-only workflows are not sampled (ci_job_sampler hosted-only memo), so a refused job is stored only when coord reads its run to prove a failing check (ci_unstarted). Hosted CI health is not measured."
+              }
+            },
+            {
+              "repo": "qontinui/qontinui-coord",
+              "window_hours": 24,
+              "state": "measured",
+              "state_reason": null,
+              "outcomes": {
+                "pass": 12,
+                "content_fail": 2,
+                "infra_shaped": 3,
+                "neutral": 1,
+                "unknown": 0
+              },
+              "last_observed_at": "2026-12-23T04:23:21.409832Z",
+              "pools_watched": true,
+              "hosted": {
+                "state": "none_observed",
+                "hosted_refused": null,
+                "last_refused_at": null,
+                "billing_refusal": null,
+                "note": "no hosted job GitHub never started is stored for this repo in the window. That is not a measured zero: hosted-only workflows are not sampled (ci_job_sampler hosted-only memo), so a refused job is stored only when coord reads its run to prove a failing check (ci_unstarted). Hosted CI health is not measured."
+              }
+            },
+            {
+              "repo": "qontinui/qontinui-runner",
+              "window_hours": 24,
+              "state": "measured",
+              "state_reason": null,
+              "outcomes": {
+                "pass": 12,
+                "content_fail": 2,
+                "infra_shaped": 3,
+                "neutral": 1,
+                "unknown": 0
+              },
+              "last_observed_at": "2026-12-23T04:23:21.409832Z",
+              "pools_watched": true,
+              "hosted": {
+                "state": "none_observed",
+                "hosted_refused": null,
+                "last_refused_at": null,
+                "billing_refusal": null,
+                "note": "no hosted job GitHub never started is stored for this repo in the window. That is not a measured zero: hosted-only workflows are not sampled (ci_job_sampler hosted-only memo), so a refused job is stored only when coord reads its run to prove a failing check (ci_unstarted). Hosted CI health is not measured."
+              }
+            },
+            {
+              "repo": "qontinui/qontinui-web",
+              "window_hours": 24,
+              "state": "measured",
+              "state_reason": null,
+              "outcomes": {
+                "pass": 12,
+                "content_fail": 2,
+                "infra_shaped": 3,
+                "neutral": 1,
+                "unknown": 0
+              },
+              "last_observed_at": "2026-12-23T04:23:21.409832Z",
+              "pools_watched": true,
+              "hosted": {
+                "state": "observed",
+                "hosted_refused": 12,
+                "last_refused_at": "2026-12-22T09:14:46.759623Z",
+                "billing_refusal": null,
+                "note": "hosted_refused counts hosted jobs GitHub NEVER STARTED (conclusion failure, no runner, no steps) in the window — INFRA, not a code failure, and never part of content_fail. It is a FLOOR: such a job is stored only when coord reads its run to prove a failing check. billing_refusal, when present, is the repo's open ci_billing_refused alert — the proven billing cause; without it the cause is not stored."
+              }
+            }
+          ]
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/operations/ci-status",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "as_of": "2026-12-23T05:17:52.884458432Z",
+          "repos": [
+            {
+              "repo": "qontinui/qontinui-claude-config",
+              "main_verdict": "vacuously_green",
+              "open_pr_checks": {
+                "success": 0,
+                "failure": 0,
+                "pending": 0
+              },
+              "latest_details_url": null,
+              "main_head_sha": null,
+              "main_verdict_observed_at": null,
+              "pr_checks_observed_at": null
+            },
+            {
+              "repo": "qontinui/qontinui-coord",
+              "main_verdict": "green",
+              "open_pr_checks": {
+                "success": 0,
+                "failure": 0,
+                "pending": 0
+              },
+              "latest_details_url": null,
+              "main_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+              "main_verdict_observed_at": "2026-12-23T04:45:34.522389Z",
+              "pr_checks_observed_at": null
+            },
+            {
+              "repo": "qontinui/qontinui-runner",
+              "main_verdict": "vacuously_green",
+              "open_pr_checks": {
+                "success": 0,
+                "failure": 0,
+                "pending": 0
+              },
+              "latest_details_url": null,
+              "main_head_sha": null,
+              "main_verdict_observed_at": null,
+              "pr_checks_observed_at": null
+            },
+            {
+              "repo": "qontinui/qontinui-web",
+              "main_verdict": "green",
+              "open_pr_checks": {
+                "success": 1240,
+                "failure": 23,
+                "pending": 41
+              },
+              "latest_details_url": null,
+              "main_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "main_verdict_observed_at": "2026-12-23T04:45:34.522389Z",
+              "pr_checks_observed_at": "2026-12-23T05:14:46.747250Z"
+            }
+          ]
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/operations/pr-merge/merge-economics**",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "as_of": "2026-12-23T05:17:54.553245469+00:00",
+          "window_hours": 24,
+          "repo_count": 0,
+          "repos": []
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/operations/ci-hosting",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "domain": "github_hosted_ci",
+          "tenant_default": {
+            "level": "on",
+            "resolved_scope": "none",
+            "unknown_reason": null
+          },
+          "repos": [
+            {
+              "level": "on",
+              "resolved_scope": "none",
+              "unknown_reason": null,
+              "repo": "qontinui/qontinui-claude-config",
+              "watched": false
+            },
+            {
+              "level": "on",
+              "resolved_scope": "none",
+              "unknown_reason": null,
+              "repo": "qontinui/qontinui-coord",
+              "watched": false
+            },
+            {
+              "level": "on",
+              "resolved_scope": "none",
+              "unknown_reason": null,
+              "repo": "qontinui/qontinui-runner",
+              "watched": false
+            },
+            {
+              "level": "on",
+              "resolved_scope": "none",
+              "unknown_reason": null,
+              "repo": "qontinui/qontinui-web",
+              "watched": false
+            }
+          ],
+          "repos_unknown_reason": null,
+          "can_edit": true
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/operations/fleet-policy?domain=ci_model_access",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "domain": "ci_model_access",
+          "effective_level": "off",
+          "master_enabled": false,
+          "resolved_scope": "none",
+          "can_edit": true,
+          "keys_not_shown": [
+            "controls",
+            "controls_available",
+            "current_version",
+            "drain",
+            "drain_effective",
+            "capacity_controls_available",
+            "capacity_model_available",
+            "capacity_model"
+          ],
+          "keys_not_shown_source": "fleet_resources_row",
+          "repo_overrides": [],
+          "default_source": "product"
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/operations/fleet-policy?domain=ci_model_access&repo=**",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "domain": "ci_model_access",
+          "effective_level": "off",
+          "master_enabled": false,
+          "resolved_scope": "none",
+          "can_edit": true,
+          "keys_not_shown": [
+            "controls",
+            "controls_available",
+            "current_version",
+            "drain",
+            "drain_effective",
+            "capacity_controls_available",
+            "capacity_model_available",
+            "capacity_model"
+          ],
+          "keys_not_shown_source": "fleet_resources_row",
+          "repo_overrides": [],
+          "default_source": "product"
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/operations/fleet-policy?domain=github_hosted_ci",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "domain": "github_hosted_ci",
+          "effective_level": "on",
+          "master_enabled": true,
+          "resolved_scope": "none",
+          "can_edit": true,
+          "keys_not_shown": [
+            "controls",
+            "controls_available",
+            "current_version",
+            "drain",
+            "drain_effective",
+            "capacity_controls_available",
+            "capacity_model_available",
+            "capacity_model"
+          ],
+          "keys_not_shown_source": "fleet_resources_row",
+          "repo_overrides": [],
+          "default_source": "product"
+        }
+      }
+    ]
+  },
+  "states": [
+    {
+      "id": "coord-ci-shell",
+      "name": "Coord console shell",
+      "description": "The coord operator-console chrome: the h1, the coord-nav status row and the CI wayfinding crumb.",
+      "isInitial": true,
+      "assertions": [
+        {
+          "id": "coord-ci-shell-elem-0",
+          "description": "h1 'Coord operator console' — the coord layout mounted.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "role": "heading",
+              "text": "Coord operator console"
+            },
+            "label": "Coord console title"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-shell-elem-1",
+          "description": "Coord nav (data-testid coord-nav).",
+          "category": "navigation",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "coord-nav"
+            },
+            "label": "Coord nav"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-shell-elem-2",
+          "description": "CI wayfinding crumb (data-testid coord-nav-ci-active).",
+          "category": "navigation",
+          "severity": "warning",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "coord-nav-ci-active"
+            },
+            "label": "CI wayfinding crumb"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    },
+    {
+      "id": "coord-ci-strip",
+      "name": "CI health strip and read freshness",
+      "description": "One pool is unknown, so the strip reads UNKNOWN; each unmeasured badge dashes; both page-level reads carry a stamp.",
+      "assertions": [
+        {
+          "id": "coord-ci-strip-elem-0",
+          "description": "CI page (data-testid ci-page).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-page"
+            },
+            "label": "CI page"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-1",
+          "description": "CI health strip (data-testid ci-health-strip).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-health-strip",
+              "textContains": "CI capacity UNKNOWN for 1 pool"
+            },
+            "label": "CI health strip"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-2",
+          "description": "Pools badge (data-testid ci-health-badge-pools).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-health-badge-pools",
+              "textContains": "pools 2"
+            },
+            "label": "Pools badge"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-3",
+          "description": "Not-measured badge (data-testid ci-health-badge-unknown).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-health-badge-unknown",
+              "textContains": "not measured 1"
+            },
+            "label": "Not-measured badge"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-4",
+          "description": "Content-fail badge (data-testid ci-health-badge-content-fail).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-health-badge-content-fail",
+              "textContains": "–"
+            },
+            "label": "Content-fail badge"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-5",
+          "description": "Infra-shaped badge (data-testid ci-health-badge-infra).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-health-badge-infra",
+              "textContains": "–"
+            },
+            "label": "Infra-shaped badge"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-6",
+          "description": "CI overview stamp (data-testid ci-freshness-overview).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-freshness-overview"
+            },
+            "label": "CI overview stamp"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-7",
+          "description": "CI-status stamp (data-testid ci-freshness-ci-status).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-freshness-ci-status"
+            },
+            "label": "CI-status stamp"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-8",
+          "description": "Refresh CI overview (data-testid ci-refresh).",
+          "category": "interaction",
+          "severity": "warning",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-refresh"
+            },
+            "label": "Refresh CI overview"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    },
+    {
+      "id": "coord-ci-pools",
+      "name": "Pools panel",
+      "description": "One unknown pool, whose figures are all dashes, and one measured pool, each with its freshness stamp.",
+      "assertions": [
+        {
+          "id": "coord-ci-pools-elem-0",
+          "description": "Pools panel (data-testid ci-pools-panel).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-pools-panel"
+            },
+            "label": "Pools panel"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-pools-elem-1",
+          "description": "Pool count (data-testid ci-pools-summary-count).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-pools-summary-count",
+              "textContains": "2 pools"
+            },
+            "label": "Pool count"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-pools-elem-2",
+          "description": "Unknown pool row (data-testid ci-pool-row-docker-rootless,qontinui-host-nawa,ram-16g,self-hosted).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-pool-row-docker-rootless,qontinui-host-nawa,ram-16g,self-hosted",
+              "textContains": "queued –"
+            },
+            "label": "Unknown pool row"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-pools-elem-3",
+          "description": "Unknown pool stamp (data-testid ci-freshness-pool-docker-rootless,qontinui-host-nawa,ram-16g,self-hosted).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-freshness-pool-docker-rootless,qontinui-host-nawa,ram-16g,self-hosted"
+            },
+            "label": "Unknown pool stamp"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-pools-elem-4",
+          "description": "Measured pool row (data-testid ci-pool-row-qontinui,self-hosted).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-pool-row-qontinui,self-hosted",
+              "textContains": "queued 4"
+            },
+            "label": "Measured pool row"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-pools-elem-5",
+          "description": "Measured pool stamp (data-testid ci-freshness-pool-qontinui,self-hosted).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-freshness-pool-qontinui,self-hosted"
+            },
+            "label": "Measured pool stamp"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    },
+    {
+      "id": "coord-ci-repos",
+      "name": "Repos panel",
+      "description": "Repo rows whose main verdict, open-PR check and job-outcome figures each carry a freshness stamp on the collapsed row.",
+      "assertions": [
+        {
+          "id": "coord-ci-repos-elem-0",
+          "description": "Repos panel (data-testid ci-repos-panel).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-repos-panel"
+            },
+            "label": "Repos panel"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-1",
+          "description": "Repo count (data-testid ci-repos-summary-count).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-repos-summary-count",
+              "textContains": "4 repos"
+            },
+            "label": "Repo count"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-2",
+          "description": "qontinui-web row (data-testid ci-repo-row-qontinui/qontinui-web).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-repo-row-qontinui/qontinui-web",
+              "textContains": "23 failing · 41 pending · 1240 passed"
+            },
+            "label": "qontinui-web row"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-3",
+          "description": "Main verdict stamp (data-testid ci-freshness-main-qontinui/qontinui-web).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-freshness-main-qontinui/qontinui-web"
+            },
+            "label": "Main verdict stamp"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-4",
+          "description": "Open-PR check stamp (data-testid ci-freshness-prchecks-row-qontinui/qontinui-web).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-freshness-prchecks-row-qontinui/qontinui-web"
+            },
+            "label": "Open-PR check stamp"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-5",
+          "description": "Job-outcome stamp (data-testid ci-freshness-repo-outcomes-qontinui/qontinui-web).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-freshness-repo-outcomes-qontinui/qontinui-web"
+            },
+            "label": "Job-outcome stamp"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-6",
+          "description": "Hosted-refusal figure (data-testid ci-repo-hosted-qontinui/qontinui-web).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-repo-hosted-qontinui/qontinui-web",
+              "textContains": "≥12 refused"
+            },
+            "label": "Hosted-refusal figure"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-7",
+          "description": "Hosted-refusal stamp (data-testid ci-freshness-hosted-row-qontinui/qontinui-web).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-freshness-hosted-row-qontinui/qontinui-web"
+            },
+            "label": "Hosted-refusal stamp"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-8",
+          "description": "Unmeasured hosted figure (data-testid ci-repo-hosted-qontinui/qontinui-coord).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-repo-hosted-qontinui/qontinui-coord",
+              "textContains": "–"
+            },
+            "label": "Unmeasured hosted figure"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-9",
+          "description": "qontinui-coord row (data-testid ci-repo-row-qontinui/qontinui-coord).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-repo-row-qontinui/qontinui-coord",
+              "textContains": "content fail 2"
+            },
+            "label": "qontinui-coord row"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-10",
+          "description": "Dev Ops overview link (data-testid ci-machines-link).",
+          "category": "navigation",
+          "severity": "warning",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-machines-link"
+            },
+            "label": "Dev Ops overview link"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    },
+    {
+      "id": "coord-ci-settings",
+      "name": "Hosted-CI and model-access panels",
+      "description": "The two CI settings panels, over GET /ci-hosting and GET /fleet-policy.",
+      "assertions": [
+        {
+          "id": "coord-ci-settings-elem-0",
+          "description": "GitHub-hosted CI panel (data-testid github-hosted-ci-panel).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "github-hosted-ci-panel"
+            },
+            "label": "GitHub-hosted CI panel"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-settings-elem-1",
+          "description": "Hosted-CI repo tally (data-testid github-hosted-ci-summary-repos).",
+          "category": "element-presence",
+          "severity": "warning",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "github-hosted-ci-summary-repos",
+              "textContains": "on 4"
+            },
+            "label": "Hosted-CI repo tally"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-settings-elem-2",
+          "description": "Model access panel (data-testid ci-model-access-panel).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-model-access-panel"
+            },
+            "label": "Model access panel"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-settings-elem-3",
+          "description": "Unknown model-access note (data-testid ci-model-access-tenant-unknown).",
+          "category": "element-presence",
+          "severity": "warning",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-model-access-tenant-unknown"
+            },
+            "label": "Unknown model-access note"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    }
+  ],
+  "transitions": []
+}

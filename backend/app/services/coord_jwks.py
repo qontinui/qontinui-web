@@ -78,7 +78,8 @@ _MAX_KID_CHARS = 64
 
 # What reading a token's unverified header can raise for a bearer the caller
 # chose. PyJWT answers most malformed headers with ``InvalidTokenError``, but
-# two errors leave it as they are. ``json.loads`` raises ``RecursionError``
+# two errors have left it as they are. ``json.loads`` raises ``RecursionError``
+# (which PyJWT 2.15 wraps in a ``DecodeError`` and 2.13 did not)
 # for a header nested past the interpreter's C recursion limit: 2,997 unclosed
 # ``[`` do it on this backend's Python 3.12 on Windows, in a bearer of 4 KB.
 # And encoding a token that holds a lone surrogate raises
@@ -696,12 +697,13 @@ class CoordJWKSClient:
         # PyJWT raises PyJWKError for an algorithm it lacks, InvalidKeyError (a
         # PyJWTError, not a PyJWKError) for an unsupported kty or crv or
         # malformed key material, NotImplementedError for ``"alg": "none"``,
-        # TypeError for an unhashable ``alg`` or a key field that is no string
-        # (a falsy ``alg`` reads as absent, and a number is a PyJWKError), KeyError
-        # for an ``oct`` key with no ``k`` (HMAC's loader reads it unguarded),
-        # and ValueError for bytes it cannot decode or cryptography refuses (an
-        # RSA exponent out of range, an EC point off its curve). Each is a key
-        # no token verifies with. Some of those texts embed the whole entry, so
+        # TypeError for an unhashable ``alg`` (a falsy one reads as absent, and a
+        # number is a PyJWKError), and KeyError for an ``oct`` key with no ``k``
+        # (HMAC's loader reads it unguarded). Up to PyJWT 2.13 a key field that
+        # is no string was a TypeError, and bytes it cannot decode or
+        # cryptography refuses (an RSA exponent out of range, an EC point off
+        # its curve) a ValueError; 2.15 wraps both in InvalidKeyError. Each is a
+        # key no token verifies with. Some of those texts embed the whole entry, so
         # the refusal quotes at most `_MAX_SERVED_TEXT_CHARS` of it, and
         # building one for an entry nested deeper than the C stack can repr
         # raises RecursionError, which is caught for the same reason.
