@@ -142,3 +142,12 @@ def test_the_workflow_relocates_between_the_scan_and_the_upload():
         == steps[at + 1]["with"]["sarif_file"].strip()
     )
     assert scanned == steps[at - 1]["with"]["scan-ref"].removeprefix("./")
+
+
+def test_a_change_to_the_script_alone_runs_backend_ci():
+    workflow = yaml.safe_load(
+        (REPO / ".github" / "workflows" / "backend-ci.yml").read_text()
+    )
+    triggers = workflow[True]  # YAML 1.1 reads the `on:` key as a boolean.
+    for event in ("pull_request", "push"):
+        assert SCRIPT.relative_to(REPO).as_posix() in triggers[event]["paths"]

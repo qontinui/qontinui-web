@@ -17,6 +17,7 @@ on:
       - '.github/workflows/secret-scan.yml'
       - '.github/scripts/fetch-gitleaks.sh'
       - '.github/scripts/fetch-pinned-binary.sh'
+      - '.github/scripts/relocate-trivy-sarif.py'
       - '.github/scripts/harness-guarded.sh'
       # The pinned fleet-noun vocabulary tests/test_fleet_nouns_ratchet.py
       # reads: a pin bump must run the ratchet it re-seeds.
@@ -152,6 +153,7 @@ on:
       - '.github/workflows/secret-scan.yml'
       - '.github/scripts/fetch-gitleaks.sh'
       - '.github/scripts/fetch-pinned-binary.sh'
+      - '.github/scripts/relocate-trivy-sarif.py'
       - '.github/scripts/harness-guarded.sh'
       # The pinned fleet-noun vocabulary tests/test_fleet_nouns_ratchet.py
       # reads: a pin bump must run the ratchet it re-seeds.
