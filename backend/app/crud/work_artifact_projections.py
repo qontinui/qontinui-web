@@ -177,12 +177,21 @@ class ProjectionRecord:
 def _fresh_reading(
     org_id: UUID | None, *, fresh_since: datetime
 ) -> ColumnElement[bool]:
-    """This organization's scan-root readings received after ``fresh_since``
-    (``services.plan_scan_root_health.fresh_since``: older ones are stale)."""
+    """This organization's scan-root readings that still describe their device.
+
+    Received after ``fresh_since`` (``services.plan_scan_root_health``: older
+    ones are stale) AND the newest report was the one stored. A declined
+    out-of-order report refreshes ``received_at`` over an older reading, which
+    ``GET /scan-roots`` serves as ``unknown`` for the same reason.
+    """
     return (
-        func.coalesce(PlanScanRootObservation.organization_id, NIL_ORGANIZATION_ID)
-        == func.coalesce(org_id, NIL_ORGANIZATION_ID)
-    ) & (PlanScanRootObservation.received_at > fresh_since)
+        (
+            func.coalesce(PlanScanRootObservation.organization_id, NIL_ORGANIZATION_ID)
+            == func.coalesce(org_id, NIL_ORGANIZATION_ID)
+        )
+        & (PlanScanRootObservation.received_at > fresh_since)
+        & PlanScanRootObservation.last_report_applied.is_(True)
+    )
 
 
 def _writer_is_scan_root(

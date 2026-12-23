@@ -97,8 +97,9 @@ async def list_work_artifact_projections(
         False,
         description=(
             "Only rows whose build is clean (git_dirty exactly false, git_sha "
-            "not unknown) AND whose writer is a device with a non-stale "
-            "scan-root reading for the artifact's source_repo. The second half "
+            "not unknown) AND whose writer is a device with a non-stale, "
+            "non-superseded scan-root reading for the artifact's source_repo. "
+            "The second half "
             "is judged NOW: when a device stops reporting, its rows leave this "
             "view and stay in the unfiltered one."
         ),

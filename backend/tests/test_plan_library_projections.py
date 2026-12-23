@@ -44,6 +44,7 @@ from app.models.work_artifact_projection import (
     WorkArtifactProjectionBuild,
 )
 from app.schemas.plan_library_projections import (
+    PROJECTION_BYTES_MAX,
     PROJECTION_DEPTH_MAX,
     WorkArtifactProjectionIn,
     compute_projection_sha256,
@@ -618,6 +619,25 @@ async def test_a_stale_reading_takes_its_writer_out_of_clean_only(
     assert await _age(FRESH_WITHIN_SECS + 60) == 0
 
 
+async def test_a_superseded_reading_takes_its_writer_out_of_clean_only(
+    device_a: httpx.AsyncClient,
+) -> None:
+    """A declined out-of-order report refreshes ``received_at`` over a reading
+    it did not replace, so the row looks fresh and describes the past."""
+    await _post(device_a, _push())
+    await _report(device_a, source_repo=SOURCE_REPO)
+    before = await _read(device_a, clean_only=True)
+    assert (before["shown"], before["fresh_scan_root_devices"]) == (1, 1)
+
+    earlier = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    declined = await _report(
+        device_a, source_repo="moved/plans", observed_at=earlier, behind=1
+    )
+    assert declined["applied"] is False
+    after = await _read(device_a, clean_only=True)
+    assert (after["shown"], after["fresh_scan_root_devices"]) == (0, 0)
+
+
 async def test_another_organizations_rows_and_readings_are_invisible(
     device_a: httpx.AsyncClient, async_db_session: AsyncSession
 ) -> None:
@@ -658,6 +678,65 @@ async def test_the_walk_pages_to_the_end_and_a_touch_does_not_move_a_row(
         await _post(device_a, pushes[0])
     assert seen == [p["slug"] for p in pushes]
     assert (cursor, page["truncated"]) == (None, False)
+
+
+async def test_rows_of_one_push_share_a_time_and_all_survive_paging(
+    device_a: httpx.AsyncClient,
+) -> None:
+    """One push stamps one time, so only the id separates its rows."""
+    producers = {"one", "two", "three"}
+    await _post(
+        device_a,
+        _push(projections=[_entry(producer=name) for name in sorted(producers)]),
+    )
+    rows: list[dict[str, Any]] = []
+    cursor: str | None = None
+    for _ in producers:
+        params = {"limit": 1, **({"cursor": cursor} if cursor else {})}
+        page = await _read(device_a, **params)
+        rows.extend(page["items"])
+        cursor = page["next_cursor"]
+    assert len({row["first_seen_at"] for row in rows}) == 1
+    assert {row["producer"] for row in rows} == producers
+    assert (len(rows), cursor) == (3, None)
+
+
+async def test_outputs_are_written_in_one_order_whatever_order_they_arrive_in(
+    async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two pushes locking the same rows in opposite orders would deadlock."""
+    from app.crud import work_artifact_projections as projections_crud
+
+    written: list[str] = []
+    real = projections_crud.projection_upsert_statement
+
+    def _spy(**kwargs: Any) -> Any:
+        written.append(kwargs["projection_sha256"])
+        return real(**kwargs)
+
+    monkeypatch.setattr(projections_crud, "projection_upsert_statement", _spy)
+    artifact = WorkArtifact(
+        kind="plan", slug=f"order-{uuid4().hex[:8]}", content_sha256="c"
+    )
+    async_db_session.add(artifact)
+    await async_db_session.flush()
+    entries = [
+        WorkArtifactProjectionIn(**_entry(producer=f"p{n}", projection={"n": n}))
+        for n in range(4)
+    ]
+    orders = []
+    for arrival in (entries, entries[::-1]):
+        written.clear()
+        await projections_crud.record_projections(
+            async_db_session,
+            artifact_id=artifact.id,
+            content_sha256="c",
+            projections=arrival,
+            writer_device_id=None,
+        )
+        orders.append(list(written))
+    assert len(set(orders[0])) == 4
+    assert orders[0] == orders[1]
 
 
 async def test_a_page_that_fills_exactly_is_complete(
@@ -732,6 +811,15 @@ async def test_a_projection_too_deep_to_serve_is_a_422(
         resp = await device_a.post(PLANS, json=refused)
         assert resp.status_code == 422, resp.text
         assert "deeper than" in resp.text
+
+
+async def test_an_oversized_projection_is_a_422(device_a: httpx.AsyncClient) -> None:
+    room = PROJECTION_BYTES_MAX - len('{"a":""}')
+    await _post(device_a, _push(projections=[_entry(projection={"a": "x" * room})]))
+    over = _entry(projection={"a": "x" * (room + 1)})
+    resp = await device_a.post(PLANS, json=_push(projections=[over]))
+    assert resp.status_code == 422, resp.text
+    assert "the limit is" in resp.text
 
 
 async def test_a_nul_in_a_filter_is_a_422(device_a: httpx.AsyncClient) -> None:

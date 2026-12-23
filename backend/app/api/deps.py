@@ -586,7 +586,8 @@ class ActorPrincipal:
     ``tenant_id`` through it). Two ways to reach the same claim set, one of
     them untested, is worse than one — so this type stays the *narrow* answer
     to "which arm authenticated", and a claims consumer takes the door built
-    for claims.
+    for claims: ``get_authenticated_device`` on a device-only route, and
+    :func:`get_audit_actor_context` on one a browser session may also call.
     """
 
     __slots__ = ("user", "kind")

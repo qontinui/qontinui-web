@@ -25,6 +25,11 @@ PROJECTIONS_MAX = 16
 #: page that contains it.
 PROJECTION_DEPTH_MAX = 64
 
+#: Canonical bytes one projection may hold. The store is never pruned and every
+#: page serves projections whole, so a producer bug must not fill it; a real
+#: projection is a summary of its body and far smaller.
+PROJECTION_BYTES_MAX = 1024 * 1024
+
 GitDirty = Literal["true", "false", "unknown"]
 
 
@@ -117,9 +122,14 @@ class WorkArtifactProjectionIn(BaseModel):
         """A value that cannot be stored and served back is a 422, not a 500."""
         _check_depth(self.projection)
         try:
-            canonical_projection_json(self.projection).encode("utf-8")
+            size = len(canonical_projection_json(self.projection).encode("utf-8"))
         except ValueError as exc:
             raise ValueError(f"projection is not storable JSON: {exc}") from exc
+        if size > PROJECTION_BYTES_MAX:
+            raise ValueError(
+                f"projection is {size} bytes of canonical JSON; "
+                f"the limit is {PROJECTION_BYTES_MAX}"
+            )
         if _holds_nul([self.model_dump()]):
             raise ValueError("a projection entry may not contain U+0000")
         return self

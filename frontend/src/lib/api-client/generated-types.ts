@@ -94107,7 +94107,7 @@ export interface operations {
                 producer?: string | null;
                 /** @description Exact build sha, as the producer's build stamped it */
                 git_sha?: string | null;
-                /** @description Only rows whose build is clean (git_dirty exactly false, git_sha not unknown) AND whose writer is a device with a non-stale scan-root reading for the artifact's source_repo. The second half is judged NOW: when a device stops reporting, its rows leave this view and stay in the unfiltered one. */
+                /** @description Only rows whose build is clean (git_dirty exactly false, git_sha not unknown) AND whose writer is a device with a non-stale, non-superseded scan-root reading for the artifact's source_repo. The second half is judged NOW: when a device stops reporting, its rows leave this view and stay in the unfiltered one. */
                 clean_only?: boolean;
                 /** @description The previous page's `next_cursor`, verbatim; omit for the first page. A token is bound to the filters it was minted under: replayed under other filters (or garbled) it is a 400 `cursor_malformed` naming `cursor`, never a silently different page. */
                 cursor?: string | null;
