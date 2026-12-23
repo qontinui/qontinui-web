@@ -18,9 +18,9 @@ strictness-in-the-abstract, and they differ on both axes:
   ``unknown``).
 * **malformed claim** — ``tenant_claim`` returns it VERBATIM;
   ``tenant_id_optional`` 401s. ``/devices/me`` echoes the claim and stores
-  nothing, so a non-UUID tenant is none of its business — and non-UUID tenant
-  slugs are real, which ``tests/api/test_device_identity_endpoint.py`` pins
-  with ``personal-jspinak``. The recorder stores into a UUID COLUMN, where an
+  nothing, so a non-UUID tenant is none of its business, which
+  ``tests/api/test_device_identity_endpoint.py`` pins with a slug-shaped
+  value. The recorder stores into a UUID COLUMN, where an
   unparseable value cannot be written at all, and filing it as ``unknown``
   instead would put a real tenant's row in the unattributed bucket — the one
   outcome ``tenant_source`` exists to prevent. If ``tenant_id_optional`` ever

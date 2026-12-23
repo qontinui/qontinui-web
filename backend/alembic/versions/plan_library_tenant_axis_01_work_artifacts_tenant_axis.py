@@ -83,6 +83,9 @@ _TENANT_SOURCE_VALUES = (
 
 
 def upgrade() -> None:
+    # Bound the WAIT for ACCESS EXCLUSIVE: an ALTER queued behind a long read
+    # makes every later plan-library request queue behind the ALTER.
+    op.execute("SET LOCAL lock_timeout = '5s'")
     # Hand-authored and idempotent in both directions: a migration that dies
     # part way through must be re-runnable, and ``--autogenerate`` is never
     # the author of ``coord.*``/``agent.*`` DDL here (served policy
@@ -124,6 +127,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.execute("DROP INDEX IF EXISTS agent.ix_work_artifacts_tenant_id")
     op.execute(
         "ALTER TABLE agent.work_artifacts "

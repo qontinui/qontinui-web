@@ -129,6 +129,21 @@ def test_the_ddl_is_hand_authored_and_idempotent() -> None:
     assert source.count("DROP CONSTRAINT IF EXISTS") == 1
 
 
+@pytest.mark.parametrize("function", ["upgrade", "downgrade"])
+def test_the_lock_wait_is_bounded_before_any_ddl(function: str) -> None:
+    """``lock_timeout`` is the FIRST statement: set later, it bounds nothing."""
+    import ast
+
+    body = next(
+        node.body
+        for node in ast.parse(_revision_source()).body
+        if isinstance(node, ast.FunctionDef) and node.name == function
+    )
+    assert ast.unparse(body[0]) == ast.unparse(
+        ast.parse("""op.execute("SET LOCAL lock_timeout = '5s'")""")
+    )
+
+
 def test_upgrade_is_purely_additive() -> None:
     """Nothing outside ``downgrade()`` drops, truncates or deletes.
 
@@ -294,11 +309,7 @@ def _check_clause(engine: Engine, name: str) -> str | None:
     )
     with engine.connect() as conn:
         row = conn.execute(sql, {"name": name}).first()
-    return (
-        row.def_
-        if row is not None and hasattr(row, "def_")
-        else (row[0] if row is not None else None)
-    )
+    return row[0] if row is not None else None
 
 
 @_PG_SKIP
