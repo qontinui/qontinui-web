@@ -41,11 +41,16 @@ It would also order the two repos in a circle. Coord's rename writes
 ``'bench'`` needs coord's rename deployed first, because the running coord
 writes ``'bench'``. Admitting both lets this land first and breaks neither.
 
-No row is rewritten. ``bench`` and ``testbed`` close the same lanes, and
-coord's rename parses the stored ``bench`` as ``testbed``. (A data UPDATE would
-also be refused by coord's merge-train migration classifier.) A later CONTRACT
-revision drops ``'bench'`` once a read shows no such row and no running coord
-writes it (A5 step 5).
+No row is rewritten, which departs from A5 step 2 as well: ``bench`` and
+``testbed`` close the same lanes, and coord's rename parses the stored
+``bench`` as ``testbed``. (A data UPDATE would also be refused by coord's
+merge-train migration classifier.)
+
+A later CONTRACT revision drops ``'bench'`` (A5 step 5), and it must deal with
+the stored rows itself. Once coord parses both spellings as one role, setting
+such a machine to ``testbed`` is a no-op that leaves ``bench`` in the row. So
+the contract revision either rewrites those rows, after no running coord writes
+``bench``, or waits until each machine has been moved through another role.
 
 ``coord.machine_dispatch_roles_versions`` is untouched: its ``dispatch_role``
 has no value CHECK by design (``mdroles_01``), so history keeps its spelling.
