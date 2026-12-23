@@ -134,6 +134,17 @@ migration lock. Take it in step 1. Release it in step 3 if you STOP there,
 and otherwise in step 6. While you hold it, no migrator can build or drop
 this index under you.
 
+If psql prints "The connection to the server was lost. Attempting reset:
+Succeeded." at any point, this session no longer holds the lock: interactive
+psql carries on in a NEW session, which never took the lock and has neither of
+step 1's settings. Measured on PostgreSQL 16.15 with psql 16.15: after the
+reset, the first unlock returned ``f`` with the WARNING step 6 quotes. Stop
+where you are and start again from step 1, unless step 3 or step 6 says that
+nothing is left to repair. Once step 6 has released the lock, a reset costs
+nothing: just run step 7's read again. The old session can keep the lock until
+the server notices the drop or its running statement ends, so step 1's poll may
+return ``f`` for a while.
+
 1. Clear both timeouts, then take the lock. First run::
 
        SET statement_timeout = 0;
@@ -152,9 +163,9 @@ this index under you.
    behind. Use plain ``SET``. In autocommit mode every statement is its own
    transaction, so a ``SET LOCAL`` lapses with the statement that set it, and a
    ``RESET`` restores an inherited value instead of clearing it. A new session,
-   including the one psql opens after a lost connection (step 6), starts
-   without these settings as well as without the lock. That is why every
-   restart below goes back to this step.
+   including the one psql opens after a lost connection (the note above this
+   step), starts without these settings as well as without the lock. That is
+   why every restart below goes back to this step.
 
    The key is ``MIGRATION_LOCK_KEY`` in ``app/db/migration_lock.py``, the lock
    every migrator takes. Stop at the first ``t``: each further ``t`` stacks
@@ -179,49 +190,54 @@ this index under you.
    stays visible to such a role, so the ``datid`` filter keeps builds in
    other databases out. The cost that remains is that a build on another
    table of this database also holds the wait, which only makes it longer.
-3. Re-run the identity-and-validity read above. A live build also reads
-   ``false``, so if it now reads ``true`` with the expected definition, that
-   build finished VALID and nothing needs repair. Release the lock as step 6
-   does, running ``SELECT pg_advisory_unlock(8173873295031625586);`` until it
-   returns ``f``, and STOP. The first call must return ``t``. A first ``f``
-   means this session had already lost its hold (step 6 says how), which
-   changes nothing here, because steps 4 and 5 have not run. Only otherwise
-   go on.
+3. Re-run the identity-and-validity read above. If it reads anything other
+   than ``true`` with the expected definition, go on to step 4. Otherwise
+   nothing needs repair: a live build also reads ``false``, so an earlier
+   ``false`` may have been a build that has since finished VALID. Release the
+   lock as step 6 does, running
+   ``SELECT pg_advisory_unlock(8173873295031625586);`` until it returns
+   ``f``, and STOP. The first call must return ``t``. A first ``f`` means
+   this session had already lost its hold (the note above step 1 says how),
+   which changes nothing here, because this pass has not run steps 4 and 5.
 4. Run ``DROP INDEX CONCURRENTLY IF EXISTS
    coord.idx_pr_events_repair_not_a_verdict``. Never use a plain
    ``DROP INDEX``: its ACCESS EXCLUSIVE lock queues behind any long reader
    and stalls every coord read and write on the table behind it.
 5. Run the ``CREATE INDEX CONCURRENTLY`` statement in ``upgrade()``.
-6. Release the lock, whatever step 5 did. Run this until it returns ``f``::
+6. Release the lock, whatever step 5 did. Run this loop first, until it
+   returns ``f``::
 
        SELECT pg_advisory_unlock(8173873295031625586);
 
-   Each ``t`` releases one stacked hold. The closing ``f``, with the WARNING
-   "you don't own a lock of type ExclusiveLock", says none is left.
-   ``SELECT pg_advisory_unlock_all();`` drops every hold the session has in
-   one call, and so does ending the session. A failed or cancelled build
-   keeps the lock, because a session-level advisory lock outlives a failed
-   statement, so release it here after a failure too. A failed build also
-   leaves an INVALID index behind, so then start again from step 1.
-
    The FIRST call must return ``t``. A first ``f`` means this session lost
-   its hold somewhere before step 6. When the connection drops, interactive
-   psql prints "The connection to the server was lost. Attempting reset:
-   Succeeded." and carries on in a NEW session, which never took the lock.
-   Measured on PostgreSQL 16.15 with psql 16.15: after the reset, the first
-   unlock returned ``f`` with that WARNING. So treat steps 4 and 5 as having
-   run unserialized. Re-run the identity-and-validity read (step 7), and
-   start again from step 1 unless it reads ``true`` with the expected
-   definition.
+   its hold before step 6 (the reset the note above step 1 describes), so
+   treat steps 4 and 5 as having run unserialized: re-run the
+   identity-and-validity read (step 7), and start again from step 1 unless
+   it reads ``true`` with the expected definition, which leaves nothing to
+   repair. Each later ``t`` releases one more stacked hold. The closing
+   ``f``, with the WARNING "you don't own a lock of type ExclusiveLock",
+   says none is left.
+
+   Run the loop even when you mean to end the session.
+   ``SELECT pg_advisory_unlock_all();`` and ending the session also drop
+   every hold, but neither reports whether a hold existed, so neither can
+   answer the first-call check above.
+
+   A failed or cancelled build keeps the lock, because a session-level
+   advisory lock outlives a failed statement, so release it here after a
+   failure too. A failed build also leaves an INVALID index behind, so then
+   start again from step 1.
 
    Never leave a hold behind. While any hold remains, every migrator waits
    out ``DEFAULT_WAIT_SECS`` (3600 s in ``app/db/migration_lock.py``, unless
    ``QONTINUI_MIGRATION_LOCK_WAIT_SECS`` overrides it) and then raises
    ``MigrationLockTimeout`` having applied nothing.
 7. Re-run the identity-and-validity read above, and expect ``true`` with the
-   definition above. If step 5 printed a ``skipping`` NOTICE, an index of
-   that name was already there and step 5 built nothing, so the index you
-   are checking is not one you built: start again from step 1.
+   definition above. On any other reading, start again from step 1. A
+   ``skipping`` NOTICE from step 5 means an index of that name was already
+   there and step 5 built nothing, so the index you are checking is not one
+   you built. The read decides then too: ``true`` with the expected
+   definition is a sound index, whoever built it.
 
 The revision has no in-migration repair, on purpose. coord's migration
 classifier (``pr_merge/migration_classifier.rs``) is fail-closed: it rejects a
