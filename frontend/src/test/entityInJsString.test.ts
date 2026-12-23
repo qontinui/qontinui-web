@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { sourceOf } from "./costRenderScan";
 import {
   ENTITY_SCAN_EXEMPT,
   entityScanScope,
   findEntityInJsStrings,
-  readSrcModule,
 } from "./entityInJsString";
 
 const TROUBLESHOOTING = "app/(marketing)/docs/runner/troubleshooting/page.tsx";
@@ -37,6 +37,13 @@ describe("findEntityInJsStrings", () => {
     expect(findEntityInJsStrings("fixture.tsx", text)).toEqual([]);
   });
 
+  it("reports every entity of one literal", () => {
+    const text = "const a = `won&apos;t\ncan&apos;t`;";
+    expect(
+      findEntityInJsStrings("fixture.tsx", text).map((hit) => hit.line)
+    ).toEqual([1, 2]);
+  });
+
   it("names the entity's own line inside a multi-line template", () => {
     const text = "const a = `first\nsecond\nwon&apos;t`;";
     expect(findEntityInJsStrings("fixture.tsx", text)).toEqual([
@@ -48,21 +55,20 @@ describe("findEntityInJsStrings", () => {
 describe("HTML entities in src/ JavaScript strings", () => {
   it("has none outside the exempt escapers", () => {
     const scope = entityScanScope();
-    // Proof that the scan read the tree: 4002 modules were in scope when this
-    // was written.
+    // A floor well below the real count, so a walk that finds little fails.
     expect(scope.length).toBeGreaterThan(3000);
     expect(scope).toContain(TROUBLESHOOTING);
 
     const hits = scope
       .filter((file) => !ENTITY_SCAN_EXEMPT.has(file))
       .flatMap((file) =>
-        findEntityInJsStrings(file, readSrcModule(file)).map(
+        findEntityInJsStrings(file, sourceOf(file)).map(
           (hit) => `${file}:${hit.line}: ${hit.text}`
         )
       );
     expect(
       hits,
-      `React renders these entities literally; write the character itself:\n${hits.join("\n")}`
+      `React renders these entities literally; write the character itself. If one is a code sample ("&config;"), exempt its file with the reason:\n${hits.join("\n")}`
     ).toEqual([]);
   }, 120_000);
 
@@ -72,9 +78,7 @@ describe("HTML entities in src/ JavaScript strings", () => {
     ["services/workflow-dependency-analyzer.ts", 5],
   ])("still needs the exemption for %s", (file, count) => {
     expect(ENTITY_SCAN_EXEMPT.has(file)).toBe(true);
-    expect(findEntityInJsStrings(file, readSrcModule(file))).toHaveLength(
-      count
-    );
+    expect(findEntityInJsStrings(file, sourceOf(file))).toHaveLength(count);
   });
 
   it("exempts nothing the previous test does not check", () => {
@@ -82,7 +86,7 @@ describe("HTML entities in src/ JavaScript strings", () => {
   });
 
   it("goes red when an entity is written into a real page", () => {
-    const text = readSrcModule(TROUBLESHOOTING);
+    const text = sourceOf(TROUBLESHOOTING);
     const broken = text.replace("won't", "won&apos;t");
     expect(broken).not.toBe(text);
     expect(findEntityInJsStrings(TROUBLESHOOTING, broken)).toHaveLength(1);

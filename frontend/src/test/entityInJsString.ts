@@ -8,13 +8,12 @@
  * them; this scan is what stops the next one. Write the character itself.
  */
 
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync } from "node:fs";
 import ts from "typescript";
 import { SRC_DIR, modulesUnder, parseModule } from "./costRenderScan";
 
 const HTML_ENTITY =
-  /&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});/;
+  /&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});/g;
 
 export interface EntityHit {
   /** 1-based line of the entity itself, not of the literal that holds it. */
@@ -49,11 +48,11 @@ function isStringPart(node: ts.Node): boolean {
   );
 }
 
-/** Every JavaScript string literal in one module that holds an HTML entity. */
+/** Every HTML entity inside a JavaScript string literal of one module. */
 export function findEntityInJsStrings(file: string, text: string): EntityHit[] {
   // A literal's source is part of the module's, so a module without an entity
   // has no hit, and most of `src/` is never parsed.
-  if (!HTML_ENTITY.test(text)) return [];
+  if (text.search(HTML_ENTITY) === -1) return [];
   const source = parseModule(file, text);
   const lines = text.split(/\r?\n/);
   const hits: EntityHit[] = [];
@@ -62,8 +61,7 @@ export function findEntityInJsStrings(file: string, text: string): EntityHit[] {
     // literal's parent is the JsxExpression.
     if (isStringPart(node) && !ts.isJsxAttribute(node.parent)) {
       const start = node.getStart(source);
-      const match = HTML_ENTITY.exec(text.slice(start, node.end));
-      if (match) {
+      for (const match of text.slice(start, node.end).matchAll(HTML_ENTITY)) {
         const { line } = source.getLineAndCharacterOfPosition(
           start + match.index
         );
@@ -74,11 +72,6 @@ export function findEntityInJsStrings(file: string, text: string): EntityHit[] {
   };
   visit(source);
   return hits;
-}
-
-/** A module's source, by its path relative to `src/`. */
-export function readSrcModule(file: string): string {
-  return readFileSync(join(SRC_DIR, file), "utf8");
 }
 
 /**
