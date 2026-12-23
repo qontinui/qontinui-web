@@ -3,31 +3,61 @@
 /**
  * TelemetryBeaconInit — mounts the Ξ_ClientTelemetry beacon once on the client.
  *
- * Plan: D:/qontinui-root/plans/2026-05-31-twin-client-telemetry-layer.md (§3, §3.6)
+ * Plans: 2026-05-31-twin-client-telemetry-layer (§3, §3.6) and
+ * 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry.
  *
- * ⚠️  COUNSEL-REVIEW GATE: this is a pure NO-OP unless
- * ``NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED === "1"`` (unset by default). The
- * enable decision lives entirely inside ``installBeacon`` — when the flag is
- * off it installs no listeners and sends nothing, so mounting this component in
- * the root layout has zero effect until counsel clears the live rollout (LIA /
- * DPIA-lite + DPA where EU/UK users exist). See ``beacon.ts`` header.
+ * A pure NO-OP unless ``NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED === "1"``, the
+ * operator's kill switch: with it off nothing is installed, observed or sent.
+ * What is sent, where, and what opts a browser out are in the ``beacon.ts``
+ * header.
  *
  * Mounted as a sibling of ``DevDebugInit`` / ``SpecCiInit`` in the root layout.
  */
 
-import { useEffect } from "react";
+import {
+  useParams,
+  usePathname,
+  useSelectedLayoutSegments,
+} from "next/navigation";
+import { useReportWebVitals } from "next/web-vitals";
+import { useEffect, useLayoutEffect } from "react";
 
-import { installBeacon } from "@/lib/telemetry/beacon";
+import {
+  installBeacon,
+  isBeaconEnabled,
+  setPage,
+} from "@/lib/telemetry/beacon";
+import { reportWebVital } from "@/lib/telemetry/page-signals";
+
+/**
+ * What Next calls the page it shows for an address that matches none. Such an
+ * address has no parameters, so nothing says which parts of it are names.
+ */
+const NOT_FOUND = "/_not-found";
 
 export function TelemetryBeaconInit() {
+  const pathname = usePathname();
+  const params = useParams();
+  const unmatched = useSelectedLayoutSegments()?.[0] === NOT_FOUND;
+  const page = unmatched ? NOT_FOUND : pathname;
+  // A layout effect runs before every ordinary one, so the page is known before
+  // anything installs the beacon: the effect below, or the opt-out control.
+  useLayoutEffect(() => setPage(page, params), [page, params]);
+
   useEffect(() => {
-    // installBeacon() is internally gated (flag + GPC/DNT + SSR guard) and
+    // installBeacon() is internally gated (flag + opt-out + SSR guard) and
     // idempotent. When disabled it returns immediately without side effects.
     installBeacon();
     // Intentionally NOT uninstalling on unmount: the root layout mounts once
     // for the app's lifetime, and the beacon must survive route changes to keep
-    // observing. (uninstallBeacon exists for tests / hot-reload only.)
+    // observing. (uninstallBeacon is for the opt-out control and for tests.)
   }, []);
 
+  return isBeaconEnabled() ? <WebVitals /> : null;
+}
+
+/** Its own component because a hook cannot be behind the kill switch. */
+function WebVitals() {
+  useReportWebVitals(reportWebVital);
   return null;
 }
