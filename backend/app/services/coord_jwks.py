@@ -78,7 +78,8 @@ _MAX_KID_CHARS = 64
 
 # What reading a token's unverified header can raise for a bearer the caller
 # chose. PyJWT answers most malformed headers with ``InvalidTokenError``, but
-# two errors leave it as they are. ``json.loads`` raises ``RecursionError``
+# two errors have left it as they are. ``json.loads`` raises ``RecursionError``
+# (which PyJWT 2.15 wraps in a ``DecodeError`` and 2.13 did not)
 # for a header nested past the interpreter's C recursion limit: 2,997 unclosed
 # ``[`` do it on this backend's Python 3.12 on Windows, in a bearer of 4 KB.
 # And encoding a token that holds a lone surrogate raises
@@ -699,8 +700,9 @@ class CoordJWKSClient:
         # TypeError for an unhashable ``alg`` or a key field that is no string
         # (a falsy ``alg`` reads as absent, and a number is a PyJWKError), KeyError
         # for an ``oct`` key with no ``k`` (HMAC's loader reads it unguarded),
-        # and ValueError for bytes it cannot decode or cryptography refuses (an
-        # RSA exponent out of range, an EC point off its curve). Each is a key
+        # and, up to PyJWT 2.13, ValueError for bytes it cannot decode or
+        # cryptography refuses (an RSA exponent out of range, an EC point off
+        # its curve), which 2.15 wraps in InvalidKeyError. Each is a key
         # no token verifies with. Some of those texts embed the whole entry, so
         # the refusal quotes at most `_MAX_SERVED_TEXT_CHARS` of it, and
         # building one for an entry nested deeper than the C stack can repr
