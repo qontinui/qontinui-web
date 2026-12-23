@@ -262,6 +262,18 @@ describe("pool cells", () => {
     expect(cells.queued.text).toBe("0");
   });
 
+  it.each(["2026-10-04T11:56:59Z", null])(
+    "a frozen eligibility reading (observed %s) does not print a runner count",
+    (at) => {
+      const cells = poolMemberCells(pool({ eligibility_observed_at: at }));
+      for (const c of [cells.eligible, cells.registered, cells.drained]) {
+        expect(c.text).toBe(DASH);
+        expect(c.reason).toContain("not current");
+      }
+      expect(cells.queued.text).toBe("0");
+    }
+  );
+
   it("oldest age is rendered against its bound", () => {
     const cells = poolMemberCells(
       pool({

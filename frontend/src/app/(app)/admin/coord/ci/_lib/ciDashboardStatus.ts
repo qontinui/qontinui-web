@@ -856,15 +856,17 @@ export interface PoolCells {
 export function poolMemberCells(row: CiPoolWire): PoolCells {
   const state = normalizeState(row.state);
   const reason = row.state_reason;
-  // Eligibility is its own measurement: a measured queue with an unknown
-  // eligibility verdict must not print a runner count.
+  // Eligibility is its own measurement: a measured queue whose eligibility
+  // verdict is unknown or not current must not print a runner count.
   const eligState: ObservationState =
-    state === "measured" && row.eligibility_state === "unknown"
+    state === "measured" && currentEligibility(row) === "unknown"
       ? "unknown"
       : state;
   const eligReason =
     eligState === "unknown" && state === "measured"
-      ? "the eligibility pass could not resolve this pool's runners"
+      ? row.eligibility_state === "unknown"
+        ? "the eligibility pass could not resolve this pool's runners"
+        : "the eligibility reading is not current — older than the queue reading by more than 10 minutes, or undated"
       : reason;
   let oldest: CellReading;
   if (state === "measured" && row.queued_jobs === 0) {
