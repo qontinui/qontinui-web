@@ -6306,6 +6306,24 @@ export interface paths {
          *
          *     Declared before ``GET /{device_id}`` so ``me`` is never captured as a
          *     device-id path parameter.
+         *
+         *     The tenant read is
+         *     :attr:`~app.api.deps.DeviceTokenContext.tenant_claim` — the
+         *     401-on-missing, VERBATIM accessor — rather than a hand-rolled
+         *     ``claims.get``. Two postures are in play and this route wants the looser
+         *     one on BOTH axes:
+         *
+         *     * **missing -> 401** is right here and only here: the tenant IS the answer
+         *       this route owes, so a token that asserts none leaves it nothing to
+         *       return. A recorder that files the tenant as one fact among others takes
+         *       ``tenant_id_optional`` and records ``unknown`` instead.
+         *     * **malformed -> returned anyway.** The claim is echoed as the token
+         *       spelled it, never parsed and never normalised. This route stores
+         *       nothing, so a tenant that is not a UUID is none of its business, and
+         *       ``test_device_identity_endpoint`` pins exactly that ("sourced from
+         *       claims ... verbatim, not derived") with non-UUID values.
+         *
+         *     Plan ``2026-09-22-the-plan-corpus-has-no-tenant-axis-...``.
          */
         get: operations["api_v1_devices_me_get"];
         put?: never;
@@ -20660,6 +20678,14 @@ export interface paths {
          *     a byte-identical re-post answers ``changed=false`` with
          *     ``X-Artifact-Unchanged: true``; a corrected ``status`` against a stored
          *     body answers ``changed=true`` and no header, with the version untouched.
+         *
+         *     **``tenant_id`` / ``tenant_source`` are NOT in that list, deliberately.**
+         *     They are not ordinary payload metadata: they are resolved from the
+         *     CREDENTIAL (:func:`_resolve_tenant`), and a write that asserts no tenant
+         *     PRESERVES what the row already holds rather than overwriting it with
+         *     ``unknown`` (:func:`~app.crud.work_artifact._settle_tenant`). Absence of
+         *     evidence is not evidence of absence, so an unattributed re-scan cannot
+         *     blank a recorded tenant — nor clear a contested flag.
          */
         post: operations["api_v1_plan_library_post"];
         delete?: never;
@@ -20846,6 +20872,47 @@ export interface paths {
          *     refuses to resolve on its own (it 409s rather than pick a winner). Grouping
          *     by ``(kind, slug)`` structurally cannot see these, which is why they are
          *     reported separately rather than folded into ``groups``.
+         *
+         *     ``contested_tenants`` — ONE row that two coord tenants both wrote,
+         *     stamped ``tenant_source = "ambiguous"`` at the upsert that collided. Their
+         *     plans fused onto one identity bucket because the corpus had no tenant axis
+         *     and every route derives its scope from the operator's PERSONAL
+         *     organization. Reported under its own key, never folded into ``groups``: a
+         *     digest divergence is one document captured twice and is disposed of by
+         *     picking a winner, while this is one row two tenants both claim (their
+         *     copies may even be byte-identical) and picking a winner takes it from the
+         *     other. Plan
+         *     ``2026-09-22-the-plan-corpus-has-no-tenant-axis-...`` Phase 3; this is the
+         *     measurement Phase 4's identity re-key is gated on.
+         *
+         *     Note it is a ROW list and not a group list, and the reason is the whole
+         *     shape of the defect: ``uq_work_artifacts_identity`` is unique over
+         *     ``(organization, kind, slug, source_repo)``, so two tenants' copies of one
+         *     stem cannot coexist as two rows to be grouped. They overwrite in turn. The
+         *     collision is caught at the WRITE or not at all.
+         *
+         *     ⚠️ **Read ``tenant_unattributed_count`` before reading an empty
+         *     ``contested_tenants`` as clean.** A corpus not yet re-pushed under the
+         *     Phase 2 write path is entirely ``unknown``: no write has asserted a tenant,
+         *     so no write can have contested one, and the list is empty for want of DATA
+         *     rather than for want of collisions — UNKNOWN, never a clean bill of health.
+         *     ``contested_tenant_total`` is the unclipped count beside the clipped list,
+         *     for the same reason: a truncation nobody is told about would defeat a
+         *     report whose entire job is "an absence is not a verdict".
+         *
+         *     ⚠️ **``declared`` names the tenant on the writing CREDENTIAL, not a proven
+         *     owner of the plan.** A multi-bound device that pushes every plan under one
+         *     default credential fuses its tenants' plans as ``declared`` and never
+         *     contests a row. So an empty list with ``tenant_unattributed_count`` at 0
+         *     is still not sufficient to open the Phase 4 re-key while such a pusher
+         *     exists.
+         *
+         *     ⚠️ **A latched row has no settling door yet.** Once ``ambiguous``, a row
+         *     stays so: no write can clear it (a push from ONE of the contesting tenants
+         *     is byte-indistinguishable from the push that raised the flag), and this
+         *     change ships no ``PATCH .../tenant``. Settling a contest is a content
+         *     judgement and lands with Phase 4's disposition work; until then the flag
+         *     is a durable finding, which is what a gate needs it to be.
          */
         get: operations["api_v1_plan_library_divergent_get"];
         put?: never;
@@ -34023,6 +34090,55 @@ export interface components {
             type: "content";
         };
         /**
+         * ContestedTenantRow
+         * @description One artifact whose tenancy is CONTESTED — two tenants wrote the same row.
+         *
+         *     A THIRD failure class, structurally distinct from both siblings above and
+         *     reported under its own key.
+         *
+         *     **Why a row and not a group.** ``uq_work_artifacts_identity`` is UNIQUE
+         *     over ``(organization, kind, slug, source_repo)``, so two tenants' copies
+         *     of one stem CANNOT coexist as two rows — they arrive as two writes to ONE
+         *     row, in turn, each overwriting the last. That is why the fusion was
+         *     silent, and why no query over the stored corpus could find it: the
+         *     evidence is destroyed by the act. The collision is therefore detected at
+         *     the WRITE and recorded as ``tenant_source = "ambiguous"``.
+         *
+         *     A :class:`DivergentGroup` is one document captured twice and is disposed
+         *     of by picking a winner; this is one row two tenants both claim, and
+         *     picking a winner takes it from the other. Never fold them. The two copies
+         *     may have been byte-identical: the flag records the shared identity, not
+         *     that a body was overwritten.
+         *
+         *     ``tenant_id`` is the tenant that wrote LAST — the same writer that won the
+         *     body. It is reported so the row is identifiable, NOT as an answer to
+         *     "whose is this": ``tenant_source: "ambiguous"`` is that answer, and it
+         *     says the question is open.
+         *
+         *     Plan
+         *     ``2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-multi-bound-device-cannot-scope-its-plans``
+         *     Phase 3. This is the measurement Phase 4's identity re-key is gated on.
+         */
+        ContestedTenantRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Slug */
+            slug: string;
+            /** Source Repo */
+            source_repo: string | null;
+            /** Tenant Id */
+            tenant_id: string | null;
+            /** Tenant Source */
+            tenant_source: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /**
          * ContextConfirm
          * @description The operator confirms the site context, optionally editing fields
          *     first; every edited field is written to the correction log.
@@ -37150,6 +37266,10 @@ export interface components {
          * @description All divergence groups visible to the caller.
          */
         DivergentResponse: {
+            /** Contested Tenant Total */
+            contested_tenant_total: number;
+            /** Contested Tenants */
+            contested_tenants?: components["schemas"]["ContestedTenantRow"][];
             /** Groups */
             groups: components["schemas"]["DivergentGroup"][];
             /**
@@ -37159,6 +37279,8 @@ export interface components {
             kind_fork_total: number;
             /** Kind Forks */
             kind_forks?: components["schemas"]["KindForkGroup"][];
+            /** Tenant Unattributed Count */
+            tenant_unattributed_count: number;
             /** Total */
             total: number;
         };
@@ -37188,6 +37310,10 @@ export interface components {
             source_repo: string | null;
             /** Status */
             status: string;
+            /** Tenant Id */
+            tenant_id: string | null;
+            /** Tenant Source */
+            tenant_source: string;
             /** Title */
             title: string;
             /** Updated At */
@@ -61809,6 +61935,10 @@ export interface components {
             /** Status */
             status: string;
             status_currency: components["schemas"]["StatusCurrency"];
+            /** Tenant Id */
+            tenant_id: string | null;
+            /** Tenant Source */
+            tenant_source: string;
             /** Title */
             title: string;
             /** Updated At */
@@ -62075,6 +62205,10 @@ export interface components {
             /** Status */
             status: string;
             status_currency: components["schemas"]["StatusCurrency"];
+            /** Tenant Id */
+            tenant_id: string | null;
+            /** Tenant Source */
+            tenant_source: string;
             /** Title */
             title: string;
             /** Updated At */
@@ -93420,6 +93554,10 @@ export interface operations {
                 work_unit_slug?: string | null;
                 /** @description Exact match on the artifact's OWN slug — part of its identity, never null, written by every door (the scanner writes the file stem). Distinct from `work_unit_slug`, the nullable soft link; `q` does not search identifiers. */
                 slug?: string | null;
+                /** @description Exact match on the coord tenant this artifact belongs to. NARROWS within your organization; it never widens access. Absent = today's behaviour (every tenant), which is NOT the same as `tenant_source=unknown` — see that filter. */
+                tenant_id?: string | null;
+                /** @description Exact match on HOW the tenant was established (`declared`, `derived_repo`, `derived_sole_binding`, `ambiguous`, `unknown`). The door for the UNATTRIBUTED population, which a `tenant_id` filter cannot name because those rows carry a NULL tenant. */
+                tenant_source?: ("declared" | "derived_repo" | "derived_sole_binding" | "ambiguous" | "unknown") | null;
                 /** @description Exact member of intent_refs[] — a served coord Intent citation such as success_metric/<name>. Not resolved; a citation no artifact carries simply returns an empty page. */
                 intent_ref?: string | null;
                 /** @description Exact match on a specification artifact's stable ID (e.g. REQ-0042). At most one row per organization. */
