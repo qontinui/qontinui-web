@@ -716,7 +716,7 @@ function specifierName(specifier: string): string {
 const NO_FORMATTERS: ReadonlySet<string> = new Set();
 
 /** A module's text, parsed the way every scan reads it. */
-function parseModule(file: string, text: string): ts.SourceFile {
+export function parseModule(file: string, text: string): ts.SourceFile {
   return ts.createSourceFile(
     file,
     text,
@@ -1195,7 +1195,7 @@ function toPosix(path: string): string {
 }
 
 /** Every non-test `.ts`/`.tsx` module under `dir` (relative to `src/`). */
-function modulesUnder(dir: string, out: string[] = []): string[] {
+export function modulesUnder(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(join(SRC_DIR, dir))) {
     if (entry === "node_modules" || entry === ".next") continue;
     const rel = `${dir}/${entry}`;
