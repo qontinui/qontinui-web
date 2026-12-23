@@ -10,7 +10,7 @@
 
 import { readdirSync } from "node:fs";
 import ts from "typescript";
-import { SRC_DIR, modulesUnder, parseModule } from "./costRenderScan";
+import { SRC_DIR, modulesUnder } from "./costRenderScan";
 
 const HTML_ENTITY =
   /&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});/g;
@@ -53,7 +53,14 @@ export function findEntityInJsStrings(file: string, text: string): EntityHit[] {
   // A literal's source is part of the module's, so a module without an entity
   // has no hit, and most of `src/` is never parsed.
   if (text.search(HTML_ENTITY) === -1) return [];
-  const source = parseModule(file, text);
+  // Parent links are required: the JSX-attribute test below reads `parent`.
+  const source = ts.createSourceFile(
+    file,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  );
   const lines = text.split(/\r?\n/);
   const hits: EntityHit[] = [];
   const visit = (node: ts.Node): void => {

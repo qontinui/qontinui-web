@@ -716,7 +716,7 @@ function specifierName(specifier: string): string {
 const NO_FORMATTERS: ReadonlySet<string> = new Set();
 
 /** A module's text, parsed the way every scan reads it. */
-export function parseModule(file: string, text: string): ts.SourceFile {
+function parseModule(file: string, text: string): ts.SourceFile {
   return ts.createSourceFile(
     file,
     text,
