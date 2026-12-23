@@ -49,7 +49,11 @@ from app.schemas.plan_library_projections import (
     WorkArtifactProjectionIn,
     compute_projection_sha256,
 )
-from app.services.plan_scan_root_health import FRESH_WITHIN_SECS
+from app.services.plan_scan_root_health import (
+    FRESH_WITHIN_SECS,
+    fresh_since,
+    observation_age_secs,
+)
 
 # ``owner`` and ``stub_device_jwt`` are fixtures, used by name.
 from tests.test_plan_library_scan_roots import (  # noqa: F401
@@ -533,7 +537,8 @@ async def test_a_bad_entry_is_a_422_and_writes_nothing(
 async def test_json_that_postgres_cannot_hold_is_a_422(
     device_a: httpx.AsyncClient, raw: str
 ) -> None:
-    """``json.loads`` accepts all four; JSONB accepts none."""
+    """``json.loads`` accepts all four. JSONB rejects three; the fourth,
+    ``1e999``, has by then become ``inf``, which has no JSON form."""
     import json
 
     text = json.dumps(_push(projections=[_entry(projection={"a": "@@"})]))
@@ -620,6 +625,14 @@ async def test_a_stale_reading_takes_its_writer_out_of_clean_only(
 
     assert await _age(FRESH_WITHIN_SECS - 60) == 1
     assert await _age(FRESH_WITHIN_SECS + 60) == 0
+
+
+async def test_fresh_since_agrees_with_the_age_the_scan_roots_route_judges() -> None:
+    now = datetime.now(UTC)
+    for age, fresh in ((2700.0, True), (2700.9, True), (2701.0, False)):
+        row = PlanScanRootObservation(received_at=now - timedelta(seconds=age))
+        assert (observation_age_secs(row, now=now) <= FRESH_WITHIN_SECS) is fresh
+        assert (row.received_at > fresh_since(now)) is fresh, age
 
 
 async def test_a_superseded_reading_takes_its_writer_out_of_clean_only(
@@ -744,6 +757,8 @@ async def test_a_page_of_large_projections_ends_early_and_the_walk_continues(
             await self.result.close()
 
     async def _stream(*args: Any, **kwargs: Any) -> _Counted:
+        # What the driver buffers before the budget can judge any of it.
+        assert args[0].get_execution_options()["yield_per"] <= 4
         return _Counted(await real_stream(*args, **kwargs))
 
     monkeypatch.setattr(async_db_session, "stream", _stream)

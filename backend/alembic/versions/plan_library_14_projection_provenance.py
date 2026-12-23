@@ -45,12 +45,13 @@ only with the artifact they describe (``ON DELETE CASCADE``).
 
 ## Safety
 
-Two new, empty tables. ``IF NOT EXISTS`` throughout. Unlike the other
-plan-library revisions, the indexes are NOT built ``CONCURRENTLY``: there is
-nothing to scan and no reader to block, and one transaction means an
+Two new, empty tables. ``IF NOT EXISTS`` throughout. The indexes
+are not built ``CONCURRENTLY``, as a revision indexing a populated table would:
+there is nothing to scan and no reader to block, and one transaction means an
 interrupted run leaves nothing behind, never an INVALID index that a re-run
 would skip over. No existing table is altered, but creating (and dropping) the
-foreign key locks ``agent.work_artifacts`` against writes for an instant.
+foreign key locks ``agent.work_artifacts`` against writes until the
+upgrade batch commits.
 ``lock_timeout`` bounds the wait for that lock, so a long writer fails this
 revision instead of queueing every plan push behind it; it is safe to re-run.
 """
