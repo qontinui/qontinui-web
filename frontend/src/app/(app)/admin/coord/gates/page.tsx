@@ -522,7 +522,8 @@ function CoordGatesPageInner() {
 
   // Wall-clock of the last successful load; `UpdatedAgo` ticks its label.
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  // Keeps the rows' relative times moving while no read lands (Auto off).
+  // Keeps the rows' relative times moving while no list read lands: Auto off,
+  // or the list poll paused with more than one page loaded.
   useClock(ROWS_TICK_MS);
 
   // The workspace's gate_clearance rules, read once so a cleared gate's
