@@ -2820,12 +2820,14 @@ async def load_prompt_chains(
 
 #: Hard ceiling on plan artifacts pulled into one reconciliation read.
 #:
-#: Generous rather than binding (the document layer held 18 plan rows on
-#: 2026-09-03 against ~1500 addressable stems), and NEVER applied silently: the
+#: A memory bound, set well above the corpus: rows are projected to eight short
+#: columns, and the corpus passed the earlier 5,000 cap in December 2026 growing
+#: by roughly 1,000 a month. ``plan_library.reconciliation_timing`` logs the count
+#: beside this cap, so the approach is visible. NEVER applied silently: the
 #: reader reports truncation and the route turns it into ``corpus_complete:
 #: false`` with a named reason. A denominator that quietly stopped counting is
 #: the defect class this whole surface exists to close.
-RECONCILE_MAX_ARTIFACTS = 5000
+RECONCILE_MAX_ARTIFACTS = 20_000
 
 
 @dataclass(frozen=True, slots=True)
