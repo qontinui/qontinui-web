@@ -48,6 +48,7 @@ from app.schemas.plan_library_followups import (
     FollowupSizeClassSource,
     FollowupTransitionTarget,
 )
+from app.schemas.plan_library_projections import GitDirty
 from app.schemas.plan_library_scan_roots import ScanRootState, SlugCensusSource
 
 _PREFIX: Final = "/api/v1/plan-library"
@@ -184,6 +185,12 @@ SCAN_ROOT_STATE_MEANINGS: Final[dict[str, str]] = {
 SLUG_CENSUS_SOURCE_MEANINGS: Final[dict[str, str]] = {
     "ref": "Stems listed from the fetched default branch — what the work-unit half of the plan adapter reads.",
     "work_tree": "Stems listed from the checked-out directory — what the body-sync half reads to fill the corpus.",
+}
+
+GIT_DIRTY_MEANINGS: Final[dict[str, str]] = {
+    "true": "The producer was built from a tree with uncommitted changes: its git_sha does not name its code.",
+    "false": "The producer was built from a clean tree at git_sha. The only value that can be a clean build.",
+    "unknown": "The build could not tell. Kept, and never counted as clean.",
 }
 
 DIFFICULTY_SOURCE_MEANINGS: Final[dict[str, str]] = {
@@ -353,6 +360,13 @@ def closed_fields() -> list[ClosedFieldVocabulary]:
             accepted_by=[_SCAN_ROOTS],
             values=_terms(SlugCensusSource, SLUG_CENSUS_SOURCE_MEANINGS),
             note="At most one census per source in a report.",
+        ),
+        ClosedFieldVocabulary(
+            field="projections[].git_dirty",
+            written_as="request body `projections[].git_dirty` (artifact upsert)",
+            accepted_by=[_UPSERT],
+            values=_terms(GitDirty, GIT_DIRTY_MEANINGS),
+            note="The build stamp's own string, not a boolean: a JSON true/false is a 422.",
         ),
         ClosedFieldVocabulary(
             field="size_class",

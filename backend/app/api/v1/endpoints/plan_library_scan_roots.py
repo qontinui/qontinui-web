@@ -279,6 +279,7 @@ async def report_scan_root(
         created=created,
         applied=applied,
         row=render_row(row, now=datetime.now(UTC), refusal=refusal),
+        accepts_projections=True,
     )
 
 

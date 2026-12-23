@@ -26,6 +26,7 @@ __all__ = [
     "DEVICE_ONLY_REFUSAL",
     "get_audit_actor_user_id",
     "get_audit_actor_user",
+    "get_audit_actor_context",
     "get_audit_actor_principal",
     "ActorPrincipal",
     "ActorKind",
@@ -638,7 +639,10 @@ async def _resolve_actor_principal(
     user: User | None,
     credentials: HTTPAuthorizationCredentials | None,
 ) -> ActorPrincipal:
-    """THE dual-auth decision tree — one implementation, three dependencies.
+    """THE dual-auth decision tree, answering with the principal alone.
+
+    The tree itself is :func:`_resolve_actor_context`, which every actor
+    dependency reaches, so there is one implementation of it.
 
     This is a plain coroutine, not a FastAPI dependency, precisely so the
     dependencies below can call it by hand: a ``Depends()`` default is inert
@@ -660,15 +664,33 @@ async def _resolve_actor_principal(
       from an unreachable coord JWKS) — it never falls through to success.
     * Neither a Cognito user nor a bearer → 401. There is no anonymous path.
     """
+    principal, _device = await _resolve_actor_context(user, credentials)
+    return principal
+
+
+async def _resolve_actor_context(
+    user: User | None,
+    credentials: HTTPAuthorizationCredentials | None,
+) -> tuple[ActorPrincipal, DeviceTokenContext | None]:
+    """:func:`_resolve_actor_principal`'s tree, plus the device's claims.
+
+    The one implementation of that tree; the principal-only form above is
+    expressed over it. The second element is the verified
+    :class:`DeviceTokenContext` on the device arm and ``None`` on the operator
+    arm — "this caller is not a device", never "the claims were unavailable".
+    """
     if user is not None:
-        return ActorPrincipal(user=user, kind="operator")
+        return ActorPrincipal(user=user, kind="operator"), None
 
     if credentials is not None:
         try:
-            _claims, device_user = await _verify_device_jwt(credentials.credentials)
+            claims, device_user = await _verify_device_jwt(credentials.credentials)
         except RefusalHTTPException as exc:
             raise _as_sign_in_refusal(exc) from exc
-        return ActorPrincipal(user=device_user, kind="device")
+        return (
+            ActorPrincipal(user=device_user, kind="device"),
+            DeviceTokenContext(claims=claims, user=device_user),
+        )
 
     raise refusal_error(
         status.HTTP_401_UNAUTHORIZED,
@@ -693,6 +715,22 @@ async def get_audit_actor_principal(
     distinction it has no use for.
     """
     return await _resolve_actor_principal(user, credentials)
+
+
+async def get_audit_actor_context(
+    user: User | None = Depends(current_active_user_optional),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer_scheme),
+) -> tuple[ActorPrincipal, DeviceTokenContext | None]:
+    """Resolve the acting principal AND, on the device arm, its verified claims.
+
+    The claims-carrying variant of :func:`get_audit_actor_principal`, with
+    identical precedence and failure modes. For a dual-auth route that records
+    something the CREDENTIAL asserts — which device wrote this — beside what
+    the person owns. :func:`get_authenticated_device` cannot serve such a
+    route: it refuses every request that carries no bearer, which is every
+    browser request.
+    """
+    return await _resolve_actor_context(user, credentials)
 
 
 #: The 403 detail :func:`get_reporting_device` returns to an operator. One
