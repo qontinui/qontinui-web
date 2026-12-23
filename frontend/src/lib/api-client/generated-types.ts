@@ -21263,7 +21263,8 @@ export interface paths {
          *     plan-library list. A keyset walk on the immutable first-seen time, so rows
          *     that arrive during a walk are appended to it. The time is stamped before
          *     the push commits, so a push in flight as the cursor passes can be missed
-         *     by this walk; the next walk returns it.
+         *     by this walk; the next walk returns it. A page of very large projections
+         *     ends before ``limit`` rows; follow ``next_cursor`` as usual.
          *
          *     ``clean_only`` narrows the CANDIDATES for evidence. Any session on a device
          *     can post with that device's token, so a row is evidence only once re-running

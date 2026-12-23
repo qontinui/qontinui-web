@@ -311,7 +311,9 @@ _FIRST_SEEN_UPDATE = re.compile(
     r"\bSET\b[^;]{0,600}?\bfirst_seen_at\b"
     r"|(?-i:update\(\s*WorkArtifactProjectionBuild\s*\))[^#]{0,600}?"
     r"\bfirst_seen_at\s*[=:]"
-    r"|set_=\{[^}]{0,600}?[\"']first_seen_at[\"']",
+    r"|set_=\{[^}]{0,600}?[\"']first_seen_at[\"']"
+    r"|set_=dict\([^)]{0,600}?\bfirst_seen_at\s*="
+    r"|\.first_seen_at\s*=(?!=)",
     re.IGNORECASE | re.DOTALL,
 )
 #: A SQLAlchemy ``update(WorkArtifact…)`` whose values name ``created_at``.
@@ -345,6 +347,8 @@ class TestTheSortKeyIsImmutable:
             "UPDATE agent.work_artifact_projection_builds SET first_seen_at = now()",
             "update(WorkArtifactProjectionBuild).values(first_seen_at=now)",
             'on_conflict_do_update(set_={"first_seen_at": now})',
+            "on_conflict_do_update(set_=dict(first_seen_at=now))",
+            "build.first_seen_at = now",
         ):
             assert _FIRST_SEEN_UPDATE.search(write), write
         assert not _FIRST_SEEN_UPDATE.search('set_={"last_seen_at": now}')

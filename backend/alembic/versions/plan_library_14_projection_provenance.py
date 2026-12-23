@@ -47,7 +47,10 @@ only with the artifact they describe (``ON DELETE CASCADE``).
 
 Two new, empty tables. ``IF NOT EXISTS`` throughout; the secondary indexes are
 built ``CONCURRENTLY`` in an autocommit block, as the other plan-library
-revisions do. No existing table is touched.
+revisions do. No existing table is altered, but creating (and dropping) the
+foreign key locks ``agent.work_artifacts`` against writes for an instant.
+``lock_timeout`` bounds the wait for that lock, so a long writer fails this
+revision instead of queueing every plan push behind it; it is safe to re-run.
 """
 
 from collections.abc import Sequence
@@ -57,7 +60,7 @@ from alembic import op
 # revision identifiers, used by Alembic.
 revision: str = "plan_library_14_projection_provenance"
 # One line, unannotated — see plan_library_06_scan_root_slug_census for why a
-# wrapped down_revision blocks coord deploys.
+# wrapped down_revision once blocked coord deploys.
 down_revision = "coord_claude_acct_usage_03"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -65,6 +68,7 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Create the projection store and its per-build provenance."""
+    op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute("CREATE SCHEMA IF NOT EXISTS agent")
 
     op.execute(
@@ -138,5 +142,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Drop both tables. LOSSY: the recorded provenance is not re-derivable."""
+    op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute("DROP TABLE IF EXISTS agent.work_artifact_projection_builds")
     op.execute("DROP TABLE IF EXISTS agent.work_artifact_projections")

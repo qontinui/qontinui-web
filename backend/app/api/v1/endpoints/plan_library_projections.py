@@ -115,7 +115,8 @@ async def list_work_artifact_projections(
     plan-library list. A keyset walk on the immutable first-seen time, so rows
     that arrive during a walk are appended to it. The time is stamped before
     the push commits, so a push in flight as the cursor passes can be missed
-    by this walk; the next walk returns it.
+    by this walk; the next walk returns it. A page of very large projections
+    ends before ``limit`` rows; follow ``next_cursor`` as usual.
 
     ``clean_only`` narrows the CANDIDATES for evidence. Any session on a device
     can post with that device's token, so a row is evidence only once re-running
@@ -132,21 +133,28 @@ async def list_work_artifact_projections(
     )
     after = fingerprint.decode_param(cursor, surface="GET /plan-library/projections")
     cutoff = fresh_since(datetime.now(UTC))
-    fetched = await crud.list_projections(
-        db,
-        org_id=org_id,
-        kind=kind,
-        producer=producer,
-        git_sha=git_sha,
-        clean_only=clean_only,
-        after=after,
-        limit=limit,
-        fresh_since=cutoff,
+    scan_root_devices = await crud.count_fresh_scan_root_devices(
+        db, org_id=org_id, fresh_since=cutoff
     )
-    kept = fetched[:limit]
+    kept: list[crud.ProjectionRecord] = []
+    more = False
+    # With no fresh device nothing can qualify; do not walk the store to say so.
+    if scan_root_devices or not clean_only:
+        kept, more = await crud.list_projections(
+            db,
+            org_id=org_id,
+            kind=kind,
+            producer=producer,
+            git_sha=git_sha,
+            clean_only=clean_only,
+            after=after,
+            limit=limit,
+            fresh_since=cutoff,
+        )
+    # A page the byte budget ended early was bounded at the rows it holds.
     meta = bounded_read.from_probe(
-        len(fetched),
-        limit,
+        len(kept) + more,
+        len(kept) if more else limit,
         next_cursor=(
             fingerprint.encode(
                 KeysetPosition(at=kept[-1].build.first_seen_at, id=kept[-1].build.id)
@@ -159,7 +167,5 @@ async def list_work_artifact_projections(
     return WorkArtifactProjectionListResponse(
         **meta.model_dump(),
         items=[_row(record) for record in kept],
-        fresh_scan_root_devices=await crud.count_fresh_scan_root_devices(
-            db, org_id=org_id, fresh_since=cutoff
-        ),
+        fresh_scan_root_devices=scan_root_devices,
     )

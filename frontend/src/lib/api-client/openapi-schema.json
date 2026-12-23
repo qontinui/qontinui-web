@@ -136641,7 +136641,7 @@
     },
     "/api/v1/plan-library/projections": {
       "get": {
-        "description": "The caller's organization's provenance rows, oldest first.\n\nOne item per (projection, producer build, writer). Same credentials as the\nplan-library list. A keyset walk on the immutable first-seen time, so rows\nthat arrive during a walk are appended to it. The time is stamped before\nthe push commits, so a push in flight as the cursor passes can be missed\nby this walk; the next walk returns it.\n\n``clean_only`` narrows the CANDIDATES for evidence. Any session on a device\ncan post with that device's token, so a row is evidence only once re-running\nthe named producer at ``git_sha`` on the stored body gives the same\n``projection_sha256``.",
+        "description": "The caller's organization's provenance rows, oldest first.\n\nOne item per (projection, producer build, writer). Same credentials as the\nplan-library list. A keyset walk on the immutable first-seen time, so rows\nthat arrive during a walk are appended to it. The time is stamped before\nthe push commits, so a push in flight as the cursor passes can be missed\nby this walk; the next walk returns it. A page of very large projections\nends before ``limit`` rows; follow ``next_cursor`` as usual.\n\n``clean_only`` narrows the CANDIDATES for evidence. Any session on a device\ncan post with that device's token, so a row is evidence only once re-running\nthe named producer at ``git_sha`` on the stored body gives the same\n``projection_sha256``.",
         "operationId": "api_v1_plan_library_projections_get",
         "parameters": [
           {
