@@ -11,6 +11,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -48,6 +49,7 @@ from app.schemas.user import (
 from app.services.avatar_service import avatar_service
 from app.services.coord_operator_activation import apply_activation_transition
 from app.services.storage_service import StorageService
+from app.utils.delete_conflicts import delete_blocked_error
 
 router = APIRouter()
 
@@ -303,22 +305,27 @@ async def delete_user_by_id(
         "full_name": user_to_delete.full_name,
     }
 
-    success = await delete_user(db, user_id=user_id)
+    # Audit log first, in the delete's own transaction: once the user is gone the
+    # row's foreign key can no longer name them. The database then clears
+    # ``target_user_id``; ``resource_id`` keeps the id.
+    try:
+        await audit_logger.log_account_modification(
+            db=db,
+            user_id=current_user.id,
+            target_user_id=user_id,
+            changes_dict={"before": deleted_user_info, "after": {"deleted": True}},
+            action="delete_account",
+            request=request,
+        )
+        success = await delete_user(db, user_id=user_id)
+    except IntegrityError as e:
+        await db.rollback()
+        raise delete_blocked_error("User", e) from e
     if not success:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
-
-    # Audit log: account deletion
-    await audit_logger.log_account_modification(
-        db=db,
-        user_id=current_user.id,
-        target_user_id=user_id,
-        changes_dict={"before": deleted_user_info, "after": {"deleted": True}},
-        action="delete_account",
-        request=request,
-    )
-    await db.commit()
 
     return {"message": "User deleted successfully"}
 
