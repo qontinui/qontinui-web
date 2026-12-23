@@ -1,9 +1,10 @@
 """Structural and round-trip test for alembic ``mdroles_02``.
 
 Plan ``2026-10-02-fleet-machine-roles-workhorse-bench-ci-node`` Amendment
-2026-10-10 (A2 / A5 Phase A / A6): the dispatch role ``bench`` is renamed
-``testbed``. ``mdroles_02`` swaps ``ck_machine_dispatch_roles_dispatch_role``
-to ``('workhorse', 'testbed', 'ci_node')`` and restates the table comment.
+2026-10-10 (A2 / A5 Phase A step 2): the dispatch role ``bench`` is renamed
+``testbed``. ``mdroles_02`` is the expand half: it widens
+``ck_machine_dispatch_roles_dispatch_role`` to
+``('workhorse', 'testbed', 'ci_node', 'bench')`` and restates the table comment.
 
 Like ``mdroles_01``'s test, this does NOT pin the parent revision
 (``down_revision`` is re-pointed at land time); it asserts the chain is
@@ -16,9 +17,9 @@ the versions table untouched, both comments name the right role, and the
 column-drop guard reading the upgrade as dropping no column.
 
 With a database (``QONTINUI_TEST_PG=host:port``; skipped otherwise — a skip
-proves nothing): ``testbed`` admitted and ``bench`` refused (pinned to SQLSTATE
-23514 on the named constraint); a ``bench`` row present at ``mdroles_01`` makes
-the upgrade FAIL rather than be rewritten; the versions table still accepts a
+proves nothing): both spellings admitted and near-spellings refused (pinned to
+SQLSTATE 23514 on the named constraint); a ``bench`` row written before the
+upgrade survives it, and the downgrade, unrewritten; the versions table accepts a
 ``bench`` snapshot (history is not value-checked); the comment lands as the
 source writes it; idempotent upgrade; and an up/down/up round-trip, with a
 ``testbed`` row making the downgrade fail.
@@ -62,7 +63,7 @@ _VERSIONS = "machine_dispatch_roles_versions"
 _CK_ROLE = "ck_machine_dispatch_roles_dispatch_role"
 _CHECK = "23514"
 
-_UPGRADE_SET = ("workhorse", "testbed", "ci_node")
+_UPGRADE_SET = ("workhorse", "testbed", "ci_node", "bench")
 _DOWNGRADE_SET = ("workhorse", "bench", "ci_node")
 
 _needs_pg = pytest.mark.skipif(
@@ -185,7 +186,7 @@ def test_each_direction_swaps_the_named_check_in_one_statement(
     drop = re.search(rf"DROP\s+CONSTRAINT\s+IF\s+EXISTS\s+{_CK_ROLE}\b", alter, re.I)
     add = re.search(rf"ADD\s+CONSTRAINT\s+{_CK_ROLE}\b", alter, re.I)
     assert drop and add and drop.start() < add.start(), alter
-    # Validated, not NOT VALID: a stray row must fail the migration loudly.
+    # Validated, not NOT VALID: every stored row is proven to fit the new set.
     assert not re.search(r"\bNOT\s+VALID\b", alter, re.I)
     assert _role_set(alter) == expected
 
@@ -196,10 +197,10 @@ def test_no_data_dml_and_the_versions_table_is_untouched() -> None:
         for s in _sql_literals(_function("upgrade"))
         + _sql_literals(_function("downgrade"))
     ]
-    # A6: no row can hold 'bench'; a stray one must fail the CHECK, not be
-    # rewritten (coord's classifier also refuses data DML). So every statement
-    # is the CHECK swap on the live table or its comment — nothing else. (The
-    # comment's own text says "INSERT", so a keyword grep would misfire.)
+    # A stored 'bench' stays admitted, so nothing needs rewriting (and coord's
+    # classifier refuses data DML). So every statement is the CHECK swap on the
+    # live table or its comment — nothing else. (The comment's own text says
+    # "INSERT", so a keyword grep would misfire.)
     assert len(statements) == 4, statements
     for stmt in statements:
         assert stmt.startswith(
@@ -227,7 +228,7 @@ def test_each_direction_restates_the_table_comment_with_its_role() -> None:
     down = comment_body_from_source(
         _function_source("downgrade"), f"{_SCHEMA}.{_TABLE}", object_kind="TABLE"
     )
-    assert "testbed = none" in up and not re.search(r"\bbench\b", up)
+    assert "testbed = none" in up and "bench is the old name of testbed" in up
     assert "bench = none" in down and "testbed" not in down
     # Everything else the mdroles_01 comment promised is still said.
     for clause in ("SAME", "ON CONFLICT ON CONSTRAINT", "printable"):
@@ -269,7 +270,7 @@ def _assert_refused_by_role_check(exc: BaseException) -> None:
 
 
 @_needs_pg
-def test_testbed_is_admitted_and_bench_is_refused() -> None:
+def test_both_spellings_are_admitted_and_near_spellings_are_refused() -> None:
     with ephemeral_database(admin_database_url(), "mdroles02_set") as (
         engine,
         db_url,
@@ -277,36 +278,34 @@ def test_testbed_is_admitted_and_bench_is_refused() -> None:
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         for role in _UPGRADE_SET:
             _insert(engine, role)
-        for bad in ("bench", "Testbed", "test_bed"):
+        for bad in ("Bench", "Testbed", "test_bed", "unassigned"):
             with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
                 _insert(engine, bad)
             _assert_refused_by_role_check(exc.value)
 
 
 @_needs_pg
-def test_a_bench_row_fails_the_upgrade_instead_of_being_rewritten() -> None:
-    with ephemeral_database(admin_database_url(), "mdroles02_stray") as (
+def test_a_stored_bench_row_survives_the_upgrade_and_downgrade_unrewritten() -> None:
+    """Production held two ``bench`` rows on 2026-12-23, before this landed."""
+    parent = _declared_parent()
+    with ephemeral_database(admin_database_url(), "mdroles02_bench") as (
         engine,
         db_url,
     ):
-        run_alembic(backend_root(), db_url, "upgrade", _declared_parent())
+        run_alembic(backend_root(), db_url, "upgrade", parent)
         _insert(engine, "bench")
-        refused = run_alembic(
-            backend_root(), db_url, "upgrade", _REVISION_ID, expect_success=False
-        )
-        assert _CK_ROLE in refused.stderr, refused.stderr
-        # Nothing was rewritten: the row is still 'bench', the revision unapplied.
-        assert (
-            scalar(engine, f"SELECT dispatch_role FROM {_SCHEMA}.{_TABLE}") == "bench"
-        )
-        assert scalar(engine, "SELECT version_num FROM alembic_version") == (
-            _declared_parent()
-        )
+        for direction, target in (("upgrade", _REVISION_ID), ("downgrade", parent)):
+            run_alembic(backend_root(), db_url, direction, target)
+            assert (
+                scalar(engine, f"SELECT dispatch_role FROM {_SCHEMA}.{_TABLE}")
+                == "bench"
+            )
+            assert scalar(engine, "SELECT version_num FROM alembic_version") == target
 
 
 @_needs_pg
 def test_version_snapshots_are_not_value_checked() -> None:
-    """History may still say 'bench'; the swap touches only the live table."""
+    """History keeps its spelling; the revision touches only the live table."""
     with ephemeral_database(admin_database_url(), "mdroles02_hist") as (
         engine,
         db_url,

@@ -12,8 +12,8 @@ The properties pinned here:
    re-checks (§D9), but a proxy forwarding any member's write would make coord
    the only gate.
 2. **The write body is CLOSED**: exactly one machine key, no client-asserted
-   author, one of the three roles the table CHECKs (or `bench`, the legacy
-   spelling of `testbed`, forwarded verbatim).
+   author, one of the three roles (or `bench`, the legacy spelling of
+   `testbed`, forwarded verbatim).
 3. **Coord's typed refusals survive the hop as STRUCTURED objects** with
    coord's own status — ``last_open_lane`` and ``no_agent_host`` call for
    different operator actions (one admits Force, the other does not), so the
@@ -474,6 +474,7 @@ class TestRepublishCiNodeConfig:
     @pytest.mark.parametrize(
         "role,force_disabled",
         [
+            ("testbed", True),
             ("bench", True),
             ("workhorse", False),
             ("ci_node", False),

@@ -6557,21 +6557,15 @@ async def post_fleet_undrain(
 #    coord's own status, so the console renders a sentence and offers Force
 #    only for the refusal that admits it — never a raw error string.
 
-#: The three roles the table's CHECK admits (``mdroles_02``), plus ``bench``:
-#: the pre-rename spelling of ``testbed`` (plan Amendment 2026-10-10 A2/A6).
+#: The three roles, plus ``bench``: the pre-rename spelling of ``testbed`` (plan
+#: Amendment 2026-10-10 A2). The table's CHECK admits all four (``mdroles_02``).
 #: Pinned here so a typo is a local 422 rather than a coord round trip.
 #:
-#: ``bench`` is accepted as LEGACY INPUT and forwarded VERBATIM, never
-#: rewritten to ``testbed`` here. During the rename coord is the authority on
-#: spelling: a coord predating the rename (qontinui-coord#3015) parses only
-#: ``bench`` and refuses ``testbed`` with a 422, and a coord carrying the
-#: rename parses both as one role. Forwarding what the client sent leaves the
-#: spelling to coord; a translation here would break the older coord. It
-#: cannot rescue every combination: a pre-rename coord WRITES ``bench`` (its
-#: ``as_str``), which ``mdroles_02``'s CHECK refuses whatever spelling arrived
-#: here, so coord's rename must deploy before that migration applies. Drop
-#: ``bench`` from this Literal at the plan's contract step, when coord stops
-#: parsing it.
+#: Both spellings are forwarded VERBATIM, never rewritten here: during the
+#: rename coord is the authority on spelling. A coord predating it parses and
+#: stores only ``bench`` and refuses ``testbed`` with a 422; a coord carrying it
+#: parses both as one role. Drop ``bench`` from this Literal at the plan's
+#: contract step, when coord stops parsing it.
 DispatchRoleName = Literal["workhorse", "testbed", "ci_node", "bench"]
 
 #: The character class ``mdroles_01`` CHECKs ``ci_host_name`` against: printable
