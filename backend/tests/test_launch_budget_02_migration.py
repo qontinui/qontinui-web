@@ -47,6 +47,7 @@ from tests._alembic_harness import (
     can_connect,
     collapsed_upper,
     column_comment,
+    constraint_state,
     declared_parent_revision_id,
     drop_statements,
     ephemeral_database,
@@ -189,23 +190,6 @@ def _constraints(engine: Engine) -> dict[str, tuple[str, str]]:
     return {name: (contype, definition) for name, contype, definition in rows}
 
 
-def _check_validated(engine: Engine) -> bool:
-    with engine.connect() as conn:
-        return bool(
-            conn.execute(
-                text(
-                    """
-                    SELECT convalidated
-                      FROM pg_constraint
-                     WHERE conrelid = to_regclass('coord.account_usage_samples')
-                       AND conname = :name
-                    """
-                ),
-                {"name": _CHECK_NAME},
-            ).scalar_one()
-        )
-
-
 def _indexes(engine: Engine) -> dict[str, str]:
     with engine.connect() as conn:
         rows = conn.execute(
@@ -264,7 +248,9 @@ def _assert_shape(engine: Engine) -> None:
     assert _constraints(engine) == _EXPECTED_CONSTRAINTS
     # Declared with its column, so Postgres validated it (every existing row
     # held NULL, which passes); a NOT VALID twin would read false here.
-    assert _check_validated(engine) is True
+    check = constraint_state(engine, _SAMPLES, _CHECK_NAME)
+    assert check is not None
+    assert check.validated is True
     assert _indexes(engine) == _LB01_SAMPLE_INDEXES
     comment = column_comment(engine, _SAMPLES, "session_window")
     assert comment is not None

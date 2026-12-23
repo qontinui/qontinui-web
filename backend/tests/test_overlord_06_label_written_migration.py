@@ -49,6 +49,7 @@ from tests._alembic_harness import (
     column_comment,
     column_info,
     comment_body_from_source,
+    constraint_state,
     declared_parent_revision_id,
     destructive_words_outside_downgrade,
     drop_statements,
@@ -323,34 +324,6 @@ def _row(tid: uuid.UUID, *, labelled: bool, written: bool | None) -> dict[str, o
     }
 
 
-def _constraint_count(engine: Engine) -> int:
-    count = scalar(
-        engine,
-        """
-            SELECT count(*) FROM pg_constraint
-             WHERE conname = :name
-               AND conrelid = 'coord.overlord_interventions'::regclass
-            """,
-        name=_CHECK,
-    )
-    assert isinstance(count, int), f"pg_constraint count was {count!r}, not an int"
-    return count
-
-
-def _constraint_validated(engine: Engine) -> bool:
-    validated = scalar(
-        engine,
-        """
-            SELECT convalidated FROM pg_constraint
-             WHERE conname = :name
-               AND conrelid = 'coord.overlord_interventions'::regclass
-            """,
-        name=_CHECK,
-    )
-    assert isinstance(validated, bool), f"convalidated was {validated!r}, not a bool"
-    return validated
-
-
 def _assert_present(engine: Engine) -> None:
     info = column_info(engine, _TABLE, _COLUMN)
     assert info is not None, "label_written missing after upgrade"
@@ -359,8 +332,9 @@ def _assert_present(engine: Engine) -> None:
     assert is_nullable == "YES"
     assert default is None, default
     assert column_comment(engine, _TABLE, _COLUMN) == _expected_comment()
-    assert _constraint_count(engine) == 1
-    assert _constraint_validated(engine) is True, (
+    check = constraint_state(engine, _TABLE, _CHECK)
+    assert check is not None
+    assert check.validated is True, (
         "the CHECK is declared inline on the ADD COLUMN, which validates it "
         "when the column is added; a NOT VALID CHECK means a separate "
         "ADD CONSTRAINT, which an unguarded re-run over this schema cannot "
@@ -370,7 +344,7 @@ def _assert_present(engine: Engine) -> None:
 
 def _assert_absent(engine: Engine) -> None:
     assert column_info(engine, _TABLE, _COLUMN) is None
-    assert _constraint_count(engine) == 0
+    assert constraint_state(engine, _TABLE, _CHECK) is None
 
 
 def test_up_down_up_constraint_and_existing_rows() -> None:

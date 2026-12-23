@@ -65,6 +65,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    constraint_state,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -334,14 +335,11 @@ def _seeded(engine: Engine) -> list[tuple[object, ...]]:
     return [row[:5] for row in _pypi_rows(engine)]
 
 
-def _surface_check(engine: Engine) -> object:
+def _surface_check(engine: Engine) -> str:
     """The surface CHECK as the catalog renders it."""
-    return scalar(
-        engine,
-        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-        "WHERE conname = 'twin_targets_surface_check' "
-        "AND conrelid = 'coord.twin_targets'::regclass",
-    )
+    state = constraint_state(engine, "twin_targets", "twin_targets_surface_check")
+    assert state is not None
+    return state.definition
 
 
 def _insert_target(engine: Engine, tenant: uuid.UUID, surface: str) -> None:
