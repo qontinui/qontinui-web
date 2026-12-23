@@ -12,20 +12,32 @@
 #
 # A package the lock takes from a DIRECTORY (qontinui-schemas) is dropped and
 # named on stderr. `poetry export` writes it as a `file:///<absolute path>` line,
-# which differs per machine and which the jobs already install editable themselves.
+# which differs per machine and which the jobs install themselves, directly or through `pip install -e .`.
 #
 # Needs poetry 2.x with poetry-plugin-export, and Python 3.11+ (tomllib).
 # Exit: 0 exported; non-zero, with nothing usable on stdout, otherwise.
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")/../../backend"
+# With CDPATH set, `cd` can print the directory it resolved, onto stdout.
+CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../backend" >/dev/null
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 poetry export --only main --without-hashes -f requirements.txt -o "$tmp/export.txt" >&2
 
-PY="$(command -v python3 || command -v python)"
+# The first that runs tomllib: on Windows `python3` can be the Store's stub.
+PY=""
+for candidate in python3 python; do
+  if "$candidate" -I -c 'import tomllib' >/dev/null 2>&1; then
+    PY="$candidate"
+    break
+  fi
+done
+if [ -z "$PY" ]; then
+  echo "refusing to export: no Python 3.11+ (tomllib) on PATH" >&2
+  exit 1
+fi
 "$PY" -I - "$tmp/export.txt" <<'PY'
 import re
 import sys

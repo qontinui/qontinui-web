@@ -27,20 +27,23 @@ MARKER = ' ; python_version >= "3.12"'
 pytestmark = pytest.mark.skipif(BASH is None, reason="runs the script under bash")
 
 
-def _export(tmp_path: Path, exported: list[str]) -> subprocess.CompletedProcess[str]:
+def _export(
+    tmp_path: Path, exported: list[str], poetry_exit: int = 0
+) -> subprocess.CompletedProcess[bytes]:
     """Run the script with a ``poetry`` that exports exactly ``exported``."""
     (tmp_path / "fixture.txt").write_text("\n".join(exported) + "\n", newline="\n")
     stub = tmp_path / "poetry"
     # The export's `-o <file>` is its last argument.
     stub.write_text(
-        '#!/usr/bin/env bash\ncp "$(dirname "$0")/fixture.txt" "${@: -1}"\n',
+        '#!/usr/bin/env bash\ncp "$(dirname "$0")/fixture.txt" "${@: -1}"\n'
+        f"exit {poetry_exit}\n",
         newline="\n",
     )
     stub.chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
     assert BASH is not None
     return subprocess.run(
-        [BASH, SCRIPT.as_posix()], env=env, capture_output=True, text=True, timeout=120
+        [BASH, SCRIPT.as_posix()], env=env, capture_output=True, timeout=120
     )
 
 
@@ -60,8 +63,9 @@ def test_a_directory_source_line_is_dropped_and_named(
     result = _export(tmp_path, [kept[0], directory_line, kept[1]])
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines() == kept
-    assert directory_line in result.stderr
+    # Bytes, so a CRLF ending written on Windows would show.
+    assert result.stdout == "".join(f"{line}\n" for line in kept).encode()
+    assert directory_line in result.stderr.decode()
 
 
 @pytest.mark.parametrize(
@@ -80,5 +84,12 @@ def test_an_export_it_cannot_make_portable_fails_with_no_output(
     result = _export(tmp_path, exported)
 
     assert result.returncode != 0
-    assert result.stdout == ""
-    assert "refusing to export" in result.stderr
+    assert result.stdout == b""
+    assert b"refusing to export" in result.stderr
+
+
+def test_a_failed_poetry_export_fails_the_script_with_no_output(tmp_path: Path) -> None:
+    result = _export(tmp_path, [f"certifi==2026.11.20{MARKER}"], poetry_exit=3)
+
+    assert result.returncode == 3
+    assert result.stdout == b""
