@@ -983,6 +983,7 @@ class TestUnknownIsNotZero:
         assert vendors[never]["status"] == "not_linked"  # no run, no credential
         assert vendors[never]["yesterday_micros"] is None
         assert vendors[never]["ceiling_pct"] is None
+        assert vendors[never]["ceiling_product_filter"] is None
         assert summary["totals"]["unknown_vendors"] == ["Vercel"]
         # Over the default 60 days GitHub has unfetched days: partial, named.
         wide = await _summary(admin)
@@ -1527,6 +1528,8 @@ class TestCurrencyAndCeiling:
         before = (await _summary(admin))["vendors"][0]
         assert before["month_to_date_micros"] == sum(_per_repo(_fixture()).values())
         assert before["ceiling_pct"] is not None
+        # This rule counts every product, and says so.
+        assert before["ceiling_product_filter"] is None
 
         async_db_session.add(
             SpendLineItem(
@@ -1684,6 +1687,7 @@ class TestCurrencyAndCeiling:
         github = (await _summary(admin))["vendors"][0]
         actions = 2 * sum(_per_repo(raw).values())
         assert github["ceiling_basis_micros"] == actions
+        assert github["ceiling_product_filter"] == ["actions"]
         assert github["month_to_date_micros"] == actions + 5_000_000
         assert github["ceiling_pct"] == round(actions * 100 / 750_000_000, 1)
         assert github["oldest_covered_day"] == "2026-10-01"
