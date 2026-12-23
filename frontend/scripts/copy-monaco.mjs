@@ -14,7 +14,7 @@
  * Plan: 2026-12-18-web-runs-monaco-from-jsdelivr-so-npm-audit-cannot-see-the-dompurify-the-browser-executes, Phase 1.
  */
 
-import { cpSync, existsSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -53,6 +53,32 @@ export function bundledDompurifyVersions(dir) {
 }
 
 /**
+ * Put a copy of `source` at `<home>/vs`. It is made in a directory of this
+ * run's own, outside public/, and moved in whole: two runs started together
+ * cannot mix their files, and a failed one leaves the old copy in place.
+ */
+function replaceCopy(source, home, frontendDir) {
+  const staging = mkdtempSync(join(frontendDir, ".monaco-staging-"));
+  const old = join(staging, "old");
+  try {
+    cpSync(source, join(staging, "new", "vs"), { recursive: true });
+    mkdirSync(dirname(home), { recursive: true });
+    if (existsSync(home)) renameSync(home, old);
+    try {
+      renameSync(join(staging, "new"), home);
+    } catch (e) {
+      // Another run may have moved the same copy in first.
+      if (!isSameTree(source, join(home, "vs"))) {
+        if (existsSync(old) && !existsSync(home)) renameSync(old, home);
+        throw e;
+      }
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+/**
  * Copy Monaco for the app at `frontendDir`. Returns { version, dompurify, target };
  * throws when the installed Monaco, the lock and the bundle disagree.
  */
@@ -76,15 +102,9 @@ export function copyMonaco(frontendDir = FRONTEND_DIR) {
 
   const root = join(frontendDir, "public", "monaco");
   const target = join(root, version, "vs");
-  // A copy already in place is left alone, and a new one is moved in whole, so
-  // a build beside a running dev server does not take its Monaco away.
-  if (!isSameTree(source, target)) {
-    const staging = join(root, ".staging");
-    rmSync(staging, { recursive: true, force: true });
-    cpSync(source, join(staging, "vs"), { recursive: true });
-    rmSync(join(root, version), { recursive: true, force: true });
-    renameSync(staging, join(root, version));
-  }
+  // A copy already in place is left alone, so a build beside a running dev
+  // server does not take its Monaco away.
+  if (!isSameTree(source, target)) replaceCopy(source, join(root, version), frontendDir);
   // Only the current version is served: a stale one would ship in the build. So
   // a tab opened before a deploy that changes Monaco's version must be reloaded
   // before it can open an editor.

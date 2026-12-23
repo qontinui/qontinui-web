@@ -32,6 +32,7 @@ describe("copyMonaco", () => {
     expect(copyMonaco(dir)).toMatchObject({ version: "1.2.3", dompurify: "3.2.7" });
     expect(readFileSync(join(dir, "public/monaco/1.2.3/vs/loader.js"), "utf8")).toBe("loader");
     expect(readdirSync(join(dir, "public/monaco"))).toEqual(["1.2.3"]);
+    expect(readdirSync(dir).sort()).toEqual(["node_modules", "package-lock.json", "public"]);
   });
 
   it("leaves a complete copy alone", () => {

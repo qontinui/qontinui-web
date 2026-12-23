@@ -47,10 +47,11 @@ const MONACO_RESTRICTION = {
   message: MONACO_IMPORT_MESSAGE,
 };
 // ESLint 9's no-restricted-imports does not see `import()`, which is how
-// next/dynamic loads an editor. The second selector is a template literal.
+// next/dynamic loads an editor. The second selector is a template literal;
+// \u002F is a slash, which esquery would read as the end of the regex.
 const MONACO_DYNAMIC_IMPORT_RESTRICTIONS = [
-  "ImportExpression[source.value=/^@?monaco-editor\\b/]",
-  "ImportExpression[source.quasis.0.value.raw=/^@?monaco-editor\\b/]",
+  "ImportExpression[source.value=/^@?monaco-editor(\\u002F|$)/]",
+  "ImportExpression[source.quasis.0.value.raw=/^@?monaco-editor(\\u002F|$)/]",
 ].map((selector) => ({ selector, message: MONACO_IMPORT_MESSAGE }));
 
 const eslintConfig = [
