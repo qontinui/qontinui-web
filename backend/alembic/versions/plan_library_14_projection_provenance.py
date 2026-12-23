@@ -45,9 +45,11 @@ only with the artifact they describe (``ON DELETE CASCADE``).
 
 ## Safety
 
-Two new, empty tables. ``IF NOT EXISTS`` throughout; the secondary indexes are
-built ``CONCURRENTLY`` in an autocommit block, as the other plan-library
-revisions do. No existing table is altered, but creating (and dropping) the
+Two new, empty tables. ``IF NOT EXISTS`` throughout. Unlike the other
+plan-library revisions, the indexes are NOT built ``CONCURRENTLY``: there is
+nothing to scan and no reader to block, and one transaction means an
+interrupted run leaves nothing behind, never an INVALID index that a re-run
+would skip over. No existing table is altered, but creating (and dropping) the
 foreign key locks ``agent.work_artifacts`` against writes for an instant.
 ``lock_timeout`` bounds the wait for that lock, so a long writer fails this
 revision instead of queueing every plan push behind it; it is safe to re-run.
@@ -121,23 +123,22 @@ def upgrade() -> None:
         """
     )
 
-    with op.get_context().autocommit_block():
-        # The read walks builds oldest first on ``(first_seen_at, id)``.
-        op.execute(
-            """
-            CREATE INDEX CONCURRENTLY IF NOT EXISTS
-                ix_work_artifact_projection_builds_walk
-                ON agent.work_artifact_projection_builds (first_seen_at, id)
-            """
-        )
-        # ...and is usually asked for one build's rows.
-        op.execute(
-            """
-            CREATE INDEX CONCURRENTLY IF NOT EXISTS
-                ix_work_artifact_projection_builds_git_sha_walk
-                ON agent.work_artifact_projection_builds (git_sha, first_seen_at, id)
-            """
-        )
+    # The read walks builds oldest first on ``(first_seen_at, id)``.
+    op.execute(
+        """
+        CREATE INDEX IF NOT EXISTS
+            ix_work_artifact_projection_builds_walk
+            ON agent.work_artifact_projection_builds (first_seen_at, id)
+        """
+    )
+    # ...and is usually asked for one build's rows.
+    op.execute(
+        """
+        CREATE INDEX IF NOT EXISTS
+            ix_work_artifact_projection_builds_git_sha_walk
+            ON agent.work_artifact_projection_builds (git_sha, first_seen_at, id)
+        """
+    )
 
 
 def downgrade() -> None:
