@@ -17,6 +17,7 @@ from tests._alembic_harness import (
 
 _DDL = """
 CREATE SCHEMA coord;
+CREATE SCHEMA agent;
 CREATE TABLE coord.parent (id int CONSTRAINT parent_pkey PRIMARY KEY);
 CREATE TABLE coord.child (
     a int,
@@ -27,7 +28,7 @@ CREATE TABLE coord.child (
 );
 ALTER TABLE coord.child
     ADD CONSTRAINT child_a_positive CHECK (a > 0) NOT VALID;
-CREATE TABLE public.child (a int, CONSTRAINT child_a_positive CHECK (a > 1));
+CREATE TABLE agent.child (a int, CONSTRAINT child_a_positive CHECK (a > 1));
 """
 
 
@@ -76,7 +77,7 @@ def test_columns_come_in_key_order(engine: Engine) -> None:
 
 
 def test_the_lookup_is_scoped_to_the_table(engine: Engine) -> None:
-    other = constraint_state(engine, "child", "child_a_positive", schema="public")
+    other = constraint_state(engine, "child", "child_a_positive", schema="agent")
     assert other is not None
     assert other.definition == "CHECK ((a > 1))"
     assert constraint_state(engine, "parent", "child_a_positive") is None
