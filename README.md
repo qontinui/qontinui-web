@@ -105,13 +105,13 @@ npm test
 
 ## Contributing
 
-We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+Outside pull requests are not accepted at present; see [CONTRIBUTING.md](CONTRIBUTING.md) for the terms that would apply if outside contributions open.
 
 Please note that this project is released with a [Code of Conduct](CODE_OF_CONDUCT.md). By participating in this project you agree to abide by its terms.
 
 ## License
 
-Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later). See [LICENSE](LICENSE) for full terms. [NOTICE](NOTICE) adds an AGPL section 7 permission to combine this program with Remotion (only `remotion` and `@remotion/player`), which is under its own, non-AGPL licence. Contributions are accepted under the Developer Certificate of Origin (DCO) — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later). See [LICENSE](LICENSE) for full terms. [NOTICE](NOTICE) adds an AGPL section 7 permission to combine this program with Remotion (only `remotion` and `@remotion/player`), which is under its own, non-AGPL licence. If outside contributions open, they are accepted under the Developer Certificate of Origin (DCO) — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contact
 
