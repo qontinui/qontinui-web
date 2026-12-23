@@ -38,9 +38,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     column_comment,
     comment_body_from_source,
     declared_parent_revision_id,
@@ -287,20 +286,13 @@ def _refused_at(insert: object, constraint: str) -> None:
     assert got == constraint, f"refused at {got!r}, expected {constraint!r}"
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
-
-
 @pytest.fixture(scope="module")
 def shadow_db() -> Iterator[Engine]:
     """One ephemeral database upgraded to the revision, shared by the row tests.
 
     Each test uses its own ``job`` name, so shadow rows never collide across tests.
     """
-    url = _admin_url_or_skip()
+    url = admin_url_or_skip()
     with ephemeral_database(url, "coord_test_selection_02") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         yield engine
@@ -546,7 +538,7 @@ def test_core_sets_are_content_addressed_and_checked(shadow_db: Engine) -> None:
 
 
 def test_downgrade_then_reupgrade() -> None:
-    url = _admin_url_or_skip()
+    url = admin_url_or_skip()
     with ephemeral_database(url, "coord_test_selection_02_rt") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert table_exists(engine, "coord", _INPUTS)
@@ -580,7 +572,7 @@ def test_an_invalid_leftover_index_is_refused_with_a_non_blocking_recovery(
     index: str, table: str
 ) -> None:
     """A killed CONCURRENTLY build's INVALID index is refused, never skipped."""
-    url = _admin_url_or_skip()
+    url = admin_url_or_skip()
     root = backend_root()
     with ephemeral_database(url, "coord_test_selection_02_inv") as (engine, db_url):
         if not is_superuser(engine):

@@ -32,9 +32,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
@@ -156,9 +155,7 @@ _UPGRADED: dict[str, _Identity] = {
 
 @pytest.fixture
 def at_parent() -> Iterator[tuple[Engine, str]]:
-    admin_url = admin_database_url()
-    if not can_connect(admin_url):
-        pytest.skip(f"no test Postgres reachable at {admin_url}")
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "replident_01") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         yield engine, db_url

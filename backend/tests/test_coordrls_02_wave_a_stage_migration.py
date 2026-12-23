@@ -47,9 +47,8 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import DBAPIError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
@@ -242,10 +241,7 @@ def test_each_table_is_staged_in_one_transaction_of_its_own() -> None:
 
 @pytest.fixture(scope="module")
 def _admin_url() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
+    return admin_url_or_skip()
 
 
 def test_up_rerun_down_up_is_clean(_admin_url: str) -> None:

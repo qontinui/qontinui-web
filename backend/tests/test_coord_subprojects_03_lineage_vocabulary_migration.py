@@ -48,9 +48,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     collapsed_upper,
     column_comment,
     column_info,
@@ -275,13 +274,6 @@ def test_every_op_execute_is_a_static_literal_with_no_percent() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set DATABASE_URL")
-    return url
-
-
 def _new_subproject(engine: Engine, title_basis: str | None = None) -> str:
     with engine.begin() as conn:
         return str(
@@ -375,7 +367,7 @@ def _assert_columns_present(engine: Engine) -> None:
 
 
 def test_live_columns_and_both_checks() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "subp03") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_columns_present(engine)
@@ -393,7 +385,7 @@ def test_live_columns_and_both_checks() -> None:
 
 
 def test_live_rerun_leaves_one_constraint_of_each_name() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "subp03s") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
@@ -404,7 +396,7 @@ def test_live_rerun_leaves_one_constraint_of_each_name() -> None:
 
 
 def test_live_downgrade_refuses_on_a_new_word_then_narrows_and_keeps_rows() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "subp03d") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         kept = _new_subproject_old_shape(engine)

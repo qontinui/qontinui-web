@@ -25,10 +25,9 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     alter_statement,
     backend_root,
-    can_connect,
     column_comment,
     column_info,
     drop_statements,
@@ -142,15 +141,6 @@ def test_every_op_execute_takes_a_static_string_literal() -> None:
         assert isinstance(call.args[0].value, str)
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(
-            f"no reachable Postgres at {url}; set QONTINUI_TEST_PG or QONTINUI_TEST_PG_DSN"
-        )
-    return url
-
-
 def _constraint_rows(engine: Engine) -> list[tuple[str, bool]]:
     """``(contype, convalidated)`` for the spawn-gate CHECK, from the catalogue."""
     with engine.connect() as conn:
@@ -172,7 +162,7 @@ _INSERT = (
 
 
 def test_live_walk_checks_types_check_and_up_down_up() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "spawngate01") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         for name, _, pg_type in _EXPECTED:

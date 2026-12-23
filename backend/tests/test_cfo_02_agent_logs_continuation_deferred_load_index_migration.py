@@ -56,9 +56,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     collapsed_upper,
     ephemeral_database,
     index_definition,
@@ -320,13 +319,6 @@ def test_every_op_execute_is_static_and_autocommitted() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set DATABASE_URL")
-    return url
-
-
 def _assert_index(engine: Engine, events: tuple[str, ...]) -> None:
     assert index_exists(engine, _INDEX_NAME)
     valid, unique, predicate = index_state(engine, _INDEX_NAME)
@@ -380,7 +372,7 @@ def _drop_by_hand(engine: Engine, index_name: str) -> None:
 
 
 def test_live_up_down_up_and_rerun_converge() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "cfo02r") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         _assert_index(engine, (_LACAP_01_EVENT,))
@@ -407,7 +399,7 @@ def test_live_an_invalid_temp_index_is_rebuilt(step: str) -> None:
     the INVALID temp, the rename moves it onto the original name, and the
     final index is INVALID.
     """
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, f"cfo02v{step[0]}") as (engine, db_url):
         start, target, final = (
             (_PARENT_REVISION_ID, _REVISION_ID, _HOLD_EVENTS)
@@ -427,7 +419,7 @@ def test_live_an_invalid_temp_index_is_rebuilt(step: str) -> None:
 
 def test_live_a_valid_upgrade_temp_index_is_reused() -> None:
     """A VALID temp index left by an interrupted upgrade is kept and renamed."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "cfo02k") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         _build_temp_by_hand(engine, "upgrade")
@@ -442,7 +434,7 @@ def test_live_a_valid_upgrade_temp_index_is_reused() -> None:
 
 def test_live_original_already_dropped_with_the_temp_present() -> None:
     """Interrupted between the drop and the rename: the re-run only renames."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "cfo02d") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         _build_temp_by_hand(engine, "upgrade")
@@ -457,7 +449,7 @@ def test_live_original_already_dropped_with_the_temp_present() -> None:
 
 def test_live_an_abandoned_downgrade_temp_is_dropped_by_the_upgrade() -> None:
     """Mutation: delete the upgrade's trailing drop of the downgrade's temp."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "cfo02o") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         _build_temp_by_hand(engine, "downgrade")
@@ -496,7 +488,7 @@ def test_live_the_hold_read_shape_plans_on_the_index() -> None:
     read can no longer prove the predicate, so the index disappears from the
     plan).
     """
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "cfo02i") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_index(engine, _HOLD_EVENTS)

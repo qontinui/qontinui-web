@@ -98,7 +98,6 @@ with it would leave the test green, duplicated and silent.
 
 from __future__ import annotations
 
-import os
 import re
 import uuid
 from collections.abc import Iterator
@@ -108,9 +107,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
@@ -449,20 +447,6 @@ def _event_rows(engine: Engine, execution_id: str) -> list[tuple]:
         ]
 
 
-def _ci_promises_a_database() -> bool:
-    """True where a Postgres is GUARANTEED, so an unreachable one is a defect.
-
-    ``GITHUB_ACTIONS`` rather than the broader ``CI``: the promise is made by
-    one specific thing, ``backend-ci.yml``'s ``services: postgres`` block, and
-    that block exists only there. The runner-as-CI-node lane (``.qontinui/
-    ci.toml``) does not run pytest at all — its own header records "Run tests
-    with coverage" as a step it cannot express precisely because it needs that
-    services block — so no other lane is in scope, and naming the narrower
-    variable keeps it that way if one ever is.
-    """
-    return os.environ.get("GITHUB_ACTIONS") == "true"
-
-
 @pytest.fixture(scope="module")
 def _admin_url() -> str:
     """The test Postgres — skipped locally, but REQUIRED under CI.
@@ -485,30 +469,14 @@ def _admin_url() -> str:
     So the honest predicate is not "is a database reachable" but "was one
     promised". Where it was, an unreachable one is a defect and says so. Where
     it was not — a dev box with nothing on 5432 — skipping is still right,
-    and the message still names the URL and the override.
+    and the message still names the URL and the override. The harness makes that
+    distinction under ``fail_in_ci=True``.
 
     Both this PR's parent (#1061) and its follow-up (#1124) had to paste the
     PASSED lines into the PR body by hand to show the module had not skipped.
     That is the check this fixture now performs.
     """
-    url = admin_database_url()
-    if can_connect(url):
-        return url
-    if _ci_promises_a_database():
-        pytest.fail(
-            f"no test Postgres reachable at {url}, but GITHUB_ACTIONS is set. "
-            f"backend-ci.yml provisions one as a `services: postgres` container "
-            f"and conftest.py points DATABASE_URL at it, so this is a broken "
-            f"CI database, not a reason to skip. Skipping here would leave the "
-            f"wf_resume_fingerprint_01 contract UNCHECKED behind a green run — "
-            f"nothing else in this repo asserts it, and the consumer lives in "
-            f"qontinui-runner."
-        )
-    pytest.skip(
-        f"no test Postgres reachable at {url} — point QONTINUI_TEST_PG at one "
-        f"(e.g. QONTINUI_TEST_PG=localhost:5433) to actually run these. NOTE: "
-        f"this skip asserts NOTHING about the contract."
-    )
+    return admin_url_or_skip(fail_in_ci=True)
 
 
 @pytest.fixture(scope="module")
