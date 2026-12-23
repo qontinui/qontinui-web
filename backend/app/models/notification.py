@@ -21,7 +21,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, backref, mapped_column, relationship
 
 from app.db.base import Base
 
@@ -90,7 +90,11 @@ class Notification(Base):
     )
 
     # Relationships
-    user = relationship("User", foreign_keys=[user_id], backref="notifications")
+    user = relationship(
+        "User",
+        foreign_keys=[user_id],
+        backref=backref("notifications", passive_deletes=True),
+    )
     actor = relationship(
         "User", foreign_keys=[actor_id], backref="triggered_notifications"
     )
@@ -150,7 +154,11 @@ class NotificationPreferences(Base):
     )
 
     # Relationships
-    user = relationship("User", backref="notification_preferences", uselist=False)
+    user = relationship(
+        "User",
+        backref=backref("notification_preferences", passive_deletes=True),
+        uselist=False,
+    )
 
     @classmethod
     def create_default(cls, user_id):

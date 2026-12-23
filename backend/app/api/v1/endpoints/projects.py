@@ -501,11 +501,17 @@ async def delete_existing_project(
     if not has_access:
         raise not_found_error("Project", "project")
 
-    # Get all image s3_keys from configuration
+    # Read the keys before the row goes. ``configuration`` is unvalidated JSON, so
+    # a malformed ``images`` must not raise once the delete has committed.
     config: dict[str, Any] = (
         dict(project.configuration) if project.configuration else {}
     )
-    images = config.get("images", [])
+    images = config.get("images")
+    s3_keys = [
+        image["s3_key"]
+        for image in (images if isinstance(images, list) else [])
+        if isinstance(image, dict) and image.get("s3_key")
+    ]
 
     # The row goes first: a refused delete must not leave a project whose images
     # are already gone.
@@ -524,20 +530,22 @@ async def delete_existing_project(
 
     # Delete all images from S3
     deleted_count = 0
-    for image in images:
-        s3_key = image.get("s3_key")
-        if s3_key:
-            try:
-                # Delete from S3
-                object_storage.delete_file(s3_key)
-                # Update storage tracking
-                await StorageService.delete_file_record(db, s3_key, user_id)
-                deleted_count += 1
-            except Exception as e:
-                logger.error("image_deletion_failed", s3_key=s3_key, error=str(e))
-                # A failed statement aborts the transaction; clear it so the
-                # next image can still be deleted.
-                await db.rollback()
+    for s3_key in s3_keys:
+        try:
+            # The backends report a failed delete by returning False.
+            if not object_storage.delete_file(s3_key):
+                logger.error(
+                    "image_deletion_failed", s3_key=s3_key, error="not deleted"
+                )
+                continue
+            # Update storage tracking
+            await StorageService.delete_file_record(db, s3_key, user_id)
+            deleted_count += 1
+        except Exception as e:
+            logger.error("image_deletion_failed", s3_key=s3_key, error=str(e))
+            # A failed statement aborts the transaction; clear it so the
+            # next image can still be deleted.
+            await db.rollback()
 
     logger.info(
         "project_images_deleted", project_id=project_id, deleted_count=deleted_count

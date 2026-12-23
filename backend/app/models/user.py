@@ -132,11 +132,14 @@ class User(Base):
     storage_usages = relationship(
         "StorageUsage", back_populates="user", cascade="all, delete-orphan"
     )
+    # The audit trail outlives the user: the database clears ``user_id``
+    # (ON DELETE SET NULL). A delete cascade here would erase it, including the
+    # row recording an admin's deletion of their own account.
     audit_logs = relationship(
         "AuditLog",
         back_populates="user",
         foreign_keys="AuditLog.user_id",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     # Subscription model was carved out to qontinui-cloud-control in
     # 03b28e0e ("Step 3b: carve cloud-control out of qontinui-web") but
