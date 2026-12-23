@@ -75,6 +75,7 @@ import {
   defaultTourStore,
 } from "@/components/presentation";
 import { TODAY, visit } from "@/test/tourBar";
+import { stripComments } from "@/test/stripComments";
 
 function reset() {
   window.sessionStorage.clear();
@@ -190,11 +191,13 @@ function modules(dir: string, out: string[] = []): string[] {
 describe("the mount", () => {
   it("renders <TourBar> in PresentationLens and nowhere else", () => {
     const mounts = modules(SRC)
-      .filter((file) =>
-        /<TourBar\b/.test(
-          readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "")
-        )
-      )
+      .filter((file) => {
+        const raw = readFileSync(file, "utf8");
+        // Parse only the files whose raw text names the component.
+        return (
+          raw.includes("TourBar") && /<TourBar\b/.test(stripComments(file, raw))
+        );
+      })
       .map((file) => relative(SRC, file).split(sep).join("/"));
     expect(mounts).toEqual(["components/presentation/PresentationLens.tsx"]);
   });

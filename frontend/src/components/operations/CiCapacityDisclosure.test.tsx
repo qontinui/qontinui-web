@@ -26,6 +26,7 @@ import {
   type CiNodeConfigState,
   type Machine,
 } from "@/services/devenv-api";
+import { stripComments } from "@/test/stripComments";
 
 /**
  * The SECOND mount point of `CiNodeConfigPanel` — plan
@@ -224,11 +225,8 @@ describe("the Dev Ops mount is a mount, not a fork", () => {
     // because that is where the failure would appear: the moment this file
     // grows its own read, its own draft config or its own default posture,
     // the two mount points have forked and the phase has failed.
-    const source = readFileSync(
-      join(__dirname, "CiCapacityDisclosure.tsx"),
-      "utf8"
-    );
-    const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+    const file = join(__dirname, "CiCapacityDisclosure.tsx");
+    const code = stripComments(file, readFileSync(file, "utf8"));
 
     expect(code).toContain("CiNodeConfigPanel");
     for (const forbidden of [
