@@ -321,6 +321,21 @@ def test_a_marker_in_the_user_position_stays_whole() -> None:
     assert result.text == f"s3://[REDACTED:aws_key]:{_USERINFO}@bucket/x"
 
 
+def test_a_url_does_not_run_into_the_next_json_field() -> None:
+    text = '{"repo":"https://github.com","owner":"bob","email":"bob@x.com"}'
+    result = redact_text(text)
+    assert result.text == text
+    assert result.counts == {}
+
+
+def test_a_url_password_in_compact_json_is_still_hidden() -> None:
+    password = secrets.token_hex(12)
+    text = f'{{"repo":"https://github.com","dsn":"postgresql://app:{password}@db/x"}}'
+    result = redact_text(text)
+    assert password not in result.text
+    assert result.counts == {"url_userinfo": 1}
+
+
 def test_an_unclosed_quote_ends_with_its_line() -> None:
     result = redact_text(f'Server=d;Pwd="{secrets.token_hex(3)}\nsee "notes" below')
     assert result.text == f'Server=d;Pwd={_PARAM}\nsee "notes" below'

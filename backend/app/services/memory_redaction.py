@@ -77,9 +77,11 @@ _JWT_MIN_HEADER = 20
 # The length cap keeps this linear: without it, every letter in a long
 # `a.a.a.` run starts a scan to the run's end. JSON may write `/` as `\/`.
 # An earlier sweep's marker can be the user; its own `:` does not end it.
+# A `"` ends the user: in compact JSON it closes the URL's string, and the next
+# field's `:` and a later email's `@` would read as a password.
 _URL_USERINFO = re.compile(
     r"[A-Za-z][A-Za-z0-9+.\-]{0,31}:(?:\\?/){2}"
-    r"(?:\[REDACTED:\w+\]|[^\s:/?#])*+:(?P<rest>\S+)"
+    r'(?:\[REDACTED:\w+\]|[^\s:/?#"])*+:(?P<rest>\S+)'
 )
 
 # `&` ends a URL query value and `;` a connection-string value. Neither ends
