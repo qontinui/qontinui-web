@@ -37,7 +37,7 @@ import {
 
 /** Every command the SDK dispatched to the relay, in order. */
 const dispatched = vi.hoisted(
-  () => [] as Array<{ action: string; options: unknown }>
+  () => [] as Array<{ action: string; payload: unknown; options: unknown }>
 );
 
 vi.mock("@/lib/ui-bridge/relay", async () => {
@@ -47,8 +47,8 @@ vi.mock("@/lib/ui-bridge/relay", async () => {
   const relay = new sdk.CommandRelay();
   vi.spyOn(relay, "hasCommandListeners").mockReturnValue(true);
   vi.spyOn(relay, "queueCommand").mockImplementation(
-    async (action, _payload, options) => {
-      dispatched.push({ action, options });
+    async (action, payload, options) => {
+      dispatched.push({ action, payload, options });
       return {} as never;
     }
   );
@@ -440,6 +440,45 @@ describe("route.ts + the real SDK: empty and over-cap bodies, gate off and on", 
       expect(dispatched).toEqual([]);
     },
     60_000
+  );
+});
+
+describe("route.ts + the real SDK: GET query values are typed, and a repeated key is refused", () => {
+  beforeEach(() => {
+    dispatched.length = 0;
+    vi.stubEnv("UI_BRIDGE_REQUIRE_AUTH", "0");
+    __resetAuthCache();
+    __setRedisClientForTest(makeMockRedis().client);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    __setRedisClientForTest(undefined);
+  });
+
+  const readConsoleErrors = (query: string) =>
+    route.GET(
+      new NextRequest(
+        `http://localhost/api/ui-bridge/control/console-errors${query}`
+      ),
+      { params: Promise.resolve({ path: ["control", "console-errors"] }) }
+    );
+
+  it("hands the page `limit` as a number", async () => {
+    const response = await readConsoleErrors("?limit=5");
+    expect(response.status).toBe(200);
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]?.payload).toMatchObject({ limit: 5 });
+  });
+
+  it.each(["?limit=5&limit=6", "?limit=0", "?limit=-1", "?limit=abc"])(
+    "refuses %s with a 400 that names the key, and dispatches nothing",
+    async (query) => {
+      const response = await readConsoleErrors(query);
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(await response.json())).toContain("limit");
+      expect(dispatched).toEqual([]);
+    }
   );
 });
 
