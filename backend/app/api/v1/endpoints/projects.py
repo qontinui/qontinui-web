@@ -3,6 +3,7 @@ from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
@@ -21,6 +22,7 @@ from app.schemas.project import Project, ProjectCreate, ProjectUpdate
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
 from app.services.storage_service import StorageService
+from app.utils.delete_conflicts import delete_blocked_error
 from app.utils.lock_utils import check_resource_lock, get_lock_info
 
 logger = structlog.get_logger(__name__)
@@ -505,6 +507,21 @@ async def delete_existing_project(
     )
     images = config.get("images", [])
 
+    # The row goes first: a refused delete must not leave a project whose images
+    # are already gone.
+    user_id = current_user.id
+    try:
+        success = await delete_project(db, project_id=project_id)
+    except IntegrityError as e:
+        await db.rollback()
+        logger.warning("project_delete_blocked", project_id=project_id, error=str(e))
+        raise delete_blocked_error("Project", e) from e
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to delete project",
+        )
+
     # Delete all images from S3
     deleted_count = 0
     for image in images:
@@ -514,20 +531,16 @@ async def delete_existing_project(
                 # Delete from S3
                 object_storage.delete_file(s3_key)
                 # Update storage tracking
-                await StorageService.delete_file_record(db, s3_key, current_user.id)
+                await StorageService.delete_file_record(db, s3_key, user_id)
                 deleted_count += 1
             except Exception as e:
                 logger.error("image_deletion_failed", s3_key=s3_key, error=str(e))
-                # Continue with other deletions
+                # A failed statement aborts the transaction; clear it so the
+                # next image can still be deleted.
+                await db.rollback()
 
     logger.info(
         "project_images_deleted", project_id=project_id, deleted_count=deleted_count
     )
 
-    success = await delete_project(db, project_id=project_id)
-    if not success:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to delete project",
-        )
     return {"message": "Project deleted successfully"}

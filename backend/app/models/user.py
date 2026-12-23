@@ -207,9 +207,11 @@ class User(Base):
         back_populates="assigned_to",
         foreign_keys="ExecutionIssue.assigned_to_user_id",
     )
+    # Detached by the database, as on ``Project.task_runs``.
     task_runs = relationship(
         "TaskRun",
         back_populates="created_by",
+        passive_deletes=True,
     )
     render_logs = relationship(
         "RenderLog",

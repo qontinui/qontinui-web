@@ -99,9 +99,12 @@ class Project(Base):
         back_populates="project",
         cascade="all, delete-orphan",
     )
+    # The database detaches the runs (ON DELETE SET NULL). The ORM cannot: it
+    # compares the text ``task_runs.id`` with a uuid.
     task_runs = relationship(
         "TaskRun",
         back_populates="project",
+        passive_deletes=True,
     )
     ui_bridge_configs = relationship(
         "UIBridgeStateConfig",

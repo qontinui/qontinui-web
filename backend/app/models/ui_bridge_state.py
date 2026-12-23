@@ -185,12 +185,14 @@ class UIBridgeStateConfig(Base):
         "UIBridgeState",
         back_populates="config",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         order_by="UIBridgeState.name",
     )
     transitions: Mapped[list["UIBridgeTransition"]] = relationship(
         "UIBridgeTransition",
         back_populates="config",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         order_by="UIBridgeTransition.name",
     )
 
