@@ -33,6 +33,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import {
+  BilledFigure,
   Caption,
   CostFigure,
   MachineName,
@@ -149,6 +150,7 @@ function LensPage() {
       />
       <MachineName identity={{ hostname: "build-host-1" }} />
       <CostFigure amount={1.25} source="reported" />
+      <BilledFigure amountMicros={1_250_000} currency="USD" />
       <OperatorOnly>
         <button type="button">Drain this machine</button>
       </OperatorOnly>

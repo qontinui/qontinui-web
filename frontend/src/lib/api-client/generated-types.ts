@@ -60974,6 +60974,8 @@ export interface components {
             ceiling_micros: number | null;
             /** Ceiling Pct */
             ceiling_pct: number | null;
+            /** Ceiling Product Filter */
+            ceiling_product_filter: string[] | null;
             /** Connector */
             connector: string | null;
             /** Connector Status */

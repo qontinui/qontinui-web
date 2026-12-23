@@ -26,6 +26,10 @@
  *     per-repo overrides (`CiModelAccessPanel`, plan
  *     `2026-10-13-ci-node-runs-model-dependent-eval-steps` D6), beside the
  *     hosted-CI panel and built the same way, with the same admin gating.
+ *  1c. **Actions spend MTD** — one tile against the monthly ceiling
+ *     (`ActionsBillingTile`, Phase 5b), absent in presentation mode. It shows the spend collector's figure
+ *     and links to `/overview/financials`, the source of record; nothing on
+ *     this page computes spend.
  *  2. **Pools** — one row per runner label set, expanding in place (R5) to
  *     each repo that uses it and its open alerts.
  *  3. **Repos** — main verdict, PR checks, candidate-CI p90, and the 24 h
@@ -45,6 +49,8 @@
  *   fallback poll), also page-level for the same reason.
  * - `/pr-merge/merge-economics` every 60 s, owned by the Repos panel's CHILD,
  *   so a closed Repos panel polls nothing; only its p90 column reads it.
+ * - `/overview/spend/summary` every 10 min, owned by `ActionsBillingTile`. The
+ *   strip does not depend on it: spend is not CI health.
  *
  * Every figure is a `CellText`: a number only on a measured row, otherwise an
  * amber `–` whose title says why (D4, R6, the `LaneTable` per-field pattern).
@@ -94,6 +100,8 @@ import {
 import { useCiEconomics, useCiOverview } from "./_lib/useCiReads";
 import { GithubHostedCiPanel } from "./_components/GithubHostedCiPanel";
 import { CiModelAccessPanel } from "./_components/CiModelAccessPanel";
+import { OperatorOnly } from "@/components/presentation";
+import { ActionsBillingTile } from "./_components/ActionsBillingTile";
 
 /** A figure that may refuse to answer: amber `–` with the reason as its title. */
 function CellText({
@@ -674,7 +682,12 @@ export default function CoordCiPage() {
   // the hosted-CI write. `useAuth().isCoordAdmin` is a union across tenants
   // and would offer an admin of project A a write that 403s on project B.
   const { user } = useAuth();
-  const { tenants, activeTenantId } = useTenant();
+  const {
+    tenants,
+    activeTenantId,
+    loading: tenantsLoading,
+    error: tenantsError,
+  } = useTenant();
   const canAdminActiveTenant = isActiveTenantCoordAdmin({
     user,
     tenants,
@@ -757,6 +770,13 @@ export default function CoordCiPage() {
       <GithubHostedCiPanel isAdmin={canAdminActiveTenant} />
 
       <CiModelAccessPanel isAdmin={canAdminActiveTenant} />
+
+      <OperatorOnly>
+        <ActionsBillingTile
+          key={activeTenantId ?? "none"}
+          hold={tenantsLoading || tenantsError !== null}
+        />
+      </OperatorOnly>
 
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <RefreshButton
