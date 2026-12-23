@@ -45,7 +45,9 @@ function formatBilled(
 ): string | null {
   if (micros === null || micros === undefined) return null;
   const text = formatCostAmount(Math.abs(micros) / MICROS_PER_UNIT, currency);
-  return text !== null && micros < 0 ? `-${text}` : text;
+  if (text === null || micros >= 0) return text;
+  // A credit too small to state sits just ABOVE the smallest stated credit.
+  return text.startsWith("<") ? `>-${text.slice(1)}` : `-${text}`;
 }
 
 export function BilledFigure({

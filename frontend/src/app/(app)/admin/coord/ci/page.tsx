@@ -27,9 +27,9 @@
  *     `2026-10-13-ci-node-runs-model-dependent-eval-steps` D6), beside the
  *     hosted-CI panel and built the same way, with the same admin gating.
  *  1c. **Actions spend MTD** — one tile against the monthly ceiling
- *     (`ActionsBillingTile`, Phase 5b), absent in presentation mode. It shows the spend collector's figure
- *     and links to `/overview/financials`, the source of record; nothing on
- *     this page computes spend.
+ *     (`ActionsBillingTile`, Phase 5b), absent in presentation mode. It shows
+ *     the spend collector's figure and links to `/overview/financials`, the
+ *     source of record; nothing on this page computes spend.
  *  2. **Pools** — one row per runner label set, expanding in place (R5) to
  *     each repo that uses it and its open alerts.
  *  3. **Repos** — main verdict, PR checks, candidate-CI p90, and the 24 h
@@ -54,6 +54,8 @@
  *
  * Every figure is a `CellText`: a number only on a measured row, otherwise an
  * amber `–` whose title says why (D4, R6, the `LaneTable` per-field pattern).
+ * The one exception is the Actions spend tile, whose money renders through
+ * `BilledFigure` and reads UNKNOWN when it is not known.
  * Every number has a freshness stamp beside it (`ci-freshness-*`).
  */
 
@@ -697,6 +699,7 @@ export default function CoordCiPage() {
         <ActionsBillingTile
           key={activeTenantId ?? "none"}
           hold={tenantsLoading || tenantsError !== null}
+          holdError={tenantsError}
         />
       </OperatorOnly>
 

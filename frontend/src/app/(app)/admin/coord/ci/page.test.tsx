@@ -330,6 +330,13 @@ describe("/admin/coord/ci — Actions spend tile", () => {
     expect(
       screen.getByTestId("ci-actions-spend").getAttribute("data-known")
     ).toBe("false");
+    // A failure, said as one: not "it has not been read yet".
+    expect(screen.getByTestId("ci-actions-spend-stat")).toHaveAttribute(
+      "title",
+      expect.stringContaining(
+        "the read failed (the project list: the list failed)"
+      )
+    );
     tenantState.error = null;
     rerender(<CoordCiPage />);
     await waitFor(() =>

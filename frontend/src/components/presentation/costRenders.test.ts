@@ -1516,6 +1516,10 @@ describe("money names", () => {
       for (const written of [
         "`spent ${raw.NAME / 1e6}`",
         '"spent " + raw.NAME',
+        '"spent " + raw.label + raw.NAME',
+        'raw.NAME + (raw.label + " spent")',
+        '["spent", raw.NAME].join(" ")',
+        "JSON.stringify({ n: raw.NAME })",
         "(raw.NAME / 1e6).toFixed(2)",
         "String(raw.NAME)",
       ]) {
