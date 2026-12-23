@@ -25,9 +25,8 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     declared_parent_revision_id,
     ephemeral_database,
     index_exists,
@@ -217,10 +216,7 @@ def test_source_creates_and_drops_exactly_the_five_tables() -> None:
 
 @pytest.fixture(scope="module")
 def migrated() -> Iterator[tuple[Engine, str]]:
-    admin_url = admin_database_url()
-    if not can_connect(admin_url):
-        pytest.skip("no test Postgres reachable")
-    with ephemeral_database(admin_url, "improvement_ledger") as (engine, url):
+    with ephemeral_database(admin_url_or_skip(), "improvement_ledger") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _REVISION)
         yield engine, url
 
