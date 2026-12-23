@@ -148,8 +148,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import (
     ActorKind,
     ActorPrincipal,
+    DeviceTokenContext,
     current_active_user,
     get_async_db,
+    get_audit_actor_context,
     get_audit_actor_principal,
     get_audit_actor_user,
 )
@@ -4791,6 +4793,19 @@ async def export_work_artifact(
 # ───────────────────────────── writes ─────────────────────────────
 
 
+def _writer_device_id(device: DeviceTokenContext | None) -> UUID | None:
+    """The device that sent this push, from its VERIFIED token.
+
+    ``None`` for an operator, and for a device token with no ``device_id``
+    claim: this route has always accepted one, and the provenance row then
+    names no writer, so it can never pass for a scan-root device's. A
+    malformed claim is a 401 (:attr:`DeviceTokenContext.device_id`).
+    """
+    if device is None or not device.claims.get("device_id"):
+        return None
+    return device.device_id
+
+
 @router.post(
     "",
     response_model=WorkArtifactUpsertResponse,
@@ -4800,7 +4815,9 @@ async def upsert_work_artifact(
     payload: WorkArtifactUpsert,
     response: Response,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(get_audit_actor_user),
+    actor: tuple[ActorPrincipal, DeviceTokenContext | None] = Depends(
+        get_audit_actor_context
+    ),
 ) -> WorkArtifactUpsertResponse:
     """Insert or update one artifact.
 
@@ -4815,7 +4832,15 @@ async def upsert_work_artifact(
     a byte-identical re-post answers ``changed=false`` with
     ``X-Artifact-Unchanged: true``; a corrected ``status`` against a stored
     body answers ``changed=true`` and no header, with the version untouched.
+
+    ``projections`` records what each named producer build derived from this
+    body, in the same transaction, on an unchanged body too. It is provenance
+    beside the artifact: it never sets a head field, and it moves neither
+    ``changed`` nor the ``X-Artifact-Unchanged`` header. The writing device is
+    the verified token's. Read it back with ``GET /plan-library/projections``.
     """
+    principal, device = actor
+    current_user = principal.user
     computed = crud.compute_content_sha256(payload.body)
     if payload.content_sha256 is not None and payload.content_sha256 != computed:
         # The caller's digest disagrees with its own body. Rejecting is the
@@ -4850,6 +4875,10 @@ async def upsert_work_artifact(
             change_description=payload.change_description,
             created_by=_actor(current_user),
             kind_is_heuristic=payload.kind_is_heuristic,
+            projections=payload.projections,
+            writer_device_id=(
+                _writer_device_id(device) if payload.projections else None
+            ),
         )
     except crud.AmbiguousArtifactKind as exc:
         # A heuristic scan whose kind-less key matched several rows with no

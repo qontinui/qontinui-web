@@ -58,6 +58,11 @@ from app.schemas.plan_library_followups import (
     OpenFollowup,
     check_anchor_set,
 )
+from app.schemas.plan_library_projections import (
+    PROJECTIONS_MAX,
+    WorkArtifactProjectionIn,
+    check_projection_set,
+)
 from app.schemas.plan_library_scan_roots import ScanRootListResponse
 
 WorkArtifactKind = Literal[
@@ -211,6 +216,22 @@ class WorkArtifactUpsert(BaseModel):
     #: Getting this backwards is what silently forks a corrected artifact into
     #: a second row — see alembic ``plan_library_02_kind_lock``.
     kind_is_heuristic: bool = False
+    #: What each named producer derived from ``body``, and which build it was
+    #: (plan ``2026-12-08-the-factory-rebuilds-a-component-from-intent-and-
+    #: recorded-behaviour`` D3). Provenance only: the head fields always come
+    #: from the fields above, never from an entry here. Recorded on an
+    #: unchanged body too, and read back at ``GET /plan-library/projections``.
+    projections: list[WorkArtifactProjectionIn] = Field(
+        default_factory=list, max_length=PROJECTIONS_MAX
+    )
+
+    @field_validator("projections")
+    @classmethod
+    def _one_entry_per_producer(
+        cls, value: list[WorkArtifactProjectionIn]
+    ) -> list[WorkArtifactProjectionIn]:
+        check_projection_set(value)
+        return value
 
     @model_validator(mode="after")
     def _spec_kind_rules(self) -> Self:

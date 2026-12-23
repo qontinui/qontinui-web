@@ -968,3 +968,7 @@ class ScanRootReportResponse(BaseModel):
     #: newer report applies.
     applied: bool
     row: ScanRootRow
+    #: This server stores ``POST /plan-library``'s ``projections``. A server
+    #: predating them 422s the key and sends no such field here, so a runner
+    #: attaches projections only after an acknowledgement that carries it.
+    accepts_projections: Literal[True]

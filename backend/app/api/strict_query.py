@@ -1,5 +1,8 @@
 """``StrictQueryRoute`` — refuse a query parameter the route does not implement.
 
+It also refuses a value holding U+0000 (``invalid_query_parameter``): Postgres
+cannot take one in a text parameter, so a filter carrying it was a 500.
+
 Phase 4 of plan ``2026-09-03-coord-agent-doors-honour-or-refuse-every-parameter``
 (dossier ``agent-door-filters-silently-ignored``).
 
@@ -68,6 +71,9 @@ from pydantic import BaseModel
 
 #: The ``error`` code in the refusal body. Shared with coord's HTTP doors.
 UNKNOWN_QUERY_PARAMETER = "unknown_query_parameter"
+
+#: The ``error`` code for a declared key whose value no route can use.
+INVALID_QUERY_PARAMETER = "invalid_query_parameter"
 
 
 def accepted_query_keys(dependant: Dependant) -> list[str]:
@@ -140,6 +146,22 @@ class StrictQueryRoute(APIRoute):
                         ),
                         "unknown": unknown,
                         "accepted": accepted,
+                        "route": route_path,
+                    },
+                )
+            invalid = sorted(
+                {k for k, v in request.query_params.multi_items() if "\x00" in v}
+            )
+            if invalid:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "error": INVALID_QUERY_PARAMETER,
+                        "message": (
+                            f"query parameter(s) {', '.join(invalid)} hold a NUL "
+                            "character, which no stored text can contain."
+                        ),
+                        "invalid": invalid,
                         "route": route_path,
                     },
                 )

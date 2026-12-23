@@ -113,7 +113,7 @@ first three from the reader's side, numbered there 3, 3a and 3c):
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -383,6 +383,16 @@ def scan_roots_read_failed(
         coverage=[],
         coverage_detail=COVERAGE_READ_FAILED_DETAIL,
     )
+
+
+def fresh_since(now: datetime) -> datetime:
+    """The ``received_at`` a reading must be LATER than to be fresh at ``now``.
+
+    For a query that has to judge staleness in SQL. The extra second is
+    :func:`observation_age_secs`' truncation: an age of 2700.9 s reads 2700,
+    which is still within :data:`FRESH_WITHIN_SECS`.
+    """
+    return now - timedelta(seconds=FRESH_WITHIN_SECS + 1)
 
 
 def observation_age_secs(row: PlanScanRootObservation, *, now: datetime) -> int:

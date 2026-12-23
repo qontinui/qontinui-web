@@ -473,7 +473,7 @@ def _overview_record_rows(
 ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     # ── plan library ────────────────────────────────────────────────────
     ("POST", f"{_V1}/plan-library"): Evidence(
-        closed_fields=("captured_by", "kind"),
+        closed_fields=("captured_by", "kind", "projections[].git_dirty"),
         # ``status`` is CLOSED for a spec kind only (its per-kind lifecycle,
         # checked by ``WorkArtifactUpsert._spec_kind_rules``) and opaque for
         # every other kind, so the request BODY SCHEMA cannot carry it as one
@@ -1449,6 +1449,7 @@ def device_jwt_admitting_dependencies() -> frozenset[Callable[..., Any]]:
         {
             deps.get_authenticated_device,
             deps.get_authenticated_device_user,
+            deps.get_audit_actor_context,
             deps.get_audit_actor_principal,
             deps.get_audit_actor_user,
             deps.get_audit_actor_user_id,
