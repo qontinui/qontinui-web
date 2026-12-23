@@ -42,12 +42,12 @@ tests/e2e/style-gate/.artifacts/frames/<id>.png       # 1280x800 viewport screen
 ```
 
 Seed route ids — relay lane (authed): `co-pilot`, `build-workflows`,
-`library`. Injected lane (public): `login`.
+`library`, `coord-ci`. Injected lane (public): `login`.
 
 > **Captured is not the same as scored.** `.github/workflows/style-gate.yml`
 > audits a HARDCODED route list (`ROUTES="co-pilot build-workflows library"`).
-> `login` is captured and uploaded with the other artifacts, but not yet run
-> through the analyzer. Adding it to that list also requires `specs/login.json` —
+> `login` and `coord-ci` are captured and uploaded with the other artifacts, but
+> not yet run through the analyzer. Adding `login` to that list also requires `specs/login.json` —
 > a missing spec is an INFRA error that reds the job in **both** shadow and
 > enforce — so the spec ships first.
 

@@ -275,6 +275,13 @@ Overflow is **truncation with a `title`**, never wrapping. Wrapping is what make
 list unscannable: a wrapped row changes height, so the eye cannot use vertical
 rhythm to skim.
 
+> **One recorded exception: `/admin/coord/ci`'s pool and repo rows**
+> (`ci/page.tsx` `RowFigures`). A repo row carries up to five separately dated
+> figures. At a 1440px viewport its label slot was 319px for 713px of them, so
+> truncation hid the infra count and the stamp dating it, with nothing on
+> screen to say so. There the figures wrap, each beside its own stamp, and the
+> price is uneven row height. A label that is text still truncates.
+
 ✅ `src/components/operations/MergePipeline.tsx:812-878` — `PipelineRowDisplay`. All
 six slots, one line (the label and reason samples below now quote `RecordRow.tsx`,
 where R2's width rule lives):
@@ -1575,7 +1582,7 @@ primitive. One thing is recorded rather than shipped silently:
 
 | Pattern                                                       | Where                                                                             | What it is                                                                                                                                                                                                                                                                                        | Why it is not an existing rule                                                                                                                                                                     |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`LaneTable`'s per-field refusal, inline on a one-line row** | `ci/page.tsx` (`CellText`), readings from `ci/_lib/ciDashboardStatus.ts` (`cell`) | Every figure on a pool or repo row is a `CellReading`: a number only when coord's row `state` is `measured`, otherwise an amber `–` whose `title` carries the reason. A measured `null` is a `–` too — `null` is never `0`. Every figure has a `RowTime` freshness stamp beside it or on its row. | §3.5 records the per-field rule for a dense TABLE; here the same rule rides R2's single line. It stays local to the route until a second surface needs it — then it moves to `console/`, per §6.4. |
+| **`LaneTable`'s per-field refusal, inline on a record row** | `ci/page.tsx` (`CellText`), readings from `ci/_lib/ciDashboardStatus.ts` (`cell`) | Every figure on a pool or repo row is a `CellReading`: a number only when coord's row `state` is `measured`, otherwise an amber `–` whose `title` carries the reason. A measured `null` is a `–` too — `null` is never `0`. Every figure has a `RowTime` freshness stamp beside it or on its row. | §3.5 records the per-field rule for a dense TABLE; here the same rule rides a record row, whose figures wrap (R2's recorded exception). It stays local to the route until a second surface needs it — then it moves to `console/`, per §6.4. |
 
 The strip's verdict has a fourth value the primitive does not: `deriveCiHealth`
 returns `unknown` beside red/amber/green, and the page paints it amber
