@@ -15,6 +15,7 @@ new ``runners`` table.
 
 import asyncio
 import contextvars
+import hashlib
 import json
 import re
 import time
@@ -302,6 +303,24 @@ def _extract_caller_token(request: Request) -> str | None:
         if token:
             return token
     return None
+
+
+def forwarded_identity_digest() -> str | None:
+    """A digest of exactly what :func:`_tenant_headers` would send coord.
+
+    The key for caching a coord answer in this process: coord decides what a
+    caller may see from these headers alone (the bearer, plus the operator's
+    active-tenant selection), so two requests share an answer only when coord
+    could not have told them apart. ``None`` when no bearer was captured —
+    there is then no identity to key on, and nothing may be cached.
+
+    A digest rather than the headers, so no credential sits in a cache key.
+    """
+    headers = _tenant_headers(None)
+    if "Authorization" not in headers:
+        return None
+    material = "\n".join(f"{name}:{headers[name]}" for name in sorted(headers))
+    return hashlib.sha256(material.encode()).hexdigest()
 
 
 def capture_caller_bearer(request: Request) -> None:
@@ -1168,6 +1187,7 @@ async def _proxy_coord_get(
     headers: dict[str, str] | None = None,
     timeout: httpx.Timeout | None = None,
     structured_errors: bool = False,
+    client: httpx.AsyncClient | None = None,
 ) -> Any:
     """Proxy a GET request to coord and return the JSON body.
 
@@ -1234,6 +1254,12 @@ async def _proxy_coord_get(
     (``http_exception_handler`` splices it to the top level), which is a
     contract change for every caller that renders ``detail`` as a string.
     Default False keeps ``detail=resp.text`` exactly.
+
+    ``client`` — an open client to send on, for a caller that makes MANY coord
+    reads in one request. Default ``None`` opens and closes one per call, which
+    costs a TLS context build (about 10 ms of event-loop CPU) plus a handshake
+    each time. The caller owns the client's lifetime; the timeout is still this
+    function's.
     """
     url = f"{settings.COORD_URL}{path}"
     request_headers: dict[str, str] | None
@@ -1243,13 +1269,19 @@ async def _proxy_coord_get(
         request_headers = None
     if headers:
         request_headers = {**(request_headers or {}), **headers}
-    async with httpx.AsyncClient(timeout=timeout or _COORD_TIMEOUT) as client:
-        try:
-            resp = await client.get(url, params=params, headers=request_headers)
-        except httpx.ConnectError as exc:
-            raise _coord_unreachable(CoordTransportUnavailable) from exc
-        except httpx.TimeoutException as exc:
-            raise _coord_timeout(CoordTransportUnavailable, write=False) from exc
+    effective_timeout = timeout or _COORD_TIMEOUT
+    try:
+        if client is not None:
+            resp = await client.get(
+                url, params=params, headers=request_headers, timeout=effective_timeout
+            )
+        else:
+            async with httpx.AsyncClient(timeout=effective_timeout) as own_client:
+                resp = await own_client.get(url, params=params, headers=request_headers)
+    except httpx.ConnectError as exc:
+        raise _coord_unreachable(CoordTransportUnavailable) from exc
+    except httpx.TimeoutException as exc:
+        raise _coord_timeout(CoordTransportUnavailable, write=False) from exc
     if resp.status_code >= 400:
         raise upstream_http_exception(
             resp,

@@ -21330,6 +21330,15 @@ export interface paths {
          *     longer shift the window the way ``offset`` did. The facets still cover
          *     the WHOLE population on every page; ``facets.denominator`` is its size,
          *     and ``total`` counts the stems from this page's start.
+         *
+         *     **Cost.** Coord's list is walked at most once per
+         *     :data:`_RECONCILE_UNITS_TTL_S` per caller identity, and
+         *     ``work_unit_population_age_s`` states how old the walk behind this answer
+         *     is. Axis C is always read live. Full rows are built for the page only; the
+         *     facets tally the rest (:func:`_tally_off_page`). Every response carries its
+         *     per-stage timing in a ``Server-Timing`` header, and the same numbers go to
+         *     the ``plan_library.reconciliation_timing`` log event. The document read and
+         *     the coord walk run together, so those two stages overlap.
          */
         get: operations["api_v1_plan_library_reconciliation_get"];
         put?: never;
@@ -50467,6 +50476,8 @@ export interface components {
              *     `bound_kind` is `unknown`.
              */
             truncated: boolean | null;
+            /** Work Unit Population Age S */
+            work_unit_population_age_s: number | null;
             /** Work Unit Population Reason */
             work_unit_population_reason: string | null;
             /**
