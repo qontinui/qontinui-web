@@ -44,7 +44,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "coord_agent_questions_multi_pick_01"
-_PARENT_REVISION_ID = "coord_claude_acct_usage_03"
+_PARENT_REVISION_ID = "coordinput_02_transcript_backfill_columns"
 _REVISION_FILENAME = "coord_agent_questions_multi_pick_01.py"
 
 _TABLE = "agent_questions"
