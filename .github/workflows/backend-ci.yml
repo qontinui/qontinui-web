@@ -1524,6 +1524,13 @@ jobs:
           # scanner (master defaulted to v0.75.0 when this was pinned).
           version: v0.75.0
 
+      # Trivy's paths are relative to backend/ and its lock findings all sit on
+      # line 1, so code scanning showed them on the ROOT poetry.lock and called
+      # old alerts new when that file's header changed (#2661).
+      - name: Make Trivy's alert locations repo-relative
+        working-directory: ${{ github.workspace }}
+        run: python3 -B .github/scripts/relocate-trivy-sarif.py trivy-results.sarif backend
+
       - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@1190a975f95ce23525efb6a3fc21ea29567c1b52 # v3.38.2
         if: always()
