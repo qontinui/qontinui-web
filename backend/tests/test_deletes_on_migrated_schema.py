@@ -573,6 +573,9 @@ async def test_refused_project_delete_keeps_the_images_and_names_the_table(
 
     assert response.status_code == 409
     assert "ai_prompt_templates" in response.text
+    refusal = response.json()["refusal"]
+    assert refusal["discriminator"] == "delete_blocked_by_dependents"
+    assert refusal["next_action"]["kind"] == "fix_request"
     assert storage.deleted == []
     assert await _exists(session_factory, Project, project.id)
 
