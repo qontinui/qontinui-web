@@ -92,6 +92,9 @@ DELIBERATELY_UNPUBLISHED: dict[str, str] = {
     # (`app.overview.router.CONTRACT_RESPONSE_HEADERS`).
     "x-session-unchanged": "runner-facing; the JSON body carries `changed`",
     "x-artifact-unchanged": "runner-facing; the JSON body carries `changed`",
+    # Read with curl or in the browser's own network panel, neither of which
+    # needs CORS exposure. Publish it if a page ever charts it.
+    "server-timing": "operator-facing; devtools and curl, no JS reader",
     # RFC 8594 / RFC 8288 deprecation signalling. `APIVersionMiddleware` is
     # not registered in `app.main` and `add_deprecation_headers` has no
     # caller outside its own module's examples, so no response carries these

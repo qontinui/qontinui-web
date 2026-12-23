@@ -124,14 +124,17 @@ import asyncio
 import io
 import json
 import re
+import time
 import zipfile
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import cast, get_args
+from types import TracebackType
+from typing import Self, cast, get_args
 from urllib.parse import quote
 from uuid import UUID
 
+import httpx
 import structlog
 from fastapi import (
     APIRouter,
@@ -157,6 +160,7 @@ from app.api.strict_query import StrictQueryRoute
 from app.api.v1.endpoints.operations import (
     _proxy_coord_get,
     capture_caller_bearer,
+    forwarded_identity_digest,
     get_tenant_id,
 )
 from app.core import bounded_read
@@ -167,6 +171,8 @@ from app.core.bounded_read import (
     ScopeFingerprint,
 )
 from app.core.refusal import NextActionKind, RefusalCode, refusal_error
+from app.core.single_flight_cache import SingleFlightCache
+from app.core.stage_timer import StageTimer
 from app.crud import plan_scan_root as scan_root_crud
 from app.crud import work_artifact as crud
 from app.crud import work_artifact_followup_identity as identity_crud
@@ -292,9 +298,9 @@ _COORD_UNIT_PAGE_LIMIT = 500
 
 #: Hard ceiling on pages of that read, so a coord whose paging never
 #: terminates cannot hold this request open indefinitely. At
-#: :data:`_COORD_UNIT_PAGE_LIMIT` it admits 10,000 work units, against 2,389
-#: rows (1,550 after the ``shepherd-*`` exclusion) on this fleet on
-#: 2026-09-03 — generous rather than binding.
+#: :data:`_COORD_UNIT_PAGE_LIMIT` it admits about 19,000 work units, against 5,125
+#: rows after the ``shepherd-*`` exclusion on 2026-12-23 (1,550 on
+#: 2026-09-03, so the population grows by roughly 1,000 a month).
 #:
 #: Reaching it is a TRUNCATED population, and it is DISCLOSED on the wire, not
 #: just logged (plan ``2026-09-05-every-bounded-read-…`` Phase 4): the route
@@ -302,7 +308,34 @@ _COORD_UNIT_PAGE_LIMIT = 500
 #: ``at_least`` / ``unknown`` with ``total: null``. It used to be absorbed —
 #: the partial population served with an exact-looking ``total`` — and a count
 #: that quietly stopped counting is the defect class that plan is about.
-_COORD_UNIT_MAX_PAGES = 20
+_COORD_UNIT_MAX_PAGES = 40
+
+#: Rows each page of that read repeats from the page before it. The list is
+#: ``updated_at DESC`` under an offset and pages are read concurrently, so a
+#: unit restamped between two reads moves every row after it down one place and
+#: can push an UNRELATED row across a page boundary, onto neither page. The
+#: overlap absorbs up to this many such moves per boundary; the de-duplication
+#: on coord's ``id`` drops the repeats.
+_COORD_UNIT_PAGE_OVERLAP = 25
+
+
+def _coord_unit_page_step() -> int:
+    """Offset from one page to the next: the page size less its overlap."""
+    return _COORD_UNIT_PAGE_LIMIT - min(
+        _COORD_UNIT_PAGE_OVERLAP, _COORD_UNIT_PAGE_LIMIT // 10
+    )
+
+
+#: How long ``/reconciliation`` may reuse one walk of coord's work-unit list.
+#: The walk is the same ~11 requests for every page of a corpus walk and every
+#: ``q``, so without this a 50-page walker pays it 50 times. Short, because a
+#: unit restamped in coord stays invisible here for up to this long; the age is
+#: on the wire as ``work_unit_population_age_s``.
+_RECONCILE_UNITS_TTL_S = 30.0
+
+#: Distinct (caller identity, door, custody) walks held at once per process.
+#: One walk is ~5,000 projected units, so this bounds memory, not correctness.
+_RECONCILE_UNITS_MAX_ENTRIES = 16
 
 #: Hard ceiling on artifacts in one bulk export (Phase 4 of plan
 #: ``2026-08-16-plan-corpus-authority-and-run-provenance``). The zip is built in
@@ -1554,6 +1587,19 @@ class _ReconcileUnitExtras:
 
 
 @dataclass(frozen=True, slots=True)
+class _CoordUnitPage:
+    """One page read of coord's work-unit list: :meth:`_CoordProbe._get`'s answer."""
+
+    payload: object | None
+    http_status: int | None
+    error: str | None
+    #: Set when the read failed at the transport. The walk trips the probe's
+    #: circuit on it only if it CONSUMES this page.
+    transport_failure: str | None
+    elapsed_ms: float
+
+
+@dataclass(frozen=True, slots=True)
 class _CoordUnitWalk:
     """One walk of coord's work-unit list (:meth:`_CoordProbe._unit_rows`)."""
 
@@ -1566,6 +1612,8 @@ class _CoordUnitWalk:
     #: The walk hit :data:`_COORD_UNIT_MAX_PAGES` with coord still serving
     #: full pages: ``rows`` is a LOWER BOUND on the population.
     truncated: bool = False
+    #: Wall-clock ms of each page read, in offset order.
+    page_ms: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1580,6 +1628,8 @@ class _ReconcileUnits:
     #: Whether the walk stopped at :data:`_COORD_UNIT_MAX_PAGES` with coord
     #: still serving full pages — the population is then a LOWER BOUND.
     truncated: bool = False
+    #: Wall-clock ms of each page of the walk that built this population.
+    page_ms: tuple[float, ...] = ()
 
 
 def _coord_custody(raw: object) -> ReconciliationCustody | None:
@@ -1837,6 +1887,26 @@ class _CoordProbe:
         self.degraded = False
         self.reason: str | None = None
         self._gate = asyncio.Semaphore(_COORD_FANOUT)
+        self._client: httpx.AsyncClient | None = None
+
+    async def __aenter__(self) -> Self:
+        """Hold ONE coord connection pool for every read this probe makes.
+
+        Optional: a probe used without ``async with`` works, and pays a new
+        client (TLS context plus handshake) per read.
+        """
+        self._client = httpx.AsyncClient()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        client, self._client = self._client, None
+        if client is not None:
+            await client.aclose()
 
     def _trip(self, reason: str) -> None:
         self.degraded = True
@@ -1849,6 +1919,7 @@ class _CoordProbe:
         *,
         params: dict[str, str] | None = None,
         answered: _CoordAnswered | None = None,
+        on_transport_failure: Callable[[str], None] | None = None,
     ) -> tuple[object | None, int | None, str | None]:
         """``(payload, http_status, error)`` — never raises.
 
@@ -1891,6 +1962,10 @@ class _CoordProbe:
         decides the classification, the reason and, now, which door the 5xx was
         about.
 
+        ``on_transport_failure`` replaces the trip for a caller that reads
+        speculatively and must decide later whether a failure counts
+        (:meth:`_unit_rows`). Default ``None`` trips at once.
+
         The ``degraded`` short-circuit is checked INSIDE the semaphore, not
         before it. Checked outside, tasks 7+ of a fan-out have already passed
         it by the time they park in ``acquire``, so a trip could never
@@ -1899,6 +1974,7 @@ class _CoordProbe:
         httpx connections the whole time. Inside, a trip is observed by every
         task still queued.
         """
+        fail = on_transport_failure or self._trip
         async with self._gate:
             if self.degraded:
                 return None, None, self.reason or "coord unavailable"
@@ -1908,6 +1984,7 @@ class _CoordProbe:
                     params=params,
                     tenant_id=self.tenant_id,
                     forward_bearer=True,
+                    client=self._client,
                 )
             except HTTPException as exc:
                 # coord's body is already in hand (``_proxy_coord_get`` puts
@@ -1937,11 +2014,11 @@ class _CoordProbe:
                     body_op=_coord_error_op(parsed),
                     answered=answered,
                 ):
-                    self._trip(detail)
+                    fail(detail)
                 return None, exc.status_code, detail
             except Exception as exc:  # noqa: BLE001 — degrade, never 500
                 detail = f"coord read failed: {exc}"
-                self._trip(detail)
+                fail(detail)
                 return None, None, detail
         return payload, 200, None
 
@@ -2014,10 +2091,12 @@ class _CoordProbe:
         id DESC`` and has no keyset cursor (plan
         ``2026-09-05-every-bounded-read-is-a-page-that-reads-as-a-corpus`` D2
         lists that ``list_work_units`` offset as coord's own deletion). Until
-        it serves one, a unit coord restamps mid-walk can shift a page
-        boundary: the rows ahead of it repeat, which is why rows are
-        DE-DUPLICATED here on coord's ``id``, and one row may be skipped, which
-        no client-side walk can see. Web's own walks over this population are
+        it serves one, a unit coord restamps mid-walk moves to the front and
+        shifts the rows behind it across page boundaries. Pages therefore
+        OVERLAP (:data:`_COORD_UNIT_PAGE_OVERLAP`) and rows are DE-DUPLICATED
+        on coord's ``id``. Two gaps remain, which no client-side walk can see:
+        the restamped unit itself may be skipped, and so may a boundary row if
+        more units than the overlap are restamped during one walk. Web's own walks over this population are
         keyset (``CANDIDATE_SORT_KEY``), so nothing web serves pages by offset.
 
         A short page ends the paging: coord clamps ``limit`` itself and returns
@@ -2035,54 +2114,74 @@ class _CoordProbe:
         resolved names, so an older coord (or a page whose live-session join
         failed) reads ``False`` and its custody is UNKNOWN, never "no holder".
         It is ``False`` whenever ``include_custody`` was not asked for.
+
+        **The first page is read alone, the rest in waves** of
+        :data:`_COORD_FANOUT`. Most tenants fit in one page and pay one
+        request; a large one pays round-trips proportional to waves, not
+        pages. Pages are consumed in offset order and consumption stops at the
+        first short one. A wave can read past the end of the list, and what
+        happens to those unconsumed pages is not evidence about the walk: a
+        transport failure trips the circuit only on a page that is consumed.
         """
         rows_all: list[object] = []
         seen_ids: set[str] = set()
         custody_echoed = include_custody
-        offset = 0
-        for _ in range(_COORD_UNIT_MAX_PAGES):
-            params = {
-                "limit": str(_COORD_UNIT_PAGE_LIMIT),
-                "offset": str(offset),
-                "exclude_slug_prefix": crud.COORD_SHEPHERD_SLUG_PREFIX,
-            }
-            if include_custody:
-                # ``true``, never ``1`` — see ``_presence_params`` for why the
-                # value is the one coord's two flag grammars both accept.
-                params["include_live_sessions"] = "true"
-                params["resolve_session_names"] = "true"
-            payload, http_status, error = await self._get(
-                self._coord_base, params=params
+        page_ms: list[float] = []
+        page_no = 0
+        while page_no < _COORD_UNIT_MAX_PAGES:
+            wave = (
+                1
+                if page_no == 0
+                else min(_COORD_FANOUT, _COORD_UNIT_MAX_PAGES - page_no)
             )
-            if payload is None:
-                return _CoordUnitWalk(
-                    rows=None,
-                    reason=error or f"coord returned {http_status} for work units",
+            pages = await asyncio.gather(
+                *(
+                    self._unit_page(
+                        (page_no + index) * _coord_unit_page_step(),
+                        include_custody=include_custody,
+                    )
+                    for index in range(wave)
                 )
-            rows = _coord_unit_rows(payload)
-            if rows is None:
-                return _CoordUnitWalk(
-                    rows=None,
-                    reason=(
-                        "coord's work-unit list carried no `work_units` array; "
-                        "the candidate population could not be read"
-                    ),
-                )
-            if include_custody and not (
-                isinstance(payload, dict)
-                and payload.get("resolve_session_names") is True
-            ):
-                custody_echoed = False
-            for raw in rows:
-                raw_id = raw.get("id") if isinstance(raw, dict) else None
-                if isinstance(raw_id, str):
-                    if raw_id in seen_ids:
-                        continue
-                    seen_ids.add(raw_id)
-                rows_all.append(raw)
-            if len(rows) < _COORD_UNIT_PAGE_LIMIT:
-                return _CoordUnitWalk(rows=rows_all, custody_echoed=custody_echoed)
-            offset += len(rows)
+            )
+            page_no += wave
+            page_ms.extend(page.elapsed_ms for page in pages)
+            for page in pages:
+                payload = page.payload
+                if payload is None:
+                    if page.transport_failure is not None:
+                        self._trip(page.transport_failure)
+                    return _CoordUnitWalk(
+                        rows=None,
+                        reason=page.error
+                        or f"coord returned {page.http_status} for work units",
+                    )
+                rows = _coord_unit_rows(payload)
+                if rows is None:
+                    return _CoordUnitWalk(
+                        rows=None,
+                        reason=(
+                            "coord's work-unit list carried no `work_units` array; "
+                            "the candidate population could not be read"
+                        ),
+                    )
+                if include_custody and not (
+                    isinstance(payload, dict)
+                    and payload.get("resolve_session_names") is True
+                ):
+                    custody_echoed = False
+                for raw in rows:
+                    raw_id = raw.get("id") if isinstance(raw, dict) else None
+                    if isinstance(raw_id, str):
+                        if raw_id in seen_ids:
+                            continue
+                        seen_ids.add(raw_id)
+                    rows_all.append(raw)
+                if len(rows) < _COORD_UNIT_PAGE_LIMIT:
+                    return _CoordUnitWalk(
+                        rows=rows_all,
+                        custody_echoed=custody_echoed,
+                        page_ms=tuple(page_ms),
+                    )
 
         logger.warning(
             "plan_library.candidate_population_truncated",
@@ -2093,7 +2192,35 @@ class _CoordProbe:
             "the population is disclosed as truncated on the wire",
         )
         return _CoordUnitWalk(
-            rows=rows_all, custody_echoed=custody_echoed, truncated=True
+            rows=rows_all,
+            custody_echoed=custody_echoed,
+            truncated=True,
+            page_ms=tuple(page_ms),
+        )
+
+    async def _unit_page(self, offset: int, *, include_custody: bool) -> _CoordUnitPage:
+        """One page of coord's work-unit list, never tripping the circuit itself."""
+        params = {
+            "limit": str(_COORD_UNIT_PAGE_LIMIT),
+            "offset": str(offset),
+            "exclude_slug_prefix": crud.COORD_SHEPHERD_SLUG_PREFIX,
+        }
+        if include_custody:
+            # ``true``, never ``1`` — see ``_presence_params`` for why the
+            # value is the one coord's two flag grammars both accept.
+            params["include_live_sessions"] = "true"
+            params["resolve_session_names"] = "true"
+        failures: list[str] = []
+        begin = time.perf_counter()
+        payload, http_status, error = await self._get(
+            self._coord_base, params=params, on_transport_failure=failures.append
+        )
+        return _CoordUnitPage(
+            payload=payload,
+            http_status=http_status,
+            error=error,
+            transport_failure=failures[0] if failures else None,
+            elapsed_ms=(time.perf_counter() - begin) * 1000,
         )
 
     async def reconciliation_units(
@@ -2144,6 +2271,7 @@ class _CoordProbe:
                 extras=extras,
                 custody_resolved=custody_echoed if include_custody else None,
                 truncated=walk.truncated,
+                page_ms=walk.page_ms,
             ),
             None,
         )
@@ -2518,6 +2646,77 @@ class _CoordProbe:
             for row in _citation_rows(cites)
         ]
         return link
+
+
+@dataclass(frozen=True, slots=True)
+class _PopulationRead:
+    """One answer to "which work units does coord hold?", shareable by requests."""
+
+    population: _ReconcileUnits | None
+    #: Why ``population`` is ``None``; ``None`` whenever coord was read.
+    reason: str | None
+    #: The probe's circuit reason when the read tripped it, else ``None``.
+    degraded_reason: str | None
+
+
+_reconcile_units_cache: SingleFlightCache[tuple[str, ActorKind, bool], _PopulationRead]
+_reconcile_units_cache = SingleFlightCache(
+    ttl_seconds=_RECONCILE_UNITS_TTL_S, max_entries=_RECONCILE_UNITS_MAX_ENTRIES
+)
+
+
+async def _reconciliation_population(
+    tenant_id: UUID | None, *, actor_kind: ActorKind, include_custody: bool
+) -> tuple[_PopulationRead, float, bool]:
+    """``(read, age_seconds, walked)`` — axis A's population, briefly cached.
+
+    Keyed on :func:`forwarded_identity_digest`, i.e. on exactly the headers
+    coord authorizes from, so one caller's population can never answer another
+    tenant's request. A request with no captured bearer is never cached.
+
+    A custody read is cached under its own key. It answers "who holds this plan
+    now?", so a reader must date it by the age stated here, as the plans page
+    does (``captureCustody``), not by when the answer arrived.
+
+    Only a good read is kept. A failed one, or a custody read coord did not
+    resolve, answers the requests already waiting on it and is retried by the
+    next. ``walked`` is whether THIS request ran the walk.
+
+    The walk runs on its own probe, not the request's: it is shared, so it must
+    outlive a requester that disconnects.
+    """
+    walked = False
+
+    async def _load() -> tuple[_PopulationRead, bool]:
+        nonlocal walked
+        walked = True
+        async with _CoordProbe(tenant_id, actor_kind=actor_kind) as probe:
+            population, reason = await probe.reconciliation_units(
+                include_custody=include_custody
+            )
+        read = _PopulationRead(
+            population=population,
+            reason=reason,
+            degraded_reason=(
+                (probe.reason or "coord unavailable") if probe.degraded else None
+            ),
+        )
+        cacheable = (
+            population is not None
+            and read.degraded_reason is None
+            and population.custody_resolved is not False
+        )
+        return read, cacheable
+
+    identity = forwarded_identity_digest()
+    if identity is None:
+        begin = time.monotonic()
+        read, _ = await _load()
+        return read, time.monotonic() - begin, True
+    read, age = await _reconcile_units_cache.get_or_load(
+        (identity, actor_kind, include_custody), _load
+    )
+    return read, age, walked
 
 
 async def _coord_links(
@@ -3384,6 +3583,41 @@ def _reconciliation_contract_violations(
     return violations
 
 
+def _tally_off_page(
+    stems: Iterable[str],
+    *,
+    chosen: Mapping[str, crud.ReconcileArtifact],
+    unit_by_stem: Mapping[str, crud.CandidateWorkUnit],
+    build: Callable[[str], ReconciliationRow],
+) -> list[tuple[ReconciliationRow, int]]:
+    """``(representative row, how many stems it stands for)`` for off-page stems.
+
+    Off the page a row has no body and no axis C, so the document's status and
+    the unit's status are all that can differ between two stems. (With axis C
+    unread the cascade answers UNKNOWN today whatever they are; keying on them
+    keeps the tally exact if that changes.) One row per distinct pair, built by
+    the page's own ``build``, answers for every stem with that pair. That keeps the facets
+    whole-population without building (and discarding) a full row per stem.
+    """
+    counts: dict[object, int] = {}
+    representatives: dict[object, str] = {}
+    for stem in stems:
+        artifact = chosen.get(stem)
+        unit = unit_by_stem.get(stem)
+        shape = (
+            None if artifact is None else (artifact.status,),
+            None if unit is None else (unit.status,),
+        )
+        counts[shape] = counts.get(shape, 0) + 1
+        representatives.setdefault(shape, stem)
+    return [(build(stem), counts[shape]) for shape, stem in representatives.items()]
+
+
+async def _request_started() -> float:
+    """``perf_counter`` at the start of dependency resolution."""
+    return time.perf_counter()
+
+
 # NOTE: declared BEFORE ``/{artifact_id}`` so the literal path wins the match.
 @router.get(
     "/reconciliation",
@@ -3392,6 +3626,10 @@ def _reconciliation_contract_violations(
 )
 async def reconcile_plan_status(
     request: Request,
+    response: Response,
+    # Declared before the auth dependency so it runs first: the ``auth_org``
+    # stage then includes credential verification.
+    started: float = Depends(_request_started),
     cursor: str | None = Query(None, description=_CURSOR_DESCRIPTION),
     limit: int = Query(25, ge=1, le=100),
     include_coord: bool = Query(
@@ -3498,35 +3736,77 @@ async def reconcile_plan_status(
     longer shift the window the way ``offset`` did. The facets still cover
     the WHOLE population on every page; ``facets.denominator`` is its size,
     and ``total`` counts the stems from this page's start.
+
+    **Cost.** Coord's list is walked at most once per
+    :data:`_RECONCILE_UNITS_TTL_S` per caller identity, and
+    ``work_unit_population_age_s`` states how old the walk behind this answer
+    is. Axis C is always read live. Full rows are built for the page only; the
+    facets tally the rest (:func:`_tally_off_page`). Every response carries its
+    per-stage timing in a ``Server-Timing`` header, and the same numbers go to
+    the ``plan_library.reconciliation_timing`` log event. The document read and
+    the coord walk run together, so those two stages overlap.
     """
+    timer = StageTimer(started)
     current_user = principal.user
     org_id = await _resolve_org_id(db, current_user)
+    timer.record("auth_org", timer.total_ms())
     fingerprint = reconciliation_fingerprint(org_id, include_coord=include_coord, q=q)
     after = fingerprint.decode_param(cursor, surface="GET /plan-library/reconciliation")
 
-    # ── the document layer (axis B), whole ──
-    artifacts, artifacts_truncated = await crud.list_plan_artifacts_for_reconciliation(
-        db, org_id=org_id
-    )
-
     # ── coord's work-unit list (axis A's population), whole ──
-    probe: _CoordProbe | None = None
+    #
+    # Started before the document read and awaited after it: neither needs the
+    # other. The tenant is resolved HERE, not in the task, because that is what
+    # captures the caller's bearer, and a ContextVar set inside a task is
+    # invisible to the axis-C reads below.
+    tenant_id: UUID | None = None
+    population_task: asyncio.Task[tuple[_PopulationRead, float, bool]] | None = None
+    if include_coord:
+        with timer.stage("tenant"):
+            tenant_id = await _soft_tenant_id(request, actor_kind=principal.kind)
+
+        async def _timed_population() -> tuple[_PopulationRead, float, bool]:
+            with timer.stage("coord_walk"):
+                return await _reconciliation_population(
+                    tenant_id,
+                    actor_kind=principal.kind,
+                    include_custody=include_custody,
+                )
+
+        population_task = asyncio.create_task(_timed_population())
+
+    # ── the document layer (axis B), whole ──
+    try:
+        with timer.stage("artifact_read"):
+            (
+                artifacts,
+                artifacts_truncated,
+            ) = await crud.list_plan_artifacts_for_reconciliation(db, org_id=org_id)
+    except BaseException:
+        if population_task is not None:
+            population_task.cancel()
+        raise
+
     units: list[crud.CandidateWorkUnit] | None = None
     unit_extras: dict[str, _ReconcileUnitExtras] = {}
     custody_resolved: bool | None = None
     units_truncated = False
     population_reason: str | None = "not fetched (include_coord=false)"
-    if include_coord:
-        tenant_id = await _soft_tenant_id(request, actor_kind=principal.kind)
-        probe = _CoordProbe(tenant_id, actor_kind=principal.kind)
-        population, population_reason = await probe.reconciliation_units(
-            include_custody=include_custody
-        )
-        if population is not None:
-            units = population.units
-            unit_extras = population.extras
-            custody_resolved = population.custody_resolved
-            units_truncated = population.truncated
+    population_degraded: str | None = None
+    population_age_s: float | None = None
+    walk_page_ms: tuple[float, ...] = ()
+    if population_task is not None:
+        read, age_s, walked = await population_task
+        population_reason = read.reason
+        population_degraded = read.degraded_reason
+        if read.population is not None:
+            units = read.population.units
+            unit_extras = read.population.extras
+            custody_resolved = read.population.custody_resolved
+            units_truncated = read.population.truncated
+            population_age_s = round(age_s, 1)
+            if walked:
+                walk_page_ms = read.population.page_ms
     population_state: WorkUnitPopulationState = (
         "unavailable"
         if units is None
@@ -3542,6 +3822,7 @@ async def reconcile_plan_status(
     # it is set and the artifact's own slug is the fallback. Both are the same
     # value for a scanned row; the fallback is what lets a hand-POSTed artifact
     # still join.
+    build_began = time.perf_counter()
     by_stem: dict[str, list[crud.ReconcileArtifact]] = {}
     for artifact in artifacts:
         by_stem.setdefault(artifact.work_unit_slug or artifact.slug, []).append(
@@ -3553,10 +3834,14 @@ async def reconcile_plan_status(
         stem: crud.stem_position(stem) for stem in set(by_stem) | set(unit_by_stem)
     }
     stems = sorted(positions, key=lambda stem: (positions[stem].at, positions[stem].id))
+    timer.record("row_build", (time.perf_counter() - build_began) * 1000)
     if q:
         # The list route's own ``q``, applied to the STEM population before
         # paging (see the docstring): slug arm in memory, full-text arm in SQL.
-        matching_ids = await crud.plan_artifact_ids_matching_q(db, org_id=org_id, q=q)
+        with timer.stage("q_match"):
+            matching_ids = await crud.plan_artifact_ids_matching_q(
+                db, org_id=org_id, q=q
+            )
         stems = [
             stem
             for stem in stems
@@ -3574,45 +3859,47 @@ async def reconcile_plan_status(
         ]
     )
     page = remaining[:limit]
-    page_set = set(page)
 
     # Newest wins where a stem has divergent copies, ties broken on id so the
     # pick is deterministic. The count rides on the row (``variant_count``) so
     # the collapse is visible rather than silent; ``GET /plan-library/divergent``
     # is the surface that adjudicates it.
     chosen: dict[str, crud.ReconcileArtifact] = {
-        stem: max(rows, key=lambda row: (row.updated_at, row.id))
-        for stem, rows in by_stem.items()
+        stem: max(copies, key=lambda row: (row.updated_at, row.id))
+        for stem, copies in by_stem.items()
     }
 
     # Bodies for the PAGE only — ``body`` is the one unbounded column on the
     # table, and the byte-exact adapter test is the only thing that needs it.
-    bodies = await crud.load_artifact_bodies(
-        db, [chosen[stem].id for stem in page if stem in chosen]
-    )
+    with timer.stage("page_bodies"):
+        bodies = await crud.load_artifact_bodies(
+            db, [chosen[stem].id for stem in page if stem in chosen]
+        )
 
     # ── axis C, for the page ──
     deliveries: dict[str, _ReconcileDelivery] = {}
-    coord_available = True
-    if probe is not None:
-        # Only rows that HAVE a work unit, and only on the page. A stem coord
-        # does not know about has nothing to derive a verdict from, so asking
-        # would spend a round-trip to be told what the population read already
-        # said.
-        wanted = [stem for stem in page if stem in unit_by_stem]
-        if units is not None and wanted:
-            # The probe's own fail-fast circuit means a coord outage costs ONE
-            # timeout for the whole page rather than one per row.
-            results = await asyncio.gather(
-                *(probe.delivery_for(stem) for stem in wanted)
-            )
-            deliveries = dict(zip(wanted, results, strict=True))
+    coord_available = population_degraded is None
+    # Only rows that HAVE a work unit, and only on the page. A stem coord does
+    # not know about has nothing to derive a verdict from, so asking would spend
+    # a round-trip to be told what the population read already said. A coord
+    # that could not serve the population is not asked per row either.
+    wanted = [stem for stem in page if stem in unit_by_stem]
+    if wanted and population_degraded is None:
+        # The probe's own fail-fast circuit means a coord outage costs ONE
+        # timeout for the whole page rather than one per row.
+        with timer.stage("axis_c"):
+            async with _CoordProbe(tenant_id, actor_kind=principal.kind) as probe:
+                results = await asyncio.gather(
+                    *(probe.delivery_for(stem) for stem in wanted)
+                )
+        deliveries = dict(zip(wanted, results, strict=True))
         coord_available = not probe.degraded
 
-    rows = [
-        _reconcile_row(
+    def _row(stem: str, *, on_page: bool) -> ReconciliationRow:
+        artifact = chosen.get(stem)
+        return _reconcile_row(
             stem=stem,
-            artifact=chosen.get(stem),
+            artifact=artifact,
             variant_count=len(by_stem.get(stem, ())),
             unit=unit_by_stem.get(stem),
             unit_extras=unit_extras.get(stem),
@@ -3621,25 +3908,33 @@ async def reconcile_plan_status(
             population_reason=population_reason,
             delivery=deliveries.get(stem),
             body=(
-                bodies.get(chosen[stem].id)
-                if stem in page_set and stem in chosen
-                else None
+                bodies.get(artifact.id) if on_page and artifact is not None else None
             ),
-            on_page=stem in page_set,
+            on_page=on_page,
         )
-        for stem in stems
-    ]
 
     # ── the D3 facet block, over the WHOLE population ──
-    by_class = dict.fromkeys(plan_status.CLASS_ORDER, 0)
-    by_verdict: dict[str, int] = {"agree": 0, "disagree": 0, "unknown": 0}
-    for row in rows:
-        by_class[row.classification] += 1
-        by_verdict[row.verdict] += 1
+    with timer.stage("row_build"):
+        items = [_row(stem, on_page=True) for stem in page]
+        page_set = set(page)
+        off_page = _tally_off_page(
+            (stem for stem in stems if stem not in page_set),
+            chosen=chosen,
+            unit_by_stem=unit_by_stem,
+            build=lambda stem: _row(stem, on_page=False),
+        )
+        by_class = dict.fromkeys(plan_status.CLASS_ORDER, 0)
+        by_verdict: dict[str, int] = {"agree": 0, "disagree": 0, "unknown": 0}
+        document_present = 0
+        for row, count in (*((item, 1) for item in items), *off_page):
+            by_class[row.classification] += count
+            by_verdict[row.verdict] += count
+            if row.document_axis_complete:
+                document_present += count
 
-    document_present = sum(1 for row in rows if row.document_axis_complete)
+    response_began = time.perf_counter()
     document_missing = total - document_present
-    axis_c_computed = sum(1 for row in rows if row.axis_c.computed)
+    axis_c_computed = sum(1 for row in items if row.axis_c.computed)
 
     incomplete: list[str] = []
     if artifacts_truncated:
@@ -3681,7 +3976,11 @@ async def reconcile_plan_status(
         corpus_incomplete_reasons=incomplete,
     )
 
-    violations = _reconciliation_contract_violations(rows, facets, total)
+    # One row per tallied shape stands for every stem counted under it, so this
+    # still checks the whole population.
+    violations = _reconciliation_contract_violations(
+        [*items, *(row for row, _ in off_page)], facets, total
+    )
     if violations:  # pragma: no cover — asserted directly in the test suite
         # REFUSE rather than report a facet block that stopped meaning what it
         # says. coord's ``overview_contract_check`` does the same, for the same
@@ -3698,7 +3997,6 @@ async def reconcile_plan_status(
             },
         )
 
-    items = [row for row in rows if row.slug in page_set]
     meta = _walk_meta(
         shown=len(items),
         limit=limit,
@@ -3707,7 +4005,7 @@ async def reconcile_plan_status(
         fingerprint=fingerprint,
         lower_bound=artifacts_truncated or units_truncated,
     )
-    return ReconciliationResponse(
+    result = ReconciliationResponse(
         **meta.model_dump(),
         items=items,
         q=q,
@@ -3719,9 +4017,32 @@ async def reconcile_plan_status(
         # ``None`` whenever the arm ran — the reader pairs a reason with a
         # failure and never with a result.
         work_unit_population_reason=population_reason,
+        work_unit_population_age_s=population_age_s,
         axis_c_computed_count=axis_c_computed,
         facets=facets,
     )
+    timer.record("response_build", (time.perf_counter() - response_began) * 1000)
+    response.headers["Server-Timing"] = timer.server_timing()
+    logger.info(
+        "plan_library.reconciliation_timing",
+        **timer.as_log_fields(),
+        actor_kind=principal.kind,
+        include_coord=include_coord,
+        include_custody=include_custody,
+        has_q=bool(q),
+        limit=limit,
+        stem_count=total,
+        # Beside their caps, so an approaching truncation is visible first.
+        artifact_count=len(artifacts),
+        artifact_cap=crud.RECONCILE_MAX_ARTIFACTS,
+        unit_count=len(units) if units is not None else None,
+        unit_cap=_COORD_UNIT_MAX_PAGES * _coord_unit_page_step(),
+        coord_walk_pages=len(walk_page_ms),
+        coord_walk_page_ms=[round(ms, 1) for ms in walk_page_ms],
+        population_age_s=population_age_s,
+        axis_c_reads=len(deliveries),
+    )
+    return result
 
 
 # NOTE: declared BEFORE ``/{artifact_id}`` so the literal path wins the match.
@@ -4021,7 +4342,8 @@ async def list_plan_candidates(
     if include_coord:
         tenant_id = await _soft_tenant_id(request, actor_kind=principal.kind)
         probe = _CoordProbe(tenant_id, actor_kind=principal.kind)
-        units, population_reason, units_truncated = await probe.candidate_units()
+        async with probe:
+            units, population_reason, units_truncated = await probe.candidate_units()
     population_state: WorkUnitPopulationState = "included"
     if units is None:
         population_state = "unavailable"
@@ -4062,7 +4384,8 @@ async def list_plan_candidates(
         # so serving their presence half from the list would save nothing and
         # would cost the inline-citation short-circuit.
         slugs = sorted({a.work_unit_slug for a in artifacts if a.work_unit_slug})
-        links = await _coord_links(slugs, probe)
+        async with probe:
+            links = await _coord_links(slugs, probe)
         coord_available = not probe.degraded
 
     # Additive (Phase 7): work that has no plan yet. An unwritten follow-up is

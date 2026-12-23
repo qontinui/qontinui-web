@@ -55,6 +55,13 @@ describe("custodyHold", () => {
     expect(Object.keys(hold.byStem)).toEqual(["s1"]);
   });
 
+  it("dates a reading by when coord was read, not when it arrived", () => {
+    const received = Date.UTC(2026, 9, 6, 12, 0);
+    const shared = { ...body([]), work_unit_population_age_s: 25 };
+    expect(captureCustody(shared, received).at).toBe(received - 25_000);
+    expect(captureCustody(body([]), received).at).toBe(received);
+  });
+
   it("re-applies the held reading to a poll row that carries none", () => {
     const { body: merged, applied } = applyHeldCustody(
       body([row("s1", { live_sessions: null, custody_resolved: null })]),

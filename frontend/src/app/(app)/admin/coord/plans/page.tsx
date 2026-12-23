@@ -562,7 +562,7 @@ export default function CoordPlansListPage() {
           key={`${cursor ?? ""}:${limit}:${q}`}
           onRefresh={refresh}
           label="Refresh reconciliation"
-          title={`Re-reads the reconciliation now; it also refreshes itself every ${POLL_INTERVAL_MS / 1000} s`}
+          title={`Re-reads the reconciliation now (coord's plan list and custody may be up to 30 s old); it also refreshes itself every ${POLL_INTERVAL_MS / 1000} s`}
           data-testid="coord-plans-refresh"
         />
         <Link
