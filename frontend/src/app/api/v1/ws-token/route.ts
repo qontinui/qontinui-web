@@ -6,7 +6,8 @@ import { cookies } from "next/headers";
  *
  * Returns the access token from HttpOnly cookies for WebSocket authentication.
  * WebSocket connections can't send HttpOnly cookies cross-origin, so this endpoint
- * allows the frontend to retrieve the token and pass it as a query parameter.
+ * allows the frontend to retrieve the token and offer it as the socket's subprotocol bearer
+ * (`openBearerWebSocket`).
  *
  * Security: This endpoint requires the request to have the access_token cookie,
  * so it can only be called by authenticated users.

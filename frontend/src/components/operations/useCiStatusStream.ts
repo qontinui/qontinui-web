@@ -5,6 +5,7 @@ import { createLogger } from "@/lib/logger";
 import { httpClient } from "@/services/service-factory";
 import { statusOnlyErrorText } from "@/lib/api/operations/base";
 import { ciStatusWsUrl, fetchCiStatus } from "@/lib/api/operations/ciStatus";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 import { useSingleFlight } from "./useSingleFlightPoll";
 import { CI_STATUS_POLL_FALLBACK_MS } from "./utils";
 import type { RepoCiRow } from "./types";
@@ -61,7 +62,7 @@ interface UseCiStatusStreamResult {
  * Mirrors `useDeviceStatusStream` exactly:
  * 1. On mount, fetch `GET /api/v1/operations/ci-status` to seed the map.
  * 2. Fetch a short-lived WS auth token via `/api/v1/ws-token`.
- * 3. Open `WS /api/v1/operations/ci-status/ws?token=<jwt>`. On each
+ * 3. Open `WS /api/v1/operations/ci-status/ws` with that token as the bearer. On each
  *    pushed `{kind:"ci_status.changed", row}` frame, update the map
  *    keyed by `repo`.
  * 4. On WS error/close, exponential-backoff reconnect (5 attempts,
@@ -176,10 +177,10 @@ export function useCiStatusStream(): UseCiStatusStreamResult {
 
     if (cleanedUpRef.current) return;
 
-    const url = ciStatusWsUrl(token);
+    const url = ciStatusWsUrl();
     let ws: WebSocket;
     try {
-      ws = new WebSocket(url);
+      ws = openBearerWebSocket(url, token);
     } catch (err) {
       log.warn("WebSocket construction failed", err);
       startPolling();

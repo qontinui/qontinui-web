@@ -187,7 +187,7 @@ graph TB
 - Presence tracking
 - Graceful disconnect handling
 
-**WebSocket Endpoint:** `/api/v1/ws/automation/runner?token=<jwt>`
+**WebSocket Endpoint:** `/api/v1/devices/ws`. The original `/ws/automation/runner` was removed.
 
 **Message Types:**
 - Client → Server: `session_start`, `log`, `screenshot`, `input_event`, `session_end`, `heartbeat`
@@ -550,7 +550,7 @@ When `AutomationSession` is deleted:
 
 ### Authentication
 - JWT token-based authentication
-- WebSocket token passed via query parameter
+- WebSocket token sent in a header, never in the URL: `Authorization: Bearer`, or the `qontinui.bearer` subprotocol from a browser
 - User identity verified on each connection
 
 ### Authorization

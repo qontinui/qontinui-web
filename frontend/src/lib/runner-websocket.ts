@@ -6,6 +6,7 @@
  */
 
 import { createLogger } from "@/lib/logger";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 
 const log = createLogger("RunnerWebSocket");
 
@@ -281,15 +282,8 @@ export class RunnerWebSocket {
 
     this.isIntentionallyClosed = false;
 
-    // Build WebSocket URL with token if provided
-    let url = this.config.url;
-    if (this.config.token) {
-      const separator = url.includes("?") ? "&" : "?";
-      url = `${url}${separator}token=${encodeURIComponent(this.config.token)}`;
-    }
-
     try {
-      this.ws = new WebSocket(url);
+      this.ws = openBearerWebSocket(this.config.url, this.config.token);
 
       this.ws.onopen = () => {
         log.debug("Runner WebSocket connected");
