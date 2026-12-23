@@ -1,6 +1,6 @@
 /**
  * costRenderScan — finds a money figure rendered anywhere a lens page can
- * reach, outside the one component allowed to render one (plan
+ * reach, outside the two components allowed to render one (plan
  * `2026-10-23-console-presentation-spaces` D3.1).
  *
  * `CostFigure` (`components/presentation/CostFigure.tsx`) is the ONLY place a
@@ -97,7 +97,8 @@
  *   `dollar`, `cents`, … (`run.cost_usd`, `totalCost`, `dataKey="cost_usd"`,
  *   `formatMoney(x)`). Inside the attributes of a `<CostFigure …>` the file
  *   IMPORTS from the presentation package it is allowed — that IS the
- *   sanctioned route; a `CostFigure` the file declares itself, or imports from
+ *   sanctioned route, as `<BilledFigure …>` is in the files listed in
+ *   {@link BILLED_FIGURE_FILES}; one the file declares itself, or imports from
  *   anywhere else, is not, and declaring one is flagged. The unlabelled
  *   formatter `formatCostAmount` is flagged wherever it is imported or
  *   re-exported, under any name — and so is any import or re-export whose
@@ -203,7 +204,8 @@ export const NON_MONEY_COMPOUNDS: ReadonlyArray<{
 export const NON_MONEY_NAMES_IN_MODULE: ReadonlyArray<{
   readonly file: string;
   readonly name: string;
-  /** It is an amount, exempt only while it stays a number. */
+  /** It is an amount, exempt only where the name itself is not written into
+   *  text. A neutral alias or output field of it is not followed. */
   readonly amount?: true;
   readonly reason: string;
 }> = [
@@ -233,7 +235,8 @@ export const NON_MONEY_NAMES_IN_MODULE: ReadonlyArray<{
     amount: true as const,
     reason:
       "an amount the tile's derivation compares and passes on as a number " +
-      "for `BilledFigure`; written into text there, it is still flagged",
+      "for `BilledFigure`; the name itself written into text there is still " +
+      "flagged, an alias of it is not",
   })),
   {
     file: "app/(app)/admin/coord/ci/_components/ActionsBillingTile.tsx",
@@ -278,12 +281,29 @@ function isNonMoneyNameIn(file: string, name: string, at?: ts.Node): boolean {
   );
 }
 
-/** Calls that turn a number into text: `x.toFixed(2)`, `String(x)`. */
+/** Calls that turn a number into text: `x.toFixed(2)`, `String(x)`,
+ *  `[x].join("")`, `JSON.stringify(x)`. */
 const TO_TEXT =
-  /^(to(Fixed|String|Precision|Exponential|LocaleString)|format|String)$/;
+  /^(to(Fixed|String|Precision|Exponential|LocaleString)|format|String|join|stringify)$/;
+
+/** Whether `node` is text on its face: a string or template literal, or a
+ *  `+` chain with one anywhere in it. */
+function isText(node: ts.Expression): boolean {
+  if (ts.isParenthesizedExpression(node)) return isText(node.expression);
+  if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {
+    return true;
+  }
+  return (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
+    (isText(node.left) || isText(node.right))
+  );
+}
 
 /** Whether the expression `node` stands in is turned into text: a template
- *  literal, a concatenation with a string, or a call in {@link TO_TEXT}. */
+ *  literal, a concatenation with a string, or a call in {@link TO_TEXT}. It
+ *  reads the one expression: a variable or field the value is first put in
+ *  under a neutral name is not followed. */
 function isWrittenAsText(node: ts.Node): boolean {
   for (let at = node; at.parent && !ts.isStatement(at); at = at.parent) {
     const { parent } = at;
@@ -291,9 +311,7 @@ function isWrittenAsText(node: ts.Node): boolean {
     if (
       ts.isBinaryExpression(parent) &&
       parent.operatorToken.kind === ts.SyntaxKind.PlusToken &&
-      [parent.left, parent.right].some(
-        (side) => ts.isStringLiteralLike(side) || ts.isTemplateExpression(side)
-      )
+      isText(parent)
     ) {
       return true;
     }

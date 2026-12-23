@@ -8,7 +8,8 @@
  * A failed re-read shows UNKNOWN rather than the previous amount, the rule the
  * Costs page's own spend reads follow (`useSpend`). Mount it with the active
  * project as its `key`, so one project's spend is never shown under another;
- * with `hold` until the project list has resolved (see `useOverviewProject`);
+ * with `hold` until the project list has resolved (see `useOverviewProject`),
+ * and `holdError` when it failed, so the tile says that and not "not read yet";
  * and inside `OperatorOnly`: presentation mode shows no cost and reads none.
  */
 
@@ -29,7 +30,14 @@ function monthStart(now: Date): string {
   return `${now.toISOString().slice(0, 7)}-01`;
 }
 
-export function ActionsBillingTile({ hold }: { hold: boolean }) {
+export function ActionsBillingTile({
+  hold,
+  holdError,
+}: {
+  hold: boolean;
+  /** Why the project list failed; `null` when it has not. */
+  holdError: string | null;
+}) {
   const [read, setRead] = useState<BillingRead>({ state: "loading" });
   const poll = useCallback(
     async (isCurrent: () => boolean) => {
@@ -60,7 +68,11 @@ export function ActionsBillingTile({ hold }: { hold: boolean }) {
   );
   useSingleFlightPoll(poll, BILLING_POLL_MS);
 
-  const billing = deriveActionsBilling(read);
+  const billing = deriveActionsBilling(
+    holdError === null
+      ? read
+      : { state: "error", message: `the project list: ${holdError}` }
+  );
   return (
     <div
       className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
