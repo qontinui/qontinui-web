@@ -76648,6 +76648,20 @@
             ],
             "title": "Ceiling Pct"
           },
+          "ceiling_product_filter": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling Product Filter"
+          },
           "connector": {
             "anyOf": [
               {
@@ -76850,6 +76864,7 @@
           "ceiling_micros",
           "ceiling_pct",
           "ceiling_basis_micros",
+          "ceiling_product_filter",
           "today_micros",
           "yesterday_micros",
           "last_month_micros"

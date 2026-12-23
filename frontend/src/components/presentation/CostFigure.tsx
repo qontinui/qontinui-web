@@ -33,6 +33,9 @@ import { usePresentationMode } from "./PresentationModeProvider";
 /** The policy's label, verbatim. */
 export const COST_EQUIVALENT_LABEL = "list-price equivalent, not your bill";
 
+/** The smallest non-zero amount four decimals can state. */
+const SMALLEST_STATED = 0.0001;
+
 /** What presentation mode renders in a cost's place. */
 export const COST_WITHHELD_TEXT = "cost not shown";
 
@@ -66,7 +69,7 @@ export interface CostFigureProps {
 /**
  * The amount as a currency string, or `null` when it is not a figure we can
  * state. Sub-unit amounts keep four decimals, so a real $0.0042 does not
- * render as a fabricated $0.00.
+ * render as a fabricated $0.00, and one too small for four reads `<$0.0001`.
  */
 export function formatCostAmount(
   amount: number | null | undefined,
@@ -74,6 +77,9 @@ export function formatCostAmount(
 ): string | null {
   if (amount === null || amount === undefined) return null;
   if (!Number.isFinite(amount) || amount < 0) return null;
+  if (amount > 0 && amount < SMALLEST_STATED) {
+    return `<${formatCostAmount(SMALLEST_STATED, currency)}`;
+  }
   const maximumFractionDigits = amount !== 0 && amount < 1 ? 4 : 2;
   try {
     return new Intl.NumberFormat("en-US", {
