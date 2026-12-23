@@ -3641,34 +3641,49 @@ class TestRev12:
 # ===========================================================================
 
 
+def _process_time_step() -> float:
+    """The smallest of three observed increments of ``process_time``.
+
+    Observed, not read from ``time.get_clock_info``: Windows reports a
+    resolution of 1e-07 s there while the clock moves in steps of 0.015625 s."""
+
+    def increment() -> float:
+        started = time.process_time()
+        while (now := time.process_time()) == started:
+            pass
+        return now - started
+
+    return min(increment() for _ in range(3))
+
+
 def _scaling_ratio(run: Any, small: Any, large: Any) -> float:
     """CPU time of ``run(large)`` / ``run(small)`` where ``large`` is twice
     ``small``: ~2 for a linear operation, ~4 for a quadratic one. Uses
     ``process_time`` and the minimum of several repeats, so a slow or
     instrumented interpreter (coverage) scales both sides alike."""
 
-    # Calibrate: enough repetitions that the SMALL input costs >= 20 ms, so
-    # the ratio is not timer granularity or a GC pause over sub-millisecond
-    # runs (which made a linear pattern read as 3x under coverage).
-    reps = 1
-    while True:
-        started = time.process_time()
-        for _ in range(reps):
-            run(small)
-        if time.process_time() - started >= 0.02 or reps >= 4096:
-            break
-        reps *= 2
-
-    def cost(arg: Any) -> float:
+    def cost(arg: Any, reps: int) -> float:
         best = float("inf")
         for _ in range(5):
             started = time.process_time()
             for _ in range(reps):
                 run(arg)
             best = min(best, time.process_time() - started)
-        return max(best, 1e-6)
+        return best
 
-    return cost(large) / cost(small)
+    # Calibrate: enough repetitions that the SMALL input costs >= 20 ms and
+    # >= 10 clock steps, so the ratio is not timer granularity or a GC pause
+    # over sub-millisecond runs (which made a linear pattern read as 3x under
+    # coverage, and as 4x on a clock whose one step is 15.6 ms). The floor
+    # applies to the minimum the ratio divides by: a single timing on a loaded
+    # machine can reach it while the minimum is still 3 steps. No cap on the
+    # repetitions: one that stopped short of the floor would bring that back.
+    floor = max(0.02, 10 * _process_time_step())
+    reps = 1
+    while (small_cost := cost(small, reps)) < floor:
+        reps *= 2
+
+    return cost(large, reps) / small_cost
 
 
 class TestRedos:
