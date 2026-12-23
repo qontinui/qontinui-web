@@ -393,7 +393,7 @@ async def test_an_hs256_token_signed_with_an_rs256_public_key_is_refused() -> No
     jwk.update({"kid": "coord-rsa-v1", "alg": "RS256", "use": "sig"})
     client = _FakeClient(jwks={"keys": [jwk]})
 
-    with pytest.raises(CoordTokenInvalidError):
+    with pytest.raises(CoordTokenInvalidError, match="token verification failed"):
         await client.verify_token(_hs256_token(_mutated_pem(private), "coord-rsa-v1"))
 
 
@@ -483,7 +483,7 @@ async def test_a_jwks_key_no_token_can_verify_with_is_invalid(
     unusable: dict[str, Any], raised_by: str
 ) -> None:
     """Each error PyJWK raises for a key it cannot use is a refusal of the
-    token, never the 500 an uncaught ``InvalidKeyError``, ``ValueError``,
+    token, never the 500 an uncaught ``InvalidKeyError``,
     ``NotImplementedError``, ``TypeError`` or ``KeyError`` would be at every
     caller."""
     private, _ = _ed25519_keypair()
@@ -507,8 +507,8 @@ async def test_no_malformed_jwks_key_raises_past_verify_token() -> None:
     and each RSA and EC key with both of its key-material fields set to every
     pair of those values (867 more), down to the EC point check: every one is
     a refusal of the token. An error that escaped ``verify_token`` would be a
-    500 at every caller, and the list above names the five PyJWK raises; this
-    sweep is what says a key PyJWK cannot load raises no sixth. A key it does
+    500 at every caller, and the list above names the four PyJWK raises; this
+    sweep is what says a key PyJWK cannot load raises no fifth. A key it does
     load, carrying its private half, is the test above's."""
     private, _ = _ed25519_keypair()
     token = pyjwt.encode(

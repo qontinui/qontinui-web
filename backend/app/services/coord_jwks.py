@@ -697,13 +697,13 @@ class CoordJWKSClient:
         # PyJWT raises PyJWKError for an algorithm it lacks, InvalidKeyError (a
         # PyJWTError, not a PyJWKError) for an unsupported kty or crv or
         # malformed key material, NotImplementedError for ``"alg": "none"``,
-        # TypeError for an unhashable ``alg`` or a key field that is no string
-        # (a falsy ``alg`` reads as absent, and a number is a PyJWKError), KeyError
-        # for an ``oct`` key with no ``k`` (HMAC's loader reads it unguarded),
-        # and, up to PyJWT 2.13, ValueError for bytes it cannot decode or
+        # TypeError for an unhashable ``alg`` (a falsy one reads as absent, and a
+        # number is a PyJWKError), and KeyError for an ``oct`` key with no ``k``
+        # (HMAC's loader reads it unguarded). Up to PyJWT 2.13 a key field that
+        # is no string was a TypeError, and bytes it cannot decode or
         # cryptography refuses (an RSA exponent out of range, an EC point off
-        # its curve), which 2.15 wraps in InvalidKeyError. Each is a key
-        # no token verifies with. Some of those texts embed the whole entry, so
+        # its curve) a ValueError; 2.15 wraps both in InvalidKeyError. Each is a
+        # key no token verifies with. Some of those texts embed the whole entry, so
         # the refusal quotes at most `_MAX_SERVED_TEXT_CHARS` of it, and
         # building one for an entry nested deeper than the C stack can repr
         # raises RecursionError, which is caught for the same reason.

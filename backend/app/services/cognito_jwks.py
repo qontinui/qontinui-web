@@ -348,8 +348,8 @@ class CognitoJWKSClient:
             raise CognitoTokenInvalidError(f"no JWK with kid={kid!r} in Cognito JWKS")
 
         # PyJWK refuses a key it cannot load with more than PyJWKError: an
-        # InvalidKeyError, a ValueError, a TypeError, a KeyError or a
-        # NotImplementedError, as `coord_jwks.verify_token` lists, and a
+        # InvalidKeyError, a TypeError, a KeyError, a NotImplementedError or (up
+        # to PyJWT 2.13) a ValueError, as `coord_jwks.verify_token` lists, and a
         # RecursionError when the text naming an entry nested deeper than the C
         # stack can repr overflows it. Each is a key no token verifies with, so
         # each refuses the token rather than answering it 500. Some of those
