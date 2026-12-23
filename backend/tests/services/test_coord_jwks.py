@@ -507,9 +507,10 @@ async def test_no_malformed_jwks_key_raises_past_verify_token() -> None:
     and each RSA and EC key with both of its key-material fields set to every
     pair of those values (867 more), down to the EC point check: every one is
     a refusal of the token. An error that escaped ``verify_token`` would be a
-    500 at every caller, and the list above names the four PyJWK raises; this
-    sweep is what says a key PyJWK cannot load raises no fifth. A key it does
-    load, carrying its private half, is the test above's."""
+    500 at every caller, and the list above names the errors PyJWK raises; this
+    sweep is what says a key PyJWK cannot load raises nothing ``verify_token``
+    does not catch. A key it does load, carrying its private half, is the test
+    above's."""
     private, _ = _ed25519_keypair()
     token = pyjwt.encode(
         _coord_claims(),
