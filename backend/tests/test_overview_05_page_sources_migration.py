@@ -38,9 +38,8 @@ from sqlalchemy import CheckConstraint, text
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     column_info,
     declared_parent_revision_id,
     destructive_words_outside_downgrade,
@@ -168,10 +167,7 @@ def test_the_models_declare_the_same_columns() -> None:
 
 @pytest.fixture(scope="module")
 def _admin_url() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
+    return admin_url_or_skip()
 
 
 def _insert_page(conn, tenant, slug: str, source: tuple[str, str] | None) -> None:

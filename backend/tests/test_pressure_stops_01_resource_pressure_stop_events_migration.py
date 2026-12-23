@@ -35,6 +35,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     declared_parent_revision_id,
@@ -237,9 +238,8 @@ def test_table_comment_and_index_are_built_in_one_transaction() -> None:
 @pytest.fixture(scope="module")
 def stop_events_db() -> Iterator[Engine]:
     """One ephemeral database upgraded to the revision, shared by tests 4-6."""
-    if not can_connect(admin_database_url()):
-        pytest.skip("Postgres not reachable at the conftest URL")
-    with ephemeral_database(admin_database_url(), "pstops01") as (engine, url):
+    admin_url = admin_url_or_skip()
+    with ephemeral_database(admin_url, "pstops01") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _REVISION_ID)
         yield engine
 

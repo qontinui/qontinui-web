@@ -36,11 +36,10 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     alter_statement,
     backend_root,
     backfill_statements,
-    can_connect,
     column_comment,
     column_info,
     comment_body_from_source,
@@ -260,15 +259,8 @@ def _assert_placement_present(engine: Engine) -> None:
         assert column_comment(engine, _TABLE, name) == _expected_comment(name)
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG_DSN")
-    return url
-
-
 def test_up_down_up_leaves_no_residue_and_keeps_census_rows() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     root = backend_root()
     with ephemeral_database(admin_url, "sesscensus02") as (engine, db_url):
         run_alembic(root, db_url, "upgrade", _PARENT_REVISION_ID)

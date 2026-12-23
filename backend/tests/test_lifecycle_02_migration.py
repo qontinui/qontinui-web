@@ -31,9 +31,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
@@ -66,13 +65,6 @@ def test_the_executed_ddl_names_the_key_and_the_cascade() -> None:
     assert f"ADD CONSTRAINT {_KEY} {_CASCADE} NOT VALID" in module.ADD_KEY_SQL
     assert module.VALIDATE_KEY_SQL.endswith(f"VALIDATE CONSTRAINT {_KEY}")
     assert module.DROP_KEY_SQL.endswith(f"DROP CONSTRAINT IF EXISTS {_KEY}")
-
-
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG_DSN")
-    return url
 
 
 def _exec(engine: Engine, sql: str, params: dict[str, Any] | None = None) -> Any:
@@ -129,7 +121,7 @@ def _delete_tenant(engine: Engine, tenant: uuid.UUID) -> None:
 
 
 def test_orphans_are_removed_and_a_tenant_delete_cascades_after() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     root = backend_root()
     with ephemeral_database(admin_url, "lifecycle02") as (engine, db_url):
         run_alembic(root, db_url, "upgrade", _PARENT_REVISION_ID)
@@ -178,7 +170,7 @@ def _orphan_lease(engine: Engine) -> uuid.UUID:
 
 def test_a_cascade_key_left_not_valid_with_an_orphan_is_finished_on_the_retry() -> None:
     """The interrupted-run state: key added NOT VALID while an orphan exists."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     root = backend_root()
     with ephemeral_database(admin_url, "lifecycle02nv") as (engine, db_url):
         run_alembic(root, db_url, "upgrade", _PARENT_REVISION_ID)
@@ -214,7 +206,7 @@ def test_a_cascade_key_left_not_valid_with_an_orphan_is_finished_on_the_retry() 
 def test_a_tenant_key_this_revision_never_measured_refuses_before_it_writes(
     name: str, definition: str
 ) -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     root = backend_root()
     with ephemeral_database(admin_url, "lifecycle02odd") as (engine, db_url):
         run_alembic(root, db_url, "upgrade", _PARENT_REVISION_ID)

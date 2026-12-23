@@ -43,6 +43,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     column_info,
@@ -478,9 +479,8 @@ def test_live_up_down_up_adds_and_drops_exactly_the_planned_objects() -> None:
 @pytest.fixture(scope="module")
 def upgraded_engine() -> Iterator[Engine]:
     """One throwaway database at this revision, shared by the refusal tests."""
-    if not can_connect(admin_database_url()):
-        pytest.skip("test Postgres unreachable via DATABASE_URL")
-    with ephemeral_database(admin_database_url(), "condkinds04r") as (engine, db_url):
+    admin_url = admin_url_or_skip()
+    with ephemeral_database(admin_url, "condkinds04r") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         yield engine
 
