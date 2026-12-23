@@ -161,11 +161,14 @@ class User(Base):
         "DeviceConnection", back_populates="user", cascade="all, delete-orphan"
     )
     devices = relationship("Device", back_populates="user", passive_deletes=True)
+    # A project's history outlives whoever wrote it: the database clears the
+    # author (ON DELETE SET NULL). A delete cascade here would remove restore
+    # points from other people's projects.
     project_versions = relationship(
-        "ProjectVersion", back_populates="created_by_user", cascade="all, delete-orphan"
+        "ProjectVersion", back_populates="created_by_user", passive_deletes=True
     )
     edit_commands = relationship(
-        "EditCommand", back_populates="user", cascade="all, delete-orphan"
+        "EditCommand", back_populates="user", passive_deletes=True
     )
     packages = relationship(
         "CodePackage", foreign_keys="CodePackage.author_id", back_populates="author"

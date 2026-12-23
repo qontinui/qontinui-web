@@ -22,7 +22,7 @@ import pytest_asyncio
 from fastapi import Depends
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import Mapper
+from sqlalchemy.orm import Mapper, RelationshipProperty
 from sqlalchemy.orm.interfaces import ONETOMANY
 from sqlalchemy.pool import NullPool
 
@@ -45,6 +45,7 @@ from app.models.collaboration import (
     ProjectComment,
     ProjectLock,
 )
+from app.models.edit_command import EditCommand
 from app.models.execution_run import ExecutionRun, ExecutionRunStatus, ExecutionRunType
 from app.models.notification import (
     Notification,
@@ -54,6 +55,7 @@ from app.models.notification import (
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.project_annotation_state import ProjectAnnotationState
+from app.models.project_version import ProjectVersion
 from app.models.storage_usage import StorageUsage
 from app.models.training_job import TrainingJob
 from app.models.ui_bridge_state import UIBridgeStateConfig
@@ -118,14 +120,18 @@ async def _add_user(factory: SessionFactory) -> User:
     return user
 
 
+def _key(project: Project, name: str) -> str:
+    """A storage key in the shape the upload endpoints write."""
+    return f"images/{project.owner_id}/{project.id}/{name}"
+
+
 async def _add_project(
     factory: SessionFactory, owner: User, images: list[str] | None = None
 ) -> Project:
-    project = Project(
-        name="disposable",
-        owner_id=owner.id,
-        configuration={"images": [{"s3_key": key} for key in images or []]},
-    )
+    project = Project(id=uuid.uuid4(), name="disposable", owner_id=owner.id)
+    project.configuration = {
+        "images": [{"s3_key": _key(project, name)} for name in images or []]
+    }
     async with factory() as db:
         db.add(project)
         await db.commit()
@@ -374,71 +380,137 @@ async def test_a_user_with_their_own_records_is_deleted(
     assert await _exists(session_factory, Project, project.id)
 
 
+@pytest.mark.asyncio
+async def test_a_deleted_user_leaves_the_history_of_other_projects(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    editor = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    version = ProjectVersion(
+        project_id=project.id, version_number=1, snapshot={}, created_by=editor.id
+    )
+    command = EditCommand(
+        project_id=project.id,
+        user_id=editor.id,
+        command_type="update",
+        entity_type="project",
+        entity_id=str(project.id),
+        payload={},
+        sequence_number=1,
+    )
+    await _add(session_factory, version, command)
+
+    async with session_factory() as db:
+        assert await delete_user(db, editor.id) is True
+
+    async with session_factory() as db:
+        kept_version = await db.get(ProjectVersion, version.id)
+        kept_command = await db.get(EditCommand, command.id)
+    assert kept_version is not None
+    assert kept_version.created_by is None
+    assert kept_command is not None
+    assert kept_command.user_id is None
+
+
 # Relationships that stay ACTIVE although the database would cascade: what the
 # user authored must refuse the delete, never disappear with them.
 _AUTHORED = {"User.comments", "User.packages"}
 
 
-def test_no_delete_nulls_a_column_the_database_would_cascade(migrated_url: str) -> None:
-    """A relationship without ``passive_deletes`` makes the ORM null the child's
-    foreign key. When that column is NOT NULL the delete fails, even though the
-    database's own ``ON DELETE CASCADE`` would have removed the row."""
-    engine = create_engine(migrated_url)
+def _foreign_key_columns(url: str, condition: str) -> set[tuple[str, str, str]]:
+    """The (schema, table, column) of every foreign key matching ``condition``."""
+    engine = create_engine(url)
     with engine.connect() as connection:
-        cascading = {
-            (schema, table, column)
-            for schema, table, column in connection.execute(
-                text(
-                    "SELECT n.nspname, c.relname, a.attname FROM pg_constraint k "
-                    "JOIN pg_class c ON c.oid = k.conrelid "
-                    "JOIN pg_namespace n ON n.oid = c.relnamespace "
-                    "JOIN pg_attribute a "
-                    "ON a.attrelid = c.oid AND a.attnum = ANY (k.conkey) "
-                    "WHERE k.contype = 'f' AND k.confdeltype = 'c' AND a.attnotnull"
-                )
+        rows = connection.execute(
+            text(
+                "SELECT n.nspname, c.relname, a.attname FROM pg_constraint k "
+                "JOIN pg_class c ON c.oid = k.conrelid "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "JOIN pg_attribute a "
+                "ON a.attrelid = c.oid AND a.attnum = ANY (k.conkey) "
+                f"WHERE k.contype = 'f' AND {condition}"
             )
-        }
+        ).all()
     engine.dispose()
-    assert ("project", "project_locks", "project_id") in cascading
+    return {(schema, table, column) for schema, table, column in rows}
 
+
+def _deleted_collections() -> Iterator[tuple[str, RelationshipProperty]]:
+    """Every collection a project, user or execution run delete reaches."""
     pending: list[Mapper] = [inspect(m) for m in (Project, User, ExecutionRun)]
     seen: set[Mapper] = set()
-    offenders = set()
     while pending:
         mapper = pending.pop()
         if mapper in seen:
             continue
         seen.add(mapper)
         for relation in mapper.relationships:
-            if relation.direction is not ONETOMANY:
-                continue
-            if relation.cascade.delete:
-                pending.append(relation.mapper)
-            elif not relation.passive_deletes and any(
-                (column.table.schema, column.table.name, column.name) in cascading
-                for _, column in relation.synchronize_pairs
-            ):
-                offenders.add(f"{mapper.class_.__name__}.{relation.key}")
+            if relation.direction is ONETOMANY:
+                if relation.cascade.delete:
+                    pending.append(relation.mapper)
+                yield f"{mapper.class_.__name__}.{relation.key}", relation
+
+
+def _child_columns(relation: RelationshipProperty) -> set[tuple[str, str, str]]:
+    return {
+        (column.table.schema, column.table.name, column.name)
+        for _, column in relation.synchronize_pairs
+    }
+
+
+def test_no_delete_nulls_a_column_the_database_would_cascade(migrated_url: str) -> None:
+    """A relationship without ``passive_deletes`` makes the ORM null the child's
+    foreign key. When that column is NOT NULL the delete fails, even though the
+    database's own ``ON DELETE CASCADE`` would have removed the row."""
+    cascading = _foreign_key_columns(
+        migrated_url, "k.confdeltype = 'c' AND a.attnotnull"
+    )
+    assert ("project", "project_locks", "project_id") in cascading
+
+    offenders = {
+        name
+        for name, relation in _deleted_collections()
+        if not relation.cascade.delete
+        and not relation.passive_deletes
+        and _child_columns(relation) & cascading
+    }
 
     assert offenders == _AUTHORED
+
+
+def test_no_delete_removes_a_row_the_database_would_keep(migrated_url: str) -> None:
+    """The reverse: a delete cascade in the ORM removes rows that the database,
+    with ``ON DELETE SET NULL``, is meant to keep."""
+    detaching = _foreign_key_columns(migrated_url, "k.confdeltype = 'n'")
+    assert ("project", "project_versions", "created_by") in detaching
+
+    offenders = {
+        name
+        for name, relation in _deleted_collections()
+        if relation.cascade.delete and _child_columns(relation) & detaching
+    }
+
+    assert offenders == set()
 
 
 # --- Through the endpoints ---------------------------------------------------
 
 
 class _RecordingStorage:
-    """Object storage that records the keys it was asked to delete."""
+    """Object storage that records the file names it was asked to delete."""
 
     def __init__(self) -> None:
         self.deleted: list[str] = []
 
     def delete_file(self, key: str) -> bool:
         """As the real backends: a failed delete returns False."""
-        if key == "denied":
+        name = key.rsplit("/", 1)[-1]
+        if name == "denied":
             return False
-        if key == "broken":
+        if name == "broken":
             raise RuntimeError("storage is down")
-        self.deleted.append(key)
+        self.deleted.append(name)
         return True
 
 
@@ -493,6 +565,32 @@ async def test_project_endpoint_deletes_the_images_after_the_row(
 
 
 @pytest.mark.asyncio
+async def test_a_project_delete_leaves_the_files_of_other_projects(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    other = await _add_project(session_factory, await _add_user(session_factory))
+    project = await _add_project(session_factory, owner)
+    async with session_factory() as db:
+        stored = await db.get(Project, project.id)
+        assert stored is not None
+        stored.configuration = {
+            "images": [
+                {"s3_key": _key(other, "theirs")},
+                {"s3_key": _key(project, "mine")},
+            ]
+        }
+        await db.commit()
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 200, response.text
+    assert storage.deleted == ["mine"]
+
+
+@pytest.mark.asyncio
 async def test_a_failed_storage_record_does_not_block_the_next_image(
     session_factory: SessionFactory,
     storage: _RecordingStorage,
@@ -503,7 +601,10 @@ async def test_a_failed_storage_record_does_not_block_the_next_image(
     # No project_id: the project's own delete would cascade to them otherwise.
     records = {
         key: StorageUsage(
-            user_id=owner.id, file_type="image", file_size=1, file_path=key
+            user_id=owner.id,
+            file_type="image",
+            file_size=1,
+            file_path=_key(project, key),
         )
         for key in ("denied", "b")
     }
@@ -511,7 +612,7 @@ async def test_a_failed_storage_record_does_not_block_the_next_image(
     real_delete = StorageService.delete_file_record
 
     async def _delete_record(db: AsyncSession, key: str, user_id: uuid.UUID) -> bool:
-        if key == "bad-sql":
+        if key.endswith("/bad-sql"):
             await db.execute(text("SELECT * FROM no_such_table"))
         return await real_delete(db, key, user_id)
 
@@ -531,14 +632,15 @@ async def test_a_failed_storage_record_does_not_block_the_next_image(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("images", [None, "text", ["text", {}, {"s3_key": "a"}]])
+@pytest.mark.parametrize("images", [None, "text", ["text", {}, {"s3_key": 7}, "good"]])
 async def test_malformed_images_do_not_fail_a_committed_delete(
     session_factory: SessionFactory, storage: _RecordingStorage, images: object
 ) -> None:
     owner = await _add_user(session_factory)
-    project = Project(
-        name="disposable", owner_id=owner.id, configuration={"images": images}
-    )
+    project = Project(id=uuid.uuid4(), name="disposable", owner_id=owner.id)
+    if isinstance(images, list):
+        images = [*images[:-1], {"s3_key": _key(project, "a")}]
+    project.configuration = {"images": images}
     await _add(session_factory, project)
 
     response = await _delete_over_http(

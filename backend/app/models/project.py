@@ -87,7 +87,9 @@ class Project(Base):
     detected_issues = relationship(
         "DetectedIssue",
         back_populates="project",
-        cascade="all, delete-orphan",
+        # The foreign key is ON DELETE SET NULL: an issue belongs to its user
+        # and outlives the project it was found in.
+        passive_deletes=True,
     )
     discoveries = relationship(
         "Discovery",

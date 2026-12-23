@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+import structlog
 from fastapi import (
     APIRouter,
     Depends,
@@ -50,6 +51,8 @@ from app.services.avatar_service import avatar_service
 from app.services.coord_operator_activation import apply_activation_transition
 from app.services.storage_service import StorageService
 from app.utils.delete_conflicts import delete_blocked_error
+
+logger = structlog.get_logger(__name__)
 
 router = APIRouter()
 
@@ -320,6 +323,7 @@ async def delete_user_by_id(
         success = await delete_user(db, user_id=user_id)
     except IntegrityError as e:
         await db.rollback()
+        logger.warning("user_delete_blocked", user_id=str(user_id), error=str(e))
         raise delete_blocked_error("User", e) from e
     if not success:
         await db.rollback()
