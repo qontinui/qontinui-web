@@ -861,12 +861,31 @@ describe("arm 6c — the control audit: a source that does not report a known ad
     );
   });
 
-  it("with a control refusal a re-run meets again, tries it once and says to repin the control", async () => {
+  it("with a control refusal a re-run meets again, tries it once and says to fix its cause or repin the control", async () => {
     const h = withControl(report([]), () => ({ stdout: OTHER_SHAPE }));
     const r = await runGate(h.deps);
     expect(r.exitCode).toBe(1);
     expect(h.controlAudited).toHaveLength(1);
-    expect(r.lines[0]).toContain("(the CONTROL audit) (UNKNOWN; a re-run meets the same refusal, so repin CONTROL_FILES/CONTROL_PAIR in the script)");
+    expect(r.lines[0]).toContain("(the CONTROL audit) (UNKNOWN; a re-run meets the same refusal, so fix what it names, or repin CONTROL_FILES/CONTROL_PAIR in the script if the control itself is at fault)");
+  });
+
+  it("with a control count short of the control's lock, names that lock and not HEAD's", async () => {
+    const h = withControl(report([]), () => ({ stdout: report([], 0) }));
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(1);
+    expect(r.verdict).toBe("unknown");
+    expect(h.controlAudited).toHaveLength(1);
+    expect(r.lines[0]).toContain("the report counts 0 dependencies but the control tree's lock lists 1 packages");
+    expect(r.lines[0]).not.toContain(LOCK_FILE);
+  });
+
+  it("withholds the pass even when HEAD reports a waived pair: the waivers' check does not stand in for the control", async () => {
+    const h = withControl(report([high("left-pad")]), SHORT, [waiver(G.a, "left-pad")]);
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(1);
+    expect(r.verdict).toBe("control-pair-absent");
+    expect(h.controlAudited).toHaveLength(1);
+    expect(r.lines[0]).not.toContain("separately");
   });
 
   it("lets a control that answers on its second attempt pass the run", async () => {
@@ -1082,8 +1101,8 @@ describe("the remedy a could-not-audit line gives — a re-run, or, for a refusa
     ["a report of another shape, with npm stderr", { audits: { [LOCK_A]: () => ({ stdout: OTHER_SHAPE, stderr: "npm warn config" }) } }, 1],
     ["a high advisory with no GHSA", { audits: { [LOCK_A]: NO_GHSA() } }, 1],
     ["a count short of the lock's", { audits: { [LOCK_A]: report([], 1) } }, 1],
-    ["npm missing (ENOENT)", { audits: { [LOCK_A]: () => spawnError("ENOENT") } }, 1],
-    ["npm not executable (EACCES)", { audits: { [LOCK_A]: () => spawnError("EACCES") } }, 1],
+    ["npm missing", { audits: { [LOCK_A]: () => spawnError("ENOENT") } }, 1],
+    ["npm not executable", { audits: { [LOCK_A]: () => spawnError("EACCES") } }, 1],
     ["npm's EOVERRIDE, an override that changes a direct dependency's spec", { audits: { [LOCK_A]: () => ({ status: 1, stdout: EOVERRIDE_STDOUT, stderr: EOVERRIDE_STDERR }) } }, 1],
   ])("tries %s once, and at HEAD tells the reader to fix it, not to re-run", async (_label, opts, attempts) => {
     const h = harness(opts);
@@ -2129,7 +2148,7 @@ describe("the run budget — the gate ends itself, red, before the job's timeout
     expect(minutes * 60000).toBeGreaterThanOrEqual(RUN_BUDGET_MS + 5 * 60000);
   });
 
-  // The workflow's timeout-minutes comment adds these bounds up (12.5 min of
+  // The workflow's timeout-minutes comment adds these bounds up (18.75 min of
   // audits at worst, about 5 min of date reads): a change to one changes the
   // sum it states, so the comment changes with it.
   it("bounds each child as the workflow's comment states: a git call at 3 min, an audit attempt at 180 s with a 15 s pause, a date read at 20 s with a 3 s pause, 6 at a time", async () => {

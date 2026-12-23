@@ -106,8 +106,10 @@
  * reports a waived pair never goes red for bookkeeping alone.
  * A valid waiver that names no advisory at HEAD is a warning (delete it), and
  * so is a valid waiver within 7 days of its expiry. What does go red is an
- * answer in doubt: when NO waiver, valid or expired, names a pair the audit
- * reported, a run no arm failed has no verdict instead (the audit, below).
+ * answer in doubt, in a run no arm failed: when NO waiver, valid or expired,
+ * names a pair the audit reported, or, whatever the waivers say, when the
+ * control audit does not report its pinned pair. Such a run has no verdict
+ * instead (the audit, below).
  * An absent waivers file at HEAD is an empty list, and the output says so.
  *
  * The audit. A temp dir (under $RUNNER_TEMP when set) holds ONLY the judged
@@ -1236,12 +1238,14 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
     throw e;
   }
   const listed = lockPackageCount(packages);
+  // The control's lock is text in this script: naming LOCK_FILE for it would send the reader to a file nobody audited.
+  const lockName = label === "control" ? "the control tree's lock" : LOCK_FILE;
   let lastErr;
   for (let attempt = 1; attempt <= 2; attempt++) {
     // A registry 429 or 503 is usually brief: wait before the second attempt rather than retrying into it.
     if (attempt > 1) await pause();
     try {
-      return await auditOnce(files, audit, packages, listed);
+      return await auditOnce(files, audit, packages, listed, lockName);
     } catch (e) {
       if (!(e instanceof AuditUnreadable)) throw e;
       lastErr = e;
@@ -1255,9 +1259,10 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
 /**
  * One attempt of auditWithRetry: npm's report over `files`, its dependency
  * count checked against the `listed` packages of the lock's `packages` map,
- * with each advisory's scope read from that map; or AuditUnreadable.
+ * with each advisory's scope read from that map; or AuditUnreadable, which
+ * calls that lock `lockName`.
  */
-async function auditOnce(files, audit, packages, listed) {
+async function auditOnce(files, audit, packages, listed, lockName) {
   const res = await audit(files);
   if (res.error) {
     // npm missing (ENOENT) or not executable (EACCES) stays so on a re-run; a child killed at its timeout may not.
@@ -1284,7 +1289,7 @@ async function auditOnce(files, audit, packages, listed) {
   // it loads from the lock, not from the registry, so a re-run counts the same.
   if (!(parsed.dependencyCount >= listed)) {
     throw repeating(
-      `the report counts ${parsed.dependencyCount} dependencies but ${LOCK_FILE} lists ${listed} packages, ` +
+      `the report counts ${parsed.dependencyCount} dependencies but ${lockName} lists ${listed} packages, ` +
         "so npm audited some other tree or only part of this one",
     );
   }
@@ -1317,13 +1322,13 @@ function armsThatRan(diff, diffUnknownWhy) {
  * The message for an AuditUnreadable `e` on `side` ("head", "base" or
  * "control"), with the remedy that fits it: a re-run, or, for a refusal a
  * re-run meets again, fixing its cause (HEAD), judging by hand what the change
- * introduces (BASE) or repinning the control (CONTROL).
+ * introduces (BASE), or fixing its cause or repinning the control (CONTROL).
  */
 function couldNotAudit(e, side) {
   const repeats = {
     head: "fix what it names first",
     base: "the diff arm cannot be judged against this BASE: a person judges what this change introduces",
-    control: "repin CONTROL_FILES/CONTROL_PAIR in the script",
+    control: "fix what it names, or repin CONTROL_FILES/CONTROL_PAIR in the script if the control itself is at fault",
   };
   const remedy = e.repeats
     ? `a re-run meets the same refusal, so ${repeats[side]}`
