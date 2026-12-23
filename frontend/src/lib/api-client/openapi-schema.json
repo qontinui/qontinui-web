@@ -82798,56 +82798,6 @@
         ]
       }
     },
-    "/api/v1/admin/download-analytics": {
-      "get": {
-        "description": "Get runner download analytics.\n\nReturns aggregated download statistics including:\n- Total downloads and unique downloaders\n- Downloads by country, platform, browser\n- Daily download trends\n- UTM campaign attribution\n\nQuery params:\n    - days: Number of days to look back (default 30)",
-        "operationId": "api_v1_admin_download_analytics_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "default": 30,
-              "title": "Days",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Get Download Analytics Api V1 Admin Download Analytics Get"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get Download Analytics",
-        "tags": [
-          "admin",
-          "admin-downloads"
-        ]
-      }
-    },
     "/api/v1/admin/health/blacklist": {
       "get": {
         "description": "Get token blacklist statistics.\n\nReturns:\n- Storage mode (redis/memory/disabled)\n- Number of blacklisted tokens\n- Estimated size in MB\n- Redis keys count (if Redis mode)\n- Availability status",
