@@ -232,32 +232,37 @@ export function scrubStack(
   return parseStack(rawStack).slice(0, maxFrames).map(scrubFrame);
 }
 
+/**
+ * Where a frame can say it is: at an address or, in Chrome's words, in eval'd
+ * code or in code without a file. Chrome puts the error's message above the
+ * frames, and a line of it can look like a frame but for this. So a word and a
+ * colon are not enough. An address has no digit right after its scheme, which
+ * ``mailhost:25`` has, and no space, unless Firefox adds ``line 7 > eval`` to it.
+ * WebKit's ``user-script:3`` is no address, and counts.
+ */
+const FRAME_PLACE =
+  /^(?:[a-z][a-z-]+:(?!\d)\S+(?: line \d+ > .*)?$|user-script:|eval at |<anonymous>)/i;
+
 /** Parse one stack line; null if it is not a frame. */
 function parseStackLine(line: string): RawFrame | null {
   const trimmed = line.trim();
-  // V8/Chrome: "at functionName (file:line:col)". A function without a name is
-  // "at file:line:col", or "at async file:line:col" when it awaits the one above.
-  const v8 =
-    /^at\s+(?:(.+?)\s+\()?(?:async\s+)?(.+?):(\d+):(\d+)\)?$/.exec(trimmed);
-  if (v8) {
-    return {
-      symbol: v8[1],
-      file: v8[2],
-      line: Number(v8[3]),
-      column: Number(v8[4]),
-    };
-  }
-  // Firefox/Safari: "functionName@file:line:col"
-  const ff = /^(.*?)@(.+?):(\d+):(\d+)$/.exec(trimmed);
-  if (ff) {
-    return {
-      symbol: ff[1] || undefined,
-      file: ff[2],
-      line: Number(ff[3]),
-      column: Number(ff[4]),
-    };
-  }
-  return null;
+  const [, symbol, file = "", lineNumber, column] =
+    // V8/Chrome: "at functionName (file:line:col)". A function without a name is
+    // "at file:line:col", or "at async file:line:col" when it awaits the one
+    // above. One space each: a pattern that takes any number of them can hold
+    // the page for seconds over a long run of spaces.
+    /^at (?:(.+?) \()?(?:async )?(.+?):(\d+):(\d+)\)?$/.exec(trimmed) ??
+    // Firefox/Safari: "functionName@file:line:col". WebKit before February 2021
+    // left the "@" out when the function had no name.
+    /^(?:(.*?)@)?(.+?):(\d+):(\d+)$/.exec(trimmed) ??
+    [];
+  if (!FRAME_PLACE.test(file)) return null;
+  return {
+    symbol: symbol || undefined,
+    file,
+    line: Number(lineNumber),
+    column: Number(column),
+  };
 }
 
 /** Coarse browser family for blast-radius (NOT fingerprinting, §3.1). */

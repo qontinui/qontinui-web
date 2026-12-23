@@ -208,6 +208,9 @@ describe("whose script an error comes from (§4.1)", () => {
     "moz-extension://0f8b7c1e-aaaa-4bbb-8ccc-1234567890ab/page.js";
   // How Safari masks the address of an extension's script.
   const SAFARI = "webkit-masked-url://hidden/";
+  // How Safari gave it before it masked them.
+  const OLD_SAFARI =
+    "safari-web-extension://0F8B7C1E-AAAA-4BBB-8CCC-1234567890AB/page.js";
   // How WebKit names a script that an app puts into its web view.
   const IN_APP = "user-script:3";
   const ANOTHER_SITE = "https://widgets.example.com/chat.js";
@@ -235,12 +238,14 @@ describe("whose script an error comes from (§4.1)", () => {
   const lastReport = () => JSON.parse(pageFetch.mock.calls.at(-1)![1].body);
 
   // How Chrome words a frame: of a function, of one without a name that awaits
-  // the frame above it, and of eval'd code. Firefox and Safari word it a fourth way.
+  // the frame above it, and of eval'd code. Firefox and Safari word it a fourth way,
+  // and an old Safari a function without a name in a fifth.
   const at = (file: string) => `    at fn (${file}:1:1)`;
   const atUnnamedAsync = (file: string) => `    at async ${file}:1:1`;
   const atEval = (file: string) =>
     `    at eval (eval at fn (${file}:1:1), <anonymous>:1:1)`;
   const fnAt = (file: string) => `fn@${file}:1:1`;
+  const unnamedInOldSafari = (file: string) => `${file}:1:1`;
 
   /** An error with this stack, innermost frame first. */
   function errorWith(frames: string[]): Error {
@@ -267,6 +272,10 @@ describe("whose script an error comes from (§4.1)", () => {
     ["a Chrome extension's eval'd code", [atEval(CHROME), at(CHROME)]],
     ["a Firefox extension", [fnAt(FIREFOX)]],
     ["a Safari extension", [fnAt(SAFARI)]],
+    [
+      "an old Safari extension's unnamed function",
+      [unnamedInOldSafari(OLD_SAFARI)],
+    ],
     ["the app that shows the page in a web view", [fnAt(IN_APP)]],
     ["another site's script", [at(ANOTHER_SITE)]],
   ])("drops one that comes from %s alone", (_whose, frames) => {
@@ -298,6 +307,10 @@ describe("whose script an error comes from (§4.1)", () => {
     [
       "our own script, far down a stack, as Firefox gives it",
       [...Array<string>(20).fill(fnAt(FIREFOX)), fnAt(OURS)],
+    ],
+    [
+      "our own unnamed function in an old Safari",
+      [fnAt(OLD_SAFARI), unnamedInOldSafari(OURS)],
     ],
     ["a script it does not name", []],
     ["code with no address", ["    at <anonymous>:1:1"]],

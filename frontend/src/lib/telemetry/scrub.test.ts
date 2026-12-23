@@ -197,6 +197,34 @@ describe("scrubStack", () => {
     expect(frames[0].line).toBe(10);
   });
 
+  it.each([
+    "Error: Invite for anna.smith@example.com expired at 12:30:45",
+    "Error: Invite for @anna:example.com expired at 12:30:45",
+    "at Anna Smith's desk (floor:3:12:34)",
+    "div@unknown:0:0", // React, for a page element in Firefox and Safari
+  ])("takes no line for a frame that says no place: %s", (line) => {
+    const frame = "    at send (https://qontinui.io/_next/app.js:10:5)";
+    const symbols = scrubStack(`${line}\n${frame}`).map((f) => f.symbol);
+    expect(symbols).toEqual(["send"]);
+  });
+
+  it("keeps the frames of eval'd code and of code without a file", () => {
+    const stack = [
+      "    at eval (eval at run (https://qontinui.io/_next/app.js:1:2), <anonymous>:1:7)",
+      "    at typed (<anonymous>:1:7)",
+      // Firefox
+      "run@https://qontinui.io/_next/app.js line 7 > eval:1:9",
+    ].join("\n");
+    const symbols = scrubStack(stack).map((f) => f.symbol);
+    expect(symbols).toEqual(["eval", "typed", "run"]);
+  });
+
+  it("is not held up by a long run of spaces in a message", () => {
+    const started = performance.now();
+    scrubStack(`at${" ".repeat(2_000)}x`);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it("returns empty array for undefined stack", () => {
     expect(scrubStack(undefined)).toEqual([]);
   });
