@@ -36,6 +36,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.deps import ActorPrincipal, DeviceTokenContext, _resolve_actor_context
+from app.core.refusal import NextActionKind, RefusalHTTPException
 
 TENANT = UUID("33333333-3333-4333-8333-333333333333")
 
@@ -63,6 +64,9 @@ def test_tenant_claim_401s_on_a_missing_claim() -> None:
         _ = _ctx().tenant_claim
     assert exc.value.status_code == 401
     assert "tenant_id" in str(exc.value.detail)
+    assert isinstance(exc.value, RefusalHTTPException)
+    assert exc.value.refusal.discriminator == "tenant_id_claim_missing"
+    assert exc.value.refusal.next_action.kind is NextActionKind.pair_device
 
 
 def test_tenant_claim_returns_a_non_uuid_verbatim() -> None:
@@ -100,6 +104,9 @@ def test_tenant_id_optional_still_401s_on_a_malformed_claim() -> None:
     with pytest.raises(HTTPException) as exc:
         _ = _ctx(tenant_id="not-a-uuid").tenant_id_optional
     assert exc.value.status_code == 401
+    assert isinstance(exc.value, RefusalHTTPException)
+    assert exc.value.refusal.discriminator == "tenant_id_claim_malformed"
+    assert exc.value.refusal.next_action.kind is NextActionKind.pair_device
 
 
 def test_an_empty_string_claim_is_absent_not_malformed() -> None:
