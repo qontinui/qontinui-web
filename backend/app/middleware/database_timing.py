@@ -16,9 +16,9 @@ Usage:
 """
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any
+from contextvars import ContextVar
 
 import structlog
 from fastapi import Request, Response
@@ -40,8 +40,9 @@ class QueryStats:
         self.total_time = 0.0
         self.slow_queries = []
         self.queries = []
+        self.finished = False
 
-    def add_query(self, duration: float, statement: str, parameters: Any = None):
+    def add_query(self, duration: float, statement: str):
         """Record a query execution."""
         self.query_count += 1
         self.total_time += duration
@@ -55,7 +56,6 @@ class QueryStats:
 
         # Track slow queries separately
         if duration * 1000 > settings.SLOW_QUERY_THRESHOLD_MS:
-            query_info["parameters"] = str(parameters)[:100] if parameters else None
             self.slow_queries.append(query_info)
 
     def get_summary(self) -> dict:
@@ -72,69 +72,33 @@ class QueryStats:
         }
 
 
-# Request-local storage for query stats
-_request_query_stats: dict[str, QueryStats] = {}
+# The current request's stats. SQLAlchemy's async engine runs the listeners in a
+# greenlet that shares the awaiting task's context, so they see this value.
+_current_query_stats: ContextVar[QueryStats | None] = ContextVar(
+    "current_query_stats", default=None
+)
 
 
 @contextmanager
-def track_request_queries(request_id: str):
-    """Context manager to track queries for a specific request."""
+def track_request_queries() -> Iterator[QueryStats]:
+    """Attribute the queries run in this context to one ``QueryStats``."""
     stats = QueryStats()
-    _request_query_stats[request_id] = stats
+    token = _current_query_stats.set(stats)
     try:
         yield stats
     finally:
-        _request_query_stats.pop(request_id, None)
+        # A task the request spawned holds a copy of its context and can outlive
+        # it, so resetting the variable here does not reach that task.
+        stats.finished = True
+        _current_query_stats.reset(token)
 
 
 def get_current_query_stats() -> QueryStats | None:
-    """Get query stats for the current request (if any)."""
-    # Try to find stats for the current request
-    # This works because we store by request_id
-    if _request_query_stats:
-        # Return the most recently created stats
-        return next(iter(_request_query_stats.values()), None)
-    return None
-
-
-# Event listeners for sync engine (used by Alembic and init_db)
-@event.listens_for(Engine, "before_cursor_execute")
-def before_cursor_execute_sync(
-    conn, cursor, statement, parameters, context, executemany
-):
-    """Track query start time for sync engine."""
-    conn.info.setdefault("query_start_time", []).append(time.time())
-
-
-@event.listens_for(Engine, "after_cursor_execute")
-def after_cursor_execute_sync(
-    conn, cursor, statement, parameters, context, executemany
-):
-    """Track query completion for sync engine."""
-    if "query_start_time" not in conn.info or not conn.info["query_start_time"]:
-        return
-
-    duration = time.time() - conn.info["query_start_time"].pop()
-
-    # Only log if query logging is enabled
-    if not settings.ENABLE_QUERY_LOGGING:
-        return
-
-    # Get current request stats (if in request context)
-    stats = get_current_query_stats()
-    if stats:
-        stats.add_query(duration, statement, parameters)
-
-    # Log slow queries
-    duration_ms = duration * 1000
-    if duration_ms > settings.SLOW_QUERY_THRESHOLD_MS:
-        logger.warning(
-            "slow_query_sync",
-            duration_ms=round(duration_ms, 2),
-            statement=statement[:200],
-            parameters=str(parameters)[:100] if parameters else None,
-            threshold_ms=settings.SLOW_QUERY_THRESHOLD_MS,
-        )
+    """Get the current request's query stats, if a request is being tracked."""
+    stats = _current_query_stats.get()
+    if stats is None or stats.finished:
+        return None
+    return stats
 
 
 # Event listeners (will be registered via init_database_timing)
@@ -161,16 +125,15 @@ def after_cursor_execute_handler(
     # Get current request stats (if in request context)
     stats = get_current_query_stats()
     if stats:
-        stats.add_query(duration, statement, parameters)
+        stats.add_query(duration, statement)
 
-    # Log slow queries
+    # Log slow queries, without their bound values (see session.HIDE_PARAMETERS)
     duration_ms = duration * 1000
     if duration_ms > settings.SLOW_QUERY_THRESHOLD_MS:
         logger.warning(
-            "slow_query_async",
+            "slow_query_async" if conn.dialect.is_async else "slow_query_sync",
             duration_ms=round(duration_ms, 2),
             statement=statement[:200],
-            parameters=str(parameters)[:100] if parameters else None,
             threshold_ms=settings.SLOW_QUERY_THRESHOLD_MS,
         )
 
@@ -186,41 +149,33 @@ class DatabaseTimingMiddleware(BaseHTTPMiddleware):
     - N+1 query warnings
     """
 
-    EXCLUDED_PATHS = [
-        "/health",
-        "/docs",
-        "/redoc",
-        "/openapi.json",
-        "/favicon.ico",
-        "/",
-    ]
+    # "/" is matched exactly: as a prefix it would match every path.
+    SKIP_EXACT = frozenset({"/", "/favicon.ico"})
+    SKIP_PREFIXES = ("/health", "/docs", "/redoc", "/openapi.json")
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         """Process request and track database queries."""
-        # Skip tracking for excluded paths
-        if any(request.url.path.startswith(path) for path in self.EXCLUDED_PATHS):
+        path = request.url.path
+        if path in self.SKIP_EXACT or path.startswith(self.SKIP_PREFIXES):
             response: Response = await call_next(request)
             return response
 
-        # Get or generate request ID
-        request_id = request.headers.get("X-Request-ID", str(id(request)))
+        # Set by RequestIDMiddleware, which runs outside this middleware
+        request_id = getattr(request.state, "request_id", None)
 
-        # Track queries for this request
-        with track_request_queries(request_id):
-            stats = get_current_query_stats()
-
+        with track_request_queries() as stats:
             # Process the request
             response = await call_next(request)
 
             # Log query statistics if enabled
-            if stats and settings.ENABLE_QUERY_LOGGING:
+            if settings.ENABLE_QUERY_LOGGING:
                 summary = stats.get_summary()
 
                 # Log summary
                 logger.info(
                     "request_query_stats",
                     request_id=request_id,
-                    path=request.url.path,
+                    path=path,
                     method=request.method,
                     **summary,
                 )
@@ -230,7 +185,7 @@ class DatabaseTimingMiddleware(BaseHTTPMiddleware):
                     logger.warning(
                         "excessive_queries",
                         request_id=request_id,
-                        path=request.url.path,
+                        path=path,
                         query_count=stats.query_count,
                         max_allowed=settings.MAX_QUERIES_PER_REQUEST,
                         message="Possible N+1 query problem",
@@ -242,7 +197,7 @@ class DatabaseTimingMiddleware(BaseHTTPMiddleware):
                         logger.warning(
                             "slow_query_in_request",
                             request_id=request_id,
-                            path=request.url.path,
+                            path=path,
                             **slow_query,
                         )
 
@@ -265,7 +220,7 @@ def init_database_timing(async_engine: AsyncEngine, sync_engine: Engine | None =
 
     Args:
         async_engine: AsyncEngine instance for async queries
-        sync_engine: Engine instance for sync queries (Alembic, init_db)
+        sync_engine: Engine instance for sync queries
     """
     # Register event listeners on the sync engine from async_engine
     if async_engine:
