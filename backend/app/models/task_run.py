@@ -293,13 +293,6 @@ class TaskRun(Base):
         lazy="select",
     )
 
-    test_results = relationship(
-        "TestResult",
-        back_populates="task_run",
-        cascade="all, delete-orphan",
-        lazy="select",
-    )
-
     verification_results = relationship(
         "TaskRunVerificationResult",
         back_populates="task_run",
