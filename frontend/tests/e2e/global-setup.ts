@@ -4,27 +4,34 @@
  */
 
 import { FullConfig } from "@playwright/test";
-import { spawn, ChildProcess } from "child_process";
+import { type ChildProcess, spawn } from "child_process";
 import * as path from "path";
 
-let backendProcess: ChildProcess | null = null;
+import {
+  eventWithin,
+  OutputTail,
+  probeOnce,
+  resolveBackendStartTimeoutMs,
+  stopChild,
+  waitForBackend,
+} from "./wait-for-backend";
 
-// 120s: on a loaded runner the backend import chain alone takes ~30s (seen in CI
-// shard 1/4 and 4/4 failures on main), so 30s was a coin flip.
-async function waitForBackend(url: string, maxAttempts = 120): Promise<boolean> {
-  for (let i = 0; i < maxAttempts; i++) {
-    try {
-      const response = await fetch(`${url}/docs`);
-      if (response.ok) {
-        console.log("Backend is ready");
-        return true;
-      }
-    } catch (_error) {
-      // Backend not ready yet
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
-  return false;
+/**
+ * How long a backend that is already running gets to answer. Nothing on the
+ * port is refused at once, so only a slow backend uses this; giving up on one
+ * would start a duplicate that dies on the taken port and fails the run.
+ */
+const REUSE_PROBE_TIMEOUT_MS = 30_000;
+
+/** How long a failed start waits for the child's last output to drain. */
+const OUTPUT_DRAIN_MS = 1000;
+
+const started = global as unknown as { __BACKEND_PID__?: number };
+
+/** For a failed setup. Teardown still runs, and must not signal a dead pid. */
+async function stopStartedBackend(backend: ChildProcess) {
+  await stopChild(backend);
+  delete started.__BACKEND_PID__;
 }
 
 async function globalSetup(_config: FullConfig) {
@@ -36,12 +43,16 @@ async function globalSetup(_config: FullConfig) {
   // Start backend server
   const backendDir = path.resolve(__dirname, "../../../backend");
   const backendUrl = process.env.BACKEND_URL || "http://localhost:8000";
+  const deadlineMs = resolveBackendStartTimeoutMs(process.env);
 
   console.log("Starting backend server...");
 
   // Check if backend is already running
   try {
-    const response = await fetch(`${backendUrl}/docs`);
+    const response = await probeOnce(
+      `${backendUrl}/docs`,
+      REUSE_PROBE_TIMEOUT_MS
+    );
     if (response.ok) {
       console.log("Backend is already running, skipping startup");
       return;
@@ -52,7 +63,7 @@ async function globalSetup(_config: FullConfig) {
 
   // Start backend with uvicorn
   // Use python -m uvicorn to ensure it works in all environments
-  backendProcess = spawn(
+  const backend = spawn(
     "python",
     ["-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"],
     {
@@ -91,24 +102,49 @@ async function globalSetup(_config: FullConfig) {
   );
 
   // Store process ID for cleanup
-  if (backendProcess.pid) {
-    (global as unknown as { __BACKEND_PID__?: number }).__BACKEND_PID__ =
-      backendProcess.pid;
+  if (backend.pid) {
+    started.__BACKEND_PID__ = backend.pid;
   }
 
-  // Log backend output
-  backendProcess.stdout?.on("data", (data) => {
+  // Log backend output, and keep the end of it for a failed start's error.
+  const tail = new OutputTail();
+  backend.stdout.setEncoding("utf8").on("data", (data: string) => {
+    tail.push("stdout", data);
     console.log(`Backend: ${data}`);
   });
 
-  backendProcess.stderr?.on("data", (data) => {
+  backend.stderr.setEncoding("utf8").on("data", (data: string) => {
+    tail.push("stderr", data);
     console.error(`Backend Error: ${data}`);
   });
 
   // Wait for backend to be ready
-  const isReady = await waitForBackend(backendUrl);
-  if (!isReady) {
-    throw new Error("Backend failed to start within timeout period");
+  let closed = false;
+  backend.once("close", () => {
+    closed = true;
+  });
+  try {
+    const { readyAfterMs } = await waitForBackend({
+      url: `${backendUrl}/docs`,
+      deadlineMs,
+      child: backend,
+    });
+    console.log(
+      `Backend is ready after ${readyAfterMs} ms (deadline ${deadlineMs} ms)`
+    );
+  } catch (error) {
+    // Attached for the rest of the process: the wait's own listener is gone,
+    // and an `error` event with no listener would replace the message below.
+    backend.on("error", () => {});
+    await stopStartedBackend(backend);
+    // `exit` can fire before the pipes are drained, and the traceback that
+    // explains a crash is the last thing in them.
+    if (!closed) await eventWithin(backend, "close", OUTPUT_DRAIN_MS);
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `${reason} (deadline ${deadlineMs} ms). Last backend output:\n${tail}`,
+      { cause: error }
+    );
   }
 
   // Seed test data in the database
@@ -152,6 +188,7 @@ async function globalSetup(_config: FullConfig) {
       console.error(`Seed Error: ${data}`);
     });
 
+    seedProcess.on("error", reject);
     seedProcess.on("close", (code) => {
       if (code === 0) {
         console.log("Test data seeding complete");
@@ -161,6 +198,9 @@ async function globalSetup(_config: FullConfig) {
         reject(new Error(`Seeding failed with code ${code}`));
       }
     });
+  }).catch(async (error) => {
+    await stopStartedBackend(backend);
+    throw error;
   });
 
   // Note: Frontend server is started by Playwright's webServer config

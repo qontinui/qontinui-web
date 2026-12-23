@@ -975,6 +975,13 @@ jobs:
           # webServer) inherits this env, and the route handlers read it per
           # request. See the comment on the build step.
           BACKEND_URL: http://localhost:8000
+          # Wall-clock budget for the backend that global-setup.ts spawns. It
+          # overrides DEFAULT_BACKEND_START_TIMEOUT_MS in
+          # tests/e2e/wait-for-backend.ts, which the style-gate and
+          # cross-browser lanes use: change both together. Cold starts measured
+          # 12.1 s hosted, 23.1 s and over 30.1 s on the self-hosted pool.
+          # Plan 2026-12-05-web-e2e-backend-readiness-wait-is-a-fixed-30-attempts.
+          E2E_BACKEND_START_TIMEOUT_MS: "120000"
           # The config's default, spelled out so the log and the file agree:
           # Playwright's webServer is `next start` on the build above. `dev`
           # is a local-iteration opt-in only (playwright.config.ts).
