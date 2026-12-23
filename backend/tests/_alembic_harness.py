@@ -46,14 +46,13 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING
 
+import pytest
 from alembic.config import CommandLine, Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-if TYPE_CHECKING:
-    import pytest
+from tests._dsn_redaction import redacted_url
 
 
 def admin_database_url() -> str:
@@ -80,6 +79,47 @@ def can_connect(admin_url: str) -> bool:
         return True
     except Exception:
         return False
+
+
+def _ci_promises_a_database() -> bool:
+    """True where a Postgres is GUARANTEED, so an unreachable one is a defect.
+
+    ``GITHUB_ACTIONS`` rather than the broader ``CI``: the promise is made by
+    one specific thing, ``backend-ci.yml``'s ``services: postgres`` block. The
+    runner-as-CI-node lane (``.qontinui/ci.toml``) runs no pytest today, and
+    naming the narrower variable keeps it out of scope if it ever does.
+    """
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+def admin_url_or_skip(*, fail_in_ci: bool = False) -> str:
+    """The test Postgres admin URL; skips the calling test when none answers.
+
+    The one skip helper for tests that need a live database: a test or fixture
+    calls it instead of pairing [`can_connect`] with its own ``pytest.skip``.
+
+    The reason shows the URL with its password masked, because pytest prints
+    reasons to the console and the junit XML. A caller that needs its own
+    message must mask the URL with [`redacted_url`] too.
+
+    ``fail_in_ci=True`` fails instead of skipping where CI promises a database.
+    Use it when a skip would leave a contract unchecked behind a green run.
+    """
+    url = admin_database_url()
+    if can_connect(url):
+        return url
+    shown = redacted_url(url)
+    if fail_in_ci and _ci_promises_a_database():
+        pytest.fail(
+            f"no reachable Postgres at {shown}, but GITHUB_ACTIONS is set. "
+            "backend-ci.yml provisions one as a `services: postgres` container "
+            "and conftest.py points DATABASE_URL at it, so this is a broken CI "
+            "database, not a reason to skip."
+        )
+    pytest.skip(
+        f"no reachable Postgres at {shown}; set QONTINUI_TEST_PG (host:port) "
+        "or QONTINUI_TEST_PG_DSN"
+    )
 
 
 def backend_root() -> Path:
@@ -298,8 +338,10 @@ def run_alembic(
             # refusing — which `expect_success=False` would pass.
             traceback.print_exc(file=err)
             returncode = 1
+    # `args` is shown by the repr a failing test prints, so the URL is masked
+    # here; alembic already had the plaintext one.
     proc = subprocess.CompletedProcess(
-        args=["alembic", *argv],
+        args=["alembic", "-x", f"db_url={redacted_url(db_url)}", *args],
         returncode=returncode,
         stdout=out.getvalue(),
         stderr=err.getvalue(),

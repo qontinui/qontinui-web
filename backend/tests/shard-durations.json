@@ -257,6 +257,7 @@
   "tests/test_digital_twin_subspaces.py": 0.8,
   "tests/test_discovery_applier.py": 0.8,
   "tests/test_drr_01_readiness_on_resource_sample_migration.py": 26.1,
+  "tests/test_dsn_redaction.py": 3.8,
   "tests/test_error_handler_detail_message.py": 0.1,
   "tests/test_escalation_verdicts_01_migration.py": 9.4,
   "tests/test_evidence_posture.py": 7.0,
