@@ -406,7 +406,7 @@ function PoolRow({
             {group.members
               .map(
                 (m) =>
-                  ` · ${m.repo} state=${m.state} poll_ok=${String(m.poll_ok)} poll_complete=${String(m.poll_complete)} stale_after_secs=${m.stale_after_secs ?? "null"} eligibility=${m.eligibility_state ?? "null"}`
+                  ` · ${m.repo} state=${m.state} poll_ok=${String(m.poll_ok)} poll_complete=${String(m.poll_complete)} stale_after_secs=${m.stale_after_secs ?? "null"} eligibility=${m.eligibility_state ?? "null"} eligibility_observed_at=${m.eligibility_observed_at ?? "null"}`
               )
               .join("")}
           </p>

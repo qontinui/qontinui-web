@@ -511,6 +511,19 @@ function currentEligibility(row: CiPoolWire): string {
     : "unknown";
 }
 
+/**
+ * Why {@link currentEligibility} set a stored verdict aside for its age, or
+ * `null` when it did not: the reading is current, or coord stored no verdict.
+ */
+function eligibilityAgeReason(row: CiPoolWire): string | null {
+  const stored =
+    row.eligibility_state === "eligible" ||
+    row.eligibility_state === "no_eligible_runner";
+  return stored && currentEligibility(row) === "unknown"
+    ? "the eligibility reading is not current — older than the queue reading by more than 10 minutes, or undated"
+    : null;
+}
+
 function openAlertOf(row: CiPoolWire, kind: string): CiPoolAlertWire | null {
   return (row.open_alerts ?? []).find((a) => a.kind === kind) ?? null;
 }
@@ -576,6 +589,8 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
   }
   const queue = queueSummary(row);
   const eligibility = currentEligibility(row);
+  const ageReason = eligibilityAgeReason(row);
+  const verdictMissing = `the eligibility verdict (${ageReason ?? `reads ${eligibility}`})`;
   // Starvation is judged first: it says no job is starting at all, which a
   // stall ("the oldest job waited too long") does not.
   const starved = openAlertOf(row, POOL_STARVED_ALERT);
@@ -655,12 +670,12 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     } else {
       const missing =
         eligibility !== "eligible"
-          ? `the eligibility verdict (reads ${eligibility})`
+          ? verdictMissing
           : row.queued_jobs === null
             ? "the queued-job count"
             : row.oldest_queued_age_secs === null
               ? "the oldest queued job's age"
-              : `whether a job has started since (${queue}, under the ${formatDuration(POOL_STARVED_AFTER_SECS)} starvation bound)`;
+              : `any sign of whether a job has started since (${queue}, under the ${formatDuration(POOL_STARVED_AFTER_SECS)} starvation bound)`;
       incomplete.push({ alert: starved, missing });
     }
   }
@@ -689,7 +704,7 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     } else {
       incomplete.push({
         alert: noRunnerAlert,
-        missing: `the eligibility verdict (reads ${eligibility})`,
+        missing: verdictMissing,
       });
     }
   }
@@ -698,7 +713,7 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     return make(
       "alert_incomplete",
       "alert open · reading incomplete",
-      `${alertAgeText(firstIncomplete.alert)}; the current reading cannot confirm or clear it — coord did not report ${firstIncomplete.missing}`
+      `${alertAgeText(firstIncomplete.alert)}; the current reading cannot confirm or clear it: it lacks ${firstIncomplete.missing}`
     );
   }
   const firstDisproved = disproved[0];
@@ -724,7 +739,7 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     return make(
       "eligibility_unknown",
       "eligibility unknown",
-      `queue measured${queue ? ` (${queue})` : ""}, but whether any runner can take this pool's jobs is unknown`
+      `queue measured${queue ? ` (${queue})` : ""}, but whether any runner can take this pool's jobs is unknown${ageReason ? ` — ${ageReason}` : ""}`
     );
   }
   if (row.required === null) {
@@ -864,9 +879,10 @@ export function poolMemberCells(row: CiPoolWire): PoolCells {
       : state;
   const eligReason =
     eligState === "unknown" && state === "measured"
-      ? row.eligibility_state === "unknown"
-        ? "the eligibility pass could not resolve this pool's runners"
-        : "the eligibility reading is not current — older than the queue reading by more than 10 minutes, or undated"
+      ? (eligibilityAgeReason(row) ??
+        (row.eligibility_state === "unknown"
+          ? "the eligibility pass could not resolve this pool's runners"
+          : "coord has no eligibility verdict for this pool"))
       : reason;
   let oldest: CellReading;
   if (state === "measured" && row.queued_jobs === 0) {
