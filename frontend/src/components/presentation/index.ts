@@ -30,6 +30,7 @@
  * | `MachineName`, `useMachineName`, `useMachineAliaser` | "Machine A, B…" — one alias per machine across every panel and page (D3.3) |
  * | `useDeviceOrdinals` | a device's first-seen number, to tell apart two devices that share a machine's letter |
  * | `CostFigure` | the only component that may render a per-task cost; never in presentation mode (D3.1) |
+ * | `BilledFigure` | the only component on a lens surface that may render a billed amount; never in presentation mode |
  * | `NAVIGATION_ONLY_PROPS` | marks a control whose press only changes what is displayed (D3.2) |
  * | `presenterSafetyProps`, `PRESENTER_SAFETY_CONTROLS` | marks one of the presenter's own safety controls — the closed list of controls besides navigation that presentation mode keeps live (D3.2) |
  *
@@ -284,7 +285,7 @@ export {
 export type { MachineNameProps } from "./MachineName";
 
 // `formatCostAmount` is deliberately NOT exported here: it formats a figure
-// WITHOUT the label, so only `CostFigure` may call it (`costRenderScan.ts`
+// WITHOUT the label, so only `CostFigure` and `BilledFigure` may call it (`costRenderScan.ts`
 // fails an import of it, under any name, anywhere else).
 export {
   COST_EQUIVALENT_LABEL,
@@ -293,6 +294,9 @@ export {
   coverageText,
 } from "./CostFigure";
 export type { CostCoverage, CostFigureProps, CostSource } from "./CostFigure";
+
+export { BilledFigure } from "./BilledFigure";
+export type { BilledFigureProps } from "./BilledFigure";
 
 export {
   NAVIGATION_ONLY_ATTRIBUTE,

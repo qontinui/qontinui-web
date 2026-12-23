@@ -19,10 +19,14 @@
  * 6. **The GitHub-hosted CI panel mounts here, directly under the strip**
  *    (Phase 6), and its writes stay gated on admin IN THE ACTIVE TENANT even
  *    though the page itself is member-visible.
+ * 7. **The Actions spend tile** (Phase 5b) shows the collector's figure and
+ *    links to the Costs page; a failed read is UNKNOWN, never $0; and in
+ *    presentation mode it is absent and its read is never sent.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -79,14 +83,20 @@ vi.mock("@/contexts/auth-context", () => ({
 const tenantState: {
   tenants: { id: string; slug: string; name: string; roles?: string[] }[];
   activeTenantId: string | null;
+  loading: boolean;
+  error: string | null;
 } = {
   tenants: [{ id: "t-a", slug: "a", name: "A", roles: ["admin"] }],
   activeTenantId: "t-a",
+  loading: false,
+  error: null,
 };
 vi.mock("@/contexts/tenant-context", () => ({
   useTenant: () => ({
     tenants: tenantState.tenants,
     activeTenantId: tenantState.activeTenantId,
+    loading: tenantState.loading,
+    error: tenantState.error,
   }),
 }));
 vi.mock("sonner", () => ({
@@ -99,6 +109,8 @@ vi.mock("@/components/operations/useCiStatusStream", () => ({
 }));
 
 import CoordCiPage from "./page";
+import { FixedPresentationMode } from "@/components/presentation/PresentationModeProvider";
+import { summary as spendSummary } from "@/app/(app)/overview/_lib/spend-fixtures";
 
 const NOW_ISO = new Date().toISOString();
 const WEB = "qontinui/qontinui-web";
@@ -188,8 +200,11 @@ const CI_ROW: RepoCiRow = {
   pr_checks_observed_at: NOW_ISO,
 };
 
-function route(overview: unknown | Error) {
+function route(overview: unknown | Error, spend?: unknown) {
   httpGet.mockImplementation((url: string) => {
+    if (spend !== undefined && url.includes("/overview/spend/summary?")) {
+      return Promise.resolve(spend);
+    }
     if (url.endsWith("/ci/overview")) {
       return overview instanceof Error
         ? Promise.reject(overview)
@@ -211,6 +226,8 @@ beforeEach(() => {
   authState.user = { is_superuser: false, coord_is_admin: false };
   tenantState.tenants = [{ id: "t-a", slug: "a", name: "A", roles: ["admin"] }];
   tenantState.activeTenantId = "t-a";
+  tenantState.loading = false;
+  tenantState.error = null;
   ciStream.mockReturnValue({
     byRepo: new Map([[WEB, CI_ROW]]),
     connected: true,
@@ -224,6 +241,139 @@ beforeEach(() => {
   } catch {
     // jsdom without storage — the panels default open either way.
   }
+});
+
+describe("/admin/coord/ci — Actions spend tile", () => {
+  it("shows the collector's month to date over the ceiling, with a freshness stamp and the Costs link", async () => {
+    route(overviewBody([measuredPool()]), spendSummary());
+    render(<CoordCiPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("ci-actions-spend-stat").textContent).toBe(
+        "Actions spend MTD$997.79 / $750.00"
+      )
+    );
+    expect(
+      screen.getByTestId("ci-freshness-actions-spend").textContent
+    ).not.toContain("unknown");
+    expect(
+      screen.getByTestId("ci-actions-spend-link").getAttribute("href")
+    ).toBe("/overview/financials");
+    // The month's read, by SKU, from the first of the month.
+    const url = String(
+      httpGet.mock.calls.find((c) =>
+        String(c[0]).includes("/spend/summary")
+      )![0]
+    );
+    expect(url).toMatch(/group_by=sku/);
+    expect(url).toMatch(/from=\d{4}-\d{2}-01/);
+  });
+
+  it("a failed spend read is UNKNOWN, never $0, and leaves the health strip alone", async () => {
+    route(overviewBody([measuredPool()]));
+    render(<CoordCiPage />);
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("ci-actions-spend-stat").getAttribute("title")
+      ).toContain("the read failed")
+    );
+    const tile = screen.getByTestId("ci-actions-spend");
+    expect(tile.getAttribute("data-known")).toBe("false");
+    expect(tile.textContent).toContain("UNKNOWN");
+    expect(tile.textContent).not.toContain("$0");
+    await waitFor(() =>
+      expect(screen.getByTestId("ci-page").getAttribute("data-ci-health")).toBe(
+        "green"
+      )
+    );
+  });
+
+  it("a poll that fails after a good read drops the amount", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      route(overviewBody([measuredPool()]), spendSummary());
+      render(<CoordCiPage />);
+      const tile = () => screen.getByTestId("ci-actions-spend");
+      await waitFor(() => expect(tile().textContent).toContain("$997.79"));
+      route(overviewBody([measuredPool()]));
+      await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
+      await waitFor(() =>
+        expect(tile().getAttribute("data-known")).toBe("false")
+      );
+      expect(tile().textContent).not.toContain("$997.79");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an answer that carries no figures is UNKNOWN", async () => {
+    route(overviewBody([measuredPool()]), { detail: "not a summary" });
+    render(<CoordCiPage />);
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("ci-actions-spend-stat").getAttribute("title")
+      ).toContain("carried no figures")
+    );
+  });
+
+  it("does not read until the project list has resolved, nor once it failed", async () => {
+    const reads = () =>
+      httpGet.mock.calls.filter((c) => String(c[0]).includes("/overview/spend"))
+        .length;
+    route(overviewBody([measuredPool()]), spendSummary());
+    tenantState.loading = true;
+    const { rerender } = render(<CoordCiPage />);
+    await waitFor(() => expect(httpGet).toHaveBeenCalled());
+    tenantState.loading = false;
+    tenantState.error = "the list failed";
+    rerender(<CoordCiPage />);
+    expect(reads()).toBe(0);
+    expect(
+      screen.getByTestId("ci-actions-spend").getAttribute("data-known")
+    ).toBe("false");
+    tenantState.error = null;
+    rerender(<CoordCiPage />);
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("ci-actions-spend").getAttribute("data-known")
+      ).toBe("true")
+    );
+    expect(reads()).toBe(1);
+  });
+
+  it("a project switch drops the last project's figure at once", async () => {
+    route(overviewBody([measuredPool()]), spendSummary());
+    const { rerender } = render(<CoordCiPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("ci-actions-spend").textContent).toContain(
+        "$997.79"
+      )
+    );
+    route(overviewBody([measuredPool()]));
+    tenantState.activeTenantId = "t-b";
+    rerender(<CoordCiPage />);
+    expect(screen.getByTestId("ci-actions-spend").textContent).not.toContain(
+      "997"
+    );
+  });
+
+  it("is absent in presentation mode, and its read is never sent", async () => {
+    route(overviewBody([measuredPool()]), spendSummary());
+    const { container } = render(
+      <FixedPresentationMode presenting>
+        <CoordCiPage />
+      </FixedPresentationMode>
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("ci-page").getAttribute("data-ci-health")).toBe(
+        "green"
+      )
+    );
+    expect(screen.queryByTestId("ci-actions-spend")).toBeNull();
+    expect(container.innerHTML).not.toMatch(/997|\$\s?\d/);
+    expect(
+      httpGet.mock.calls.some((c) => String(c[0]).includes("/overview/spend"))
+    ).toBe(false);
+  });
 });
 
 describe("/admin/coord/ci", () => {

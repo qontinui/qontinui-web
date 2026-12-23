@@ -5,7 +5,10 @@
  *
  * `CostFigure` (`components/presentation/CostFigure.tsx`) is the ONLY place a
  * per-task cost may render: it carries "list-price equivalent, not your bill"
- * and renders a descriptor in presentation mode. This scanner is the guard that
+ * and renders a descriptor in presentation mode. Its sibling `BilledFigure` is
+ * the only place an amount a provider actually billed may render, withheld in
+ * presentation mode the same way; what this doc says of `CostFigure` as the
+ * sanctioned route holds for both. This scanner is the guard that
  * makes "only" true — in the style of `components/console/consoleSurfaces.test.ts`:
  * the defect is an ABSENCE (a figure nobody routed through `CostFigure`), so it
  * is found by reading the source of every module a lens page can load, not by
@@ -129,12 +132,35 @@ import {
 } from "./currencyFormatters";
 import { CURRENCY_FIGURE, CURRENCY_TOKEN_PATTERN } from "./currencyTokens";
 
-/** The one module allowed to render a cost figure. */
+/** The one module allowed to render a per-task cost figure. */
 export const COST_HOME = "components/presentation/CostFigure.tsx";
+
+/**
+ * The one module allowed to render a BILLED amount: `CostFigure`'s sibling,
+ * without the "not your bill" label, which would be false there. Withheld in
+ * presentation mode the same way.
+ */
+export const BILLED_HOME = "components/presentation/BilledFigure.tsx";
+
+/** The presentation package's entry, which re-exports both figures. */
+const PRESENTATION_BARREL = "components/presentation/index.ts";
+
+/** Every module allowed to render money on a lens surface. */
+export const FIGURE_HOMES: ReadonlySet<string> = new Set([
+  COST_HOME,
+  BILLED_HOME,
+]);
+
+/** The components those modules are the home of. */
+const FIGURE_COMPONENTS: ReadonlySet<string> = new Set([
+  "CostFigure",
+  "BilledFigure",
+]);
 
 /** Word parts that make a name a money name. */
 const MONEY_PARTS: ReadonlySet<string> = new Set([
   "money",
+  "micros",
   "cost",
   "costs",
   "usd",
@@ -177,6 +203,8 @@ export const NON_MONEY_COMPOUNDS: ReadonlyArray<{
 export const NON_MONEY_NAMES_IN_MODULE: ReadonlyArray<{
   readonly file: string;
   readonly name: string;
+  /** It is an amount, exempt only while it stays a number. */
+  readonly amount?: true;
   readonly reason: string;
 }> = [
   {
@@ -187,13 +215,99 @@ export const NON_MONEY_NAMES_IN_MODULE: ReadonlyArray<{
       "class's per-unit CPU and memory use its `costs` — cores and bytes " +
       "(`fleet_placement::costs::ClassCost`), never money",
   },
+  {
+    file: "app/(app)/overview/_lib/spend-api.ts",
+    name: "SPEND_API",
+    reason: "a route prefix (`/overview/spend`), never an amount",
+  },
+  ...[
+    "amountMicros",
+    "limitMicros",
+    "month_to_date_micros",
+    "ceiling_micros",
+    "ceiling_basis_micros",
+    "net_micros",
+  ].map((name) => ({
+    file: "app/(app)/admin/coord/ci/_lib/actionsBilling.ts",
+    name,
+    amount: true as const,
+    reason:
+      "an amount the tile's derivation compares and passes on as a number " +
+      "for `BilledFigure`; written into text there, it is still flagged",
+  })),
+  {
+    file: "app/(app)/admin/coord/ci/_components/ActionsBillingTile.tsx",
+    name: "fetchSpendSummary",
+    reason:
+      "the request, not an amount: the tile hands the answer's amounts to " +
+      "`BilledFigure` and renders none itself",
+  },
 ];
 
-/** Whether `name` is exempted in `file` by {@link NON_MONEY_NAMES_IN_MODULE}. */
-function isNonMoneyNameIn(file: string, name: string): boolean {
+/**
+ * The files that may hand money to `BilledFigure`, with why what they hand it
+ * is a real bill. Everywhere else its name is flagged however it is reached
+ * (an import, a namespace, a re-export, a lazy load): it carries no "not your
+ * bill" label, so a per-task cost routed through it would lose the label
+ * `CostFigure` exists to force. A listed file may only render it: passing it on
+ * (an export, another binding) is flagged there too.
+ */
+export const BILLED_FIGURE_FILES: ReadonlyArray<{
+  readonly file: string;
+  readonly reason: string;
+}> = [
+  {
+    file: "app/(app)/admin/coord/ci/_components/ActionsBillingTile.tsx",
+    reason:
+      "GitHub's own billed net for the month (`GET /overview/spend/summary`), " +
+      "never a per-task figure",
+  },
+];
+
+/**
+ * Whether `name` is exempted in `file` by {@link NON_MONEY_NAMES_IN_MODULE}.
+ * An entry that IS an amount is exempt only while it stays a number: `at` is
+ * where the name stands, and writing it into text there is not exempt.
+ */
+function isNonMoneyNameIn(file: string, name: string, at?: ts.Node): boolean {
   return NON_MONEY_NAMES_IN_MODULE.some(
-    (e) => e.file === file && e.name === name
+    (e) =>
+      e.file === file &&
+      e.name === name &&
+      !(e.amount && at !== undefined && isWrittenAsText(at))
   );
+}
+
+/** Calls that turn a number into text: `x.toFixed(2)`, `String(x)`. */
+const TO_TEXT =
+  /^(to(Fixed|String|Precision|Exponential|LocaleString)|format|String)$/;
+
+/** Whether the expression `node` stands in is turned into text: a template
+ *  literal, a concatenation with a string, or a call in {@link TO_TEXT}. */
+function isWrittenAsText(node: ts.Node): boolean {
+  for (let at = node; at.parent && !ts.isStatement(at); at = at.parent) {
+    const { parent } = at;
+    if (ts.isTemplateSpan(parent)) return true;
+    if (
+      ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind === ts.SyntaxKind.PlusToken &&
+      [parent.left, parent.right].some(
+        (side) => ts.isStringLiteralLike(side) || ts.isTemplateExpression(side)
+      )
+    ) {
+      return true;
+    }
+    if (ts.isCallExpression(parent)) {
+      const callee = parent.expression;
+      const called = ts.isPropertyAccessExpression(callee)
+        ? callee.name.text
+        : ts.isIdentifier(callee)
+          ? callee.text
+          : "";
+      if (TO_TEXT.test(called)) return true;
+    }
+  }
+  return false;
 }
 
 const COST_LABEL_FRAGMENT = "list-price equivalent";
@@ -264,13 +378,14 @@ function decodeJsxText(text: string): string {
   );
 }
 
-/** The module a sanctioned `CostFigure` is imported from. */
+/** The modules a sanctioned `CostFigure` or `BilledFigure` is imported from. */
 const COST_FIGURE_MODULES: ReadonlySet<string> = new Set([
   "@/components/presentation",
   "@/components/presentation/CostFigure",
+  "@/components/presentation/BilledFigure",
 ]);
 
-/** The unlabelled formatter `CostFigure` renders through; nothing else may. */
+/** The unlabelled formatter the two figures render through; nothing else may. */
 const COST_FORMATTER = "formatCostAmount";
 
 /**
@@ -674,12 +789,21 @@ function numberFormatOptions(
   return node.arguments?.[1] ?? null;
 }
 
+/** Whether `file` is one of {@link BILLED_FIGURE_FILES}. */
+function mayRenderBills(file: string): boolean {
+  return BILLED_FIGURE_FILES.some((e) => e.file === file);
+}
+
 /**
- * Every `CostFigure` the file may hand a cost to: the local names it imports
- * `CostFigure` under from the presentation package. A `CostFigure` declared
- * here, or imported from anywhere else, is not the sanctioned one.
+ * Every `CostFigure` or `BilledFigure` the file may hand money to: the local
+ * names it imports them under from the presentation package. One declared
+ * here, or imported from anywhere else, is not the sanctioned one, and nor is
+ * a `BilledFigure` outside {@link BILLED_FIGURE_FILES}.
  */
-function sanctionedCostFigureNames(source: ts.SourceFile): Set<string> {
+function sanctionedCostFigureNames(
+  file: string,
+  source: ts.SourceFile
+): Set<string> {
   const names = new Set<string>();
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement)) continue;
@@ -691,7 +815,12 @@ function sanctionedCostFigureNames(source: ts.SourceFile): Set<string> {
     if (!bindings || !ts.isNamedImports(bindings)) continue;
     for (const element of bindings.elements) {
       const imported = (element.propertyName ?? element.name).text;
-      if (imported === "CostFigure") names.add(element.name.text);
+      if (
+        imported === "CostFigure" ||
+        (imported === "BilledFigure" && mayRenderBills(file))
+      ) {
+        names.add(element.name.text);
+      }
     }
   }
   return names;
@@ -754,7 +883,8 @@ export function scanParsed(
       detail,
     });
   };
-  const costFigures = sanctionedCostFigureNames(source);
+  const costFigures = sanctionedCostFigureNames(file, source);
+  const bills = mayRenderBills(file);
   const formattersOf = (module: string | null): ReadonlySet<string> =>
     (module === null ? undefined : context.formatters.get(module)) ??
     NO_FORMATTERS;
@@ -807,7 +937,8 @@ export function scanParsed(
     // come from (`CostFigure`, its label); its raw formatter is not.
     const sanctioned =
       specifier !== null &&
-      (COST_FIGURE_MODULES.has(specifier) || resolved === COST_HOME);
+      (COST_FIGURE_MODULES.has(specifier) ||
+        (resolved !== null && FIGURE_HOMES.has(resolved)));
     const typeOnly = ts.isImportDeclaration(node)
       ? (node.importClause?.isTypeOnly ?? false)
       : node.isTypeOnly;
@@ -830,6 +961,20 @@ export function scanParsed(
         );
         continue;
       }
+      if (
+        imported === "BilledFigure" &&
+        file !== PRESENTATION_BARREL &&
+        !typeOnly &&
+        !element.isTypeOnly &&
+        !(bills && ts.isImportDeclaration(node))
+      ) {
+        flag(
+          element,
+          "money-value",
+          "`BilledFigure`, outside the files listed as rendering a real bill"
+        );
+        continue;
+      }
       // A re-export with no module names a LOCAL binding; its read is the
       // one that renders. A type is not a value.
       if (specifier === null || typeOnly || element.isTypeOnly) continue;
@@ -842,7 +987,11 @@ export function scanParsed(
           "money-value",
           `the currency formatter \`${imported}\` (${resolved}), under any name`
         );
-      } else if (!sanctioned && isMoneyName(imported)) {
+      } else if (
+        !sanctioned &&
+        isMoneyName(imported) &&
+        !isNonMoneyNameIn(file, imported)
+      ) {
         flag(
           element,
           "money-value",
@@ -951,12 +1100,12 @@ export function scanParsed(
         ts.isVariableDeclaration(node)) &&
       node.name &&
       ts.isIdentifier(node.name) &&
-      node.name.text === "CostFigure"
+      FIGURE_COMPONENTS.has(node.name.text)
     ) {
       flag(
         node.name,
         "money-value",
-        "a CostFigure declared outside CostFigure.tsx"
+        `a ${node.name.text} declared outside ${node.name.text}.tsx`
       );
     }
     // The sanctioned route: anything handed to the IMPORTED CostFigure is its
@@ -1169,11 +1318,26 @@ export function scanParsed(
         );
       }
     }
+    // Reached without a named import: `P.BilledFigure`, `P["BilledFigure"]`,
+    // a lazy `import()`'s `m.BilledFigure`.
+    if (
+      (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) &&
+      (node.text === "BilledFigure" || (bills && costFigures.has(node.text))) &&
+      !(bills && ts.isJsxClosingElement(node.parent))
+    ) {
+      flag(
+        node,
+        "money-value",
+        bills
+          ? "`BilledFigure`, passed on instead of rendered"
+          : "`BilledFigure`, outside the files listed as rendering a real bill"
+      );
+    }
     if (
       ts.isIdentifier(node) &&
       isMoneyName(node.text) &&
       !isDeclarationName(node) &&
-      !isNonMoneyNameIn(file, node.text)
+      !isNonMoneyNameIn(file, node.text, node)
     ) {
       flag(node, "money-value", `a money value \`${node.text}\``);
     }
@@ -1290,9 +1454,10 @@ export function moneyFormatsAt(file: string, source: ts.SourceFile): number[] {
 /**
  * The scan's knowledge of the rest of `src/`: every module, and every
  * module's currency-formatter exports (`currencyFormatters.ts`), judged by
- * this scan's own currency-format and glued-symbol rules. `CostFigure.tsx` is
- * declared rather than read: importing `CostFigure` from it is the sanctioned
- * route, and its one formatter export is the raw `formatCostAmount`.
+ * this scan's own currency-format and glued-symbol rules. The figures'
+ * homes are declared rather than read: importing `CostFigure` or `BilledFigure`
+ * from them is the sanctioned route, and their one formatter export is
+ * `CostFigure.tsx`'s raw `formatCostAmount`.
  */
 export function discoverContext(
   modules: readonly string[] = srcModules(),
@@ -1301,7 +1466,10 @@ export function discoverContext(
   const formatters = discoverCurrencyFormatters({
     modules,
     read,
-    declared: new Map([[COST_HOME, new Set([COST_FORMATTER])]]),
+    declared: new Map([
+      [COST_HOME, new Set([COST_FORMATTER])],
+      [BILLED_HOME, new Set<string>()],
+    ]),
     moneyFormatsAt,
   });
   return { formatters, modules: new Set(modules) };
@@ -1391,12 +1559,12 @@ export function reachOf(scope: CostScanScope, file: string): string[] {
   return chain;
 }
 
-/** Every violation in scope, outside {@link COST_HOME}. */
+/** Every violation in scope, outside the {@link FIGURE_HOMES}. */
 export function scanLensTrees(
   scope: CostScanScope = discoverScope()
 ): CostRenderViolation[] {
   return scope.files
-    .filter((file) => file !== COST_HOME)
+    .filter((file) => !FIGURE_HOMES.has(file))
     .flatMap((file) => {
       const via = reachOf(scope, file);
       return scanParsed(file, scope.parsed(file), scope.context).map((v) =>

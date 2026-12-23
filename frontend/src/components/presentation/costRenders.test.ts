@@ -23,6 +23,8 @@ import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
+  BILLED_FIGURE_FILES,
+  BILLED_HOME,
   COST_HOME,
   NON_MONEY_COMPOUNDS,
   NON_MONEY_NAMES_IN_MODULE,
@@ -128,6 +130,7 @@ describe("the scope is discovered, not listed", () => {
   it("scans real files, CostFigure among them (the scan is not vacuous)", () => {
     expect(scope.files.length).toBeGreaterThanOrEqual(400);
     expect(scope.files).toContain(COST_HOME);
+    expect(scope.files).toContain(BILLED_HOME);
     expect(scope.files).toContain("app/(app)/admin/coord/devops/page.tsx");
     expect(scope.files).toContain("app/(app)/digital-twin/page.tsx");
   });
@@ -155,6 +158,20 @@ describe("no lens surface renders money outside CostFigure", () => {
         "money-value",
       ])
     );
+  });
+
+  it("exempts BilledFigure by path alone, and it exports nothing but the figure", async () => {
+    expect(scanLensTrees({ ...scope, files: [BILLED_HOME] })).toEqual([]);
+    expect(
+      scanSource(BILLED_HOME, sourceOf(BILLED_HOME), scope.context).map(
+        (v) => v.rule
+      )
+    ).toContain("money-value");
+    // Declared rather than classified, so a formatter added there would be
+    // importable unflagged: the figure is the only value it may export.
+    expect(Object.keys(await import("./BilledFigure"))).toEqual([
+      "BilledFigure",
+    ]);
   });
 
   it("goes red on a real lens page with one cost render added", () => {
@@ -993,6 +1010,51 @@ describe("each rule catches the shape it names", () => {
       "money-value",
     ],
     [
+      "a BilledFigure of the file's own",
+      "function BilledFigure({ v }: { v: number }) { return <span>{v}</span>; }",
+      "money-value",
+    ],
+    [
+      "a per-task cost handed to BilledFigure, which carries no label",
+      'import { BilledFigure } from "@/components/presentation";\n<BilledFigure amountMicros={run.cost_usd * 1e6} />',
+      "money-value",
+    ],
+    [
+      "BilledFigure in a file not listed, whatever it is handed",
+      'import { BilledFigure as F } from "@/components/presentation";\n<F amountMicros={run.amount} />',
+      "money-value",
+    ],
+    [
+      "BilledFigure read through a namespace",
+      'import * as P from "@/components/presentation";\n<P.BilledFigure amountMicros={run.amount} />',
+      "money-value",
+    ],
+    [
+      "BilledFigure read through a namespace by a string",
+      'import * as P from "@/components/presentation";\nconst F = P["BilledFigure"];\n<F amountMicros={run.amount} />',
+      "money-value",
+    ],
+    [
+      "BilledFigure re-exported under another name",
+      'export { BilledFigure as Fig } from "@/components/presentation";',
+      "money-value",
+    ],
+    [
+      "BilledFigure loaded lazily",
+      'const F = lazy(() => import("@/components/presentation/BilledFigure").then((m) => ({ default: m.BilledFigure })));\n<F amountMicros={run.amount} />',
+      "money-value",
+    ],
+    [
+      "a bare amount in millionths",
+      "<b>{v.ceiling_basis_micros / 1e6}</b>",
+      "money-value",
+    ],
+    [
+      "a BilledFigure nobody imported from the presentation package",
+      "<BilledFigure amountMicros={bill.spend_micros} currency={c} />",
+      "money-value",
+    ],
+    [
       "a CostFigure nobody imported from the presentation package",
       "<CostFigure amount={run.cost_usd} source={null} />",
       "money-value",
@@ -1352,6 +1414,36 @@ describe("one currency vocabulary, read by both layers", () => {
   );
 });
 
+describe("a file listed as rendering a real bill", () => {
+  const IMPORT = 'import { BilledFigure } from "@/components/presentation";\n';
+
+  it.each(BILLED_FIGURE_FILES)(
+    "$file may hand an amount to BilledFigure, and render it no other way",
+    ({ file, reason }) => {
+      expect(reason.length).toBeGreaterThan(20);
+      expect(scope.files).toContain(file);
+      const figure = "<BilledFigure amountMicros={b.amountMicros} />";
+      expect(rulesIn(IMPORT + figure, file)).toEqual([]);
+      for (const bare of [
+        "<b>{b.amountMicros}</b>",
+        "<b>{v.month_to_date_micros / 1e6}</b>",
+        "<b title={String(b.limitMicros)} />",
+      ]) {
+        expect(rulesIn(IMPORT + bare, file), bare).toContain("money-value");
+      }
+      for (const passedOn of [
+        "export const Fig = BilledFigure;",
+        'export { BilledFigure as Fig } from "@/components/presentation";',
+        'import { BilledFigure as F } from "@/components/presentation";\nexport const Fig = F;',
+      ]) {
+        expect(rulesIn(IMPORT + passedOn, file), passedOn).toContain(
+          "money-value"
+        );
+      }
+    }
+  );
+});
+
 describe("the presentation package re-exports its own CostFigure", () => {
   it("passes the barrel's re-export of CostFigure and its label, and nothing else of the kind", () => {
     const context: ScanContext = {
@@ -1416,11 +1508,20 @@ describe("money names", () => {
   });
 
   it("exempt a module-scoped non-money name in its module only", () => {
-    for (const { file, name, reason } of NON_MONEY_NAMES_IN_MODULE) {
+    for (const { file, name, amount, reason } of NON_MONEY_NAMES_IN_MODULE) {
       expect(isMoneyName(name), name).toBe(true);
       expect(reason.length).toBeGreaterThan(20);
       const text = `export function read(raw: { ${name}: unknown }) { return raw.${name}; }\n`;
       expect(scanSource(file, text), file).toEqual([]);
+      for (const written of [
+        "`spent ${raw.NAME / 1e6}`",
+        '"spent " + raw.NAME',
+        "(raw.NAME / 1e6).toFixed(2)",
+        "String(raw.NAME)",
+      ]) {
+        const code = `export const t = (raw: Raw) => ${written.replace("NAME", name)};`;
+        expect(scanSource(file, code).length > 0, code).toBe(amount === true);
+      }
       expect(
         scanSource("components/operations/elsewhere.ts", text).map(
           (v) => v.rule
