@@ -66,6 +66,7 @@ import {
   printable,
   readAdvisoryDate,
   readAdvisoryDates,
+  readAffecting,
   resolveBase,
   runGate,
   scopeOf,
@@ -1321,6 +1322,163 @@ function fakeGit({ head = "1".repeat(40), mergeBases = {}, ancestors = [], paren
     isAncestor: (a) => ancestors.includes(a),
   };
 }
+
+describe("bundled packages — the copies compiled into the Monaco web serves", () => {
+  const MONACO = { version: "0.55.1", dependencies: { dompurify: "3.2.7", marked: "14.0.0" } };
+  /** A lock with a monaco-editor entry; its own dompurify is the overridden copy npm audits. */
+  const monacoLock = (entry = MONACO, marker = "") => lockOf(["monaco-editor", "dompurify"], marker, { "monaco-editor": entry });
+  /** One advisory as GitHub's list endpoint gives it. */
+  const listed = (ghsa, severity, extra = {}) => ({
+    ghsa_id: ghsa,
+    summary: "a bundled advisory",
+    severity,
+    withdrawn_at: null,
+    vulnerabilities: [{ package: { ecosystem: "npm", name: "dompurify" }, vulnerable_version_range: "< 3.5.0" }],
+    ...extra,
+  });
+  /** An unchanged lock with npm clean, and GitHub's answer per `name@version`. */
+  function bundledHarness(answers, { lock = monacoLock(), baseLock = lock, waivers } = {}) {
+    const clean = report([]);
+    const h = harness({ baseLock, headLock: lock, audits: { [lock]: clean, [baseLock]: clean }, waivers });
+    h.affecting = [];
+    h.deps.readBundled = async ({ name, version }) => {
+      h.affecting.push(`${name}@${version}`);
+      const answer = answers[`${name}@${version}`] ?? [];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    };
+    return h;
+  }
+  const HIGH = { "dompurify@3.2.7": [listed(G.a, "high")] };
+
+  it("fails a high in a bundled package npm's own report does not list, and passes it with a waiver", async () => {
+    const failed = await runGate(bundledHarness(HIGH).deps);
+    expect(failed.exitCode).toBe(EXIT.absolute);
+    const [line] = linesWith(failed, G.a, STATE.pastGrace);
+    expect(line).toContain("monaco-editor/dompurify");
+    expect(line).toContain("scope prod");
+    expect(line).toContain("bundled in monaco-editor 0.55.1");
+    expect(line).toContain("vulnerable < 3.5.0");
+
+    const waived = await runGate(bundledHarness(HIGH, { waivers: [waiver(G.a, "monaco-editor/dompurify")] }).deps);
+    expect(waived.exitCode).toBe(EXIT.pass);
+    expect(waived.absolute.waived).toHaveLength(1);
+  });
+
+  it("is not covered by a waiver for the lock's own copy of the package", async () => {
+    const r = await runGate(bundledHarness(HIGH, { waivers: [waiver(G.a, "dompurify")] }).deps);
+    expect(r.exitCode).toBe(EXIT.absolute);
+    expect(r.absolute.failing.map((f) => f.state)).toEqual([STATE.pastGrace]);
+  });
+
+  it("names every bundled package at HEAD, one with no advisory included", async () => {
+    const r = await runGate(bundledHarness({ "dompurify@3.2.7": [listed(G.b, "medium"), listed(G.c, "low")] }).deps);
+    expect(r.exitCode).toBe(EXIT.pass);
+    expect(r.lines).toContain(
+      "npm-audit-gate: bundled in monaco-editor 0.55.1: monaco-editor/dompurify 3.2.7 (2 advisories, 0 high/critical), monaco-editor/marked 14.0.0 (0 advisories, 0 high/critical).",
+    );
+  });
+
+  it("asks nothing when the lock holds no monaco-editor", async () => {
+    const h = bundledHarness({}, { lock: LOCK_A });
+    expect((await runGate(h.deps)).exitCode).toBe(EXIT.pass);
+    expect(h.affecting).toEqual([]);
+  });
+
+  it.each([
+    ["no dependencies", { version: "0.55.1" }, "lists no `dependencies`"],
+    ["empty dependencies", { version: "0.55.1", dependencies: {} }, "lists no `dependencies`"],
+    ["a range", { version: "0.55.1", dependencies: { dompurify: "^3.2.7" } }, "does not pin dompurify"],
+  ])("could not audit a monaco-editor entry with %s", async (_, entry, why) => {
+    const r = await runGate(bundledHarness(HIGH, { lock: monacoLock(entry) }).deps);
+    expect(r.exitCode).toBe(EXIT.noVerdict);
+    expect(r.lines.join()).toContain("could not audit: ");
+    expect(r.lines.join()).toContain(why);
+  });
+
+  it("could not audit when GitHub's list cannot be read", async () => {
+    const r = await runGate(bundledHarness({ "marked@14.0.0": new AuditUnreadable("HTTP 503") }).deps);
+    expect(r.exitCode).toBe(EXIT.noVerdict);
+    expect(r.lines.join()).toContain("could not audit: HTTP 503 (the HEAD audit)");
+  });
+
+  it("does not call an advisory BASE's Monaco also bundles new, and reads each package version once", async () => {
+    const h = bundledHarness(HIGH, { baseLock: monacoLock(MONACO, "base"), waivers: [waiver(G.a, "monaco-editor/dompurify")] });
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(EXIT.pass);
+    expect(r.diff.introduced).toEqual([]);
+    expect(h.affecting).toEqual(["dompurify@3.2.7", "marked@14.0.0"]);
+  });
+
+  it("fails the diff arm on a Monaco change that brings an advisory in, waived or not", async () => {
+    const baseLock = monacoLock({ version: "0.60.0", dependencies: { dompurify: "3.5.1" } });
+    const r = await runGate(bundledHarness(HIGH, { baseLock, waivers: [waiver(G.a, "monaco-editor/dompurify")] }).deps);
+    expect(r.exitCode).toBe(EXIT.diff);
+    expect(r.diff.introduced.map((a) => a.module)).toEqual(["monaco-editor/dompurify"]);
+  });
+
+  it("checks npm's answer and GitHub's each against its own waivers", async () => {
+    // GitHub reports its waived pair; npm's answer lost the one it is waived for.
+    const npmShort = await runGate(bundledHarness(HIGH, { waivers: [waiver(G.a, "monaco-editor/dompurify"), waiver(G.b, "left-pad")] }).deps);
+    expect(npmShort.verdict).toBe("waived-pairs-absent");
+    const githubShort = await runGate(bundledHarness({}, { waivers: [waiver(G.a, "monaco-editor/dompurify")] }).deps);
+    expect(githubShort.verdict).toBe("waived-pairs-absent");
+    expect(githubShort.lines.join()).toContain("for the packages bundled in monaco-editor");
+  });
+
+  it("takes monaco-editor/<npm name> in a waiver, and no other two-part name", () => {
+    const problems = (pkg) => parseWaivers(JSON.stringify([waiver(G.a, pkg)]), NOW).problems;
+    for (const ok of ["monaco-editor/dompurify", "monaco-editor/@vscode/diff", "monaco-editor"]) expect(problems(ok), ok).toEqual([]);
+    for (const bad of ["monaco-editor/", "monaco-editor/a/b", "monaco-editor/monaco-editor/a", "other/dompurify"]) expect(problems(bad), bad).toHaveLength(1);
+  });
+
+  describe("readAffecting", () => {
+    const pair = { name: "@vscode/diff", version: "0.0.2-145" };
+    const next = "https://api.github.com/advisories?ecosystem=npm&after=abc";
+    const read = (answers, pause) => {
+      const { fetch, calls } = fakeFetch(answers);
+      return { calls, result: readAffecting(pair, { fetch, headers: { a: "b" }, pause }) };
+    };
+
+    it("follows every page and leaves withdrawn advisories out", async () => {
+      const { calls, result } = read([
+        { status: 200, body: [listed(G.a, "high"), listed(G.b, "high", { withdrawn_at: daysAgo(1) })], headers: { link: `<${next}>; rel="next", <x>; rel="last"` } },
+        { status: 200, body: [listed(G.c, "low")], headers: { link: '<x>; rel="prev"' } },
+      ]);
+      expect((await result).map((a) => a.ghsa_id)).toEqual([G.a, G.c]);
+      expect(calls.map((c) => c.url)).toEqual([
+        "https://api.github.com/advisories?ecosystem=npm&affects=%40vscode%2Fdiff%400.0.2-145&per_page=100",
+        next,
+      ]);
+    });
+
+    it("starts over once after a pause, so a failed page leaves no partial list", async () => {
+      let pauses = 0;
+      const page = { status: 200, body: [listed(G.a, "high")], headers: { link: `<${next}>; rel="next"` } };
+      const { calls, result } = read([page, { status: 502 }, { status: 200, body: [listed(G.c, "low")] }], () => pauses++);
+      expect((await result).map((a) => a.ghsa_id)).toEqual([G.c]);
+      expect([calls.length, pauses]).toEqual([3, 1]);
+    });
+
+    it.each([
+      ["a refusal", { status: 403, headers: { "x-ratelimit-remaining": "0" } }, "HTTP 403 (rate limit exhausted)"],
+      ["a request that throws", new Error("socket hang up"), "request failed (socket hang up)"],
+      ["an answer that is not a list", { status: 200, body: { message: "no" } }, "the answer is not a list of advisories"],
+      ["an entry with no GHSA", { status: 200, body: [{ severity: "high" }] }, "the answer is not a list of advisories"],
+      ["a next page elsewhere", { status: 200, body: [], headers: { link: '<https://example.com/advisories?x>; rel="next"' } }, "not on the advisories endpoint"],
+      ["pages without end", { status: 200, body: [], headers: { link: `<${next}>; rel="next"` } }, "more than 20 pages"],
+    ])("is unreadable after %s", async (_, answer, why) => {
+      const error = await read([answer]).result.catch((e) => e);
+      expect(error).toBeInstanceOf(AuditUnreadable);
+      expect(error.message).toContain("advisories for @vscode/diff@0.0.2-145, bundled in monaco-editor");
+      expect(error.message).toContain(why);
+    });
+
+    it("lets the spent run budget end the run", async () => {
+      expect(await read([new RunOutOfTime("spent")]).result.catch((e) => e)).toBeInstanceOf(RunOutOfTime);
+    });
+  });
+});
 
 describe("resolveBase — BASE for each Actions event", () => {
   it("has no BASE for a schedule run, says why, and touches no git", () => {
