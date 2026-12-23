@@ -187,7 +187,7 @@ graph TB
 - Presence tracking
 - Graceful disconnect handling
 
-**WebSocket Endpoint:** `/api/v1/devices/ws`. The original `/ws/automation/runner` was removed.
+**WebSocket Endpoint:** `/ws/automation/runner` (removed). The diagram above and the messages below describe it. Runners now connect to `/api/v1/devices/ws`; its messages are listed in `backend/app/api/v1/endpoints/devices_ws.py`.
 
 **Message Types:**
 - Client → Server: `session_start`, `log`, `screenshot`, `input_event`, `session_end`, `heartbeat`
