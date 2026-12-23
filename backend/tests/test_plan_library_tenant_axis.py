@@ -959,6 +959,63 @@ async def test_a_stale_read_cannot_hide_a_contest(test_engine, winner_body) -> N
             await cleanup.commit()
 
 
+async def test_a_stale_derived_read_cannot_clear_a_contest(test_engine) -> None:
+    """Same tenant, better source: still a tenancy write, so still locked."""
+    from sqlalchemy import delete, select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.models.work_artifact import WorkArtifact
+
+    maker = async_sessionmaker(test_engine, expire_on_commit=False)
+    org, slug = uuid4(), _slug("derived")
+    write = {"org_id": org, "slug": slug, "body": "# same"}
+    try:
+        async with maker() as seed:
+            await _upsert(
+                seed, **write, tenant_id=TENANT_A, tenant_source="derived_repo"
+            )
+        async with maker() as session_a, maker() as session_b:
+            stale = (
+                await session_a.execute(
+                    select(WorkArtifact).where(WorkArtifact.organization_id == org)
+                )
+            ).scalar_one()
+            assert stale.tenant_source == "derived_repo"
+            await _upsert(
+                session_b, **write, tenant_id=TENANT_B, tenant_source="declared"
+            )
+            row, _, _ = await _upsert(
+                session_a, **write, tenant_id=TENANT_A, tenant_source="declared"
+            )
+        assert (row.tenant_id, row.tenant_source) == (TENANT_A, "ambiguous")
+    finally:
+        async with maker() as cleanup:
+            await cleanup.execute(
+                delete(WorkArtifact).where(WorkArtifact.organization_id == org)
+            )
+            await cleanup.commit()
+
+
+async def test_the_archive_manifest_names_the_stored_tenant(
+    async_db_session: AsyncSession, stub_device_jwt
+) -> None:
+    import io
+    import json
+    import zipfile
+
+    slug = _slug("manifest")
+    async with _device_client(async_db_session, DEVICE_BEARER_WITH_TENANT) as client:
+        await client.post(API_PREFIX, json=_payload(slug=slug))
+        resp = await client.get(f"{API_PREFIX}/export", params={"slug": slug})
+    assert resp.status_code == 200, resp.text
+    manifest = json.loads(
+        zipfile.ZipFile(io.BytesIO(resp.content)).read("manifest.json")
+    )
+    assert [(a["tenant_id"], a["tenant_source"]) for a in manifest["artifacts"]] == [
+        (str(TENANT_A), "declared")
+    ]
+
+
 async def test_a_mistyped_tenant_source_is_refused_not_an_empty_page(
     async_db_session: AsyncSession, stub_device_jwt
 ) -> None:

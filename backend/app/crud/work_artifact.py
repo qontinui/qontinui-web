@@ -1241,12 +1241,17 @@ def _may_move_tenancy(existing: WorkArtifact, metadata: _HeadMetadata) -> bool:
     """Whether :func:`_settle_tenant` could write a tenancy the row lacks.
 
     Read BEFORE any row lock, so it only decides whether to TAKE one: a write
-    that asserts nothing, or the tenant the row already names, leaves the
-    tenant columns clean and needs no lock.
+    that asserts nothing, or exactly the attribution the row already holds,
+    leaves the tenant columns clean and needs no lock. The SOURCE counts too:
+    upgrading a ``derived_*`` row to ``declared`` from a stale read would
+    clear a contest raised in between. ``ambiguous`` latches, so the holder
+    re-asserting itself onto it moves nothing.
     """
     if metadata.tenant_id is None or metadata.tenant_source == "unknown":
         return False
-    return existing.tenant_id != metadata.tenant_id
+    if existing.tenant_id != metadata.tenant_id:
+        return True
+    return existing.tenant_source not in ("ambiguous", metadata.tenant_source)
 
 
 def _assign_head_metadata(
