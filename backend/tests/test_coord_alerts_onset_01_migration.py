@@ -39,6 +39,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    constraint_state,
     ephemeral_database,
     run_alembic,
 )
@@ -70,21 +71,8 @@ _SKIP_REASON = (
 
 def _constraints(engine: Engine) -> dict[str, tuple[str, bool]]:
     """``{name: (contype, convalidated)}`` for this revision's constraints."""
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT c.conname, c.contype, c.convalidated
-                  FROM pg_constraint c
-                  JOIN pg_class t ON t.oid = c.conrelid
-                  JOIN pg_namespace n ON n.oid = t.relnamespace
-                 WHERE n.nspname = 'coord' AND t.relname = 'alerts'
-                   AND c.conname = ANY(:names)
-                """
-            ),
-            {"names": list(_CONSTRAINTS)},
-        ).all()
-    return {str(r[0]): (str(r[1]), bool(r[2])) for r in rows}
+    states = {n: constraint_state(engine, "alerts", n) for n in _CONSTRAINTS}
+    return {n: (s.kind, s.validated) for n, s in states.items() if s is not None}
 
 
 def _insert_alert(

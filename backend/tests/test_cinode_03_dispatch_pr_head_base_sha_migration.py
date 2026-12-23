@@ -55,6 +55,7 @@ from tests._alembic_harness import (
     can_connect,
     column_comment,
     column_info,
+    constraint_state,
     ephemeral_database,
     index_exists,
     load_revision_module,
@@ -385,13 +386,8 @@ def _index_is_valid(engine: Engine) -> bool:
 
 
 def _constraint_count(engine: Engine) -> int:
-    count = scalar(
-        engine,
-        "SELECT count(*) FROM pg_constraint WHERE conname = ANY(:c)",
-        c=list(_CONSTRAINTS.values()),
-    )
-    assert isinstance(count, int)
-    return count
+    states = [constraint_state(engine, _TABLE, c) for c in _CONSTRAINTS.values()]
+    return sum(state is not None for state in states)
 
 
 @_needs_pg

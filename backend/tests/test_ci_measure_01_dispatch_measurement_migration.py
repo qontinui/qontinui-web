@@ -43,6 +43,7 @@ from tests._alembic_harness import (
     can_connect,
     column_comment,
     column_info,
+    constraint_state,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -248,17 +249,6 @@ def _insert_dispatch(conn: Connection, dispatch_id: str) -> None:
     )
 
 
-def _constraint_exists(engine: Engine) -> bool:
-    return bool(
-        scalar(
-            engine,
-            "SELECT EXISTS (SELECT 1 FROM pg_constraint "
-            "WHERE conname = :c AND conrelid = 'coord.ci_dispatches'::regclass)",
-            c=_CONSTRAINT,
-        )
-    )
-
-
 def _run_outcomes_table_comment(engine: Engine) -> str:
     comment = scalar(
         engine, "SELECT obj_description('coord.run_outcomes'::regclass, 'pg_class')"
@@ -324,7 +314,7 @@ def test_upgrade_is_idempotent_and_round_trips() -> None:
         assert column_info(engine, _TABLE, _COLUMN) == ("jsonb", "YES", None)
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
         assert column_info(engine, _TABLE, _COLUMN) is None
-        assert not _constraint_exists(engine)
+        assert constraint_state(engine, _TABLE, _CONSTRAINT) is None
         # The downgrade restores exactly what the parent revision left.
         assert (
             column_comment(engine, "run_outcomes", "check_name")
@@ -333,7 +323,7 @@ def test_upgrade_is_idempotent_and_round_trips() -> None:
         assert _run_outcomes_table_comment(engine) == parent_table_comment
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert column_info(engine, _TABLE, _COLUMN) == ("jsonb", "YES", None)
-        assert _constraint_exists(engine)
+        assert constraint_state(engine, _TABLE, _CONSTRAINT) is not None
         assert "qontinui-measurement" in (
             column_comment(engine, "run_outcomes", "check_name") or ""
         )
