@@ -56,6 +56,7 @@ import {
   lockPackageCount,
   logLine,
   main,
+  makeAffectingReader,
   makeDateReader,
   makeDeadline,
   makeRealGit,
@@ -1274,7 +1275,7 @@ describe("advisory dates — GET api.github.com/advisories/<GHSA>, twice tried",
     t = RUN_BUDGET_MS;
     const e = await readAdvisoryDate(G.a, { fetch: spent.fetch, headers: {} }).catch((x) => x);
     expect(e).toBeInstanceOf(RunOutOfTime);
-    expect(e.message).toBe("the gate's 20-minute run budget ran out before an advisory date read; no verdict");
+    expect(e.message).toBe("the gate's 20-minute run budget ran out before a GitHub advisory read; no verdict");
     expect(answered.calls).toEqual([]);
     // The first attempt answers 503 inside the budget; the budget is spent before the retry.
     t = 0;
@@ -1423,7 +1424,15 @@ describe("bundled packages — the copies compiled into the Monaco web serves", 
     expect(npmShort.verdict).toBe("waived-pairs-absent");
     const githubShort = await runGate(bundledHarness({}, { waivers: [waiver(G.a, "monaco-editor/dompurify")] }).deps);
     expect(githubShort.verdict).toBe("waived-pairs-absent");
-    expect(githubShort.lines.join()).toContain("for the packages bundled in monaco-editor");
+    expect(githubShort.lines.join()).toContain("reported 0 advisories for monaco-editor/dompurify and none");
+  });
+
+  it("checks each bundled package's list against its own waivers", async () => {
+    // dompurify's waived pair is present; marked's list came back empty.
+    const waivers = [waiver(G.a, "monaco-editor/dompurify"), waiver(G.b, "monaco-editor/marked")];
+    const r = await runGate(bundledHarness(HIGH, { waivers }).deps);
+    expect(r.verdict).toBe("waived-pairs-absent");
+    expect(r.lines.join()).toContain("reported 0 advisories for monaco-editor/marked and none");
   });
 
   it("takes monaco-editor/<npm name> in a waiver, and no other two-part name", () => {
@@ -1466,12 +1475,20 @@ describe("bundled packages — the copies compiled into the Monaco web serves", 
       ["an answer that is not a list", { status: 200, body: { message: "no" } }, "the answer is not a list of advisories"],
       ["an entry with no GHSA", { status: 200, body: [{ severity: "high" }] }, "the answer is not a list of advisories"],
       ["a next page elsewhere", { status: 200, body: [], headers: { link: '<https://example.com/advisories?x>; rel="next"' } }, "not on the advisories endpoint"],
+      ["an unquoted next link", { status: 200, body: [], headers: { link: `<${next}>; rel=next` } }, "in a form the gate does not read"],
+      ["a next link with another parameter first", { status: 200, body: [], headers: { link: `<${next}>; title="x"; rel="next"` } }, "in a form the gate does not read"],
       ["pages without end", { status: 200, body: [], headers: { link: `<${next}>; rel="next"` } }, "more than 20 pages"],
     ])("is unreadable after %s", async (_, answer, why) => {
       const error = await read([answer]).result.catch((e) => e);
       expect(error).toBeInstanceOf(AuditUnreadable);
       expect(error.message).toContain("advisories for @vscode/diff@0.0.2-145, bundled in monaco-editor");
       expect(error.message).toContain(why);
+    });
+
+    it("sends the workflow's token through the production reader", async () => {
+      const { fetch, calls } = fakeFetch([{ status: 200, body: [] }]);
+      expect(await makeAffectingReader({ fetch, env: { GITHUB_TOKEN: "test-token-value" }, pause: () => {} })(pair)).toEqual([]);
+      expect(calls[0].init.headers).toMatchObject({ Accept: "application/vnd.github+json", Authorization: "Bearer test-token-value" });
     });
 
     it("lets the spent run budget end the run", async () => {
@@ -2503,7 +2520,7 @@ describe("the run budget — the gate ends itself, red, before the job's timeout
     expect(pause.message).toBe("the gate's 20-minute run budget ran out before a retry pause; no verdict");
     const read = thrown(() => prims.fetch("https://api.github.com/advisories/y"));
     expect(read).toBeInstanceOf(RunOutOfTime);
-    expect(read.message).toBe("the gate's 20-minute run budget ran out before an advisory date read; no verdict");
+    expect(read.message).toBe("the gate's 20-minute run budget ran out before a GitHub advisory read; no verdict");
     expect(slept).toEqual([3000, 1000]);
     expect(fetched).toHaveLength(1);
   });

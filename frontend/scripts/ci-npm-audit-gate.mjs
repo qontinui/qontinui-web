@@ -83,7 +83,8 @@
  * and HEAD share one answer per package version, so an advisory published
  * between two reads is not taken for one the change introduces. The key is
  * distinct, so a waiver for the lock's `dompurify` does not cover the bundled
- * one. scripts/copy-monaco.mjs fails the build when the DOMPurify in the
+ * one. An empty list is taken as no advisories unless a waiver names the
+ * package: nothing else tells a short answer from a clean one. scripts/copy-monaco.mjs fails the build when the DOMPurify in the
  * bundle is not the one the lock pins.
  *
  * Dates. `GET https://api.github.com/advisories/<GHSA>` with the workflow's
@@ -994,21 +995,30 @@ export function absoluteArm(head, waivers, now) {
  * lists what the audit did report, and a short answer cannot add an advisory.
  */
 function waivedPairsAbsent(head, waivers, source) {
-  // npm's report and the bundled packages' advisories are two answers: a pair
-  // present in one says nothing about whether the other came back short.
-  return sourceAbsent(head, waivers, source, false) ?? sourceAbsent(head, waivers, source, true);
+  // npm's report is one answer and each bundled package's list is another: a
+  // pair present in one says nothing about whether another came back short.
+  const answers = new Set([...waivers.valid, ...waivers.expired].map((w) => answerOf(w.package)));
+  for (const answer of [...answers].sort()) {
+    const absent = answerAbsent(head, waivers, source, answer);
+    if (absent) return absent;
+  }
+  return null;
 }
 
-/** waivedPairsAbsent for one answer: npm's, or (`bundled`) the bundled packages'. */
-function sourceAbsent(head, waivers, source, bundled) {
-  const valid = waivers.valid.filter((w) => isBundledName(w.package) === bundled);
-  const expired = waivers.expired.filter((w) => isBundledName(w.package) === bundled);
+/** The answer a package's advisories come in: its own key when it is bundled, else `npm`. */
+function answerOf(name) {
+  return isBundledName(name) ? name : "npm";
+}
+
+/** waivedPairsAbsent for one answer that at least one waiver names. */
+function answerAbsent(head, waivers, source, answer) {
+  const valid = waivers.valid.filter((w) => answerOf(w.package) === answer);
+  const expired = waivers.expired.filter((w) => answerOf(w.package) === answer);
   const anchors = [...valid, ...expired];
-  if (!anchors.length) return null;
-  const reported = [...head.values()].filter((a) => isBundledName(a.module) === bundled);
+  const reported = [...head.values()].filter((a) => answerOf(a.module) === answer);
   if (anchors.some((w) => reported.some((a) => names(w, a)))) return null;
   return (
-    `could not audit: the audit at HEAD reported ${reported.length} advisories${bundled ? ` for the packages bundled in ${BUNDLER}` : ""} and none of the (package, GHSA) pairs ` +
+    `could not audit: the audit at HEAD reported ${reported.length} advisories${isBundledName(answer) ? ` for ${answer}` : ""} and none of the (package, GHSA) pairs ` +
     `the ${anchors.length} waiver(s) in ${source} name (${valid.length} valid, ${expired.length} expired), ` +
     "so HEAD's answer cannot be told from one that came back short (the count check cannot see one). If this change " +
     "fixed every waived advisory, delete those waivers; if a waiver names its pair wrongly, correct it; otherwise re-run the job"
@@ -1335,10 +1345,18 @@ async function affectingPages(name, version, { fetch, headers, timeoutMs }) {
   return found;
 }
 
-/** The `next` URL of a Link header, or null on the last page. The token goes with it, so only this endpoint's own is followed. */
+/**
+ * The `next` URL of a Link header, or null on the last page. A header that
+ * names a next page in a form this does not read is refused, not taken for the
+ * last page. The token goes with the request, so only this endpoint's own URL
+ * is followed.
+ */
 function nextPage(link) {
   const next = /<([^>]*)>\s*;\s*rel="next"/.exec(link ?? "")?.[1];
-  if (next === undefined) return null;
+  if (next === undefined) {
+    if (/\brel\s*=[^,]*\bnext\b/i.test(link ?? "")) throw new AuditUnreadable("the Link header names a next page in a form the gate does not read");
+    return null;
+  }
   if (!next.startsWith(AFFECTING_API)) throw new AuditUnreadable("the next page is not on the advisories endpoint");
   return next;
 }
@@ -2237,7 +2255,7 @@ export function budgeted(prims, deadline) {
       return prims.sleep(deadline.cap(ms));
     },
     fetch(url, init) {
-      deadline.check("an advisory date read");
+      deadline.check("a GitHub advisory read");
       return prims.fetch(url, init);
     },
   };

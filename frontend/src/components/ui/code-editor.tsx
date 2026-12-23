@@ -6,7 +6,7 @@
  * configured first. This module points it at the copy
  * scripts/copy-monaco.mjs serves from web's own origin, at the version the
  * lock holds, before any editor can mount. ESLint bans importing
- * `@monaco-editor/react` anywhere else.
+ * `@monaco-editor/*` or `monaco-editor` anywhere else.
  */
 
 import { loader } from "@monaco-editor/react";
