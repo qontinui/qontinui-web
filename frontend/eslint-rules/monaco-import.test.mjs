@@ -5,7 +5,7 @@
  * fails this suite.
  */
 
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint, Linter } from "eslint";
@@ -13,6 +13,9 @@ import { ESLint, Linter } from "eslint";
 const eslint = new ESLint({
   cwd: dirname(dirname(fileURLToPath(import.meta.url))),
 });
+// The first config load takes seconds, and far longer on a busy machine.
+beforeAll(() => eslint.calculateConfigForFile("src/components/x.tsx"), 120_000);
+
 const RULES = ["no-restricted-imports", "no-restricted-syntax"];
 const REQUIRE_RULE = "@typescript-eslint/no-require-imports";
 
@@ -59,7 +62,8 @@ describe("Monaco package imports", () => {
   });
 
   it("does not take another package for Monaco", async () => {
-    const code = 'import x from "monaco-editors"; import y from "./monaco-editor";';
+    const code =
+      'import x from "monaco-editors"; import y from "./monaco-editor"; import z from "monaco-editor-core"; import("monaco-editor-core");';
     expect(await flagged(code, "src/components/x.tsx")).toEqual([]);
   });
 
