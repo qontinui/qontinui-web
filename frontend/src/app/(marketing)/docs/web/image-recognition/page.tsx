@@ -333,7 +333,7 @@ export default function ImageRecognitionDocPage() {
               solutions={[
                 "Lower the similarity threshold (try 0.8 instead of 0.9)",
                 "Check if the UI element has changed appearance slightly",
-                "Verify the pattern image matches what&apos;s currently on screen",
+                "Verify the pattern image matches what's currently on screen",
                 "Add a search region if searching the entire screen",
                 "Enable multi-scale search if resolution differs",
                 "Capture a new screenshot if the element has been updated",
@@ -356,7 +356,7 @@ export default function ImageRecognitionDocPage() {
               solutions={[
                 "Use search regions to limit the search area",
                 "Make pattern images smaller (crop to essential features)",
-                "Disable multi-scale search if resolution doesn&apos;t vary",
+                "Disable multi-scale search if resolution doesn't vary",
                 "Switch to grayscale color space (faster but less accurate)",
                 "Mark static elements as fixed=true for optimization",
               ]}
