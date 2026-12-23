@@ -247,6 +247,7 @@ function PresentedStatusRow({
         ) : (
           <span className="text-muted-foreground italic">idle</span>
         )}
+        {task && <span className="sr-only"> {taskAgeTitle(task)}</span>}
       </span>
       <div className="flex items-center gap-3 text-xs text-muted-foreground shrink-0">
         <StalledBadge
@@ -599,6 +600,9 @@ export function DeviceStatusTile({
                   >
                     {row.current_task ?? (
                       <span className="text-muted-foreground italic">idle</span>
+                    )}
+                    {task && (
+                      <span className="sr-only"> {taskAgeTitle(task)}</span>
                     )}
                   </span>
 

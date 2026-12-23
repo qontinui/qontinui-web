@@ -2,7 +2,10 @@ import { describe, it, expect } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { DeviceStatusTile } from "./DeviceStatusTile";
 import { UNKNOWN_AMBER } from "@/components/console";
-import { FixedPresentationMode } from "@/components/presentation";
+import {
+  FixedPresentationMode,
+  PresentationScopeProvider,
+} from "@/components/presentation";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DEVICE_STATUS_POLL_FALLBACK_MS } from "./utils";
 import type { DeviceStatus, StalledSession } from "./types";
@@ -408,9 +411,42 @@ describe("DeviceStatusTile — the task carries its own age", () => {
       const operator = renderRow(false, rowWithTaskStamp(minutesAgo(min)));
       expect(operator.task.dataset.taskStaleness).toBe(staleness);
       expect(operator.task.title).toContain(`${min}m ago`);
+      // In the accessible text too: a `title` is not an accessible name.
+      expect(operator.task).toHaveTextContent(`Task reported ${min}m ago`);
       expect(operator.row.dataset.staleness).toBe("fresh");
     }
   );
+
+  it("presenting, a task shown verbatim still carries its own age", () => {
+    render(
+      <FixedPresentationMode presenting>
+        <PresentationScopeProvider
+          state={{
+            status: "ready",
+            scope: { firstPartyOwners: ["qontinui"], confidentialTerms: [] },
+          }}
+        >
+          <TooltipProvider>
+            <DeviceStatusTile
+              stream={mockStream([
+                {
+                  ...rowWithTaskStamp(minutesAgo(50)),
+                  current_repo: "qontinui/qontinui-coord",
+                },
+              ])}
+            />
+          </TooltipProvider>
+        </PresentationScopeProvider>
+      </FixedPresentationMode>
+    );
+    const task = document.querySelector(
+      "[data-ui-bridge-id='operations.device-status-task']"
+    ) as HTMLElement;
+    // Verbatim, so no descriptor states the age for it.
+    expect(task).toHaveTextContent(/^finish deploy Task reported 50m ago/);
+    expect(task).toHaveClass("text-muted-foreground");
+    expect(task.title).toContain("50m ago");
+  });
 
   it("a stale task is dimmed, and a current one is not", () => {
     expect(renderRow(false, rowWithTaskStamp(minutesAgo(50))).task).toHaveClass(
@@ -435,6 +471,7 @@ describe("DeviceStatusTile — the task carries its own age", () => {
     expect(operator.task.dataset.taskStaleness).toBe("unknown");
     expect(operator.task).toHaveClass(...UNKNOWN_AMBER.split(" "));
     expect(operator.task.title).toMatch(/age unknown/);
+    expect(operator.task).toHaveTextContent(/Task age unknown/);
   });
 
   it("an idle row makes no claim about a task's age", () => {
