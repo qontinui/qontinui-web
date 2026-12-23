@@ -351,8 +351,10 @@ function isText(node: ts.Expression): boolean {
  * something: the amount goes no further.
  *
  * It reads syntax, not types, and one expression. Not followed: a `+` or `+=`
- * onto a variable that happens to hold a string, and a variable or field the
- * amount is first put in under a neutral name.
+ * onto anything only its type shows to be text (a variable, a field, another
+ * call), and a variable or field the amount is first put in under a neutral
+ * name. Otherwise it errs towards flagging: an amount that only sorts rows
+ * whose names are then joined is flagged.
  */
 function isWrittenAsText(node: ts.Node): boolean {
   for (let at = node; at.parent && !ts.isStatement(at); at = at.parent) {
