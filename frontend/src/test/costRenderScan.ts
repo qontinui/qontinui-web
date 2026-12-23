@@ -282,48 +282,91 @@ function isNonMoneyNameIn(file: string, name: string, at?: ts.Node): boolean {
 }
 
 /** Calls that turn a number into text: `x.toFixed(2)`, `String(x)`,
- *  `[x].join("")`, `JSON.stringify(x)`. */
+ *  `[x].join("")`, `"".concat(x)`, `JSON.stringify(x)`. */
 const TO_TEXT =
-  /^(to(Fixed|String|Precision|Exponential|LocaleString)|format|String|join|stringify)$/;
+  /^(to(Fixed|String|Precision|Exponential|LocaleString)|format|String|join|concat|stringify)$/;
 
-/** Whether `node` is text on its face: a string or template literal, or a
- *  `+` chain with one anywhere in it. */
+/** Whether `call` calls one of {@link TO_TEXT}. */
+function isTextCall(call: ts.CallExpression): boolean {
+  const callee = call.expression;
+  const called = ts.isPropertyAccessExpression(callee)
+    ? callee.name.text
+    : ts.isIdentifier(callee)
+      ? callee.text
+      : "";
+  return TO_TEXT.test(called);
+}
+
+/** Operators whose result is one of their operands. */
+const PICKS_A_SIDE: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+]);
+
+/** Operators that answer yes or no about their operands. */
+const COMPARISONS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.LessThanToken,
+  ts.SyntaxKind.LessThanEqualsToken,
+  ts.SyntaxKind.GreaterThanToken,
+  ts.SyntaxKind.GreaterThanEqualsToken,
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+]);
+
+/** Whether `node` is text by its syntax: a string or template literal, a
+ *  {@link TO_TEXT} call, or a `+`, a choice or a cast holding one. */
 function isText(node: ts.Expression): boolean {
-  if (ts.isParenthesizedExpression(node)) return isText(node.expression);
-  if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {
-    return true;
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node)
+  ) {
+    return isText(node.expression);
+  }
+  if (ts.isConditionalExpression(node)) {
+    return isText(node.whenTrue) || isText(node.whenFalse);
+  }
+  if (ts.isBinaryExpression(node)) {
+    const operator = node.operatorToken.kind;
+    return (
+      (operator === ts.SyntaxKind.PlusToken || PICKS_A_SIDE.has(operator)) &&
+      (isText(node.left) || isText(node.right))
+    );
   }
   return (
-    ts.isBinaryExpression(node) &&
-    node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
-    (isText(node.left) || isText(node.right))
+    ts.isStringLiteralLike(node) ||
+    ts.isTemplateExpression(node) ||
+    (ts.isCallExpression(node) && isTextCall(node))
   );
 }
 
-/** Whether the expression `node` stands in is turned into text: a template
- *  literal, a concatenation with a string, or a call in {@link TO_TEXT}. It
- *  reads the one expression: a variable or field the value is first put in
- *  under a neutral name is not followed. */
+/**
+ * Whether the expression `node` stands in is turned into text: a template
+ * literal, a `+` with something {@link isText} recognises, or a
+ * {@link TO_TEXT} call. A comparison, or a conditional's test, only decides
+ * something: the amount goes no further.
+ *
+ * It reads syntax, not types, and one expression. Not followed: a `+` or `+=`
+ * onto a variable that happens to hold a string, and a variable or field the
+ * amount is first put in under a neutral name.
+ */
 function isWrittenAsText(node: ts.Node): boolean {
   for (let at = node; at.parent && !ts.isStatement(at); at = at.parent) {
     const { parent } = at;
     if (ts.isTemplateSpan(parent)) return true;
-    if (
-      ts.isBinaryExpression(parent) &&
-      parent.operatorToken.kind === ts.SyntaxKind.PlusToken &&
-      isText(parent)
-    ) {
-      return true;
+    if (ts.isConditionalExpression(parent) && parent.condition === at) {
+      return false;
     }
-    if (ts.isCallExpression(parent)) {
-      const callee = parent.expression;
-      const called = ts.isPropertyAccessExpression(callee)
-        ? callee.name.text
-        : ts.isIdentifier(callee)
-          ? callee.text
-          : "";
-      if (TO_TEXT.test(called)) return true;
+    if (ts.isBinaryExpression(parent)) {
+      const operator = parent.operatorToken.kind;
+      if (COMPARISONS.has(operator)) return false;
+      if (operator === ts.SyntaxKind.PlusToken && isText(parent)) return true;
     }
+    if (ts.isCallExpression(parent) && isTextCall(parent)) return true;
   }
   return false;
 }

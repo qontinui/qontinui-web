@@ -1520,11 +1520,25 @@ describe("money names", () => {
         'raw.NAME + (raw.label + " spent")',
         '["spent", raw.NAME].join(" ")',
         "JSON.stringify({ n: raw.NAME })",
+        'raw.NAME + (raw.on ? " spent" : "")',
+        'raw.NAME + (raw.unit ?? " spent")',
+        'raw.NAME + (" spent" as string)',
+        "raw.NAME + String(raw.label)",
+        '"spent ".concat(raw.NAME)',
         "(raw.NAME / 1e6).toFixed(2)",
         "String(raw.NAME)",
       ]) {
         const code = `export const t = (raw: Raw) => ${written.replace("NAME", name)};`;
         expect(scanSource(file, code).length > 0, code).toBe(amount === true);
+      }
+      // Compared, never written: no amount reaches the text.
+      for (const decided of [
+        'raw.rows.filter((r) => r.NAME > 0).map((r) => r.key).join(", ")',
+        '["a", raw.NAME > 0 ? "over" : "under"].join(" ")',
+        '`is ${raw.NAME ? "some" : "none"}`',
+      ]) {
+        const code = `export const t = (raw: Raw) => ${decided.replace("NAME", name)};`;
+        expect(scanSource(file, code), code).toEqual([]);
       }
       expect(
         scanSource("components/operations/elsewhere.ts", text).map(

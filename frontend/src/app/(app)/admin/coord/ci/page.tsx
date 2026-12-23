@@ -52,10 +52,10 @@
  * - `/overview/spend/summary` every 10 min, owned by `ActionsBillingTile`. The
  *   strip does not depend on it: spend is not CI health.
  *
- * Every figure is a `CellText`: a number only on a measured row, otherwise an
+ * Every row figure is a `CellText`: a number only on a measured row, otherwise an
  * amber `–` whose title says why (D4, R6, the `LaneTable` per-field pattern).
- * The one exception is the Actions spend tile, whose money renders through
- * `BilledFigure` and reads UNKNOWN when it is not known.
+ * The Actions spend tile's money renders through `BilledFigure` instead, and
+ * reads UNKNOWN when it is not known.
  * Every number has a freshness stamp beside it (`ci-freshness-*`).
  */
 
