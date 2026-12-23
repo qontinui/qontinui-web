@@ -46,6 +46,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     comment_body_from_source,
+    constraint_state,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -364,7 +365,7 @@ def test_table_shapes_checks_and_unique_machine_key() -> None:
 
         _assert_shape(engine, _TABLE, _LIVE_COLUMNS)
         _assert_shape(engine, _VERSIONS, _VERSION_COLUMNS)
-        assert _unique_constraint_columns(engine) == "tenant_id,machine_key"
+        assert _unique_constraint_columns(engine) == ("tenant_id", "machine_key")
         assert (
             scalar(
                 engine,
@@ -404,22 +405,10 @@ def test_table_shapes_checks_and_unique_machine_key() -> None:
                 _insert(engine, dispatch_role=bad)
 
 
-def _unique_constraint_columns(engine: Engine) -> object:
+def _unique_constraint_columns(engine: Engine) -> tuple[str, ...] | None:
     """Columns of ``uq_machine_dispatch_roles_machine`` iff it is a UNIQUE constraint."""
-    return scalar(
-        engine,
-        """
-        SELECT string_agg(a.attname, ',' ORDER BY k.ord)
-          FROM pg_constraint c
-          CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-          JOIN pg_attribute a
-            ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-         WHERE c.conname = :c
-           AND c.contype = 'u'
-           AND c.conrelid = 'coord.machine_dispatch_roles'::regclass
-        """,
-        c=_UQ_MACHINE,
-    )
+    state = constraint_state(engine, _TABLE, _UQ_MACHINE)
+    return state.columns if state is not None and state.kind == "u" else None
 
 
 _UPSERT = (

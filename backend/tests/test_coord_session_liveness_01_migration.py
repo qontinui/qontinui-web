@@ -74,6 +74,7 @@ from tests._alembic_harness import (
     column_comment,
     column_info,
     comment_body_from_source,
+    constraint_state,
     declared_parent_revision_id,
     destructive_words_outside_downgrade,
     ephemeral_database,
@@ -564,24 +565,16 @@ class _Seed:
     handles: dict[str, tuple[str | None, bool, str]]
 
 
-_CONSTRAINTS_SQL = text(
-    """
-    SELECT c.conname, c.convalidated, pg_get_constraintdef(c.oid)
-      FROM pg_constraint c
-     WHERE c.conrelid IN ('coord.agent_sessions'::regclass,
-                          'coord.session_handles'::regclass)
-       AND c.conname IN ('ck_agent_sessions_closed_reason',
-                         'ck_session_handles_status',
-                         'ck_session_handles_status_closed_at')
-    """
-)
-
-
 def _constraints(engine: Engine) -> dict[str, tuple[bool, str]]:
     """This revision's three CHECKs as ``name -> (validated, definition)``."""
-    with engine.connect() as conn:
-        rows = conn.execute(_CONSTRAINTS_SQL).all()
-    return {name: (validated, definition) for name, validated, definition in rows}
+    states = {
+        name: constraint_state(engine, table, name) for name, table in _CHECKS.items()
+    }
+    return {
+        name: (state.validated, state.definition)
+        for name, state in states.items()
+        if state is not None
+    }
 
 
 def _assert_constraints_validated(engine: Engine) -> None:

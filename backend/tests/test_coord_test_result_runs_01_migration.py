@@ -66,6 +66,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    constraint_state,
     ephemeral_database,
     index_exists,
     load_revision_module,
@@ -337,17 +338,9 @@ def _scalar(engine: Engine, sql: str, **params: object) -> object:
         return conn.execute(text(sql), params).scalar()
 
 
-def _constraint_def(engine: Engine, name: str) -> str:
-    return str(
-        _scalar(
-            engine,
-            "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c "
-            "JOIN pg_namespace n ON n.oid = c.connamespace "
-            "WHERE n.nspname = 'coord' AND c.conname = :n",
-            n=name,
-        )
-        or ""
-    )
+def _constraint_def(engine: Engine, name: str) -> str | None:
+    state = constraint_state(engine, _TABLE, name)
+    return None if state is None else state.definition
 
 
 def _index_def(engine: Engine, name: str) -> str:
