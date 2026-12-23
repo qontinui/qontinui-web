@@ -14,7 +14,7 @@ import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 import pytest
@@ -32,6 +32,7 @@ from app.api.deps import (
     get_current_superuser_async,
 )
 from app.api.v1.endpoints import projects as projects_endpoint
+from app.api.v1.endpoints import users as users_endpoint
 from app.crud import project as project_crud
 from app.crud.user import delete_user
 from app.main import app
@@ -45,6 +46,7 @@ from app.models.collaboration import (
     ProjectComment,
     ProjectLock,
 )
+from app.models.detected_issue import DetectedIssue
 from app.models.edit_command import EditCommand
 from app.models.execution_run import ExecutionRun, ExecutionRunStatus, ExecutionRunType
 from app.models.notification import (
@@ -55,6 +57,7 @@ from app.models.notification import (
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.project_annotation_state import ProjectAnnotationState
+from app.models.project_assets import ProjectImage, ProjectScreenshot
 from app.models.project_version import ProjectVersion
 from app.models.storage_usage import StorageUsage
 from app.models.training_job import TrainingJob
@@ -413,6 +416,68 @@ async def test_a_deleted_user_leaves_the_history_of_other_projects(
     assert kept_command.user_id is None
 
 
+@pytest.mark.asyncio
+async def test_a_detected_issue_outlives_its_project(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    issue = DetectedIssue(
+        session_id="s",
+        project_id=project.id,
+        user_id=owner.id,
+        type="error",
+        severity="low",
+        title="t",
+        source={},
+        detected_at=datetime.now(UTC),
+    )
+    await _add(session_factory, issue)
+
+    await _delete_project(session_factory, project)
+
+    async with session_factory() as db:
+        kept = await db.get(DetectedIssue, issue.id)
+    assert kept is not None
+    assert kept.project_id is None
+
+
+@pytest.mark.asyncio
+async def test_an_image_outlives_the_screenshot_it_was_cut_from(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    file = {
+        "project_id": project.id,
+        "user_id": owner.id,
+        "width": 1,
+        "height": 1,
+        "size_bytes": 1,
+    }
+    shot = ProjectScreenshot(
+        id=uuid.uuid4(), name="shot", s3_key="shot", source="upload", **file
+    )
+    image = ProjectImage(
+        name="image",
+        s3_key="image",
+        source="image_extraction",
+        source_screenshot_id=shot.id,
+        **file,
+    )
+    await _add(session_factory, shot)
+    await _add(session_factory, image)
+
+    async with session_factory() as db:
+        await db.delete(await db.get_one(ProjectScreenshot, shot.id))
+        await db.commit()
+
+    async with session_factory() as db:
+        kept = await db.get(ProjectImage, image.id)
+    assert kept is not None
+    assert kept.source_screenshot_id is None
+
+
 # Relationships that stay ACTIVE although the database would cascade: what the
 # user authored must refuse the delete, never disappear with them.
 _AUTHORED = {"User.comments", "User.packages"}
@@ -756,8 +821,10 @@ async def test_an_admin_deleting_themself_leaves_an_audit_row(
 
 @pytest.mark.asyncio
 async def test_a_user_whose_comments_are_in_another_project_is_refused(
-    session_factory: SessionFactory,
+    session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    logger = Mock()
+    monkeypatch.setattr(users_endpoint, "logger", logger)
     owner = await _add_user(session_factory)
     author = await _add_user(session_factory)
     comment = _comment(await _add_project(session_factory, owner), author)
@@ -771,3 +838,28 @@ async def test_a_user_whose_comments_are_in_another_project_is_refused(
     assert "project_comments" in response.text
     assert await _exists(session_factory, User, author.id)
     assert await _exists(session_factory, ProjectComment, comment.id)
+    # The log names what blocked the delete, never the comment itself.
+    logger.warning.assert_called_once_with(
+        "user_delete_blocked",
+        user_id=str(author.id),
+        table_name="project_comments",
+        column_name="author_id",
+        constraint_name=None,
+        sqlstate="23502",
+    )
+
+
+@pytest.mark.asyncio
+async def test_only_the_audited_route_deletes_a_user(
+    session_factory: SessionFactory,
+) -> None:
+    """fastapi-users ships a second delete with no audit row and no 409."""
+    admin = await _add_user(session_factory)
+    target = await _add_user(session_factory)
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/auth/users/{target.id}", admin
+    )
+
+    assert response.status_code == 405
+    assert await _exists(session_factory, User, target.id)

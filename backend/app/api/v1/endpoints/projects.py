@@ -22,7 +22,7 @@ from app.schemas.project import Project, ProjectCreate, ProjectUpdate
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
 from app.services.storage_service import StorageService
-from app.utils.delete_conflicts import delete_blocked_error
+from app.utils.delete_conflicts import blocking_constraint, delete_blocked_error
 from app.utils.lock_utils import check_resource_lock, get_lock_info
 
 logger = structlog.get_logger(__name__)
@@ -530,7 +530,9 @@ async def delete_existing_project(
         success = await delete_project(db, project_id=project_id)
     except IntegrityError as e:
         await db.rollback()
-        logger.warning("project_delete_blocked", project_id=project_id, error=str(e))
+        logger.warning(
+            "project_delete_blocked", project_id=project_id, **blocking_constraint(e)
+        )
         raise delete_blocked_error("Project", e) from e
     if not success:
         raise HTTPException(
