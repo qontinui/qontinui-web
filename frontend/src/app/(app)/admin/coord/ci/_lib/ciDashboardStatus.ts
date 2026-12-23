@@ -52,7 +52,9 @@
  *
  * - **Red** — on a CURRENT, measured reading only: a REQUIRED pool with no
  *   eligible runner, a `ci_job_queue_stalled` alert the reading confirms
- *   (jobs queued, oldest past its bound), red main, or — ranked below a red
+ *   (jobs queued, oldest past its bound), a `ci_pool_starved` alert the
+ *   reading confirms (an eligible pool, oldest job past coord's 30 min
+ *   starvation bound), red main, or — ranked below a red
  *   main, because it does not count toward merging — a `deploy_red` main
  *   (a push-only deploy workflow failing; the verdict comes from the
  *   CI-status read, so a failed or unseeded read makes it UNKNOWN). An alert
@@ -252,6 +254,20 @@ export const CI_OVERVIEW_STALE_AFTER_SECS = (3 * CI_OVERVIEW_POLL_MS) / 1000;
 export const QUEUE_STALLED_ALERT = "ci_job_queue_stalled";
 /** Coord's no-eligible-runner alert kind (`ci_pool_alerts.rs`). */
 export const NO_ELIGIBLE_RUNNER_ALERT = "ci_pool_no_eligible_runner";
+/**
+ * Coord's starved-pool alert kind (`ci_pool_alerts/starvation.rs`): the pool
+ * started no queued job, or had no online runner, for 30 minutes.
+ */
+export const POOL_STARVED_ALERT = "ci_pool_starved";
+/** Coord's `STARVATION_SECS`: how long the oldest job must wait to confirm it. */
+export const POOL_STARVED_AFTER_SECS = 30 * 60;
+/**
+ * How far eligibility may lag the row's queue reading and still count. Coord's
+ * two halves come from separate passes and `state` ages only the queue one.
+ * The eligibility pass runs every minute by default; ten minutes is where
+ * coord itself stops treating passes as continuous (`MIN_CONTINUITY_GAP_SECS`).
+ */
+export const ELIGIBILITY_MAX_LAG_SECS = 10 * 60;
 
 // ---------------------------------------------------------------------------
 // Readings — one cell, which either carries a number or says why not
@@ -352,6 +368,7 @@ export function cell(
 // ---------------------------------------------------------------------------
 
 export type PoolKind =
+  | "pool_starved"
   | "queue_stalled"
   | "alert_unconfirmed"
   | "alert_contradicted"
@@ -371,6 +388,13 @@ export type PoolKind =
 /**
  * The audit, one line per kind:
  *
+ * - `pool_starved` — AUTHOR. Coord's `ci_pool_starved` row is open AND the
+ *   measured pool reads eligible with a job queued past coord's 30 min
+ *   starvation bound: runners online but wedged. Coord holds the row on an
+ *   eligible pool only while its last pass found work queued and no start
+ *   seen for 30 min (`starvation.rs` `decide`), whichever arm raised it.
+ *   With eligibility unknown or not current, or a younger queue, that is not established
+ *   (`alert_incomplete`); an empty queue on an eligible pool disproves it.
  * - `queue_stalled` — AUTHOR. Coord raised `ci_job_queue_stalled` for this
  *   `(repo, pool)` AND the pool currently reads `measured`: jobs have waited
  *   past the bound and nothing is taking them. The 130-jobs-vs-2-runners and
@@ -382,7 +406,10 @@ export type PoolKind =
  *   coord's to close; the reading says nothing is stuck now, so it is not red.
  * - `alert_incomplete` — WAITING (ignorance floor). An alert is open on a
  *   MEASURED pool but the reading lacks the figure that would confirm or
- *   disprove it (no stall bound, no oldest age, eligibility unresolved).
+ *   disprove it (no stall bound, no oldest age, eligibility unresolved, or
+ *   whether a starved pool has started a job since). Also a starved alert on
+ *   a pool with no eligible runner that no required check uses: nothing is
+ *   blocked, but an open critical alert must not sit under a green strip.
  *   The reason names the missing figure.
  * - `alert_unconfirmed` — WAITING (ignorance floor). An alert is open, but
  *   the pool does not currently read `measured`, so nothing confirms the
@@ -413,6 +440,7 @@ export type PoolKind =
  * - `stale` / `never_observed` / `unknown` — WAITING, the ignorance floor.
  */
 export const CI_POOL_ATTENTION_BY_KIND = {
+  pool_starved: "author",
   queue_stalled: "author",
   alert_unconfirmed: "waiting",
   alert_contradicted: "waiting",
@@ -433,6 +461,7 @@ export const CI_POOL_ATTENTION_BY_KIND = {
 const CLEAR_GREEN = "bg-green-500/15 text-green-200 border-green-500/30";
 
 export const CI_POOL_BADGE_CLASS: Record<PoolKind, string> = {
+  pool_starved: AUTHOR_RED,
   queue_stalled: AUTHOR_RED,
   alert_unconfirmed: UNKNOWN_AMBER,
   alert_contradicted: WAITING_AMBER,
@@ -451,7 +480,7 @@ export const CI_POOL_BADGE_CLASS: Record<PoolKind, string> = {
 };
 
 export const CI_POOL_AUTHOR_GLYPH_KINDS: ReadonlySet<PoolKind> =
-  new Set<PoolKind>(["queue_stalled", "no_eligible_runner"]);
+  new Set<PoolKind>(["pool_starved", "queue_stalled", "no_eligible_runner"]);
 
 export const CI_POOL_PALETTE: StatusPalette<PoolKind> = {
   badgeClass: CI_POOL_BADGE_CLASS,
@@ -467,10 +496,23 @@ export function poolLabel(pool: string): string {
   return labels.length ? `[${labels.join(", ")}]` : `[${pool}]`;
 }
 
-function stalledAlert(row: CiPoolWire): CiPoolAlertWire | null {
-  return (
-    (row.open_alerts ?? []).find((a) => a.kind === QUEUE_STALLED_ALERT) ?? null
-  );
+/**
+ * The eligibility verdict as of the queue reading, or `"unknown"` when it is
+ * undated or lags that reading: a frozen verdict never drives red or green.
+ */
+function currentEligibility(row: CiPoolWire): string {
+  const lagSecs =
+    (Date.parse(row.observed_at ?? "") -
+      Date.parse(row.eligibility_observed_at ?? "")) /
+    1000;
+  // NaN (either stamp missing or unparseable) fails the comparison.
+  return lagSecs <= ELIGIBILITY_MAX_LAG_SECS
+    ? (row.eligibility_state ?? "not reported")
+    : "unknown";
+}
+
+function openAlertOf(row: CiPoolWire, kind: string): CiPoolAlertWire | null {
+  return (row.open_alerts ?? []).find((a) => a.kind === kind) ?? null;
 }
 
 function queueSummary(row: CiPoolWire): string {
@@ -533,10 +575,31 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     return make(state, label, stateReason(state, row.state_reason));
   }
   const queue = queueSummary(row);
+  const eligibility = currentEligibility(row);
+  // Starvation is judged first: it says no job is starting at all, which a
+  // stall ("the oldest job waited too long") does not.
+  const starved = openAlertOf(row, POOL_STARVED_ALERT);
+  if (
+    starved &&
+    eligibility === "eligible" &&
+    (row.queued_jobs ?? 0) > 0 &&
+    row.oldest_queued_age_secs !== null &&
+    row.oldest_queued_age_secs >= POOL_STARVED_AFTER_SECS
+  ) {
+    const runners =
+      row.eligible_runners !== null
+        ? `, ${row.eligible_runners} eligible runner${row.eligible_runners === 1 ? "" : "s"}`
+        : "";
+    return make(
+      "pool_starved",
+      "pool starved",
+      `${queue} now${runners}, and coord's last pass had seen no job start for at least 30 minutes; ${alertAgeText(starved)}`
+    );
+  }
   // A stall alert drives red only when the CURRENT reading confirms it: jobs
   // queued and the oldest past its bound. Its fire-time summary is never the
   // reason on its own — the reason says when it fired and what it saw.
-  const stall = stalledAlert(row);
+  const stall = openAlertOf(row, QUEUE_STALLED_ALERT);
   const stallConfirmed =
     stall !== null &&
     (row.queued_jobs ?? 0) > 0 &&
@@ -550,7 +613,7 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
       `${queue} now, past the ${formatDuration(row.threshold_secs ?? 0)} bound; ${alertAgeText(stall)}`
     );
   }
-  if (row.eligibility_state === "no_eligible_runner") {
+  if (eligibility === "no_eligible_runner") {
     const what = `0 eligible runners${queue ? `, ${queue}` : ""}`;
     if (row.required === true) {
       return make(
@@ -566,6 +629,13 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
         `${what} — whether this pool is on a required path is unknown${row.required_note ? ` (${row.required_note})` : ""}`
       );
     }
+    if (starved) {
+      return make(
+        "alert_incomplete",
+        "alert open · not required",
+        `${what}; no required check runs here, so no merge is blocked, but coord's alert is open: ${alertAgeText(starved)}`
+      );
+    }
     return make(
       "no_runner_not_required",
       "no runner (not required)",
@@ -576,11 +646,24 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
   // answers: the reading DISPROVES it (`alert_contradicted`, "reading
   // clear"), or the reading lacks the figure that would decide it
   // (`alert_incomplete`) — the second is ignorance, never "clear".
-  const noRunnerAlert =
-    (row.open_alerts ?? []).find((a) => a.kind === NO_ELIGIBLE_RUNNER_ALERT) ??
-    null;
+  const noRunnerAlert = openAlertOf(row, NO_ELIGIBLE_RUNNER_ALERT);
   const incomplete: { alert: CiPoolAlertWire; missing: string }[] = [];
   const disproved: CiPoolAlertWire[] = [];
+  if (starved) {
+    if (row.queued_jobs === 0 && eligibility === "eligible") {
+      disproved.push(starved);
+    } else {
+      const missing =
+        eligibility !== "eligible"
+          ? `the eligibility verdict (reads ${eligibility})`
+          : row.queued_jobs === null
+            ? "the queued-job count"
+            : row.oldest_queued_age_secs === null
+              ? "the oldest queued job's age"
+              : `whether a job has started since (${queue}, under the ${formatDuration(POOL_STARVED_AFTER_SECS)} starvation bound)`;
+      incomplete.push({ alert: starved, missing });
+    }
+  }
   if (stall) {
     const disprovesStall =
       row.queued_jobs === 0 ||
@@ -601,12 +684,12 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     }
   }
   if (noRunnerAlert) {
-    if (row.eligibility_state === "eligible") {
+    if (eligibility === "eligible") {
       disproved.push(noRunnerAlert);
     } else {
       incomplete.push({
         alert: noRunnerAlert,
-        missing: `the eligibility verdict (reads ${row.eligibility_state ?? "not reported"})`,
+        missing: `the eligibility verdict (reads ${eligibility})`,
       });
     }
   }
@@ -623,7 +706,7 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     return make(
       "alert_contradicted",
       "alert open · reading clear",
-      `${alertAgeText(firstDisproved)}; the current reading disproves it (${queue || "nothing queued"}, eligibility ${row.eligibility_state ?? "not reported"})`
+      `${alertAgeText(firstDisproved)}; the current reading disproves it (${queue || "nothing queued"}, eligibility ${eligibility})`
     );
   }
   if (
@@ -637,7 +720,7 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
       `${queue} — past the ${formatDuration(row.threshold_secs)} bound; coord has not raised a stall yet`
     );
   }
-  if (row.eligibility_state !== "eligible") {
+  if (eligibility !== "eligible") {
     return make(
       "eligibility_unknown",
       "eligibility unknown",
@@ -1618,7 +1701,7 @@ function deriveCiHealthCore(
     const what =
       s.kind === "no_eligible_runner"
         ? `has 0 eligible runners${m.queued_jobs !== null ? `, ${m.queued_jobs} queued` : ""}${m.oldest_queued_age_secs !== null ? `, oldest ${formatDuration(m.oldest_queued_age_secs)}` : ""}`
-        : `queue stalled${queueSummary(m) ? ` — ${queueSummary(m)}` : ""}`;
+        : `${s.kind === "pool_starved" ? "is starting no jobs" : "queue stalled"}${queueSummary(m) ? ` — ${queueSummary(m)}` : ""}`;
     if (staleRead) {
       return {
         level: "unknown",
