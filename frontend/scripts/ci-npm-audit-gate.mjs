@@ -106,8 +106,10 @@
  * reports a waived pair never goes red for bookkeeping alone.
  * A valid waiver that names no advisory at HEAD is a warning (delete it), and
  * so is a valid waiver within 7 days of its expiry. What does go red is an
- * answer in doubt: when NO waiver, valid or expired, names a pair the audit
- * reported, a run no arm failed has no verdict instead (the audit, below).
+ * answer in doubt, in a run no arm failed: when NO waiver, valid or expired,
+ * names a pair the audit reported, or, whatever the waivers say, when the
+ * control audit does not report its pinned pair. Such a run has no verdict
+ * instead (the audit, below).
  * An absent waivers file at HEAD is an empty list, and the output says so.
  *
  * The audit. A temp dir (under $RUNNER_TEMP when set) holds ONLY the judged
@@ -147,18 +149,18 @@
  * only entries no dependency edge reaches, which npm prunes before an install,
  * and on this lock it changes nothing: each of the 1166 entries of the lock
  * at 17f3e346d is reachable from its root by a dependency edge, so it drops
- * none. An answer emptied some other way is what the waivers' check, below,
- * catches.
+ * none. An answer emptied some other way is what the control audit and the
+ * waivers' check, below, catch.
  * The rest of the environment reaches npm as the runner set it, and the gate
  * keeps it, because a runner behind a proxy needs it to reach the registry:
  * HTTP_PROXY, HTTPS_PROXY and NO_PROXY (npm's @npmcli/agent routes requests
  * through them) and NODE_EXTRA_CA_CERTS (which certificates Node trusts). An
- * answer changed on that path meets the same count and waivers' checks.
+ * answer changed on that path meets the same count, waivers' and control checks.
  * npm audit exits 1 when any vulnerability is at or above `audit-level`
  * (default `low`), so its exit code is NOT the verdict; the parsed report is.
  * An audit that cannot run (registry unreachable, lock unreadable, report
  * unparseable, count check failed) is UNKNOWN, never clean: the gate prints
- * `could not audit: <reason>`, naming the side (the HEAD audit or the BASE
+ * `could not audit: <reason>`, naming the side (the HEAD, BASE or CONTROL
  * audit) and a remedy that fits the cause, lists no advisory, and exits 1.
  * A cause in the registry or the network may pass on a re-run: that audit
  * is tried twice, and the remedy is a re-run. A cause a re-run meets again
@@ -181,8 +183,18 @@
  * re-run; the output names all three. A run an arm failed keeps its verdict:
  * it lists what the audit did report, and a short answer cannot add an
  * advisory. The check stands on any waiver, valid or expired, so it does not
- * lapse on the day the waivers expire; with none, an empty answer reads as a
- * clean tree.
+ * lapse on the day the waivers expire; with none, it has nothing to check.
+ * The control audit does not need a waiver. On a run no arm failed, after
+ * HEAD's audit and BASE's, the gate audits a pinned tree of its own
+ * (CONTROL_FILES: lodash 4.17.20 alone) the same way, and the report must
+ * carry the advisory known against it (CONTROL_PAIR). When it does not, or the
+ * control cannot be audited, the audit source is in doubt and the run has no
+ * verdict (exit 1): a source that answers every tree with a whole count and no
+ * advisory would otherwise pass as clean. The control says nothing about
+ * HEAD's own tree, so the waivers' check stays: it catches a source that
+ * answers the control and not HEAD. The control's report is read for that one
+ * pair only, and never joins HEAD's advisories. A run an arm failed skips it,
+ * for the reason above.
  * The count check: the report's `metadata.dependencies.total` must be at
  * least the number of packages the lock's `packages` map lists (its root and
  * any `link` entry left out); measured equal, 1166 and 1166, at 17f3e346d.
@@ -250,8 +262,9 @@
  *   1  no verdict, which FAILS the gate: the audit could not be performed
  *      (at BASE, only when the absolute arm does not fire: a run it fails
  *      exits 4), or a run no arm failed reported none of the pairs the
- *      waivers name, valid or expired (`could not audit`, UNKNOWN), the
- *      waivers file is not a JSON array,
+ *      waivers name, valid or expired, or had a control audit that could not
+ *      run or did not report its known advisory (`could not audit`, UNKNOWN),
+ *      the waivers file is not a JSON array,
  *      the run budget ran out (RUN_BUDGET_MS), or an unexpected error such as
  *      a failed git read or BASE fetch
  *   2  bad usage, an unresolvable revision, an event sha that is not 40
@@ -298,6 +311,37 @@ export const AUDIT_ARGS = Object.freeze([
   "--include=peer",
   `--registry=${AUDIT_REGISTRY}`,
 ]);
+/**
+ * The control audit's known answer: npm must report this advisory against the
+ * tree CONTROL_FILES pins, or the audit source is in doubt (controlDoubt).
+ * GHSA-35jh-r3h4-6jhm (high, lodash < 4.17.21) was published in 2021. If it is
+ * ever withdrawn or its range moves, every run no arm fails ends with no
+ * verdict until this pair names another (package, version, GHSA).
+ */
+export const CONTROL_PAIR = Object.freeze({ package: "lodash", version: "4.17.20", ghsa: "GHSA-35jh-r3h4-6jhm" });
+/**
+ * The control tree, CONTROL_PAIR's package alone. It is text here, never a
+ * committed package-lock.json, so GitHub's dependency graph never reads a
+ * vulnerable lock in this repo.
+ */
+export const CONTROL_FILES = Object.freeze({
+  "package.json": JSON.stringify({
+    name: "npm-audit-gate-control",
+    version: "1.0.0",
+    private: true,
+    dependencies: { [CONTROL_PAIR.package]: CONTROL_PAIR.version },
+  }),
+  "package-lock.json": JSON.stringify({
+    name: "npm-audit-gate-control",
+    version: "1.0.0",
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      "": { name: "npm-audit-gate-control", version: "1.0.0", dependencies: { [CONTROL_PAIR.package]: CONTROL_PAIR.version } },
+      [`node_modules/${CONTROL_PAIR.package}`]: { version: CONTROL_PAIR.version },
+    },
+  }),
+});
 export const ADVISORY_API = "https://api.github.com/advisories/";
 /**
  * Severities that are NOT judged (moderate, low, info). Every other severity
@@ -853,10 +897,10 @@ export function absoluteArm(head, waivers, now) {
  * expired waiver anchors the check as a valid one does, so the check does
  * not lapse on the day every waiver has expired. Returns the no-verdict
  * message, naming the three remedies, or null when a waived pair is present
- * or the file holds no valid or expired waiver (there is then nothing to
- * check the answer against). runGate asks it of every run no arm failed: a
- * pass, and a run whose diff arm is UNKNOWN because BASE's audit could not
- * run (runGate then keeps that cause beside this one). A run an arm failed
+ * or the file holds no valid or expired waiver (only the control audit,
+ * controlDoubt, then checks the answer). runGate asks it of every run no arm
+ * failed: a pass, and a run whose diff arm is UNKNOWN because BASE's audit
+ * could not run (runGate then keeps that cause beside this one). A run an arm failed
  * lists what the audit did report, and a short answer cannot add an advisory.
  */
 function waivedPairsAbsent(head, waivers, source) {
@@ -1194,12 +1238,14 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
     throw e;
   }
   const listed = lockPackageCount(packages);
+  // The control's lock is text in this script: naming LOCK_FILE for it would send the reader to a file nobody audited.
+  const lockName = label === "control" ? "the control tree's lock" : LOCK_FILE;
   let lastErr;
   for (let attempt = 1; attempt <= 2; attempt++) {
     // A registry 429 or 503 is usually brief: wait before the second attempt rather than retrying into it.
     if (attempt > 1) await pause();
     try {
-      return await auditOnce(files, audit, packages, listed);
+      return await auditOnce(files, audit, packages, listed, lockName);
     } catch (e) {
       if (!(e instanceof AuditUnreadable)) throw e;
       lastErr = e;
@@ -1213,9 +1259,10 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
 /**
  * One attempt of auditWithRetry: npm's report over `files`, its dependency
  * count checked against the `listed` packages of the lock's `packages` map,
- * with each advisory's scope read from that map; or AuditUnreadable.
+ * with each advisory's scope read from that map; or AuditUnreadable, which
+ * calls that lock `lockName`.
  */
-async function auditOnce(files, audit, packages, listed) {
+async function auditOnce(files, audit, packages, listed, lockName) {
   const res = await audit(files);
   if (res.error) {
     // npm missing (ENOENT) or not executable (EACCES) stays so on a re-run; a child killed at its timeout may not.
@@ -1242,7 +1289,7 @@ async function auditOnce(files, audit, packages, listed) {
   // it loads from the lock, not from the registry, so a re-run counts the same.
   if (!(parsed.dependencyCount >= listed)) {
     throw repeating(
-      `the report counts ${parsed.dependencyCount} dependencies but ${LOCK_FILE} lists ${listed} packages, ` +
+      `the report counts ${parsed.dependencyCount} dependencies but ${lockName} lists ${listed} packages, ` +
         "so npm audited some other tree or only part of this one",
     );
   }
@@ -1261,7 +1308,7 @@ function noVerdict(verdict, message, judged = "the tree was not judged, and no a
   };
 }
 
-/** Why a run the waivers' check ends lists nothing, though its arms ran. */
+/** Why a run the waivers' check or the control audit ends lists nothing, though its arms ran. */
 const WITHHELD = "the pass is withheld because the audit's answer is in doubt, so no advisory is listed";
 
 /** Which arms ran in a run no arm failed: the absolute arm always; the diff arm ran, was skipped, or is UNKNOWN. */
@@ -1272,17 +1319,50 @@ function armsThatRan(diff, diffUnknownWhy) {
 }
 
 /**
- * The message for an AuditUnreadable `e` on `side` ("head" or "base"), with the
- * remedy that fits it: a re-run, or, for a refusal a re-run meets again, fixing
- * its cause (HEAD) or judging by hand what the change introduces (BASE).
+ * The message for an AuditUnreadable `e` on `side` ("head", "base" or
+ * "control"), with the remedy that fits it: a re-run, or, for a refusal a
+ * re-run meets again, fixing its cause (HEAD), judging by hand what the change
+ * introduces (BASE), or fixing its cause or repinning the control (CONTROL).
  */
 function couldNotAudit(e, side) {
-  const remedy = !e.repeats
-    ? "re-run the job, and if the npm registry is down, wait for it"
-    : side === "base"
-      ? "a re-run meets the same refusal, so the diff arm cannot be judged against this BASE: a person judges what this change introduces"
-      : "a re-run meets the same refusal, so fix what it names first";
+  const repeats = {
+    head: "fix what it names first",
+    base: "the diff arm cannot be judged against this BASE: a person judges what this change introduces",
+    control: "fix what it names, or repin CONTROL_FILES/CONTROL_PAIR in the script if the control itself is at fault",
+  };
+  const remedy = e.repeats
+    ? `a re-run meets the same refusal, so ${repeats[side]}`
+    : "re-run the job, and if the npm registry is down, wait for it";
   return `could not audit: ${e.message} (UNKNOWN; ${remedy})`;
+}
+
+/**
+ * The control audit of a run no arm failed: npm audits CONTROL_FILES as it
+ * audited HEAD, and must report CONTROL_PAIR. Logs that it did and returns
+ * null, or returns { verdict, message }, the no-verdict answer. Its report is
+ * read here for that pair and goes nowhere else.
+ */
+async function controlDoubt(audit, log, pause) {
+  const tree = `${CONTROL_PAIR.package} ${CONTROL_PAIR.version}`;
+  const pair = `${CONTROL_PAIR.package} ${CONTROL_PAIR.ghsa}`;
+  let reported;
+  try {
+    reported = await auditWithRetry(CONTROL_FILES, audit, log, "control", pause);
+  } catch (e) {
+    if (!(e instanceof AuditUnreadable)) throw e;
+    return { verdict: "unknown", message: `${couldNotAudit(e, "control")}; the control tree (${tree}) must report ${pair}` };
+  }
+  if ([...reported.values()].some((a) => names(CONTROL_PAIR, a))) {
+    log(`npm-audit-gate: control audit (${tree}) reported ${pair}: the audit source answers`);
+    return null;
+  }
+  return {
+    verdict: "control-pair-absent",
+    message:
+      `could not audit: the control audit (${tree}) reported ${reported.size} advisories and not ${pair}, which is known against it, ` +
+      "so an audit that reports nothing cannot be told from a clean tree. Re-run the job; if it ends here again, check whether that " +
+      "advisory was withdrawn or its range moved, and repin CONTROL_FILES/CONTROL_PAIR in the script",
+  };
 }
 
 /**
@@ -1319,14 +1399,16 @@ export async function runGate({
     const unreadableDates = await readDates(headAdvisories, diff, waivers, readDate);
     const absolute = absoluteArm(headAdvisories, waivers, now);
     const result = decide({ diff, absolute, head: headAdvisories, now, diffSkippedWhy, diffUnknownWhy, unreadableDates, waiversNote });
-    // Only a run no arm failed is checked against the waivers: a run an arm failed lists what the audit did report.
-    const absent = result.fired.length ? null : waivedPairsAbsent(headAdvisories, waivers, waiversSource);
-    if (!absent) return result;
-    // A run whose diff arm is UNKNOWN (BASE's audit could not run) keeps that cause beside this one.
-    const baseToo = diffUnknownWhy ? `; separately, ${diffUnknownWhy}` : "";
-    return noVerdict("waived-pairs-absent", `${absent}${baseToo}`, `${armsThatRan(diff, diffUnknownWhy)}; ${WITHHELD}`);
+    // Only a run no arm failed has its answer checked: a run an arm failed lists what the audit did report.
+    if (result.fired.length) return result;
+    const control = await controlDoubt(audit, log, pause);
+    const absent = waivedPairsAbsent(headAdvisories, waivers, waiversSource);
+    if (!control && !absent) return result;
+    // Every cause is kept, a diff arm that is UNKNOWN (BASE's audit could not run) among them.
+    const causes = [control?.message, absent, diffUnknownWhy].filter(Boolean).join("; separately, ");
+    return noVerdict(control?.verdict ?? "waived-pairs-absent", causes, `${armsThatRan(diff, diffUnknownWhy)}; ${WITHHELD}`);
   } catch (e) {
-    // Only HEAD's audit ends the run here: one at BASE leaves HEAD's read (runAudits).
+    // Only HEAD's audit ends the run here: one at BASE leaves HEAD's read (runAudits), and the control's is answered in controlDoubt.
     if (!(e instanceof AuditUnreadable)) throw e;
     return noVerdict("unknown", couldNotAudit(e, "head"));
   }

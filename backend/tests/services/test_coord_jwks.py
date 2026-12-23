@@ -18,6 +18,8 @@ serialize the public side into a coord-shaped JWKS, stub
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import time
 from typing import Any
@@ -25,6 +27,7 @@ from typing import Any
 import httpx
 import jwt as pyjwt
 import pytest
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -285,25 +288,26 @@ async def test_a_header_naming_another_algorithm_for_coords_key_is_invalid(
     assert "verification failed" in str(exc_info.value).lower()
 
 
-#: Bearers whose unverified header PyJWT cannot read, and the error it lets
-#: out of its parse for each: 50,000 unclosed ``[``, past every platform's C
-#: recursion limit inside ``json.loads``, and a lone surrogate, which a JSON
-#: body (the relay's grant) can carry and encoding refuses.
-_HEADERS_PYJWT_LETS_AN_ERROR_OUT_OF = [
+#: Bearers whose unverified header PyJWT cannot read, and the error its parse
+#: raises for each: 50,000 unclosed ``[``, past every platform's C recursion
+#: limit inside ``json.loads`` (a bare ``RecursionError`` in PyJWT 2.13, a
+#: ``DecodeError`` in the locked 2.15), and a lone surrogate, which a JSON body
+#: (the relay's grant) can carry and encoding refuses.
+_HEADERS_PYJWT_CANNOT_READ = [
     pytest.param(
-        f"{_b64url_no_pad(b'[' * 50_000)}.e30.c2ln", RecursionError, id="nested"
+        f"{_b64url_no_pad(b'[' * 50_000)}.e30.c2ln", pyjwt.DecodeError, id="nested"
     ),
     pytest.param("\ud800.e30.c2ln", UnicodeEncodeError, id="lone-surrogate"),
 ]
 
 
-@pytest.mark.parametrize(("token", "escapes_as"), _HEADERS_PYJWT_LETS_AN_ERROR_OUT_OF)
+@pytest.mark.parametrize(("token", "escapes_as"), _HEADERS_PYJWT_CANNOT_READ)
 @pytest.mark.asyncio
 async def test_a_header_pyjwt_cannot_read_is_invalid_and_names_no_family(
     token: str, escapes_as: type[Exception]
 ) -> None:
-    """PyJWT lets these two errors out of its header parse, and each reached
-    every caller as a 500: the client-telemetry window, which anyone can call,
+    """Each of these errors has left PyJWT's header parse unwrapped, and
+    reached every caller as a 500: the client-telemetry window, which anyone can call,
     the device dependency, the memory routes, the overview's family check and
     the relay's grant. Each is a token that does not parse."""
     from app.services.coord_jwks import kid_outside_coord_family
@@ -358,6 +362,49 @@ async def test_an_rs256_key_in_the_jwks_still_verifies_its_own_tokens() -> None:
 
     claims = await client.verify_token(token)
     assert claims["sub_type"] == "device"
+
+
+def _mutated_pem(private: rsa.RSAPrivateKey) -> bytes:
+    """An RSA public key's PEM with CRLF line endings and extra whitespace: the
+    same key to a PEM parser, other bytes to a check that looks for the PEM."""
+    pem = private.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    return b" \r\n" + pem.replace(b"\n", b" \r\n") + b"\r\n "
+
+
+def _hs256_token(secret: bytes, kid: str) -> str:
+    """An HS256 token signed by hand, as an attacker would: ``pyjwt.encode``
+    itself refuses a PEM as an HMAC secret."""
+    header = _b64url_no_pad(json.dumps({"alg": "HS256", "kid": kid}).encode())
+    payload = _b64url_no_pad(json.dumps(_coord_claims()).encode())
+    signed = f"{header}.{payload}"
+    signature = hmac.new(secret, signed.encode(), hashlib.sha256).digest()
+    return f"{signed}.{_b64url_no_pad(signature)}"
+
+
+@pytest.mark.asyncio
+async def test_an_hs256_token_signed_with_an_rs256_public_key_is_refused() -> None:
+    """Algorithm confusion against the served key (GHSA-ffc3-869f-jxw9's
+    shape): the public key is public, so an HMAC keyed on its PEM proves
+    nothing, however the PEM's whitespace is mutated."""
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = RSAAlgorithm.to_jwk(private.public_key(), as_dict=True)
+    jwk.update({"kid": "coord-rsa-v1", "alg": "RS256", "use": "sig"})
+    client = _FakeClient(jwks={"keys": [jwk]})
+
+    with pytest.raises(CoordTokenInvalidError, match="token verification failed"):
+        await client.verify_token(_hs256_token(_mutated_pem(private), "coord-rsa-v1"))
+
+
+def test_the_locked_pyjwt_refuses_a_whitespace_mutated_pem_as_an_hmac_secret() -> None:
+    """The library guard GHSA-ffc3-869f-jxw9 bypassed. ``algorithms`` admits
+    both families here, the misuse the guard exists for; the verifiers above
+    never do that."""
+    pem = _mutated_pem(rsa.generate_private_key(public_exponent=65537, key_size=2048))
+
+    with pytest.raises(pyjwt.InvalidKeyError):
+        pyjwt.decode(_hs256_token(pem, "k"), pem, algorithms=["HS256", "RS256"])
 
 
 def _private_signing_key(algorithm: str) -> Any:
@@ -421,7 +468,7 @@ async def test_a_jwks_key_coord_does_not_sign_with_is_refused() -> None:
         ({"kty": "OKP", "crv": "X25519", "x": "AAAA"}, "InvalidKeyError"),
         ({"kty": "ZZZ"}, "InvalidKeyError"),
         ({"kty": "OKP", "crv": "Ed25519", "x": "AAAA"}, "InvalidKeyError"),
-        ({"kty": "RSA", "n": "AQAB", "e": "AQAB"}, "ValueError"),
+        ({"kty": "RSA", "n": "AQAB", "e": "AQAB"}, "InvalidKeyError"),
         ({"kty": "OKP", "crv": "Ed25519", "x": "AAAA", "alg": "HS999"}, "PyJWKError"),
         (
             {"kty": "OKP", "crv": "Ed25519", "x": "AAAA", "alg": "none"},
@@ -436,7 +483,7 @@ async def test_a_jwks_key_no_token_can_verify_with_is_invalid(
     unusable: dict[str, Any], raised_by: str
 ) -> None:
     """Each error PyJWK raises for a key it cannot use is a refusal of the
-    token, never the 500 an uncaught ``InvalidKeyError``, ``ValueError``,
+    token, never the 500 an uncaught ``InvalidKeyError``,
     ``NotImplementedError``, ``TypeError`` or ``KeyError`` would be at every
     caller."""
     private, _ = _ed25519_keypair()
@@ -460,9 +507,10 @@ async def test_no_malformed_jwks_key_raises_past_verify_token() -> None:
     and each RSA and EC key with both of its key-material fields set to every
     pair of those values (867 more), down to the EC point check: every one is
     a refusal of the token. An error that escaped ``verify_token`` would be a
-    500 at every caller, and the list above names the five PyJWK raises; this
-    sweep is what says a key PyJWK cannot load raises no sixth. A key it does
-    load, carrying its private half, is the test above's."""
+    500 at every caller, and the list above names the errors PyJWK raises; this
+    sweep is what says a key PyJWK cannot load raises nothing ``verify_token``
+    does not catch. A key it does load, carrying its private half, is the test
+    above's."""
     private, _ = _ed25519_keypair()
     token = pyjwt.encode(
         _coord_claims(),

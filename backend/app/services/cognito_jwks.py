@@ -71,10 +71,11 @@ _MAX_KID_CHARS = 64
 
 # What reading a token's unverified header can raise for a bearer the caller
 # chose, as in `coord_jwks`: PyJWT answers most malformed headers with
-# ``InvalidTokenError``, but lets ``json.loads``'s ``RecursionError`` (a header
-# nested past the interpreter's C recursion limit, a bearer of a few KB) and
-# encoding's ``UnicodeEncodeError`` (a lone surrogate, a ``ValueError``) leave
-# as they are. Either is a token that does not parse, never a 500.
+# ``InvalidTokenError``, but lets encoding's ``UnicodeEncodeError`` (a lone
+# surrogate, a ``ValueError``) leave as it is, and up to 2.13 also let
+# ``json.loads``'s ``RecursionError`` (a header nested past the interpreter's C
+# recursion limit, a bearer of a few KB). Either is a token that does not
+# parse, never a 500.
 _UNPARSEABLE_HEADER_ERRORS = (InvalidTokenError, ValueError, RecursionError)
 
 # Cap on PyJWT's text where a refused header's error reaches an exception
@@ -347,8 +348,8 @@ class CognitoJWKSClient:
             raise CognitoTokenInvalidError(f"no JWK with kid={kid!r} in Cognito JWKS")
 
         # PyJWK refuses a key it cannot load with more than PyJWKError: an
-        # InvalidKeyError, a ValueError, a TypeError, a KeyError or a
-        # NotImplementedError, as `coord_jwks.verify_token` lists, and a
+        # InvalidKeyError, a TypeError, a KeyError, a NotImplementedError or (up
+        # to PyJWT 2.13) a ValueError, as `coord_jwks.verify_token` lists, and a
         # RecursionError when the text naming an entry nested deeper than the C
         # stack can repr overflows it. Each is a key no token verifies with, so
         # each refuses the token rather than answering it 500. Some of those

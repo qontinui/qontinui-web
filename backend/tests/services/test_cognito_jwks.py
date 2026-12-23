@@ -237,7 +237,7 @@ async def test_verify_malformed_token_rejected() -> None:
         pytest.param(
             base64.urlsafe_b64encode(b"[" * 50_000).rstrip(b"=").decode("ascii")
             + ".e30.c2ln",
-            RecursionError,
+            pyjwt.DecodeError,
             id="nested",
         ),
         pytest.param("\ud800.e30.c2ln", UnicodeEncodeError, id="lone-surrogate"),
@@ -247,11 +247,12 @@ async def test_verify_malformed_token_rejected() -> None:
 async def test_a_header_pyjwt_cannot_read_is_invalid(
     token: str, escapes_as: type[Exception]
 ) -> None:
-    """PyJWT lets ``json.loads``'s ``RecursionError`` (a header nested past the
-    C recursion limit) and encoding's ``UnicodeEncodeError`` (a lone surrogate,
-    which ``/identities/link``'s JSON ``id_token`` can carry) out of its header
-    parse. Neither caller catches either, so each was a 500 on every route that
-    signs a person in. Each is a token that does not parse."""
+    """PyJWT 2.13 let ``json.loads``'s ``RecursionError`` (a header nested past
+    the C recursion limit; a ``DecodeError`` in the locked 2.15) and encoding's
+    ``UnicodeEncodeError`` (a lone surrogate, which ``/identities/link``'s JSON
+    ``id_token`` can carry) out of its header parse. Neither caller catches
+    either, so each was a 500 on every route that signs a person in. Each is a
+    token that does not parse."""
     with pytest.raises(escapes_as):
         pyjwt.get_unverified_header(token)  # what the verifier must catch
     _, jwk = _rsa_keypair()

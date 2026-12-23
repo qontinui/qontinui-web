@@ -468,35 +468,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/download-analytics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Download Analytics
-         * @description Get runner download analytics.
-         *
-         *     Returns aggregated download statistics including:
-         *     - Total downloads and unique downloaders
-         *     - Downloads by country, platform, browser
-         *     - Daily download trends
-         *     - UTM campaign attribution
-         *
-         *     Query params:
-         *         - days: Number of days to look back (default 30)
-         */
-        get: operations["api_v1_admin_download_analytics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/health/blacklist": {
         parameters: {
             query?: never;
@@ -63752,37 +63723,6 @@ export interface operations {
                 "application/json": components["schemas"]["OverlordLabelRequest"];
             };
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_admin_download_analytics_get: {
-        parameters: {
-            query?: {
-                days?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

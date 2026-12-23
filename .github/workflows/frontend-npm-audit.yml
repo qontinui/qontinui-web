@@ -59,12 +59,13 @@ jobs:
     # time left, and a run cut short that way ends with exit 1, no verdict,
     # which is red (a date read already in flight keeps its own 20 s bound).
     # Its own bounds alone can pass 20 min: each npm audit attempt is killed
-    # at 180 s and tried twice with a 15 s pause, for HEAD and for BASE (12.5
-    # min at worst); each advisory date read is bounded at 20 s, tried twice
-    # with a 3 s pause, 6 at a time (about 5 min if all 37 waived advisories
-    # lost their waivers at once); each git call is bounded at 3 min, and
-    # resolving BASE makes at most seven fetches and one `git ls-remote`. This
-    # cap sits above the budget, with room for checkout and setup-node,
+    # at 180 s and tried twice with a 15 s pause, for HEAD, for BASE and for
+    # the control tree a run no arm failed audits last (18.75 min at worst,
+    # inside the budget on their own); each advisory date read is bounded at
+    # 20 s, tried twice with a 3 s pause, 6 at a time (about 5 min for 37
+    # advisories, the most this file's waivers have covered); each git call is
+    # bounded at 3 min, and resolving BASE makes at most seven fetches and one
+    # `git ls-remote`. This cap sits above the budget, with room for checkout and setup-node,
     # because a job killed here concludes `cancelled`, which coord's main
     # baseline does not read as red. NO run of this job has been measured yet
     # (it is new): re-size the cap and the budget from measured runs.

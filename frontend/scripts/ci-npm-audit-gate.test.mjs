@@ -30,6 +30,8 @@ import {
   AUDIT_REGISTRY,
   AUDIT_RETRY_DELAY_MS,
   AuditUnreadable,
+  CONTROL_FILES,
+  CONTROL_PAIR,
   DATE_RETRY_DELAY_MS,
   DATE_TIMEOUT_MS,
   EXIT,
@@ -140,6 +142,9 @@ function lockOf(names, marker = "", flags = {}) {
     },
   });
 }
+/** npm's answer over the control tree when the audit source answers: the pinned pair, one dependency. */
+const CONTROL_REPORT = report([high("lodash", "GHSA-35jh-r3h4-6jhm")], 1);
+const isControl = (lockText) => lockText === CONTROL_FILES["package-lock.json"];
 const LOCK_A = lockOf(["left-pad", "lodash"], "A");
 const LOCK_B = lockOf(["left-pad", "lodash"], "B");
 
@@ -148,15 +153,19 @@ function waiver(ghsa, pkg, extra = {}) {
   return { ghsa, package: pkg, scope: "prod", reason: "a fixture advisory; fixed by phase 3", expires: daysAhead(10), plan: PLAN, phase: 3, ...extra };
 }
 
-/** A fake repo at BASE and HEAD, an audit stub keyed by lock content, and a date stub keyed by GHSA. */
-function harness({ baseLock = LOCK_A, headLock = LOCK_A, audits, waivers, dates = {}, now = NOW }) {
+/**
+ * A fake repo at BASE and HEAD, an audit stub keyed by lock content, and a date
+ * stub keyed by GHSA. The control audit is answered apart, by `controlAudit(n)`
+ * or CONTROL_REPORT, so `audited` and an audit's call number count HEAD and BASE only.
+ */
+function harness({ baseLock = LOCK_A, headLock = LOCK_A, audits, waivers, dates = {}, now = NOW, controlAudit = () => ({ stdout: CONTROL_REPORT }) }) {
   const tree = (lock) => (lock === null ? { [MANIFEST_FILE]: PKG } : { [MANIFEST_FILE]: PKG, [LOCK_FILE]: lock });
   const head = tree(headLock);
   if (waivers !== undefined) head[WAIVERS_FILE] = typeof waivers === "string" ? waivers : JSON.stringify(waivers);
   // Files answer by sha only, as resolveRev names them: a read by the symbolic
   // rev finds nothing, so every test pins that the gate reads by sha.
   const bySha = { "sha-BASE": tree(baseLock), "sha-HEAD": head };
-  const h = { audited: [], dateCalls: [], logs: [], pauses: 0, reads: [] };
+  const h = { audited: [], controlAudited: [], dateCalls: [], logs: [], pauses: 0, reads: [] };
   h.deps = {
     base: "BASE",
     head: "HEAD",
@@ -167,6 +176,10 @@ function harness({ baseLock = LOCK_A, headLock = LOCK_A, audits, waivers, dates 
       return bySha[rev]?.[path] ?? null;
     },
     audit: (files) => {
+      if (isControl(files["package-lock.json"])) {
+        h.controlAudited.push(files);
+        return controlAudit(h.controlAudited.length);
+      }
       h.audited.push(files);
       const out = audits[files["package-lock.json"]];
       return typeof out === "function" ? out(h.audited.length) : { stdout: out };
@@ -569,18 +582,18 @@ describe("arm 5 — an advisory inside its grace warns and passes", () => {
   });
 
   it("lets `updated` extend the grace, but never past 14 days after `created`", async () => {
-    const at = async (created, updated) =>
+    const exitAt = async (created, updated) =>
       (await runGate(unchanged(report([high("left-pad")]), undefined, { [G.a]: { created: daysAgo(created), updated: daysAgo(updated) } }).deps)).exitCode;
-    expect(await at(10, 2)).toBe(EXIT.pass); // updated + 7 = 5 days from now; created + 14 = 4 days from now
-    expect(await at(15, 1)).toBe(EXIT.absolute); // created + 14 passed a day ago, however recent the update
-    expect(await at(9, 9)).toBe(EXIT.absolute); // no update: created + 7 passed 2 days ago
+    expect(await exitAt(10, 2)).toBe(EXIT.pass); // updated + 7 = 5 days from now; created + 14 = 4 days from now
+    expect(await exitAt(15, 1)).toBe(EXIT.absolute); // created + 14 passed a day ago, however recent the update
+    expect(await exitAt(9, 9)).toBe(EXIT.absolute); // no update: created + 7 passed 2 days ago
   });
 
   it("keeps an advisory in grace through the last instant of its window, and fails it one millisecond later", async () => {
-    const at = async (now) =>
+    const exitAt = async (now) =>
       (await runGate(harness({ audits: { [LOCK_A]: report([high("left-pad")]) }, dates: { [G.a]: { created: daysAgo(7), updated: null } }, now }).deps)).exitCode;
-    expect(await at(NOW)).toBe(EXIT.pass);
-    expect(await at(new Date(NOW.getTime() + 1))).toBe(EXIT.absolute);
+    expect(await exitAt(NOW)).toBe(EXIT.pass);
+    expect(await exitAt(new Date(NOW.getTime() + 1))).toBe(EXIT.absolute);
   });
 });
 
@@ -770,8 +783,171 @@ describe("arm 6b — an audit that reports none of the waived pairs is UNKNOWN, 
     expect(anchored.exitCode).toBe(EXIT.pass);
   });
 
-  it("stands on a waiver: with none, valid or expired, an empty answer reads as a clean tree (the documented limit)", async () => {
-    expect((await runGate(unchanged(report([]), []).deps)).exitCode).toBe(EXIT.pass);
+  it("stands on a waiver: with none, valid or expired, an empty answer for HEAD passes on the control audit alone", async () => {
+    const h = unchanged(report([]), []);
+    expect((await runGate(h.deps)).exitCode).toBe(EXIT.pass);
+    expect(h.controlAudited).toHaveLength(1);
+  });
+});
+
+describe("arm 6c — the control audit: a source that does not report a known advisory gives no verdict", () => {
+  const CONTROL_LOG = "npm-audit-gate: control audit (lodash 4.17.20) reported lodash GHSA-35jh-r3h4-6jhm: the audit source answers";
+  const SHORT = () => ({ stdout: report([], 1) });
+  /** HEAD unchanged from BASE, its audit `headReport`, with the control answered by `controlAudit`. */
+  const withControl = (headReport, controlAudit, waivers) => harness({ audits: { [LOCK_A]: headReport }, waivers, controlAudit });
+
+  it("pins lodash 4.17.20 and GHSA-35jh-r3h4-6jhm, in a lock the gate's own checks accept", () => {
+    // Literals: read from the constants, the expected values would move with them.
+    expect(CONTROL_PAIR).toEqual({ package: "lodash", version: "4.17.20", ghsa: "GHSA-35jh-r3h4-6jhm" });
+    expect(Object.keys(CONTROL_FILES).sort()).toEqual(["package-lock.json", "package.json"]);
+    expect(JSON.parse(CONTROL_FILES["package.json"]).dependencies).toEqual({ lodash: "4.17.20" });
+    expect(JSON.parse(CONTROL_FILES["package-lock.json"]).lockfileVersion).toBe(3);
+    const packages = parseLock(CONTROL_FILES["package-lock.json"]);
+    expect(packages["node_modules/lodash"].version).toBe("4.17.20");
+    expect(lockPackageCount(packages)).toBe(1);
+  });
+
+  it("with the pair reported, judges HEAD as before, logs that the source answers, and keeps the control's advisory out of the result", async () => {
+    const h = unchanged(report([]));
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(EXIT.pass);
+    expect(h.controlAudited).toEqual([CONTROL_FILES]);
+    expect(h.logs.filter((l) => l.includes("control audit"))).toEqual([CONTROL_LOG]);
+    expect(h.dateCalls).toEqual([]);
+    expect([...r.lines, ...r.annotations].join("\n")).not.toContain("GHSA-35jh-r3h4-6jhm");
+  });
+
+  it("audits the control last, after HEAD and BASE", async () => {
+    const h = changed(report([]), report([]));
+    const order = [];
+    const audit = (files) => {
+      const lock = files["package-lock.json"];
+      order.push(isControl(lock) ? "control" : lock === LOCK_B ? "head" : "base");
+      return h.deps.audit(files);
+    };
+    expect((await runGate({ ...h.deps, audit })).exitCode).toBe(EXIT.pass);
+    expect(order).toEqual(["head", "base", "control"]);
+  });
+
+  it.each([
+    ["no advisory", SHORT, 0],
+    ["another advisory of the same package", () => ({ stdout: report([high("lodash", G.a)], 1) }), 1],
+    ["the pinned advisory under another package", () => ({ stdout: report([high("lodash-es", "GHSA-35jh-r3h4-6jhm")], 1) }), 1],
+  ])("with a whole control report that carries %s, ends with no verdict naming the control and its pair", async (_label, controlAudit, size) => {
+    const h = withControl(report([]), controlAudit);
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(1);
+    expect(r.verdict).toBe("control-pair-absent");
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0]).toContain(
+      `could not audit: the control audit (lodash 4.17.20) reported ${size} advisories and not lodash GHSA-35jh-r3h4-6jhm, which is known against it`,
+    );
+    expect(r.lines[0]).toContain("repin CONTROL_FILES/CONTROL_PAIR in the script");
+    expect(r.lines[0]).toContain("the absolute arm ran and fired on nothing, and the diff arm was skipped; the pass is withheld");
+    expect(r.annotations).toEqual([expect.stringMatching(/^::error title=npm audit gate::could not audit: the control audit/)]);
+    expect(h.logs).not.toContain(CONTROL_LOG);
+  });
+
+  it("with a control audit that cannot run, tries it twice and ends with no verdict naming the CONTROL audit", async () => {
+    const h = withControl(report([]), () => spawnError("ETIMEDOUT"));
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(1);
+    expect(r.verdict).toBe("unknown");
+    expect(h.controlAudited).toHaveLength(2);
+    expect(h.pauses).toBe(1);
+    expect(r.lines[0]).toContain(
+      "could not audit: npm did not run: spawnSync npm ETIMEDOUT (the CONTROL audit) (UNKNOWN; re-run the job, and if the npm registry is down, wait for it); " +
+        "the control tree (lodash 4.17.20) must report lodash GHSA-35jh-r3h4-6jhm",
+    );
+  });
+
+  it("with a control refusal a re-run meets again, tries it once and says to fix its cause or repin the control", async () => {
+    const h = withControl(report([]), () => ({ stdout: OTHER_SHAPE }));
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(1);
+    expect(h.controlAudited).toHaveLength(1);
+    expect(r.lines[0]).toContain("(the CONTROL audit) (UNKNOWN; a re-run meets the same refusal, so fix what it names, or repin CONTROL_FILES/CONTROL_PAIR in the script if the control itself is at fault)");
+  });
+
+  it("with a control count short of the control's lock, names that lock and not HEAD's", async () => {
+    const h = withControl(report([]), () => ({ stdout: report([], 0) }));
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(1);
+    expect(r.verdict).toBe("unknown");
+    expect(h.controlAudited).toHaveLength(1);
+    expect(r.lines[0]).toContain("the report counts 0 dependencies but the control tree's lock lists 1 packages");
+    expect(r.lines[0]).not.toContain(LOCK_FILE);
+  });
+
+  it("withholds the pass even when HEAD reports a waived pair: the waivers' check does not stand in for the control", async () => {
+    const h = withControl(report([high("left-pad")]), SHORT, [waiver(G.a, "left-pad")]);
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(1);
+    expect(r.verdict).toBe("control-pair-absent");
+    expect(h.controlAudited).toHaveLength(1);
+    expect(r.lines[0]).not.toContain("separately");
+  });
+
+  it("lets a control that answers on its second attempt pass the run", async () => {
+    const r = await runGate(withControl(report([]), (n) => ({ stdout: n === 1 ? "" : CONTROL_REPORT })).deps);
+    expect(r.exitCode).toBe(EXIT.pass);
+  });
+
+  it("does not run when an arm fired: that run keeps its verdict", async () => {
+    for (const h of [
+      withControl(report([high("left-pad")]), SHORT),
+      harness({ headLock: LOCK_B, audits: { [LOCK_A]: report([]), [LOCK_B]: report([high("left-pad")]) }, dates: { [G.a]: { created: daysAgo(1), updated: null } }, controlAudit: SHORT }),
+    ]) {
+      expect([EXIT.absolute, EXIT.diff]).toContain((await runGate(h.deps)).exitCode);
+      expect(h.controlAudited).toEqual([]);
+    }
+  });
+
+  it("does not run when HEAD's audit cannot be read: that cause ends the run", async () => {
+    const h = withControl("{not json", SHORT);
+    expect((await runGate(h.deps)).lines[0]).toContain("(the HEAD audit)");
+    expect(h.controlAudited).toEqual([]);
+  });
+
+  it("joins the waivers' check and an unreadable BASE to the control's cause, the control first", async () => {
+    const h = harness({ headLock: LOCK_B, audits: { [LOCK_A]: "{not json", [LOCK_B]: report([]) }, waivers: [waiver(G.a, "left-pad")], controlAudit: SHORT });
+    const r = await runGate(h.deps);
+    expect(r.exitCode).toBe(1);
+    expect(r.verdict).toBe("control-pair-absent");
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0]).toMatch(
+      /could not audit: the control audit .*; separately, could not audit: the audit at HEAD reported 0 advisories .*; separately, could not audit: .*\(the BASE audit\)/,
+    );
+  });
+
+  it("keeps the waivers' check beside a control that answers: it alone sees a short answer for HEAD's own tree", async () => {
+    const h = unchanged(report([]), [waiver(G.a, "left-pad")]);
+    expect((await runGate(h.deps)).verdict).toBe("waived-pairs-absent");
+    expect(h.logs).toContain(CONTROL_LOG);
+  });
+
+  it("lets RunOutOfTime under the control audit end the run as itself", async () => {
+    const spent = new RunOutOfTime("the gate's 20-minute run budget ran out before npm audit; no verdict");
+    const h = withControl(report([]), () => {
+      throw spent;
+    });
+    expect(await runGate(h.deps).catch((e) => e)).toBe(spent);
+  });
+
+  it("main() fails the run (exit 1) when npm answers every tree with a whole count and no advisory, and passes when the control is reported", async () => {
+    const tree = { [MANIFEST_FILE]: PKG, [LOCK_FILE]: LOCK_A };
+    const run = async (controlOut) => {
+      const { spawn } = fakeSpawn(tree, report([]), controlOut);
+      const out = [];
+      const code = await main(["--no-base"], { spawn, env: { PATH: "/bin" }, write: (t) => out.push(t), fetch: datesFetch() });
+      return { code, text: out.join("") };
+    };
+    const empty = await run(report([]));
+    expect(empty.code).toBe(1);
+    expect(empty.text).toContain("could not audit: the control audit (lodash 4.17.20) reported 0 advisories");
+    const answered = await run();
+    expect(answered.code).toBe(0);
+    expect(answered.text).toContain(`${CONTROL_LOG}\n`);
   });
 });
 
@@ -925,8 +1101,8 @@ describe("the remedy a could-not-audit line gives — a re-run, or, for a refusa
     ["a report of another shape, with npm stderr", { audits: { [LOCK_A]: () => ({ stdout: OTHER_SHAPE, stderr: "npm warn config" }) } }, 1],
     ["a high advisory with no GHSA", { audits: { [LOCK_A]: NO_GHSA() } }, 1],
     ["a count short of the lock's", { audits: { [LOCK_A]: report([], 1) } }, 1],
-    ["npm missing (ENOENT)", { audits: { [LOCK_A]: () => spawnError("ENOENT") } }, 1],
-    ["npm not executable (EACCES)", { audits: { [LOCK_A]: () => spawnError("EACCES") } }, 1],
+    ["npm missing", { audits: { [LOCK_A]: () => spawnError("ENOENT") } }, 1],
+    ["npm not executable", { audits: { [LOCK_A]: () => spawnError("EACCES") } }, 1],
     ["npm's EOVERRIDE, an override that changes a direct dependency's spec", { audits: { [LOCK_A]: () => ({ status: 1, stdout: EOVERRIDE_STDOUT, stderr: EOVERRIDE_STDERR }) } }, 1],
   ])("tries %s once, and at HEAD tells the reader to fix it, not to re-run", async (_label, opts, attempts) => {
     const h = harness(opts);
@@ -1668,11 +1844,16 @@ describe("output sanitizing — no value can forge a workflow command", () => {
 
 // ================================================================== main
 
-/** A spawn stand-in answering the git reads main() makes, and npm with `npmOut`. */
-function fakeSpawn(tree, npmOut) {
+/** What npm prints for the tree in its cwd: `controlOut` for the control's lock, else `npmOut`. npm audit exits 1 when it finds advisories; the gate reads the report, not the code. */
+function npmAnswer(opts, npmOut, controlOut = CONTROL_REPORT) {
+  return { status: 1, stdout: isControl(readFileSync(join(opts.cwd, "package-lock.json"), "utf8")) ? controlOut : npmOut, stderr: "" };
+}
+
+/** A spawn stand-in answering the git reads main() makes, and npm by npmAnswer(). An npm call records the lock it ran over. */
+function fakeSpawn(tree, npmOut, controlOut) {
   const calls = [];
   const spawn = (cmd, args = [], opts = {}) => {
-    calls.push({ cmd, args, opts });
+    calls.push({ cmd, args, opts, ...(cmd === "git" ? {} : { lock: readFileSync(join(opts.cwd, "package-lock.json"), "utf8") }) });
     if (cmd === "git") {
       if (args[0] === "rev-parse") return { status: 0, stdout: `${"a".repeat(40)}\n`, stderr: "" };
       if (args[0] === "ls-tree") return { status: 0, stdout: tree[args.at(-1)] == null ? "" : `100644 blob x\t${args.at(-1)}\0`, stderr: "" };
@@ -1680,8 +1861,7 @@ function fakeSpawn(tree, npmOut) {
       // Real git exits 128 (129 for a usage error) on a command it cannot run; 1 is a negative answer the module acts on.
       return { status: 128, stdout: "", stderr: `unexpected git ${args[0]}` };
     }
-    // npm audit exits 1 when it finds advisories; the gate reads the report, not the code.
-    return { status: 1, stdout: npmOut, stderr: "" };
+    return npmAnswer(opts, npmOut, controlOut);
   };
   return { spawn, calls };
 }
@@ -1724,7 +1904,7 @@ describe("main — the CLI", () => {
     const text = out.join("");
     expect(text).toContain("waivers are read from local.json (--waivers, a local evidence door)");
     expect(text).toContain(`owner ${PLAN} phase 3`);
-    const npm = calls.find((c) => c.cmd !== "git");
+    const npm = calls.find((c) => c.lock === LOCK_A);
     expect(Object.keys(npm.opts.env).filter((k) => /^(npm_config_|node_env$|github_token$)/i.test(k)).sort()).toEqual([
       "npm_config_globalconfig",
       "npm_config_update_notifier",
@@ -1814,9 +1994,9 @@ describe("main — the CLI", () => {
     const [head, first, second, eventBase] = ["a", "b", "c", "d"].map((x) => x.repeat(40));
     const revs = { HEAD: head, "HEAD^1": first, "HEAD^2": second, [head]: head, [first]: first };
     const calls = [];
-    const spawn = (cmd, args) => {
+    const spawn = (cmd, args, opts) => {
       calls.push([cmd, ...args]);
-      if (cmd !== "git") return { status: 1, stdout: report([]), stderr: "" };
+      if (cmd !== "git") return npmAnswer(opts, report([]));
       if (args[1] === "--is-shallow-repository") return { status: 0, stdout: "true\n", stderr: "" };
       if (args[0] === "rev-parse") {
         const rev = revs[args[3].replace(/\^\{commit\}$/, "")];
@@ -1873,9 +2053,9 @@ describe("main — the CLI", () => {
     /** main() outside Actions over a clone where `revs` resolve and HEAD's merge-base with origin/main is `mergeBase` (null: none). */
     const local = async (argv, { revs, mergeBase }) => {
       const calls = [];
-      const spawn = (cmd, args) => {
+      const spawn = (cmd, args, opts) => {
         calls.push([cmd, ...args]);
-        if (cmd !== "git") return { status: 1, stdout: report([]), stderr: "" };
+        if (cmd !== "git") return npmAnswer(opts, report([]));
         if (args[0] === "rev-parse") {
           const rev = revs[args[3].replace(/\^\{commit\}$/, "")];
           return rev ? { status: 0, stdout: `${rev}\n`, stderr: "" } : { status: 1, stdout: "", stderr: "" };
@@ -1968,7 +2148,7 @@ describe("the run budget — the gate ends itself, red, before the job's timeout
     expect(minutes * 60000).toBeGreaterThanOrEqual(RUN_BUDGET_MS + 5 * 60000);
   });
 
-  // The workflow's timeout-minutes comment adds these bounds up (12.5 min of
+  // The workflow's timeout-minutes comment adds these bounds up (18.75 min of
   // audits at worst, about 5 min of date reads): a change to one changes the
   // sum it states, so the comment changes with it.
   it("bounds each child as the workflow's comment states: a git call at 3 min, an audit attempt at 180 s with a 15 s pause, a date read at 20 s with a 3 s pause, 6 at a time", async () => {
