@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,7 +31,36 @@ describe("copyMonaco", () => {
     put("public/monaco/0.0.1/vs/loader.js", "stale");
     expect(copyMonaco(dir)).toMatchObject({ version: "1.2.3", dompurify: "3.2.7" });
     expect(readFileSync(join(dir, "public/monaco/1.2.3/vs/loader.js"), "utf8")).toBe("loader");
-    expect(existsSync(join(dir, "public/monaco/0.0.1"))).toBe(false);
+    expect(readdirSync(join(dir, "public/monaco"))).toEqual(["1.2.3"]);
+  });
+
+  it("leaves a complete copy alone", () => {
+    fixture();
+    copyMonaco(dir);
+    const served = join(dir, "public/monaco/1.2.3/vs/loader.js");
+    utimesSync(served, 1000, 1000);
+    copyMonaco(dir);
+    expect(statSync(served).mtimeMs).toBe(1_000_000);
+  });
+
+  it.each([
+    ["lost a file", () => rmSync(join(dir, "public/monaco/1.2.3/vs/assets/api.js"))],
+    ["has other bytes", () => put("public/monaco/1.2.3/vs/loader.js", "LOADER")],
+    ["has a file too many", () => put("public/monaco/1.2.3/vs/extra.js", "extra")],
+  ])("replaces a copy that %s", (_, damage) => {
+    fixture();
+    copyMonaco(dir);
+    damage();
+    copyMonaco(dir);
+    const vs = join(dir, "public/monaco/1.2.3/vs");
+    expect(readdirSync(vs).sort()).toEqual(["assets", "loader.js"]);
+    expect(readFileSync(join(vs, "loader.js"), "utf8")).toBe("loader");
+    expect(existsSync(join(vs, "assets/api.js"))).toBe(true);
+  });
+
+  it.each(["build", "analyze"])("is the first step of `npm run %s`, not a hook a renamed script would drop", (name) => {
+    const { scripts } = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../package.json"), "utf8"));
+    expect(scripts[name]).toMatch(/^node scripts\/copy-monaco\.mjs && .*next build/);
   });
 
   it.each([

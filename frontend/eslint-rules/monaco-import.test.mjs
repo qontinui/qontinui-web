@@ -1,6 +1,6 @@
 /**
- * Only src/components/ui/code-editor.tsx may import `@monaco-editor/react`: any
- * other import would load Monaco from cdn.jsdelivr.net. The rules are resolved
+ * Only src/components/ui/code-editor.tsx may import Monaco's packages: any
+ * other import would load Monaco from cdn.jsdelivr.net or bundle a second copy. The rules are resolved
  * from the live eslint config, so a later entry that overrides either one
  * fails this suite.
  */
@@ -14,6 +14,7 @@ const eslint = new ESLint({
   cwd: dirname(dirname(fileURLToPath(import.meta.url))),
 });
 const RULES = ["no-restricted-imports", "no-restricted-syntax"];
+const REQUIRE_RULE = "@typescript-eslint/no-require-imports";
 
 async function flagged(code, filePath) {
   const { rules } = await eslint.calculateConfigForFile(filePath);
@@ -28,19 +29,39 @@ async function flagged(code, filePath) {
 }
 
 const STATIC = 'import Editor from "@monaco-editor/react";';
-const DYNAMIC = 'const load = () => import("@monaco-editor/react");';
+const BANNED = [
+  STATIC,
+  'import * as monaco from "monaco-editor";',
+  'import "monaco-editor/esm/vs/editor/editor.api";',
+  'import loader from "@monaco-editor/loader";',
+  'import Editor from "@monaco-editor/react/dist/index.mjs";',
+  'export { Editor } from "@monaco-editor/react";',
+  'const load = () => import("@monaco-editor/react");',
+  'const load = () => import("monaco-editor");',
+  "const load = () => import(`@monaco-editor/react`);",
+];
 
-describe("@monaco-editor/react imports", () => {
+describe("Monaco package imports", () => {
   it.each(["src/components/x.tsx", "src/app/x/page.tsx", "src/lib/api/x.ts"])(
-    "fails a static and a dynamic import in %s",
+    "fails every form of import in %s",
     async (filePath) => {
-      for (const code of [STATIC, DYNAMIC]) {
+      for (const code of BANNED) {
         const messages = await flagged(code, filePath);
-        expect(messages).toHaveLength(1);
+        expect(messages, code).toHaveLength(1);
         expect(messages[0]).toContain("@/components/ui/code-editor");
       }
     }
   );
+
+  it("leaves require() to the rule that refuses it everywhere", async () => {
+    const { rules } = await eslint.calculateConfigForFile("src/components/x.tsx");
+    expect(rules[REQUIRE_RULE][0]).toBe(2);
+  });
+
+  it("does not take another package for Monaco", async () => {
+    const code = 'import x from "monaco-editors"; import y from "./monaco-editor";';
+    expect(await flagged(code, "src/components/x.tsx")).toEqual([]);
+  });
 
   it("allows the wrapper's import", async () => {
     expect(await flagged(STATIC, "src/components/ui/code-editor.tsx")).toEqual(

@@ -2,8 +2,8 @@
  * copy-monaco.mjs: put the installed monaco-editor's `min/vs` under
  * `public/monaco/<version>/vs`, so the editors load Monaco from web's own
  * origin at the version the lock holds (src/components/ui/code-editor.tsx
- * names the same path). Run by `predev`, `prebuild` and `analyze`; the output
- * is gitignored.
+ * names the same path). Run by `predev` and, as their first step, by `build` and
+ * `analyze`; the output is gitignored.
  *
  * It refuses, and so fails the build, when the bytes it would serve are not
  * the ones the lock describes. The npm audit gate
@@ -14,8 +14,8 @@
  * Plan: 2026-12-18-web-runs-monaco-from-jsdelivr-so-npm-audit-cannot-see-the-dompurify-the-browser-executes, Phase 1.
  */
 
-import { cpSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { cpSync, existsSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const FRONTEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -23,12 +23,30 @@ const BANNER_RE = /@license DOMPurify (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g;
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
+/** The path of every file under `dir`, relative to it, sorted. */
+function filesUnder(dir) {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)))
+    .sort();
+}
+
+/** Whether `copy` holds exactly the files `source` does, byte for byte. */
+function isSameTree(source, copy) {
+  if (!existsSync(copy)) return false;
+  const files = filesUnder(source);
+  return (
+    files.join("\n") === filesUnder(copy).join("\n") &&
+    files.every((file) => readFileSync(join(source, file)).equals(readFileSync(join(copy, file))))
+  );
+}
+
 /** Every distinct DOMPurify version named by a license banner in the .js files under `dir`. */
 export function bundledDompurifyVersions(dir) {
   const found = new Set();
-  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
-    const text = readFileSync(join(entry.parentPath, entry.name), "utf8");
+  for (const file of filesUnder(dir)) {
+    if (!file.endsWith(".js")) continue;
+    const text = readFileSync(join(dir, file), "utf8");
     for (const [, version] of text.matchAll(BANNER_RE)) found.add(version);
   }
   return [...found].sort();
@@ -56,11 +74,23 @@ export function copyMonaco(frontendDir = FRONTEND_DIR) {
     );
   }
 
-  // Only the current version is served: a stale one would ship in the build.
   const root = join(frontendDir, "public", "monaco");
   const target = join(root, version, "vs");
-  rmSync(root, { recursive: true, force: true });
-  cpSync(source, target, { recursive: true });
+  // A copy already in place is left alone, and a new one is moved in whole, so
+  // a build beside a running dev server does not take its Monaco away.
+  if (!isSameTree(source, target)) {
+    const staging = join(root, ".staging");
+    rmSync(staging, { recursive: true, force: true });
+    cpSync(source, join(staging, "vs"), { recursive: true });
+    rmSync(join(root, version), { recursive: true, force: true });
+    renameSync(staging, join(root, version));
+  }
+  // Only the current version is served: a stale one would ship in the build. So
+  // a tab opened before a deploy that changes Monaco's version must be reloaded
+  // before it can open an editor.
+  for (const name of readdirSync(root)) {
+    if (name !== version) rmSync(join(root, name), { recursive: true, force: true });
+  }
   return { version, dompurify: pin, target };
 }
 

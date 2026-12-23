@@ -37,19 +37,21 @@ const UI_BRIDGE_ROOT_RESTRICTION = {
   importNames: UI_BRIDGE_CONTEXT_BOUND_EXPORTS,
   message: UI_BRIDGE_ROOT_IMPORT_MESSAGE,
 };
-// @monaco-editor/react, imported directly, loads Monaco from cdn.jsdelivr.net.
+// @monaco-editor/react and @monaco-editor/loader, imported directly, load Monaco
+// from cdn.jsdelivr.net; monaco-editor itself bundles a second copy. Every
+// subpath of the three is covered. `require()` is @typescript-eslint's to refuse.
 const MONACO_IMPORT_MESSAGE =
   "import from @/components/ui/code-editor so the editor loads from web's origin";
 const MONACO_RESTRICTION = {
-  name: "@monaco-editor/react",
+  regex: "^(@monaco-editor|monaco-editor)(/|$)",
   message: MONACO_IMPORT_MESSAGE,
 };
 // ESLint 9's no-restricted-imports does not see `import()`, which is how
-// next/dynamic loads an editor.
-const MONACO_DYNAMIC_IMPORT_RESTRICTION = {
-  selector: "ImportExpression[source.value='@monaco-editor/react']",
-  message: MONACO_IMPORT_MESSAGE,
-};
+// next/dynamic loads an editor. The second selector is a template literal.
+const MONACO_DYNAMIC_IMPORT_RESTRICTIONS = [
+  "ImportExpression[source.value=/^@?monaco-editor\\b/]",
+  "ImportExpression[source.quasis.0.value.raw=/^@?monaco-editor\\b/]",
+].map((selector) => ({ selector, message: MONACO_IMPORT_MESSAGE }));
 
 const eslintConfig = [
   { ...nextBlock, name: "next/cjs", files: ["**/*.cjs"] },
@@ -176,18 +178,19 @@ const eslintConfig = [
       "no-restricted-imports": [
         "error",
         {
-          paths: [UI_BRIDGE_ROOT_RESTRICTION, MONACO_RESTRICTION],
+          paths: [UI_BRIDGE_ROOT_RESTRICTION],
+          patterns: [MONACO_RESTRICTION],
         },
       ],
     },
   },
   {
     rules: {
-      "no-restricted-syntax": ["error", MONACO_DYNAMIC_IMPORT_RESTRICTION],
+      "no-restricted-syntax": ["error", ...MONACO_DYNAMIC_IMPORT_RESTRICTIONS],
     },
   },
   {
-    // The one module that may import @monaco-editor/react: it points the
+    // The one module that may import Monaco's packages: it points the
     // loader at web's own copy first.
     files: ["src/components/ui/code-editor.tsx"],
     rules: {
@@ -213,7 +216,7 @@ const eslintConfig = [
     rules: {
       "no-restricted-syntax": [
         "error",
-        MONACO_DYNAMIC_IMPORT_RESTRICTION,
+        ...MONACO_DYNAMIC_IMPORT_RESTRICTIONS,
         {
           selector: "CallExpression[callee.name='fetch']",
           message:
