@@ -29,7 +29,6 @@ test Postgres, skipped when none is reachable (``QONTINUI_TEST_PG`` /
 
 from __future__ import annotations
 
-import ast
 from pathlib import Path
 from uuid import uuid4
 
@@ -43,11 +42,11 @@ from tests._alembic_harness import (
     column_info,
     constraint_state,
     declared_parent_revision_id,
-    destructive_words_outside_downgrade,
     ephemeral_database,
     index_exists,
     run_alembic,
 )
+from tests._e6_mirror import destructive_words_outside_downgrade
 
 _REVISION_ID = "overview_05_page_sources"
 _PARENT_REVISION_ID = "coord_policy_outcome_counts_01"
@@ -101,34 +100,10 @@ def test_nothing_outside_downgrade_removes_anything() -> None:
     clause). This revision once dropped each CHECK before re-adding it, which
     made every later main revision a fork that only a hand edit could fix.
 
-    Read by the shared harness scan, pinned per E6 token form by
-    ``test_alembic_harness_revision_scans.py`` and stricter than E6. Its one
-    named exception is a module whose f-string quotes inside a replacement
-    field (``f"{row['id']}"``): E6 cannot lex that module and then reads the
-    prose this scan skips. This revision's ``_add_check_not_valid`` carries an
-    f-string, so the first assertion keeps every replacement field quote-free
-    rather than banning f-strings outright.
+    Read by the shared mirror, pinned per E6 token form by
+    ``test_alembic_harness_revision_scans.py`` and stricter than E6.
     """
-    source = _revision_source()
-    # The whole field, format spec and any comment included: E6 refuses a
-    # quote anywhere at brace depth > 0, not only in the expression. A t-string
-    # interpolation (Python 3.14+) is scanned the same way, defensively.
-    field_kinds = tuple(
-        kind
-        for kind in (ast.FormattedValue, getattr(ast, "Interpolation", None))
-        if kind is not None
-    )
-    quoting_fields: list[str | None] = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, field_kinds):
-            field = ast.get_source_segment(source, node)
-            if field is None or "'" in field or '"' in field:
-                quoting_fields.append(field)
-    assert quoting_fields == [], (
-        "an f-string replacement field quotes, so E6 reads prose this scan "
-        f"skips; see the harness: {quoting_fields!r}"
-    )
-    assert destructive_words_outside_downgrade(source) == []
+    assert destructive_words_outside_downgrade(_revision_source()) == []
 
 
 def test_the_models_declare_the_same_columns() -> None:
