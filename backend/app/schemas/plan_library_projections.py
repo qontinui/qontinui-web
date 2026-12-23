@@ -15,8 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.core.bounded_read import BoundedReadMeta
 from app.schemas.base import BaseORMSchema, IsoDatetime
 
-#: Producers one push may carry. Two today (the serving parser and a shadow
-#: one); the bound only keeps one request from being a bulk-insert door.
+#: Producers one push may carry. Two are planned (the serving parser and a
+#: shadow one); the bound only keeps one request from being a bulk-insert door.
 PROJECTIONS_MAX = 16
 
 #: Containers inside containers one projection may hold. Both ``json`` and
@@ -25,9 +25,8 @@ PROJECTIONS_MAX = 16
 #: page that contains it.
 PROJECTION_DEPTH_MAX = 64
 
-#: Canonical bytes one projection may hold. The store is never pruned and every
-#: page serves projections whole, so a producer bug must not fill it; a real
-#: projection is a summary of its body and far smaller.
+#: Canonical bytes one projection may hold. The store is never pruned, so a
+#: producer bug must not fill it.
 PROJECTION_BYTES_MAX = 1024 * 1024
 
 GitDirty = Literal["true", "false", "unknown"]

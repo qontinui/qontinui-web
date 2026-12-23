@@ -370,8 +370,11 @@ async def test_provenance_is_written_before_the_only_commit_on_every_arm(
     """
     events: list[str] = []
     real_commit = async_db_session.commit
+    real_record = crud.record_projections
 
-    async def _record(*_args: Any, **_kwargs: Any) -> None:
+    async def _record(*args: Any, **kwargs: Any) -> None:
+        # The real one runs, so a commit inside it would show as an event.
+        await real_record(*args, **kwargs)
         events.append("record")
 
     async def _commit() -> None:
@@ -638,6 +641,21 @@ async def test_a_superseded_reading_takes_its_writer_out_of_clean_only(
     assert (after["shown"], after["fresh_scan_root_devices"]) == (0, 0)
 
 
+async def test_a_reading_that_names_no_source_repo_is_not_a_possible_writer(
+    device_a: httpx.AsyncClient, async_db_session: AsyncSession
+) -> None:
+    await _post(device_a, _push())
+    await _report(device_a, source_repo=SOURCE_REPO)
+    await async_db_session.execute(
+        update(PlanScanRootObservation)
+        .where(PlanScanRootObservation.device_id == DEVICE_A)
+        .values(source_repo=None)
+    )
+    await async_db_session.commit()
+    page = await _read(device_a, clean_only=True)
+    assert (page["items"], page["fresh_scan_root_devices"]) == ([], 0)
+
+
 async def test_another_organizations_rows_and_readings_are_invisible(
     device_a: httpx.AsyncClient, async_db_session: AsyncSession
 ) -> None:
@@ -699,6 +717,29 @@ async def test_rows_of_one_push_share_a_time_and_all_survive_paging(
     assert len({row["first_seen_at"] for row in rows}) == 1
     assert {row["producer"] for row in rows} == producers
     assert (len(rows), cursor) == (3, None)
+
+
+async def test_a_page_of_large_projections_ends_early_and_the_walk_continues(
+    device_a: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.crud import work_artifact_projections as projections_crud
+
+    monkeypatch.setattr(projections_crud, "PAGE_BYTES_MAX", 2500)
+    slugs = []
+    # The last is over the whole budget by itself and must still be served.
+    for size in (1000, 1000, 1000, 5000):
+        push = _push(projections=[_entry(projection={"a": "x" * size})])
+        slugs.append(push["slug"])
+        await _post(device_a, push)
+    pages = []
+    cursor: str | None = None
+    while not pages or cursor:
+        page = await _read(device_a, **({"cursor": cursor} if cursor else {}))
+        assert page["shown"] == len(page["items"])
+        assert page["truncated"] is bool(page["next_cursor"])
+        pages.append([item["slug"] for item in page["items"]])
+        cursor = page["next_cursor"]
+    assert pages == [slugs[:2], slugs[2:3], slugs[3:]]
 
 
 async def test_outputs_are_written_in_one_order_whatever_order_they_arrive_in(

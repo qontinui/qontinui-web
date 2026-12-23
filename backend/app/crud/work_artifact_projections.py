@@ -17,7 +17,9 @@ from uuid import UUID
 from sqlalchemy import (
     ColumnElement,
     DateTime,
+    Text,
     Uuid,
+    cast,
     func,
     literal,
     select,
@@ -47,6 +49,13 @@ from app.schemas.plan_library_projections import (
 PROJECTION_SORT_KEY = SortKey(
     "agent.work_artifact_projection_builds:first_seen_at,id asc"
 )
+
+#: Projection text one page may carry. A page ends early rather than exceed it,
+#: but always holds at least one row, so a walk always advances.
+PAGE_BYTES_MAX = 8 * 1024 * 1024
+
+#: Rows fetched at a time, so a page that ends early leaves the rest unread.
+_FETCH_ROWS = 10
 
 
 def projection_upsert_statement(
@@ -226,10 +235,10 @@ async def list_projections(
     after: KeysetPosition | None,
     limit: int,
     fresh_since: datetime,
-) -> list[ProjectionRecord]:
-    """Up to ``limit + 1`` rows after ``after``, oldest first.
+) -> tuple[list[ProjectionRecord], bool]:
+    """One page of rows after ``after``, oldest first, and whether more follow.
 
-    The extra row is the caller's probe for a next page and is never served.
+    A page ends at ``limit`` rows or at ``PAGE_BYTES_MAX``, whichever is first.
     """
     scan_root = _writer_is_scan_root(org_id, fresh_since=fresh_since)
     stmt = (
@@ -240,6 +249,7 @@ async def list_projections(
             WorkArtifact.slug,
             WorkArtifact.source_repo,
             scan_root.label("writer_is_scan_root"),
+            func.octet_length(cast(WorkArtifactProjection.projection, Text)),
         )
         .join(
             WorkArtifactProjection,
@@ -251,7 +261,7 @@ async def list_projections(
             == func.coalesce(org_id, NIL_ORGANIZATION_ID)
         )
         # The conflict arms write past the ORM, so a loaded row may be stale.
-        .execution_options(populate_existing=True)
+        .execution_options(populate_existing=True, yield_per=_FETCH_ROWS)
     )
     if kind is not None:
         stmt = stmt.where(WorkArtifact.kind == kind)
@@ -276,8 +286,18 @@ async def list_projections(
                 literal(after.at, DateTime(timezone=True)), literal(after.id, Uuid())
             )
         )
-    rows = (await db.execute(stmt.order_by(*walked).limit(limit + 1))).all()
-    return [ProjectionRecord(*row) for row in rows]
+    page: list[ProjectionRecord] = []
+    page_bytes = 0
+    result = await db.stream(stmt.order_by(*walked).limit(limit + 1))
+    try:
+        async for *record, size in result:
+            page_bytes += size
+            if len(page) == limit or (page and page_bytes > PAGE_BYTES_MAX):
+                return page, True
+            page.append(ProjectionRecord(*record))
+    finally:
+        await result.close()
+    return page, False
 
 
 async def count_fresh_scan_root_devices(
@@ -287,6 +307,10 @@ async def count_fresh_scan_root_devices(
     stmt = (
         select(func.count(func.distinct(PlanScanRootObservation.device_id)))
         .select_from(PlanScanRootObservation)
-        .where(_fresh_reading(org_id, fresh_since=fresh_since))
+        .where(
+            _fresh_reading(org_id, fresh_since=fresh_since),
+            # A reading that names no source repo matches no artifact.
+            PlanScanRootObservation.source_repo.is_not(None),
+        )
     )
     return int((await db.execute(stmt)).scalar_one())
