@@ -63,9 +63,10 @@ jobs:
     # the control tree a run no arm failed audits last (18.75 min at worst,
     # inside the budget on their own); each advisory date read is bounded at
     # 20 s, tried twice with a 3 s pause, 6 at a time (about 5 min for 37
-    # advisories, the most this file's waivers have covered); each git call is
-    # bounded at 3 min, and resolving BASE makes at most seven fetches and one
-    # `git ls-remote`. This cap sits above the budget, with room for checkout and setup-node,
+    # advisories, the most this file's waivers have covered); the advisories of
+    # each package bundled in Monaco are read tried twice, 20 s a page; each
+    # git call is bounded at 3 min, and resolving BASE makes at most seven
+    # fetches and one `git ls-remote`. This cap sits above the budget, with room for checkout and setup-node,
     # because a job killed here concludes `cancelled`, which coord's main
     # baseline does not read as red. NO run of this job has been measured yet
     # (it is new): re-size the cap and the budget from measured runs.
@@ -95,7 +96,8 @@ jobs:
       - name: npm audit gate
         working-directory: frontend
         env:
-          # Reads advisory dates from api.github.com (read-only, public data).
+          # Reads advisories and their dates from api.github.com (read-only,
+          # public data).
           GITHUB_TOKEN: ${{ github.token }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}

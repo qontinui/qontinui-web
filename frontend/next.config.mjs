@@ -352,6 +352,12 @@ const nextConfig = {
         headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }],
       },
       {
+        // Monaco, served from this origin (scripts/copy-monaco.mjs). The path
+        // carries the version, so a file never changes under its URL.
+        source: '/monaco/:path*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
+      {
         // API routes proxy to the backend which has its own CORS middleware.
         // These headers cover preflight for the Next.js proxy layer itself.
         source: '/api/:path*',

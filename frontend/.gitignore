@@ -23,6 +23,9 @@
 # production
 /build
 
+# Monaco, copied from node_modules by scripts/copy-monaco.mjs
+/public/monaco/
+
 # misc
 .DS_Store
 *.pem

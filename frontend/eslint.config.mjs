@@ -24,6 +24,33 @@ if (!nextBlock) {
   );
 }
 
+// Restricted imports. Flat config REPLACES a rule's options rather than merging
+// them, so every entry that sets one of these two rules lists all that applies.
+//
+// @qontinui/ui-bridge: see the entry that uses it, below.
+const UI_BRIDGE_ROOT_RESTRICTION = {
+  name: "@qontinui/ui-bridge",
+  // Every context-bound export of the `/react` entry, partitioned
+  // against the installed package by
+  // eslint-rules/ui-bridge-root-imports.test.mjs so a ui-bridge
+  // bump cannot add an unlisted context hook.
+  importNames: UI_BRIDGE_CONTEXT_BOUND_EXPORTS,
+  message: UI_BRIDGE_ROOT_IMPORT_MESSAGE,
+};
+// @monaco-editor/react, imported directly, loads Monaco from cdn.jsdelivr.net.
+const MONACO_IMPORT_MESSAGE =
+  "import from @/components/ui/code-editor so the editor loads from web's origin";
+const MONACO_RESTRICTION = {
+  name: "@monaco-editor/react",
+  message: MONACO_IMPORT_MESSAGE,
+};
+// ESLint 9's no-restricted-imports does not see `import()`, which is how
+// next/dynamic loads an editor.
+const MONACO_DYNAMIC_IMPORT_RESTRICTION = {
+  selector: "ImportExpression[source.value='@monaco-editor/react']",
+  message: MONACO_IMPORT_MESSAGE,
+};
+
 const eslintConfig = [
   { ...nextBlock, name: "next/cjs", files: ["**/*.cjs"] },
   ...nextVitals,
@@ -149,19 +176,22 @@ const eslintConfig = [
       "no-restricted-imports": [
         "error",
         {
-          paths: [
-            {
-              name: "@qontinui/ui-bridge",
-              // Every context-bound export of the `/react` entry, partitioned
-              // against the installed package by
-              // eslint-rules/ui-bridge-root-imports.test.mjs so a ui-bridge
-              // bump cannot add an unlisted context hook.
-              importNames: UI_BRIDGE_CONTEXT_BOUND_EXPORTS,
-              message: UI_BRIDGE_ROOT_IMPORT_MESSAGE,
-            },
-          ],
+          paths: [UI_BRIDGE_ROOT_RESTRICTION, MONACO_RESTRICTION],
         },
       ],
+    },
+  },
+  {
+    rules: {
+      "no-restricted-syntax": ["error", MONACO_DYNAMIC_IMPORT_RESTRICTION],
+    },
+  },
+  {
+    // The one module that may import @monaco-editor/react: it points the
+    // loader at web's own copy first.
+    files: ["src/components/ui/code-editor.tsx"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [UI_BRIDGE_ROOT_RESTRICTION] }],
     },
   },
   {
@@ -183,6 +213,7 @@ const eslintConfig = [
     rules: {
       "no-restricted-syntax": [
         "error",
+        MONACO_DYNAMIC_IMPORT_RESTRICTION,
         {
           selector: "CallExpression[callee.name='fetch']",
           message:
