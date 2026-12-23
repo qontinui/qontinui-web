@@ -29,27 +29,36 @@ What is asserted
    '5s'`` and ``SET LOCAL enable_sort = off``, nothing else forced) plans on the new
    index with no Sort, for both ``since`` arms, on a seeded and ANALYZEd table with
    other families, another tenant and unresolved rows beside the scored family. The
-   same holds for the GENERIC plan of the read prepared with ``$1``..``$5``, under
-   ``plan_cache_mode = force_generic_plan``, because coord sends it as a sqlx prepared
-   statement and Postgres may switch it to a generic plan, where
-   ``($3 IS NULL OR issued_at >= $3)`` cannot be folded.
+   same holds for the GENERIC plan of the read prepared with ``$1``..``$7``, under
+   ``plan_cache_mode = force_generic_plan``, because coord sends it as a
+   tokio-postgres prepared statement (extended protocol) and Postgres may switch it
+   to a generic plan, where ``($3 IS NULL OR issued_at >= $3)`` cannot be folded.
 6. **A measurement, not an assertion:** the plans and timings of the read WITHOUT
    ``enable_sort = off``, and of a 1 %-selective question prefix with and without it,
    go to the CI log through ``warnings.warn``. D2 of the plan applies the setting
    unconditionally, so nothing here decides anything, and a case cancelled by the 5 s
    ``statement_timeout`` is warned as that case's measurement rather than failing.
 7. Downgrade removes the index and keeps every row; a second upgrade re-applies it.
+8. The pinned read is coord's seven-parameter statement, horizon conjunct included.
+   Assertions 4 and 5 check plan shape only, so they would stay green on a copy that
+   had lost either. This one needs no database.
 
-The read is a literal copy of ``SCORED_ROWS_SQL`` in qontinui-coord
-``crates/coord/src/forecast_ledger/mod.rs`` (lines 162-180 at ``89909b161``), plus the
-``AND f.object_type = 'dev_action'`` that Phase 3 step 3.1 adds (``OBJECT_TYPE``,
-``mod.rs:45-46``). A copy on purpose: the index serves coord only while the read keeps
-this shape. ``$4`` is ``MAX_SCORED_ROWS + 1`` = 50,001 and ``$5`` is
-``inference::shrinkage::ESTIMATOR``. Most cases inline the parameters as literals,
-which is what a custom plan sees; the generic-plan case of assertion 5 binds them as
-``$1``..``$5`` through ``PREPARE``, which is what a generic plan sees. ``since`` is a
-timestamp 40 days before now, the middle of the seeded 83-day window, so that arm
-narrows the rows the read can return.
+The read is a verbatim copy of ``SCORED_ROWS_SQL`` in qontinui-coord
+``crates/coord/src/forecast_ledger/mod.rs`` (lines 188-208 at ``1c219c487``), apart
+from whitespace: a Rust ``\\`` continuation also strips the next line's leading
+whitespace, so coord sends one line. A copy on purpose: the index serves coord only
+while the read keeps this shape. ``$4`` is ``MAX_SCORED_ROWS + 1`` = 50,001, ``$5`` is
+``inference::shrinkage::ESTIMATOR``, ``$6`` is ``score::BASELINE_MODEL``
+(``prior_only``) and ``$7`` is ``OBJECT_TYPE`` (``mod.rs:55``). Most cases inline the
+parameters as literals, which is what a custom plan sees; the generic-plan case of
+assertion 5 binds them as ``$1``..``$7`` through ``PREPARE``, which is what a generic
+plan sees. ``since`` is a timestamp 40 days before now, the middle of the seeded 83-day
+window, so that arm narrows the rows the read can return.
+
+The horizon conjunct leaves out each seeded batch's newest rows still inside their
+3600-second horizon (about 60 per batch, fewer as the test runs later than the seed).
+That is harmless: the conjunct is a Filter over the same index walk, and the scored
+family keeps about 119,940 eligible rows against the 50,001 cap.
 
 The database tests share one ephemeral database (seeding it is the expensive part).
 Each one first moves it to the revision it needs, so none depends on another's order.
@@ -91,6 +100,8 @@ _EXPECTED_DEFINITION = (
 _TENANT = "00000000-0000-0000-0000-00000000f001"
 _OTHER_TENANT = "00000000-0000-0000-0000-00000000f002"
 _ESTIMATOR = "hierarchical-eb-v1"
+_BASELINE = "prior_only"
+_OBJECT_TYPE = "dev_action"
 _CAP_PLUS_ONE = 50_001
 _DEFAULT_PREFIX = "dev_action."
 # About 1 % of the scored family: every 100th row's question is a `restart`.
@@ -102,26 +113,27 @@ _SINCE = (datetime.now(UTC) - timedelta(days=40)).isoformat()
 # SQLSTATE `query_canceled`, what `statement_timeout` raises.
 _QUERY_CANCELED = "57014"
 
-# qontinui-coord 89909b161 `SCORED_ROWS_SQL`, verbatim but for the one line Phase 3
-# step 3.1 adds (`AND f.object_type = 'dev_action'`).
+# qontinui-coord 1c219c487 `SCORED_ROWS_SQL`
+# (crates/coord/src/forecast_ledger/mod.rs:188-208), verbatim, with no added lines.
 _SCORED_ROWS_SQL = """
     SELECT f.p,
            (SELECT (e->>'p')::float8
               FROM jsonb_array_elements(f.predicted->'forecasts') AS e
-             WHERE e->>'model' = 'prior_only' LIMIT 1) AS p_prior,
+             WHERE e->>'model' = $6::text LIMIT 1) AS p_prior,
            CASE WHEN jsonb_typeof(f.observed->'y') = 'number'
                 THEN (f.observed->>'y')::int END AS y,
            f.issued_at,
            f.predicted->>'tenant_source' AS tenant_source
       FROM coord.process_forecasts f
      WHERE f.tenant_id = $1
-       AND f.object_type = 'dev_action'
+       AND f.object_type = $7
        AND f.resolved_at IS NOT NULL
+       AND f.issued_at + f.horizon_secs * interval '1 second' <= now()
        AND left(f.question, length($2)) = $2
        AND ($3::timestamptz IS NULL OR f.issued_at >= $3)
        AND jsonb_typeof(f.predicted->'forecasts') = 'array'
        AND f.predicted->'forecasts' @> jsonb_build_array(jsonb_build_object('model', $5::text))
-       AND f.predicted->'forecasts' @> '[{"model": "prior_only"}]'::jsonb
+       AND f.predicted->'forecasts' @> jsonb_build_array(jsonb_build_object('model', $6::text))
      ORDER BY f.issued_at DESC
      LIMIT $4
 """
@@ -130,8 +142,8 @@ _SCORED_ROWS_SQL = """
 _PREDICTED = (
     "jsonb_build_object("
     "'forecasts', jsonb_build_array("
-    "jsonb_build_object('model', 'hierarchical-eb-v1', 'p', 0.3), "
-    "jsonb_build_object('model', 'prior_only', 'p', 0.2)), "
+    f"jsonb_build_object('model', '{_ESTIMATOR}', 'p', 0.3), "
+    f"jsonb_build_object('model', '{_BASELINE}', 'p', 0.2)), "
     "'tenant_source', 'snapshot')"
 )
 
@@ -160,10 +172,10 @@ _SEED_SQL = f"""
 # (tenant, object_type, rows, resolved): the scored family, another family of the same
 # tenant, another tenant's family, and unresolved rows the partial predicate leaves out.
 _SEED_BATCHES = (
-    (_TENANT, "dev_action", 120_000, True),
+    (_TENANT, _OBJECT_TYPE, 120_000, True),
     (_TENANT, "ci_skip", 20_000, True),
-    (_OTHER_TENANT, "dev_action", 5_000, True),
-    (_TENANT, "dev_action", 2_000, False),
+    (_OTHER_TENANT, _OBJECT_TYPE, 5_000, True),
+    (_TENANT, _OBJECT_TYPE, 2_000, False),
 )
 
 
@@ -178,6 +190,8 @@ def _scored_rows_sql(prefix: str, since: str | None) -> str:
     """
     sql = _SCORED_ROWS_SQL
     for placeholder, value in (
+        ("$7", _literal(_OBJECT_TYPE)),
+        ("$6", _literal(_BASELINE)),
         ("$5", _literal(_ESTIMATOR)),
         ("$4", str(_CAP_PLUS_ONE)),
         ("$3", _literal(since)),
@@ -210,7 +224,7 @@ def _plan(
 
 
 def _generic_plan(engine: Engine, prefix: str, since: str | None) -> str:
-    """EXPLAIN EXECUTE the read PREPAREd with ``$1``..``$5``, forced to a generic plan.
+    """EXPLAIN EXECUTE the read PREPAREd with ``$1``..``$7``, forced to a generic plan.
 
     One transaction, ``SET LOCAL plan_cache_mode = force_generic_plan`` and
     ``SET LOCAL enable_sort = off``, as Phase 3 will run the read. A prepared statement
@@ -223,7 +237,8 @@ def _generic_plan(engine: Engine, prefix: str, since: str | None) -> str:
             conn.execute(text("SET LOCAL enable_sort = off"))
             conn.execute(
                 text(
-                    "PREPARE scored_rows (uuid, text, timestamptz, bigint, text) AS "
+                    "PREPARE scored_rows "
+                    "(uuid, text, timestamptz, bigint, text, text, text) AS "
                     + _SCORED_ROWS_SQL
                 )
             )
@@ -232,7 +247,8 @@ def _generic_plan(engine: Engine, prefix: str, since: str | None) -> str:
                     text(
                         "EXPLAIN EXECUTE scored_rows("
                         f"{_literal(_TENANT)}, {_literal(prefix)}, {_literal(since)}, "
-                        f"{_CAP_PLUS_ONE}, {_literal(_ESTIMATOR)})"
+                        f"{_CAP_PLUS_ONE}, {_literal(_ESTIMATOR)}, "
+                        f"{_literal(_BASELINE)}, {_literal(_OBJECT_TYPE)})"
                     )
                 ).all()
             finally:
@@ -320,6 +336,21 @@ def _at(url: str, revision: str) -> None:
     """Move the shared database to ``revision`` (a no-op when it is already there)."""
     command = "downgrade" if revision == _PARENT_REVISION_ID else "upgrade"
     run_alembic(backend_root(), url, command, revision)
+
+
+def test_the_pinned_read_is_coords_seven_parameter_statement() -> None:
+    placeholders = set(re.findall(r"\$\d+", _SCORED_ROWS_SQL))
+    assert placeholders == {f"${n}" for n in range(1, 8)}
+    assert "f.object_type = $7" in _SCORED_ROWS_SQL
+    assert _SCORED_ROWS_SQL.count("$6::text") == 2, (
+        "coord binds the baseline model in the p_prior subselect and in the second @>"
+    )
+    assert (
+        "AND f.issued_at + f.horizon_secs * interval '1 second' <= now()"
+        in _SCORED_ROWS_SQL
+    ), "coord reads only rows past their horizon"
+    for since in (None, _SINCE):
+        assert "$" not in _scored_rows_sql(_DEFAULT_PREFIX, since)
 
 
 def test_the_upgrade_path_is_classifier_safe() -> None:
