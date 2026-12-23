@@ -87016,54 +87016,6 @@
       }
     },
     "/api/v1/auth/users/{id}": {
-      "delete": {
-        "operationId": "api_v1_auth_users_id_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "title": "Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "401": {
-            "description": "Missing token or inactive user."
-          },
-          "403": {
-            "description": "Not a superuser."
-          },
-          "404": {
-            "description": "The user does not exist."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Users:Delete User",
-        "tags": [
-          "auth",
-          "users"
-        ]
-      },
       "get": {
         "operationId": "api_v1_auth_users_id_get",
         "parameters": [
