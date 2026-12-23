@@ -720,11 +720,33 @@ async def test_rows_of_one_push_share_a_time_and_all_survive_paging(
 
 
 async def test_a_page_of_large_projections_ends_early_and_the_walk_continues(
-    device_a: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    device_a: httpx.AsyncClient,
+    async_db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.crud import work_artifact_projections as projections_crud
 
     monkeypatch.setattr(projections_crud, "PAGE_BYTES_MAX", 2500)
+    read = 0
+    real_stream = async_db_session.stream
+
+    class _Counted:
+        def __init__(self, result: Any) -> None:
+            self.result = result
+
+        async def __aiter__(self) -> Any:
+            nonlocal read
+            async for row in self.result:
+                read += 1
+                yield row
+
+        async def close(self) -> None:
+            await self.result.close()
+
+    async def _stream(*args: Any, **kwargs: Any) -> _Counted:
+        return _Counted(await real_stream(*args, **kwargs))
+
+    monkeypatch.setattr(async_db_session, "stream", _stream)
     slugs = []
     # The last is over the whole budget by itself and must still be served.
     for size in (1000, 1000, 1000, 5000):
@@ -732,14 +754,19 @@ async def test_a_page_of_large_projections_ends_early_and_the_walk_continues(
         slugs.append(push["slug"])
         await _post(device_a, push)
     pages = []
+    reads = []
     cursor: str | None = None
     while not pages or cursor:
         page = await _read(device_a, **({"cursor": cursor} if cursor else {}))
         assert page["shown"] == len(page["items"])
         assert page["truncated"] is bool(page["next_cursor"])
         pages.append([item["slug"] for item in page["items"]])
+        reads.append(read)
+        read = 0
         cursor = page["next_cursor"]
     assert pages == [slugs[:2], slugs[2:3], slugs[3:]]
+    # Each page takes its rows plus the one that ended it, never the whole walk.
+    assert reads == [3, 2, 1]
 
 
 async def test_outputs_are_written_in_one_order_whatever_order_they_arrive_in(

@@ -54,8 +54,10 @@ PROJECTION_SORT_KEY = SortKey(
 #: but always holds at least one row, so a walk always advances.
 PAGE_BYTES_MAX = 8 * 1024 * 1024
 
-#: Rows fetched at a time, so a page that ends early leaves the rest unread.
-_FETCH_ROWS = 10
+#: Rows fetched at a time, so a page that ends early leaves the rest unread. Low
+#: because these rows are in memory before the budget sees them, and JSONB can
+#: spell a value longer than the canonical text the write cap measured.
+_FETCH_ROWS = 4
 
 
 def projection_upsert_statement(
