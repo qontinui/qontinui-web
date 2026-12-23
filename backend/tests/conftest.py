@@ -3,6 +3,7 @@ Pytest configuration and shared fixtures for integration tests.
 """
 
 import os
+import re
 import tempfile
 from collections.abc import AsyncGenerator, Generator
 from uuid import uuid4
@@ -13,6 +14,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
+
+from tests._dsn_redaction import redact_report
 
 # Set test environment
 os.environ["TESTING"] = "1"
@@ -50,6 +53,13 @@ def _test_pg_dsn_tail() -> str:
             raise RuntimeError(
                 "QONTINUI_TEST_PG_DSN must not carry a query string: the same "
                 "DSN feeds the asyncpg engine, which rejects libpq keywords"
+            )
+        if re.search(r"[/#\s]", tail.rpartition("@")[0]):
+            # SQLAlchemy accepts these, but no one can tell where such a password
+            # ends once the URL is inside other text, so reports would print it.
+            raise RuntimeError(
+                "QONTINUI_TEST_PG_DSN has an unencoded '/', '#' or space in its "
+                "user or password; percent-encode it"
             )
         return tail
     # Blank means unset here too, as for the DSN above: a set-but-empty value
@@ -230,6 +240,28 @@ def pytest_collection_modifyitems(config, items):
         # Mark slow tests
         if "test_large" in item.name or "test_many" in item.name:
             item.add_marker(pytest.mark.slow)
+
+
+# ===== REPORT REDACTION =====
+#
+# The test database's URL carries its password, and `--showlocals` prints any
+# local that holds it. These two hooks mask it in every report. `tryfirst` makes
+# them the outermost wrappers, so they run after pytest's own have filled in the
+# report, and before an xdist worker serializes it.
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    redact_report(report)
+    return report
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_make_collect_report(collector):
+    report = yield
+    redact_report(report)
+    return report
 
 
 # ===== ASYNC DATABASE FIXTURES =====
