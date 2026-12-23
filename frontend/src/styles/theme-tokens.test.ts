@@ -24,6 +24,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import { stripComments } from "@/test/stripComments";
+
 const SRC = join(__dirname, "..");
 const GLOBALS_CSS = join(SRC, "app", "globals.css");
 
@@ -58,15 +60,6 @@ function walk(dir: string, out: string[] = []): string[] {
 const SEMANTIC_CLASS =
   /\b(?:text|bg|border|ring|fill|stroke|from|to|via)-((?:[a-z]+-)*[a-z]+-foreground|destructive|primary|secondary|muted|accent|card|popover|sidebar)(?:\/\d+)?\b/g;
 
-/**
- * Drop comments before scanning. Prose that NAMES a dead token (the comments
- * explaining this very bug) is not a usage of it. `(?<!:)` keeps `https://`
- * from being read as a line comment.
- */
-function stripComments(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(?<!:)\/\/.*$/gm, "");
-}
-
 describe("theme tokens", () => {
   const defined = appThemeColorTokens();
 
@@ -84,7 +77,12 @@ describe("theme tokens", () => {
       // The marketing route group loads its own theme (marketing.css), which
       // maps a different token set.
       if (file.includes("(marketing)")) continue;
-      const text = stripComments(readFileSync(file, "utf8"));
+      const raw = readFileSync(file, "utf8");
+      // Parse only the files whose raw text uses a semantic class.
+      if (raw.search(SEMANTIC_CLASS) === -1) continue;
+      // Prose that NAMES a dead token (the comments explaining this very bug)
+      // is not a usage of it, so comments are dropped before scanning.
+      const text = stripComments(file, raw);
       for (const [cls, token] of text.matchAll(SEMANTIC_CLASS)) {
         if (!defined.has(token)) {
           offenders.push(`${file.slice(SRC.length + 1)}: ${cls}`);

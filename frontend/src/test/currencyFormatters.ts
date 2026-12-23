@@ -59,6 +59,7 @@
 
 import { dirname, join, posix, relative, sep } from "node:path";
 import ts from "typescript";
+import { parseSource } from "./stripComments";
 
 /** Exported currency formatters: `src/`-relative module path → export names. */
 export type CurrencyFormatters = ReadonlyMap<string, ReadonlySet<string>>;
@@ -541,16 +542,6 @@ export interface CurrencyFormatterOptions {
   readonly declared?: CurrencyFormatters;
 }
 
-function parse(file: string, text: string): ts.SourceFile {
-  return ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
-  );
-}
-
 /** Classify every module's exports under `src/` (see the module doc). */
 export function discoverCurrencyFormatters({
   modules,
@@ -563,7 +554,7 @@ export function discoverCurrencyFormatters({
   const modelFor = (file: string): ModuleModel => {
     let model = models.get(file);
     if (!model) {
-      model = modelOf(file, parse(file, read(file)), known);
+      model = modelOf(file, parseSource(file, read(file)), known);
       models.set(file, model);
     }
     return model;

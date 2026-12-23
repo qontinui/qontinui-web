@@ -22,6 +22,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
+import { codeIncludes } from "@/test/stripComments";
+
 const FRONTEND = join(__dirname, "..", "..", "..", "..", "..", "..");
 
 interface RedirectEntry {
@@ -101,11 +103,7 @@ describe("nothing still points at the old route or its testids", () => {
         .filter((f) => {
           // Comments explaining the rename are allowed to name the old path;
           // what must not survive is a live reference.
-          const code = readFileSync(f, "utf8")
-            .replace(/\/\*[\s\S]*?\*\//g, "")
-            .replace(/(^|[^:])\/\/.*$/gm, "$1")
-            .replace(/^\s*\*.*$/gm, "");
-          return code.includes(needle);
+          return codeIncludes(f, readFileSync(f, "utf8"), needle);
         })
         .map((f) => f.slice(FRONTEND.length + 1));
       expect(offenders).toEqual([]);

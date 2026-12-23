@@ -18,6 +18,8 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import { codeIncludes } from "@/test/stripComments";
+
 const FRONTEND = join(__dirname, "..", "..", "..", "..", "..", "..");
 
 interface RedirectEntry {
@@ -115,11 +117,7 @@ describe("nothing still points at the retired route or its page testid", () => {
         .filter((f) => {
           // Comments explaining the retirement may name the old path; what
           // must not survive is a live reference.
-          const code = readFileSync(f, "utf8")
-            .replace(/\/\*[\s\S]*?\*\//g, "")
-            .replace(/(^|[^:])\/\/.*$/gm, "$1")
-            .replace(/^\s*\*.*$/gm, "");
-          return code.includes(needle);
+          return codeIncludes(f, readFileSync(f, "utf8"), needle);
         })
         .map((f) => f.slice(FRONTEND.length + 1));
       expect(offenders).toEqual([]);

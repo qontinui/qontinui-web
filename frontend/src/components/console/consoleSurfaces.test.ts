@@ -32,6 +32,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
+import ts from "typescript";
+
+import { parseSource, stripComments } from "@/test/stripComments";
 
 import { CONSOLE_PALETTES } from "./consoleSurfaces";
 import { AUTHOR_RED, UNKNOWN_AMBER, WAITING_AMBER } from "./statusRow";
@@ -89,29 +92,26 @@ function relative(file: string): string {
 }
 
 /**
- * Blank out `//` and block comments, preserving offsets and newlines.
+ * The console's own modules — the scope both scans below are scoped to — with
+ * their comments removed.
  *
- * Both scans below read string LITERALS, and a comment quoting a palette
- * string or an attention table is prose about the code, not the code. This
- * codebase writes long explanatory comments that quote both, so scanning raw
- * source would eventually fail on a sentence — with no `eslint-disable`
- * equivalent to silence it, because these are tests rather than lint rules.
+ * Both scans read string LITERALS, and a comment quoting a palette string or
+ * an attention table is prose about the code, not the code. This codebase
+ * writes long explanatory comments that quote both, so scanning raw source
+ * would eventually fail on a sentence — with no `eslint-disable` equivalent to
+ * silence it, because these are tests rather than lint rules.
  */
-function stripComments(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) =>
-    m.replace(/[^\n]/g, " ")
-  );
-}
-
-const ALL_MODULES = moduleFiles(SRC_DIR).map((f) => ({
-  path: relative(f),
-  source: stripComments(readFileSync(f, "utf8")),
-}));
-
-/** The console's own modules — the scope both scans below are scoped to. */
-const CONSOLE_MODULES = ALL_MODULES.filter((m) =>
-  CONSOLE_SCOPE.some((d) => m.path.startsWith(d))
-);
+const CONSOLE_MODULES = moduleFiles(SRC_DIR)
+  .map((file) => ({ file, path: relative(file) }))
+  .filter((m) => CONSOLE_SCOPE.some((d) => m.path.startsWith(d)))
+  .map(({ file, path }) => {
+    const text = readFileSync(file, "utf8");
+    return {
+      path,
+      source: stripComments(file, text),
+      literals: stringLiterals(parseSource(file, text)),
+    };
+  });
 
 // ----------------------------------------------------------------------------
 // 1 — every attention table in the tree is registered
@@ -196,7 +196,7 @@ describe("the console surface registry is self-enforcing", () => {
     // The `module` path is a string, so it can drift from the import above it.
     // The row's kinds must at least appear in the file it names.
     for (const { surface, module, attentionByKind } of CONSOLE_PALETTES) {
-      const file = ALL_MODULES.find((m) => m.path === module);
+      const file = CONSOLE_MODULES.find((m) => m.path === module);
       expect(file, `${surface}: no module at ${module}`).toBeDefined();
       const kinds = Object.keys(attentionByKind);
       expect(kinds.length, `${surface}: empty attention table`).toBeGreaterThan(
@@ -235,19 +235,30 @@ const PALETTE_CONSTANTS: ReadonlyArray<{ name: string; value: string }> = [
 ];
 
 /**
- * Every string literal in a module, single- double- or backtick-quoted.
+ * Every string literal in a module, single- double- or backtick-quoted, read
+ * from the syntax tree so that line breaks cannot hide one.
  *
- * All three arms are newline-bounded, the backtick one included. An arm that
- * could cross newlines pairs backticks SEQUENTIALLY, so a single stray
- * backtick — in a class name, or in prose a comment-strip missed — would
- * shift every later pairing and capture an arbitrary multi-line blob. A class
- * string never spans a line, so bounding the arm costs no real coverage and
- * removes the failure mode entirely.
+ * A template with substitutions is one entry, each substitution written as
+ * `${}`, so a badge whose tokens sit on both sides of one is still seen whole.
+ * The strings INSIDE a substitution are entries of their own.
  */
-function stringLiterals(source: string): string[] {
-  return [...source.matchAll(/"([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`/g)].map(
-    (m) => m[1] ?? m[2] ?? m[3] ?? ""
-  );
+function stringLiterals(sourceFile: ts.SourceFile): string[] {
+  const out: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteralLike(node)) {
+      out.push(node.text);
+    } else if (ts.isTemplateExpression(node)) {
+      out.push(
+        [
+          node.head.text,
+          ...node.templateSpans.map((span) => span.literal.text),
+        ].join("${}")
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return out;
 }
 
 /**
@@ -298,8 +309,8 @@ describe("R3 — only statusRow.tsx may mint an attention colour", () => {
   });
 
   const offenders: string[] = [];
-  for (const { path, source } of inScope) {
-    for (const literal of stringLiterals(source)) {
+  for (const { path, literals } of inScope) {
+    for (const literal of literals) {
       const exact = PALETTE_CONSTANTS.find((c) => c.value === literal);
       if (exact) {
         offenders.push(
@@ -322,6 +333,21 @@ describe("R3 — only statusRow.tsx may mint an attention colour", () => {
     // The fix is always the same: `import { AUTHOR_RED } from
     // "@/components/console"` and interpolate it, never re-type it.
     expect(offenders).toEqual([]);
+  });
+
+  it("reads every literal of a class template, however it is laid out", () => {
+    const text = [
+      "const a = <p className={`flex ${",
+      '  bad ? "one" : \'two\'',
+      "} mid ${x} end`} />;",
+      "const b = `plain`; // `prose`",
+    ].join("\n");
+    expect(stringLiterals(parseSource("a.tsx", text))).toEqual([
+      "flex ${} mid ${} end",
+      "one",
+      "two",
+      "plain",
+    ]);
   });
 
   it("would catch the drift that actually shipped", () => {

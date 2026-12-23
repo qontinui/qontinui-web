@@ -128,6 +128,7 @@ import {
   type CurrencyFormatters,
 } from "./currencyFormatters";
 import { CURRENCY_FIGURE, CURRENCY_TOKEN_PATTERN } from "./currencyTokens";
+import { parseSource } from "./stripComments";
 
 /** The one module allowed to render a cost figure. */
 export const COST_HOME = "components/presentation/CostFigure.tsx";
@@ -715,24 +716,13 @@ function specifierName(specifier: string): string {
 
 const NO_FORMATTERS: ReadonlySet<string> = new Set();
 
-/** A module's text, parsed the way every scan reads it. */
-function parseModule(file: string, text: string): ts.SourceFile {
-  return ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
-  );
-}
-
 /** Every violation in one module's source. */
 export function scanSource(
   file: string,
   text: string,
   context: ScanContext = NO_CONTEXT
 ): CostRenderViolation[] {
-  return scanParsed(file, parseModule(file, text), context);
+  return scanParsed(file, parseSource(file, text), context);
 }
 
 /** {@link scanSource} over a module already parsed. */
@@ -1328,7 +1318,7 @@ export function discoverScopeIn({
   const parsed = (file: string): ts.SourceFile => {
     let source = parsedModules.get(file);
     if (source === undefined) {
-      source = parseModule(file, read(file));
+      source = parseSource(file, read(file));
       parsedModules.set(file, source);
     }
     return source;
