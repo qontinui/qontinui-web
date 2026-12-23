@@ -97,10 +97,13 @@ def admin_url_or_skip(*, fail_in_ci: bool = False) -> str:
 
     The one skip helper for tests that need a live database: a test or fixture
     calls it instead of pairing [`can_connect`] with its own ``pytest.skip``.
+    ``test_live_walk_helpers_are_not_copied.py`` refuses a private copy.
 
     The reason shows the URL with its password masked, because pytest prints
     reasons to the console and the junit XML. A caller that needs its own
-    message must mask the URL with [`redacted_url`] too.
+    message must mask the URL with [`redacted_url`] too;
+    ``test_reasons_never_interpolate_a_database_url.py`` refuses one that does
+    not.
 
     ``fail_in_ci=True`` fails instead of skipping where CI promises a database.
     Use it when a skip would leave a contract unchecked behind a green run.
