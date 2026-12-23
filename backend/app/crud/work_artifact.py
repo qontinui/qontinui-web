@@ -2501,9 +2501,27 @@ async def find_contested_tenants(
     do not agree", already in ``ck_session_artifacts_tenant_source`` and
     mirrored into ``ck_work_artifacts_tenant_source``; nothing new is
     invented.
+
+    **The count can be low after a deploy or an image rollback.** Code that
+    predates the tenant columns overwrites a body without touching them, so a
+    collision it handled stays unrecorded until that tenant pushes again.
+
+    Bodies are not loaded: only the columns ``ContestedTenantRow`` reports.
     """
-    stmt = select(WorkArtifact).where(
-        _org_scope(org_id), WorkArtifact.tenant_source == "ambiguous"
+    stmt = (
+        select(WorkArtifact)
+        .options(
+            load_only(
+                WorkArtifact.id,
+                WorkArtifact.kind,
+                WorkArtifact.slug,
+                WorkArtifact.source_repo,
+                WorkArtifact.tenant_id,
+                WorkArtifact.tenant_source,
+                WorkArtifact.updated_at,
+            )
+        )
+        .where(_org_scope(org_id), WorkArtifact.tenant_source == "ambiguous")
     )
     if kind is not None:
         stmt = stmt.where(WorkArtifact.kind == kind)
