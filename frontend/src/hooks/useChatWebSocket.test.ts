@@ -36,7 +36,10 @@ class FakeWebSocket {
   onmessage: ((event: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
   onclose: (() => void) | null = null;
-  constructor(public url: string) {
+  constructor(
+    public url: string,
+    public protocols?: string[]
+  ) {
     FakeWebSocket.instances.push(this);
   }
   send(data: string) {
@@ -113,6 +116,16 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("useChatWebSocket authentication", () => {
+  it("carries the token as the subprotocol bearer, never in the URL", async () => {
+    renderHook(() => useChatWebSocket({ runnerId: "runner-1" }));
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const ws = FakeWebSocket.instances[0];
+    expect(ws?.protocols).toEqual(["qontinui.bearer", "test-token"]);
+    expect(ws?.url).toMatch(/\/api\/v1\/devices\/runner-1\/chat$/);
+  });
 });
 
 describe("useChatWebSocket failure reporting", () => {

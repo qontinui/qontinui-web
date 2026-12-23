@@ -14,6 +14,7 @@
 import { projectLogger } from "@/lib/project-logger";
 import { isEndpointUnresolved } from "@/lib/errors/endpoint-unresolved";
 import { ApiConfig } from "@/services/api-config";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 
 /**
  * WebSocket event types from server
@@ -227,7 +228,7 @@ class SyncWebSocketClientImpl {
     projectLogger.debug("SyncWebSocket", "Connecting", { url });
 
     try {
-      this.ws = new WebSocket(url);
+      this.ws = openBearerWebSocket(url, this.authToken);
       this.setupWebSocketHandlers();
     } catch (error) {
       projectLogger.error("SyncWebSocket", "Connection failed", {
@@ -247,14 +248,7 @@ class SyncWebSocketClientImpl {
       baseUrl = baseUrl.replace("https://", "wss://");
     }
 
-    let url = `${baseUrl}/ws/projects/${this.projectId}/sync`;
-
-    // Add auth token as query param if available
-    if (this.authToken) {
-      url += `?token=${encodeURIComponent(this.authToken)}`;
-    }
-
-    return url;
+    return `${baseUrl}/ws/projects/${this.projectId}/sync`;
   }
 
   private setupWebSocketHandlers(): void {

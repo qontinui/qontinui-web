@@ -55,10 +55,10 @@ describe("deviceStatus", () => {
     ).resolves.toBe(res);
   });
 
-  it("deviceStatusWsUrl translates http:// to ws:// and encodes the token", () => {
+  it("deviceStatusWsUrl translates http:// to ws:// and carries no token", () => {
     window.localStorage.setItem("qontinui.active_tenant_id", "t-1");
-    expect(deviceStatusWsUrl("x/y")).toBe(
-      "ws://localhost:8000/api/v1/operations/device-status/ws?token=x%2Fy&active_tenant=t-1"
+    expect(deviceStatusWsUrl()).toBe(
+      "ws://localhost:8000/api/v1/operations/device-status/ws?active_tenant=t-1"
     );
   });
 });

@@ -13,6 +13,7 @@ import type { Runner } from "@qontinui/shared-types";
 import type { RunnerStatusEvent } from "@qontinui/shared-types/tauri-events";
 import { runnerService, httpClient } from "@/services/service-factory";
 import { createLogger } from "@/lib/logger";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 
 const log = createLogger("RealtimeConnections");
 
@@ -198,10 +199,10 @@ export function RealtimeConnectionsProvider({
     // mounted unprefixed). The unified-devices UI rename (#159) changed this
     // dialer to `/devices/status`, which has never existed as a WS route —
     // Starlette rejects the upgrade with a handshake 403.
-    const wsUrl = `${wsProtocol}://${apiHost}/api/v1/runners/status?token=${encodeURIComponent(token)}`;
+    const wsUrl = `${wsProtocol}://${apiHost}/api/v1/runners/status`;
 
     try {
-      const ws = new WebSocket(wsUrl);
+      const ws = openBearerWebSocket(wsUrl, token);
       wsRef.current = ws;
 
       ws.onopen = () => {

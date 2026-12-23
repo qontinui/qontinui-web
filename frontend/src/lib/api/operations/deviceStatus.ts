@@ -16,7 +16,7 @@
  */
 
 import { httpClient } from "@/services/service-factory";
-import { OPERATIONS_BASE, activeTenantWsParam, wsUrl } from "./base";
+import { OPERATIONS_BASE, withActiveTenant, wsUrl } from "./base";
 
 /**
  * `GET /device-status` — `get_device_status`, tenant-scoped server-side.
@@ -42,13 +42,11 @@ export async function fetchDeviceStatusResponse(
 }
 
 /**
- * `WS /device-status/ws?token=<jwt>` — `websocket_device_status`. The backend
- * authenticates the operator from `token` (a browser WebSocket cannot set
- * headers on the upgrade), mints a tenant-scoped service JWT and bridges
+ * `WS /device-status/ws` — `websocket_device_status`. The backend
+ * authenticates the operator from the subprotocol bearer
+ * (`openBearerWebSocket`), mints a tenant-scoped service JWT and bridges
  * coord's `/ws/device-status`.
  */
-export function deviceStatusWsUrl(token: string): string {
-  return wsUrl(
-    `/device-status/ws?token=${encodeURIComponent(token)}${activeTenantWsParam()}`
-  );
+export function deviceStatusWsUrl(): string {
+  return wsUrl(withActiveTenant("/device-status/ws"));
 }
