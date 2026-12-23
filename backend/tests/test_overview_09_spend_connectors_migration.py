@@ -27,9 +27,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     column_info,
     declared_parent_revision_id,
     ephemeral_database,
@@ -58,10 +57,7 @@ def test_the_model_admits_the_same_connectors() -> None:
 
 @pytest.fixture(scope="module")
 def _admin_url() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
+    return admin_url_or_skip()
 
 
 def _vendor(conn, tenant, name: str, connector: str | None) -> str:

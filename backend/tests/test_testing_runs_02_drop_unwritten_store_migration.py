@@ -17,9 +17,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -162,13 +161,6 @@ def test_downgrade_restores_every_dropped_object(
     )
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG")
-    return url
-
-
 def _shape(engine: Engine) -> dict[str, object]:
     """Columns, constraints, indexes and enum labels of the drop set — what a
     restore must reproduce."""
@@ -259,7 +251,7 @@ def _shape(engine: Engine) -> dict[str, object]:
 
 
 def test_live_walk_drops_restores_exactly_and_drops_again() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "tr02") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         before = _shape(engine)
@@ -337,7 +329,7 @@ def _insert_minimal_row(engine: Engine, table: str) -> None:
 def test_live_walk_refuses_when_a_table_holds_a_row() -> None:
     """A table that gained a row since the census is K-D4's rename arm, not
     this revision's: the upgrade fails and drops nothing."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "tr02neg") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         _insert_minimal_row(engine, "transition_reliability")
@@ -353,7 +345,7 @@ def test_live_walk_refuses_when_a_table_holds_a_row() -> None:
 
 def test_live_walk_refuses_when_another_table_uses_a_dropped_enum() -> None:
     """The enum guard names the user instead of dropping a type still in use."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "tr02enum") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         with engine.begin() as conn:
@@ -375,7 +367,7 @@ def test_live_walk_refuses_when_another_table_uses_a_dropped_enum() -> None:
 
 def test_live_walk_refuses_when_a_kept_table_references_the_set() -> None:
     """An FK from a table outside the set fails the drop; it is not removed."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "tr02fk") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         with engine.begin() as conn:
@@ -396,7 +388,7 @@ def test_live_walk_refuses_when_a_kept_table_references_the_set() -> None:
 
 def test_live_walk_gives_up_when_a_parent_table_is_busy() -> None:
     """A held lock on a live parent fails the upgrade instead of queueing."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "tr02lock") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         with engine.connect() as holder:
@@ -415,7 +407,7 @@ def test_live_walk_gives_up_when_a_parent_table_is_busy() -> None:
 def test_live_replay_after_stamp_is_a_no_op() -> None:
     """A re-run after ``alembic stamp`` (as the plan_library_13 invalid-index
     test does) finds the drop set gone and must pass, not refuse."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "tr02replay") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
@@ -440,7 +432,7 @@ def test_live_replay_after_stamp_is_a_no_op() -> None:
 
 def test_live_partial_enum_set_refuses() -> None:
     """Every table present but one enum missing is drift; it refuses."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "tr02enumdrift") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         with engine.begin() as conn:
@@ -461,7 +453,7 @@ def test_live_partial_enum_set_refuses() -> None:
 def test_live_partial_drop_set_still_refuses() -> None:
     """Some tables present, some absent is a schema this revision does not
     describe; it refuses rather than half-dropping."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "tr02partial") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         with engine.begin() as conn:

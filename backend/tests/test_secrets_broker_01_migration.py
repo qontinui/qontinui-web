@@ -87,6 +87,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     column_comment,
@@ -231,11 +232,8 @@ def upgraded() -> Iterator[Engine]:
     Every test that writes uses tenants of its own, so the tests do not depend
     on each other's rows or on their order.
     """
-    if not can_connect(admin_database_url()):
-        pytest.skip(
-            "test Postgres unreachable (set QONTINUI_TEST_PG_DSN or QONTINUI_TEST_PG)"
-        )
-    with ephemeral_database(admin_database_url(), "sb01") as (engine, url):
+    admin_url = admin_url_or_skip()
+    with ephemeral_database(admin_url, "sb01") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _REVISION_ID)
         yield engine
 

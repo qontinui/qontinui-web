@@ -32,9 +32,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     column_comment,
     comment_body_from_source,
     declared_parent_revision_id,
@@ -282,10 +281,7 @@ def _read_report_columns(engine: Engine, job_id: int) -> tuple:
 
 @pytest.fixture(scope="module")
 def _admin_url() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
+    return admin_url_or_skip()
 
 
 def test_an_unreported_job_and_a_reported_one_round_trip(_admin_url: str) -> None:

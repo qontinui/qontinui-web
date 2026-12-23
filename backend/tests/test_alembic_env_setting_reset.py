@@ -46,9 +46,8 @@ import pytest
 from sqlalchemy import text
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     ephemeral_database,
     run_alembic,
 )
@@ -223,10 +222,7 @@ def test_offline_stamp_emits_no_reset(tmp_path: Path) -> None:
 
 @pytest.fixture
 def pg_url() -> str:
-    admin_url = admin_database_url()
-    if not can_connect(admin_url):
-        pytest.skip("test Postgres not reachable")
-    return admin_url
+    return admin_url_or_skip()
 
 
 def test_settings_do_not_leak_between_revisions(tmp_path: Path, pg_url: str) -> None:
