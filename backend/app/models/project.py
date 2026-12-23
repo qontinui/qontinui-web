@@ -103,16 +103,6 @@ class Project(Base):
         "TaskRun",
         back_populates="project",
     )
-    verification_tests = relationship(
-        "VerificationTest",
-        back_populates="project",
-        cascade="all, delete-orphan",
-    )
-    workflow_test_associations = relationship(
-        "WorkflowTestAssociation",
-        back_populates="project",
-        cascade="all, delete-orphan",
-    )
     ui_bridge_configs = relationship(
         "UIBridgeStateConfig",
         back_populates="project",

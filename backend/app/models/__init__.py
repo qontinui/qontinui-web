@@ -184,7 +184,6 @@ from app.models.task_run import (  # New unified names; Backward compatibility a
 from app.models.task_run_verification_result import TaskRunVerificationResult
 from app.models.taste import TasteLabelClock, TastePair, TasteSettings
 from app.models.template_candidate import TemplateCandidate
-from app.models.test_result import TestResult, TestResultStatus
 from app.models.test_target import TestTarget
 from app.models.training_dataset import (
     AnnotationSource,
@@ -210,11 +209,6 @@ from app.models.ui_bridge_transition import UIBridgeTransition
 from app.models.unified_workflow import UnifiedWorkflow
 from app.models.usage_metric import UsageMetric
 from app.models.user import User
-from app.models.verification_test import (
-    VerificationTest,
-    VerificationTestCategory,
-    VerificationTestType,
-)
 from app.models.work_artifact import (
     WorkArtifact,
     WorkArtifactEdge,
@@ -228,7 +222,6 @@ from app.models.workflow_step_type import (
     StepTypeConfig,
     WorkflowPhaseConfig,
 )
-from app.models.workflow_test_association import TriggerPoint, WorkflowTestAssociation
 from app.models.workflow_variable import (
     VariableHistory,
     VariableScope,
@@ -428,14 +421,6 @@ __all__ = [
     "ReviewStatus",
     "ExportFormat",
     "ExportJobStatus",
-    # Verification Tests
-    "VerificationTest",
-    "VerificationTestType",
-    "VerificationTestCategory",
-    "TestResult",
-    "TestResultStatus",
-    "WorkflowTestAssociation",
-    "TriggerPoint",
     # Render Logging (Development Debugging)
     "RenderLog",
     "RenderImage",
