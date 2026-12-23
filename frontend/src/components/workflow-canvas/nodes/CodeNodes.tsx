@@ -10,7 +10,7 @@ import React, { useState } from "react";
 import { NodeProps, Node as ReactFlowNode } from "@xyflow/react";
 import { BaseNode, BaseNodeData } from "./BaseNode";
 import { Code, Play, AlertCircle, CheckCircle, Loader2 } from "lucide-react";
-import Editor from "@monaco-editor/react";
+import Editor from "@/components/ui/code-editor";
 import type {
   CodeBlockActionConfig,
   CustomFunctionActionConfig,

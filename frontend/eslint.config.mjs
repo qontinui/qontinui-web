@@ -24,6 +24,36 @@ if (!nextBlock) {
   );
 }
 
+// Restricted imports. Flat config REPLACES a rule's options rather than merging
+// them, so every entry that sets one of these two rules lists all that applies.
+//
+// @qontinui/ui-bridge: see the entry that uses it, below.
+const UI_BRIDGE_ROOT_RESTRICTION = {
+  name: "@qontinui/ui-bridge",
+  // Every context-bound export of the `/react` entry, partitioned
+  // against the installed package by
+  // eslint-rules/ui-bridge-root-imports.test.mjs so a ui-bridge
+  // bump cannot add an unlisted context hook.
+  importNames: UI_BRIDGE_CONTEXT_BOUND_EXPORTS,
+  message: UI_BRIDGE_ROOT_IMPORT_MESSAGE,
+};
+// @monaco-editor/react and @monaco-editor/loader, imported directly, load Monaco
+// from cdn.jsdelivr.net; monaco-editor itself bundles a second copy. Every
+// subpath of the three is covered. `require()` is @typescript-eslint's to refuse.
+const MONACO_IMPORT_MESSAGE =
+  "import from @/components/ui/code-editor so the editor loads from web's origin";
+const MONACO_RESTRICTION = {
+  regex: "^(@monaco-editor|monaco-editor)(/|$)",
+  message: MONACO_IMPORT_MESSAGE,
+};
+// ESLint 9's no-restricted-imports does not see `import()`, which is how
+// next/dynamic loads an editor. The second selector is a template literal;
+// \u002F is a slash, which esquery would read as the end of the regex.
+const MONACO_DYNAMIC_IMPORT_RESTRICTIONS = [
+  "ImportExpression[source.value=/^@?monaco-editor(\\u002F|$)/]",
+  "ImportExpression[source.quasis.0.value.raw=/^@?monaco-editor(\\u002F|$)/]",
+].map((selector) => ({ selector, message: MONACO_IMPORT_MESSAGE }));
+
 const eslintConfig = [
   { ...nextBlock, name: "next/cjs", files: ["**/*.cjs"] },
   ...nextVitals,
@@ -149,19 +179,23 @@ const eslintConfig = [
       "no-restricted-imports": [
         "error",
         {
-          paths: [
-            {
-              name: "@qontinui/ui-bridge",
-              // Every context-bound export of the `/react` entry, partitioned
-              // against the installed package by
-              // eslint-rules/ui-bridge-root-imports.test.mjs so a ui-bridge
-              // bump cannot add an unlisted context hook.
-              importNames: UI_BRIDGE_CONTEXT_BOUND_EXPORTS,
-              message: UI_BRIDGE_ROOT_IMPORT_MESSAGE,
-            },
-          ],
+          paths: [UI_BRIDGE_ROOT_RESTRICTION],
+          patterns: [MONACO_RESTRICTION],
         },
       ],
+    },
+  },
+  {
+    rules: {
+      "no-restricted-syntax": ["error", ...MONACO_DYNAMIC_IMPORT_RESTRICTIONS],
+    },
+  },
+  {
+    // The one module that may import Monaco's packages: it points the
+    // loader at web's own copy first.
+    files: ["src/components/ui/code-editor.tsx"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [UI_BRIDGE_ROOT_RESTRICTION] }],
     },
   },
   {
@@ -183,6 +217,7 @@ const eslintConfig = [
     rules: {
       "no-restricted-syntax": [
         "error",
+        ...MONACO_DYNAMIC_IMPORT_RESTRICTIONS,
         {
           selector: "CallExpression[callee.name='fetch']",
           message:
