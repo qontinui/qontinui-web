@@ -2,9 +2,11 @@
 
 Phase 5 (W1) of plan
 ``2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry``.
-The browser beacon (``frontend/src/lib/telemetry/beacon.ts``) posts its events
-here instead of to a vendor, and coord's client-telemetry observer reads the
-per-minute aggregate back. Storage is ``app.services.client_telemetry_store``.
+The browser beacon's in-house target
+(``frontend/src/lib/telemetry/inhouse-target.ts``) posts its events here. The
+window route is there for coord's client-telemetry observer to read their
+per-minute aggregate from (Phase 6). Storage is
+``app.services.client_telemetry_store``.
 
 ``POST /api/v1/client-telemetry/events`` — public, one event per request
 =========================================================================
@@ -130,13 +132,12 @@ CLIENT_TELEMETRY_OBSERVER_SUBJECT = "coord-client-telemetry-observer"
 OBSERVER_TOKEN_MAX_TTL_S = 300
 
 #: The lowest ``sample_rate`` accepted: one page load in a hundred. Plan D4
-#: names it, and Phase 7's beacon clamps its configured rate to it. A
+#: names it, and the beacon clamps its configured rate to it. A
 #: ``page_view`` weighs ``count / sample_rate``, so the floor bounds what one
 #: anonymous event adds to ``estimated_sessions``: at most 1000 / 0.01 = 1e5,
 #: a hundred times its unsampled weight. A floor of 1e-6 let one post add 1e9,
 #: and a rate nearer zero overflows the weight to infinity, which would fail
-#: every window read for the row's 15 minutes. The beacon at this head sends
-#: no rate, which reads as 1.
+#: every window read for the row's 15 minutes. An event with no rate reads as 1.
 SAMPLE_RATE_FLOOR = 0.01
 
 FailureClass = Literal[
@@ -145,10 +146,12 @@ FailureClass = Literal[
 VitalName = Literal["LCP", "INP", "CLS"]
 VitalRating = Literal["good", "needs-improvement", "poor"]
 
-#: The C0 controls and DEL. Postgres refuses a NUL in a ``text`` value, so one
-#: that passed validation would fail the INSERT as a 500, and no other control
-#: character belongs in a surface, an origin, a release or a route.
-_CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
+#: The C0 controls, DEL, the C1 controls, and Unicode's line and paragraph
+#: separators. Postgres refuses a NUL in a ``text`` value, so one that passed
+#: validation would fail the INSERT as a 500; a line-oriented reader of the
+#: window would split on several of the rest; and none of them belongs in a
+#: surface, an origin, a release or a route.
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 #: A lone surrogate, which JSON's ``\uD800`` escape carries and UTF-8 cannot
 #: encode: the driver would fail to send one, a 500 whose error text quotes
@@ -158,7 +161,7 @@ _CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
 _LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 #: The same rule as a ``pattern``, for the window's query filters.
-NO_CONTROL_CHARACTERS = r"^[^\x00-\x1f\x7f]*$"
+NO_CONTROL_CHARACTERS = r"^[^\x00-\x1f\x7f-\x9f\u2028\u2029]*$"
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
@@ -240,10 +243,14 @@ class ClientTelemetryEventIn(BaseModel):
 
     Every text value is bounded, and one containing ``@`` is refused: an
     address or an e-mail in a "template" means the client failed to scrub it.
-    So is one containing a control character (U+0000-U+001F or U+007F) or a
-    lone surrogate (U+D800-U+DFFF). ``route_template`` loses any ``?…`` or ``#…`` before its length is
-    checked. ``vital_name`` and ``vital_rating`` are required for a
-    ``web_vital`` and are dropped from any other kind.
+    So is one containing a control character (U+0000-U+001F or U+007F-U+009F),
+    a line or paragraph separator (U+2028, U+2029) or a lone surrogate
+    (U+D800-U+DFFF). ``route_template`` loses any ``?…`` or ``#…`` before its
+    length is checked. ``request_host`` is a lower-case name of letters, digits,
+    ``.``, ``-`` and ``_``, or an IPv6 address in brackets, with or without a
+    port of at most 65535. A browser can report other characters in a host, and
+    the beacon sends ``_`` for each. ``vital_name`` and ``vital_rating`` are
+    required for a ``web_vital`` and are dropped from any other kind.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -258,7 +265,8 @@ class ClientTelemetryEventIn(BaseModel):
     release: str | None = Field(default=None, max_length=100)
     route_template: str | None = Field(default=None, max_length=16 * 1024)
     request_host: str | None = Field(
-        default=None, pattern=r"^[a-z0-9.-]{1,253}(:[0-9]{1,5})?$"
+        default=None,
+        pattern=r"^(\[[0-9a-f:.]{2,45}\]|[a-z0-9._-]{1,253})(:[0-9]{1,5})?$",
     )
     failure_class: FailureClass | None = None
     vital_name: VitalName | None = None
@@ -279,7 +287,7 @@ class ClientTelemetryEventIn(BaseModel):
             if "@" in value:
                 raise ValueError("must not contain '@'")
             if _CONTROL_CHARACTER.search(value):
-                raise ValueError("must not contain a control character")
+                raise ValueError("must not contain a control or separator character")
             if _LONE_SURROGATE.search(value):
                 raise ValueError("must not contain a lone surrogate")
         return value
@@ -291,6 +299,14 @@ class ClientTelemetryEventIn(BaseModel):
         if normalized is None:
             raise ValueError("must be an origin: [scheme://]host[:port]")
         return normalized
+
+    @field_validator("request_host")
+    @classmethod
+    def _refuse_an_impossible_port(cls, value: str | None) -> str | None:
+        if value is not None:
+            # Reading the port is the check: over 65535 it raises ValueError.
+            _ = urlsplit(f"//{value}").port
+        return value
 
     @field_validator("route_template")
     @classmethod

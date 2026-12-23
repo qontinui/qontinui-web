@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   browserFamily,
+  namesInRoute,
   normalizeErrorMessage,
   scrubFrame,
   scrubHost,
@@ -67,11 +68,14 @@ describe("scrubPathTemplate", () => {
     ).toBe("/sessions/:id");
   });
 
-  it("templatizes emails (PII in path)", () => {
-    expect(
-      scrubPathTemplate("https://qontinui.io/u/jspinak@gmail.com", ORIGIN)
-    ).toBe("/u/:id");
-  });
+  it.each(["jspinak@gmail.com", "jspinak%2540gmail.com"])(
+    "templatizes emails (PII in path), however often encoded: %s",
+    (email) => {
+      expect(scrubPathTemplate(`https://qontinui.io/u/${email}`, ORIGIN)).toBe(
+        "/u/:id"
+      );
+    }
+  );
 
   it("templatizes long opaque tokens", () => {
     const tok = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -84,6 +88,26 @@ describe("scrubPathTemplate", () => {
     expect(scrubPathTemplate("https://qontinui.io/settings", ORIGIN)).toBe(
       "/settings"
     );
+  });
+
+  it.each([
+    ["/overview/wiki/salary-review", { slug: "salary-review" }],
+    ["/overview/wiki/salary%20review", { slug: "salary%20review" }],
+    ["/overview/wiki/salary%2520review", { slug: "salary%20review" }],
+    ["/overview/wiki/r&d", { slug: "r%26d" }],
+    ["/overview/wiki/50%25%20off", { slug: "50%25%20off" }],
+  ])("templatizes the name a route parameter holds, in %s", (path, params) => {
+    const names = namesInRoute(params);
+    expect(scrubPathTemplate(path, ORIGIN, names)).toBe("/overview/wiki/:id");
+  });
+
+  it("templatizes each part of a catch-all parameter, and nothing without one", () => {
+    const params = { tab: "notes", path: ["q3", "plans"], missing: undefined };
+    const path = "/files/notes/q3/plans/edit";
+    expect(scrubPathTemplate(path, ORIGIN, namesInRoute(params))).toBe(
+      "/files/:id/:id/:id/edit"
+    );
+    expect(scrubPathTemplate(path, ORIGIN, namesInRoute(null))).toBe(path);
   });
 });
 
@@ -133,6 +157,15 @@ describe("scrubFrame", () => {
     const f = scrubFrame({ symbol: "x", file: "eval at <anonymous>" });
     expect(f.file).toBeUndefined();
   });
+
+  it.each([
+    // A script inside a page's HTML gives the page's own address.
+    "https://qontinui.io/overview/wiki/salary-review",
+    "https://qontinui.io/sessions/fix%20beacon.ts",
+    "chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn/inpage.js",
+  ])("drops a file that is not a bundle of ours: %s", (file) => {
+    expect(scrubFrame({ symbol: "x", file }).file).toBeUndefined();
+  });
 });
 
 describe("scrubStack", () => {
@@ -149,11 +182,47 @@ describe("scrubStack", () => {
     expect(frames[1].symbol).toBe("fetch");
   });
 
+  it("reads the frame of an unnamed async function, which V8 words its own way", () => {
+    const stack =
+      "Error: boom\n    at async https://qontinui.io/_next/app.js:10:5";
+    expect(scrubStack(stack)).toEqual([
+      { symbol: "<anonymous>", file: "/_next/app.js", line: 10, column: 5 },
+    ]);
+  });
+
   it("parses Firefox/Safari-style stacks", () => {
     const stack = "getCurrentUser@https://qontinui.io/app.js:10:5";
     const frames = scrubStack(stack);
     expect(frames[0].symbol).toBe("getCurrentUser");
     expect(frames[0].line).toBe(10);
+  });
+
+  it.each([
+    "Error: Invite for anna.smith@example.com expired at 12:30:45",
+    "Error: Invite for @anna:example.com expired at 12:30:45",
+    "at Anna Smith's desk (floor:3:12:34)",
+    "div@unknown:0:0", // React, for a page element in Firefox and Safari
+  ])("takes no line for a frame that says no place: %s", (line) => {
+    const frame = "    at send (https://qontinui.io/_next/app.js:10:5)";
+    const symbols = scrubStack(`${line}\n${frame}`).map((f) => f.symbol);
+    expect(symbols).toEqual(["send"]);
+  });
+
+  it("keeps the frames of eval'd code and of code without a file", () => {
+    const stack = [
+      "    at eval (eval at run (https://qontinui.io/_next/app.js:1:2), <anonymous>:1:7)",
+      "    at typed (<anonymous>:1:7)",
+      // Firefox
+      "run@https://qontinui.io/_next/app.js line 7 > eval:1:9",
+    ].join("\n");
+    const symbols = scrubStack(stack).map((f) => f.symbol);
+    expect(symbols).toEqual(["eval", "typed", "run"]);
+  });
+
+  it("is not held up by a long run of spaces in a message", () => {
+    const started = performance.now();
+    scrubStack(`at${" ".repeat(2_000)}x`);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it("returns empty array for undefined stack", () => {
