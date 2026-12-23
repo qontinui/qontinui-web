@@ -30,9 +30,11 @@ What is asserted
    index with no Sort, for both ``since`` arms, on a seeded and ANALYZEd table with
    other families, another tenant and unresolved rows beside the scored family. The
    same holds for the GENERIC plan of the read prepared with ``$1``..``$7``, under
-   ``plan_cache_mode = force_generic_plan``, because coord sends it as a
-   tokio-postgres prepared statement (extended protocol) and Postgres may switch it
-   to a generic plan, where ``($3 IS NULL OR issued_at >= $3)`` cannot be folded.
+   ``plan_cache_mode = force_generic_plan``. coord sends it as a tokio-postgres
+   prepared statement (extended protocol), prepared afresh on each call because the
+   SQL is passed as a string, so it gets a custom plan today. The generic case covers
+   a cached statement or a forced plan mode, where
+   ``($3 IS NULL OR issued_at >= $3)`` cannot be folded.
 6. **A measurement, not an assertion:** the plans and timings of the read WITHOUT
    ``enable_sort = off``, and of a 1 %-selective question prefix with and without it,
    go to the CI log through ``warnings.warn``. D2 of the plan applies the setting
@@ -47,8 +49,9 @@ The read is a verbatim copy of ``SCORED_ROWS_SQL`` in qontinui-coord
 ``crates/coord/src/forecast_ledger/mod.rs`` (lines 188-208 at ``1c219c487``), apart
 from whitespace: a Rust ``\\`` continuation also strips the next line's leading
 whitespace, so coord sends one line. A copy on purpose: the index serves coord only
-while the read keeps this shape. ``$4`` is ``MAX_SCORED_ROWS + 1`` = 50,001, ``$5`` is
-``inference::shrinkage::ESTIMATOR``, ``$6`` is ``score::BASELINE_MODEL``
+while the read keeps this shape. ``$4`` is ``MAX_SCORED_ROWS + 1`` = 50,001. coord
+binds ``$5``..``$7`` from the addressed family; for the ``dev_action`` family used here
+``$5`` is ``inference::shrinkage::ESTIMATOR``, ``$6`` is ``score::BASELINE_MODEL``
 (``prior_only``) and ``$7`` is ``OBJECT_TYPE`` (``mod.rs:55``). Most cases inline the
 parameters as literals, which is what a custom plan sees; the generic-plan case of
 assertion 5 binds them as ``$1``..``$7`` through ``PREPARE``, which is what a generic
@@ -227,7 +230,7 @@ def _generic_plan(engine: Engine, prefix: str, since: str | None) -> str:
     """EXPLAIN EXECUTE the read PREPAREd with ``$1``..``$7``, forced to a generic plan.
 
     One transaction, ``SET LOCAL plan_cache_mode = force_generic_plan`` and
-    ``SET LOCAL enable_sort = off``, as Phase 3 will run the read. A prepared statement
+    ``SET LOCAL enable_sort = off``, as coord runs the read. A prepared statement
     outlives the transaction, so it is DEALLOCATEd before the connection is returned.
     """
     with engine.connect() as conn:
@@ -341,14 +344,22 @@ def _at(url: str, revision: str) -> None:
 def test_the_pinned_read_is_coords_seven_parameter_statement() -> None:
     placeholders = set(re.findall(r"\$\d+", _SCORED_ROWS_SQL))
     assert placeholders == {f"${n}" for n in range(1, 8)}
-    assert "f.object_type = $7" in _SCORED_ROWS_SQL
-    assert _SCORED_ROWS_SQL.count("$6::text") == 2, (
-        "coord binds the baseline model in the p_prior subselect and in the second @>"
+    model_filter = (
+        "AND f.predicted->'forecasts' @> "
+        "jsonb_build_array(jsonb_build_object('model', {}::text))\n"
     )
-    assert (
-        "AND f.issued_at + f.horizon_secs * interval '1 second' <= now()"
-        in _SCORED_ROWS_SQL
-    ), "coord reads only rows past their horizon"
+    for fragment in (
+        "WHERE e->>'model' = $6::text LIMIT 1) AS p_prior",
+        "AND f.object_type = $7\n",
+        "AND f.resolved_at IS NOT NULL\n",
+        "AND f.issued_at + f.horizon_secs * interval '1 second' <= now()\n",
+        model_filter.format("$5"),
+        model_filter.format("$6"),
+        "ORDER BY f.issued_at DESC\n",
+    ):
+        assert _SCORED_ROWS_SQL.count(fragment) == 1, (
+            f"coord's read carries this exactly once: {fragment!r}"
+        )
     for since in (None, _SINCE):
         assert "$" not in _scored_rows_sql(_DEFAULT_PREFIX, since)
 
@@ -452,8 +463,8 @@ def test_the_score_read_plans_on_the_family_index(
             f"under Phase 3's enable_sort = off the read must walk {_INDEX_NAME} "
             f"with no Sort (since={since}):\n{plan}"
         )
-    # coord prepares the read, so Postgres may give it a generic plan, where
-    # `($3 IS NULL OR issued_at >= $3)` cannot fold; B1 must hold there too.
+    # A cached statement may be switched to a generic plan, and force_generic_plan always
+    # uses one; there `($3 IS NULL OR issued_at >= $3)` cannot fold. B1 must hold too.
     for since in (None, _SINCE):
         plan = _generic_plan(engine, _DEFAULT_PREFIX, since)
         assert _rides_the_index_unsorted(plan), (
