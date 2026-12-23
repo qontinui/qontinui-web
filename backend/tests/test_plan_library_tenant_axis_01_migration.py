@@ -41,6 +41,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
 )
@@ -88,13 +89,7 @@ def _parent_revision_id() -> str:
     (branch protection serialises them), so a hard-coded parent here would
     fail this test for a reason that has nothing to do with the revision.
     """
-    match = re.search(
-        r'^down_revision[^=]*=\s*["\'](?P<parent>[^"\']+)["\']',
-        _revision_source(),
-        re.MULTILINE,
-    )
-    assert match is not None, "down_revision must name exactly one parent"
-    return match.group("parent")
+    return declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
 
 
 # ---------------------------------------------------------------------------
