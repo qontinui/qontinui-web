@@ -179,6 +179,7 @@ No query analysis or slow query logging
 # backend/app/middleware/database_timing.py
 import time
 from sqlalchemy import event
+from app.db.session import async_engine, sync_engine
 
 def before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
     conn.info.setdefault('query_start_time', []).append(time.time())
