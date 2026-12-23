@@ -360,6 +360,159 @@ describe("poolRowStatus — colour means who must act", () => {
     }
   );
 
+  it.each([
+    ["online but wedged", {}],
+    ["required unknown", { required: null }],
+    ["not required", { required: false }],
+    [
+      "below a longer stall bound",
+      { oldest_queued_age_secs: 2400, threshold_secs: 7200 },
+    ],
+    ["at the starvation bound", { oldest_queued_age_secs: 1800 }],
+    ["no stall bound reported", { threshold_secs: null }],
+  ] as const)(
+    "a starved alert with jobs queued past 30 min is red pool_starved: %s",
+    (_label, over) => {
+      const s = poolRowStatus(
+        pool({
+          queued_jobs: 14,
+          oldest_queued_age_secs: 11520,
+          open_alerts: [alertFx("ci_pool_starved")],
+          ...over,
+        })
+      );
+      expect(s.kind).toBe("pool_starved");
+      expect(s.attention).toBe("author");
+      expect(s.label).toBe("pool starved");
+      expect(s.reason).toContain("14 queued");
+      expect(s.reason).toContain("2 eligible runners");
+      expect(s.reason).toContain("fired 2026-10-03T09:00:00Z");
+    }
+  );
+
+  it.each([
+    ["eligible", "2026-10-04T11:56:59Z"],
+    ["eligible", null],
+    ["no_eligible_runner", "2026-10-04T11:56:59Z"],
+  ] as const)(
+    "a frozen eligibility verdict (%s, observed %s) is UNKNOWN: never red, never clear",
+    (eligibility, at) => {
+      const over = {
+        eligibility_state: eligibility,
+        eligibility_observed_at: at,
+      };
+      expect(poolRowStatus(pool(over)).kind).toBe("eligibility_unknown");
+      const starved = poolRowStatus(
+        pool({
+          ...over,
+          queued_jobs: 14,
+          oldest_queued_age_secs: 11520,
+          open_alerts: [alertFx("ci_pool_starved")],
+        })
+      );
+      expect(starved.kind).toBe("alert_incomplete");
+      expect(starved.reason).toContain("the eligibility verdict");
+    }
+  );
+
+  it("eligibility exactly ten minutes behind the queue reading still counts", () => {
+    const s = poolRowStatus(
+      pool({ eligibility_observed_at: "2026-10-04T11:57:00Z" })
+    );
+    expect(s.kind).toBe("clear");
+  });
+
+  it("a starved alert outranks a confirmed stall on the same pool", () => {
+    const s = poolRowStatus(
+      pool({
+        queued_jobs: 14,
+        oldest_queued_age_secs: 11520,
+        open_alerts: [
+          alertFx("ci_job_queue_stalled"),
+          alertFx("ci_pool_starved"),
+        ],
+      })
+    );
+    expect(s.kind).toBe("pool_starved");
+  });
+
+  it.each([
+    [
+      "a queue younger than 30 min",
+      { queued_jobs: 3, oldest_queued_age_secs: 1799 },
+      "whether a job has started since",
+    ],
+    [
+      "no oldest age",
+      { queued_jobs: 3, oldest_queued_age_secs: null },
+      "the oldest queued job's age",
+    ],
+    ["no queued count", { queued_jobs: null }, "the queued-job count"],
+    [
+      "an old queue but eligibility unknown",
+      {
+        queued_jobs: 3,
+        oldest_queued_age_secs: 2400,
+        eligibility_state: "unknown",
+      },
+      "the eligibility verdict",
+    ],
+    [
+      "nothing queued and eligibility unknown",
+      { queued_jobs: 0, eligibility_state: "unknown" },
+      "the eligibility verdict",
+    ],
+  ] as const)(
+    "a starved alert with %s is amber alert_incomplete, never queued or clear",
+    (_label, over, missing) => {
+      const s = poolRowStatus(
+        pool({ ...over, open_alerts: [alertFx("ci_pool_starved")] })
+      );
+      expect(s.kind).toBe("alert_incomplete");
+      expect(s.attention).toBe("waiting");
+      expect(s.reason).toContain(missing);
+    }
+  );
+
+  it("a starved alert on an eligible pool with nothing queued is amber alert_contradicted", () => {
+    const s = poolRowStatus(
+      pool({ queued_jobs: 0, open_alerts: [alertFx("ci_pool_starved")] })
+    );
+    expect(s.kind).toBe("alert_contradicted");
+    expect(s.attention).toBe("waiting");
+  });
+
+  it.each([0, 3])(
+    "a starved alert on a not-required pool with no runner and %s queued is amber, never calm",
+    (queued) => {
+      const s = poolRowStatus(
+        pool({
+          queued_jobs: queued,
+          oldest_queued_age_secs: queued ? 9000 : null,
+          eligibility_state: "no_eligible_runner",
+          eligible_runners: 0,
+          required: false,
+          open_alerts: [alertFx("ci_pool_starved")],
+        })
+      );
+      expect(s.kind).toBe("alert_incomplete");
+      expect(s.attention).toBe("waiting");
+      expect(s.reason).toContain("fired 2026-10-03T09:00:00Z");
+    }
+  );
+
+  it("a starved alert on a required pool with no runner and an empty queue is red no_eligible_runner", () => {
+    const s = poolRowStatus(
+      pool({
+        queued_jobs: 0,
+        eligibility_state: "no_eligible_runner",
+        eligible_runners: 0,
+        open_alerts: [alertFx("ci_pool_starved")],
+      })
+    );
+    expect(s.kind).toBe("no_eligible_runner");
+  });
+
   it.each(["unknown", null] as const)(
     "a no-eligible-runner alert with eligibility_state %s is alert_incomplete",
     (eligibility) => {
@@ -400,6 +553,7 @@ describe("poolRowStatus — colour means who must act", () => {
       for (const kind of [
         "ci_job_queue_stalled",
         "ci_pool_no_eligible_runner",
+        "ci_pool_starved",
       ]) {
         const s = poolRowStatus(
           unmeasuredPool(state, {
@@ -984,6 +1138,29 @@ describe("deriveCiHealth — an open alert drives red only on a measured pool", 
     );
     expect(h.level).toBe("red");
     expect(h.headline).toMatch(/^Stuck: \[qontinui-ccfg, self-hosted\]/);
+  });
+
+  it("a starved pool whose runners read online is RED and named 'Stuck'", () => {
+    const h = deriveCiHealth(
+      read(
+        overview({
+          pools: [
+            pool({
+              pool: CCFG_POOL,
+              queued_jobs: 14,
+              oldest_queued_age_secs: 11520,
+              open_alerts: [alertFx("ci_pool_starved")],
+            }),
+          ],
+        })
+      ),
+      status(),
+      NOW
+    );
+    expect(h.level).toBe("red");
+    expect(h.headline).toMatch(
+      /^Stuck: \[qontinui-ccfg, self-hosted\] on \S+ is starting no jobs — 14 queued/
+    );
   });
 
   it("a stall alert the reading contradicts never drives the strip red", () => {
