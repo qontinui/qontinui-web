@@ -13,14 +13,17 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import httpx
 import pytest
 import pytest_asyncio
 from fastapi import Depends
-from sqlalchemy import select, text
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import Mapper
+from sqlalchemy.orm.interfaces import ONETOMANY
 from sqlalchemy.pool import NullPool
 
 from app.api.deps import (
@@ -35,14 +38,30 @@ from app.main import app
 from app.models.ai_prompt import AIPromptTemplate
 from app.models.audit_log import AuditLog
 from app.models.automation_video import AutomationVideo
+from app.models.collaboration import (
+    ActionType,
+    ActivityLog,
+    ConflictLog,
+    ProjectComment,
+    ProjectLock,
+)
 from app.models.execution_run import ExecutionRun, ExecutionRunStatus, ExecutionRunType
+from app.models.notification import (
+    Notification,
+    NotificationPreferences,
+    NotificationType,
+)
 from app.models.organization import Organization
 from app.models.project import Project
+from app.models.project_annotation_state import ProjectAnnotationState
+from app.models.storage_usage import StorageUsage
+from app.models.training_job import TrainingJob
 from app.models.ui_bridge_state import UIBridgeStateConfig
 from app.models.user import User
 from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_run import ExecutionRunRepository
 from app.services.execution_run_service import ExecutionRunService
+from app.services.storage_service import StorageService
 from tests._alembic_harness import (
     admin_database_url,
     backend_root,
@@ -146,6 +165,36 @@ async def _add_task_run(
         )
         await db.commit()
     return run_id
+
+
+async def _add(factory: SessionFactory, *rows: object) -> None:
+    async with factory() as db:
+        db.add_all(rows)
+        await db.commit()
+
+
+def _lock(project: Project, user: User) -> ProjectLock:
+    return ProjectLock(
+        project_id=project.id,
+        user_id=user.id,
+        resource_type="project",
+        resource_id="r",
+        expires_at=datetime.now(UTC) + timedelta(minutes=5),
+    )
+
+
+def _activity(project: Project, user: User) -> ActivityLog:
+    return ActivityLog(
+        project_id=project.id,
+        user_id=user.id,
+        action_type=ActionType.SHARED.value,
+        resource_type="project",
+        resource_id="r",
+    )
+
+
+def _comment(project: Project, author: User) -> ProjectComment:
+    return ProjectComment(project_id=project.id, author_id=author.id, content="text")
 
 
 async def _exists(factory: SessionFactory, model: type, row_id: object) -> bool:
@@ -271,6 +320,109 @@ async def test_user_delete_succeeds_and_detaches_task_runs(
     assert rows.all() == [(None,)]
 
 
+@pytest.mark.asyncio
+async def test_a_project_that_was_shared_locked_commented_and_trained_is_deleted(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    rows = [
+        _lock(project, owner),
+        _activity(project, owner),
+        _comment(project, owner),
+        TrainingJob(project_id=project.id, user_id=owner.id),
+        ProjectAnnotationState(project_id=project.id),
+    ]
+    await _add(session_factory, *rows)
+
+    await _delete_project(session_factory, project)
+
+    for row in rows:
+        assert not await _exists(session_factory, type(row), row.id), type(row)
+
+
+@pytest.mark.asyncio
+async def test_a_user_with_their_own_records_is_deleted(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    user = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    rows = [
+        NotificationPreferences(user_id=user.id),
+        Notification(
+            user_id=user.id, type=NotificationType.SHARE, title="t", message="m"
+        ),
+        _lock(project, user),
+        _activity(project, user),
+        ConflictLog(
+            resource_type="project",
+            resource_id="r",
+            local_version=1,
+            remote_version=2,
+            local_user_id=user.id,
+            remote_user_id=owner.id,
+        ),
+    ]
+    await _add(session_factory, *rows)
+
+    async with session_factory() as db:
+        assert await delete_user(db, user.id) is True
+
+    for row in rows:
+        assert not await _exists(session_factory, type(row), row.id), type(row)
+    assert await _exists(session_factory, Project, project.id)
+
+
+# Relationships that stay ACTIVE although the database would cascade: what the
+# user authored must refuse the delete, never disappear with them.
+_AUTHORED = {"User.comments", "User.packages"}
+
+
+def test_no_delete_nulls_a_column_the_database_would_cascade(migrated_url: str) -> None:
+    """A relationship without ``passive_deletes`` makes the ORM null the child's
+    foreign key. When that column is NOT NULL the delete fails, even though the
+    database's own ``ON DELETE CASCADE`` would have removed the row."""
+    engine = create_engine(migrated_url)
+    with engine.connect() as connection:
+        cascading = {
+            (schema, table, column)
+            for schema, table, column in connection.execute(
+                text(
+                    "SELECT n.nspname, c.relname, a.attname FROM pg_constraint k "
+                    "JOIN pg_class c ON c.oid = k.conrelid "
+                    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                    "JOIN pg_attribute a "
+                    "ON a.attrelid = c.oid AND a.attnum = ANY (k.conkey) "
+                    "WHERE k.contype = 'f' AND k.confdeltype = 'c' AND a.attnotnull"
+                )
+            )
+        }
+    engine.dispose()
+    assert ("project", "project_locks", "project_id") in cascading
+
+    pending: list[Mapper] = [inspect(m) for m in (Project, User, ExecutionRun)]
+    seen: set[Mapper] = set()
+    offenders = set()
+    while pending:
+        mapper = pending.pop()
+        if mapper in seen:
+            continue
+        seen.add(mapper)
+        for relation in mapper.relationships:
+            if relation.direction is not ONETOMANY:
+                continue
+            if relation.cascade.delete:
+                pending.append(relation.mapper)
+            elif not relation.passive_deletes and any(
+                (column.table.schema, column.table.name, column.name) in cascading
+                for _, column in relation.synchronize_pairs
+            ):
+                offenders.add(f"{mapper.class_.__name__}.{relation.key}")
+
+    assert offenders == _AUTHORED
+
+
 # --- Through the endpoints ---------------------------------------------------
 
 
@@ -280,10 +432,14 @@ class _RecordingStorage:
     def __init__(self) -> None:
         self.deleted: list[str] = []
 
-    def delete_file(self, key: str) -> None:
+    def delete_file(self, key: str) -> bool:
+        """As the real backends: a failed delete returns False."""
+        if key == "denied":
+            return False
         if key == "broken":
             raise RuntimeError("storage is down")
         self.deleted.append(key)
+        return True
 
 
 @pytest.fixture
@@ -334,6 +490,63 @@ async def test_project_endpoint_deletes_the_images_after_the_row(
     assert not await _exists(session_factory, Project, project.id)
     # One failed image does not stop the next.
     assert storage.deleted == ["a", "b"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_storage_record_does_not_block_the_next_image(
+    session_factory: SessionFactory,
+    storage: _RecordingStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner, ["bad-sql", "denied", "b"])
+    # No project_id: the project's own delete would cascade to them otherwise.
+    records = {
+        key: StorageUsage(
+            user_id=owner.id, file_type="image", file_size=1, file_path=key
+        )
+        for key in ("denied", "b")
+    }
+    await _add(session_factory, *records.values())
+    real_delete = StorageService.delete_file_record
+
+    async def _delete_record(db: AsyncSession, key: str, user_id: uuid.UUID) -> bool:
+        if key == "bad-sql":
+            await db.execute(text("SELECT * FROM no_such_table"))
+        return await real_delete(db, key, user_id)
+
+    monkeypatch.setattr(
+        StorageService, "delete_file_record", staticmethod(_delete_record)
+    )
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 200, response.text
+    assert storage.deleted == ["bad-sql", "b"]
+    assert not await _exists(session_factory, StorageUsage, records["b"].id)
+    # The file is still there, so its record stays.
+    assert await _exists(session_factory, StorageUsage, records["denied"].id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("images", [None, "text", ["text", {}, {"s3_key": "a"}]])
+async def test_malformed_images_do_not_fail_a_committed_delete(
+    session_factory: SessionFactory, storage: _RecordingStorage, images: object
+) -> None:
+    owner = await _add_user(session_factory)
+    project = Project(
+        name="disposable", owner_id=owner.id, configuration={"images": images}
+    )
+    await _add(session_factory, project)
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 200, response.text
+    assert storage.deleted == (["a"] if isinstance(images, list) else [])
 
 
 @pytest.mark.asyncio
@@ -413,3 +626,43 @@ async def test_refused_user_delete_changes_nothing_and_names_the_table(
             select(AuditLog.id).where(AuditLog.resource_id == str(target.id))
         )
     assert audit is None
+
+
+@pytest.mark.asyncio
+async def test_an_admin_deleting_themself_leaves_an_audit_row(
+    session_factory: SessionFactory,
+) -> None:
+    admin = await _add_user(session_factory)
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/users/{admin.id}", admin
+    )
+
+    assert response.status_code == 200, response.text
+    assert not await _exists(session_factory, User, admin.id)
+    async with session_factory() as db:
+        audit = await db.scalar(
+            select(AuditLog).where(AuditLog.resource_id == str(admin.id))
+        )
+    assert audit is not None
+    assert audit.action == "delete_account"
+    assert audit.user_id is None
+
+
+@pytest.mark.asyncio
+async def test_a_user_whose_comments_are_in_another_project_is_refused(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    author = await _add_user(session_factory)
+    comment = _comment(await _add_project(session_factory, owner), author)
+    await _add(session_factory, comment)
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/users/{author.id}", owner
+    )
+
+    assert response.status_code == 409
+    assert "project_comments" in response.text
+    assert await _exists(session_factory, User, author.id)
+    assert await _exists(session_factory, ProjectComment, comment.id)
