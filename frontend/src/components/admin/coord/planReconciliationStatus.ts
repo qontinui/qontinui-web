@@ -228,6 +228,8 @@ export interface ReconciliationResponse extends Partial<
   coord_available?: boolean;
   work_unit_population_state?: WorkUnitPopulationState;
   work_unit_population_reason?: string | null;
+  /** Seconds since the coord walk behind axis A started; null when unread. */
+  work_unit_population_age_s?: number | null;
   axis_c_scope?: string;
   axis_c_computed_count?: number;
   facets?: ReconciliationFacets;

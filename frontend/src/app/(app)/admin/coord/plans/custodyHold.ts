@@ -28,17 +28,23 @@ import { clockTime } from "./custody";
 type HeldAxis = Pick<ReconciliationAxisA, "live_sessions" | "custody_resolved">;
 
 export interface CustodyHold {
-  /** When the reading was received (ms since epoch). */
+  /** When coord was read for it (ms since epoch), not when it was received. */
   at: number;
   /** Per stem, the custody fields of the read that asked for them. */
   byStem: Record<string, HeldAxis>;
 }
 
-/** The custody reading a custody-carrying answer holds, keyed by stem. */
+/**
+ * The custody reading a custody-carrying answer holds, keyed by stem.
+ *
+ * The backend may answer from a coord read it made for an earlier request and
+ * states that read's age, so the reading is dated by it, not by `receivedAt`.
+ */
 export function captureCustody(
   body: ReconciliationResponse,
-  at: number
+  receivedAt: number
 ): CustodyHold {
+  const at = receivedAt - (body.work_unit_population_age_s ?? 0) * 1000;
   const byStem: Record<string, HeldAxis> = {};
   for (const row of body.items ?? []) {
     if (!row.axis_a.readable || !row.axis_a.present) continue;

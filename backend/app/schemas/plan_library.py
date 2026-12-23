@@ -1418,6 +1418,11 @@ class ReconciliationResponse(BoundedReadMeta):
     #: no work units".
     work_unit_population_state: WorkUnitPopulationState = "included"
     work_unit_population_reason: str | None = None
+    #: How many seconds ago the coord walk behind axis A started. The walk is
+    #: shared by requests from one caller for a short time, so a unit restamped
+    #: in coord can be up to this much out of date here. ``None`` when axis A
+    #: was not read. Axis C is always read live.
+    work_unit_population_age_s: float | None = None
     #: Which rows had axis C computed, and how many.
     axis_c_scope: AxisCScope = "page"
     axis_c_computed_count: int
