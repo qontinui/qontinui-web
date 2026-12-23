@@ -1862,8 +1862,7 @@ export interface paths {
         get: operations["api_v1_auth_users_id_get"];
         put?: never;
         post?: never;
-        /** Users:Delete User */
-        delete: operations["api_v1_auth_users_id_delete"];
+        delete?: never;
         options?: never;
         head?: never;
         /** Users:Patch User */
@@ -66044,56 +66043,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserRead"];
                 };
-            };
-            /** @description Missing token or inactive user. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not a superuser. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The user does not exist. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_auth_users_id_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Missing token or inactive user. */
             401: {

@@ -107,7 +107,9 @@ class ProjectScreenshot(Base):
         "ProjectImage",
         back_populates="source_screenshot",
         foreign_keys="ProjectImage.source_screenshot_id",
-        cascade="all, delete-orphan",
+        # The foreign key is ON DELETE SET NULL: an image outlives the
+        # screenshot it was cut from.
+        passive_deletes=True,
     )
 
 

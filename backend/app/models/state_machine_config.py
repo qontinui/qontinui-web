@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import JSON, Column, DateTime, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import backref, relationship
 
 from app.db.base import Base
 
@@ -55,5 +55,13 @@ class StateMachineConfig(Base):
         onupdate=lambda: datetime.now(UTC),
     )
 
-    project = relationship("Project", backref="state_machine_configs")
-    creator = relationship("User", backref="created_state_machine_configs")
+    # The table the migrations build has neither ``project_id`` nor ``created_by``,
+    # so a parent delete must not load it: "all" skips both the load and the
+    # nulling UPDATE.
+    project = relationship(
+        "Project", backref=backref("state_machine_configs", passive_deletes="all")
+    )
+    creator = relationship(
+        "User",
+        backref=backref("created_state_machine_configs", passive_deletes="all"),
+    )
