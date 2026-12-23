@@ -114,6 +114,8 @@ def downgrade() -> None:
     from. Emitted rows are kept.
     """
     op.execute("SET LOCAL lock_timeout = '3s'")
+    # Before the DELETE, so no backfill post can commit a row in between.
+    op.execute("LOCK TABLE coord.operator_inputs IN ACCESS EXCLUSIVE MODE")
     op.execute("DELETE FROM coord.operator_inputs WHERE source = 'transcript_backfill'")
     op.execute(
         """
