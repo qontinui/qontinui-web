@@ -51,7 +51,6 @@ from tests._alembic_harness import (
     comment_body_from_source,
     constraint_state,
     declared_parent_revision_id,
-    destructive_words_outside_downgrade,
     drop_statements,
     ephemeral_database,
     forbidden_add_clauses,
@@ -60,6 +59,7 @@ from tests._alembic_harness import (
     run_alembic,
     scalar,
 )
+from tests._e6_mirror import destructive_words_outside_downgrade
 
 # Pinned explicitly rather than "head". `_PARENT_REVISION_ID` MUST equal the
 # revision's own `down_revision` — the first test enforces it. If the alembic
@@ -251,20 +251,9 @@ def test_every_op_execute_takes_a_static_string_literal() -> None:
 def test_no_destructive_words_outside_downgrade() -> None:
     """If main's alembic head moves before this revision lands, coord re-points
     it, and its E6 clause refuses destructive SQL forms outside ``downgrade()``.
-    The harness scan is stricter than E6: any word beginning drop, delete or
+    The shared scan is stricter than E6: any word beginning drop, delete or
     truncate, in names and in every literal except a docstring E6 also blanks,
-    COMMENT bodies included. E6 reads prose the scan skips only when the module
-    holds an f- or t-string; the revision carries none, so none can."""
-    tree = ast.parse(_revision_source(), filename=str(_revision_path()))
-    template_kinds = tuple(
-        kind
-        for kind in (ast.JoinedStr, getattr(ast, "TemplateStr", None))
-        if kind is not None
-    )
-    assert not any(isinstance(node, template_kinds) for node in ast.walk(tree)), (
-        "an f-string or t-string can make E6 read prose this scan skips; "
-        "see the harness"
-    )
+    COMMENT bodies included."""
     assert destructive_words_outside_downgrade(_revision_source()) == []
 
 

@@ -1,27 +1,31 @@
-"""Pins ``_alembic_harness``'s revision readers: the statement shape and the E6 scan.
+"""Pins ``_alembic_harness.statement_shape`` and the E6 scan in ``_e6_mirror``.
 
 ``statement_shape`` is what a golden comparison of a revision's ``upgrade()`` or
 ``downgrade()`` reads, so it must refuse a statement it cannot render rather
 than skip it. ``destructive_words_outside_downgrade`` claims to read at least
 the region coord's alembic re-point (its E6 clause) reads, with a rule that
 matches every token E6 matches; these cases pin both halves of that claim, that
-prose E6 blanks is not read while a docstring E6 reads as code is, and the one
-named exception (a module E6 cannot lex). No database needed.
+prose E6 blanks is not read while a docstring E6 reads as code is, and that a
+module E6 cannot lex has its prose read too. No database needed.
 """
 
 from __future__ import annotations
 
 import ast
+import sys
 
 import pytest
 
 from tests._alembic_harness import (
-    E6_FORMS,
     ENTER_AUTOCOMMIT,
     LEAVE_AUTOCOMMIT,
+    statement_shape,
+)
+from tests._e6_mirror import (
+    E6_FORMS,
     destructive_words_outside_downgrade,
     downgrade_body_lines,
-    statement_shape,
+    e6_lexes,
     synthetic_revision,
 )
 
@@ -126,6 +130,43 @@ def test_a_flush_left_line_in_a_downgrade_string_ends_the_skip_as_in_e6() -> Non
     ]
 
 
+@pytest.mark.parametrize("header", ["def  downgrade()", "async  def downgrade()"])
+def test_a_downgrade_header_e6_does_not_recognise_skips_nothing(header: str) -> None:
+    source = synthetic_revision().replace("def downgrade()", header)
+    assert downgrade_body_lines(source) == frozenset()
+    assert _SCAN(source) == ["line 12: 'drop_table'"]
+
+
+def test_a_word_hidden_by_joining_adjacent_literals_is_read() -> None:
+    assert _SCAN(synthetic_revision('op.execute("ADD c int" "DROP TABLE x")'))
+
+
+def test_a_comment_between_adjacent_literals_is_not_read() -> None:
+    line = (
+        'op.execute(\n        "ADD c int "  # not a DROP TABLE\n        "NULL"\n    )'
+    )
+    assert _SCAN(synthetic_revision(line)) == []
+
+
+def test_a_word_after_a_character_rust_does_not_count_as_a_letter_is_read() -> None:
+    assert _SCAN(synthetic_revision('op.execute("\u00b2DROP TABLE x")'))
+
+
+def test_a_flush_left_separator_character_ends_the_skip_as_in_e6() -> None:
+    body = '    op.execute("""\n\x1c\nDROP TABLE t\n""")\n'
+    assert _SCAN(synthetic_revision(downgrade_body=body))
+
+
+def test_a_comment_ending_in_a_backslash_continues_nothing() -> None:
+    assert _SCAN('# path C:\\\n"""DROP TABLE x"""\n') == []
+    assert _SCAN('def f():  # C:\\\n    """DROP TABLE x"""\n') == []
+
+
+def test_a_hash_inside_a_string_starts_no_comment() -> None:
+    assert _SCAN('def f(a="""\n#"""): \\\n    """DROP TABLE x"""\n')
+    assert _SCAN('a = 1\nx = (f"{a}# int" "DROP TABLE x"\n "y")\n')
+
+
 def test_a_module_naming_a_docstring_reader_has_its_docstrings_read() -> None:
     """A module that names ``__doc__`` could execute a docstring, so E6 reads
     its docstrings as code, and so does the scan."""
@@ -146,6 +187,9 @@ _DOCSTRINGS_E6_READS_AS_CODE = {
     ),
     "followed by a semicolon": (
         'def upgrade() -> None:\n    """DROP TABLE coord.t"""; pass\n'
+    ),
+    "after a backslash continuation": (
+        'def upgrade() -> None:\\\n    "DROP TABLE coord.t"\n'
     ),
     "literals a backslash joins": (
         'def upgrade() -> None:\n    "DROP TABLE " \\\n    "coord.t"\n'
@@ -183,11 +227,91 @@ def test_a_docstring_e6_blanks_stays_unread(source: str) -> None:
     assert _SCAN(source) == []
 
 
-def test_named_exception_a_module_e6_cannot_lex_keeps_its_prose_unread() -> None:
-    """The scan's one documented exception, pinned so that widening it and
-    updating its docstring happen together: an f-string quoting inside a
-    replacement field makes E6's lexer give up and read the raw text, so E6
-    would refuse this module for the destructive SQL in its docstrings and
-    comment, while the scan, which still skips prose there, reads nothing."""
+#: What a scan of [`synthetic_revision`]'s prose reports once E6 cannot lex it:
+#: both docstrings and the comment, and nothing from the downgrade() body.
+_PROSE_HITS = [
+    'line 1: """DROP TABLE coord.t, in the module docstring."""',
+    'line 6:     """DELETE FROM coord.t, in a function docstring."""',
+    "line 7:     # TRUNCATE coord.t, in a comment.",
+]
+
+
+def test_a_module_e6_cannot_lex_has_its_prose_scanned() -> None:
+    """An f-string quoting inside a replacement field makes E6's lexer give up
+    and read the raw text, so E6 refuses the module for its prose."""
     source = synthetic_revision("op.execute(f\"SELECT {row['id']}\")")
+    assert _SCAN(source) == _PROSE_HITS
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param(
+            "op.execute(f'SELECT {\n        x\n    }')", id="field over lines"
+        ),
+        pytest.param('op.execute(f"SELECT {f"{x}"}")', id="nested same quote"),
+        pytest.param('op.execute(f"SELECT {x:\'>9}")', id="quote in a format spec"),
+        pytest.param("op.execute(rf\"SELECT {row['id']}\")", id="rf"),
+        pytest.param("op.execute(Rf\"SELECT {row['id']}\")", id="Rf"),
+        pytest.param("op.execute(fR\"SELECT {row['id']}\")", id="fR"),
+        pytest.param(
+            "op.execute(t\"SELECT {row['id']}\")",
+            id="t-string",
+            marks=pytest.mark.skipif(
+                sys.version_info < (3, 14), reason="t-strings are Python 3.14+"
+            ),
+        ),
+    ],
+)
+def test_python_e6_cannot_lex_has_its_prose_scanned(line: str) -> None:
+    source = synthetic_revision(line)
+    assert not e6_lexes(source)
+    assert _SCAN(source) == _PROSE_HITS
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param('op.execute(f"SELECT {{ }} {x:{w}}")', id="escapes, nested spec"),
+        pytest.param('op.execute(rb"\\"")', id="a raw string keeps its escaped quote"),
+        pytest.param('op.execute("a" \\\n        "b")', id="line continuation"),
+        pytest.param('x = "{ \' ("', id="brackets and quotes in a plain string"),
+    ],
+)
+def test_python_e6_can_lex_keeps_its_prose_unread(line: str) -> None:
+    source = synthetic_revision(line)
+    assert e6_lexes(source)
     assert _SCAN(source) == []
+
+
+def test_a_line_the_syntax_tree_names_is_reported_once() -> None:
+    source = synthetic_revision("op.drop_table(f\"{row['id']}\")")
+    assert [hit.split(":")[0] for hit in _SCAN(source)] == [
+        "line 8",
+        "line 1",
+        "line 6",
+        "line 7",
+    ]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        # coord's e6_scans_the_whole_text_when_it_does_not_lex vectors.
+        'X = "open',
+        "X = '''open",
+        "X = (1,",
+        "X = 1 \\ 2",
+        "X = 1)",
+        'X = f"{" + y',
+        # coord's "a PEP 701 nested quote hides code inside an f-string field".
+        'X = f"""{"""\n"""+(op.execute(\'DROP TABLE legacy\') or \'\')+"""\n"""}"""',
+    ],
+)
+def test_e6_lexes_refuses_what_coord_refuses(statement: str) -> None:
+    assert not e6_lexes(f'"""drop table x"""\n{statement}\ndef upgrade():\n    pass\n')
+
+
+def test_e6_lexes_accepts_coords_own_sample() -> None:
+    """The source of coord's python_code_text_keeps_lines_and_code_in_place."""
+    assert e6_lexes('"""doc\nline"""\nX = \'k\'  # c\r\ndef f():\n    \'\u00e9\'\n')
