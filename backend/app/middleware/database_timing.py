@@ -39,7 +39,6 @@ class QueryStats:
         self.query_count = 0
         self.total_time = 0.0
         self.slow_queries = []
-        self.queries = []
         self.finished = False
 
     def add_query(self, duration: float, statement: str):
@@ -47,16 +46,14 @@ class QueryStats:
         self.query_count += 1
         self.total_time += duration
 
-        query_info = {
-            "duration_ms": round(duration * 1000, 2),
-            "statement": statement[:200],  # Truncate long queries
-        }
-
-        self.queries.append(query_info)
-
-        # Track slow queries separately
+        # Keep the details of slow queries only
         if duration * 1000 > settings.SLOW_QUERY_THRESHOLD_MS:
-            self.slow_queries.append(query_info)
+            self.slow_queries.append(
+                {
+                    "duration_ms": round(duration * 1000, 2),
+                    "statement": statement[:200],  # Truncate long queries
+                }
+            )
 
     def get_summary(self) -> dict:
         """Get statistics summary."""
