@@ -53,6 +53,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     index_exists,
@@ -220,19 +221,10 @@ def _columns(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
     return {name: (dtype, nullable) for name, dtype, nullable in rows}
 
 
-def _fk_delete_rule(engine: Engine, constraint: str) -> str | None:
-    """``confdeltype`` of the named FK in schema coord (``c`` cascade, ``n`` set null)."""
-    with engine.connect() as conn:
-        return conn.execute(
-            text(
-                """
-                SELECT c.confdeltype::text FROM pg_constraint c
-                  JOIN pg_namespace n ON n.oid = c.connamespace
-                 WHERE n.nspname = 'coord' AND c.conname = :name AND c.contype = 'f'
-                """
-            ),
-            {"name": constraint},
-        ).scalar()
+def _fk_delete_rule(engine: Engine, table: str, constraint: str) -> str | None:
+    """``confdeltype`` of the named FK (``c`` cascade, ``n`` set null)."""
+    state = constraint_state(engine, table, constraint)
+    return None if state is None else state.on_delete
 
 
 def _set_null_columns(engine: Engine, constraint: str) -> list[str] | None:
@@ -366,11 +358,21 @@ def _assert_shape(engine: Engine) -> None:
             None,
         ), f"device_resource_samples.{column} must be nullable {dtype}, no default"
 
-    assert _fk_delete_rule(engine, "fk_computers_tenant_id") == "c"
-    assert _fk_delete_rule(engine, "fk_computers_parent_computer_id") == "n"
-    assert _fk_delete_rule(engine, "fk_computer_services_computer_id") == "c"
-    assert _fk_delete_rule(engine, "fk_computer_events_computer_id") == "c"
-    assert _fk_delete_rule(engine, "fk_tenant_devices_computer") == "n"
+    assert _fk_delete_rule(engine, "computers", "fk_computers_tenant_id") == "c"
+    assert (
+        _fk_delete_rule(engine, "computers", "fk_computers_parent_computer_id") == "n"
+    )
+    assert (
+        _fk_delete_rule(engine, "computer_services", "fk_computer_services_computer_id")
+        == "c"
+    )
+    assert (
+        _fk_delete_rule(engine, "computer_events", "fk_computer_events_computer_id")
+        == "c"
+    )
+    assert (
+        _fk_delete_rule(engine, "tenant_devices", "fk_tenant_devices_computer") == "n"
+    )
     # Composite FKs must null ONLY the pointer column, never tenant_id (which is
     # NOT NULL on computers and part of the primary key on tenant_devices).
     assert _set_null_columns(engine, "fk_computers_parent_computer_id") == [

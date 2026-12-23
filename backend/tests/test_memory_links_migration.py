@@ -32,7 +32,11 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-from tests._alembic_harness import declared_parent_revision_id, run_alembic
+from tests._alembic_harness import (
+    constraint_state,
+    declared_parent_revision_id,
+    run_alembic,
+)
 
 # The revision under test.
 _REVISION_ID = "coord_memory_links"
@@ -112,21 +116,9 @@ def _index_exists(engine: Engine, index_name: str) -> bool:
 
 def _kind_check_def(engine: Engine) -> str:
     """The current ``memory_records_kind_check`` definition text."""
-    sql = text(
-        """
-        SELECT pg_get_constraintdef(c.oid)
-        FROM pg_constraint c
-        JOIN pg_class t ON t.oid = c.conrelid
-        JOIN pg_namespace n ON n.oid = t.relnamespace
-        WHERE n.nspname = 'coord'
-          AND t.relname = 'memory_records'
-          AND c.conname = 'memory_records_kind_check'
-        """
-    )
-    with engine.connect() as conn:
-        row = conn.execute(sql).scalar()
-    assert row, "memory_records_kind_check should exist"
-    return str(row)
+    state = constraint_state(engine, "memory_records", "memory_records_kind_check")
+    assert state is not None, "memory_records_kind_check should exist"
+    return state.definition
 
 
 @pytest.mark.skipif(

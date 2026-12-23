@@ -40,6 +40,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
@@ -153,24 +154,6 @@ def _insert(engine: Engine, **overrides: Any) -> str:
     return str(params["run_id"])
 
 
-def _has_constraint(engine: Engine, name: str) -> bool:
-    with engine.connect() as conn:
-        return bool(
-            conn.execute(
-                text(
-                    """
-                    SELECT EXISTS (
-                        SELECT 1 FROM pg_constraint c
-                         WHERE c.conrelid = 'project.journey_explorations'::regclass
-                           AND c.conname = :name
-                    )
-                    """
-                ),
-                {"name": name},
-            ).scalar_one()
-        )
-
-
 def _has_stop_detail(engine: Engine) -> bool:
     with engine.connect() as conn:
         return bool(
@@ -193,19 +176,11 @@ def _has_stop_detail(engine: Engine) -> bool:
 
 def _stop_words(engine: Engine) -> str:
     """The constraint's definition as Postgres holds it."""
-    with engine.connect() as conn:
-        return str(
-            conn.execute(
-                text(
-                    """
-                    SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c
-                     WHERE c.conrelid = 'project.journey_explorations'::regclass
-                       AND c.conname = :name
-                    """
-                ),
-                {"name": _CONSTRAINT},
-            ).scalar_one()
-        )
+    state = constraint_state(
+        engine, "journey_explorations", _CONSTRAINT, schema="project"
+    )
+    assert state is not None
+    return state.definition
 
 
 def _statements(function: str) -> list[str]:
@@ -345,7 +320,12 @@ def test_journey_03_accepts_frontier_unsettled_and_downgrades_honestly() -> None
         assert "is violated by some row" in failed.stderr, failed.stderr
         assert _NEW in _stop_words(engine), "a refused downgrade changed nothing"
         assert _has_stop_detail(engine), "a refused downgrade dropped nothing"
-        assert not _has_constraint(engine, f"{_CONSTRAINT}_six")
+        assert (
+            constraint_state(
+                engine, "journey_explorations", f"{_CONSTRAINT}_six", schema="project"
+            )
+            is None
+        )
 
         # ... and restores exactly the six once those rows are gone.
         with engine.begin() as conn:
@@ -361,7 +341,12 @@ def test_journey_03_accepts_frontier_unsettled_and_downgrades_honestly() -> None
         for word in _SIX:
             assert word in restored, word
         assert not _has_stop_detail(engine)
-        assert not _has_constraint(engine, f"{_CONSTRAINT}_six"), "renamed into place"
+        assert (
+            constraint_state(
+                engine, "journey_explorations", f"{_CONSTRAINT}_six", schema="project"
+            )
+            is None
+        ), "renamed into place"
 
         # 5. Re-apply cleanly.
         run_alembic(root, url, "upgrade", _REVISION_ID)

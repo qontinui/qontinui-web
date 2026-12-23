@@ -48,6 +48,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from tests._alembic_harness import (
     admin_url_or_skip,
     backend_root,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
@@ -724,21 +725,8 @@ def _table_indexes(engine: Engine, table: str) -> dict[str, str]:
 
 
 def _constraint_def(engine: Engine, table: str, name: str) -> str | None:
-    with engine.begin() as conn:
-        conn.execute(text(_CATALOG_SEARCH_PATH))
-        return conn.execute(
-            text(
-                """
-                SELECT pg_get_constraintdef(c.oid)
-                  FROM pg_constraint c
-                  JOIN pg_class t ON t.oid = c.conrelid
-                  JOIN pg_namespace n ON n.oid = t.relnamespace
-                 WHERE n.nspname = 'coord' AND t.relname = :table
-                   AND c.conname = :name
-                """
-            ),
-            {"table": table, "name": name},
-        ).scalar_one_or_none()
+    state = constraint_state(engine, table, name)
+    return None if state is None else state.definition
 
 
 def _assert_revision_present(engine: Engine) -> None:
