@@ -384,7 +384,7 @@ function transmitTo(to: TargetState, event: ClientTelemetryEvent): void {
   if (now < to.rateLimitedUntil) return; // ingest told us to back off
   if (!withinRateLimit(to, now)) return;
   const { eventSampleRate } = to.target;
-  if (eventSampleRate !== undefined && Math.random() > eventSampleRate) return;
+  if (eventSampleRate !== undefined && Math.random() >= eventSampleRate) return;
   if (!to.throttle.admit(signatureOf(event), now)) return; // identical burst
 
   to.sentTimestamps.push(now);
@@ -438,11 +438,14 @@ function createSentryTarget(): TelemetryTarget | null {
   const url = (dsn && envelopeEndpoint(dsn)) || ingestUrl;
   const contentType = dsn ? "text/plain;charset=UTF-8" : "application/json";
 
-  const sampleRateRaw = process.env.NEXT_PUBLIC_TELEMETRY_SAMPLE_RATE;
+  // A rate of 0 counts: it sends Sentry nothing.
+  const sampleRate = Number(
+    process.env.NEXT_PUBLIC_TELEMETRY_SAMPLE_RATE?.trim() || DEFAULT_SAMPLE_RATE
+  );
   return {
     url,
-    eventSampleRate: sampleRateRaw
-      ? Math.max(0, Math.min(1, Number(sampleRateRaw) || DEFAULT_SAMPLE_RATE))
+    eventSampleRate: Number.isFinite(sampleRate)
+      ? Math.max(0, Math.min(1, sampleRate))
       : DEFAULT_SAMPLE_RATE,
     send(event, page) {
       const body = dsn ? toSentryEnvelope(event, dsn) : JSON.stringify(event);
@@ -568,11 +571,17 @@ function capture(
   // Opt-out is checked at install AND here (in case it flips mid-session).
   if (isOptedOut()) return;
 
-  const stack = partial.stack_top ?? scrubStack(partial._rawStack, MAX_FRAMES);
-  const { _rawStack: _omit, ...rest } = partial;
-  void _omit;
-  const event = buildEvent({ ...rest, stack_top: stack });
-  transmit(event);
+  // The callers are the app's own code: its requests, its sign-in page.
+  try {
+    const stack =
+      partial.stack_top ?? scrubStack(partial._rawStack, MAX_FRAMES);
+    const { _rawStack: _omit, ...rest } = partial;
+    void _omit;
+    const event = buildEvent({ ...rest, stack_top: stack });
+    transmit(event);
+  } catch {
+    /* never let the beacon break the app */
+  }
 }
 
 // --- listeners ---------------------------------------------------------------
@@ -741,12 +750,16 @@ export function captureReactError(error: Error, componentStack?: string): void {
  * ``access_denied``, which is what a person declining looks like.
  * Only Sentry is told which of the two it was.
  *
+ * A visitor who leaves while the code is being exchanged is not counted. The
+ * browser then rejects the page's request, which looks like a failure to it.
+ *
  * No-op when the beacon is not installed, so the page can call it
  * unconditionally.
  */
 export function captureAuthCallbackFailure(
   reason: "idp_error" | "exchange_failed"
 ): void {
+  if (state?.pageHiding) return;
   capture({
     kind: "auth_callback_failure",
     error_name: "AuthCallbackFailure",
@@ -1010,10 +1023,16 @@ export function installBeacon(): boolean {
   if (inhouseState) {
     startPageSignals(shownRoute, (signal) => {
       if (isOptedOut()) return; // it may have flipped since install
-      transmitTo(
-        inhouseState,
-        buildEvent({ ...signal, error_name: "", error_message_norm: "" })
-      );
+      // The page_view goes out at once, from an effect of the root layout. No
+      // error boundary stands around that one, so a throw would blank the page.
+      try {
+        transmitTo(
+          inhouseState,
+          buildEvent({ ...signal, error_name: "", error_message_norm: "" })
+        );
+      } catch {
+        /* never let the beacon break the app */
+      }
     });
   }
 

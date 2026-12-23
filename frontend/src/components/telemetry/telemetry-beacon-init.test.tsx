@@ -8,10 +8,10 @@
  * 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry,
  * Phase 7).
  */
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { UNDERSCORE_NOT_FOUND_ROUTE } from "next/dist/shared/lib/constants";
 import { useReportWebVitals } from "next/web-vitals";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 import { uninstallBeacon } from "@/lib/telemetry/beacon";
 
@@ -190,6 +190,33 @@ it("TelemetryBeaconInit reports every address that matches no page as one route"
     kind: "fetch_failure",
     route_template: "/_not-found",
   });
+});
+
+it("when no report can be built, TelemetryBeaconInit leaves the app on the screen", async () => {
+  vi.resetModules(); // a page load of its own: each sends one page_view
+  const fresh = await import("./telemetry-beacon-init");
+  const beacon = await import("@/lib/telemetry/beacon");
+  const uuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+    throw new Error("no random numbers");
+  });
+  onTestFinished(() => {
+    uuid.mockRestore();
+    beacon.uninstallBeacon();
+  });
+  const sent = inhouseSite();
+
+  // As in the root layout, where no error boundary stands around the beacon.
+  render(
+    <>
+      <fresh.TelemetryBeaconInit />
+      <main>the app</main>
+    </>
+  );
+  await settle();
+
+  expect(uuid).toHaveBeenCalled(); // the page_view was tried
+  expect(screen.getByText("the app")).toBeInTheDocument();
+  expect(sent).toEqual([]);
 });
 
 it("with the kill switch off, TelemetryBeaconInit observes and sends nothing", async () => {

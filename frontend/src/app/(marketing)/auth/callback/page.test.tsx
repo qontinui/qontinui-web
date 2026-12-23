@@ -4,7 +4,7 @@
  * Phase 7, test 6). A person who declines at the provider is not a failure.
  */
 import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import AuthCallbackPage from "./page";
 
@@ -25,8 +25,9 @@ vi.mock("@/contexts/auth-context", () => ({
 
 const exchangeCodeForTokens = vi.hoisted(() => vi.fn());
 const isLinkModeState = vi.hoisted(() => vi.fn(() => false));
+const consumePkceState = vi.hoisted(() => vi.fn());
 vi.mock("@/services/auth/cognito-oauth", () => ({
-  consumePkceState: vi.fn(),
+  consumePkceState,
   exchangeCodeForTokens,
   isLinkModeState,
   verifyStateAndExtractNext: vi.fn(() => null),
@@ -72,6 +73,38 @@ describe("auth callback failures", () => {
     expect(
       captureAuthCallbackFailure.mock.invocationCallOrder[1]!
     ).toBeLessThan(replace.mock.invocationCallOrder[0]!);
+  });
+
+  it("a failure that the beacon cannot report still shows the person why", async () => {
+    // The real beacon, in a browser where no report can be built.
+    const beacon = await vi.importActual<
+      typeof import("@/lib/telemetry/beacon")
+    >("@/lib/telemetry/beacon");
+    vi.stubEnv("NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED", "1");
+    vi.stubEnv(
+      "NEXT_PUBLIC_TELEMETRY_INGEST_URL",
+      "https://abc123def456@o4509.ingest.de.sentry.io/1234567"
+    );
+    const uuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+      throw new Error("no random numbers");
+    });
+    onTestFinished(() => {
+      uuid.mockRestore();
+      beacon.uninstallBeacon();
+      captureAuthCallbackFailure.mockReset();
+      vi.unstubAllEnvs();
+    });
+    expect(beacon.installBeacon()).toBe(true);
+    captureAuthCallbackFailure.mockImplementation(
+      beacon.captureAuthCallbackFailure
+    );
+
+    query = "code=abc&state=xyz";
+    exchangeCodeForTokens.mockRejectedValue(new Error("token endpoint 400"));
+    render(<AuthCallbackPage />);
+    await screen.findByText("token endpoint 400");
+    expect(uuid).toHaveBeenCalled(); // the report was tried
+    expect(consumePkceState).toHaveBeenCalled();
   });
 
   it("a completed sign-in is not", async () => {

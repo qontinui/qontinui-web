@@ -435,6 +435,26 @@ describe("each target keeps its own limits", () => {
     expect(net.sentry).toHaveLength(30);
   });
 
+  it.each([
+    // [configured, draw, incidents that Sentry is sent]
+    ["0", 0, 0],
+    ["0.5", 0.4, 1],
+    ["0.5", 0.6, 0],
+    ["not a number", 0.99, 1],
+  ])(
+    "at a Sentry sample rate of %s, a draw of %s sends it %s",
+    async (raw, draw, sent) => {
+      vi.stubEnv("NEXT_PUBLIC_TELEMETRY_SAMPLE_RATE", raw);
+      const { installBeacon } = await pageLoad();
+      installBeacon();
+      vi.spyOn(Math, "random").mockReturnValue(draw);
+      await appRequest("https://api.qontinui.example/v1/x");
+
+      expect(net.sentry).toHaveLength(sent);
+      expect(kinds()).toEqual(["page_view", "fetch_failure"]);
+    }
+  );
+
   it("page signals never reach Sentry", async () => {
     const { installBeacon } = await pageLoad();
     installBeacon();
@@ -660,6 +680,59 @@ describe("captureAuthCallbackFailure", () => {
     expect(net.sentry[0]).toContain("idp_error");
     expect(net.sentry[0]).not.toContain("server_error");
   });
+
+  it("does not count a visitor who leaves while the exchange is running", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", DSN);
+    const { captureAuthCallbackFailure, installBeacon } =
+      await pageLoad("/auth/callback");
+    installBeacon();
+    await settle();
+
+    // Leaving rejects the page's request, and the page reads that as a failure.
+    window.dispatchEvent(new Event("pagehide"));
+    captureAuthCallbackFailure("exchange_failed");
+    await settle();
+    expect(kinds()).toEqual(["page_view"]);
+    expect([net.sentry, net.sendBeaconCalls]).toEqual([[], 0]);
+
+    // Shown again from the back-forward cache, it can fail like any other.
+    window.dispatchEvent(new Event("pageshow"));
+    captureAuthCallbackFailure("exchange_failed");
+    await settle();
+    expect(kinds()).toEqual(["page_view", "auth_callback_failure"]);
+    expect(net.sentry).toHaveLength(1);
+  });
+});
+
+describe("a report that cannot be built", () => {
+  it("costs the app nothing, and the next one is sent", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", DSN);
+    const uuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+      throw new Error("no random numbers");
+    });
+    const { captureAuthCallbackFailure, captureReactError, installBeacon } =
+      await pageLoad();
+    expect(installBeacon()).toBe(true);
+
+    // The app gets the answer to its request, or the error it failed with.
+    const url = "https://api.qontinui.example/v1/x";
+    expect((await window.fetch(url)).status).toBe(504);
+    const refused = new TypeError("Failed to fetch");
+    net.appAnswer = () => Promise.reject(refused);
+    await expect(window.fetch(url)).rejects.toBe(refused);
+    // Nor do the functions throw that the app itself calls.
+    captureAuthCallbackFailure("exchange_failed");
+    captureReactError(new Error("boom"));
+    (await pageSignals()).reportWebVital({ name: "LCP", rating: "good" });
+    await settle();
+    expect([net.inhouse, net.sentry]).toEqual([[], []]);
+
+    uuid.mockRestore();
+    await expect(window.fetch(url)).rejects.toBe(refused);
+    await settle();
+    expect(kinds()).toEqual(["cors_failure"]);
+    expect(net.sentry).toHaveLength(1);
+  });
 });
 
 /**
@@ -693,6 +766,8 @@ describe("uninstalling on a live page", () => {
     const { installBeacon, uninstallBeacon } = await pageLoad();
     installBeacon();
     expect(window.fetch).not.toBe(fetchBefore);
+    await pageError();
+    expect(onErrorBefore).toHaveBeenCalledOnce(); // the beacon passes it on
     uninstallBeacon();
     expect(window.fetch).toBe(fetchBefore);
     expect(window.onerror).toBe(onErrorBefore);
