@@ -956,14 +956,9 @@ jobs:
             --out-dir "$RUNNER_TEMP"/e2e-idp)
           echo "QONTINUI_TEST_ID_TOKEN=$TOKEN" >> "$GITHUB_ENV"
           (cd "$RUNNER_TEMP"/e2e-idp && python -m http.server 8770 --bind 127.0.0.1 > "$RUNNER_TEMP"/idp.log 2>&1 &)
-          for i in $(seq 1 15); do
-            if curl -fsS http://127.0.0.1:8770/.well-known/jwks.json > /dev/null; then
-              echo "local JWKS up after ${i}s"
-              break
-            fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8770/.well-known/jwks.json > /dev/null
+          python "$GITHUB_WORKSPACE/scripts/ci/wait_for_http.py" \
+            --url http://127.0.0.1:8770/.well-known/jwks.json --deadline-s 30 \
+            --label "local JWKS" --log "$RUNNER_TEMP"/idp.log
 
       - name: Run frontend E2E tests
         id: e2e_tests

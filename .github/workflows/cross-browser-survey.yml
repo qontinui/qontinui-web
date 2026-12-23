@@ -643,17 +643,9 @@ jobs:
             --out-dir "$RUNNER_TEMP"/e2e-idp)
           echo "QONTINUI_TEST_ID_TOKEN=$TOKEN" >> "$GITHUB_ENV"
           (cd "$RUNNER_TEMP"/e2e-idp && python -m http.server 8770 --bind 127.0.0.1 > "$RUNNER_TEMP"/idp.log 2>&1 &)
-          for i in $(seq 1 15); do
-            # Quiet probe: the first poll usually lands before the server
-            # binds, and its "curl: (7)" line reads like a failure. The
-            # unconditional check after the loop stays loud.
-            if curl -fsS http://127.0.0.1:8770/.well-known/jwks.json > /dev/null 2>&1; then
-              echo "local JWKS up after ${i}s"
-              break
-            fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8770/.well-known/jwks.json > /dev/null
+          python "$GITHUB_WORKSPACE/scripts/ci/wait_for_http.py" \
+            --url http://127.0.0.1:8770/.well-known/jwks.json --deadline-s 30 \
+            --label "local JWKS" --log "$RUNNER_TEMP"/idp.log
 
       # Single project per matrix entry. workers=1 (inherited from
       # playwright.config.ts) keeps within-project execution serial; the
