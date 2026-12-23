@@ -24,9 +24,10 @@ purpose and is commented at the divergence:
   and that is this store's sharpest divergence from the plan library. It is
   the web-side ownership axis every ``agent.*`` read scopes on, and it is a
   different question both from "which coord tenant did this session run
-  against" (``tenant_id``) and from "which row is this". Sessions have two legitimate writers that do not agree about it,
-  so this store must not key on it — see :class:`SessionArtifact`'s
-  identity paragraph for the whole argument.
+  against" (``tenant_id``) and from "which row is this". Sessions have two
+  legitimate writers that do not agree about it, so this store must not key
+  on it — see :class:`SessionArtifact`'s identity paragraph for the whole
+  argument.
 
   .. note::
 
