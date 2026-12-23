@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "ghsa": "GHSA-hrxw-jjj6-2g2j",
+    "package": "monaco-editor/dompurify",
+    "scope": "prod",
+    "reason": "Reached only with SAFE_FOR_TEMPLATES, which Monaco's sanitizer never sets (it sets ALLOWED_TAGS, ALLOWED_ATTR, ALLOW_UNKNOWN_PROTOCOLS and a RETURN_ option); fixed by a monaco-editor release that bundles DOMPurify 3.5.0 or later",
+    "expires": "2027-01-21",
+    "plan": "2026-12-18-web-runs-monaco-from-jsdelivr-so-npm-audit-cannot-see-the-dompurify-the-browser-executes",
+    "phase": 3
+  }
+]
