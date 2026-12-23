@@ -63,6 +63,7 @@ from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     column_comment,
@@ -336,9 +337,8 @@ def _assert_shape(
 @pytest.fixture(scope="module")
 def exceptions_db() -> Iterator[Engine]:
     """One ephemeral DB upgraded through this revision."""
-    if not can_connect(admin_database_url()):
-        pytest.skip("Postgres not reachable at the conftest URL")
-    with ephemeral_database(admin_database_url(), "coord_aax01") as (engine, url):
+    admin_url = admin_url_or_skip()
+    with ephemeral_database(admin_url, "coord_aax01") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _REVISION_ID)
         yield engine
 

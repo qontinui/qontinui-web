@@ -39,9 +39,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     column_comment,
     comment_body_from_source,
     declared_parent_revision_id,
@@ -247,20 +246,13 @@ def _scalar(engine: Engine, sql: str, **params: object) -> object:
         return conn.execute(text(sql), params).scalar_one()
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
-
-
 @pytest.fixture(scope="module")
 def decisions_db() -> Iterator[Engine]:
     """One ephemeral database upgraded to the revision, shared by the row tests.
 
     Each test uses its own ``check_run_id`` range, so rows never collide.
     """
-    url = _admin_url_or_skip()
+    url = admin_url_or_skip()
     with ephemeral_database(url, "coord_test_selection_01") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         yield engine
@@ -505,7 +497,7 @@ def test_the_partial_unique_is_the_ingest_conflict_target(decisions_db: Engine) 
 
 
 def test_downgrade_then_reupgrade() -> None:
-    url = _admin_url_or_skip()
+    url = admin_url_or_skip()
     with ephemeral_database(url, "coord_test_selection_01_rt") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert table_exists(engine, "coord", _TABLE)

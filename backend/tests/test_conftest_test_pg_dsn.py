@@ -52,6 +52,16 @@ def test_blank_host_port_falls_back_to_ci_default(
     )
 
 
+@pytest.mark.parametrize("password", ["p/w", "p#w", "p w"])
+def test_dsn_with_an_unencoded_password_is_refused_without_showing_it(
+    no_overrides: pytest.MonkeyPatch, password: str
+) -> None:
+    no_overrides.setenv("QONTINUI_TEST_PG_DSN", f"postgresql://u:{password}@h:5432/db")
+    with pytest.raises(RuntimeError, match="percent-encode") as caught:
+        _test_pg_dsn_tail()
+    assert password not in str(caught.value)
+
+
 def test_full_dsn_wins_over_host_port(no_overrides: pytest.MonkeyPatch) -> None:
     no_overrides.setenv("QONTINUI_TEST_PG", "localhost:5433")
     no_overrides.setenv(

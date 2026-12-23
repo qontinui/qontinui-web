@@ -47,9 +47,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     collapsed_upper,
     ephemeral_database,
     index_definition,
@@ -254,13 +253,6 @@ def test_every_op_execute_is_static_and_autocommitted() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set DATABASE_URL")
-    return url
-
-
 def _assert_index_present(engine: Engine) -> None:
     assert index_exists(engine, _INDEX_NAME)
     valid, unique, predicate = index_state(engine, _INDEX_NAME)
@@ -288,7 +280,7 @@ def _insert_tenant(conn: Connection) -> str:
 
 
 def test_live_up_down_up_keeps_rows_and_rerun_converges() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "spawnprecr") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         assert not index_exists(engine, _INDEX_NAME)
@@ -332,7 +324,7 @@ def test_live_up_down_up_keeps_rows_and_rerun_converges() -> None:
 def test_live_rerun_repairs_an_invalid_index() -> None:
     """Mutation: delete the ``_index_is_invalid`` branch -- IF NOT EXISTS keeps
     the INVALID index and the hot read never plans on it."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "spawnprecv") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_index_present(engine)
@@ -376,7 +368,7 @@ def _index_cond(plan: str) -> str:
 def test_live_the_jump_count_read_plans_on_the_index() -> None:
     """Mutations: drop ``tenant_id`` or ``occurred_at`` from the key, or change
     the predicate's event."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "spawnpreci") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_index_present(engine)

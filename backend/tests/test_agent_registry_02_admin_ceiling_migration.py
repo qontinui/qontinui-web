@@ -60,6 +60,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     column_comment,
@@ -274,9 +275,8 @@ def _check_constraints(engine: Engine, table: str) -> list[str]:
 def ceiling_db() -> Iterator[tuple[Engine, str]]:
     """One ephemeral DB with a registry row inserted at the PARENT revision,
     then upgraded to this one. Yields the engine and that row's tenant id."""
-    if not can_connect(admin_database_url()):
-        pytest.skip("Postgres not reachable at the conftest URL")
-    with ephemeral_database(admin_database_url(), "coord_ar02") as (engine, url):
+    admin_url = admin_url_or_skip()
+    with ephemeral_database(admin_url, "coord_ar02") as (engine, url):
         root = backend_root()
         run_alembic(root, url, "upgrade", _PARENT_REVISION_ID)
         tenant = str(uuid.uuid4())
