@@ -210,6 +210,11 @@ function generatedAtLabel(iso: string | null): string {
   return d.toLocaleString();
 }
 
+// How often an "Xs ago" label re-reads the clock, and how often the page
+// redraws the gate rows, whose relative times are read as they render.
+const LABEL_TICK_MS = 1000;
+const ROWS_TICK_MS = 30_000;
+
 // Bare "Xs ago" phrasing shared by the header stamp and the reconnecting hint.
 function agoPhrase(secs: number): string {
   if (secs < 5) return "just now";
@@ -221,8 +226,7 @@ function agoPhrase(secs: number): string {
   return `${hrs}h ${mins % 60}m ago`;
 }
 
-function relativeAgoLabel(at: number | null, now: number): string {
-  if (at === null) return "";
+function relativeAgoLabel(at: number, now: number): string {
   const secs = Math.max(0, Math.round((now - at) / 1000));
   return `updated ${agoPhrase(secs)}`;
 }
@@ -235,6 +239,32 @@ function isoAgoLabel(iso: string | null | undefined, now: number): string {
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return "";
   return agoPhrase(Math.max(0, Math.round((now - t) / 1000)));
+}
+
+/**
+ * The wall clock, re-read every `intervalMs`. A 1 s reader belongs in a leaf:
+ * its owner re-renders on every tick, and re-rendering the page redraws every
+ * loaded gate row. On a slow machine that takes longer than the second, so the
+ * page never goes idle.
+ */
+function useClock(intervalMs: number): number {
+  const [now, setNow] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
+/** The header's ticking "updated Xs ago". */
+function UpdatedAgo({ at }: { at: number }) {
+  return <>{relativeAgoLabel(at, useClock(LABEL_TICK_MS))}</>;
+}
+
+/** The ticking age of a kept copy, or the words for a stamp that cannot be read. */
+function KeptAge({ iso }: { iso: string | null | undefined }) {
+  const age = isoAgoLabel(iso, useClock(LABEL_TICK_MS));
+  return <>{age ? `from ${age}` : "of unknown age"}</>;
 }
 
 /** The request options for one list read of `filters`. */
@@ -490,10 +520,10 @@ function CoordGatesPageInner() {
   fKeyRef.current = fKey;
   const decisionView = isDecisionView(view);
 
-  // Wall-clock of the last successful load, and a 1s ticker that drives the
-  // "updated Xs ago" label without re-fetching.
+  // Wall-clock of the last successful load; `UpdatedAgo` ticks its label.
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  const [now, setNow] = useState<number>(() => Date.now());
+  // Keeps the rows' relative times moving while no read lands (Auto off).
+  useClock(ROWS_TICK_MS);
 
   // The workspace's gate_clearance rules, read once so a cleared gate's
   // provenance line can name the BAND of the rule that admitted it (coord
@@ -1105,12 +1135,6 @@ function CoordGatesPageInner() {
     return () => clearInterval(id);
   }, [autoRefresh, reconnecting, pollPaused]);
 
-  // 1s ticker for the relative "updated Xs ago" stamp.
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
   // ---- What the page may claim about the read ------------------------------
   const coordDown = isCoordDown(overview);
   // The rows on screen were read under filters other than the controls show
@@ -1186,11 +1210,6 @@ function CoordGatesPageInner() {
       </span>
     )
   );
-
-  // The reconnecting notice's age: only a kept read's own stamp dates it (a
-  // kept page carries it as `last_good_generated_at`); an absent or
-  // unreadable one is an unknown age, never the newest read's time.
-  const reconnectingAge = isoAgoLabel(overview?.last_good_generated_at, now);
 
   let emptyState: ReactNode = null;
   let emptyText: string | null = null;
@@ -1543,7 +1562,7 @@ function CoordGatesPageInner() {
                   : undefined
               }
             >
-              {relativeAgoLabel(updatedAt, now)}
+              <UpdatedAgo at={updatedAt} />
             </span>
           )}
           <Button
@@ -1731,7 +1750,10 @@ function CoordGatesPageInner() {
                 ? "Reconnecting to coord"
                 : "Coord was unreachable"}{" "}
               — showing data{" "}
-              {reconnectingAge ? `from ${reconnectingAge}` : "of unknown age"}.{" "}
+              {/* Only a kept read's own stamp dates the notice; an absent or
+                  unreadable one is an unknown age, never the newest read's
+                  time. */}
+              <KeptAge iso={overview?.last_good_generated_at} />.{" "}
               {pollRereadsKept
                 ? "This recovers automatically."
                 : !autoRefresh
@@ -1765,13 +1787,7 @@ function CoordGatesPageInner() {
       </LiveRegion>
 
       {/* ---- The Needs-operator chip: coord's `needs_me` set ---- */}
-      <ChipRow
-        view={view}
-        chip={chip}
-        mutedChip={mutedChip}
-        now={now}
-        onView={setView}
-      />
+      <ChipRow view={view} chip={chip} mutedChip={mutedChip} onView={setView} />
 
       {loading && !overview ? (
         <div className="space-y-4" data-testid="gates-loading">
@@ -1842,15 +1858,14 @@ function ChipRow({
   view,
   chip,
   mutedChip,
-  now,
   onView,
 }: {
   view: GatesView;
   chip: ChipCount;
   mutedChip: ChipCount;
-  now: number;
   onView: (v: GatesView) => void;
 }) {
+  const now = useClock(LABEL_TICK_MS);
   const active = view === "needs-operator";
   return (
     <div
