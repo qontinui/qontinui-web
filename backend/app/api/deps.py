@@ -372,9 +372,8 @@ class DeviceTokenContext:
         """
         raw = self.claims.get("tenant_id")
         if not raw:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Device token missing tenant_id claim",
+            raise _device_credential_refusal(
+                "Device token missing tenant_id claim", "tenant_id_claim_missing"
             )
         return str(raw)
 
@@ -410,9 +409,8 @@ class DeviceTokenContext:
         try:
             return UUID(str(raw))
         except (TypeError, ValueError) as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Device token tenant_id malformed",
+            raise _device_credential_refusal(
+                "Device token tenant_id malformed", "tenant_id_claim_malformed"
             ) from exc
 
 
