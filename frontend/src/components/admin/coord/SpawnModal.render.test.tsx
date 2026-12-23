@@ -556,6 +556,33 @@ describe("SpawnModal Claude account roster", () => {
     expect(row.textContent).toMatch(/40%/);
   });
 
+  it("shows a failed probe's placeholder as unknown, not as a percentage", async () => {
+    accountsResponse = accountsOf([
+      {
+        ...ACCOUNTS[0],
+        error: true,
+        weekly_utilization: 1,
+        session_utilization: null,
+      },
+      {
+        ...ACCOUNTS[1],
+        error: true,
+        weekly_resets_at: "2026-12-28T00:00:00Z",
+      },
+    ]);
+    const user = userEvent.setup();
+
+    await renderWithDevice(user);
+
+    const failed = await screen.findByTestId(
+      "coord-spawn-account-row-.claude-gmail"
+    );
+    expect(failed.textContent).toMatch(/weekly unknown/);
+    // A 429 carries its reset, so its figure is a reading.
+    const limited = screen.getByTestId("coord-spawn-account-row-.claude-work");
+    expect(limited.textContent).toMatch(/weekly 98%/);
+  });
+
   it("renders a genuinely empty roster as an ANSWER, not as a failure", async () => {
     // Coord answered, both flags true, zero rows: nothing has reported.
     accountsResponse = accountsOf([]);
