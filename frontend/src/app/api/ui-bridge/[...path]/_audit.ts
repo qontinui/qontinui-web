@@ -366,7 +366,8 @@ export function targetElementIdFor(
 ): string | null {
   const elementAction = /^\/control\/element\/([^/]+)\/action$/.exec(path);
   if (elementAction) {
-    const id = elementAction[1];
+    // The route builds `path` from encoded segments; the row stores the id.
+    const id = decodeURIComponent(elementAction[1] ?? "");
     if (id) {
       return id.length > 256 ? id.slice(0, 256) : id;
     }
