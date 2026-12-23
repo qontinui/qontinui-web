@@ -68,10 +68,8 @@ The schema is logically organized into 8 domains with clear boundaries:
 │ ├─ screenshot_input_associations                            │
 │ └─ automation_videos                                        │
 ├─────────────────────────────────────────────────────────────┤
-│ ML & ANALYSIS (10 tables)                                   │
+│ ML & ANALYSIS (6 tables)                                    │
 │ ├─ annotation_sets, annotations                             │
-│ ├─ analysis_jobs, analyzer_results                          │
-│ ├─ detected_elements, fused_elements                        │
 │ ├─ region_analysis_jobs, region_analyzer_results            │
 │ └─ detected_regions, fused_regions                          │
 ├─────────────────────────────────────────────────────────────┤
@@ -173,7 +171,6 @@ class Pattern:
 | `automation_sessions` | `status` | `CHECK (status IN ('active', 'completed', 'failed'))` | State corruption | 🔥 CRITICAL |
 | `automation_logs` | `level` | `CHECK (level IN (5 log levels))` | Invalid log levels | 🔥 CRITICAL |
 | `automation_input_events` | `event_type` | `CHECK (event_type IN (4 types))` | Invalid events | 🔥 CRITICAL |
-| `analysis_jobs` | `status` | `CHECK (status IN (4 statuses))` | Workflow corruption | 🔥 CRITICAL |
 
 **Example Fix:**
 ```sql
