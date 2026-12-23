@@ -413,7 +413,9 @@ describe("poolRowStatus — colour means who must act", () => {
         eligibility_state: eligibility,
         eligibility_observed_at: at,
       };
-      expect(poolRowStatus(pool(over)).kind).toBe("eligibility_unknown");
+      const plain = poolRowStatus(pool(over));
+      expect(plain.kind).toBe("eligibility_unknown");
+      expect(plain.reason).toContain("eligibility reading is not current");
       const starved = poolRowStatus(
         pool({
           ...over,
@@ -424,6 +426,29 @@ describe("poolRowStatus — colour means who must act", () => {
       );
       expect(starved.kind).toBe("alert_incomplete");
       expect(starved.reason).toContain("the eligibility verdict");
+      expect(starved.reason).toContain("not current");
+    }
+  );
+
+  it("an eligibility verdict coord could not resolve is not blamed on age", () => {
+    const s = poolRowStatus(
+      pool({ eligibility_state: "unknown", eligibility_observed_at: null })
+    );
+    expect(s.kind).toBe("eligibility_unknown");
+    expect(s.reason).not.toContain("not current");
+  });
+
+  it.each([
+    ["unknown", "could not resolve"],
+    [null, "coord has no eligibility verdict"],
+  ] as const)(
+    "a runner-count cell names why there is none (stored verdict %s)",
+    (eligibility, why) => {
+      const cells = poolMemberCells(
+        pool({ eligibility_state: eligibility, eligibility_observed_at: null })
+      );
+      expect(cells.eligible.known).toBe(false);
+      expect(cells.eligible.reason).toContain(why);
     }
   );
 
