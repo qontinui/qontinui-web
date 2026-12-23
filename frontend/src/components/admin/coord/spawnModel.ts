@@ -223,6 +223,20 @@ export function formatUtilization(
   return `${Math.round(value * 100)}%`;
 }
 
+/** An account row's weekly figure, or `null` when the probe read none.
+ *
+ *  A runner without the nullable-utilization change posts a placeholder
+ *  (0 or 1) for a failed probe, marked by `error` with no reset time. An
+ *  error that did carry a reset time (a 429) is a real reading. */
+export function weeklyReading(row: {
+  weekly_utilization?: number | null;
+  weekly_resets_at?: string | null;
+  error?: boolean | null;
+}): number | null {
+  if (row.error === true && row.weekly_resets_at == null) return null;
+  return row.weekly_utilization ?? null;
+}
+
 /** Extract the `plan_phase` value coord will accept from the free-text
  *  Phase input.
  *
