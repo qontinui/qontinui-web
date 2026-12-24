@@ -25,15 +25,26 @@ export function actionFailureReason(answer: unknown): string | null {
   const outer = asEnvelope(answer);
   const nested = asEnvelope(outer?.data);
   if (outer?.success === true && nested?.success !== false) return null;
-  // The outer envelope names the reason unless it claims success itself.
-  const failed = outer?.success === true ? nested : outer;
+  // The outer envelope names the reason unless it claims success itself or
+  // carries none. An app route's own refusal puts its text in `message`.
+  const sources = outer?.success === true ? [nested] : [outer, nested];
+  const code = firstText(sources, "code", "errorCode");
+  const text = firstText(sources, "error", "message");
+  if (!code) return text ?? "the answer carries no success and no reason";
+  if (!text) return code;
+  // The runner's refusals already open their `error` with the code.
+  return text.startsWith(`${code}: `) ? text : `${code}: ${text}`;
+}
 
-  // An app route's own refusal carries its text in `message`, not `error`.
-  const reason = [
-    failed?.code ?? failed?.errorCode,
-    failed?.error ?? failed?.message,
-  ]
-    .filter((part) => typeof part === "string" && part !== "")
-    .join(": ");
-  return reason || "the answer carries no success and no reason";
+function firstText(
+  sources: (ActionEnvelope | null)[],
+  ...keys: (keyof ActionEnvelope)[]
+): string | undefined {
+  for (const source of sources) {
+    for (const key of keys) {
+      const value = source?.[key];
+      if (typeof value === "string" && value !== "") return value;
+    }
+  }
+  return undefined;
 }
