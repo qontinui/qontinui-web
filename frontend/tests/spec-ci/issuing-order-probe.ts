@@ -32,6 +32,8 @@ import type { ServerErrorEntry } from "./server-error-policy";
 const TRANSITIONS = 8;
 const DOCUMENT_DELAY_MS = 500;
 const SETTLE_MS = 250;
+/** A loaded CI host can stall a renderer for seconds. */
+const LATE_ENTRY_TIMEOUT_MS = 10_000;
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -146,7 +148,12 @@ async function runArm(
     }),
     lateGoto,
   ]);
-  await sleep(SETTLE_MS);
+  // The late page has one chance to be seen, so wait for its entries.
+  const deadline = Date.now() + LATE_ENTRY_TIMEOUT_MS;
+  const lateSeen = (): boolean =>
+    serverSink.some((e) => new URL(e.url).searchParams.get("i") === late) &&
+    consoleSink.some((e) => e.text.includes(` i=${late} `));
+  while (!lateSeen() && Date.now() < deadline) await sleep(20);
   await page.close();
 
   // Judge by what the PAGE wrote into the entry, never by when it arrived.

@@ -102,12 +102,16 @@ export interface RequestAttributor<Req extends object> {
  *
  * A redirect keeps the context of the request it came from.
  *
- * Three bounds remain, because a commit does not say which navigation request it
- * belongs to and counts as the latest one's. In each, the entry is judged by the
- * spec or route that latest navigation was requested under; it is never dropped.
+ * Three bounds remain. In each, the entry is judged by the spec or route the
+ * latest navigation was requested under; it is never dropped.
+ *
+ * A request does not say whether the page or the harness started it:
  * - A main-frame navigation the old document starts itself after the switch
  *   (`location = ...`) looks like the harness's own `goto`, so it takes the live
  *   context.
+ *
+ * A commit does not say which request it belongs to, so it counts as the latest
+ * one's:
  * - A same-document navigation (`history.pushState`) also fires
  *   `framenavigated`. If the old document makes one after a later navigation was
  *   requested and before that one commits (or if it never does, as on a 204), it
