@@ -84,7 +84,12 @@ from pathlib import Path
 #: 740 (from 753), the post-merge follow-up of qontinui-web#2001 (adopts
 #: #2155): ``runs_drift`` moved to ``refusal_error``, and the unmounted
 #: ``rag_export`` route module was deleted.
-BASELINE = 740
+#: 730 (from 740), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 3 (adopts qontinui-web#2738): the bare refusals of the deleted
+#: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``
+#: (1) and ``services/known_issue_service.py`` (4) left with their files. A
+#: deletion, not a conversion.
+BASELINE = 730
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
