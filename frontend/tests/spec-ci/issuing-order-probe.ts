@@ -12,7 +12,8 @@
  *
  * One last transition switches the context while page A's own document is still
  * held back, which is what a timed-out `goto` leaves behind: A commits late, and
- * what it then issues is still A's.
+ * what it then issues is still A's. Page A also opens iframes, whose own
+ * navigation requests are A's too, not the page's next navigation.
  *
  * Exits 1 on any mis-stamp, and also when the late case never happened (a zero
  * count): a run that observed nothing proves nothing.
@@ -38,8 +39,13 @@ const sleep = (ms: number): Promise<void> =>
 /** The context page `<name>` of transition `<i>` runs under. */
 const ctxId = (name: string, i: string): string => `crawl:/${name}/${i}`;
 
-const PAGE_A = `<!doctype html><title>a</title><script>
+const PAGE_A = `<!doctype html><title>a</title><body><script>
   const i = location.pathname.split("/")[2];
+  setInterval(() => {
+    const frame = document.createElement("iframe");
+    frame.src = "/api/frame-a?i=" + i + "&t=" + Date.now();
+    document.body.append(frame);
+  }, 100);
   setInterval(() => {
     const t = Date.now();
     fetch("/api/poll-a?i=" + i + "&t=" + t).catch(() => {});
@@ -87,6 +93,7 @@ interface ArmResult {
   a: number;
   aAfterSwitch: number;
   aLateCommit: number;
+  aFrameAfterSwitch: number;
   b: number;
   misstamped: number;
   consoleA: number;
@@ -125,11 +132,17 @@ async function runArm(
   const late = String(TRANSITIONS);
   const lateUrl = `${origin}/late-a/${late}`;
   ctx.specId = ctxId("a", late);
+  let committed = false;
+  let switchedFirst = false;
+  page.on("framenavigated", (frame) => {
+    if (frame.parentFrame() === null) committed = true;
+  });
   const requested = page.waitForRequest(lateUrl);
   const lateGoto = page.goto(lateUrl, { waitUntil: "domcontentloaded" });
   await Promise.all([
     requested.then(() => {
       ctx.specId = ctxId("b", late);
+      switchedFirst = !committed;
     }),
     lateGoto,
   ]);
@@ -151,7 +164,8 @@ async function runArm(
     return {
       a: fromA.length,
       aAfterSwitch: fromA.filter((e) => e.t > switchedAt.get(e.i)!).length,
-      aLateCommit: issuedByA.length - fromA.length,
+      // Only a commit after the switch is the late case.
+      aLateCommit: switchedFirst ? issuedByA.length - fromA.length : 0,
       b: entries.length - issuedByA.length,
       misstamped: entries.filter((e) => e.specId !== ctxId(e.issuer, e.i))
         .length,
@@ -182,6 +196,15 @@ async function runArm(
   );
   return {
     ...server,
+    aFrameAfterSwitch: serverSink.filter((e) => {
+      const { pathname, searchParams } = new URL(e.url);
+      const left = switchedAt.get(searchParams.get("i") ?? "");
+      return (
+        pathname === "/api/frame-a" &&
+        left !== undefined &&
+        Number(searchParams.get("t")) > left
+      );
+    }).length,
     consoleA: console_.a,
     consoleAAfterSwitch: console_.aAfterSwitch,
     consoleALateCommit: console_.aLateCommit,
@@ -245,7 +268,7 @@ async function main(): Promise<number> {
     ]);
     for (const [arm, r] of arms) {
       process.stdout.write(
-        `issuing-order ${arm}: a=${r.a} a_after_switch=${r.aAfterSwitch} a_late_commit=${r.aLateCommit} b=${r.b} misstamped=${r.misstamped} ` +
+        `issuing-order ${arm}: a=${r.a} a_after_switch=${r.aAfterSwitch} a_late_commit=${r.aLateCommit} a_frame_after_switch=${r.aFrameAfterSwitch} b=${r.b} misstamped=${r.misstamped} ` +
           `console_a=${r.consoleA} console_a_after_switch=${r.consoleAAfterSwitch} console_a_late_commit=${r.consoleALateCommit} console_b=${r.consoleB} console_misstamped=${r.consoleMisstamped}\n`
       );
       const unobserved = (
@@ -253,6 +276,7 @@ async function main(): Promise<number> {
           "a",
           "aAfterSwitch",
           "aLateCommit",
+          "aFrameAfterSwitch",
           "b",
           "consoleA",
           "consoleAAfterSwitch",
