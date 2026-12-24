@@ -225,6 +225,56 @@ describe("viewCensusRow — states and counts", () => {
     expect(clean.attention).toBe(vuln.attention);
   });
 
+  it("not_applicable with an open advisory is a contradiction, amber", () => {
+    const v = viewCensusRow(
+      row({ state: "not_applicable", advisories: [advisory()] }),
+      NOW,
+      NOW
+    );
+    expect(v.contradiction).toBe(
+      "state not applicable, but 1 open advisory listed"
+    );
+    expect(v.attention).toBe("waiting");
+  });
+
+  it("an unknown row counts an earlier census's open advisories as last-known, not measured", () => {
+    const v = viewCensusRow(
+      row({
+        state: "unknown",
+        reason: "fetch_failed",
+        advisories: [advisory(), advisory({ package: "x", ignored: true })],
+      }),
+      NOW,
+      NOW
+    );
+    expect(v.openCount).toBeNull();
+    expect(v.lastKnownOpen).toBe(1);
+    expect(v.attention).toBe("author");
+  });
+
+  it("a fresh clean that carries a reason is amber, not calm", () => {
+    const v = viewCensusRow(
+      row({ reason: "advisory_db_fetch_failed" }),
+      NOW,
+      NOW
+    );
+    expect(v.attention).toBe("waiting");
+  });
+
+  it("a stale vulnerable row with an open advisory stays author", () => {
+    const v = viewCensusRow(
+      row({
+        state: "vulnerable",
+        advisories: [advisory()],
+        observed_at: new Date(NOW - 50 * 3600 * 1000).toISOString(),
+      }),
+      NOW,
+      NOW
+    );
+    expect(v.stale).toBe(true);
+    expect(v.attention).toBe("author");
+  });
+
   it("a fresh clean with nothing open is calm", () => {
     const v = viewCensusRow(row(), NOW, NOW);
     expect(v.contradiction).toBeNull();
@@ -308,6 +358,18 @@ describe("parseDependencyAdvisoriesPayload", () => {
     expect(
       parseDependencyAdvisoriesPayload({ available: false, census: [] })
     ).toBeNull();
+  });
+
+  it("reads an absent or malformed patched list as null, and an empty one as empty", () => {
+    const patchedOf = (patched: unknown) =>
+      parseDependencyAdvisoriesPayload({
+        available: true,
+        census: [{ ...row(), advisories: [{ ...advisory(), patched }] }],
+      })?.census[0]?.advisories[0]?.patched;
+    expect(patchedOf(undefined)).toBeNull();
+    expect(patchedOf(">=1.0.1")).toBeNull();
+    expect(patchedOf([1])).toBeNull();
+    expect(patchedOf([])).toEqual([]);
   });
 
   it("refuses a row with no repo or state", () => {

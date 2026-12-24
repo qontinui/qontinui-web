@@ -28,8 +28,8 @@ censused, and a reader shows that as UNKNOWN, never as clean.
   not establish them (an ``unknown`` row).
 * ``advisory_count`` defaults to 0. Read it with ``state``: 0 on an ``unknown``
   row means "not counted", not "none found".
-* ``ecosystem`` is ``rust`` today and carries no CHECK, so npm and pip can join
-  without a migration; coord validates it at ingest.
+* ``ecosystem`` is ``rust``, ``npm`` or ``pypi`` and carries no CHECK, so another
+  can join without a migration; coord validates it at ingest.
 * ``tenant_id`` carries no foreign key, as most recent ``coord.*`` tables
   (``launch_ledger``, ``ops_tasks``, ``session_runs``): coord scopes every read
   and write by the credential's tenant.
