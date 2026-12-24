@@ -192,7 +192,7 @@ jobs:
       postgres:
         # pgvector image: models with a Vector column need the `vector` type, so
         # `alembic upgrade head` (which imports every model) fails on stock pg16.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         env:
           POSTGRES_USER: qontinui_user
           POSTGRES_PASSWORD: test_password
@@ -1027,7 +1027,7 @@ jobs:
       postgres:
         # Same service as `reverse`: models with a Vector column need pgvector.
         # Keep the `pg<N>` tag equal to the job's PG_MAJOR above.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         env:
           POSTGRES_USER: qontinui_user
           POSTGRES_PASSWORD: test_password
