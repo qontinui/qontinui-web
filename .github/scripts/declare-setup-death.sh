@@ -27,7 +27,7 @@
 # `git checkout --quiet --detach "$BASE_TIP"` (the base branch's tip), so:
 #   * a setup death BEFORE that switch (`Self-hosted: host provisioned`,
 #     `Set up Python`) runs the merge commit's copy, as everywhere else;
-#   * a setup death AFTER it (`Free disk space`, the sibling clone,
+#   * a setup death AFTER it (the sibling clone,
 #     `Install postgresql-client`) runs the BASE tip's copy. A base that has
 #     no copy fails closed: the step prints that the script is absent and
 #     declares nothing.

@@ -224,22 +224,6 @@ version = 1
 # `path = "../../qontinui-schemas"` resolves, and so cleanup stays a single
 # directory removal. An in-manifest `git clone` would pass argv validation but
 # would be unpinned and would leak.
-#
-# WHAT THIS LIST DELIBERATELY OMITS, and the open question attached to it:
-#
-#   `jspinak/qontinui` is cloned by all three backend-ci.yml jobs under a step
-#   whose comment reads "Backend's pyproject.toml has path-deps on sibling repos
-#   (qontinui-schemas, qontinui)". THAT COMMENT IS STALE. backend/pyproject.toml
-#   carries exactly ONE `path =` entry — `qontinui-schemas` — so
-#   `poetry install --no-root` never reads the qontinui clone, and no step below
-#   imports it. Declaring it here would provision a multi-gigabyte torch-pulling
-#   tree for nothing.
-#
-#   It is an OPEN QUESTION, not a settled one: the clone may still be load-
-#   bearing for the `test` job this manifest cannot express (see gap 1 above) —
-#   that job's "Free disk space" step exists specifically because "qontinui (a
-#   path-dep) pulls in torch". Whoever resolves gap 1 must re-check this before
-#   assuming the omission still holds, and fix the workflow comment either way.
 # ---------------------------------------------------------------------------
 
 [[siblings]]
@@ -270,12 +254,11 @@ pin = "declared-adaptation"
 # Public AGPL-3.0, plain clone — there is no access problem here, only a
 # provisioning one.
 #
-# `default-branch`: consumed as a published extension package, not co-evolved
-# with this repo through adaptation pairs, so there is no declaration protocol
-# to read. Matches the workflows, which clone it `--depth 1` at the default
-# branch.
+# `pin-file`: .github/sibling-pins.conf, which carries the sha of
+# frontend/cloud-control.pin, the commit qontinui.io ships and the one the
+# workflows check out.
 repo = "qontinui/qontinui-cloud-control"
-pin = "default-branch"
+pin = "pin-file"
 
 # NO [limits] TABLE, deliberately.
 #
@@ -498,11 +481,9 @@ working_dir = "frontend"
 #
 # THE SIBLING IS ALREADY DECLARED — the `qontinui/qontinui-cloud-control`
 # `[[siblings]]` entry above, provisioned for the BACKEND half of this same
-# composition, is the same tree the frontend half needs. `pin =
-# "default-branch"` also matches what the Actions jobs do (they check out the
-# default branch's head, which frontend-ci.yml's `cloud-control-head` job reads
-# once per run so the composed build and its shards share one commit), so the
-# two lanes gate the same pair.
+# composition, is the same tree the frontend half needs, at the same
+# pinned commit the Actions jobs check out (frontend-ci.yml's
+# `cloud-control-pin` job), so the two lanes gate the same pair.
 # ---------------------------------------------------------------------------
 
 [[steps]]

@@ -590,9 +590,8 @@ jobs:
     # `frontend/scripts/vercel-install.sh` is what Vercel runs to build the
     # COMPOSED shape for qontinui.io, and it is the one step in that path that
     # nothing else exercises. `composed-cloud-build` below hand-rolls its own
-    # checkout + overlay against cloud-control's floating `main` — deliberately,
-    # so it catches cross-repo drift — so it stays green while the deploy script
-    # itself is broken. Without this job the production deploy would be the
+    # checkout + overlay against cloud-control's pinned
+    # commit, so it stays green while the deploy script itself is broken. Without this job the production deploy would be the
     # FIRST execution of that script on Linux, and its designed failure mode is
     # "the build fails loudly", which is the correct behaviour and a terrible
     # place to discover a typo.
@@ -647,9 +646,7 @@ jobs:
             console.log("marker OK:", JSON.stringify(m));
           ' "$PIN"
 
-      # Type-check the PINNED combination. `composed-cloud-build` builds
-      # cloud-control's default branch, deliberately, so it detects drift — but
-      # that means nothing anywhere builds the pair that actually deploys.
+      # Type-check the combination as the deploy script assembles it.
       # `preserveSymlinks` + the overlay put cloud-control's raw sources inside
       # this app's `strict` graph, so this is a real check of the two together:
       # it is what caught the type defects cloud-control `d89aa6f` repairs.
@@ -691,48 +688,36 @@ jobs:
           fi
           echo "refusal path OK (exit $rc, no marker written)"
 
-  # cloud-control's default-branch head, read ONCE per run, so the composed
-  # lane's seven checkouts of it (`composed-cloud-build` and the six
-  # `unit-composed` shards) all get the same commit. Were each to check out
-  # the branch itself, a cloud-control merge between two of those checkouts
-  # would let one `Unit tests (composed)` verdict combine shards run against
-  # different commits, and the lane's checker could not see it: the collected
-  # files do not depend on cloud-control, so their digests would still agree.
-  # The branch still floats from run to run, deliberately
-  # (frontend/docs/composed-cloud-build.md): this is one read of it, not a
-  # pin. Plan
-  # 2026-12-06-web-backend-ci-clones-its-sibling-repos-unpinned-so-a-sibling-break-reds-web-pull-requests
-  # converts the composed checkout to frontend/cloud-control.pin; whichever of
-  # the two plans lands second makes that change here, and the seven checkouts
-  # follow. cloud-control is public, so the read needs no token.
-  cloud-control-head:
-    name: Resolve cloud-control's head
-    # One network read of one ref. 5 is the job-cap formula's floor,
+  # The cloud-control commit the composed lane builds against, read once from
+  # frontend/cloud-control.pin: the commit qontinui.io ships. All seven
+  # checkouts of it (`composed-cloud-build` and the six `unit-composed`
+  # shards) take this job's answer, so a cloud-control merge cannot red a web
+  # pull request that did not bump the pin
+  # (frontend/docs/composed-cloud-build.md).
+  cloud-control-pin:
+    name: Resolve cloud-control's pin
+    # One checkout and one file read. 5 is the job-cap formula's floor,
     # max(5, 2 x the loaded maximum).
     timeout-minutes: 5
     # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
     runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
     outputs:
-      sha: ${{ steps.head.outputs.sha }}
+      sha: ${{ steps.pin.outputs.sha }}
 
     steps:
-      # `HEAD` is the default branch, which is what a checkout with no `ref:`
-      # reads. Only a validated sha is echoed back.
-      - name: Read the head of cloud-control's default branch
-        id: head
+      - name: Checkout qontinui-web
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read frontend/cloud-control.pin
+        id: pin
+        working-directory: ${{ github.workspace }}
         run: |
-          set -uo pipefail
-          if ! line="$(timeout 60 git ls-remote https://github.com/qontinui/qontinui-cloud-control HEAD)"; then
-            echo "::error title=cloud-control's head is unknown::git ls-remote of qontinui/qontinui-cloud-control failed or timed out, so the composed lane has no cloud-control commit to check out."
-            exit 1
-          fi
-          sha="${line%%[[:space:]]*}"
-          if ! printf '%s' "$sha" | grep -Eqx '[0-9a-f]{40}'; then
-            echo "::error title=cloud-control's head is unknown::git ls-remote of qontinui/qontinui-cloud-control named no commit for HEAD, so the composed lane has no cloud-control commit to check out."
-            exit 1
-          fi
+          set -euo pipefail
+          sha="$(bash .github/scripts/cloud-control-pin.sh)"
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
-          echo "qontinui-cloud-control HEAD: ${sha}"
+          echo "qontinui-cloud-control pin: ${sha}"
 
   composed-cloud-build:
     # Job cap, sized against the LOADED mode (plan
@@ -780,13 +765,13 @@ jobs:
     # See frontend/docs/composed-cloud-build.md.
     name: Composed cloud build (with @qontinui/cloud-control)
     # One cloud-control commit for the whole composed lane: see
-    # `cloud-control-head`. `!cancelled()` runs this job when that read
+    # `cloud-control-pin`. `!cancelled()` runs this job when that read
     # failed too, so this check goes red rather than ending skipped, which
     # coord's merge gate and a required-check rule both count as passing:
-    # "Require cloud-control's head" is the step that reds it. `!cancelled()`
+    # "Require cloud-control's pin" is the step that reds it. `!cancelled()`
     # rather than `always()`, so a superseded run does not start a 30-minute
     # build.
-    needs: [cloud-control-head]
+    needs: [cloud-control-pin]
     if: ${{ !cancelled() }}
     # coord-pools: [self-hosted, Linux, X64, qontinui, ram-16g] | [ubuntu-latest]
     runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-16g"]' || '"ubuntu-latest"') }}
@@ -802,16 +787,16 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: echo "JOB_START_EPOCH=$(date -u +%s)" >> "$GITHUB_ENV"
 
-      # Where this job goes red when `cloud-control-head` did not succeed
+      # Where this job goes red when `cloud-control-pin` did not succeed
       # (the job's `if:` runs it then too): before any checkout, with the
       # reason named. The result reaches the script through `env:` only.
-      - name: Require cloud-control's head
+      - name: Require cloud-control's pin
         working-directory: ${{ github.workspace }}
         env:
-          HEAD_RESULT: ${{ needs.cloud-control-head.result }}
+          PIN_RESULT: ${{ needs.cloud-control-pin.result }}
         run: |
-          if [ "$HEAD_RESULT" != "success" ]; then
-            echo "::error title=Composed cloud build has no cloud-control commit::cloud-control-head ended '${HEAD_RESULT}', so this run has no cloud-control commit to build against and the composed build is unproven on this head. Re-run the workflow once cloud-control's default branch can be read."
+          if [ "$PIN_RESULT" != "success" ]; then
+            echo "::error title=Composed cloud build has no cloud-control commit::cloud-control-pin ended '${PIN_RESULT}', so this run has no cloud-control commit to build against and the composed build is unproven on this head. Read that job's log: it names what is wrong with frontend/cloud-control.pin."
             exit 1
           fi
 
@@ -823,13 +808,13 @@ jobs:
       # actions/checkout cannot write outside $GITHUB_WORKSPACE, so the
       # sibling lands inside it. The overlay script takes the path explicitly,
       # so it does not have to be the usual `../qontinui-cloud-control`. It is
-      # the commit `cloud-control-head` read for this run, which the
+      # the commit `cloud-control-pin` read for this run, which the
       # `unit-composed` shards check out too.
       - name: Checkout qontinui-cloud-control
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: qontinui/qontinui-cloud-control
-          ref: ${{ needs.cloud-control-head.outputs.sha }}
+          ref: ${{ needs.cloud-control-pin.outputs.sha }}
           path: .sibling/qontinui-cloud-control
           persist-credentials: false
 
@@ -954,8 +939,8 @@ jobs:
   unit-composed:
     name: Unit tests (composed) (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     # One cloud-control commit for the whole composed lane: see
-    # `cloud-control-head`.
-    needs: [cloud-control-head]
+    # `cloud-control-pin`.
+    needs: [cloud-control-pin]
     # Per shard, as `unit-oss` (the plan's D4, re-sized by its Phase 3): the
     # slowest composed shard job over the same window took 1061 s (run
     # 48923821876), under the OSS lane's 1153 s, so both lanes share 39.
@@ -984,21 +969,15 @@ jobs:
         with:
           persist-credentials: false
 
-      # As `composed-cloud-build` has it: cloud-control's default branch at
-      # the one commit `cloud-control-head` read for this run, so the six
-      # shards and that job test the same cloud-control. It floats from run to
-      # run, deliberately; plan
-      # 2026-12-06-web-backend-ci-clones-its-sibling-repos-unpinned-so-a-sibling-break-reds-web-pull-requests
-      # converts the composed checkout to frontend/cloud-control.pin and adds a
-      # check for new unpinned sibling checkouts, and whichever of the two
-      # plans lands second points `cloud-control-head` at the pin or
-      # allowlists it. actions/checkout cannot write outside
+      # As `composed-cloud-build` has it: the pinned commit
+      # `cloud-control-pin` read for this run, so the six shards and that job
+      # test the same cloud-control. actions/checkout cannot write outside
       # $GITHUB_WORKSPACE, so the sibling lands inside it.
       - name: Checkout qontinui-cloud-control
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: qontinui/qontinui-cloud-control
-          ref: ${{ needs.cloud-control-head.outputs.sha }}
+          ref: ${{ needs.cloud-control-pin.outputs.sha }}
           path: .sibling/qontinui-cloud-control
           persist-credentials: false
 
@@ -1092,7 +1071,7 @@ jobs:
             skipped)
               # A skipped matrix with a green aggregate would be a vacuous
               # green: the gate would report success having tested nothing.
-              echo "::error title=Unit tests (composed) did not run::The shard matrix was SKIPPED, so no composed unit test ran. This is reported as a FAILURE rather than a pass, because a gate that tested nothing must never read green. The shards need the 'Resolve cloud-control's head' job: if it failed, its own check says why."
+              echo "::error title=Unit tests (composed) did not run::The shard matrix was SKIPPED, so no composed unit test ran. This is reported as a FAILURE rather than a pass, because a gate that tested nothing must never read green. The shards need the 'Resolve cloud-control's pin' job: if it failed, its own check says why."
               exit 1
               ;;
             *)
