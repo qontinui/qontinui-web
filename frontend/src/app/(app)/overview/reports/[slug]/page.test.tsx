@@ -56,7 +56,10 @@ import {
   reportView,
   stopAt,
 } from "@/components/overview/blocks/__fixtures__/reportView";
-import { VersionConflictError } from "@/components/overview/editing/api";
+import {
+  ResourceError,
+  VersionConflictError,
+} from "@/components/overview/editing/api";
 import { OverviewPermissionsProvider } from "@/components/overview/editing/permissions";
 import ReportPage from "./page";
 
@@ -454,6 +457,17 @@ describe("the report page, the review follow-ups", () => {
     );
     await waitFor(() => expect(screen.queryAllByRole("tab")).toHaveLength(0));
     expect(await screen.findByText(/can.t be read/i)).toBeTruthy();
+  });
+
+  it("says why a refused view is refused, and offers no Try again", async () => {
+    serve({ editor: false });
+    api.fetchReportView.mockRejectedValue(
+      new ResourceError(403, "not_shared_with_you", "It isn't shared with you.")
+    );
+    render(<Page />);
+    await screen.findByText("You can't open this report.");
+    expect(screen.getByText("It isn't shared with you.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("gives each stop its own control names", async () => {
