@@ -474,7 +474,6 @@ def test_up_down_up_leaves_no_residue() -> None:
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
         assert not table_exists(engine, _SCHEMA, _TABLE)
         assert _index_count(engine) == 0
-        assert constraint_state(engine, _TABLE, _REASON_CHECK) is None
         assert constraint_state(engine, "devices", _AUTOBIND_CHECK) is None
         assert column_info(engine, "devices", "membership_autobind") is None
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)

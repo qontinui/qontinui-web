@@ -29,9 +29,12 @@ _URL_PASSWORD = re.compile(r"(://[^\s/?#:]*:)[^\s/?#]+(@)")
 
 # pytest shortens a long repr to `head...tail`. A cut inside a URL leaves half
 # a password with no `@` after it, or half with no `://` before it. The tail it
-# keeps is under 240 characters; the bound also keeps the second scan linear.
+# keeps is under 240 characters; the bound also keeps the second scan linear. A
+# cut inside the `://` leaves one or two of its slashes before the user name.
 _CUT_AFTER_PASSWORD_START = re.compile(r"(://[^\s/?#:]*:)[^\s/?#@]*?(\.\.\.)")
-_CUT_BEFORE_PASSWORD_END = re.compile(r"(\.\.\.)(?!\.)[^\s/?#]{1,240}(@)")
+_CUT_BEFORE_PASSWORD_END = re.compile(
+    r"(\.\.\.(?!\.)(?:/{1,2}[^\s/?#:]*:)?)[^\s/?#]{1,240}(@)"
+)
 # The same cut from inside the word "password" of a keyword DSN or a URL query to
 # somewhere in its value, which leaves only the start of the key. It runs last,
 # and leaves alone a `d='***'` that `_QUOTED_KEY` has already masked.
@@ -91,7 +94,10 @@ def redact_dsn_passwords(text: str) -> str:
 
     Nor is the end of a password when pytest cut away everything before it and
     nothing after it says what it was: the LAST quoted value of a dict or call,
-    ``{'host': 'h...cret'}``, or the last setting of a keyword DSN.
+    ``{'host': 'h...cret'}``, or the last setting of a keyword DSN (or one that
+    a setting missing from ``_CUT_BEFORE_LIBPQ_KEY`` follows). Nor is a quoted
+    password when the cut falls just before its opening quote, or the end of a URL
+    query's ``password=`` value when another parameter follows it.
 
     Masking errs toward too much: compact text such as
     ``http://localhost:3000","mail":"a@b.c"`` reads as a URL with a password,
