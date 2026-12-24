@@ -175,6 +175,7 @@ describe("viewCensusRow — states and counts", () => {
     const v = viewCensusRow(
       row({
         state: "vulnerable",
+        advisory_count: 1,
         advisories: [
           advisory(),
           advisory({ advisory_id: "RUSTSEC-2026-0002", ignored: true }),
@@ -275,6 +276,32 @@ describe("viewCensusRow — states and counts", () => {
     expect(v.attention).toBe("author");
   });
 
+  it("compares coord's count with the list, and lets folded versions count apart", () => {
+    const contradictionOf = (
+      state: string,
+      advisory_count: number | null,
+      advisories: DependencyAdvisory[]
+    ) =>
+      viewCensusRow(row({ state, advisory_count, advisories }), NOW, NOW)
+        .contradiction;
+    // One row naming two locked versions: a count of 1 or 2 agrees with it.
+    const folded = [advisory({ version: "1.0.0, 2.0.0" })];
+    expect(contradictionOf("vulnerable", 1, folded)).toBeNull();
+    expect(contradictionOf("vulnerable", 2, folded)).toBeNull();
+    expect(contradictionOf("vulnerable", 3, folded)).toBe(
+      "coord counted 3 open, but listed 1"
+    );
+    expect(contradictionOf("vulnerable", 0, folded)).toBe(
+      "coord counted 0 open, but listed 1"
+    );
+    expect(contradictionOf("clean", 2, [])).toBe(
+      "coord counted 2 open, but listed 0"
+    );
+    // No count is no claim, and an unknown row's 0 means "not counted".
+    expect(contradictionOf("vulnerable", null, folded)).toBeNull();
+    expect(contradictionOf("unknown", 0, folded)).toBeNull();
+  });
+
   it("a fresh clean with nothing open is calm", () => {
     const v = viewCensusRow(row(), NOW, NOW);
     expect(v.contradiction).toBeNull();
@@ -358,6 +385,17 @@ describe("parseDependencyAdvisoriesPayload", () => {
     expect(
       parseDependencyAdvisoriesPayload({ available: false, census: [] })
     ).toBeNull();
+  });
+
+  it("reads a blank reason as none given", () => {
+    const reasonOf = (reason: unknown) =>
+      parseDependencyAdvisoriesPayload({
+        available: true,
+        census: [{ ...row(), reason }],
+      })?.census[0]?.reason;
+    expect(reasonOf("")).toBeNull();
+    expect(reasonOf("  ")).toBeNull();
+    expect(reasonOf("fetch_failed")).toBe("fetch_failed");
   });
 
   it("reads an absent or malformed patched list as null, and an empty one as empty", () => {

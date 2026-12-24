@@ -7,7 +7,7 @@
  * (`get_coord_dependency_advisories`) passes coord's body and its error
  * answers through verbatim, so a non-2xx rejects through `readJson` as
  * `GET <url> failed: <status> - <body>` — the shape `httpStatusOf` /
- * `httpBodyOf` read, which is how the hook tells coord's
+ * `httpBodyOf` read, which is how the hook tells coord's specified
  * `503 dependency_advisories_surface_unavailable` apart from any other
  * failure. Returns `unknown`: the one reader, `useDependencyAdvisories`,
  * validates the body with `parseDependencyAdvisoriesPayload` (in

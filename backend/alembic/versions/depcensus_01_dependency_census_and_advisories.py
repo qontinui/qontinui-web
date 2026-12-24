@@ -25,7 +25,9 @@ censused, and a reader shows that as UNKNOWN, never as clean.
   census stays visible instead of reading as an absence.
 * ``sha`` is the ``origin/main`` commit audited and ``db_commit`` the
   advisory-db commit it was read against. Both are NULL when the census could
-  not establish them (an ``unknown`` row).
+  not establish them (an ``unknown`` row). ``db_commit`` is also NULL on every
+  ``npm`` and ``pypi`` row: those audits query a live service and pin no
+  database.
 * ``advisory_count`` defaults to 0. Read it with ``state``: 0 on an ``unknown``
   row means "not counted", not "none found".
 * ``ecosystem`` is ``rust``, ``npm`` or ``pypi`` and carries no CHECK, so another
@@ -169,7 +171,7 @@ def upgrade() -> None:
     op.execute(
         """
         COMMENT ON COLUMN coord.dependency_census.db_commit IS
-            'The advisory-db commit the audit was read against, so two censuses of one sha are comparable. NULL = not established.'
+            'The advisory-db commit the audit was read against, so two censuses of one sha are comparable. NULL = not established, or not applicable: npm and pypi audits query a live service and pin no database.'
         """
     )
     op.execute(

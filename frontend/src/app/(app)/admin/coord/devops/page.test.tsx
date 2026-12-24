@@ -3688,7 +3688,7 @@ describe("/admin/coord/devops — Rust advisory census", () => {
             sha: "1234567890abcdef",
             db_commit: "feedbeef00",
             state: "vulnerable",
-            advisory_count: 3,
+            advisory_count: 2,
             advisories: [
               advisory("RUSTSEC-2026-0001"),
               advisory("RUSTSEC-2026-0002", { package: "rustls" }),
@@ -4245,7 +4245,15 @@ describe("/admin/coord/devops — Rust advisory census", () => {
     expect(
       within(row).getByTestId("dependency-advisories-reason")
     ).toHaveTextContent("advisory_db_fetch_failed");
+    // The inline reason is hidden on a narrow row; the badge title is not.
+    expect(
+      within(row).getByTestId("dependency-advisories-state")
+    ).toHaveAttribute("title", "advisory_db_fetch_failed");
     expect(censusAttention(row)).toBe("waiting");
+    // A collapsed panel must show it too.
+    expect(
+      screen.getByTestId("dependency-advisories-qualified-badge")
+    ).toHaveTextContent("1 clean with a caveat");
   });
 
   it("a not-applicable row is calm, and does not say its census failed", async () => {
@@ -4268,7 +4276,48 @@ describe("/admin/coord/devops — Rust advisory census", () => {
     expect(censusAttention(row)).toBe("none");
     fireEvent.click(within(row).getByRole("button"));
     const detail = within(row).getByTestId("dependency-advisories-detail");
-    expect(detail).toHaveTextContent("no Rust dependencies to audit");
+    expect(detail).toHaveTextContent("No Cargo.toml at this repo's root");
+    expect(detail).not.toHaveTextContent("did not complete");
+  });
+
+  it("a clean row whose count disagrees with its empty list is a contradiction", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [censusRow({ repo: "qontinui/lost-list", advisory_count: 2 })],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/lost-list"));
+    expect(
+      within(row).getByTestId("dependency-advisories-reason")
+    ).toHaveTextContent("coord counted 2 open, but listed 0");
+    expect(censusAttention(row)).toBe("waiting");
+    expect(
+      screen.getByTestId("dependency-advisories-contradiction-badge")
+    ).toHaveTextContent("1 contradiction");
+  });
+
+  it("an unrecognised state does not claim its census failed", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({ repo: "qontinui/new-state", state: "partially_clean" }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/new-state"));
+    fireEvent.click(within(row).getByRole("button"));
+    const detail = within(row).getByTestId("dependency-advisories-detail");
+    expect(detail).toHaveTextContent("does not recognise the state coord sent");
     expect(detail).not.toHaveTextContent("did not complete");
   });
 
