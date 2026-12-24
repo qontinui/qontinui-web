@@ -48914,8 +48914,15 @@
             "type": "string"
           },
           "created_by_id": {
-            "title": "Created By Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
           },
           "description": {
             "anyOf": [
@@ -143460,6 +143467,8 @@
             "required": false,
             "schema": {
               "default": 10,
+              "maximum": 100,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }
@@ -143491,6 +143500,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
         "summary": "Get Past Experiences",
         "tags": [
           "recording-pipeline"
@@ -143689,7 +143703,7 @@
     },
     "/api/v1/recordings": {
       "get": {
-        "description": "List recordings with optional filtering.\n\nSupports filtering by project_id and status, with pagination.\n\nReturns:\n    RecordingListResponse with paginated recording list",
+        "description": "List recordings with optional filtering.\n\nSupports filtering by project_id and status, with pagination. Without a\nproject_id, lists those of the projects the user owns or was given access to.\n\nReturns:\n    RecordingListResponse with paginated recording list",
         "operationId": "api_v1_recordings_get",
         "parameters": [
           {
@@ -143730,6 +143744,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "minimum": 0,
               "title": "Skip",
               "type": "integer"
             }
@@ -143740,6 +143755,8 @@
             "required": false,
             "schema": {
               "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }
@@ -143937,6 +143954,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "minimum": 0,
               "title": "Skip",
               "type": "integer"
             }
@@ -143947,6 +143965,8 @@
             "required": false,
             "schema": {
               "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }
