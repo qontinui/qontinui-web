@@ -21,8 +21,8 @@ bridge:
   ``project.ui_bridge_state_configs`` via :func:`_persist_to_pg`.
 - ``GET /runs/{run_id}`` returns the row for clients polling for
   completion.
-- ``GET /experiences`` is the legacy read-only experience-memory lookup
-  and remains unchanged.
+- ``GET /experiences`` is the legacy read-only experience-memory lookup.
+  It needs a signed-in user who owns the project.
 
 Phase 4 of plan
 ``plans/2026-05-17-web-runner-ws-bridge-plan-b.md``. Per the user
@@ -38,7 +38,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from qontinui_schemas.commands.recording_pipeline import (
     MergeRecordingRequest as MergeRecordingCommand,
@@ -54,6 +54,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
 from app.config.redis_config import get_redis
+from app.crud.project import get_owned_project
 from app.models.recording_pipeline_run import RecordingPipelineRun
 from app.models.user import User
 from app.services.recording_pipeline_subscriber import (
@@ -158,6 +159,20 @@ _PROCESS_WITH_PLAYBOOK_ENDPOINT = "/api/v1/recording-pipeline/process-with-playb
 _MERGE_ENDPOINT = "/api/v1/recording-pipeline/merge"
 
 
+async def _require_owned_project(
+    db: AsyncSession, project_id: UUID, user: User
+) -> None:
+    """404 unless ``user`` owns the project, the rule of the ui-bridge-configs routes."""
+    if (
+        await get_owned_project(db, project_id, user.id)  # type: ignore[arg-type]
+        is None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": "project_not_found", "project_id": str(project_id)},
+        )
+
+
 async def _resolve_runner(
     *,
     current_user: User,
@@ -189,6 +204,8 @@ async def process_recording(
     immediate (``202 Accepted``); poll ``GET /runs/{run_id}`` for
     progress + the final result.
     """
+    if request.project_id is not None:
+        await _require_owned_project(db, request.project_id, current_user)
     runner, manager = await _resolve_runner(
         current_user=current_user, db=db, endpoint=_PROCESS_ENDPOINT
     )
@@ -253,6 +270,8 @@ async def process_recording_with_playbook(
     db: AsyncSession = Depends(get_async_db),
 ) -> RecordingPipelineRunAccepted:
     """Dispatch a recording-pipeline run + playbook generation; return 202 + ``run_id``."""
+    if request.project_id is not None:
+        await _require_owned_project(db, request.project_id, current_user)
     runner, manager = await _resolve_runner(
         current_user=current_user, db=db, endpoint=_PROCESS_WITH_PLAYBOOK_ENDPOINT
     )
@@ -334,10 +353,7 @@ async def merge_recording(
         UIBridgeTransition as UIBridgeTransitionModel,
     )
 
-    # Validate the target config exists and belongs to a project the
-    # user can access. (Project ownership is enforced by the existing
-    # /projects/{project_id} routes; here we surface a 404 for a
-    # config the user can't see.)
+    # A config in someone else's project answers like one that does not exist.
     config_row = (
         await db.execute(
             select(UIBridgeStateConfig).where(
@@ -345,7 +361,11 @@ async def merge_recording(
             )
         )
     ).scalar_one_or_none()
-    if config_row is None:
+    if (
+        config_row is None
+        or await get_owned_project(db, config_row.project_id, current_user.id)  # type: ignore[arg-type]
+        is None
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"error": "config_not_found", "config_id": str(request.config_id)},
@@ -526,7 +546,7 @@ def _transition_row_to_wire(row: Any) -> dict[str, Any]:
 
 
 # ============================================================================
-# Experience Memory Retrieval (unchanged from pre-#136)
+# Experience Memory Retrieval
 # ============================================================================
 
 
@@ -552,8 +572,9 @@ async def get_past_experiences(
     project_id: UUID,
     app_domain: str | None = None,
     app_name: str | None = None,
-    limit: int = 10,
+    limit: int = Query(10, ge=1, le=100),
     db: AsyncSession = Depends(get_async_db),
+    current_user: User = Depends(get_current_active_user_async),
 ) -> Any:
     """
     Retrieve past recording sessions for experience-informed state discovery.
@@ -561,6 +582,8 @@ async def get_past_experiences(
     Filters by project and optionally by app domain or name for similarity matching.
     """
     from app.models.recording_session import RecordingSession
+
+    await _require_owned_project(db, project_id, current_user)
 
     query = select(RecordingSession).where(
         RecordingSession.project_id == project_id,
