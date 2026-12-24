@@ -8,9 +8,9 @@ from datetime import UTC, datetime
 from enum import StrEnum
 
 from sqlalchemy import (
-    TIMESTAMP,
     BigInteger,
     Column,
+    DateTime,
     Enum,
     Float,
     ForeignKey,
@@ -62,7 +62,7 @@ class AutomationInputEvent(Base):
         Enum(InputEventType, name="input_event_type_enum", native_enum=True),
         nullable=False,
     )  # PostgreSQL enum: mouse.clicked, mouse.moved, mouse.dragged, keyboard.text_typed
-    timestamp = Column(TIMESTAMP, nullable=False)  # No timezone - part of partition key
+    timestamp = Column(DateTime(timezone=True), nullable=False)
 
     # Mouse event fields
     mouse_x = Column(Integer, nullable=True)
@@ -95,13 +95,8 @@ class AutomationInputEvent(Base):
         nullable=True,
     )
 
-    # Column is TIMESTAMP WITHOUT TIME ZONE (part of partition key); default
-    # must therefore produce a naive datetime or asyncpg raises
-    # "can't subtract offset-naive and offset-aware datetimes" at encode time.
     created_at = Column(
-        TIMESTAMP,
-        nullable=False,
-        default=lambda: datetime.now(UTC).replace(tzinfo=None),
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
     )
 
     # Relationships

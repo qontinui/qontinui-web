@@ -38,6 +38,7 @@ export function useStagePhaseOverrides(
       } else {
         delete phaseCfg[field];
       }
+      if (field === "provider") delete phaseCfg.model;
       if (!phaseCfg.provider && !phaseCfg.model) {
         delete current[phaseKey as keyof ModelOverrides];
       } else {

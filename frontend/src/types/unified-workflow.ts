@@ -83,6 +83,17 @@ export {
   getPhaseCount,
 } from "@qontinui/workflow-utils";
 
+/** What a workflow created here starts with. Without a cap it has no iteration limit. */
+export const NEW_WORKFLOW = {
+  name: "New Workflow",
+  description: "",
+  setupSteps: [],
+  verificationSteps: [],
+  agenticSteps: [],
+  completionSteps: [],
+  maxIterations: 10,
+};
+
 // =============================================================================
 // Web-Specific: Fetch Step Types from Backend API
 // =============================================================================

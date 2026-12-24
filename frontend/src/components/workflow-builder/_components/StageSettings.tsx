@@ -109,9 +109,10 @@ function StageBasicFields({
         <Input
           id="ss-max-iterations"
           type="number"
-          value={stage.maxIterations ?? 10}
+          value={stage.maxIterations ?? ""}
+          placeholder="No limit"
           onChange={(e) =>
-            onUpdate({ maxIterations: parseInt(e.target.value) || 10 })
+            onUpdate({ maxIterations: parseInt(e.target.value) || null })
           }
           className="h-7 text-xs bg-zinc-800/50 border-zinc-700"
           min={1}
@@ -262,9 +263,6 @@ function StagePhaseOverridesPanel({
                   value={provider}
                   onChange={(e) => {
                     updatePhaseOverride(phase.key, "provider", e.target.value);
-                    if (e.target.value !== provider) {
-                      updatePhaseOverride(phase.key, "model", "");
-                    }
                   }}
                   className="flex-1 h-6 px-1.5 text-[10px] bg-zinc-800 border border-zinc-700 rounded text-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-600"
                 >
