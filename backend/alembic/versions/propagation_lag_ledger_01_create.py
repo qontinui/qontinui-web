@@ -76,11 +76,13 @@ The rows are fleet aggregates over all tenants' gates: no tenant column, and no
 gate, host or device identifier (plan D6). So there is no row-level security,
 like ``coord.data_plane_write_auth_daily``. No GRANT either: the tenant roles
 get their privileges from ``coordrls_01``'s ``ALTER DEFAULT PRIVILEGES``, which
-the companion test asserts. ``ingcred_01`` and ``cirscope_01`` revoke those
-privileges on their own cross-tenant tables; this one keeps them, by the plan's
-choice (Phase 2 step 3), because its rows name no tenant, and the Phase 7 read
-does the repo-authority check in coord. No retention sweep: the table grows by
-four rows a week.
+the companion test asserts. So a coord path running under a tenant role can
+read and write every row, and only coord's own code enforces the repo-authority
+rule above. That is the plan's choice (Phase 2 step 3). ``ingcred_01`` and
+``cirscope_01`` chose the opposite for their cross-tenant tables and revoke
+both roles; doing the same here would require the Phase 7 read to run on
+coord's owner connection. No retention sweep: the table grows by four rows a
+week.
 
 ## Ordering
 
@@ -211,7 +213,7 @@ def upgrade() -> None:
     op.execute(
         """
         COMMENT ON COLUMN coord.propagation_lag_ledger.wait_hours_anchored IS
-            'Gate-wait hours whose awaited sha is on main by content. The only bucket that is priced.'
+            'Gate-wait hours whose awaited sha is on main by content. The only bucket that is priced. A zero on a surface with no sha-bearing gate kind is by construction, not measured; detail says so.'
         """
     )
     op.execute(
@@ -265,13 +267,13 @@ def upgrade() -> None:
     op.execute(
         """
         COMMENT ON COLUMN coord.propagation_lag_ledger.skew_incidents IS
-            'Version-skew incidents in the week. NULL is UNKNOWN, never zero; no refusal counter reaches coord yet.'
+            'Version-skew incidents in the week. NULL is UNKNOWN, never zero; the reason is in detail.'
         """
     )
     op.execute(
         """
         COMMENT ON COLUMN coord.propagation_lag_ledger.rework_incidents IS
-            'Stale-premise rework incidents in the week. NULL is UNKNOWN, never zero; no source with a rate exists yet.'
+            'Stale-premise rework incidents in the week. NULL is UNKNOWN, never zero; the reason is in detail.'
         """
     )
     op.execute(
