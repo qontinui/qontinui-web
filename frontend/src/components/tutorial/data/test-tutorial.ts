@@ -48,7 +48,6 @@ export const testTutorial: Tutorial = {
         "highlighting the navigation area.",
       targetElement: {
         selector: "[data-tutorial-id='sidebar-nav']",
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
         scrollIntoView: true,
@@ -95,7 +94,6 @@ export const eventDrivenTestTutorial: Tutorial = {
         "Click the sidebar navigation to continue.",
       targetElement: {
         selector: "[data-tutorial-id='sidebar-nav']",
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: true,
       },
