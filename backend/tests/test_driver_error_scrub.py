@@ -134,7 +134,7 @@ async def _written(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
             with pytest.raises(DBAPIError) as raised:
-                await client.get("/api/v1/devices/push-devices")
+                await client.delete("/api/v1/devices/push-devices/ExponentPushToken[x]")
     finally:
         root.removeHandler(handler)
     error = raised.value

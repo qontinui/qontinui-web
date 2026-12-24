@@ -58,6 +58,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.db.driver_errors import install_driver_error_scrub
 from tests._alembic_harness import (
     admin_database_url,
     backend_root,
@@ -480,7 +481,6 @@ def test_a_dangling_provenance_id_raises_a_violation_naming_its_constraint(
         _PROVENANCE_FK_CONSTRAINTS,
         _violated_provenance_fk,
     )
-    from app.db.driver_errors import install_driver_error_scrub
 
     _engine, url = migrated
     engine = create_engine(url, poolclass=NullPool)
@@ -521,6 +521,7 @@ def _async_maker(url: str) -> tuple[Any, async_sessionmaker[AsyncSession]]:
         url.replace("postgresql://", "postgresql+asyncpg://"),
         poolclass=NullPool,
     )
+    install_driver_error_scrub(engine)  # as the app's engines are
     return engine, async_sessionmaker(
         engine, class_=AsyncSession, expire_on_commit=False
     )
