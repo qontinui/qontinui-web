@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { actionFailureReason } from "@/lib/ui-bridge/action-envelope";
 import { runnerFetch } from "./api-client";
 import type { RunnerTarget } from "./target";
 import {
@@ -1142,19 +1143,24 @@ export function createRunnerApi(target: RunnerTarget) {
         target,
         `/ui-bridge/sdk/element/${encodeURIComponent(id)}`
       ),
-    uiBridgeElementAction: (
+    /** Throws unless the app reports the action done. */
+    uiBridgeElementAction: async (
       id: string,
       action: string,
       params?: Record<string, unknown>
-    ) =>
-      runnerFetch<Record<string, unknown>>(
+    ): Promise<void> => {
+      const envelope = await runnerFetch<unknown>(
         target,
         `/ui-bridge/sdk/element/${encodeURIComponent(id)}/action`,
         {
           method: "POST",
           body: JSON.stringify({ action, params }),
+          keepEnvelope: true,
         }
-      ),
+      );
+      const failure = actionFailureReason(envelope);
+      if (failure !== null) throw new Error(failure);
+    },
     uiBridgeTabs: () =>
       runnerFetch<{
         tabs: string[];
