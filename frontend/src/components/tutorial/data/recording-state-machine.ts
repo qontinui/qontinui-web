@@ -127,7 +127,6 @@ export const recordingStateMachineTutorial: Tutorial = {
         "5. **Stop** — All snapshots, transitions, and extracted variables are bundled into a `CooccurrenceExport`",
       targetElement: {
         selector: "[data-tutorial-id='discovery-record-tab']",
-        highlightType: "border",
         position: "right",
         scrollIntoView: true,
         allowInteraction: false,

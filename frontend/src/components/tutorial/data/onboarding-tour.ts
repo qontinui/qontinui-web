@@ -43,7 +43,6 @@ export const onboardingTourTutorial: Tutorial = {
         "The sidebar is your main navigation hub. It contains all the tools you need to build and manage your automations.",
       targetElement: {
         selector: '[data-tutorial-id="sidebar-main"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
         scrollIntoView: false,
@@ -57,7 +56,6 @@ export const onboardingTourTutorial: Tutorial = {
         "Each project contains a state machine that defines your workflow.",
       targetElement: {
         selector: '[data-tutorial-id="sidebar-project-switcher"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
       },
@@ -69,7 +67,6 @@ export const onboardingTourTutorial: Tutorial = {
         "Click here to create a new automation project. Projects contain all your states, images, workflows, and configurations.",
       targetElement: {
         selector: '[data-tutorial-id="sidebar-create-project"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: true,
       },
@@ -85,7 +82,6 @@ export const onboardingTourTutorial: Tutorial = {
         "- **Variables** - Store configuration values",
       targetElement: {
         selector: '[data-tutorial-id="nav-build"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
       },
@@ -99,7 +95,6 @@ export const onboardingTourTutorial: Tutorial = {
         "- **Screenshots** - Full screenshots for pattern extraction",
       targetElement: {
         selector: '[data-tutorial-id="nav-assets"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
       },
@@ -112,7 +107,6 @@ export const onboardingTourTutorial: Tutorial = {
         "The automation will find and interact with these elements on screen.",
       targetElement: {
         selector: '[data-tutorial-id="nav-create"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
       },
@@ -125,7 +119,6 @@ export const onboardingTourTutorial: Tutorial = {
         "You'll need to install and connect a runner to run your automations on your computer.",
       targetElement: {
         selector: '[data-tutorial-id="nav-runners"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
       },
