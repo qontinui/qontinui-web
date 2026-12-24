@@ -25,6 +25,11 @@ an accepted POST used to drop a corrected ``status`` on the floor whenever the
 body was already stored). When the digest differs, the head row is updated and
 a snapshot is appended in the SAME transaction.
 
+``intent_refs`` alone is written only when the caller ASSERTED it: ``None``
+means "this write says nothing about citations" and keeps the stored list, on
+both arms; ``[]`` clears it. No scanner derives that field, so for it alone an
+absent key never meant "empty". Every other metadata field is full-replace.
+
 Terminal-status contract
 ------------------------
 ``status`` is opaque free-form text. The single "done" reading is
@@ -1165,6 +1170,9 @@ class _HeadMetadata:
     ``kind`` / ``kind_locked`` are identity (the kind-lock contract) and
     ``body`` / ``content_sha256`` / ``current_version`` are content, so none
     of them belongs here.
+
+    ``intent_refs`` is ``None`` when this write did not assert it: the stored
+    list is kept. ``[]`` is an assertion, and clears it.
     """
 
     title: str
@@ -1172,7 +1180,7 @@ class _HeadMetadata:
     source_path: str | None
     work_unit_slug: str | None
     repos: list[str]
-    intent_refs: list[str]
+    intent_refs: list[str] | None
     authored_at: datetime | None
     captured_by: str
     #: Which coord TENANT the writing credential asserted, and HOW that was
@@ -1303,6 +1311,9 @@ def _assign_head_metadata(
     value, not the session's dirty state, and does not commit for nothing.
     ``captured_by`` is among them on purpose: it records the door that last
     ASSERTED this metadata, which is exactly what a metadata-only write is.
+    The one exception is ``intent_refs``: ``None`` means not asserted, so the
+    stored list is kept, is not a move, and may have been asserted by an
+    earlier door than the one ``captured_by`` names.
 
     The ONE choke point both upsert arms pass through, which is why the
     cross-tenant detection hangs off it (:func:`_settle_tenant`) rather than
@@ -1320,6 +1331,8 @@ def _assign_head_metadata(
         ("authored_at", metadata.authored_at),
         ("captured_by", metadata.captured_by),
     ):
+        if field == "intent_refs" and value is None:
+            continue
         if getattr(existing, field) != value:
             setattr(existing, field, value)
             metadata_moved = True
@@ -1422,6 +1435,10 @@ async def upsert_artifact(
     * An existing key with different content bumps ``current_version``,
       rewrites the head row's metadata and appends a snapshot in the same
       transaction → ``(row, False, True)``.
+
+    ``intent_refs=None`` (the default) means the caller did not assert it: an
+    existing row keeps its stored list and a new row starts at ``[]``. A list,
+    ``[]`` included, is stored as sent.
 
     Both arms write the metadata through ONE helper so they cannot drift:
     the incident this repairs was a corrected ``status`` POSTed against an
@@ -1545,7 +1562,7 @@ async def upsert_artifact(
         source_path=source_path,
         work_unit_slug=work_unit_slug,
         repos=list(repos),
-        intent_refs=list(intent_refs or []),
+        intent_refs=None if intent_refs is None else list(intent_refs),
         authored_at=authored_at,
         captured_by=captured_by,
         tenant_id=tenant_id,

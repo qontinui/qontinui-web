@@ -5291,6 +5291,10 @@ async def upsert_work_artifact(
     ``unknown`` (:func:`~app.crud.work_artifact._settle_tenant`). Absence of
     evidence is not evidence of absence, so an unattributed re-scan cannot
     blank a recorded tenant — nor clear a contested flag.
+
+    A request that omits ``intent_refs`` keeps the stored list, whether or not
+    the body changed; ``[]`` clears it and ``null`` is a 422. Every other
+    metadata field is replaced by the request, omitted or not.
     """
     principal, device_ctx = actor
     current_user = principal.user
@@ -5324,7 +5328,13 @@ async def upsert_work_artifact(
             source_repo=payload.source_repo,
             work_unit_slug=payload.work_unit_slug,
             repos=payload.repos,
-            intent_refs=payload.intent_refs,
+            # Absent is "not asserted", never "empty": writers that do not know
+            # the field (the runner's scanner and write door) must not clear it.
+            intent_refs=(
+                payload.intent_refs
+                if "intent_refs" in payload.model_fields_set
+                else None
+            ),
             authored_at=payload.authored_at,
             captured_by=payload.captured_by,
             change_description=payload.change_description,
