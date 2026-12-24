@@ -22,6 +22,11 @@
 import { httpClient } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
 import { pinned, type ProjectPin } from "@/services/http-client";
+import {
+  describeViolations,
+  readViolations,
+  type Violation,
+} from "./violations";
 
 export const OVERVIEW_API = "/api/v1/overview";
 
@@ -126,12 +131,14 @@ export interface JsonSchema {
   [key: string]: unknown;
 }
 
-/** Any refusal: the status, the server's `error` code and a readable line. */
+/** Any refusal: the status, the server's `error` code, a readable line, and
+ *  the rules the write broke when the server listed them. */
 export class ResourceError extends Error {
   constructor(
     readonly status: number,
     readonly code: string | null,
-    message: string
+    message: string,
+    readonly violations: readonly Violation[] = []
   ) {
     super(message);
     this.name = "ResourceError";
@@ -158,6 +165,8 @@ export function describeWriteFailure(err: unknown): string {
     if (err.status === 401) return "Your session has expired. Sign in again.";
     if (err.status >= 500)
       return "The service that stores this isn't responding. Your text is kept here; try again in a few minutes.";
+    if (err.violations.length > 0)
+      return `It wasn't saved. ${describeViolations(err.violations)}`;
     return err.message;
   }
   return err instanceof Error ? err.message : String(err);
@@ -171,6 +180,7 @@ async function readError(response: Response): Promise<ResourceError> {
 function errorFrom(status: number, text: string): ResourceError {
   let code: string | null = null;
   let message = text || `The request failed (${status}).`;
+  let violations: Violation[] = [];
   try {
     const body = JSON.parse(text) as Record<string, unknown>;
     const detail = (body.detail ?? body) as unknown;
@@ -178,6 +188,7 @@ function errorFrom(status: number, text: string): ResourceError {
       const d = detail as Record<string, unknown>;
       if (typeof d.error === "string") code = d.error;
       if (typeof d.message === "string") message = d.message;
+      violations = readViolations(d.violations);
     } else if (Array.isArray(detail)) {
       // FastAPI validation: [{loc, msg}] — name the field and say why.
       message = detail
@@ -194,7 +205,7 @@ function errorFrom(status: number, text: string): ResourceError {
   } catch {
     // Not JSON — keep the raw text.
   }
-  return new ResourceError(status, code, message);
+  return new ResourceError(status, code, message, violations);
 }
 
 /**
