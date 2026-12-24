@@ -20,7 +20,7 @@ show:
 6. **Up -> down -> up** leaves nothing behind.
 
 Substrate comes from ``_alembic_harness``; a skip proves nothing -- point
-``DATABASE_URL`` (which ``_alembic_harness.admin_database_url`` reads) at a live
+``QONTINUI_TEST_PG_DSN`` (which ``conftest.py`` builds ``DATABASE_URL`` from) at a throwaway
 pgvector instance. The row tests share ONE upgraded database; only the round
 trip builds its own.
 """

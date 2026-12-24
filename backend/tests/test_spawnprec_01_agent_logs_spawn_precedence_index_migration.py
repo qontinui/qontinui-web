@@ -22,7 +22,7 @@ Source-level (never skip):
 * every ``op.execute`` is a static literal inside ``autocommit_block()``.
 
 Live (skip without a reachable Postgres; a skip proves nothing -- set
-``DATABASE_URL``):
+``QONTINUI_TEST_PG_DSN``):
 
 * after upgrade the index is VALID and keyed as pinned; up -> down -> up leaves
   no residue and keeps rows; a stamp-back re-run converges;

@@ -72,8 +72,7 @@ residue, and a re-run, which must be a no-op.
 
 Substrate comes from ``_alembic_harness``: an ephemeral database inside the
 test Postgres, skipped when none is reachable. ⚠️ A skip proves nothing — point
-it at a live instance with ``DATABASE_URL`` if 5432 is not the one accepting
-the test credentials.
+it at a throwaway instance with ``QONTINUI_TEST_PG_DSN``.
 """
 
 from __future__ import annotations
@@ -445,7 +444,7 @@ def _state(engine: Engine, tenant_id: uuid.UUID) -> dict[str, dict[str, Any]]:
 
 @pytest.mark.skipif(
     not can_connect(admin_database_url()),
-    reason="no test Postgres reachable — set DATABASE_URL to an instance that accepts the test credentials",
+    reason="no test Postgres reachable — set QONTINUI_TEST_PG_DSN to a throwaway instance",
 )
 def test_memrestore_01_restores_only_the_synthesis_superseded() -> None:
     root = backend_root()
