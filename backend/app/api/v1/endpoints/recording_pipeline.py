@@ -21,8 +21,8 @@ bridge:
   ``project.ui_bridge_state_configs`` via :func:`_persist_to_pg`.
 - ``GET /runs/{run_id}`` returns the row for clients polling for
   completion.
-- ``GET /experiences`` is the legacy read-only experience-memory lookup
-  and remains unchanged.
+- ``GET /experiences`` is the legacy read-only experience-memory lookup.
+  It needs a signed-in user who owns the project.
 
 Phase 4 of plan
 ``plans/2026-05-17-web-runner-ws-bridge-plan-b.md``. Per the user
@@ -546,7 +546,7 @@ def _transition_row_to_wire(row: Any) -> dict[str, Any]:
 
 
 # ============================================================================
-# Experience Memory Retrieval (unchanged from pre-#136)
+# Experience Memory Retrieval
 # ============================================================================
 
 
