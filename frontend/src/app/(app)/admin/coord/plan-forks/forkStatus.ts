@@ -122,7 +122,10 @@ export interface ContestedTenantRow {
   kind: string;
   slug: string;
   source_repo?: string | null;
-  /** The tenant that wrote LAST — not an answer to whose the row is. */
+  /**
+   * The last tenant a write ASSERTED (an unattributed write keeps it), not an
+   * answer to whose the row is.
+   */
   tenant_id?: string | null;
   tenant_source: string;
   updated_at: string;
