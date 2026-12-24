@@ -44,8 +44,8 @@ from sqlalchemy.types import TypeDecorator
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     ephemeral_database,
     run_alembic,
 )
@@ -72,13 +72,9 @@ def _require_postgres_and_every_model() -> None:
 
     A skip in CI would read green while comparing nothing.
     """
-    missing = []
-    if not can_connect(admin_database_url()):
-        missing.append("a test Postgres (set QONTINUI_TEST_PG_DSN)")
+    admin_url_or_skip(fail_in_ci=True)
     if importlib.util.find_spec(_CLOUD_CONTROL) is None:
-        missing.append("qontinui-cloud-control, which registers the cloud.* models")
-    if missing:
-        reason = f"needs {' and '.join(missing)}"
+        reason = "needs qontinui-cloud-control, which registers the cloud.* models"
         if os.environ.get("CI") == "true":
             pytest.fail(reason)
         pytest.skip(reason)
