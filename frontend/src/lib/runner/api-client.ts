@@ -45,6 +45,7 @@ import {
   type RunnerTarget,
 } from "./target";
 import { timeoutAbortReason } from "@/lib/abort-reasons";
+import { explicitRefusalReason } from "@/lib/ui-bridge/action-envelope";
 
 export type { RunnerTarget, RunnerRoute } from "./target";
 
@@ -397,6 +398,11 @@ export interface RunnerFetchOptions extends RequestInit {
    * HTTP 200, with `success: false` beside `data`.
    */
   keepEnvelope?: boolean;
+  /**
+   * Throw when the answer says `success: false`. The runner refuses a UI Bridge
+   * navigation or discovery over HTTP 200, often with no `data` to unwrap.
+   */
+  rejectRefusal?: boolean;
 }
 
 export async function runnerFetch<T>(
@@ -408,6 +414,7 @@ export async function runnerFetch<T>(
     route: pinnedRoute,
     timeoutMs: requestedTimeoutMs,
     keepEnvelope,
+    rejectRefusal,
     ...options
   } = runnerOptions ?? {};
 
@@ -484,6 +491,10 @@ export async function runnerFetch<T>(
     }
     if (!text) return undefined as T;
     const json = JSON.parse(text);
+    if (rejectRefusal) {
+      const reason = explicitRefusalReason(json);
+      if (reason !== null) throw new Error(reason);
+    }
     // Unwrap the ApiResponse envelope ({ success, data }) used by some
     // endpoints. This is the ONLY envelope unwrapped here: other endpoints
     // that return a named object — e.g. `/task-runs/running` ->

@@ -210,6 +210,9 @@ export function useInspector(): UseInspectorReturn {
 
       await browser.refreshTargets();
     } catch (err) {
+      // The previous page's elements must not stay listed, or be acted on.
+      setElements([]);
+      setSelectedElement(null);
       setError(
         err instanceof Error ? err.message : "Failed to discover elements"
       );
@@ -276,7 +279,10 @@ export function useInspector(): UseInspectorReturn {
 
   const discoverSpecs = useCallback(async (): Promise<DiscoveredSpec[]> => {
     try {
-      const raw = await runnerApi.uiBridgeDiscover({ action: "getSpecs" });
+      // A refused discovery still leaves the snapshot to read specs from.
+      const raw = await runnerApi
+        .uiBridgeDiscover({ action: "getSpecs" })
+        .catch(() => null);
       const specs = unwrapSpecResponse(raw);
       if (specs.length > 0) {
         return specs.map((s) => {
