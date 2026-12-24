@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 from uuid import UUID
 
@@ -21,6 +22,7 @@ from app.models.user import User
 from app.schemas.project import Project, ProjectCreate, ProjectUpdate
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
+from app.services.recording.storage_manager import RecordingStorageManager
 from app.services.storage_service import StorageService
 from app.utils.delete_conflicts import blocking_constraint, delete_blocked_error
 from app.utils.lock_utils import check_resource_lock, get_lock_info
@@ -558,6 +560,9 @@ async def delete_existing_project(
             # A failed statement aborts the transaction; clear it so the
             # next image can still be deleted.
             await db.rollback()
+
+    # The database deleted the project's recordings with it.
+    await asyncio.to_thread(RecordingStorageManager.delete_project_files, project_id)
 
     logger.info(
         "project_images_deleted", project_id=project_id, deleted_count=deleted_count

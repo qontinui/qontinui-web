@@ -24686,7 +24686,8 @@ export interface paths {
          * List Recordings
          * @description List recordings with optional filtering.
          *
-         *     Supports filtering by project_id and status, with pagination.
+         *     Supports filtering by project_id and status, with pagination. Without a
+         *     project_id, lists those of the projects the user owns or was given access to.
          *
          *     Returns:
          *         RecordingListResponse with paginated recording list
@@ -50725,7 +50726,7 @@ export interface components {
             /** Created At */
             created_at: string;
             /** Created By Id */
-            created_by_id: string;
+            created_by_id: string | null;
             /** Description */
             description?: string | null;
             /** Id */
