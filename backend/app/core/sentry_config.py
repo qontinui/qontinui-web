@@ -23,6 +23,7 @@ import structlog
 from app.core.log_sanitizer import (
     REDACTED_VALUE,
     UNLOGGED_CALLER_PATHS,
+    redact_path,
     redact_path_credentials_in,
     unlogged_caller_path,
 )
@@ -327,6 +328,12 @@ def _scrub_path_credentials(event: Any) -> None:
     binds. So every string the event holds is filtered, its breadcrumbs and
     its spans included.
     """
+    # These two hold the request's path to their end, whatever characters it has.
+    request = event.get("request")
+    if isinstance(request, dict) and isinstance(request.get("url"), str):
+        request["url"] = redact_path(request["url"], marker=_FILTERED)
+    if isinstance(event.get("transaction"), str):
+        event["transaction"] = redact_path(event["transaction"], marker=_FILTERED)
     for key, item in event.items():
         event[key] = redact_path_credentials_in(item, marker=_FILTERED)
 
