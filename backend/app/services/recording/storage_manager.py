@@ -4,9 +4,10 @@ Recording storage manager service.
 Manages S3 storage operations for recordings.
 """
 
+from uuid import UUID
+
 import structlog
 
-from app.models.recording import Recording
 from app.services.object_storage import S3Backend, object_storage
 
 logger = structlog.get_logger(__name__)
@@ -16,55 +17,51 @@ class RecordingStorageManager:
     """Manages S3 storage for recording files."""
 
     @classmethod
-    def delete_recording_files(cls, recording: Recording) -> int:
-        """
-        Delete all S3 files for a recording.
+    def delete_recording_files(cls, s3_prefix: str | None) -> int:
+        """Delete the S3 files of the recording stored under ``s3_prefix``."""
+        return cls._delete_prefix(f"{s3_prefix}/") if s3_prefix else 0
 
-        Args:
-            recording: Recording model
+    @classmethod
+    def delete_project_files(cls, project_id: UUID) -> int:
+        """Delete the S3 files of every recording of a project."""
+        return cls._delete_prefix(f"recordings/{project_id}/")
 
-        Returns:
-            Number of files deleted
+    @staticmethod
+    def _delete_prefix(prefix: str) -> int:
+        """Delete every file under ``prefix``; a failure is logged, not raised.
+
+        It blocks on the network, so async callers run it in a thread.
         """
-        storage = object_storage
+        backend = object_storage.backend
+        if not isinstance(backend, S3Backend):
+            logger.warning("s3_cleanup_skipped", backend_type=type(backend).__name__)
+            return 0
         deleted_count = 0
-
-        if recording.s3_prefix and isinstance(storage.backend, S3Backend):
-            try:
-                response = storage.backend.client.list_objects_v2(
-                    Bucket=storage.backend.bucket_name, Prefix=recording.s3_prefix
-                )
-
-                if "Contents" in response:
-                    for obj in response["Contents"]:
-                        key = obj["Key"]
-                        if storage.delete_file(key):
-                            deleted_count += 1
-
-                    logger.info(
-                        "recording_s3_files_deleted",
-                        recording_id=str(recording.id),
-                        prefix=recording.s3_prefix,
-                        deleted_count=deleted_count,
-                    )
-                else:
-                    logger.info(
-                        "no_s3_files_found",
-                        recording_id=str(recording.id),
-                        prefix=recording.s3_prefix,
-                    )
-            except Exception as e:
-                logger.error(
-                    "s3_cleanup_failed",
-                    recording_id=str(recording.id),
-                    error=str(e),
-                    note="Continuing with database deletion",
-                )
-        else:
-            logger.warning(
-                "s3_cleanup_skipped",
-                backend_type=type(storage.backend).__name__,
-                message="Bulk delete not supported for this backend",
+        try:
+            pages = backend.client.get_paginator("list_objects_v2").paginate(
+                Bucket=backend.bucket_name, Prefix=prefix
             )
-
+            for page in pages:
+                keys = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
+                if not keys:
+                    continue
+                # A page holds at most 1000 keys, which is what one request takes.
+                result = backend.client.delete_objects(
+                    Bucket=backend.bucket_name, Delete={"Objects": keys, "Quiet": True}
+                )
+                errors = result.get("Errors", [])
+                deleted_count += len(keys) - len(errors)
+                if errors:
+                    logger.error("s3_delete_failed", prefix=prefix, errors=errors)
+        except Exception as e:
+            logger.error(
+                "s3_cleanup_failed",
+                prefix=prefix,
+                deleted_count=deleted_count,
+                error=str(e),
+            )
+            return deleted_count
+        logger.info(
+            "recording_s3_files_deleted", prefix=prefix, deleted_count=deleted_count
+        )
         return deleted_count
