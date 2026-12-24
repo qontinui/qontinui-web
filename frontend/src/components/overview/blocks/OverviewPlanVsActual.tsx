@@ -8,8 +8,10 @@
  *
  * It reads the Timeline's own schedule (`useSchedule`, through
  * `scheduleBlock.tsx`) and words it with the Timeline's own helpers
- * (`phaseStateWord`, `describeSlip`, `formatDay`), so a phase here and the same
- * phase on the Timeline cannot disagree. A slip reads "3 weeks late" or "On
+ * (`phaseStateWord`, `phaseEndWord`, `describeSlip`, `formatDay`), so a phase
+ * here and the same phase on the Timeline cannot disagree. An end known only
+ * from someone confirming the phase done reads "Confirmed done on", never as
+ * the day the work ended. A slip reads "3 weeks late" or "On
  * plan", never a bare negative number, and any figure coord could not give
  * reads "not measured — <reason>", never `0` or a blank.
  */
@@ -17,6 +19,7 @@
 import { Provenance } from "@/components/presentation/Provenance";
 import {
   figureDay,
+  phaseEndWord,
   phaseStateWord,
   unknownWhy,
 } from "@/app/(app)/overview/_lib/schedule";
@@ -45,14 +48,20 @@ function Day({ figure }: { figure: PhaseView["planned_end"] }) {
   return text ? <>{text}</> : <NotMeasured reason={unknownWhy(figure)} />;
 }
 
-/** What happened: the run, or what is known of it and what is not. */
+/** What happened: the run, or what is known of it and what is not. An attested
+ *  end is the day the phase was confirmed done, so it never closes a run. */
 function Actual({ phase }: { phase: PhaseView }) {
   const start = figureDay(phase.actual_start);
   const end = figureDay(phase.actual_end);
   const startText = start.kind === "coord" ? formatDay(start.day) : null;
   const endText = end.kind === "coord" ? formatDay(end.day) : null;
+  const attested = phase.actual_end_basis === "attested";
   if (startText && endText)
-    return (
+    return attested ? (
+      <>
+        Started {startText} · {phaseEndWord("attested")} {endText}
+      </>
+    ) : (
       <>
         Ran {startText} – {endText}
       </>
@@ -70,7 +79,7 @@ function Actual({ phase }: { phase: PhaseView }) {
   if (endText) {
     return (
       <>
-        Ended {endText}; the start is{" "}
+        {attested ? phaseEndWord("attested") : "Ended"} {endText}; the start is{" "}
         <NotMeasured reason={unknownWhy(phase.actual_start)} />
       </>
     );
