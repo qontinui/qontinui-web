@@ -12,6 +12,7 @@ import {
   censusAgeSecs,
   censusRowKey,
   lastCensusCycle,
+  otherEcosystemRows,
   parseDependencyAdvisoriesPayload,
   rustCensusRows,
   viewCensusRow,
@@ -316,5 +317,23 @@ describe("parseDependencyAdvisoriesPayload", () => {
         census: [{ repo: "a" }],
       })
     ).toBeNull();
+  });
+});
+
+describe("otherEcosystemRows", () => {
+  it("counts the rows rustCensusRows drops and names their ecosystems, distinct and sorted", () => {
+    const census = [
+      row({ repo: "a", ecosystem: "pypi" }),
+      row({ repo: "b" }),
+      row({ repo: "c", ecosystem: "npm" }),
+      row({ repo: "d", ecosystem: "npm" }),
+      row({ repo: "e", ecosystem: null }),
+    ];
+    expect(otherEcosystemRows(census)).toEqual({
+      count: 4,
+      ecosystems: ["npm", "pypi", "unknown"],
+    });
+    expect(rustCensusRows(census)).toHaveLength(1);
+    expect(otherEcosystemRows([row()])).toEqual({ count: 0, ecosystems: [] });
   });
 });

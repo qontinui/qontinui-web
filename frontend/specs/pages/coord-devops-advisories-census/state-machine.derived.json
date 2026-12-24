@@ -2,19 +2,13 @@
   "version": "1.0",
   "id": "coord-devops-advisories-census",
   "name": "CoordDevopsAdvisoriesCensus",
-  "description": "Dev Ops Overview (/admin/coord/devops), the Rust advisory census section — plan 2026-11-02-rust-advisories-have-no-fleet-consumer Phase 5. metadata.routeStubs fulfills GET /api/v1/operations/coord/dependency-advisories with a two-repo census: one vulnerable repo with one open advisory and one repo in state unknown with its reason. Both rows carry a fixed 2026-01-01 observed_at, so both are past the 36h staleness bound on any run and the stale badge is deterministic. page.test.tsx renders the page from this stub body and checks every containsText assertion below. Authored from the component source and its vitest render, NOT from a live UI Bridge snapshot (no dev stack on the authoring box): run it through Spec CI before counting it green. Each text assertion carries its expected text twice: as `expected` for a containsText-aware spec-check, and as `target.criteria.textContains`, because Spec CI's harness matches `target.criteria` alone.",
+  "description": "Dev Ops Overview (/admin/coord/devops), the Rust advisory census section — plan 2026-11-02-rust-advisories-have-no-fleet-consumer Phase 5. metadata.routeStubs fulfills GET /api/v1/operations/coord/dependency-advisories with a two-repo census: one vulnerable repo with one open advisory and one repo in state unknown with its reason. Both rows carry a fixed 2026-01-01 observed_at, so both are past the 36h staleness bound on any run and the stale badge is deterministic. page.test.tsx renders the page from this stub body and checks every containsText assertion below. Every anchor below was read back from a live UI Bridge registry snapshot of the built page at Spec CI's 1280x800 viewport, with this spec's own metadata.routeStubs fulfilling the census, and scored full_match by run-spec-ci.ts. The unknown row's reason is deliberately NOT asserted here: the registry suffixes a repeated test id, so the bare id dependency-advisories-reason is the first row's reason (`census older than 36h`) and the unknown row's is dependency-advisories-reason-1, an id that depends on row order; and RecordRow drops the collapsed reason entirely from a row narrower than 45rem. page.test.tsx asserts it in the expanded detail (dependency-advisories-detail-reason), which shows at every width. Each text assertion carries its expected text twice: as `expected` for a containsText-aware spec-check, and as `target.criteria.textContains`, because Spec CI's harness matches `target.criteria` alone.",
   "provenance": {
     "source": "ai-generated",
     "appId": "qontinui-web"
   },
   "metadata": {
-    "tags": [
-      "admin",
-      "coord",
-      "devops",
-      "rust-advisories",
-      "route-stub"
-    ],
+    "tags": ["admin", "coord", "devops", "rust-advisories", "route-stub"],
     "extraSettleMs": 3500,
     "settleUntilPresent": [
       {
@@ -44,9 +38,7 @@
                   "advisory_id": "RUSTSEC-2099-0001",
                   "package": "spec-ci-crate",
                   "version": "0.1.0",
-                  "patched": [
-                    ">=0.1.1"
-                  ],
+                  "patched": [">=0.1.1"],
                   "severity": "high",
                   "ignored": false,
                   "first_seen_at": "2026-01-01T00:00:00Z",
@@ -76,7 +68,7 @@
     {
       "id": "coord-devops-advisories-census-panel",
       "name": "Dev Ops — Rust advisory census",
-      "description": "The Rust advisories section rendered from the stubbed census: per-repo state, the unknown row's reason, and the stale flag.",
+      "description": "The Rust advisories section rendered from the stubbed census: the vulnerable, unknown and stale counts, the census cycle's age, and the recorded-repos-only scope note.",
       "provenance": {
         "source": "ai-generated"
       },
@@ -154,25 +146,6 @@
           "reviewed": false,
           "enabled": true,
           "expected": "2 stale"
-        },
-        {
-          "id": "coord-devops-advisories-census-panel-elem-4",
-          "description": "the unknown-state repo shows its reason",
-          "category": "text-content",
-          "severity": "critical",
-          "assertionType": "containsText",
-          "target": {
-            "type": "search",
-            "criteria": {
-              "id": "dependency-advisories-reason",
-              "textContains": "cargo-audit not installed on the scheduling box"
-            },
-            "label": "the unknown-state repo shows its reason"
-          },
-          "source": "ai-generated",
-          "reviewed": false,
-          "enabled": true,
-          "expected": "cargo-audit not installed on the scheduling box"
         },
         {
           "id": "coord-devops-advisories-census-panel-elem-5",

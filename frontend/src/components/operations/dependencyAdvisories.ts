@@ -276,6 +276,26 @@ export function rustCensusRows(
   return census.filter((row) => row.ecosystem === RUST_ECOSYSTEM);
 }
 
+/** The census rows a Rust surface leaves out, so it can say that it did. */
+export interface OtherEcosystemRows {
+  count: number;
+  /** Distinct, sorted. A row that names no ecosystem reads `unknown`. */
+  ecosystems: string[];
+}
+
+/** Counts what {@link rustCensusRows} drops, and names the ecosystems. */
+export function otherEcosystemRows(
+  census: DependencyCensusRow[]
+): OtherEcosystemRows {
+  const others = census.filter((row) => row.ecosystem !== RUST_ECOSYSTEM);
+  return {
+    count: others.length,
+    ecosystems: [
+      ...new Set(others.map((row) => row.ecosystem || "unknown")),
+    ].sort(),
+  };
+}
+
 /** A row's identity: coord keys the census by (repo, ecosystem). */
 export function censusRowKey(row: DependencyCensusRow): string {
   return `${row.repo}:${row.ecosystem ?? ""}`;

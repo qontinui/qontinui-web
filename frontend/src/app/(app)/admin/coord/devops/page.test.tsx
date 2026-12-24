@@ -3895,8 +3895,8 @@ describe("/admin/coord/devops — Rust advisory census", () => {
   });
 
   it("meets every assertion of the coord-devops-advisories-census UI Bridge spec, rendered from its own stub", async () => {
-    // The spec is authored from this render, not from a live snapshot; this
-    // pins the two together so an edit to either one fails here first.
+    // Spec CI scores this spec against the live page. This test pins the spec to
+    // the rendered section, so an edit to either one fails here first.
     const spec = JSON.parse(
       readFileSync(
         join(
@@ -4118,6 +4118,108 @@ describe("/admin/coord/devops — Rust advisory census", () => {
     expect(
       screen.getByTestId("dependency-advisories-contradiction-badge")
     ).toHaveTextContent("2 contradictions");
+  });
+
+  it("expanding an unknown-state row shows its reason in the detail", async () => {
+    // RecordRow hides the collapsed reason on a narrow row, so the detail is
+    // where the reason is always readable.
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({
+            repo: "qontinui/spec-ci-unknown",
+            state: "unknown",
+            reason: "cargo-audit not installed on the scheduling box",
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/spec-ci-unknown"));
+    expect(
+      within(row).queryByTestId("dependency-advisories-detail-reason")
+    ).toBeNull();
+    fireEvent.click(within(row).getByRole("button"));
+    expect(
+      within(row).getByTestId("dependency-advisories-detail-reason")
+    ).toHaveTextContent("cargo-audit not installed on the scheduling box");
+  });
+
+  it("counts census rows of other ecosystems beside the Rust list", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({ repo: "qontinui/a" }),
+          censusRow({ repo: "qontinui/b", ecosystem: "npm" }),
+          censusRow({ repo: "qontinui/c", ecosystem: "npm" }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-other-ecosystems")
+    ).toHaveTextContent(
+      "2 census rows in other ecosystems (npm) are recorded and not shown here."
+    );
+    expect(
+      screen.getByTestId("dependency-advisories-scope-note")
+    ).toBeInTheDocument();
+  });
+
+  it("counts them in the empty state too, naming each ecosystem once, sorted", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({ repo: "qontinui/a", ecosystem: "pypi" }),
+          censusRow({ repo: "qontinui/b", ecosystem: "npm" }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-empty")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("dependency-advisories-other-ecosystems")
+    ).toHaveTextContent("2 census rows in other ecosystems (npm, pypi)");
+  });
+
+  it("says nothing about other ecosystems when every row is rust", async () => {
+    mockWithCensus({
+      status: 200,
+      body: { available: true, census: [censusRow({ repo: "qontinui/a" })] },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    await screen.findByTestId("dependency-advisories-row");
+    expect(
+      screen.queryByTestId("dependency-advisories-other-ecosystems")
+    ).toBeNull();
+  });
+
+  it("the empty state names what records a census", async () => {
+    mockWithCensus({ status: 200, body: { available: true, census: [] } });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-empty")
+    ).toHaveTextContent(
+      "A census is recorded by the scheduled /advisory-steward cycle writing to coord's store. If that cycle is not running for this tenant, nothing records one."
+    );
   });
 
   it("is not mounted in presentation mode, and makes no read there", async () => {
