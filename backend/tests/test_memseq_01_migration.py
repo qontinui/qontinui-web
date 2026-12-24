@@ -29,7 +29,7 @@ siblings set for revisions over this same table.
 
 Substrate comes from ``_alembic_harness``: an ephemeral database inside the
 test Postgres, skipped when none is reachable. ⚠️ A skip proves nothing — point
-it at a live instance with ``QONTINUI_TEST_PG=host:port`` (or ``DATABASE_URL``)
+it at a live instance with ``QONTINUI_TEST_PG=host:port``
 if 5432 is not the one accepting the test credentials.
 """
 

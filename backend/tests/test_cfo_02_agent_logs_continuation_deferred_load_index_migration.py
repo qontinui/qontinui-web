@@ -26,7 +26,7 @@ Source-level (never skip):
   ``autocommit_block()``.
 
 Live (skip without a reachable Postgres; a skip proves nothing — set
-``DATABASE_URL``):
+``QONTINUI_TEST_PG_DSN``):
 
 * after upgrade the index is VALID under the original name, keyed
   ``(device_id, occurred_at DESC)``, with both events in its predicate, no
