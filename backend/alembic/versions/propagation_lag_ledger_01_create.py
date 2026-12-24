@@ -31,7 +31,8 @@ Nothing reads or writes the table until those phases land.
 
 ## Columns
 
-* ``week_start DATE``       — Monday of the ISO week, UTC.
+* ``week_start DATE``       — Monday of the ISO week, UTC. A CHECK refuses any
+  other weekday, which would be a second row for the same week.
 * ``surface_class TEXT``    — ``service_deploy`` | ``runner_host`` |
   ``runner_release``. No CHECK: the closed set lives in the Rust enum that
   writes it (the ``coord_dp_write_auth_daily_01`` convention).
@@ -63,15 +64,23 @@ Nothing reads or writes the table until those phases land.
 
 **Every nullable column's NULL means UNKNOWN, never zero.** A confident zero in
 a cost column would price lag as free. The COMMENTs below say so on the column,
-where a reader of the catalog finds it. Every count and hour column carries a
-non-negative CHECK, which a NULL passes.
+where a reader of the catalog finds it.
+
+Every count, hour and price column carries a non-negative CHECK, which a NULL
+passes. On a ``DOUBLE PRECISION`` column it also refuses NaN and Infinity: both
+prices are quotients whose denominator is zero in a quiet week, PostgreSQL sorts
+NaN above every number so ``>= 0`` alone admits it, and a stored NaN would be an
+unknown that does not read as NULL.
 
 The rows are fleet aggregates over all tenants' gates: no tenant column, and no
 gate, host or device identifier (plan D6). So there is no row-level security,
 like ``coord.data_plane_write_auth_daily``. No GRANT either: the tenant roles
 get their privileges from ``coordrls_01``'s ``ALTER DEFAULT PRIVILEGES``, which
-the companion test asserts. No retention sweep: the table grows by four rows a
-week.
+the companion test asserts. ``ingcred_01`` and ``cirscope_01`` revoke those
+privileges on their own cross-tenant tables; this one keeps them, by the plan's
+choice (Phase 2 step 3), because its rows name no tenant, and the Phase 7 read
+does the repo-authority check in coord. No retention sweep: the table grows by
+four rows a week.
 
 ## Ordering
 
@@ -103,9 +112,7 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 # Every SQL string below is a STATIC literal with no colon-prefixed word (the
-# execute call would read one as a bind parameter) and no percent sign. Keep
-# these comments free of apostrophes: the coord migration classifier lexer does
-# not skip Python comments.
+# execute call would read one as a bind parameter) and no percent sign.
 
 
 def upgrade() -> None:
@@ -133,24 +140,30 @@ def upgrade() -> None:
             computed_at             TIMESTAMPTZ      NOT NULL DEFAULT now(),
             CONSTRAINT propagation_lag_ledger_pkey
                 PRIMARY KEY (week_start, surface_class, surface),
+            CONSTRAINT propagation_lag_ledger_week_start_monday
+                CHECK (EXTRACT(ISODOW FROM week_start) = 1),
             CONSTRAINT propagation_lag_ledger_gates_registered_nonneg
                 CHECK (gates_registered >= 0),
             CONSTRAINT propagation_lag_ledger_gates_cleared_nonneg
                 CHECK (gates_cleared >= 0),
-            CONSTRAINT propagation_lag_ledger_wait_hours_anchored_nonneg
-                CHECK (wait_hours_anchored >= 0),
-            CONSTRAINT propagation_lag_ledger_wait_hours_misanchored_nonneg
-                CHECK (wait_hours_misanchored >= 0),
-            CONSTRAINT propagation_lag_ledger_wait_hours_dark_nonneg
-                CHECK (wait_hours_dark >= 0),
-            CONSTRAINT propagation_lag_ledger_wait_hours_unknown_nonneg
-                CHECK (wait_hours_unknown >= 0),
+            CONSTRAINT propagation_lag_ledger_wait_hours_anchored_finite_nonneg
+                CHECK (wait_hours_anchored >= 0 AND wait_hours_anchored < 'Infinity'),
+            CONSTRAINT propagation_lag_ledger_wait_hours_misanchored_finite_nonneg
+                CHECK (wait_hours_misanchored >= 0 AND wait_hours_misanchored < 'Infinity'),
+            CONSTRAINT propagation_lag_ledger_wait_hours_dark_finite_nonneg
+                CHECK (wait_hours_dark >= 0 AND wait_hours_dark < 'Infinity'),
+            CONSTRAINT propagation_lag_ledger_wait_hours_unknown_finite_nonneg
+                CHECK (wait_hours_unknown >= 0 AND wait_hours_unknown < 'Infinity'),
             CONSTRAINT propagation_lag_ledger_commits_landed_nonneg
                 CHECK (commits_landed >= 0),
-            CONSTRAINT propagation_lag_ledger_surface_count_nonneg
-                CHECK (surface_count >= 0),
-            CONSTRAINT propagation_lag_ledger_debt_hours_nonneg
-                CHECK (debt_hours >= 0),
+            CONSTRAINT propagation_lag_ledger_surface_count_finite_nonneg
+                CHECK (surface_count >= 0 AND surface_count < 'Infinity'),
+            CONSTRAINT propagation_lag_ledger_price_bound_finite_nonneg
+                CHECK (price_bound >= 0 AND price_bound < 'Infinity'),
+            CONSTRAINT propagation_lag_ledger_debt_hours_finite_nonneg
+                CHECK (debt_hours >= 0 AND debt_hours < 'Infinity'),
+            CONSTRAINT propagation_lag_ledger_price_avg_finite_nonneg
+                CHECK (price_avg >= 0 AND price_avg < 'Infinity'),
             CONSTRAINT propagation_lag_ledger_skew_incidents_nonneg
                 CHECK (skew_incidents >= 0),
             CONSTRAINT propagation_lag_ledger_rework_incidents_nonneg
@@ -181,6 +194,18 @@ def upgrade() -> None:
         """
         COMMENT ON COLUMN coord.propagation_lag_ledger.surface IS
             'coord | web | runner_fleet | runner_release. Text with no CHECK; the closed set lives in the Rust enum that writes it.'
+        """
+    )
+    op.execute(
+        """
+        COMMENT ON COLUMN coord.propagation_lag_ledger.gates_registered IS
+            'Propagation gates registered in the week. A zero is a measured zero.'
+        """
+    )
+    op.execute(
+        """
+        COMMENT ON COLUMN coord.propagation_lag_ledger.gates_cleared IS
+            'Propagation gates cleared in the week. A zero is a measured zero.'
         """
     )
     op.execute(
