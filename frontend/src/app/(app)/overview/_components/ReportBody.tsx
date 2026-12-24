@@ -17,7 +17,8 @@ import {
 } from "@/components/overview/editing/EditableSection";
 import { EditGate } from "@/components/overview/editing/permissions";
 import type { SaveResult } from "@/components/overview/editing/useResource";
-import type { ReportRecord } from "../_lib/reports";
+import { withheldBecause } from "@/components/overview/editing/violations";
+import { withheldNarrative, type ReportRecord } from "../_lib/reports";
 
 export type UpdateReport = (
   patch: Record<string, unknown>,
@@ -99,18 +100,20 @@ export function ReportBody({
 }) {
   const body = report.body_md ?? "";
   // A withheld text reads as a placeholder; an editor opened on it would save
-  // the placeholder over the real words.
-  const withheldBody = report.withheld.find((w) => w.slot === "body_md");
+  // the placeholder over the real words. A withheld title or summary blocks
+  // the text too: the server checks the whole narrative on every save, and
+  // refuses it while any part of it names a confidential term.
+  const withheld = withheldNarrative(report);
+  const blocked = withheld.find((w) => w.slot === "body_md") ?? withheld[0];
   return (
     <>
-      {withheldBody ? (
+      {blocked ? (
         <p
           role="status"
           className="text-sm text-muted-foreground"
           data-ui-bridge-id={`${uiBridgeId}.withheld`}
         >
-          The text of this report is withheld from you, so it can&rsquo;t be
-          edited here ({withheldBody.reason}).
+          {`The text of this report can't be edited here: ${blocked.words} is withheld from you, because ${withheldBecause(blocked.reason)}.`}
         </p>
       ) : (
         <EditGate resource="reports">
@@ -127,7 +130,7 @@ export function ReportBody({
         recordId={report.id}
         viewerId={viewerId}
         record={asText(report)}
-        canEdit={canEdit && !withheldBody}
+        canEdit={canEdit && !blocked}
         label={report.title}
         onSave={async (text, version) =>
           asEditableResult(await update({ body_md: text }, version))

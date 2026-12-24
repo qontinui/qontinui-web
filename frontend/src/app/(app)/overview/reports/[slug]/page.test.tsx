@@ -282,6 +282,7 @@ describe("the report page", () => {
       const withdraw = await screen.findAllByRole("button", {
         name: /^Withdraw this stop: /,
       });
+      const viewReads = api.fetchReportView.mock.calls.length;
       fireEvent.click(withdraw[1]!);
       fireEvent.change(screen.getByLabelText(/Why is .* being withdrawn/), {
         target: { value: "Wrong data" },
@@ -292,6 +293,10 @@ describe("the report page", () => {
       expect(
         await screen.findByText(/Somebody changed this stop/)
       ).toBeTruthy();
+      // Their change moved the timeline too, so it reads again.
+      await waitFor(() =>
+        expect(api.fetchReportView.mock.calls.length).toBeGreaterThan(viewReads)
+      );
     });
 
     it("edits the narrative in place, and on a conflict shows both versions", async () => {
@@ -579,14 +584,17 @@ describe("the report page, the review follow-ups", () => {
       editor: true,
       record: report({
         body_md: "[withheld]",
-        withheld: [{ slot: "body_md", reason: "names a confidential term" }],
+        withheld: [{ slot: "body_md", reason: "confidential_term" }],
       }),
     });
     render(<Page />);
     await opened();
     expect(
-      await screen.findByText(/text of this report is withheld/)
+      await screen.findByText(
+        "The text of this report can't be edited here: the text is withheld from you, because it names something this project keeps confidential."
+      )
     ).toBeTruthy();
+    expect(screen.queryByText(/confidential_term/)).toBeNull();
     expect(screen.getByText(/Part of this report is withheld/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Edit:/ })).toBeNull();
   });
@@ -604,5 +612,149 @@ describe("the report page, the review follow-ups", () => {
     });
     render(<Page />);
     expect(await screen.findByText(/Not all stops are shown/)).toBeTruthy();
+  });
+
+  it.each(["title", "summary"])(
+    "opens no editor on the text while the %s is withheld, and names it",
+    async (slot) => {
+      serve({
+        editor: true,
+        record: report({
+          [slot]: "[withheld]",
+          withheld: [{ slot, reason: "confidential_term" }],
+        }),
+      });
+      render(<Page />);
+      expect(
+        await screen.findByText(
+          new RegExp(`can't be edited here: the ${slot} is withheld from you`)
+        )
+      ).toBeTruthy();
+      await waitFor(() => expect(api.fetchCatalog).toHaveBeenCalled());
+      expect(screen.queryByRole("button", { name: /^Edit:/ })).toBeNull();
+    }
+  );
+
+  it("finds the report when the address is percent-encoded", async () => {
+    route.slug = "Pl%C3%A1tform-Review";
+    serve({ editor: false });
+    render(<Page />);
+    await opened();
+    expect(api.listResource).toHaveBeenCalledWith("reports", { slug: SLUG });
+  });
+
+  it.each(["list", "record"])(
+    "says a report the server refuses on the %s read is not shared, not that it can't be read",
+    async (which) => {
+      serve({ editor: false });
+      const refused = new ResourceError(
+        403,
+        "not_shared_with_you",
+        "This part of the overview isn't shared with you."
+      );
+      if (which === "list") api.listResource.mockRejectedValue(refused);
+      else api.getResource.mockRejectedValue(refused);
+      render(<Page />);
+      expect(await screen.findByText(/not shared with you/)).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+    }
+  );
+
+  it("words a failed read by its status", async () => {
+    serve({ editor: false });
+    api.listResource.mockRejectedValue(
+      new ResourceError(401, null, "The server's sentence.")
+    );
+    render(<Page />);
+    expect(await screen.findByText(/Your session has expired/)).toBeTruthy();
+  });
+
+  it("says which rule a withdraw reason broke, in plain words", async () => {
+    serve({ editor: true });
+    api.updateResource.mockRejectedValue(
+      new ResourceError(
+        422,
+        "snapshot_rejected",
+        "The withdrawal breaks the report contract in 1 place(s)",
+        [{ slot: "withdrawn_reason", kind: "email" }]
+      )
+    );
+    render(<Page />);
+    await opened();
+    await screen.findByRole("button", {
+      name: /^Withdraw this stop: Checkpoint/,
+    });
+    fireEvent.click(withdrawStop2());
+    expect(
+      screen.getByText("Everyone who can read this report sees the reason.")
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Why is Checkpoint 1/), {
+      target: { value: "Ask someone@example.com" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Confirm withdrawing/ })
+    );
+    expect(
+      await screen.findByText(
+        "It wasn't saved. The reason contains an email address."
+      )
+    ).toBeTruthy();
+  });
+
+  it("says a withheld withdraw reason is not shown, never its marker", async () => {
+    serve({ editor: false });
+    const withheld = stops([3]).map((stop) =>
+      stop.withdrawn ? { ...stop, withdrawn_reason: "[withheld]" } : stop
+    );
+    api.listResource.mockImplementation(async (path: string) => {
+      const items = path === "reports" ? [report()] : withheld;
+      return { items, total: items.length, can_edit: false, degraded: null };
+    });
+    render(<Page />);
+    expect(
+      await screen.findByText("Withdrawn; the reason is not shown.")
+    ).toBeTruthy();
+    expect(screen.queryByText(/\[withheld\]/)).toBeNull();
+  });
+
+  it("shows a past version's summary, and reads the view again once it is restored", async () => {
+    const now = report({ version: 2 });
+    serve({ editor: true, record: now });
+    api.fetchReportVersions.mockResolvedValue({
+      versions: [2, 1].map((version) => ({
+        version,
+        title: now.title,
+        created_at: "2026-11-20T00:00:00Z",
+        created_by: null,
+      })),
+      current_version: 2,
+    });
+    api.fetchReportVersion.mockResolvedValue({
+      version: 1,
+      title: now.title,
+      summary: "How it read at first.",
+      body_md: "The first text.",
+    });
+    api.revertReport.mockResolvedValue({
+      ...now,
+      summary: "How it read at first.",
+      version: 3,
+    });
+    render(<Page />);
+    await opened();
+    fireEvent.click(screen.getByRole("button", { name: /^Version history/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Read version 1" })
+    );
+    expect(
+      await screen.findByText("Summary: How it read at first.")
+    ).toBeTruthy();
+    const reads = api.fetchReportView.mock.calls.length;
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Restore this version" })
+    );
+    await waitFor(() =>
+      expect(api.fetchReportView.mock.calls.length).toBe(reads + 1)
+    );
   });
 });
