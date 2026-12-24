@@ -16,6 +16,7 @@ an official image); `released` is `tag_last_pushed`, `pinned` is today.
 from __future__ import annotations
 
 import re
+import shlex
 import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -42,6 +43,8 @@ PINNED_IMAGE = re.compile(r"[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f
 AGE_COMMENT = re.compile(
     r"\s# released: (\d{4}-\d{2}-\d{2}) pinned: (\d{4}-\d{2}-\d{2})\s*$"
 )
+# The two server images; group 1 is set for the bundle.
+VALKEY_IMAGE = re.compile(r"(?:[\w.:-]+/)*valkey/valkey(-bundle)?(?=[:@]|$)")
 REDIS_IMAGE = re.compile(r"(?:[a-z0-9.-]+/)*redis[:@]")
 
 
@@ -133,7 +136,7 @@ def redis_7_mounts(doc: dict[str, Any]) -> list[str]:
     return [
         f"{name}: {source}"
         for name, service in doc["services"].items()
-        if str(service.get("image", "")).startswith("valkey/")
+        if VALKEY_IMAGE.match(str(service.get("image", "")))
         for volume in service.get("volumes") or []
         for source in [
             volume.get("source") if isinstance(volume, dict) else volume.split(":")[0]
@@ -157,18 +160,27 @@ def services_without_an_image(doc: dict[str, Any]) -> list[str]:
 
 
 def valkey_as_root(doc: dict[str, Any]) -> list[str]:
-    """Valkey services whose command the image's entrypoint would run as root.
+    """Valkey services that would run the server as root.
 
-    It drops to the `valkey` user only when the command's first word is
-    `valkey-server`; the `redis-server` alias in the image works, as root.
+    The image's entrypoint drops to the `valkey` user when the command's first
+    word is `valkey-server`; the `redis-server` alias in the image works, as
+    root. A flag or a `.conf` file first is safe in `valkey/valkey` alone:
+    `valkey/valkey-bundle` runs those as root. A service's own `entrypoint:`,
+    an empty one included, replaces the script that drops root, so any is
+    reported. A non-root `user:` needs no drop.
     """
     found = []
     for name, service in doc["services"].items():
-        command = service.get("command")
-        if not str(service.get("image", "")).startswith("valkey/") or not command:
+        image = VALKEY_IMAGE.match(str(service.get("image", "")))
+        user = str(service.get("user") or "root").split(":")[0]
+        if image is None or user not in ("root", "0"):
             continue
-        words = command.split() if isinstance(command, str) else command
-        if words[0] != "valkey-server":
+        command = service.get("command") or ["valkey-server"]
+        first = (shlex.split(command) if isinstance(command, str) else command)[0]
+        drops_root = first == "valkey-server" or (
+            image[1] is None and (first.startswith("-") or first.endswith(".conf"))
+        )
+        if service.get("entrypoint") is not None or not drops_root:
             found.append(name)
     return found
 
@@ -304,24 +316,45 @@ def test_redis_7_mounts_reads_both_volume_spellings():
             "image": "valkey/valkey:9",
             "volumes": [{"type": "volume", "source": "redis_staging_data"}],
         },
+        "registry": {
+            "image": "docker.io/valkey/valkey:9",
+            "volumes": ["redis_data:/data"],
+        },
         "new": {"image": "valkey/valkey:9", "volumes": ["valkey_data:/data"]},
         "reverted": {"image": "redis:7-alpine", "volumes": ["redis_data:/data"]},
     }
     assert redis_7_mounts({"services": services}) == [
         "short: redis_data",
         "long: redis_staging_data",
+        "registry: redis_data",
     ]
 
 
-def test_valkey_as_root_reads_both_command_spellings():
-    services = {
-        "string": {"image": "valkey/valkey:9", "command": "redis-server --save ''"},
-        "list": {"image": "valkey/valkey:9", "command": ["redis-server"]},
-        "dropped": {"image": "valkey/valkey:9", "command": "valkey-server --save ''"},
-        "default": {"image": "valkey/valkey:9"},
-        "other": {"image": "redis:7", "command": "redis-server"},
-    }
-    assert valkey_as_root({"services": services}) == ["string", "list"]
+@pytest.mark.parametrize(
+    ("service", "as_root"),
+    [
+        ({"command": "redis-server --save ''"}, True),
+        ({"command": ["redis-server"]}, True),
+        ({"command": "redis-server", "user": "0:0"}, True),
+        ({"command": "redis-server", "user": "valkey"}, False),
+        ({"entrypoint": "redis-server"}, True),
+        ({"entrypoint": [], "command": "valkey-server"}, True),
+        ({"entrypoint": None}, False),
+        ({"image": "docker.io/valkey/valkey:9", "command": "redis-server"}, True),
+        ({"image": "ghcr.io/a/valkey/valkey:9", "command": "redis-server"}, True),
+        ({"image": "valkey/valkey-bundle:9", "command": "--save ''"}, True),
+        ({"image": "valkey/valkey-bundle:9"}, False),
+        ({"image": "valkey/valkey-admin:1", "command": "serve"}, False),
+        ({"command": "valkey-server --save ''"}, False),
+        ({"command": "--appendonly yes"}, False),
+        ({"command": ["/etc/valkey.conf"]}, False),
+        ({}, False),
+        ({"image": "redis:7", "command": "redis-server"}, False),
+    ],
+)
+def test_valkey_as_root(service: dict[str, Any], as_root: bool):
+    services = {"one": {"image": "valkey/valkey:9", **service}}
+    assert valkey_as_root({"services": services}) == (["one"] if as_root else [])
 
 
 def test_an_image_from_a_merge_key_is_reported():
