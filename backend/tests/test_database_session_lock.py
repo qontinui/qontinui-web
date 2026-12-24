@@ -16,9 +16,8 @@ import sys
 import time
 from pathlib import Path
 from typing import IO, Any
-from urllib.parse import urlsplit
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, make_url, text
 
 from tests._alembic_harness import admin_database_url, ephemeral_database
 
@@ -120,7 +119,8 @@ def test_a_second_session_on_a_held_database_stops_before_touching_it(
         ephemeral_database(admin_database_url(), "session_lock") as (_, database_url),
         holder_output.open("w", encoding="utf-8") as output,
     ):
-        url = urlsplit(database_url)
+        # --showlocals prints this on a failure; a SQLAlchemy URL masks its password.
+        url = make_url(database_url)
         holder = _start_child(database_url, output, probe_dir=tmp_path)
         try:
             _wait_until_ready(holder, tmp_path / "ready", holder_output)
@@ -128,11 +128,12 @@ def test_a_second_session_on_a_held_database_stops_before_touching_it(
             returncode, refusal = _run_child(database_url, tmp_path / "second.txt")
             assert returncode == 4, refusal
             assert (
-                f"test database {url.hostname}:{url.port or 5432}{url.path} is in use "
+                f"test database {url.host}:{url.port or 5432}/{url.database} is in use "
                 "by another pytest session (qontinui-web-pytest:"
             ) in refusal
             assert "ephemeral-db.sh start pgvector" in refusal
-            assert f":{url.password}@" not in refusal
+            password_printed = f":{url.password}@" in refusal
+            assert not password_printed, "the refusal printed the database password"
 
             (tmp_path / "release").touch()
             holder_returncode = holder.wait(timeout=_CHILD_TIMEOUT_SECS)
