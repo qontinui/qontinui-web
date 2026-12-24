@@ -18,10 +18,9 @@ from app.core.config import settings
 #: can bind a credential: a redeem looks its pair code up by value, so a
 #: database failure mid-redeem would otherwise print a code that is still
 #: redeemable. The setting reaches no further than SQLAlchemy's rendering of
-#: the bound values. The same ERROR line's ``path``, like every request log
-#: line's, still names a redeem's code (Sentry's filters scrub it there; the log
-#: keeps it), and the error's text still carries the driver's own message, in
-#: which a unique violation's DETAIL names the key's value.
+#: the bound values; it does not touch the driver's own message.
+#: ``tests/test_db_session_hides_parameters.py`` holds every engine the backend
+#: creates to this option, Alembic's and the operator scripts' included.
 HIDE_PARAMETERS = True
 
 # Sync engine only for Alembic migrations and init_db

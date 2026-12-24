@@ -15,7 +15,6 @@ Features:
 import json
 import logging
 import os
-import re
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import unquote_plus
 
@@ -24,6 +23,7 @@ import structlog
 from app.core.log_sanitizer import (
     REDACTED_VALUE,
     UNLOGGED_CALLER_PATHS,
+    redact_path_credentials_in,
     unlogged_caller_path,
 )
 
@@ -315,30 +315,10 @@ def _scrub_request_credentials(event: Any) -> None:
         }
 
 
-#: The request paths that carry their route's credential, each a pattern whose
-#: two groups are the text either side of it:
-#:
-#: - the code a runner redeems at ``POST /api/v1/devices/pair-codes/{code}/redeem``
-#:   ("the pair code IS the credential", ``app.api.v1.endpoints.pair_codes``).
-#:   A redeem that fails at coord leaves its code redeemable, and so does a
-#:   refused one.
-#: - the Expo push token a device unregisters at
-#:   ``DELETE /api/v1/devices/push-devices/{push_token}``. This backend sends to
-#:   Expo with no access token (``app.services.push_notifications``), so whoever
-#:   holds a device's token can send that device notifications.
-_PATH_CREDENTIALS = (
-    re.compile(r"(/pair-codes/)[^/]+(/redeem)"),
-    re.compile(r"(/push-devices/)[^/?#\s'\"]+()"),
-)
-
-#: The text every :data:`_PATH_CREDENTIALS` match contains: a string with none
-#: of it is returned unsearched.
-_PATH_CREDENTIAL_MARKERS = ("/pair-codes/", "/push-devices/")
-
-
-def _scrub_path_credentials(value: Any) -> Any:
-    """Filter the credential out of every path :data:`_PATH_CREDENTIALS`
-    names, wherever the event carries it, and return ``value``.
+def _scrub_path_credentials(event: Any) -> None:
+    """Filter the credential out of every path that carries one
+    (``app.core.log_sanitizer.redact_path_credentials``, the list the logs are
+    filtered by too), wherever ``event`` carries the path.
 
     The path reaches an event in more places than its request block: the
     request's URL, a transaction named by its URL (the name it has until
@@ -347,21 +327,8 @@ def _scrub_path_credentials(value: Any) -> Any:
     binds. So every string the event holds is filtered, its breadcrumbs and
     its spans included.
     """
-    if isinstance(value, str):
-        if not any(marker in value for marker in _PATH_CREDENTIAL_MARKERS):
-            return value
-        for pattern in _PATH_CREDENTIALS:
-            value = pattern.sub(
-                lambda match: f"{match.group(1)}{_FILTERED}{match.group(2)}", value
-            )
-        return value
-    if isinstance(value, dict):
-        for key, item in value.items():
-            value[key] = _scrub_path_credentials(item)
-    elif isinstance(value, list):
-        for index, item in enumerate(value):
-            value[index] = _scrub_path_credentials(item)
-    return value
+    for key, item in event.items():
+        event[key] = redact_path_credentials_in(item, marker=_FILTERED)
 
 
 #: What an outbound request's span, and the breadcrumb the SDK makes of it,
