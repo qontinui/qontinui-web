@@ -54,7 +54,7 @@ describe("report-changes", () => {
     const warning = screen.getByRole("note");
     expect(warning.textContent).toMatch(/Different method — compare with care/);
     expect(warning.textContent).toMatch(
-      /Baseline review was a full review; this stop is a light check\./
+      /Baseline review was a full review; this stop was a light check\./
     );
     // The changes' source and as-of: the stop they lead to.
     expect(block()?.querySelector("[data-provenance]")?.textContent).toMatch(
@@ -129,7 +129,54 @@ describe("report-changes", () => {
     ).toBeTruthy();
   });
 
-  it("says when nothing changed", async () => {
+  it("says a verdict changed on its own, and writes close values apart", async () => {
+    const two = stopAt(2);
+    const figure = (over: object) => ({
+      figure_id: "uptime",
+      from: 5,
+      to: 5,
+      verdict_from: "met",
+      verdict_to: "missed",
+      new: false,
+      ...over,
+    });
+    serveReports(api, [
+      reportView({
+        snapshots: [
+          stopAt(1),
+          {
+            ...two,
+            changes_since_previous: {
+              previous_seq: 1,
+              method_changed: false,
+              cells: [],
+              figures: [
+                figure({}),
+                figure({
+                  figure_id: "lead-time",
+                  from: 0.001,
+                  to: 0.004,
+                  verdict_to: "met",
+                }),
+              ],
+              items: [],
+              events: [],
+            },
+          },
+        ],
+      }),
+    ]);
+    render(<InIntentSection body={CHANGES} />);
+    await waitFor(() => expect(block()?.querySelector("ul")).not.toBeNull());
+    expect(
+      [...block()!.querySelectorAll("ul > li")].map((li) => li.textContent)
+    ).toEqual([
+      "Uptime stayed at 5; its verdict went from met to missed.",
+      "Lead time went from 0.001 to 0.004.",
+    ]);
+  });
+
+  it("says when nothing it compares changed", async () => {
     const two = stopAt(2);
     serveReports(api, [
       reportView({
@@ -151,7 +198,9 @@ describe("report-changes", () => {
     ]);
     render(<InIntentSection body={CHANGES} />);
     expect(
-      await screen.findByText("Nothing changed since Baseline review.")
+      await screen.findByText(
+        "None of the scores, figures or statuses at this stop changed since Baseline review, and nothing dated happened in between."
+      )
     ).toBeTruthy();
   });
 });

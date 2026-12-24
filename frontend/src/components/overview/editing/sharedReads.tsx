@@ -5,11 +5,11 @@
  * `2026-11-07-interactive-stakeholder-reports-in-the-project-overview` D2).
  *
  * The overview's read hooks — `useResourceList`, `useResourceRecord`, the
- * Timeline's `useForecast`, `overview-kpi`'s work counts — keep no cache of
+ * Timeline's `useSchedule`, `overview-kpi`'s work counts — keep no cache of
  * their own. On a page that costs nothing: each read there belongs to one
  * component. A document is different: three `overview-kpi work-*` blocks on
  * the Summary would each read coord's project state, and two forecast
- * figures would each read the forecast.
+ * figures would each read the schedule.
  *
  * Inside a {@link SharedReadsBoundary} — `MarkdownView` mounts one per
  * document, in the style of `ReportSourceBoundary` — a hook hands its read to

@@ -119,6 +119,18 @@ describe("report-timeline with many stops", () => {
     expect(selectedTab(list)?.textContent).toMatch(/Re-review/);
   });
 
+  it("leaves an arrow key held with Alt, Ctrl or Cmd to the browser", async () => {
+    render(<InPageBody body={TIMELINE} />);
+    await screen.findAllByRole("tab");
+    for (const held of ["altKey", "ctrlKey", "metaKey"]) {
+      // `true`: nothing prevented the key's default.
+      expect(
+        fireEvent.keyDown(tablist(), { key: "ArrowLeft", [held]: true })
+      ).toBe(true);
+    }
+    expect(selectedTab(tablist())?.textContent).toMatch(/Re-review/);
+  });
+
   it("keeps only the chosen stop in the tab order", async () => {
     render(<InPageBody body={TIMELINE} />);
     const tabs = await screen.findAllByRole("tab");
@@ -204,6 +216,51 @@ describe("report-timeline with one stop, or none", () => {
         /2 stops aren.t shown: the server withheld them because they name something this project keeps confidential/
       )
     ).toBeTruthy();
+  });
+});
+
+describe("every report block, when the server withheld stops", () => {
+  const ALL = [
+    TIMELINE,
+    fence("report-scorecard", `report: ${SLUG}`, "table: scorecard"),
+    fence("report-figures", `report: ${SLUG}`),
+    fence("report-items", `report: ${SLUG}`),
+    fence("report-changes", `report: ${SLUG}`),
+  ].join("\n\n");
+  const withheld = (seq: number) => ({
+    seq,
+    slot: "items[0].id",
+    reason: "confidential_term" as const,
+  });
+
+  it("never says none were published when all were withheld", async () => {
+    serveReports(api, [
+      reportView({ snapshots: [], total: 1, withheld: [withheld(1)] }),
+    ]);
+    render(<InPageBody body={ALL} />);
+    await waitFor(() =>
+      expect(
+        screen.getAllByText("None of this report's stops can be shown.")
+      ).toHaveLength(5)
+    );
+    expect(screen.queryByText(/No stops have been published/)).toBeNull();
+  });
+
+  it("never calls a stop the report's first when an earlier one may be withheld", async () => {
+    serveReports(api, [
+      reportView({
+        snapshots: [{ ...stopAt(2), changes_since_previous: null }],
+        total: 2,
+        withheld: [withheld(1)],
+      }),
+    ]);
+    render(<InPageBody body={ALL} />);
+    await waitFor(() =>
+      expect(screen.getAllByText(/This is the first stop shown/)).toHaveLength(
+        3
+      )
+    );
+    expect(screen.queryByText(/the report's first stop/)).toBeNull();
   });
 });
 

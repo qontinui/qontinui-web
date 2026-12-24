@@ -29,6 +29,7 @@ import type { ZodError } from "zod";
 import { z } from "zod";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
+import { slugify } from "@/components/overview/wiki-links";
 import type { BlockArgsError } from "./parseBlockArgs";
 import { parseBlockArgs } from "./parseBlockArgs";
 import { BlockNotice } from "./blockChrome";
@@ -176,7 +177,9 @@ function Settled({
   bound: string | null;
 }) {
   if (entry.kind === "report") {
-    const named = typeof args.report === "string" ? args.report : null;
+    // The name as its address writes it, by the server's own rule, so a
+    // writer's "Café-Review" and the stored "cafe-review" are one report.
+    const named = typeof args.report === "string" ? slugify(args.report) : null;
     const slug = named ?? bound;
     if (slug === null) {
       return (

@@ -55,6 +55,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ResourceError,
   fetchReportView,
   listResource,
 } from "@/components/overview/editing/api";
@@ -76,15 +77,45 @@ export type SnapshotDoc = Schemas["ReportSnapshotDoc"];
 export type SnapshotChanges = Schemas["SnapshotChanges"];
 export type WithheldEntry = Schemas["WithheldEntry"];
 
-/** The project on screen, or null when no tenant provider names one. */
-function useProjectId(): string | null {
-  return useOptionalTenant()?.activeTenantId ?? null;
+/** The project on screen; none, and nothing to wait for, when no tenant
+ *  provider names one. */
+function useProject(): ProjectOnScreen {
+  const tenant = useOptionalTenant();
+  return {
+    id: tenant?.activeTenantId ?? null,
+    loading: tenant?.loading ?? false,
+    error: tenant?.error ?? null,
+  };
+}
+
+/**
+ * Reads hold while the project list loads and while it has failed, as
+ * `useOverviewProject` holds every other overview read: before it resolves
+ * the active project can be a stale one, and after it fails the server would
+ * answer for a project the page cannot name.
+ */
+interface ProjectOnScreen {
+  id: string | null;
+  loading: boolean;
+  /** Why the project list could not be read. */
+  error: string | null;
+}
+
+/** A report that could not be read. */
+export interface ReportFailure {
+  state: "error";
+  message: string;
+  /** The answer's HTTP status, when there was an answer. */
+  httpStatus?: number;
+  /** Reading this report again cannot help: the reader may not open it, or
+   *  something else failed first. */
+  final?: boolean;
 }
 
 /** One report, as a source holds it. */
 export type ReportLoad =
   | { state: "loading" }
-  | { state: "error"; message: string }
+  | ReportFailure
   | { state: "missing" }
   | { state: "ready"; view: ReportView };
 
@@ -181,8 +212,16 @@ export function useBlockIdState(base: string): {
 
 const BindingContext = createContext<string | null>(null);
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+function failureOf(err: unknown): ReportFailure {
+  const message = err instanceof Error ? err.message : String(err);
+  return err instanceof ResourceError
+    ? {
+        state: "error",
+        message,
+        httpStatus: err.status,
+        final: err.status === 403,
+      }
+    : { state: "error", message };
 }
 
 /** A report by its slug, from the overview's own reads. */
@@ -237,7 +276,8 @@ export function landLoad(
   };
 }
 
-function useLoadedReports(projectId: string | null) {
+function useLoadedReports({ id: projectId, loading, error }: ProjectOnScreen) {
+  const hold = loading || error !== null;
   const [visit, setVisit] = useState({ project: projectId, n: 0 });
   if (visit.project !== projectId) {
     setVisit({ project: projectId, n: visit.n + 1 });
@@ -259,6 +299,7 @@ function useLoadedReports(projectId: string | null) {
   const mine = visit.n;
   const start = useCallback(
     (slug: string): Promise<void> => {
+      if (hold) return Promise.resolve();
       const set = asked.current.get(mine) ?? new Set<string>();
       asked.current.set(mine, set);
       if (set.has(slug)) return Promise.resolve();
@@ -269,10 +310,10 @@ function useLoadedReports(projectId: string | null) {
         setHeld((prev) => landLoad(prev, mine, slug, load));
       };
       return loadReportBySlug(slug).then(land, (err: unknown) =>
-        land({ state: "error", message: errorMessage(err) })
+        land(failureOf(err))
       );
     },
-    [mine]
+    [mine, hold]
   );
   const request = useCallback(
     (slug: string) => {
@@ -288,16 +329,24 @@ function useLoadedReports(projectId: string | null) {
     [mine, start]
   );
   const loads = held.visit === mine ? held.loads : NO_LOADS;
-  return { loads, request, retry };
+  const get = useCallback(
+    (slug: string): ReportLoad => {
+      if (error !== null)
+        return { state: "error", message: error, final: true };
+      return loads[slug] ?? LOADING;
+    },
+    [loads, error]
+  );
+  return { get, request, retry };
 }
 
 const NO_LOADS: Record<string, ReportLoad> = {};
 
 function InAppReportSource({ children }: { children: ReactNode }) {
-  const { loads, request, retry } = useLoadedReports(useProjectId());
+  const { get, request, retry } = useLoadedReports(useProject());
   const source = useMemo<ReportSource>(
-    () => ({ get: (slug) => loads[slug] ?? LOADING, request, retry }),
-    [loads, request, retry]
+    () => ({ get, request, retry }),
+    [get, request, retry]
   );
   return (
     <SourceContext.Provider value={source}>{children}</SourceContext.Provider>
@@ -340,12 +389,12 @@ export function ReportProvider({
   children: ReactNode;
 }) {
   const enclosing = useContext(SourceContext);
-  const own = useLoadedReports(useProjectId());
+  const own = useLoadedReports(useProject());
   const known = useMemo(
     () => new Map(views.map((v) => [v.report.slug, v] as const)),
     [views]
   );
-  const { loads, request: requestOwn, retry: retryOwn } = own;
+  const { get: getOwn, request: requestOwn, retry: retryOwn } = own;
   const source = useMemo<ReportSource>(
     () => ({
       get: (slug) => {
@@ -353,7 +402,7 @@ export function ReportProvider({
         if (view) return { state: "ready", view };
         if (!fetchOthers) return MISSING;
         if (enclosing) return enclosing.get(slug);
-        return loads[slug] ?? LOADING;
+        return getOwn(slug);
       },
       request: (slug) => {
         if (known.has(slug) || !fetchOthers) return;
@@ -365,7 +414,7 @@ export function ReportProvider({
         return enclosing ? enclosing.retry(slug) : retryOwn(slug);
       },
     }),
-    [known, fetchOthers, enclosing, loads, requestOwn, retryOwn]
+    [known, fetchOthers, enclosing, getOwn, requestOwn, retryOwn]
   );
   const binding =
     bound !== undefined
@@ -457,8 +506,10 @@ export type ReportState =
       status: "error";
       slug: string;
       message: string;
-      /** Read again; settles once the read has landed. */
-      retry: () => Promise<void>;
+      httpStatus?: number;
+      /** Read again; settles once the read has landed. Null when reading
+       *  again cannot help. */
+      retry: (() => Promise<void>) | null;
     }
   | { status: "missing"; slug: string }
   | ({ status: "ready" } & ReadyReport);
@@ -483,7 +534,8 @@ export function useReport(slug: string): ReportState {
         status: "error",
         slug,
         message: load.message,
-        retry: () => retryRead(slug),
+        httpStatus: load.httpStatus,
+        retry: load.final ? null : () => retryRead(slug),
       };
     }
     const stops = load.view.snapshots;

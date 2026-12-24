@@ -78,7 +78,7 @@ function useObjectives(
   useEffect(() => {
     if (hold) return;
     let live = true;
-    share(["objectives", projectId], fetchObjectives).then(
+    share(["objectives", projectId], fetchObjectives, "objectives").then(
       (body) =>
         live &&
         setHeld({ project: projectId, state: { state: "ready", body } }),
