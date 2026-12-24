@@ -979,7 +979,6 @@ CARRIERS: dict[tuple[str, str], dict[str, object]] = {
         "declare_job": "Run Tests (shard ${{ matrix.shard }}/10)",
         "setup": [
             "Self-hosted: host provisioned",
-            "Free disk space",
             SIBLINGS,
             "Set up Python",
             "Install Poetry",
@@ -1015,7 +1014,6 @@ CARRIERS: dict[tuple[str, str], dict[str, object]] = {
         "declare_job": "Recall eval (report only)",
         "setup": [
             "Self-hosted: host provisioned",
-            "Free disk space",
             "Checkout sibling repos",
             "Set up Python",
             "Install Poetry",
@@ -1065,7 +1063,6 @@ CARRIERS: dict[tuple[str, str], dict[str, object]] = {
         "declare_job": "reverse",
         "setup": [
             "Self-hosted: host provisioned",
-            "Free disk space",
             SIBLINGS,
             "Set up Python",
             "Install postgresql-client",
@@ -1081,7 +1078,7 @@ CARRIERS: dict[tuple[str, str], dict[str, object]] = {
         # GITHUB_SHA rather than HEAD. It also decides WHICH COPY of the script
         # runs (the script's header): a setup death before the switch (host
         # provisioned, Set up Python) runs the merge commit's copy, and one
-        # after it (Free disk space, the sibling clone, Install
+        # after it (the sibling clone, Install
         # postgresql-client) runs the BASE tip's copy, failing closed (the
         # step prints that the script is absent and declares nothing) on a
         # base that has none.
@@ -1089,7 +1086,6 @@ CARRIERS: dict[tuple[str, str], dict[str, object]] = {
         "setup": [
             "Self-hosted: host provisioned",
             "Set up Python",
-            "Free disk space",
             SIBLINGS,
             "Install postgresql-client",
         ],
