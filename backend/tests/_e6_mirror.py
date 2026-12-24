@@ -266,7 +266,8 @@ def destructive_words_outside_downgrade(source: str) -> list[str]:
 
     When E6's lexer cannot lex the module (see [`e6_lexes`]), E6 scans the raw
     region, docstrings and ``#`` comments included. So does this scan: it then
-    also reports every raw line there that matches, once per line.
+    also reports every raw line there that matches, except one already reported
+    as a token's first line. A multi-line string can so appear more than once.
     """
     tree = ast.parse(source)
     lines = source.split("\n")

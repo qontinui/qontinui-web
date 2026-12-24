@@ -12,7 +12,7 @@ chain is WELL-FORMED instead.
 Without a database (always runs): chain wiring, the two-value vocabulary, no
 backfill DML and no removal on the upgrade path, nothing coord's re-point
 planner refuses (its clause E6 — the refusal that stranded qontinui-web#1624,
-read by the shared harness's pinned scan, stricter than E6), and the
+read by ``_e6_mirror``'s pinned scan, stricter than E6), and the
 column-drop guard reading the upgrade as dropping nothing.
 
 With a database (``QONTINUI_TEST_PG=host:port`` or ``QONTINUI_TEST_PG_DSN``;

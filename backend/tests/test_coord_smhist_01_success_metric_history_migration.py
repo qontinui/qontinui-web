@@ -13,8 +13,8 @@ chain is WELL-FORMED instead.
 Without a database (always runs): chain wiring, the two closed vocabularies
 exactly as §3 states them, coord-qualified idempotent DDL, removals only in
 ``downgrade()``, no destructive token anywhere coord's re-point planner scans
-(its clause E6 — the refusal that stranded qontinui-web#1828 — read by the
-shared harness's pinned scan, stricter than E6), and the column-drop guard
+(its clause E6 — the refusal that stranded qontinui-web#1828 — read by
+``_e6_mirror``'s pinned scan, stricter than E6), and the column-drop guard
 reading the upgrade as dropping nothing.
 
 With a database (``QONTINUI_TEST_PG=host:port`` or ``QONTINUI_TEST_PG_DSN``;
