@@ -357,8 +357,16 @@ async def test_a_deleted_image_is_told_from_any_other_violation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("route", "args"),
+    [
+        ("list_runner_process_sessions", (None, 1, None)),
+        ("get_runner_process_session_output", ("s", 1, 1, None)),
+        ("search_runner_process_logs", ("q", None, 1, None)),
+    ],
+)
 async def test_the_runner_logs_own_pool_answers_without_the_text(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, route: str, args: tuple[Any, ...]
 ) -> None:
     """These routes hold asyncpg connections of their own, past any engine."""
     from app.api.v1.endpoints import runner_logs
@@ -375,11 +383,13 @@ async def test_the_runner_logs_own_pool_answers_without_the_text(
     monkeypatch.setattr(runner_logs, "get_runner_pool", pool)
     with structlog.testing.capture_logs() as logs:
         with pytest.raises(HTTPException) as answered:
-            await runner_logs.get_runner_process_session_output("s", 1, 1, None)  # type: ignore[arg-type]
+            await getattr(runner_logs, route)(*args)
     assert answered.value.status_code == 503
     assert "DataError" in answered.value.detail
     assert _BOUND not in answered.value.detail
     assert _BOUND not in str(logs)
+    # What Sentry and a traceback read of it.
+    assert _BOUND not in "".join(traceback.format_exception(answered.value))
 
 
 # --- every engine ---------------------------------------------------------------

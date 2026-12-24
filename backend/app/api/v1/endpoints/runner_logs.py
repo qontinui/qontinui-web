@@ -27,6 +27,9 @@ from app.models.user import User
 logger = structlog.get_logger(__name__)
 router = APIRouter()
 
+# Each 503 below is raised ``from None``: Sentry reports a 5xx with the exception
+# it was raised in, whose text these routes withhold.
+
 
 def _row_to_session(row) -> RunnerProcessSession:
     return RunnerProcessSession(
@@ -92,7 +95,7 @@ async def list_runner_process_sessions(
         logger.error("runner_logs_list_sessions_failed", error=describe_driver_error(e))
         raise HTTPException(
             status_code=503, detail=f"Runner DB unavailable: {describe_driver_error(e)}"
-        )
+        ) from None
     return [_row_to_session(r) for r in rows]
 
 
@@ -130,7 +133,7 @@ async def get_runner_process_session_output(
         )
         raise HTTPException(
             status_code=503, detail=f"Runner DB unavailable: {describe_driver_error(e)}"
-        )
+        ) from None
     return [_row_to_line(r) for r in rows]
 
 
@@ -187,7 +190,7 @@ async def search_runner_process_logs(
         logger.error("runner_logs_search_failed", error=describe_driver_error(e))
         raise HTTPException(
             status_code=503, detail=f"Runner DB unavailable: {describe_driver_error(e)}"
-        )
+        ) from None
     return [
         RunnerProcessLogSearchHit(
             id=int(r["id"]),

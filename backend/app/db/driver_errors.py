@@ -27,10 +27,12 @@ FOREIGN_KEY_VIOLATIONS = ("23503", "23001")
 
 #: SQLSTATEs, by prefix, whose primary message names no value and is the
 #: diagnosis: connection, transaction rollback (deadlock, serialization),
-#: insufficient resources, operator intervention (a timeout, a shutdown), and
-#: a column or a table that does not exist, which is all a schema behind its
-#: code has to show.
-_MESSAGE_KEPT = ("08", "40", "53", "57", "42703", "42P01")
+#: insufficient resources, operator intervention (a timeout, a shutdown), a
+#: column, table or function that does not exist, which is all a schema behind
+#: its code has to show, and a permission denied. A missing function or table does
+#: name a value a statement casts to ``regprocedure`` or ``regclass``, which no
+#: statement here does with a value it must not show.
+_MESSAGE_KEPT = ("08", "40", "53", "57", "42703", "42P01", "42883", "42501")
 
 #: The packages whose exceptions an engine raises.
 _DRIVER_PACKAGES = ("asyncpg", "psycopg2", "sqlalchemy")
@@ -200,7 +202,9 @@ def _scrub(context: ExceptionContext) -> None:
             if isinstance(getattr(link, name, None), str):
                 # A class may make one read-only, as ``ExceptionGroup`` does its
                 # ``message``. This listener must not raise: SQLAlchemy would
-                # raise that in place of the database's error.
+                # raise that in place of the database's error. A group's own
+                # message is therefore kept, as is the one character a
+                # ``UnicodeEncodeError`` prints from its fields.
                 with suppress(AttributeError):
                     setattr(link, name, text if name == "message" else None)
 

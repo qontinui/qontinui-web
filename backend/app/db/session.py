@@ -28,6 +28,7 @@ HIDE_PARAMETERS = True
 # Sync engine only for Alembic migrations and init_db
 database_url_str = str(settings.DATABASE_URL)
 sync_engine = create_engine(database_url_str, hide_parameters=HIDE_PARAMETERS)
+# The driver's own message, which HIDE_PARAMETERS does not reach, is withheld here.
 install_driver_error_scrub(sync_engine)
 
 # Export as 'engine' for Alembic
