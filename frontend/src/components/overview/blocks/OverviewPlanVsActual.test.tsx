@@ -94,6 +94,34 @@ describe("overview-plan-vs-actual", () => {
     );
   });
 
+  it.each([
+    [
+      "with no start",
+      unknown<string>("not_declared"),
+      "Confirmed done on 13 Nov 2026; the start is not measured — the project record does not say",
+    ],
+    [
+      "with a start",
+      known("2026-10-19"),
+      "Started 19 Oct 2026 · Confirmed done on 13 Nov 2026",
+    ],
+  ])(
+    "words an attested end %s as the day it was confirmed, never as the end of the work",
+    async (_case, actual_start, words) => {
+      const [done] = knownSchedule().phases.value!;
+      mocks.fetchSchedule.mockResolvedValue(
+        knownSchedule({
+          phases: known<PhaseView[]>([
+            { ...done!, actual_start, actual_end_basis: "attested" },
+          ]),
+        })
+      );
+      render(<InIntentSection body={fence("overview-plan-vs-actual")} />);
+      await waitFor(() => expect(bridge(`${ID}.phase.F1`)).not.toBeNull());
+      expect(cell("F1", "actual")).toBe(words);
+    }
+  );
+
   it("says an unrecorded planned end and run are not measured, never zero", async () => {
     const [done] = knownSchedule().phases.value!;
     mocks.fetchSchedule.mockResolvedValue(
