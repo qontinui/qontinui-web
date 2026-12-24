@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import current_active_user, get_async_db
 from app.models.error_monitor import ErrorMonitorEntry
 from app.models.user import User
+from app.repositories.task_run import TaskRunRepository
 from app.schemas.error_monitor import (
     ErrorMonitorEntryCreate,
     ErrorMonitorEntryResponse,
@@ -45,7 +46,7 @@ async def list_errors(
     )
 
     if task_run_id:
-        query = query.where(ErrorMonitorEntry.task_run_id == task_run_id)
+        query = query.where(ErrorMonitorEntry.task_run_id == str(task_run_id))
     if severity:
         query = query.where(ErrorMonitorEntry.severity == severity)
     if error_status:
@@ -139,10 +140,20 @@ async def create_error(
     current_user: User = Depends(current_active_user),
 ):
     """Create a new error monitor entry."""
-    entry = ErrorMonitorEntry(
-        created_by_user_id=current_user.id,
-        **data.model_dump(),
-    )
+    fields = data.model_dump()
+    if data.task_run_id is not None:
+        fields["task_run_id"] = str(data.task_run_id)
+        owner = await TaskRunRepository.get_task_run_owner(db, data.task_run_id)
+        # One answer for both, so the route does not tell which run ids exist.
+        if owner is None or (
+            owner.created_by_user_id != current_user.id
+            and not current_user.is_superuser
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Task run {data.task_run_id} not found",
+            )
+    entry = ErrorMonitorEntry(created_by_user_id=current_user.id, **fields)
     db.add(entry)
     await db.commit()
     await db.refresh(entry)

@@ -38,7 +38,7 @@ class TaskRunVerificationResultRepository:
         """
         query = (
             select(TaskRunVerificationResult)
-            .where(TaskRunVerificationResult.task_run_id == task_run_id)
+            .where(TaskRunVerificationResult.task_run_id == str(task_run_id))
             .order_by(TaskRunVerificationResult.iteration)
         )
         result = await db.execute(query)
@@ -92,7 +92,7 @@ class TaskRunVerificationResultRepository:
         """
         # Check if result already exists for this (task_run_id, iteration)
         query = select(TaskRunVerificationResult).where(
-            TaskRunVerificationResult.task_run_id == task_run_id,
+            TaskRunVerificationResult.task_run_id == str(task_run_id),
             TaskRunVerificationResult.iteration == iteration,
         )
         result = await db.execute(query)
@@ -123,7 +123,7 @@ class TaskRunVerificationResultRepository:
         else:
             # Create new record
             new_result = TaskRunVerificationResult(
-                task_run_id=task_run_id,
+                task_run_id=str(task_run_id),
                 iteration=iteration,
                 all_passed=all_passed,
                 total_steps=total_steps,

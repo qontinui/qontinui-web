@@ -16,10 +16,8 @@ from uuid import UUID, uuid4
 # Source of truth for these enum shapes lives in
 # ``qontinui-schemas/rust/src/task_run.rs``.  Re-exported under the local
 # names the rest of this package already uses so call sites don't need the
-# ``TaskRun*`` prefix.  If a new variant lands on the Rust side that doesn't
-# yet exist in the corresponding PG ENUM, an Alembic
-# ``ALTER TYPE ... ADD VALUE`` migration is still required — see
-# ``tg21f6g7h8c9`` and ``uh32g7h8i9d0`` for the pattern.
+# ``TaskRun*`` prefix.  The columns are ``text``, so a new variant needs no
+# migration.
 from qontinui_schemas.generated import (
     TaskRunFindingActionType as FindingActionType,
 )
@@ -39,7 +37,6 @@ from qontinui_schemas.generated import (
 from sqlalchemy import (
     Boolean,
     DateTime,
-    Enum,
     Float,
     ForeignKey,
     Integer,
@@ -47,7 +44,6 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -69,11 +65,11 @@ class TaskRun(Base):
     __table_args__ = {"schema": "project"}
 
     # Primary key - use runner's UUID to allow direct mapping
-    id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True),
+    # Text: the runner owns this table and writes ids that are not UUIDs.
+    id: Mapped[str] = mapped_column(
+        Text,
         primary_key=True,
-        default=uuid4,
-        server_default=text("gen_random_uuid()"),
+        default=lambda: str(uuid4()),
     )
 
     # Optional project association (nullable for local-only development)
@@ -102,7 +98,7 @@ class TaskRun(Base):
 
     # Task identification
     task_name: Mapped[str] = mapped_column(
-        String(255),
+        Text,
         nullable=False,
     )
 
@@ -114,12 +110,7 @@ class TaskRun(Base):
 
     # === NEW: Unified Task Type ===
     task_type: Mapped[str] = mapped_column(
-        Enum(
-            TaskType,
-            name="task_type",
-            create_type=False,
-            values_callable=lambda x: [e.value for e in x],
-        ),
+        Text,
         nullable=False,
         default=TaskType.task,
         index=True,
@@ -128,26 +119,21 @@ class TaskRun(Base):
 
     # === NEW: Config linkage for automation-enabled tasks ===
     config_id: Mapped[str | None] = mapped_column(
-        String(255),
+        Text,
         nullable=True,
         index=True,
         comment="Config ID for automation tasks (references runner's configs table)",
     )
 
     workflow_name: Mapped[str | None] = mapped_column(
-        String(255),
+        Text,
         nullable=True,
         comment="Workflow name for automation tasks",
     )
 
     # Status tracking
     status: Mapped[str] = mapped_column(
-        Enum(
-            TaskRunStatus,
-            name="task_run_status",
-            create_type=False,
-            values_callable=lambda x: [e.value for e in x],
-        ),
+        Text,
         nullable=False,
         default=TaskRunStatus.running,
         index=True,
@@ -327,8 +313,8 @@ class TaskRunSession(Base):
         server_default=text("gen_random_uuid()"),
     )
 
-    task_run_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True),
+    task_run_id: Mapped[str] = mapped_column(
+        Text,
         ForeignKey("project.task_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
@@ -380,15 +366,15 @@ class TaskRunFinding(Base):
     __tablename__ = "task_run_findings"
     __table_args__ = {"schema": "project"}
 
-    id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True),
+    # Text: the runner owns this table and its id column is text.
+    id: Mapped[str] = mapped_column(
+        Text,
         primary_key=True,
-        default=uuid4,
-        server_default=text("gen_random_uuid()"),
+        default=lambda: str(uuid4()),
     )
 
-    task_run_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True),
+    task_run_id: Mapped[str] = mapped_column(
+        Text,
         ForeignKey("project.task_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
@@ -396,53 +382,33 @@ class TaskRunFinding(Base):
 
     # Finding classification
     category: Mapped[str] = mapped_column(
-        Enum(
-            FindingCategory,
-            name="finding_category",
-            create_type=False,
-            values_callable=lambda x: [e.value for e in x],
-        ),
+        Text,
         nullable=False,
         index=True,
     )
 
     severity: Mapped[str] = mapped_column(
-        Enum(
-            FindingSeverity,
-            name="finding_severity",
-            create_type=False,
-            values_callable=lambda x: [e.value for e in x],
-        ),
+        Text,
         nullable=False,
         index=True,
     )
 
     status: Mapped[str] = mapped_column(
-        Enum(
-            FindingStatus,
-            name="finding_status",
-            create_type=False,
-            values_callable=lambda x: [e.value for e in x],
-        ),
+        Text,
         nullable=False,
         default=FindingStatus.detected,
         index=True,
     )
 
     action_type: Mapped[str] = mapped_column(
-        Enum(
-            FindingActionType,
-            name="finding_action_type",
-            create_type=False,
-            values_callable=lambda x: [e.value for e in x],
-        ),
+        Text,
         nullable=False,
         default=FindingActionType.auto_fix,
     )
 
     # Deduplication
     signature_hash: Mapped[str | None] = mapped_column(
-        String(64),
+        Text,
         nullable=True,
         index=True,
         comment="Hash for finding deduplication",
@@ -450,7 +416,7 @@ class TaskRunFinding(Base):
 
     # Finding content
     title: Mapped[str] = mapped_column(
-        String(500),
+        Text,
         nullable=False,
     )
 
@@ -467,7 +433,7 @@ class TaskRunFinding(Base):
 
     # Code context
     file_path: Mapped[str | None] = mapped_column(
-        String(1000),
+        Text,
         nullable=True,
         comment="File path where finding was detected",
     )
@@ -515,10 +481,10 @@ class TaskRunFinding(Base):
         comment="Question to ask user if input needed",
     )
 
-    input_options: Mapped[list | None] = mapped_column(
-        JSONB,
+    input_options: Mapped[str | None] = mapped_column(
+        Text,
         nullable=True,
-        comment="Array of options for user selection",
+        comment="JSON array of options for user selection",
     )
 
     user_response: Mapped[str | None] = mapped_column(
@@ -566,15 +532,15 @@ class DeferredQuestion(Base):
     __tablename__ = "deferred_questions"
     __table_args__ = {"schema": "project"}
 
-    id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True),
+    # Text: the runner owns this table and writes ids that are not UUIDs.
+    id: Mapped[str] = mapped_column(
+        Text,
         primary_key=True,
-        default=uuid4,
-        server_default=text("gen_random_uuid()"),
+        default=lambda: str(uuid4()),
     )
 
-    task_run_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True),
+    task_run_id: Mapped[str] = mapped_column(
+        Text,
         ForeignKey("project.task_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
@@ -601,7 +567,7 @@ class DeferredQuestion(Base):
     )
 
     auto_decision_type: Mapped[str] = mapped_column(
-        String(100),
+        Text,
         nullable=False,
         comment="Type of automatic decision made (e.g., proceed, skip, defer)",
     )
@@ -619,13 +585,13 @@ class DeferredQuestion(Base):
     )
 
     risk_level: Mapped[str] = mapped_column(
-        String(50),
+        Text,
         nullable=False,
         comment="Risk level: low, medium, high, critical",
     )
 
     status: Mapped[str] = mapped_column(
-        String(50),
+        Text,
         nullable=False,
         default="pending",
         server_default=text("'pending'"),
@@ -634,7 +600,7 @@ class DeferredQuestion(Base):
     )
 
     git_checkpoint: Mapped[str | None] = mapped_column(
-        String(255),
+        Text,
         nullable=True,
         comment="Git commit/ref at the time of the question",
     )
@@ -691,8 +657,8 @@ class TaskRunAutomation(Base):
         server_default=text("gen_random_uuid()"),
     )
 
-    task_run_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True),
+    task_run_id: Mapped[str] = mapped_column(
+        Text,
         ForeignKey("project.task_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
