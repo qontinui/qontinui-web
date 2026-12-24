@@ -99,7 +99,11 @@ from pathlib import Path
 #: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four
 #: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the
 #: ``services/task_run`` modules 3). A de-duplication, not a conversion.
-BASELINE = 726
+#: 722 (from 726), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 2: six copies of the project and recording 404s in
+#: ``endpoints/recordings.py`` became the two in its access helpers. A
+#: de-duplication, not a conversion.
+BASELINE = 722
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
