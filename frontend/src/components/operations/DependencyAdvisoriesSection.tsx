@@ -54,6 +54,7 @@ import {
   CENSUS_STALE_AFTER_SECS,
   censusRowKey,
   lastCensusCycle,
+  otherEcosystemRows,
   rustCensusRows,
   shortSha,
   sortCensusViews,
@@ -262,6 +263,7 @@ export function DependencyAdvisoriesSection({ nowMs }: { nowMs: number }) {
   }, [views]);
 
   const cycle = useMemo(() => lastCensusCycle(views), [views]);
+  const others = useMemo(() => otherEcosystemRows(data?.census ?? []), [data]);
 
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
@@ -407,6 +409,16 @@ export function DependencyAdvisoriesSection({ nowMs }: { nowMs: number }) {
               and its rows are not a fleet-wide all-clear.
             </p>
           )}
+          {others.count > 0 && (
+            <p
+              className="text-xs text-muted-foreground"
+              data-testid="dependency-advisories-other-ecosystems"
+            >
+              {others.count} census {others.count === 1 ? "row" : "rows"} in
+              other ecosystems ({others.ecosystems.join(", ")}){" "}
+              {others.count === 1 ? "is" : "are"} recorded and not shown here.
+            </p>
+          )}
           {loading && !data ? (
             <Skeleton className="h-16 w-full" />
           ) : (
@@ -427,7 +439,10 @@ export function DependencyAdvisoriesSection({ nowMs }: { nowMs: number }) {
                     {data?.truncated
                       ? "Coord truncated its census list and the page it returned holds no Rust row, so this view cannot tell which repos have one."
                       : "Coord holds no Rust advisory census for any repo, so no repo's advisory state is known."}{" "}
-                    This is not &quot;clean&quot;.
+                    This is not &quot;clean&quot;. A census is recorded by the
+                    scheduled <code>/advisory-steward</code> cycle writing to
+                    coord&apos;s store. If that cycle is not running for this
+                    tenant, nothing records one.
                   </p>
                 ) : null
               }
