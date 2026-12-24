@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import structlog
+from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.task_run import DeferredQuestion
@@ -58,13 +59,19 @@ class DeferredQuestionService:
             # Check for existing question by ID
             existing = None
             if q_data.id:
-                existing = await self.question_repo.get_question_by_id(
-                    db, UUID(q_data.id)
-                )
+                existing = await self.question_repo.get_question_by_id(db, q_data.id)
 
             if existing:
-                # Update mutable fields
-                if q_data.status:
+                if existing.task_run_id != str(task_run_id):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"Deferred question {q_data.id} belongs to another task run",
+                    )
+                # Update mutable fields. The runner sends "pending" until it learns of
+                # a review, so that does not undo one made here.
+                if q_data.status and not (
+                    q_data.status == "pending" and existing.reviewed_at
+                ):
                     existing.status = q_data.status
                 if q_data.reviewer_comment is not None:
                     existing.reviewer_comment = q_data.reviewer_comment
@@ -77,8 +84,8 @@ class DeferredQuestionService:
             else:
                 # Create new deferred question
                 dq = DeferredQuestion(
-                    id=UUID(q_data.id) if q_data.id else uuid4(),
-                    task_run_id=task_run_id,
+                    id=q_data.id or str(uuid4()),
+                    task_run_id=str(task_run_id),
                     iteration=q_data.iteration,
                     question=q_data.question,
                     context_json=q_data.context_json,
@@ -162,7 +169,7 @@ class DeferredQuestionService:
         self,
         db: AsyncSession,
         task_run_id: UUID,
-        question_id: UUID,
+        question_id: str,
         update_data: DeferredQuestionUpdate,
     ) -> DeferredQuestionResponse | None:
         """
@@ -178,7 +185,7 @@ class DeferredQuestionService:
             Updated DeferredQuestionResponse or None if not found
         """
         question = await self.question_repo.get_question_by_id(db, question_id)
-        if not question or question.task_run_id != task_run_id:
+        if not question or question.task_run_id != str(task_run_id):
             return None
 
         if update_data.status:
@@ -194,7 +201,7 @@ class DeferredQuestionService:
         logger.info(
             "Reviewed deferred question",
             task_run_id=str(task_run_id),
-            question_id=str(question_id),
+            question_id=question_id,
             status=question.status,
         )
 
