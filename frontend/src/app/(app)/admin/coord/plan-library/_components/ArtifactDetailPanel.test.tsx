@@ -741,6 +741,7 @@ describe("<ArtifactDetailPanel> tenant line", () => {
     [null, "unknown", "tenant unattributed"],
     ["t-1", "declared", "tenant t-1 (declared)"],
     ["t-1", "ambiguous", "tenant contested"],
+    [undefined as unknown as null, "", "tenant unknown"],
   ])("renders %s / %s", async (tenant_id, tenant_source, expected) => {
     renderDialog(detail({ tenant_id, tenant_source }));
     expect(

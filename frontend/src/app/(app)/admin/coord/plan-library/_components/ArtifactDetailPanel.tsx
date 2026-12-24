@@ -40,6 +40,9 @@ function formatWhen(iso: string | null): string {
 
 /** The artifact's coord tenant, with an absent attribution stated as such. */
 function tenantLine(detail: WorkArtifactDetail): string {
+  // A backend that predates the field serves nothing: unknown, which is not
+  // the same reading as a served "unattributed".
+  if (!detail.tenant_source) return "tenant unknown — not served";
   if (detail.tenant_source === "ambiguous") {
     return "tenant contested — more than one tenant has written this row";
   }

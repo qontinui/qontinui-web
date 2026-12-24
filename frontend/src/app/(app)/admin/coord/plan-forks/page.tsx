@@ -355,7 +355,7 @@ function TenantContestRow({
           <div className="font-mono text-[10px] text-muted-foreground/60 space-y-0.5">
             <div>id: {row.id}</div>
             <div>source_repo: {row.source_repo ?? "null"}</div>
-            <div>last writing tenant: {row.tenant_id ?? "null"}</div>
+            <div>last attributed tenant: {row.tenant_id ?? "null"}</div>
             <div>tenant_source: {row.tenant_source}</div>
             <div title={absoluteTime(row.updated_at)}>
               updated: {relativeTime(row.updated_at)}
@@ -614,8 +614,9 @@ export default function CoordPlanForksPage() {
               {census === null
                 ? "Could not read the fork list — whether two tenants share a row is unknown."
                 : readFailed
-                  ? "No contested row at the last good read — whether one exists now is unknown."
+                  ? "The list has not refreshed since the last good read — whether two tenants share a row now is unknown."
                   : census.contestedUnstated ||
+                      census.contestedTotal !== 0 ||
                       census.unattributedTotal === null
                     ? "The route did not say whether two tenants share a row — unknown, not none."
                     : census.unattributedTotal > 0
