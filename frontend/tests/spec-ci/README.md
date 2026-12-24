@@ -120,6 +120,8 @@ both lanes:
   issued it. Until the next navigation commits, the page still holds the
   previous document, so what its timers and retry chains produce is stamped with
   the previous spec or route.
+  A document belongs to the spec or route that requested it, even when it
+  commits after that `goto` has timed out.
 - **Hand back.** Each sink has one cursor for the whole run, so every entry falls
   in exactly one window. An entry that an earlier spec or route issued goes back
   to it, through its own waivers, and is logged as
@@ -131,8 +133,8 @@ both lanes:
   `[spec-ci] attribution: … invariant=ok` line. An entry that reached no spec or
   route, or two, prints `ATTRIBUTION-INVARIANT` and fails the run.
 
-The stamp relies on Chromium reporting a navigation's commit before the new
-document's requests and console output. `issuing-order-probe.ts` checks that in
+The stamp relies on Chromium reporting a navigation's commit after its request
+and before the new document's requests and console output. `issuing-order-probe.ts` checks that in
 the real browser, through the production listeners (`capture-listeners.ts`), on
 every Spec CI run: `npx tsx tests/spec-ci/issuing-order-probe.ts`.
 

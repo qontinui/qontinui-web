@@ -10,6 +10,10 @@
  * issues requests and errors after the switch. Every entry says in its own URL
  * or text which page issued it and when, and must be stamped with that page.
  *
+ * One last transition switches the context while page A's own document is still
+ * held back, which is what a timed-out `goto` leaves behind: A commits late, and
+ * what it then issues is still A's.
+ *
  * Exits 1 on any mis-stamp, and also when the late case never happened (a zero
  * count): a run that observed nothing proves nothing.
  *
@@ -25,7 +29,7 @@ import type { ConsoleErrorEntry } from "./console-policy";
 import type { ServerErrorEntry } from "./server-error-policy";
 
 const TRANSITIONS = 8;
-const DOCUMENT_B_DELAY_MS = 500;
+const DOCUMENT_DELAY_MS = 500;
 const SETTLE_MS = 250;
 
 const sleep = (ms: number): Promise<void> =>
@@ -59,12 +63,19 @@ interface Reply {
 function reply(pathname: string): Reply {
   if (pathname.startsWith("/a/"))
     return { status: 200, contentType: "text/html", body: PAGE_A, delayMs: 0 };
+  if (pathname.startsWith("/late-a/"))
+    return {
+      status: 200,
+      contentType: "text/html",
+      body: PAGE_A,
+      delayMs: DOCUMENT_DELAY_MS,
+    };
   if (pathname.startsWith("/b/"))
     return {
       status: 200,
       contentType: "text/html",
       body: PAGE_B,
-      delayMs: DOCUMENT_B_DELAY_MS,
+      delayMs: DOCUMENT_DELAY_MS,
     };
   // 500, so the production capture records it.
   if (pathname.startsWith("/api/"))
@@ -75,10 +86,12 @@ function reply(pathname: string): Reply {
 interface ArmResult {
   a: number;
   aAfterSwitch: number;
+  aLateCommit: number;
   b: number;
   misstamped: number;
   consoleA: number;
   consoleAAfterSwitch: number;
+  consoleALateCommit: number;
   consoleB: number;
   consoleMisstamped: number;
 }
@@ -109,17 +122,37 @@ async function runArm(
     await page.goto(`${origin}/b/${i}`, { waitUntil: "domcontentloaded" });
     await sleep(SETTLE_MS);
   }
+  const late = String(TRANSITIONS);
+  const lateUrl = `${origin}/late-a/${late}`;
+  ctx.specId = ctxId("a", late);
+  const requested = page.waitForRequest(lateUrl);
+  const lateGoto = page.goto(lateUrl, { waitUntil: "domcontentloaded" });
+  await Promise.all([
+    requested.then(() => {
+      ctx.specId = ctxId("b", late);
+    }),
+    lateGoto,
+  ]);
+  await sleep(SETTLE_MS);
   await page.close();
 
   // Judge by what the PAGE wrote into the entry, never by when it arrived.
   const judge = (
     entries: Array<{ issuer: "a" | "b"; i: string; t: number; specId: string }>
-  ): { a: number; aAfterSwitch: number; b: number; misstamped: number } => {
-    const fromA = entries.filter((e) => e.issuer === "a");
+  ): {
+    a: number;
+    aAfterSwitch: number;
+    aLateCommit: number;
+    b: number;
+    misstamped: number;
+  } => {
+    const issuedByA = entries.filter((e) => e.issuer === "a");
+    const fromA = issuedByA.filter((e) => e.i !== late);
     return {
       a: fromA.length,
       aAfterSwitch: fromA.filter((e) => e.t > switchedAt.get(e.i)!).length,
-      b: entries.length - fromA.length,
+      aLateCommit: issuedByA.length - fromA.length,
+      b: entries.length - issuedByA.length,
       misstamped: entries.filter((e) => e.specId !== ctxId(e.issuer, e.i))
         .length,
     };
@@ -151,6 +184,7 @@ async function runArm(
     ...server,
     consoleA: console_.a,
     consoleAAfterSwitch: console_.aAfterSwitch,
+    consoleALateCommit: console_.aLateCommit,
     consoleB: console_.b,
     consoleMisstamped: console_.misstamped,
   };
@@ -211,16 +245,18 @@ async function main(): Promise<number> {
     ]);
     for (const [arm, r] of arms) {
       process.stdout.write(
-        `issuing-order ${arm}: a=${r.a} a_after_switch=${r.aAfterSwitch} b=${r.b} misstamped=${r.misstamped} ` +
-          `console_a=${r.consoleA} console_a_after_switch=${r.consoleAAfterSwitch} console_b=${r.consoleB} console_misstamped=${r.consoleMisstamped}\n`
+        `issuing-order ${arm}: a=${r.a} a_after_switch=${r.aAfterSwitch} a_late_commit=${r.aLateCommit} b=${r.b} misstamped=${r.misstamped} ` +
+          `console_a=${r.consoleA} console_a_after_switch=${r.consoleAAfterSwitch} console_a_late_commit=${r.consoleALateCommit} console_b=${r.consoleB} console_misstamped=${r.consoleMisstamped}\n`
       );
       const unobserved = (
         [
           "a",
           "aAfterSwitch",
+          "aLateCommit",
           "b",
           "consoleA",
           "consoleAAfterSwitch",
+          "consoleALateCommit",
           "consoleB",
         ] as const
       ).filter((k) => r[k] === 0);

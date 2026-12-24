@@ -29,7 +29,9 @@ export interface AttributionCtx {
 export const UNATTRIBUTED = "(unattributed)";
 
 export interface IssuingContextTracker {
-  /** The main frame committed a document: it belongs to the live context. */
+  /** The main frame requested a new document, under `ctx`. */
+  navigationRequested(ctx: AttributionCtx): void;
+  /** The main frame committed a document: it belongs to its navigation. */
   documentCommitted(): void;
   /** The context that something the page issues now belongs to. */
   issuedIn(isNavigationRequest: boolean): AttributionCtx;
@@ -44,6 +46,11 @@ export interface IssuingContextTracker {
  * that window the live context names a document that does not exist yet, so
  * those requests get the committed document's context instead.
  *
+ * A document belongs to the context its navigation was REQUESTED under, not the
+ * one live when it commits: a `goto` that timed out can still commit after the
+ * harness has moved on. A commit without a request of its own, such as
+ * `history.pushState`, keeps the last navigation's context.
+ *
  * The substitution fires only while the live `specId` differs from the
  * committed document's. Within one spec the live context is used as it is, so a
  * transition that does not navigate still stamps its own `transitionId`.
@@ -51,10 +58,14 @@ export interface IssuingContextTracker {
 export function createIssuingContextTracker(
   getCtx: () => AttributionCtx
 ): IssuingContextTracker {
+  let navigationCtx: AttributionCtx | null = null;
   let documentCtx: AttributionCtx | null = null;
   return {
+    navigationRequested(ctx) {
+      navigationCtx = { ...ctx };
+    },
     documentCommitted() {
-      documentCtx = { ...getCtx() };
+      documentCtx = { ...(navigationCtx ?? getCtx()) };
     },
     issuedIn(isNavigationRequest) {
       const live = getCtx();
@@ -67,9 +78,17 @@ export function createIssuingContextTracker(
   };
 }
 
+/** What attribution reads of a request, beyond its identity. */
+export interface RequestFacts<Req extends object> {
+  /** It asks for the MAIN frame's next document. An iframe's does not count. */
+  isMainNavigation: boolean;
+  /** The request this one is the redirect of. */
+  redirectedFrom?: Req | null;
+}
+
 export interface RequestAttributor<Req extends object> {
   documentCommitted(): void;
-  noteRequest(request: Req, isNavigationRequest: boolean): void;
+  noteRequest(request: Req, facts: RequestFacts<Req>): void;
   ctxFor(request: Req): AttributionCtx;
   /** The context of an event that has no request (console, pageerror). */
   stampNow(): AttributionCtx;
@@ -81,12 +100,16 @@ export interface RequestAttributor<Req extends object> {
  * event after the harness has moved on. One attributor per page: the committed
  * document is a property of the page.
  *
- * Two bounds remain. Either way the entry is judged by the route being
- * navigated to; it is never dropped.
+ * A redirect keeps the context of the request it came from.
+ *
+ * Two bounds remain. In both, the entry is judged by the spec or route that was
+ * live when the navigation was requested; it is never dropped.
+ * - A main-frame navigation the old document starts itself after the switch
+ *   (`location = ...`) looks like the harness's own `goto`, so it takes the live
+ *   context.
  * - A same-document navigation (`history.pushState`) the old document makes
- *   after the switch also fires `framenavigated`, so it counts as a commit.
- * - A navigation request the old document or one of its iframes starts after
- *   the switch takes the live context, like the harness's own `goto`.
+ *   while the next `goto` is in flight also fires `framenavigated`, so it counts
+ *   as that navigation's commit.
  *
  * A response whose request was never noted is stamped like an event issued now.
  */
@@ -97,8 +120,12 @@ export function createRequestAttributor<Req extends object>(
   const issuedUnder = new WeakMap<Req, AttributionCtx>();
   return {
     documentCommitted: () => tracker.documentCommitted(),
-    noteRequest(request, isNavigationRequest) {
-      issuedUnder.set(request, tracker.issuedIn(isNavigationRequest));
+    noteRequest(request, { isMainNavigation, redirectedFrom }) {
+      const ctx =
+        (redirectedFrom && issuedUnder.get(redirectedFrom)) ||
+        tracker.issuedIn(isMainNavigation);
+      issuedUnder.set(request, ctx);
+      if (isMainNavigation) tracker.navigationRequested(ctx);
     },
     ctxFor: (request) => issuedUnder.get(request) ?? tracker.issuedIn(false),
     stampNow: () => tracker.issuedIn(false),

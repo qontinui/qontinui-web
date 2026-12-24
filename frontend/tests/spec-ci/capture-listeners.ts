@@ -40,9 +40,9 @@ export interface CaptureOptions {
  * shared authed page and each unauth page), before the first navigation.
  *
  * Both captures share one attributor, so they agree on which document the page
- * holds. Its premise is that a main-frame `framenavigated` reaches Node before
- * any `request` or `console` event of the document it commits;
- * issuing-order-probe.ts checks that in Chromium on every Spec CI run.
+ * holds. Its premise is that a main-frame `framenavigated` reaches Node after
+ * its navigation's `request` and before any `request` or `console` event of the
+ * document it commits; issuing-order-probe.ts checks that in Chromium on every Spec CI run.
  */
 export function attachCapture(page: Page, opts: CaptureOptions): void {
   const attributor = createRequestAttributor<PwRequest>(opts.getCtx);
@@ -51,6 +51,18 @@ export function attachCapture(page: Page, opts: CaptureOptions): void {
   });
   attachConsoleCapture(page, attributor, opts.consoleSink);
   attachResponseCapture(page, opts.baseOrigin, attributor, opts.serverSink);
+}
+
+/** Whether a request asks for the page's own next document. */
+function isMainNavigation(request: PwRequest): boolean {
+  if (!request.isNavigationRequest()) return false;
+  try {
+    return request.frame().parentFrame() === null;
+  } catch {
+    // Playwright throws while the frame does not exist yet, which is only the
+    // case for the first navigation of a new page.
+    return true;
+  }
 }
 
 /** Push gate-relevant (critical) `console` and `pageerror` events to `sink`. */
@@ -101,7 +113,10 @@ function attachResponseCapture(
   sink: ServerErrorEntry[]
 ): void {
   page.on("request", (request) => {
-    attributor.noteRequest(request, request.isNavigationRequest());
+    attributor.noteRequest(request, {
+      isMainNavigation: isMainNavigation(request),
+      redirectedFrom: request.redirectedFrom(),
+    });
   });
   page.on("response", (response) => {
     const status = response.status();

@@ -107,7 +107,7 @@ describe("createRequestAttributor", () => {
     const ctx = liveContext("crawl:/a");
     const attributor = createRequestAttributor<object>(() => ctx);
     const request = {};
-    attributor.noteRequest(request, false);
+    attributor.noteRequest(request, { isMainNavigation: false });
     // The harness moves on to the next route before the response arrives.
     ctx.specId = "crawl:/b";
     expect(attributor.ctxFor(request).specId).toBe("crawl:/a");
@@ -117,7 +117,7 @@ describe("createRequestAttributor", () => {
     const ctx = liveContext("crawl:/a");
     const attributor = createRequestAttributor<object>(() => ctx);
     const request = {};
-    attributor.noteRequest(request, false);
+    attributor.noteRequest(request, { isMainNavigation: false });
     ctx.transitionId = "t1";
     expect(attributor.ctxFor(request).transitionId).toBe("crawl");
   });
@@ -135,11 +135,51 @@ describe("createRequestAttributor", () => {
     ctx.specId = "crawl:/b";
     const poll = {};
     const navigation = {};
-    attributor.noteRequest(poll, false);
-    attributor.noteRequest(navigation, true);
+    attributor.noteRequest(poll, { isMainNavigation: false });
+    attributor.noteRequest(navigation, { isMainNavigation: true });
     attributor.documentCommitted();
     expect(attributor.ctxFor(poll).specId).toBe("crawl:/a");
     expect(attributor.ctxFor(navigation).specId).toBe("crawl:/b");
+  });
+
+  it("gives a document that commits late to the page that requested it", () => {
+    const ctx = liveContext("spec-x", "initial-load");
+    const attributor = createRequestAttributor<object>(() => ctx);
+    attributor.noteRequest({}, { isMainNavigation: true });
+    // spec-x's goto times out; the harness moves on, then the document commits.
+    ctx.specId = "spec-y";
+    attributor.documentCommitted();
+    const poll = {};
+    attributor.noteRequest(poll, { isMainNavigation: false });
+    expect(attributor.ctxFor(poll).specId).toBe("spec-x");
+    expect(attributor.stampNow().specId).toBe("spec-x");
+  });
+
+  it("keeps a redirect with the request it came from", () => {
+    const ctx = liveContext("spec-x", "initial-load");
+    const attributor = createRequestAttributor<object>(() => ctx);
+    const first = {};
+    const redirect = {};
+    attributor.noteRequest(first, { isMainNavigation: true });
+    ctx.specId = "spec-y";
+    attributor.noteRequest(redirect, {
+      isMainNavigation: true,
+      redirectedFrom: first,
+    });
+    attributor.documentCommitted();
+    expect(attributor.ctxFor(redirect).specId).toBe("spec-x");
+    expect(attributor.stampNow().specId).toBe("spec-x");
+  });
+
+  it("keeps the document's owner across a pushState made after the switch", () => {
+    const ctx = liveContext("spec-x", "initial-load");
+    const attributor = createRequestAttributor<object>(() => ctx);
+    attributor.noteRequest({}, { isMainNavigation: true });
+    attributor.documentCommitted();
+    // An unauth spec runs on its own page, so this one is not navigated.
+    ctx.specId = "login";
+    attributor.documentCommitted();
+    expect(attributor.stampNow().specId).toBe("spec-x");
   });
 
   it("stamps a console event with the committed document too", () => {
