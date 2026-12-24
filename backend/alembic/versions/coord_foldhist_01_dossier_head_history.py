@@ -1,7 +1,7 @@
 """coord.dossier_head_history + coord.findings_steward_cycles — what each fold and cycle did
 
 Revision ID: coord_foldhist_01_dossier_head_history
-Revises: coord_claude_acct_usage_03
+Revises: coord_agent_questions_multi_pick_01
 Create Date: 2026-12-23
 
 Phase 1 of plan
@@ -98,7 +98,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_foldhist_01_dossier_head_history"
-down_revision: str | Sequence[str] | None = "coord_claude_acct_usage_03"
+down_revision: str | Sequence[str] | None = "coord_agent_questions_multi_pick_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
