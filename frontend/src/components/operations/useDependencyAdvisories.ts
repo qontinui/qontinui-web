@@ -36,7 +36,7 @@ import { useSingleFlightPoll } from "./useSingleFlightPoll";
 /** Poll cadence: five minutes. */
 export const DEPENDENCY_ADVISORIES_POLL_MS = 300_000;
 
-/** Coord's answer before its dependency-advisory tables exist. */
+/** Shown for the 503 coord's route is specified to answer before its tables exist. */
 export const SURFACE_UNAVAILABLE_TEXT =
   "coord's dependency-advisory store is not available yet (its migration has not applied)";
 
