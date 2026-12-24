@@ -16,6 +16,7 @@ import {
   type EditableText,
 } from "@/components/overview/editing/EditableSection";
 import { EditGate } from "@/components/overview/editing/permissions";
+import { useFocusAfterRender } from "@/components/overview/editing/focus";
 import type { SaveResult } from "@/components/overview/editing/useResource";
 import { withheldBecause } from "@/components/overview/editing/violations";
 import { withheldNarrative, type ReportRecord } from "../_lib/reports";
@@ -100,6 +101,8 @@ export function ReportBody({
 }) {
   const body = report.body_md ?? "";
   const [editing, setEditing] = useState(false);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  const focusAfterRender = useFocusAfterRender();
   // A withheld text reads as a placeholder; an editor opened on it would save
   // the placeholder over the real words. A withheld title or summary blocks
   // the text too: the server checks the whole narrative on every save, and
@@ -113,8 +116,10 @@ export function ReportBody({
       {blocked ? (
         canEdit && (
           <p
+            ref={noticeRef}
+            tabIndex={-1}
             role="status"
-            className="text-sm text-muted-foreground"
+            className="text-sm text-muted-foreground focus:outline-none"
             data-ui-bridge-id={`${uiBridgeId}.withheld`}
           >
             {`The text of this report can't be edited here: ${blocked.words} is withheld from you, because ${withheldBecause(blocked.reason)}.`}
@@ -137,7 +142,12 @@ export function ReportBody({
         record={asText(report)}
         canEdit={canEdit && (!blocked || editing)}
         onOpen={() => setEditing(true)}
-        onDone={() => setEditing(false)}
+        onDone={() => {
+          setEditing(false);
+          // Closing on a withheld copy leaves no Edit button to return focus
+          // to: the notice saying why takes it. Without a notice, a no-op.
+          focusAfterRender(noticeRef);
+        }}
         label={report.title}
         onSave={async (text, version) =>
           asEditableResult(await update({ body_md: text }, version))
