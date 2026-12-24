@@ -67,7 +67,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "plan_library_tenant_axis_01"
-down_revision: str | Sequence[str] | None = "coord_agent_questions_multi_pick_01"
+down_revision: str | Sequence[str] | None = "coord_foldhist_01_dossier_head_history"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
