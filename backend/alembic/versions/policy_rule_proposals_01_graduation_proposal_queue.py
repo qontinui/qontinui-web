@@ -104,9 +104,12 @@ Column notes
   identically-named column it added to ``coord.prompt_document_versions``: that
   is what a finding id IS in this schema, and ``TEXT`` would admit a malformed
   id no read can ever resolve. **NULLABLE and deliberately NO FK** — coord
-  findings carry a 14-day TTL and are purged, while a decided proposal is a
-  permanent audit record that must outlive the finding that occasioned it. No
-  table in this schema references ``coord.findings``.
+  findings carry an ``expires_at`` (14 days by default) that hides them from
+  list reads. It deletes nothing: an expired row that no later finding
+  supersedes still answers coord's by-id read. But nothing guarantees the row
+  will be kept, while a decided proposal is a permanent audit record that must
+  outlive the finding that occasioned it. No table in this schema references
+  ``coord.findings``.
 
 * ``proposed_by`` / ``decided_by`` — free-text authenticated identities (the
   server-derived ``agent:``/``device:``-prefixed actor for the former, an
