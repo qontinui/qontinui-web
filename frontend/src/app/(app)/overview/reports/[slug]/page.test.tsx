@@ -635,6 +635,50 @@ describe("the report page, the review follow-ups", () => {
     }
   );
 
+  it("does not tell a reader who could never edit that the text can't be edited", async () => {
+    serve({
+      editor: false,
+      record: report({
+        title: "[withheld]",
+        withheld: [{ slot: "title", reason: "confidential_term" }],
+      }),
+    });
+    render(<Page />);
+    expect(
+      await screen.findByText(/Part of this report is withheld/)
+    ).toBeTruthy();
+    await waitFor(() => expect(api.fetchCatalog).toHaveBeenCalled());
+    expect(screen.queryByText(/can't be edited here/)).toBeNull();
+  });
+
+  it("keeps the writer's text when a conflict brings back a copy with a withheld title", async () => {
+    serve({ editor: true });
+    api.updateResource.mockRejectedValue(
+      new VersionConflictError(
+        report({
+          title: "[withheld]",
+          version: 2,
+          withheld: [{ slot: "title", reason: "confidential_term" }],
+        })
+      )
+    );
+    render(<Page />);
+    await opened();
+    fireEvent.click(await screen.findByRole("button", { name: /^Edit:/ }));
+    fireEvent.change(screen.getByLabelText(/^Text of/), {
+      target: { value: "My words about the review." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText(
+        "Somebody else changed this while you were editing"
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getAllByText(/My words about the review/).length
+    ).toBeGreaterThan(0);
+  });
+
   it("finds the report when the address is percent-encoded", async () => {
     route.slug = "Pl%C3%A1tform-Review";
     serve({ editor: false });
@@ -644,7 +688,7 @@ describe("the report page, the review follow-ups", () => {
   });
 
   it.each(["list", "record"])(
-    "says a report the server refuses on the %s read is not shared, not that it can't be read",
+    "says the project's reports are not shared when the server refuses the %s read, never that this one exists",
     async (which) => {
       serve({ editor: false });
       const refused = new ResourceError(
@@ -655,7 +699,12 @@ describe("the report page, the review follow-ups", () => {
       if (which === "list") api.listResource.mockRejectedValue(refused);
       else api.getResource.mockRejectedValue(refused);
       render(<Page />);
-      expect(await screen.findByText(/not shared with you/)).toBeTruthy();
+      expect(
+        await screen.findByText(
+          /This project.s reports are not shared with you/
+        )
+      ).toBeTruthy();
+      expect(screen.queryByText(/This report exists/)).toBeNull();
       expect(screen.queryByRole("alert")).toBeNull();
     }
   );
