@@ -36,6 +36,18 @@ export function actionFailureReason(answer: unknown): string | null {
   return text.startsWith(`${code}: `) ? text : `${code}: ${text}`;
 }
 
+/**
+ * The reason when an answer says `success: false`, outright or under `data`,
+ * else null. For a call whose answer need not carry `success` at all, such as
+ * a navigation or a discovery.
+ */
+export function explicitRefusalReason(answer: unknown): string | null {
+  const outer = asEnvelope(answer);
+  const refused =
+    outer?.success === false || asEnvelope(outer?.data)?.success === false;
+  return refused ? actionFailureReason(answer) : null;
+}
+
 function firstText(
   sources: (ActionEnvelope | null)[],
   ...keys: (keyof ActionEnvelope)[]
