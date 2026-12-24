@@ -109,6 +109,21 @@ from tests._dsn_redaction import redact_dsn_passwords, redact_report, redacted_u
             id="cut before the password ends",
         ),
         pytest.param(
+            "x...//u:secret@h/db",
+            "x...//u:***@h/db",
+            id="cut before the slashes of a URL",
+        ),
+        pytest.param(
+            "x.../u:secret@h/db",
+            "x.../u:***@h/db",
+            id="cut between the slashes of a URL",
+        ),
+        pytest.param(
+            "x...//u:.secret@h/db",
+            "x...//u:***@h/db",
+            id="cut before the slashes, password starting with a dot",
+        ),
+        pytest.param(
             "'host=h application_name=x...=pw dbname=db'",
             "'host=h application_name=x...=*** dbname=db'",
             id="cut before the equals sign",
@@ -172,6 +187,7 @@ def test_redact_dsn_passwords_masks(text: str, expected: str) -> None:
         pytest.param("no URL here", id="no URL"),
         pytest.param("text = 'a long...string'", id="a cut string"),
         pytest.param("...id=5 x", id="another cut key"),
+        pytest.param("see .../docs/a.md, mail a@b.c", id="a cut path"),
         pytest.param("postgresql://h:5432/db", id="no userinfo"),
         pytest.param("postgresql://u@h/db", id="no password"),
         pytest.param("postgresql://u:@h/db", id="empty password"),
