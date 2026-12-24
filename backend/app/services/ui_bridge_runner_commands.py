@@ -149,7 +149,7 @@ async def discover_and_persist(
     response = UIBridgeDiscoverResponse.model_validate(raw_response)
 
     # The runner is stateless w.r.t. persistence; web owns the
-    # ui_bridge_state_configs + ui_bridge_states rows.
+    # ui_bridge_state_configs + ui_bridge_config_states rows.
     config, states = await graph_crud.create_discovered_config(
         db,
         project_id=project_id,
