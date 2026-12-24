@@ -11,6 +11,7 @@ import { DestructiveButton } from "@/components/ui/destructive-button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { UnifiedWorkflow } from "@/types/unified-workflow";
+import { NEW_WORKFLOW } from "@/types/unified-workflow";
 import { WorkflowListItem } from "./WorkflowListItem";
 import {
   Plus,
@@ -112,12 +113,7 @@ export function WorkflowListSidebar({
     try {
       // Authoring flows through the web canonical store; no runner needed.
       const newWorkflow = await workflowApi.createWorkflow({
-        name: "New Workflow",
-        description: "",
-        setupSteps: [],
-        verificationSteps: [],
-        agenticSteps: [],
-        completionSteps: [],
+        ...NEW_WORKFLOW,
       });
       await refetch();
       onSelectWorkflow(newWorkflow);

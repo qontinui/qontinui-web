@@ -1177,7 +1177,7 @@ class Page(Base):
     )
     #: Postgres keeps this; it is never written and, being up to a body's size,
     #: never loaded unless asked for (search reads it in SQL only).
-    search_tsv: Mapped[str] = mapped_column(
+    search_tsv: Mapped[str | None] = mapped_column(
         TSVECTOR,
         Computed(PAGE_SEARCH_VECTOR_SQL, persisted=True),
         deferred=True,
