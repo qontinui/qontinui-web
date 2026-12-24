@@ -679,6 +679,42 @@ describe("the report page, the review follow-ups", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("moves focus to the withheld notice when the editor closes on a withheld copy", async () => {
+    serve({ editor: true });
+    api.updateResource.mockRejectedValue(
+      new VersionConflictError(
+        report({
+          title: "[withheld]",
+          version: 2,
+          withheld: [{ slot: "title", reason: "confidential_term" }],
+        })
+      )
+    );
+    render(<Page />);
+    await opened();
+    fireEvent.click(await screen.findByRole("button", { name: /^Edit:/ }));
+    fireEvent.change(screen.getByLabelText(/^Text of/), {
+      target: { value: "My words about the review." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Discard mine, keep theirs" })
+    );
+    const notice = await screen.findByText(
+      /The text of this report can't be edited here/
+    );
+    await waitFor(() => expect(document.activeElement).toBe(notice));
+    expect(screen.queryByRole("button", { name: /^Edit:/ })).toBeNull();
+  });
+
+  it("dates a stop in the list the way the report's blocks do", async () => {
+    serve({ editor: false });
+    render(<Page />);
+    await opened();
+    const list = within(await screen.findByRole("region", { name: "Stops" }));
+    expect((await list.findAllByText(/^13 Oct 2026 · /)).length).toBe(1);
+  });
+
   it("finds the report when the address is percent-encoded", async () => {
     route.slug = "Pl%C3%A1tform-Review";
     serve({ editor: false });
