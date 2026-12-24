@@ -238,6 +238,7 @@ jobs:
         id: siblings
         run: |
           set -euo pipefail
+          rm -rf ../qontinui-schemas
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git ../qontinui-schemas
           bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 

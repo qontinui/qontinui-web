@@ -260,6 +260,7 @@ jobs:
         id: siblings
         run: |
           cd "$GITHUB_WORKSPACE/.."
+          rm -rf qontinui-schemas
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
           bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
@@ -1202,6 +1203,7 @@ jobs:
         if: env.MRT_DOC_ONLY != '1'
         run: |
           cd "$GITHUB_WORKSPACE/.."
+          rm -rf qontinui-schemas
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
           bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
