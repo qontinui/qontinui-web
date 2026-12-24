@@ -11,7 +11,16 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Column, DateTime, ForeignKey, Index, Integer, String
+from sqlalchemy import (
+    JSON,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, backref, mapped_column, relationship
 
@@ -100,6 +109,7 @@ class ProjectAnnotationState(Base):
     updated_by = relationship("User")
 
     __table_args__ = (
+        UniqueConstraint("project_id", name="project_annotation_states_project_id_key"),
         Index("ix_project_annotation_state_updated", "updated_at"),
         {"schema": "project"},
     )
