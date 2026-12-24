@@ -34,19 +34,17 @@ import {
 } from "../../_components/PageHistory";
 import { ReportBody } from "../../_components/ReportBody";
 import { ReportStops } from "../../_components/ReportStops";
-import type { ReportRecord, ReportVersionList } from "../../_lib/reports";
+import {
+  withheldNarrative,
+  type ReportRecord,
+  type ReportVersionList,
+} from "../../_lib/reports";
 
 const historySource: HistorySource<ReportRecord> = {
   list: (id) => fetchReportVersions<ReportVersionList>(id),
   one: (id, version) => fetchReportVersion<VersionView>(id, version),
   revert: (id, version, current) =>
     revertReport<ReportRecord>(id, version, current),
-};
-
-const WITHHELD_WORDS: Record<string, string> = {
-  title: "the title",
-  summary: "the summary",
-  body_md: "the text",
 };
 
 function BackToReports() {
@@ -69,9 +67,12 @@ export default function ReportView() {
   // Bumped when a stop is withdrawn or restored, so the timeline reads again.
   const [stopsChanged, setStopsChanged] = useState(0);
   const reportId = page.state.state === "ready" ? page.state.report.id : null;
+  // A save or a restore moves the version: the blocks read the new one.
+  const version =
+    page.state.state === "ready" ? page.state.report.version : null;
   const view = useReportView(reportId, {
     hold,
-    refreshKey: `${projectId}:${stopsChanged}`,
+    refreshKey: `${projectId}:${version}:${stopsChanged}`,
   });
 
   if (tenantsError) {
@@ -97,6 +98,7 @@ export default function ReportView() {
         <LoadFailure
           what="this report"
           message={page.state.message}
+          httpStatus={page.state.status}
           uiBridgeId="overview.report.error"
         />
       )}
@@ -170,9 +172,7 @@ function ReportReady({
           },
     [view.state, view.retry, report.slug]
   );
-  const withheldWords = report.withheld
-    .map((w) => WITHHELD_WORDS[w.slot])
-    .filter((w): w is string => Boolean(w));
+  const withheldWords = withheldNarrative(report).map((w) => w.words);
   return (
     <>
       <header className="space-y-1.5">
