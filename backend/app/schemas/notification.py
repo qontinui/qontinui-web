@@ -35,7 +35,7 @@ class NotificationCreate(NotificationBase):
     """Schema for creating a notification (internal use)."""
 
     user_id: UUID = Field(..., description="Recipient user ID")
-    project_id: int | None = Field(None, description="Related project ID")
+    project_id: UUID | None = Field(None, description="Related project ID")
     resource_type: str | None = Field(None, description="Type of resource")
     resource_id: str | None = Field(None, description="Resource ID")
     actor_id: UUID | None = Field(
@@ -49,7 +49,10 @@ class NotificationResponse(NotificationBase, BaseORMSchema):
 
     id: UUID
     user_id: UUID
-    project_id: int | None = None
+    # Titles contain names and are stored without a limit, so a long one must
+    # not fail the whole list.
+    title: str = Field(..., description="Notification title")
+    project_id: UUID | None = None
     resource_type: str | None = None
     resource_id: str | None = None
     actor_id: UUID | None = None
@@ -78,7 +81,7 @@ class NotificationFilterParams(BaseSchema):
 
     type: str | None = Field(None, description="Filter by notification type")
     read: bool | None = Field(None, description="Filter by read status")
-    project_id: int | None = Field(None, description="Filter by project")
+    project_id: UUID | None = Field(None, description="Filter by project")
     start_date: datetime | None = Field(None, description="Start date for filtering")
     end_date: datetime | None = Field(None, description="End date for filtering")
     limit: int = Field(50, ge=1, le=100, description="Maximum number of results")

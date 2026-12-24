@@ -39,6 +39,8 @@ on:
       # _CONTRACT_FILES; it asserts every entry appears in BOTH filters.
       - 'frontend/src/services/admin-dev-service.ts'
       - 'frontend/src/app/(app)/digital-twin/_lib/types.ts'
+      # The page the project-share email links to: tests/services/test_email_templates_exist.py.
+      - 'frontend/src/app/(app)/tools/visual-automation/page.tsx'
       # The ACTIVE_TENANT_URL_PREFIXES allowlist that
       # tests/test_active_tenant_prefix_drift_guard.py parses: a frontend-only
       # PR that drops a prefix must run the guard that catches it. The module
@@ -162,6 +164,8 @@ on:
       # See the pull_request filter above.
       - 'frontend/src/services/admin-dev-service.ts'
       - 'frontend/src/app/(app)/digital-twin/_lib/types.ts'
+      # The page the project-share email links to: tests/services/test_email_templates_exist.py.
+      - 'frontend/src/app/(app)/tools/visual-automation/page.tsx'
       - 'frontend/src/services/http-client.ts'
       - 'frontend/image-slots/**'
       # Read by tests/test_fleet_apps_platform_admin_gate.py; see the

@@ -237,7 +237,7 @@ class TestTheTenantNameIsAttackerControlled:
     #: character in the class with no test at all.
     #:
     #: Written as backslash ESCAPES, never as literal characters, for the
-    #: reason given on `_CONTROL_CHARS`: a test file for a Trojan Source
+    #: reason given on `display_names._CONTROL_CHARS`: a test file for a Trojan Source
     #: defence must not itself carry a live right-to-left override.
     INVISIBLE = (
         ("\u061c", "ARABIC LETTER MARK"),

@@ -83,7 +83,7 @@ export function UserShareForm({
               value={expirationDate}
               onChange={(e) => onExpirationChange(e.target.value)}
               disabled={loading}
-              min={new Date().toISOString().split("T")[0]}
+              min={new Date().toLocaleDateString("en-CA")}
               className="pr-8"
             />
             <Calendar className="absolute right-2 top-1/2 -translate-y-1/2 h-4 w-4 text-text-muted pointer-events-none" />

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
 from app.models.collaboration import ActionType, ResourceType
+from app.models.notification import NotificationType
 from app.models.project import Project
 from app.models.user import User
 from app.repositories.collaboration.access_repository import access_repository
@@ -152,13 +153,17 @@ async def share_project(
     if share_request.user_id:
         shared_user = await access_repository.get_user(db, share_request.user_id)
         if shared_user:
-            await sharing_service.send_project_share_email(
-                to_email=cast(str, shared_user.email),
-                to_name=cast(str, shared_user.username),
-                project_name=cast(str, project.name),
-                shared_by_name=current_user.username,
-                permission_level=share_request.permission_level,
+            preferences = await notification_service.get_user_preferences(
+                db, share_request.user_id
             )
+            if preferences.should_send_email(NotificationType.SHARE):
+                await sharing_service.send_project_share_email(
+                    to_email=cast(str, shared_user.email),
+                    to_name=cast(str, shared_user.username),
+                    project_name=cast(str, project.name),
+                    shared_by_name=current_user.username,
+                    permission_level=share_request.permission_level,
+                )
             try:
                 await notification_service.send_share_notification(
                     db=db,

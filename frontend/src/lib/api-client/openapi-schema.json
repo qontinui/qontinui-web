@@ -11414,8 +11414,9 @@
             "type": "string"
           },
           "project_id": {
+            "format": "uuid",
             "title": "Project Id",
-            "type": "integer"
+            "type": "string"
           },
           "user_id": {
             "anyOf": [
@@ -39875,7 +39876,8 @@
           "project_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "format": "uuid",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -39934,8 +39936,6 @@
           },
           "title": {
             "description": "Notification title",
-            "maxLength": 255,
-            "minLength": 1,
             "title": "Title",
             "type": "string"
           },
