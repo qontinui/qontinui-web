@@ -84,7 +84,12 @@ from pathlib import Path
 #: 740 (from 753), the post-merge follow-up of qontinui-web#2001 (adopts
 #: #2155): ``runs_drift`` moved to ``refusal_error``, and the unmounted
 #: ``rag_export`` route module was deleted.
-BASELINE = 740
+#: 737 (from 740), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 2: nine copies of the task-run 404 and 403 in
+#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four
+#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the
+#: ``services/task_run`` modules 3). A de-duplication, not a conversion.
+BASELINE = 737
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
