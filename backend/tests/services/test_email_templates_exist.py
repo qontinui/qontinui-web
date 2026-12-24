@@ -205,6 +205,16 @@ class TestNamesAreUserControlled:
         assert "URGENT" not in kwargs["subject"]
         assert "\u202e" not in kwargs["subject"]
 
+    @pytest.mark.asyncio
+    async def test_the_greeting_keeps_the_recipients_dotted_username(self):
+        service, send_email = _service()
+
+        await _send_share(service, to_name="john.smith")
+
+        kwargs = send_email.await_args.kwargs
+        for part in (kwargs["html_body"], kwargs["text_body"]):
+            assert "Hi john.smith," in part
+
     @pytest.mark.parametrize("field", ["to_name", "shared_by_name"])
     @pytest.mark.asyncio
     async def test_person_names_are_cleaned_too(self, field: str):
