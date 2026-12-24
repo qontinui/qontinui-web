@@ -391,6 +391,12 @@ export interface RunnerFetchOptions extends RequestInit {
   timeoutMs?: number;
   /** Send over this route instead of resolving one (shared-poll pinning). */
   route?: RunnerRoute;
+  /**
+   * Hand back the whole `{ success, data }` envelope instead of `data`. For a
+   * caller that must read `success`: a UI Bridge element action is refused over
+   * HTTP 200, with `success: false` beside `data`.
+   */
+  keepEnvelope?: boolean;
 }
 
 export async function runnerFetch<T>(
@@ -401,6 +407,7 @@ export async function runnerFetch<T>(
   const {
     route: pinnedRoute,
     timeoutMs: requestedTimeoutMs,
+    keepEnvelope,
     ...options
   } = runnerOptions ?? {};
 
@@ -484,6 +491,7 @@ export async function runnerFetch<T>(
     // unwrapping; a generic fetch helper that guesses at payload shapes is how
     // a shape change goes unnoticed.
     if (
+      !keepEnvelope &&
       json &&
       typeof json === "object" &&
       "success" in json &&
