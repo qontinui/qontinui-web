@@ -14,22 +14,25 @@ Code that has to tell one failure from another reads :func:`sqlstate` and
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import suppress
 
 from sqlalchemy import event
 from sqlalchemy.engine import Engine, ExceptionContext
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 UNIQUE_VIOLATION = "23505"
-FOREIGN_KEY_VIOLATION = "23503"
+#: A foreign key's two refusals: 23503, and 23001 for ``ON DELETE RESTRICT`` on
+#: PostgreSQL 18 and later.
+FOREIGN_KEY_VIOLATIONS = ("23503", "23001")
 
-#: SQLSTATE classes whose primary message names no value and is the diagnosis:
-#: connection, transaction rollback (deadlock, serialization), insufficient
-#: resources, operator intervention (a timeout, a shutdown).
-_MESSAGE_KEPT_CLASSES = ("08", "40", "53", "57")
+#: SQLSTATEs, by prefix, whose primary message names no value and is the
+#: diagnosis: connection, transaction rollback (deadlock, serialization),
+#: insufficient resources, operator intervention (a timeout, a shutdown), and
+#: a column or a table that does not exist, which is all a schema behind its
+#: code has to show.
+_MESSAGE_KEPT = ("08", "40", "53", "57", "42703", "42P01")
 
-#: The packages whose exceptions an engine raises. ``__context__`` is followed
-#: onto these alone: any other can be the application's own exception, being
-#: handled when the statement ran.
+#: The packages whose exceptions an engine raises.
 _DRIVER_PACKAGES = ("asyncpg", "psycopg2", "sqlalchemy")
 
 #: An exception's own strings that repeat the driver's text. A value that is not
@@ -73,8 +76,23 @@ def violated_constraint(exc: BaseException) -> str | None:
     return _driver_field(exc, "constraint_name")
 
 
+def _in_driver(module: object) -> bool:
+    return isinstance(module, str) and module.partition(".")[0] in _DRIVER_PACKAGES
+
+
 def _is_driver_error(exc: BaseException) -> bool:
-    return type(exc).__module__.partition(".")[0] in _DRIVER_PACKAGES
+    return _in_driver(type(exc).__module__)
+
+
+def _met_in_driver(exc: BaseException) -> bool:
+    """Whether ``exc``, a ``__context__``, is the driver's: its own class, or one
+    the driver caught, as asyncpg's ``inet`` codec catches a ``ValueError`` that
+    quotes the value. Any other can be the application's own exception, being
+    handled when the statement ran."""
+    caught = exc.__traceback__
+    return _is_driver_error(exc) or (
+        caught is not None and _in_driver(caught.tb_frame.f_globals.get("__name__"))
+    )
 
 
 def _links(exc: BaseException) -> Iterator[Exception]:
@@ -93,13 +111,19 @@ def _links(exc: BaseException) -> Iterator[Exception]:
         seen.add(id(link))
         if isinstance(link, Exception):
             yield link
+        if isinstance(link, BaseExceptionGroup):
+            pending.extend(link.exceptions)
         pending.append(link.__cause__)
-        if link.__context__ is not None and _is_driver_error(link.__context__):
+        if link.__context__ is not None and _met_in_driver(link.__context__):
             pending.append(link.__context__)
 
 
-def _describe(exc: BaseException, *, disconnect: bool = False) -> _ScrubbedText:
-    """``exc`` in the fields that hold no value."""
+def _describe(
+    exc: BaseException, *, disconnect: bool = False, connecting: bool = False
+) -> _ScrubbedText:
+    """``exc`` in the fields that hold no value. An error met while
+    ``connecting`` keeps its text: no statement has bound anything yet, and
+    psycopg2 gives it no SQLSTATE to tell one failure from another by."""
     source = exc
     while type(source).__module__.startswith("sqlalchemy.") and source.__cause__:
         # SQLAlchemy's class, and its adapter's, say less than the driver's.
@@ -115,11 +139,19 @@ def _describe(exc: BaseException, *, disconnect: bool = False) -> _ScrubbedText:
     if disconnect:
         parts.append("disconnect")
     described = " ".join(parts)
-    if state and state.startswith(_MESSAGE_KEPT_CLASSES):
+    if connecting:
+        return _ScrubbedText(f"{described}: {str(exc).strip()}")
+    if state and state.startswith(_MESSAGE_KEPT):
         message = _driver_field(exc, "message", "message_primary")
         if message:
             return _ScrubbedText(f"{described}: {message}")
     return _ScrubbedText(f"{described} (driver text withheld)")
+
+
+def describe_driver_error(exc: BaseException) -> str:
+    """What to say of ``exc`` where no engine's scrub ran, as on a connection
+    taken from asyncpg itself. An error that is not a driver's keeps its text."""
+    return _describe(exc) if _is_driver_error(exc) else str(exc)
 
 
 def _is_scrubbed(exc: BaseException) -> bool:
@@ -136,9 +168,20 @@ def _scrub(context: ExceptionContext) -> None:
     value, so a form PostgreSQL adds is covered too.
     """
     original = context.original_exception
+    connecting = context.connection is None
+    described = _describe(
+        original, disconnect=context.is_disconnect, connecting=connecting
+    )
     # Every text is built before any is written: one link's is read off another.
     texts = [
-        (link, _describe(link, disconnect=context.is_disconnect))
+        (
+            link,
+            described
+            if link is original
+            else _describe(
+                link, disconnect=context.is_disconnect, connecting=connecting
+            ),
+        )
         for link in _links(original)
         if not _is_scrubbed(link)
     ]
@@ -146,23 +189,29 @@ def _scrub(context: ExceptionContext) -> None:
         texts.append(
             (
                 context.sqlalchemy_exception,
-                original.args[0]
-                if _is_scrubbed(original)
-                else _describe(original, disconnect=context.is_disconnect),
+                original.args[0] if _is_scrubbed(original) else described,
             )
         )
     for link, text in texts:
         link.args = (text,)
+        # A note is printed after the message, by a traceback and by Sentry.
+        getattr(link, "__notes__", []).clear()
         for name in _TEXT_ATTRIBUTES:
             if isinstance(getattr(link, name, None), str):
-                setattr(link, name, text if name == "message" else None)
+                # A class may make one read-only, as ``ExceptionGroup`` does its
+                # ``message``. This listener must not raise: SQLAlchemy would
+                # raise that in place of the database's error.
+                with suppress(AttributeError):
+                    setattr(link, name, text if name == "message" else None)
 
 
 def install_driver_error_scrub(engine: Engine | AsyncEngine) -> None:
     """Keep bound values out of the text of every error ``engine`` raises.
 
     Per engine, not on the ``Engine`` class, which would rewrite the errors of
-    every other engine in the process too. Whether an error is a disconnect is
+    every other engine in the process too. An asyncpg connection that cannot be
+    opened raises past the engine's events and keeps its text, which quotes no
+    bound value. Whether an error is a disconnect is
     decided before the listener runs, from the original text.
     """
     # An async engine's events are its sync engine's.

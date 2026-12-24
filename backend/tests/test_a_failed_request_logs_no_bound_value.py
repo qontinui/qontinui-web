@@ -9,15 +9,15 @@ from __future__ import annotations
 
 import io
 import logging
-from types import SimpleNamespace
-from typing import Any
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
 import structlog
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from app.api.deps import get_current_active_user_async
+from app.api.deps import get_async_db, get_current_active_user_async
 from app.db.session import async_engine
 from app.main import app
 
@@ -26,13 +26,20 @@ _BOUND = "zz-bound-value-4c1d"
 
 @pytest.mark.asyncio
 async def test_a_value_the_driver_refuses_is_not_logged(
-    test_engine: Any, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The handler binds this id to a UUID column, and the driver quotes it.
+    async def db() -> AsyncIterator[None]:
+        # Bound to a UUID, which the driver refuses, quoting it. No table is
+        # read, so this needs none of the suite's own engine or schema.
+        async with async_engine.connect() as connection:
+            await connection.execute(
+                text("SELECT CAST(:value AS uuid)"), {"value": _BOUND}
+            )
+        yield None
+
+    monkeypatch.setitem(app.dependency_overrides, get_async_db, db)
     monkeypatch.setitem(
-        app.dependency_overrides,
-        get_current_active_user_async,
-        lambda: SimpleNamespace(id=_BOUND),
+        app.dependency_overrides, get_current_active_user_async, lambda: None
     )
     root = logging.getLogger()
     log = io.StringIO()
@@ -55,4 +62,6 @@ async def test_a_value_the_driver_refuses_is_not_logged(
         root.removeHandler(handler)
         await async_engine.dispose()
     assert "request_failed" in log.getvalue()
+    # The failure is the driver refusing the value, and not one before it.
+    assert "DataError" in log.getvalue()
     assert _BOUND not in log.getvalue()

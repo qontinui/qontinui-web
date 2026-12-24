@@ -19,17 +19,19 @@ import asyncio
 import io
 import json
 import logging
+import sqlite3
 import traceback
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import asyncpg
 import httpx
 import pytest
 import structlog
 from fastapi import HTTPException
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -67,6 +69,12 @@ _FAILURES = {
     ),
     "unencodable": (
         "SELECT 1 FROM scrub_probe WHERE owner = :value",
+        "22000",
+        "invalid input for query argument",
+    ),
+    # The codec raises one ``ValueError`` while handling another, and both quote.
+    "unencodable_inet": (
+        "SELECT CAST(:value AS inet)",
         "22000",
         "invalid input for query argument",
     ),
@@ -184,7 +192,7 @@ async def test_a_failure_writes_no_bound_value(
         # What is left still says what failed.
         assert f"[SQLSTATE {state}]" in written, where
     assert sqlstate(error) == state
-    assert "scrub_probe" in str(error) or failure == "cast"
+    assert "scrub_probe" in str(error) or "SELECT CAST" in statement
 
 
 @pytest.mark.asyncio
@@ -224,6 +232,40 @@ def _fail_sync(statement: str) -> None:
         for ddl in _SCHEMA:
             connection.execute(text(ddl))
         connection.execute(text(statement), {"value": _BOUND})
+
+
+@pytest.mark.asyncio
+async def test_a_missing_columns_name_is_kept() -> None:
+    """All a schema behind its code has to show."""
+    with pytest.raises(DBAPIError) as raised:
+        await _fail(_engine(scrubbed=True), "SELECT no_such_column FROM scrub_probe")
+    assert 'column "no_such_column" does not exist' in str(raised.value)
+
+
+def test_a_connection_the_sync_driver_cannot_open_keeps_its_reason() -> None:
+    engine = create_engine("postgresql://u:p@127.0.0.1:1/none", poolclass=NullPool)
+    install_driver_error_scrub(engine)
+    with pytest.raises(DBAPIError) as raised:
+        engine.connect()
+    assert "port 1 failed" in str(raised.value)
+
+
+def test_a_read_only_message_and_a_note_do_not_stop_the_scrub() -> None:
+    """The listener must not raise: SQLAlchemy would raise that instead."""
+    engine = create_engine("sqlite://")
+    member = ValueError(_BOUND)
+    group = ExceptionGroup("several", [member])
+    group.add_note(_BOUND)
+
+    @event.listens_for(engine, "do_execute")
+    def _refuse(*_: Any) -> None:
+        raise sqlite3.IntegrityError(_BOUND) from group
+
+    install_driver_error_scrub(engine)
+    with engine.connect() as connection:
+        with pytest.raises(IntegrityError) as raised:
+            connection.execute(text("SELECT 1"))
+    assert _BOUND not in "".join(traceback.format_exception(raised.value))
 
 
 def test_the_sync_driver_is_scrubbed_and_read_too(test_engine: AsyncEngine) -> None:
@@ -314,6 +356,32 @@ async def test_a_deleted_image_is_told_from_any_other_violation(
     assert isinstance(gone.value.__cause__, IntegrityError)
 
 
+@pytest.mark.asyncio
+async def test_the_runner_logs_own_pool_answers_without_the_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """These routes hold asyncpg connections of their own, past any engine."""
+    from app.api.v1.endpoints import runner_logs
+
+    refused = asyncpg.DataError(f"invalid input for query argument $3: {_BOUND}")
+
+    class _Pool:
+        def acquire(self) -> Any:
+            raise refused
+
+    async def pool() -> _Pool:
+        return _Pool()
+
+    monkeypatch.setattr(runner_logs, "get_runner_pool", pool)
+    with structlog.testing.capture_logs() as logs:
+        with pytest.raises(HTTPException) as answered:
+            await runner_logs.get_runner_process_session_output("s", 1, 1, None)  # type: ignore[arg-type]
+    assert answered.value.status_code == 503
+    assert "DataError" in answered.value.detail
+    assert _BOUND not in answered.value.detail
+    assert _BOUND not in str(logs)
+
+
 # --- every engine ---------------------------------------------------------------
 
 
@@ -326,10 +394,13 @@ def test_every_engine_the_app_creates_is_scrubbed() -> None:
         source = path.read_text(encoding="utf-8")
         if "create_engine" not in source and "create_async_engine" not in source:
             continue
-        for scope in ast.walk(ast.parse(source)):
-            body = getattr(scope, "body", None)
-            if not isinstance(body, list):
-                continue
+        blocks = (
+            block
+            for scope in ast.walk(ast.parse(source))
+            for name in ("body", "orelse", "finalbody")
+            if isinstance(block := getattr(scope, name, None), list)
+        )
+        for body in blocks:
             scrubbed = {
                 ast.unparse(node.value.args[0])
                 for node in body
@@ -338,7 +409,7 @@ def test_every_engine_the_app_creates_is_scrubbed() -> None:
                 and ast.unparse(node.value.func) == "install_driver_error_scrub"
             }
             for node in body:
-                # A compound statement's own body is walked as a scope itself.
+                # A compound statement's own blocks are walked by themselves.
                 if hasattr(node, "body"):
                     continue
                 for call in ast.walk(node):

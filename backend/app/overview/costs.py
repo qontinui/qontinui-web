@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db
 from app.crud import overview_settings
-from app.db.driver_errors import FOREIGN_KEY_VIOLATION, sqlstate, violated_constraint
+from app.db.driver_errors import FOREIGN_KEY_VIOLATIONS, sqlstate, violated_constraint
 from app.models.overview import CostCategory, CostEntry, RecurringCost
 from app.overview.permissions import OverviewAccess, get_overview_access
 from app.overview.resource import (
@@ -171,7 +171,7 @@ def _race_refusal(exc: IntegrityError) -> StoreRefused:
     for constraint, error, message in _RACES:
         if constraint == violated:
             return StoreRefused(409, error, message)
-    if sqlstate(exc) == FOREIGN_KEY_VIOLATION:
+    if sqlstate(exc) in FOREIGN_KEY_VIOLATIONS:
         return StoreRefused(
             409,
             "reference_changed",
