@@ -25,8 +25,9 @@
  * - A stale or undatable census: a `stale` badge, and amber attention unless
  *   open advisories already make the row red.
  * - A verdict its own rows contradict (`clean` or `not_applicable` with an
- *   open advisory, `vulnerable` with none): amber, with the contradiction as
- *   its reason.
+ *   open advisory, `vulnerable` with none, a count that does not fit the
+ *   list): the contradiction is the row's reason, in amber unless open
+ *   advisories already make the row red.
  * - A failed refresh over rows already read: the header says `last-known`, so
  *   a collapsed panel does not pass old counts off as current.
  * - A partial census as a clean fleet: rows exist only for repos coord holds a
@@ -96,6 +97,10 @@ function openCountText(view: CensusRowView): string {
 
 /** What an expanded row with no advisory to list says instead. */
 function emptyListText(view: CensusRowView): string {
+  // First: every text below states a verdict this row's own data disputes.
+  if (view.contradiction !== null) {
+    return "No open advisory is listed, but this census contradicts itself: see the reason above.";
+  }
   if (view.state === "not_applicable") {
     // What the census measured is the root manifest, so say no more than that.
     return "No Cargo.toml at this repo's root, so the census audited nothing. A crate in a subdirectory is not covered.";
@@ -344,7 +349,7 @@ export function DependencyAdvisoriesSection({ nowMs }: { nowMs: number }) {
                 className="ml-1"
                 data-testid="dependency-advisories-truncated-badge"
               >
-                list truncated: coord holds more repos than shown
+                list truncated: coord holds more census rows than it sent
               </Badge>
             )}
           </>
@@ -434,7 +439,7 @@ export function DependencyAdvisoriesSection({ nowMs }: { nowMs: number }) {
                 className="ml-1"
                 data-testid="dependency-advisories-truncated-badge"
               >
-                list truncated: coord holds more repos than shown
+                list truncated: coord holds more census rows than it sent
               </Badge>
             )}
           </>
