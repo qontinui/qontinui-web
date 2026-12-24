@@ -46,7 +46,9 @@ class RecordingResponseBuilder:
         return RecordingResponse(
             id=str(recording.id),
             project_id=str(recording.project_id),
-            created_by_id=str(recording.created_by_id),
+            created_by_id=(
+                str(recording.created_by_id) if recording.created_by_id else None
+            ),
             name=recording.name,  # type: ignore[arg-type]
             description=recording.description,  # type: ignore[arg-type]
             tags=recording.tags or [],  # type: ignore[arg-type]

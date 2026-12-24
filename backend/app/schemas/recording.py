@@ -307,7 +307,7 @@ class RecordingResponse(RecordingBase):
 
     id: str
     project_id: str
-    created_by_id: str
+    created_by_id: str | None
     status: RecordingStatusEnum
     processing_phase: ProcessingPhaseEnum | None = None
     processing_progress: float = Field(default=0.0, ge=0.0, le=1.0)

@@ -6,7 +6,6 @@ This module delegates to the refactored recording package services:
 - RecordingDataBuilder: Model building
 - RecordingFileExtractor: File extraction
 - RecordingResponseBuilder: Response building
-- RecordingStorageManager: S3 operations
 
 For new code, consider importing directly from app.services.recording.
 """
@@ -29,7 +28,6 @@ from app.services.recording import (
     RecordingFileExtractor,
     RecordingMetadataValidator,
     RecordingResponseBuilder,
-    RecordingStorageManager,
 )
 
 
@@ -138,11 +136,6 @@ class RecordingService:
         return await RecordingFileExtractor.extract_zip(
             zip_file, project_id, user_id, db
         )
-
-    # Delegate to RecordingStorageManager
-    def delete_recording_files(self, recording: Recording) -> int:
-        """Delete all S3 files for a recording."""
-        return RecordingStorageManager.delete_recording_files(recording)
 
     # Delegate to RecordingResponseBuilder
     def build_recording_response(self, recording: Recording) -> RecordingResponse:
