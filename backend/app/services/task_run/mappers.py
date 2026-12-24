@@ -4,7 +4,9 @@ Model-to-schema mapping functions for Task Run entities.
 Converts SQLAlchemy models to Pydantic response schemas.
 """
 
+import json
 from typing import Any
+from uuid import UUID
 
 from app.models.task_run import (
     DeferredQuestion,
@@ -39,7 +41,7 @@ def _get_enum_value(val: Any) -> str:
 def model_to_task_run_response(task_run: TaskRun) -> TaskRunResponse:
     """Convert TaskRun model to TaskRunResponse schema."""
     return TaskRunResponse(
-        id=task_run.id,
+        id=UUID(task_run.id),
         project_id=task_run.project_id,
         created_by_user_id=task_run.created_by_user_id,
         runner_id=task_run.runner_id,
@@ -69,7 +71,7 @@ def model_to_session_response(session: TaskRunSession) -> TaskRunSessionResponse
     """Convert TaskRunSession model to TaskRunSessionResponse schema."""
     return TaskRunSessionResponse(
         id=session.id,
-        task_run_id=session.task_run_id,
+        task_run_id=UUID(session.task_run_id),
         session_number=session.session_number,
         started_at=session.started_at,
         ended_at=session.ended_at,
@@ -81,8 +83,8 @@ def model_to_session_response(session: TaskRunSession) -> TaskRunSessionResponse
 def model_to_finding_response(finding: TaskRunFinding) -> TaskRunFindingResponse:
     """Convert TaskRunFinding model to TaskRunFindingResponse schema."""
     return TaskRunFindingResponse(
-        id=finding.id,
-        task_run_id=finding.task_run_id,
+        id=UUID(finding.id),
+        task_run_id=UUID(finding.task_run_id),
         category=_get_enum_value(finding.category),  # type: ignore[arg-type]
         severity=_get_enum_value(finding.severity),  # type: ignore[arg-type]
         status=_get_enum_value(finding.status),  # type: ignore[arg-type]
@@ -99,7 +101,9 @@ def model_to_finding_response(finding: TaskRunFinding) -> TaskRunFindingResponse
         resolved_in_session=finding.resolved_in_session,
         needs_input=finding.needs_input,
         question=finding.question,
-        input_options=finding.input_options,
+        input_options=json.loads(finding.input_options)
+        if finding.input_options
+        else None,
         user_response=finding.user_response,
         detected_at=finding.detected_at,
         resolved_at=finding.resolved_at,
@@ -113,7 +117,7 @@ def model_to_deferred_question_response(
     """Convert DeferredQuestion model to DeferredQuestionResponse schema."""
     return DeferredQuestionResponse(
         id=question.id,
-        task_run_id=question.task_run_id,
+        task_run_id=UUID(question.task_run_id),
         iteration=question.iteration,
         question=question.question,
         context_json=question.context_json,
@@ -136,7 +140,7 @@ def model_to_automation_response(
     """Convert TaskRunAutomation model to TaskRunAutomationResponse schema."""
     return TaskRunAutomationResponse(
         id=automation.id,
-        task_run_id=automation.task_run_id,
+        task_run_id=UUID(automation.task_run_id),
         workflow_name=automation.workflow_name,
         started_at=automation.started_at,
         ended_at=automation.ended_at,

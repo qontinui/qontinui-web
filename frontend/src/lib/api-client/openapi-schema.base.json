@@ -16916,7 +16916,6 @@
             "title": "Git Checkpoint"
           },
           "id": {
-            "format": "uuid",
             "title": "Id",
             "type": "string"
           },
@@ -27877,7 +27876,6 @@
             "title": "Git Checkpoint"
           },
           "id": {
-            "format": "uuid",
             "title": "Id",
             "type": "string"
           },
@@ -150091,20 +150089,20 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
-            "required": true,
-            "schema": {
-              "title": "Task Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
             "name": "automation_id",
             "required": true,
             "schema": {
               "format": "uuid",
               "title": "Automation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_run_id",
+            "required": true,
+            "schema": {
+              "title": "Task Run Id",
               "type": "string"
             }
           }
@@ -150289,20 +150287,19 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
+            "name": "question_id",
             "required": true,
             "schema": {
-              "title": "Task Run Id",
+              "title": "Question Id",
               "type": "string"
             }
           },
           {
             "in": "path",
-            "name": "question_id",
+            "name": "task_run_id",
             "required": true,
             "schema": {
-              "format": "uuid",
-              "title": "Question Id",
+              "title": "Task Run Id",
               "type": "string"
             }
           }
@@ -150519,20 +150516,20 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
-            "required": true,
-            "schema": {
-              "title": "Task Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
             "name": "finding_id",
             "required": true,
             "schema": {
               "format": "uuid",
               "title": "Finding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_run_id",
+            "required": true,
+            "schema": {
+              "title": "Task Run Id",
               "type": "string"
             }
           }
@@ -150587,20 +150584,20 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
-            "required": true,
-            "schema": {
-              "title": "Task Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
             "name": "finding_id",
             "required": true,
             "schema": {
               "format": "uuid",
               "title": "Finding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_run_id",
+            "required": true,
+            "schema": {
+              "title": "Task Run Id",
               "type": "string"
             }
           }
@@ -150763,20 +150760,20 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
-            "required": true,
-            "schema": {
-              "title": "Task Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
             "name": "session_number",
             "required": true,
             "schema": {
               "title": "Session Number",
               "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_run_id",
+            "required": true,
+            "schema": {
+              "title": "Task Run Id",
+              "type": "string"
             }
           }
         ],
@@ -150830,19 +150827,19 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
+            "name": "checkpoint_id",
             "required": true,
             "schema": {
-              "title": "Task Run Id",
+              "title": "Checkpoint Id",
               "type": "string"
             }
           },
           {
             "in": "path",
-            "name": "checkpoint_id",
+            "name": "task_run_id",
             "required": true,
             "schema": {
-              "title": "Checkpoint Id",
+              "title": "Task Run Id",
               "type": "string"
             }
           }
