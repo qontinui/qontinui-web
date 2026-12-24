@@ -10,13 +10,10 @@
  * this move).
  */
 
-import { DELTA, improvement, type DeltaKind } from "./vocabulary";
+import { DELTA, improvement, sameNumber, type DeltaKind } from "./vocabulary";
 
 const FEWEST_DECIMALS = 2;
 const MOST_DECIMALS = 10;
-
-/** Two numbers this close are one number written by two sums. */
-const SAME = 1e-9;
 
 const formats = new Map<number, Intl.NumberFormat>();
 
@@ -45,13 +42,11 @@ export function formatValue(
   ...beside: readonly (number | null | undefined)[]
 ): string {
   const others = beside.filter(
-    (n): n is number =>
-      n !== null && n !== undefined && Math.abs(n - value) > SAME
+    (n): n is number => n !== null && n !== undefined && !sameNumber(n, value)
   );
   for (let d = FEWEST_DECIMALS; d <= MOST_DECIMALS; d += 1) {
     const rounded = Number(value.toFixed(d));
-    const readsWhole =
-      Number.isInteger(rounded) && Math.abs(rounded - value) > SAME;
+    const readsWhole = Number.isInteger(rounded) && !sameNumber(rounded, value);
     const vanished = rounded === 0 && value !== 0;
     if (readsWhole || vanished) continue;
     const text = toDecimals(value, d);
