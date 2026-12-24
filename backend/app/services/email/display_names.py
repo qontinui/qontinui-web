@@ -9,6 +9,7 @@ names through :func:`safe_display_name`.
 """
 
 import re
+import unicodedata
 
 #: How much of a name may reach the recipient.
 #:
@@ -21,7 +22,7 @@ DISPLAY_NAME_MAX = 40
 
 #: Characters that must never survive into a rendered name.
 #:
-#: Three groups, and the LAST two are the ones that matter for spoofing:
+#: Four groups, and the LAST three are the ones that matter for spoofing:
 #:
 #: * C0/C1 controls (includes CR and LF) and the Unicode line/paragraph
 #:   separators. Stripped for tidiness rather than for safety — neither HTML
@@ -33,10 +34,15 @@ DISPLAY_NAME_MAX = 40
 #:   something else entirely — and in the plain-text part there is no markup
 #:   boundary to stop it leaking into the sentences that follow.
 #: * **Zero-width and invisible**: U+200B–U+200F (ZWSP/ZWNJ/ZWJ/LRM/RLM),
-#:   U+2060–U+2064, U+FEFF (ZWNBSP) and U+180E. These are invisible, so they
-#:   let a name pass a human review while carrying content a filter or a
-#:   reader would otherwise catch, and they defeat length intuition because
-#:   they cost characters while rendering as nothing.
+#:   U+2060–U+206F, U+FEFF (ZWNBSP), U+180E and the TAG characters
+#:   U+E0000–U+E007F. These are invisible, so they let a name pass a human
+#:   review while carrying content a filter or a reader would otherwise catch,
+#:   and they defeat length intuition because they cost characters while
+#:   rendering as nothing.
+#: * **Blank letters**: the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0,
+#:   and U+2800 (BRAILLE PATTERN BLANK). Unicode calls them letters and
+#:   symbols, so `str.split` keeps them, but a name made of them is a gap in
+#:   the sentence where the name belongs.
 #:
 #: Every code point below is written as a BACKSLASH ESCAPE inside a raw
 #: string, never as the literal character. A module whose job is to stop
@@ -54,25 +60,64 @@ _CONTROL_CHARS = re.compile(
     r"\u200b-\u200f"  # ZWSP, ZWNJ, ZWJ, LRM, RLM
     r"\u2028\u2029"  # LINE / PARAGRAPH SEPARATOR
     r"\u202a-\u202e"  # LRE, RLE, PDF, LRO, RLO
-    r"\u2060-\u2064"  # WJ, invisible operators
-    r"\u2066-\u2069"  # LRI, RLI, FSI, PDI
+    r"\u2060-\u206f"  # WJ, invisible operators, LRI, RLI, FSI, PDI
     r"\ufeff"  # ZWNBSP / BOM
+    r"\U000e0000-\U000e007f"  # TAG characters
+    r"\u115f\u1160\u3164\uffa0"  # Hangul fillers
+    r"\u2800"  # BRAILLE PATTERN BLANK
     "]"
 )
 
+#: Invisible characters that sit INSIDE a word: SOFT HYPHEN and COMBINING
+#: GRAPHEME JOINER. Removed rather than replaced with a space, so a word pasted
+#: from hyphenated text stays one word.
+_WITHIN_WORD = re.compile(r"[\u00ad\u034f]")
 
-def safe_display_name(value: str | None, fallback: str) -> str:
+
+#: Where a name could be read as an address: a full stop between a visible
+#: character and a letter, or the colon of a ``scheme://``.
+#:
+#: The full stops are the ASCII one and those IDNA treats as it: U+2024, U+3002,
+#: U+FE52, U+FF0E and U+FF61. The left side is any non-space, because a domain
+#: label can end in a vowel sign or an emoji, which ``\w`` does not match. On
+#: the right, invisible variation selectors may sit before the letter. A full
+#: stop before a digit is left alone: that is a version number far more often
+#: than an IP address.
+_LINK_JOINT = re.compile(
+    r"(?<=\S)[.\u2024\u3002\ufe52\uff0e\uff61]"
+    r"(?=[\u180b-\u180d\ufe00-\ufe0f\U000e0100-\U000e01ef]*[^\W\d_])"
+    r"|:(?=//)"
+)
+
+
+def _is_visible(text: str) -> bool:
+    """Whether any character is a letter, number, punctuation or symbol."""
+    return any(unicodedata.category(char)[0] in "LNPS" for char in text)
+
+
+def safe_display_name(
+    value: str | None, fallback: str, *, split_addresses: bool = True
+) -> str:
     """Render a user-supplied name safe to show a recipient.
 
-    Strips control characters, collapses internal whitespace to single
-    spaces, and truncates to :data:`DISPLAY_NAME_MAX` characters with an
-    ellipsis. Anything left empty becomes ``fallback``.
+    Strips control and invisible characters, collapses internal whitespace to
+    single spaces, puts a space into domain names and ``scheme://``, and
+    truncates to :data:`DISPLAY_NAME_MAX` characters with an ellipsis. A name
+    with nothing visible left becomes ``fallback``.
+
+    The space is there because a mail client can turn a bare ``evil.com`` into a
+    link, and a link in our email reads as ours. It also changes honest names
+    with a full stop inside ("Node. js"), which is the accepted cost. Pass
+    ``split_addresses=False`` only for the recipient's own name: usernames come
+    from email addresses, so "john.smith" is common, and nobody else chose it.
     """
     if not value:
         return fallback
-    cleaned = " ".join(_CONTROL_CHARS.sub(" ", value).split())
-    if not cleaned:
+    cleaned = " ".join(_CONTROL_CHARS.sub(" ", _WITHIN_WORD.sub("", value)).split())
+    if not _is_visible(cleaned):
         return fallback
+    if split_addresses:
+        cleaned = _LINK_JOINT.sub(r"\g<0> ", cleaned)
     if len(cleaned) > DISPLAY_NAME_MAX:
         cleaned = cleaned[: DISPLAY_NAME_MAX - 1].rstrip() + "…"
     return cleaned

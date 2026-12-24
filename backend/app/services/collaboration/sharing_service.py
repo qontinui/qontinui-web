@@ -423,7 +423,9 @@ class SharingService:
             # The page that lists the user's projects; `/projects` has no page.
             project_url = f"{settings.FRONTEND_URL}/tools/visual-automation"
             context = {
-                "recipient_name": safe_display_name(to_name, "there"),
+                "recipient_name": safe_display_name(
+                    to_name, "there", split_addresses=False
+                ),
                 "project_name": safe_display_name(project_name, "a project"),
                 "shared_by": safe_display_name(shared_by_name, "Someone"),
                 "permission": permission_level,

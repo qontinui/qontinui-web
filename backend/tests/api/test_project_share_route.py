@@ -148,6 +148,20 @@ async def test_sharing_a_project_emails_the_recipient_its_name_and_link(
 
 
 @pytest.mark.asyncio
+async def test_a_project_named_like_a_web_address_is_not_a_link_in_the_email(
+    async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    result = await _share(
+        async_db_session, monkeypatch, project_name="Sign in at evil.com"
+    )
+
+    kwargs = result.send_email.await_args.kwargs
+    for part in (kwargs["html_body"], kwargs["text_body"]):
+        assert "Sign in at evil. com" in part
+        assert "evil.com" not in part
+
+
+@pytest.mark.asyncio
 async def test_a_recipient_who_turned_share_emails_off_gets_only_the_notification(
     async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ):

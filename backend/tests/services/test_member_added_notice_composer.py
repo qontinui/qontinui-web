@@ -226,11 +226,11 @@ class TestTheTenantNameIsAttackerControlled:
             for bad in ("\r", "\x00", "\u2028", "\u2029"):
                 assert bad not in value, f"{name} kept {bad!r}"
         # Internal whitespace collapses, so the name reads as one line.
-        assert "Acme Bcc: victim@example.com Ops" in kwargs["html_body"]
+        assert "Acme Bcc: victim@example. com Ops" in kwargs["html_body"]
 
     #: EVERY member of the sanitiser's character class outside the C0/C1
-    #: control ranges — the bidi-formatting and zero-width characters it
-    #: exists for, plus the two line/paragraph separators. Completeness is
+    #: control ranges — the bidi-formatting, zero-width and blank characters
+    #: it exists for, plus the two line/paragraph separators. Completeness is
     #: the point: the first version of the sanitiser let the whole bidi and
     #: zero-width group through while stripping only the controls, and the
     #: first version of this table omitted U+2029 entirely, leaving the one
@@ -264,6 +264,23 @@ class TestTheTenantNameIsAttackerControlled:
         ("\u2068", "FIRST STRONG ISOLATE"),
         ("\u2069", "POP DIRECTIONAL ISOLATE"),
         ("\ufeff", "ZERO WIDTH NO-BREAK SPACE"),
+        ("\u2065", "UNASSIGNED, INVISIBLE"),
+        ("\u206a", "INHIBIT SYMMETRIC SWAPPING"),
+        ("\u206b", "ACTIVATE SYMMETRIC SWAPPING"),
+        ("\u206c", "INHIBIT ARABIC FORM SHAPING"),
+        ("\u206d", "ACTIVATE ARABIC FORM SHAPING"),
+        ("\u206e", "NATIONAL DIGIT SHAPES"),
+        ("\u206f", "NOMINAL DIGIT SHAPES"),
+        ("\u00ad", "SOFT HYPHEN"),
+        ("\u034f", "COMBINING GRAPHEME JOINER"),
+        ("\u115f", "HANGUL CHOSEONG FILLER"),
+        ("\u1160", "HANGUL JUNGSEONG FILLER"),
+        ("\u3164", "HANGUL FILLER"),
+        ("\uffa0", "HALFWIDTH HANGUL FILLER"),
+        ("\u2800", "BRAILLE PATTERN BLANK"),
+        # The TAG block is 128 code points; its two ends stand for it.
+        ("\U000e0000", "TAG BLOCK, FIRST"),
+        ("\U000e007f", "TAG BLOCK, LAST"),
     )
 
     @pytest.mark.parametrize(("char", "label"), INVISIBLE)
