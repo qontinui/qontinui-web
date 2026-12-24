@@ -17,7 +17,11 @@ import {
   useResourceRecord,
 } from "@/components/overview/editing/useResource";
 import { slugify } from "@/components/overview/wiki-links";
-import type { ReportView } from "@/components/overview/blocks/ReportContext";
+import {
+  failureOf,
+  type ReportFailure,
+  type ReportView,
+} from "@/components/overview/blocks/ReportContext";
 import type { ReportRecord } from "../_lib/reports";
 
 export type ReportPageState =
@@ -85,7 +89,7 @@ export function useReportPage(
 
 export type ReportViewState =
   | { state: "loading" }
-  | { state: "error"; message: string }
+  | ReportFailure
   | { state: "ready"; view: ReportView };
 
 /**
@@ -112,10 +116,7 @@ export function useReportView(
         live &&
         setHeld({
           id: reportId,
-          result: {
-            state: "error",
-            message: err instanceof Error ? err.message : String(err),
-          },
+          result: failureOf(err),
         })
     );
     return () => {
@@ -130,10 +131,7 @@ export function useReportView(
     } catch (err) {
       setHeld({
         id: reportId,
-        result: {
-          state: "error",
-          message: err instanceof Error ? err.message : String(err),
-        },
+        result: failureOf(err),
       });
     }
   }, [reportId]);
