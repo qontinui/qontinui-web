@@ -1402,7 +1402,7 @@ class TestHttpSurface:
         """Create a row citing ``success_metric/a``; return the same payload
         WITHOUT the ``intent_refs`` key, and the row's id."""
         payload = _payload(kind="diagnostic", body="stable body")
-        payload.pop("intent_refs", None)
+        assert "intent_refs" not in payload
         created = await client.post(
             API_PREFIX, json={**payload, "intent_refs": ["success_metric/a"]}
         )
@@ -1453,6 +1453,28 @@ class TestHttpSurface:
         assert stored == ["success_metric/a"]
         assert filtered == [artifact_id]
 
+    async def test_a_scanner_status_correction_keeps_the_stored_list(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """The scanner's own request shape: heuristic kind, same body, a moved
+        ``status`` and no ``intent_refs``. The status lands, the list stays."""
+        payload, artifact_id = await self._create_cited(client)
+
+        rescanned = await client.post(
+            API_PREFIX,
+            json={**payload, "kind_is_heuristic": True, "status": "shipped"},
+        )
+        assert rescanned.status_code == 200, rescanned.text
+        assert rescanned.json()["changed"] is True
+        artifact = rescanned.json()["artifact"]
+        assert artifact["id"] == artifact_id
+        assert artifact["status"] == "shipped"
+        assert artifact["current_version"] == 1
+
+        stored, filtered = await self._stored_and_filtered(client, artifact_id)
+        assert stored == ["success_metric/a"]
+        assert filtered == [artifact_id]
+
     async def test_an_explicit_empty_intent_refs_clears_the_list(
         self, client: httpx.AsyncClient
     ) -> None:
@@ -1482,7 +1504,7 @@ class TestHttpSurface:
         self, client: httpx.AsyncClient
     ) -> None:
         payload = _payload(kind="diagnostic", body="uncited")
-        payload.pop("intent_refs", None)
+        assert "intent_refs" not in payload
         created = await client.post(API_PREFIX, json=payload)
         assert created.status_code == 201, created.text
 
