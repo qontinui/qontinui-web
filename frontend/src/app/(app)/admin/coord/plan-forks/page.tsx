@@ -55,7 +55,7 @@
  */
 
 import { useCallback, useMemo, useState } from "react";
-import { GitFork, Tags } from "lucide-react";
+import { GitFork, Tags, Users } from "lucide-react";
 import {
   HealthStrip,
   RecordDetail,
@@ -81,11 +81,13 @@ import {
   deriveForkHealth,
   describeContentFork,
   describeKindFork,
+  describeTenantContest,
   kindForkKey,
   orderVariants,
   orphanVariantIds,
   shortDigest,
   variantOrigin,
+  type ContestedTenantRow,
   type DivergentGroup,
   type DivergentResponse,
   type DivergentVariant,
@@ -313,6 +315,58 @@ function KindForkRow({
   );
 }
 
+function TenantContestRow({
+  row,
+  expanded,
+  onToggle,
+}: {
+  row: ContestedTenantRow;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const status = describeTenantContest();
+  return (
+    <RecordRow
+      data-testid="coord-fork-tenant-row"
+      rowKey={row.id}
+      expanded={expanded}
+      onToggle={onToggle}
+      attention={status.attention}
+      identity={<Users className="h-3.5 w-3.5" aria-hidden="true" />}
+      label={
+        <span title={`${row.kind} / ${row.slug}`}>
+          <span className="font-mono">{row.slug}</span>
+          <span className="text-muted-foreground"> · {row.kind}</span>
+        </span>
+      }
+      status={<StatusBadge status={status} palette={FORK_PALETTE} />}
+      reason={status.reason}
+      reasonTestId="coord-fork-tenant-reason"
+    >
+      <RecordDetail
+        data-testid="coord-fork-tenant-detail"
+        why={
+          <div className="text-xs">
+            <span className="text-muted-foreground">Why: </span>
+            <span className="text-foreground/90">{status.reason}</span>
+          </div>
+        }
+        raw={
+          <div className="font-mono text-[10px] text-muted-foreground/60 space-y-0.5">
+            <div>id: {row.id}</div>
+            <div>source_repo: {row.source_repo ?? "null"}</div>
+            <div>last writing tenant: {row.tenant_id ?? "null"}</div>
+            <div>tenant_source: {row.tenant_source}</div>
+            <div title={absoluteTime(row.updated_at)}>
+              updated: {relativeTime(row.updated_at)}
+            </div>
+          </div>
+        }
+      />
+    </RecordRow>
+  );
+}
+
 export default function CoordPlanForksPage() {
   const [data, setData] = useState<DivergentResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -516,6 +570,62 @@ export default function CoordPlanForksPage() {
           renderRow={(group, ctx) => (
             <KindForkRow
               group={group}
+              expanded={ctx.expanded}
+              onToggle={ctx.onToggle}
+            />
+          )}
+        />
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-sm font-medium">
+          Tenant contests{" "}
+          <span
+            className="text-muted-foreground font-normal"
+            data-testid="coord-fork-tenant-total"
+          >
+            ({census?.contestedTotal ?? "–"})
+          </span>
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          One row that two coord tenants both wrote. A row names the tenant on
+          the writing credential, which is not proof of who owns the plan.
+        </p>
+        {census !== null &&
+          census.contestedTotal !== null &&
+          census.contestedTotal > census.contested.length && (
+            <p
+              className="text-xs text-muted-foreground"
+              data-testid="coord-fork-tenant-truncated"
+            >
+              Showing {census.contested.length} of {census.contestedTotal}.
+            </p>
+          )}
+        <RecordList
+          items={census?.contested ?? []}
+          itemKey={(r) => r.id}
+          loaded={loaded || readFailed}
+          skeletonRows={1}
+          empty={
+            <p
+              className="text-sm text-muted-foreground italic"
+              data-testid="coord-fork-tenant-empty"
+            >
+              {census === null
+                ? "Could not read the fork list — whether two tenants share a row is unknown."
+                : readFailed
+                  ? "No contested row at the last good read — whether one exists now is unknown."
+                  : census.contestedUnstated ||
+                      census.unattributedTotal === null
+                    ? "The route did not say whether two tenants share a row — unknown, not none."
+                    : census.unattributedTotal > 0
+                      ? `No contested row recorded, but ${census.unattributedTotal} rows have no tenant attributed — unknown for those.`
+                      : "No row is recorded as written by two tenants."}
+            </p>
+          }
+          renderRow={(row, ctx) => (
+            <TenantContestRow
+              row={row}
               expanded={ctx.expanded}
               onToggle={ctx.onToggle}
             />

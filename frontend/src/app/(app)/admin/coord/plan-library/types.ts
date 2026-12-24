@@ -191,6 +191,10 @@ export interface WorkArtifactSummary {
   intent_refs: string[];
   authored_at: string | null;
   captured_by: string;
+  /** The coord tenant on the writing credential; `null` when unattributed. */
+  tenant_id: string | null;
+  /** How `tenant_id` was established; `ambiguous` = two tenants wrote it. */
+  tenant_source: string;
   current_version: number;
   created_at: string;
   updated_at: string;
