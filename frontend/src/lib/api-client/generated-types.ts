@@ -35762,10 +35762,7 @@ export interface components {
             created_at: string;
             /** Git Checkpoint */
             git_checkpoint: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
+            /** Id */
             id: string;
             /** Iteration */
             iteration: number;
@@ -40951,10 +40948,7 @@ export interface components {
             created_at: string;
             /** Git Checkpoint */
             git_checkpoint: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
+            /** Id */
             id: string;
             /** Iteration */
             iteration: number;
@@ -102697,8 +102691,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 automation_id: string;
+                task_run_id: string;
             };
             cookie?: never;
         };
@@ -102802,8 +102796,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 question_id: string;
+                task_run_id: string;
             };
             cookie?: never;
         };
@@ -102911,8 +102905,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 finding_id: string;
+                task_run_id: string;
             };
             cookie?: never;
         };
@@ -102947,8 +102941,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 finding_id: string;
+                task_run_id: string;
             };
             cookie?: never;
         };
@@ -103049,8 +103043,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 session_number: number;
+                task_run_id: string;
             };
             cookie?: never;
         };
@@ -103085,8 +103079,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 checkpoint_id: string;
+                task_run_id: string;
             };
             cookie?: never;
         };

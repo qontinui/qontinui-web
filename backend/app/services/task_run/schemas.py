@@ -259,7 +259,8 @@ class TaskRunFindingResponse(BaseModel):
 class DeferredQuestionResponse(BaseModel):
     """Response for a deferred question."""
 
-    id: UUID
+    # Not always a UUID: the runner names its questions ``dq-<uuid>``.
+    id: str
     task_run_id: UUID
     iteration: int
     question: str
