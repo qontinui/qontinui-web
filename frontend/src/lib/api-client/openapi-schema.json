@@ -98337,7 +98337,7 @@
         ]
       },
       "put": {
-        "description": "Set the caller's auto-enrollment policy, creating the row on first write.\n\n``target_environment_id`` must be an environment the caller OWNS. The\ncolumn carries no FK (it is a soft reference, matching\n``machines.environment_id``), so nothing at the database level stops a\nforeign or dangling id from being stored \u2014 and the engine already treats\none defensively, falling back to the single-environment rule. That defence\nis a backstop for rows written before this route existed, not a licence to\nwrite bad ones: a stored id that silently never resolves is exactly the\nquiet no-op this phase exists to eliminate, so it is rejected here.\n\nCross-owner ids resolve to 404, not 403, so this route cannot be used to\nprobe which environment ids exist.",
+        "description": "Set the caller's auto-enrollment policy, creating the row on first write.\n\n``target_environment_id`` must be an environment the caller OWNS. The\ncolumn carries no FK (it is a soft reference), so nothing at the database level stops a\nforeign or dangling id from being stored \u2014 and the engine already treats\none defensively, falling back to the single-environment rule. That defence\nis a backstop for rows written before this route existed, not a licence to\nwrite bad ones: a stored id that silently never resolves is exactly the\nquiet no-op this phase exists to eliminate, so it is rejected here.\n\nCross-owner ids resolve to 404, not 403, so this route cannot be used to\nprobe which environment ids exist.",
         "operationId": "api_v1_devenv_auto_enroll_policy_put",
         "requestBody": {
           "content": {
