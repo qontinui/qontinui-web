@@ -2013,6 +2013,35 @@ shipped silently:
 | **A hollow red status dot**             | `operations/CiRepoStrip.tsx` (`dotClass`), from `console/statusRow.tsx` (`AUTHOR_DOT_RING`) | A repo whose deploy is red gets a red RING where a red main gets the filled `ATTENTION_DOT_CLASS.author` dot. Both are `author`: nothing clears a red deploy but a fix, so it is never amber. The badge beside it reads `✕ deploy: red`, never `✕ main: red`, because the wording table, not the verdict's name, decides a badge's subject. The ring's red comes from `statusRow`, like every dot's red and amber (§4.1).                                                                                                                                                  | R3 gives the hue by whose move it is, and §4.1 the glyph. Neither covers two `author` states that must not be mistaken for each other on a dot too small for words: a red main counts toward merging, and a red deploy does not. The ring is the only difference in shape, and it always sits beside words that say which. |
 | **A deploy row in the red-main banner** | `components/admin/coord/RedMainBanner.tsx`                                                  | One poll reads `red_main` and `deploy_red` alerts. A deploy row takes the red main's row treatment whatever coord's `blocks_merging` says, and only its words differ: still counted toward main-red (worded as a red main, never as a land freeze), "this deploy failure does not block merges", or no merge claim at all. It has no dashed edge: §4.1 gives dashed to the calm `none` family and §3.12 to "provisional", and a red deploy is neither. Beside its repo's red-main row, sorted below it, it points at that row ("the red main above") without restating it. | The banner carried one kind. R3 makes the hue the same for both kinds, since someone must act on either, so the difference is carried by words, which R8 already requires to be plain. Writing it down stops the next author reaching for a second look (a dashed or darker row) to say "does not block merges".           |
 
+### 3.19 The index of a list longer than its first screen — recorded under §6.4
+
+`/digital-twin`'s Completeness tab lists every sub-space as a cell, by tier,
+and most of them lie below the first screen at every supported size. The page
+reaches them with one control (`digital-twin/_components/SubspaceIndex.tsx`,
+plan `2026-12-23-digital-twin-first-screen-reachability`), a shape this guide
+did not have:
+
+- **The control stands on the page's fixed row, not in the scrolling pane.**
+  "All parts" is beside the tabs, so it is in place on every tab at any scroll
+  position. Its text is constant: it carries no count and no state, because a
+  signal belongs to the strip (R1), and it takes the row's own height, so R9
+  still holds.
+- **The index repeats the list, and removes nothing from it.** Every row,
+  once, by its full name in alphabetical order, each with the dot and the
+  status word its cell shows, from one component
+  (`SubspaceNameStatus.tsx`). It is dated, and it says when it is not a
+  current reading.
+- **One dialog at a time.** A press on an entry closes the index and opens
+  that row's detail in the drawer the list itself uses. R5's detail in place
+  does not apply: the row it would expand is not on the screen.
+- **The focus comes back.** Closing the index, or a detail opened from it,
+  returns the focus to the control, and closing a detail opened from the list
+  returns it to what opened it, or to the strip when that has gone.
+
+The same strip shows the other half of R1: beside a count that leaves some rows
+out ("11/16"), it names the rows left out, each a press away from its detail,
+from the function that counts them. The names cannot disagree with the number.
+
 ---
 
 ## 4. The attention palette
