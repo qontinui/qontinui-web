@@ -378,12 +378,7 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
     if (presetId === "custom") return;
     const preset = MODEL_PRESETS.find((p) => p.id === presetId);
     if (preset) {
-      updateWorkflow({
-        modelOverrides:
-          Object.keys(preset.overrides).length > 0
-            ? preset.overrides
-            : undefined,
-      });
+      updateWorkflow({ modelOverrides: preset.overrides });
     }
   };
 
