@@ -23,7 +23,11 @@ from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
-from app.core.log_sanitizer import is_unlogged_caller_path, redact_path_credentials
+from app.core.log_sanitizer import (
+    is_unlogged_caller_path,
+    redact_path,
+    redact_path_credentials,
+)
 from app.core.logging_helpers import log_error, log_request
 
 logger = structlog.get_logger(__name__)
@@ -169,7 +173,7 @@ def _velocity_route(request: Request) -> str:
     template = getattr(request.scope.get("route"), "path", None)
     if isinstance(template, str):
         return template
-    return redact_path_credentials(request.url.path)
+    return redact_path(request.url.path)
 
 
 class LoggingMiddleware(BaseHTTPMiddleware):

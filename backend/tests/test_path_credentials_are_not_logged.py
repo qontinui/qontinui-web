@@ -2,7 +2,7 @@
 backend writes carries it.
 
 A redeem's pair code is still redeemable after a refused redeem or one that
-failed at coord, and an Expo push token never expires. Plan
+failed at coord, and an Expo push token sends notifications to its device. Plan
 ``2026-12-19-credentials-in-request-paths-and-bound-values-reach-qontinui-webs-own-logs``,
 D1 to D4. The Sentry half is in ``test_client_telemetry.py``.
 """
@@ -22,7 +22,7 @@ import pytest
 import structlog
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
-from uvicorn.logging import AccessFormatter
+from uvicorn.logging import AccessFormatter, DefaultFormatter
 from uvicorn.protocols.utils import get_path_with_query_string
 
 from app.config.logging_config import sanitize_event_dict
@@ -65,6 +65,11 @@ _UNREGISTER = "/api/v1/devices/push-devices/ExponentPushToken[zz-sentinel-push-4
             json.dumps({"path": f"{_CODES}/{_CODE}"}),
             json.dumps({"path": f"{_CODES}/{REDACTED_VALUE}"}),
         ),
+        # What a decoded path can hold.
+        (f"{_CODES}/ {_CODE}/redeem", f"{_CODES}/{REDACTED_VALUE}/redeem"),
+        (f"{_CODES}/'{_CODE}'/redeem", f"{_CODES}/{REDACTED_VALUE}/redeem"),
+        (f"{_CODES}/ZZ Q7PK/redeem", f"{_CODES}/{REDACTED_VALUE}/redeem"),
+        (f"/Pair-Codes/{_CODE}/redeem", f"/Pair-Codes/{REDACTED_VALUE}/redeem"),
         # The collection routes, and any other path, are left as they are.
         (_CODES, _CODES),
         (f"{_CODES}/", f"{_CODES}/"),
@@ -74,6 +79,24 @@ _UNREGISTER = "/api/v1/devices/push-devices/ExponentPushToken[zz-sentinel-push-4
 )
 def test_a_path_credential_is_redacted_in_every_form(text: str, expected: str) -> None:
     assert log_sanitizer.redact_path_credentials(text) == expected
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [_CODE, f" {_CODE}", f"'{_CODE}'", f'"{_CODE}', f"\\{_CODE}", "ZZ Q7PK"]
+    + [f"?{_CODE}", f"#{_CODE}", f"\xa0{_CODE}", f"x/{_CODE}", f"\n{_CODE}"],
+)
+@pytest.mark.parametrize("end", ["/redeem", "", "/", "//redeem/"])
+def test_a_request_path_keeps_nothing_of_its_credential(sent: str, end: str) -> None:
+    path = f"{_CODES}/{sent}{end}"
+    assert log_sanitizer.redact_path(path) == f"{_CODES}/{REDACTED_VALUE}{end}"
+    event = sanitize_event_dict(None, "info", {"event": "e", "path": path})
+    assert event["path"] == f"{_CODES}/{REDACTED_VALUE}{end}"
+
+
+def test_a_path_with_no_credential_is_kept() -> None:
+    for path in (_CODES, f"{_CODES}/", "/api/v1/devices/abc/redeem", ""):
+        assert log_sanitizer.redact_path(path) == path
 
 
 def test_redacting_a_value_copies_it() -> None:
@@ -99,9 +122,12 @@ def test_the_log_processor_redacts_every_field() -> None:
             "stack": f"Stack: {path}",
             "paths": [path],
             "nested": {"path": path},
+            "error": RuntimeError(path),
+            "url": httpx.URL(f"http://test{path}"),
+            "by_path": {path: 1},
         },
     )
-    assert "zz-sentinel" not in json.dumps(event)
+    assert "zz-sentinel" not in json.dumps(event, default=repr)
     assert event["event"] == f"failed {_DEVICES}/{REDACTED_VALUE}"
 
 
@@ -123,14 +149,15 @@ def written(
 ) -> Iterator[dict[str, Any]]:
     """What a request makes this backend write: ``log``, every line rendered by
     the formatter ``configure_logging`` installed; ``access``, uvicorn's own
-    line; ``velocity``, each velocity entry."""
+    line; ``uvicorn``, its traceback of an exception; ``velocity``, each velocity
+    entry."""
     root = logging.getLogger()
     formatter = next(
         h.formatter
         for h in root.handlers
         if isinstance(h.formatter, structlog.stdlib.ProcessorFormatter)
     )
-    log, access = io.StringIO(), io.StringIO()
+    log, access, uvicorn = io.StringIO(), io.StringIO(), io.StringIO()
     log_handler, access_handler = (
         logging.StreamHandler(log),
         logging.StreamHandler(access),
@@ -144,13 +171,27 @@ def written(
     monkeypatch.setattr(logging_middleware, "_write_velocity_entry", velocity.append)
     monkeypatch.setattr(access_logger, "level", logging.INFO)
     monkeypatch.setattr(access_logger, "disabled", False)
+    # uvicorn's own handler, with the formatter it is given by default.
+    error_logger = logging.getLogger("uvicorn.error")
+    error_handler = logging.StreamHandler(uvicorn)
+    error_handler.setFormatter(
+        DefaultFormatter("%(levelprefix)s %(message)s", use_colors=False)
+    )
+    monkeypatch.setattr(error_logger, "disabled", False)
     root.addHandler(log_handler)
     access_logger.addHandler(access_handler)
+    error_logger.addHandler(error_handler)
     try:
-        yield {"log": log, "access": access, "velocity": velocity}
+        yield {
+            "log": log,
+            "access": access,
+            "uvicorn": uvicorn,
+            "velocity": velocity,
+        }
     finally:
         root.removeHandler(log_handler)
         access_logger.removeHandler(access_handler)
+        error_logger.removeHandler(error_handler)
 
 
 def _failure(kind: str, path: str) -> Exception | None:
@@ -183,7 +224,14 @@ async def _call(method: str, path: str, failure: Exception | None) -> int:
 
     async def recording(scope: Any, receive: Any, send: Any) -> None:
         scopes.append(scope)
-        await app(scope, receive, send)
+        try:
+            await app(scope, receive, send)
+        except Exception:
+            # As uvicorn does with an exception the app raised again.
+            logging.getLogger("uvicorn.error").exception(
+                "Exception in ASGI application\n"
+            )
+            raise
 
     overrides = {
         get_async_db: db,
@@ -271,8 +319,10 @@ async def test_neither_route_writes_its_credential_to_any_line(
     assert access.startswith(f'"{method} {path.partition("/devices")[0]}/devices/')
     (entry,) = written["velocity"]
     assert entry["attributes"]["http.route"] == template
+    uvicorn = written["uvicorn"].getvalue()
+    assert ("broke while serving" in uvicorn) == (line == "unhandled_exception")
     # ... and none of them names the credential.
-    for text in (log, access, json.dumps(entry)):
+    for text in (log, access, uvicorn, json.dumps(entry)):
         assert credential not in text
 
 
@@ -290,7 +340,10 @@ async def test_a_served_unregister_writes_its_token_to_no_line(
         assert text and "zz-sentinel" not in text
 
 
-@pytest.mark.parametrize("path", [f"{_CODES}/{_CODE}", f"{_CODES}//{_CODE}/redeem"])
+@pytest.mark.parametrize(
+    "path",
+    [f"{_CODES}/{_CODE}", f"{_CODES}//{_CODE}/redeem", f"{_CODES}/%20{_CODE}"],
+)
 @pytest.mark.asyncio
 async def test_a_malformed_redeem_writes_its_code_to_no_line(
     written: dict[str, Any], path: str

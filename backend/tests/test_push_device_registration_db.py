@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import uuid4
@@ -120,6 +121,8 @@ async def test_two_concurrent_registrations_of_one_token_both_succeed(
                 await first.flush()
                 wrote.set()
                 for _ in range(200):
+                    # Snapshotted once per transaction, so cleared for each poll.
+                    await watcher.execute(text("SELECT pg_stat_clear_snapshot()"))
                     if await watcher.scalar(
                         text(
                             "SELECT count(*) FROM pg_stat_activity "
@@ -159,6 +162,9 @@ async def test_two_concurrent_registrations_of_one_token_both_succeed(
     assert (row.user_id, row.platform, row.device_name) == (users[1].id, "ios", "two")
     logged = lines.getvalue()
     assert logged.count("push_device_registered") == 2
+    # The second registration took over the first one's row.
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", logged)
+    assert re.findall(r"created\W+(true|false)", plain, re.I) == ["True", "False"]
     assert token not in logged
 
 
