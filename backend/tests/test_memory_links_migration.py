@@ -140,7 +140,7 @@ def _kind_check_def(engine: Engine) -> str:
 def test_coord_memory_links_idempotent_roundtrip() -> None:
     """upgrade → downgrade → upgrade leaves the schema in the same shape."""
     admin_url = _admin_database_url()
-    assert admin_url, "DATABASE_URL must be set or default to qontinui_test"
+    assert admin_url, "no admin URL: conftest.py sets DATABASE_URL"
     parent_revision = _parent_revision_id()
 
     temp_db_name = f"coord_memory_links_test_{uuid.uuid4().hex[:12]}"
