@@ -1,7 +1,7 @@
 """coord.dependency_census + coord.dependency_advisories — the dependency-advisory store
 
 Revision ID: depcensus_01
-Revises: ci_job_res_02
+Revises: coord_foldhist_01_dossier_head_history
 Create Date: 2026-11-04
 
 Phase 3 of plan ``2026-11-02-rust-advisories-have-no-fleet-consumer``.
@@ -40,8 +40,11 @@ Keyed ``(tenant_id, repo, ecosystem, advisory_id, package)``. One advisory can
 hit several crates, and re-observing a hit updates its row in place rather than
 adding one.
 
-* ``version`` is the version currently in the lock, rewritten on every
-  re-observation; ``patched`` is the advisory's patched ranges verbatim (an
+* ``version``: The locked versions carrying this advisory for this package:
+  sorted, de-duplicated, joined with ', '. Rewritten on every re-observation.
+  One lock can hold several versions of a crate, and the key has no version, so
+  they share the row.
+* ``patched`` is the advisory's patched ranges verbatim (an
   empty array means no fix is published).
 * ``first_seen_at`` / ``last_seen_at`` bracket the observations.
   ``resolved_at`` is set when a census that READ the repo no longer sees the
@@ -60,7 +63,7 @@ comment says so), so a stale ``updated_at`` means coord did not write the row.
 
 ``down_revision`` is the repo's single alembic head on ``origin/main`` at
 authoring time (``scripts/ci/count_alembic_heads.py``: ``HEAD_COUNT=1``,
-``HEAD=ci_job_res_02``, ``5b2803fb5``). coord re-points it at land time if a
+``HEAD=coord_foldhist_01_dossier_head_history``, ``3cd6bca32``). coord re-points it at land time if a
 sibling lands first; the companion test reads it at runtime.
 
 ## Two-repo ordering — this schema half lands FIRST
@@ -85,7 +88,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "depcensus_01"
-down_revision: str | Sequence[str] | None = "ci_job_res_02"
+down_revision: str | Sequence[str] | None = "coord_foldhist_01_dossier_head_history"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -190,7 +193,7 @@ def upgrade() -> None:
     op.execute(
         """
         COMMENT ON COLUMN coord.dependency_advisories.version IS
-            'The version currently in the lock, rewritten on every re-observation.'
+            'The locked versions carrying this advisory for this package: sorted, de-duplicated, joined with '', ''. Rewritten on every re-observation.'
         """
     )
     op.execute(
