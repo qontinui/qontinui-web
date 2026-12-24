@@ -34,6 +34,7 @@ from app.api.v1.endpoints import projects as projects_endpoint
 from app.api.v1.endpoints import users as users_endpoint
 from app.crud import project as project_crud
 from app.crud.user import delete_user
+from app.crud.variable import delete_variable
 from app.main import app
 from app.models.ai_prompt import AIPromptTemplate
 from app.models.audit_log import AuditLog
@@ -62,6 +63,11 @@ from app.models.storage_usage import StorageUsage
 from app.models.training_job import TrainingJob
 from app.models.ui_bridge_state import UIBridgeStateConfig
 from app.models.user import User
+from app.models.workflow_variable import (
+    VariableHistory,
+    VariableScope,
+    WorkflowVariable,
+)
 from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_run import ExecutionRunRepository
 from app.services.execution_run_service import ExecutionRunService
@@ -341,6 +347,50 @@ async def test_a_project_that_was_shared_locked_commented_and_trained_is_deleted
     await _delete_project(session_factory, project)
 
     for row in rows:
+        assert not await _exists(session_factory, type(row), row.id), type(row)
+
+
+async def _add_workflow_variable(
+    session_factory: SessionFactory, project: Project
+) -> WorkflowVariable:
+    variable = WorkflowVariable(
+        id=uuid.uuid4().hex,
+        project_id=project.id,
+        name="v",
+        scope=VariableScope.GLOBAL,
+        history=[VariableHistory(old_value=1, new_value=2)],
+    )
+    await _add(session_factory, variable)
+    return variable
+
+
+@pytest.mark.asyncio
+async def test_a_project_is_deleted_with_its_workflow_variables(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    variable = await _add_workflow_variable(session_factory, project)
+
+    await _delete_project(session_factory, project)
+
+    for row in (variable, variable.history[0]):
+        assert not await _exists(session_factory, type(row), row.id), type(row)
+
+
+@pytest.mark.asyncio
+async def test_a_workflow_variable_is_deleted_with_its_history(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    variable = await _add_workflow_variable(session_factory, project)
+
+    async with session_factory() as session:
+        stored = await session.get_one(WorkflowVariable, variable.id)
+        await delete_variable(session, stored)
+
+    for row in (variable, variable.history[0]):
         assert not await _exists(session_factory, type(row), row.id), type(row)
 
 

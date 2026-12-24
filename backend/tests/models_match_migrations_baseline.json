@@ -78,9 +78,6 @@
     "index ix_usage_metrics_timestamp btree (\"timestamp\"): only in the migrations"
   ],
   "auth.users": [
-    "column created_at: type is timestamp without time zone in the migrations, timestamp with time zone in the model",
-    "column last_login_at: type is timestamp without time zone in the migrations, timestamp with time zone in the model",
-    "column updated_at: type is timestamp without time zone in the migrations, timestamp with time zone in the model",
     "index ix_auth_users_automation_streaming_enabled btree (automation_streaming_enabled): only in the model",
     "index ix_auth_users_email unique btree (email): only in the model",
     "index ix_auth_users_last_login_at btree (last_login_at): only in the model",
@@ -659,8 +656,7 @@
   ],
   "project.project_annotation_states": [
     "index ix_project_annotation_states_project_id btree (project_id): only in the migrations",
-    "index ix_project_project_annotation_states_project_id unique btree (project_id): only in the model",
-    "unique project_annotation_states_project_id_key (project_id): only in the migrations"
+    "index ix_project_project_annotation_states_project_id unique btree (project_id): only in the model"
   ],
   "project.project_comments": [
     "index ix_project_comments_action_id btree (action_id): only in the migrations",
@@ -819,7 +815,6 @@
     "index ix_render_logs_session_id btree (session_id): only in the migrations"
   ],
   "project.scheduled_workflow_runs": [
-    "foreign key (workflow_id) -> project.unified_workflows.id ON DELETE CASCADE: only in the model",
     "index ix_project_scheduled_workflow_runs_next_fire_at btree (next_fire_at): only in the model",
     "index ix_project_scheduled_workflow_runs_user_id btree (user_id): only in the model",
     "index ix_scheduled_workflow_runs_next_fire_at btree (next_fire_at): only in the migrations",
@@ -1206,7 +1201,6 @@
     "index ix_unified_workflows_project_id btree (project_id): only in the migrations"
   ],
   "project.variable_history": [
-    "foreign key (variable_id) -> project.workflow_variables.id: only in the model",
     "index ix_project_variable_history_changed_at btree (changed_at): only in the model",
     "index ix_project_variable_history_variable_id btree (variable_id): only in the model",
     "index ix_project_variable_history_workflow_run_id btree (workflow_run_id): only in the model",
@@ -1241,8 +1235,6 @@
     "index ix_workflow_phase_configs_user_id btree (user_id): only in the migrations"
   ],
   "project.workflow_variables": [
-    "column created_at: type is timestamp without time zone in the migrations, timestamp with time zone in the model",
-    "column updated_at: type is timestamp without time zone in the migrations, timestamp with time zone in the model",
     "index ix_project_workflow_variables_name btree (name): only in the model",
     "index ix_project_workflow_variables_project_id btree (project_id): only in the model",
     "index ix_project_workflow_variables_scope btree (scope): only in the model",
