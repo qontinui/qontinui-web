@@ -1452,7 +1452,7 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
     });
   });
 
-  it("checks cloud-control out at the one head read for the run, in every job that checks it out", () => {
+  it("checks cloud-control out at the one pin read for the run, in every job that checks it out", () => {
     const users = Object.entries(jobs()).filter(([, job]) =>
       (job.steps ?? []).some(
         (s) => s.with?.repository === "qontinui/qontinui-cloud-control"
@@ -1462,25 +1462,25 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
       expect.arrayContaining(["composed-cloud-build", "unit-composed"])
     );
     for (const [id, job] of users) {
-      expect([job.needs].flat(), id).toContain("cloud-control-head");
+      expect([job.needs].flat(), id).toContain("cloud-control-pin");
       for (const s of job.steps.filter(
         (s) => s.with?.repository === "qontinui/qontinui-cloud-control"
       )) {
         expect(s.with.ref, `${id}: ${s.name}`).toBe(
-          "${{ needs.cloud-control-head.outputs.sha }}"
+          "${{ needs.cloud-control-pin.outputs.sha }}"
         );
       }
     }
-    expect(jobs()["cloud-control-head"].outputs.sha).toBe(
-      "${{ steps.head.outputs.sha }}"
+    expect(jobs()["cloud-control-pin"].outputs.sha).toBe(
+      "${{ steps.pin.outputs.sha }}"
     );
   });
 
-  it("runs the composed build when the head read failed, and reds it before any checkout", () => {
+  it("runs the composed build when the pin read failed, and reds it before any checkout", () => {
     const build = jobs()["composed-cloud-build"];
     expect(build.if).toBe("${{ !cancelled() }}");
     const names = build.steps.map((s) => s.name);
-    const guard = names.indexOf("Require cloud-control's head");
+    const guard = names.indexOf("Require cloud-control's pin");
     expect(names[0]).toBe("Record job start time");
     expect(guard).toBe(1);
     expect(
@@ -1488,9 +1488,9 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
     ).toBeGreaterThan(guard);
     const step = build.steps[guard];
     expect(step.env).toEqual({
-      HEAD_RESULT: "${{ needs.cloud-control-head.result }}",
+      PIN_RESULT: "${{ needs.cloud-control-pin.result }}",
     });
-    expect(step.run).toContain('if [ "$HEAD_RESULT" != "success" ]; then');
+    expect(step.run).toContain('if [ "$PIN_RESULT" != "success" ]; then');
     expect(step.run).toContain(
       "::error title=Composed cloud build has no cloud-control commit::"
     );
