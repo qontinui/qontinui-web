@@ -94,7 +94,11 @@ from pathlib import Path
 #: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``
 #: (1) and ``services/known_issue_service.py`` (4) left with their files. A
 #: deletion, not a conversion.
-BASELINE = 729
+#: 725 (from 729), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 2: six copies of the project and recording 404s in
+#: ``endpoints/recordings.py`` became the two in its access helpers. A
+#: de-duplication, not a conversion.
+BASELINE = 725
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
