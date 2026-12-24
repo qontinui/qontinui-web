@@ -164,12 +164,13 @@ jobs:
         with:
           tools: git curl python3
 
-      # backend/pyproject.toml has path-deps on sibling repos, which
+      # backend/pyproject.toml has a path-dep on qontinui-schemas, which
       # actions/checkout cannot place outside the workspace.
       - name: Checkout sibling repos
         id: siblings
         run: |
           cd "$GITHUB_WORKSPACE/.."
+          rm -rf qontinui-schemas
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
           bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
