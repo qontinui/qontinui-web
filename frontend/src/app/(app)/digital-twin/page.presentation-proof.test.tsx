@@ -324,6 +324,21 @@ async function expectProbeViewsUnknown(
   ).toBeTruthy();
 }
 
+/**
+ * Queries over the open sub-space drawer, once every button on the screen is
+ * known to be inside it. The drawer is modal, so the page behind it is hidden
+ * from assistive technology and a by-role query never returns it. A page-wide
+ * by-NAME query still computes the accessible name of each of the ~75 buttons
+ * back there before dropping them (over a second each on one CPU).
+ */
+function withinDrawer() {
+  const drawer = screen.getByRole("dialog");
+  for (const button of screen.getAllByRole("button")) {
+    expect(drawer).toContainElement(button);
+  }
+  return within(drawer);
+}
+
 /** The ids of the process twin's rows `keep` admits, sorted. */
 function processPartIds(keep: (id: string, queryKind: string) => boolean) {
   return manifest.subspaces
@@ -466,7 +481,7 @@ describe("/digital-twin in presentation mode", () => {
     await user.click(screen.getByTestId("digital-twin-cell-gates"));
     await screen.findByRole("dialog");
     expect(
-      screen.queryByRole("button", { name: /ask the twin about this/i })
+      withinDrawer().queryByRole("button", { name: /ask the twin about this/i })
     ).toBeNull();
     expectPresentationSafe(view);
     await user.keyboard("{Escape}");
@@ -477,7 +492,7 @@ describe("/digital-twin in presentation mode", () => {
     await user.click(screen.getByTestId("digital-twin-cell-delivery"));
     await screen.findByRole("dialog");
     expect(
-      screen.getByRole("button", { name: /open the delivery tab/i })
+      withinDrawer().getByRole("button", { name: /open the delivery tab/i })
     ).toBeEnabled();
     expectPresentationSafe(view);
     await user.keyboard("{Escape}");
@@ -487,7 +502,9 @@ describe("/digital-twin in presentation mode", () => {
     // toggle does not.
     await user.click(screen.getByTestId("digital-twin-cell-schema"));
     await screen.findByTestId("digital-twin-drawer-summary");
-    expect(screen.queryByRole("button", { name: /raw data/i })).toBeNull();
+    expect(
+      withinDrawer().queryByRole("button", { name: /raw data/i })
+    ).toBeNull();
     expectPresentationSafe(view);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
