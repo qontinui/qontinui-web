@@ -2,8 +2,8 @@
 
 /**
  * One of the Costs page's record tables, editable in place through the kit's
- * `RecordTable` — the same contract as the Timeline's milestones, shared by
- * the three tables here.
+ * `RecordTable`: the one component behind its recurring costs, costs and
+ * categories.
  *
  * Every row is its own record, so a change is written as soon as it is made:
  * one create, update or delete per row (`planWrites`), each naming the
@@ -13,7 +13,7 @@
  * Controls are absent for a reader who may not edit.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { ChangeLogPanel } from "@/components/overview/editing/ChangeLogPanel";
 import { ConflictDialog } from "@/components/overview/editing/ConflictDialog";
 import { RecordTable } from "@/components/overview/editing/RecordTable";
@@ -24,6 +24,7 @@ import {
   type WriteSource,
 } from "@/components/overview/editing/api";
 import { cellText } from "@/components/overview/editing/fields";
+import { useFocusAfterRender } from "@/components/overview/editing/focus";
 import { threeWayMerge } from "@/components/overview/editing/merge";
 import { useResourceDescriptor } from "@/components/overview/editing/permissions";
 import type { TableDeclaration } from "@/components/overview/editing/registry";
@@ -31,7 +32,7 @@ import type {
   SaveResult,
   UpdateOptions,
 } from "@/components/overview/editing/useResource";
-import { bodyOf, planWrites } from "../../_lib/costs";
+import { bodyOf, planWrites, type Writes } from "../../_lib/costs";
 
 interface Audited extends VersionedRecord {
   updated_at: string;
@@ -128,6 +129,9 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
   const [pinned, setPinned] = useState<string[][]>([]);
   // The conflict being combined: its row is open in the table's editor.
   const [combining, setCombining] = useState<Overtaken<Rec, Row> | null>(null);
+  const combiningNote = useRef<HTMLDivElement>(null);
+  const combiningId = useId();
+  const focusAfterRender = useFocusAfterRender();
   // Their change can take the row out of `records` (the page's category
   // filter); it stays in the table while it is being combined.
   const held = useMemo(
@@ -204,9 +208,9 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
     }
   };
 
-  const apply = async (next: Row[], how: "edit" | "import") => {
-    setCombining(null);
-    const source: WriteSource = how === "import" ? "import" : "ui";
+  /** `false` when a row breaks a rule: nothing is sent, and an open editor
+   *  (a combined row's too) stays open with what was typed. */
+  const apply = (next: Row[], how: "edit" | "import"): boolean => {
     const plan = planWrites(rows, next, how, writable, matchKey);
     if (rowProblem) {
       const problems: string[] = [];
@@ -219,9 +223,15 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
       }
       if (problems.length > 0) {
         setErrors(problems);
-        return;
+        return false;
       }
     }
+    setCombining(null);
+    void send(plan, how === "import" ? "import" : "ui");
+    return true;
+  };
+
+  const send = async (plan: Writes<Row>, source: WriteSource) => {
     setBusy(true);
     const failures: string[] = [];
     let wrote = false;
@@ -321,16 +331,24 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
     <div className="space-y-3" data-ui-bridge-id={uiBridgeId}>
       {combined && (
         <div
+          ref={combiningNote}
           role="note"
-          className="space-y-1 rounded-md border border-border bg-muted/40 p-2 text-sm"
+          // Focused when the dialog closes, so it is read out and the open
+          // row is the next stop.
+          tabIndex={-1}
+          aria-labelledby={`${combiningId}-text`}
+          aria-describedby={
+            combined.both.length > 0 ? `${combiningId}-both` : undefined
+          }
+          className="space-y-1 rounded-md border border-border bg-muted/40 p-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           data-ui-bridge-id={`${uiBridgeId}.combining`}
         >
-          <p className="text-foreground">
+          <p id={`${combiningId}-text`} className="text-foreground">
             “{label(combined.row)}” is open with your changes on top of theirs.
             What only they changed is kept. Check it, then choose Done.
           </p>
           {combined.both.length > 0 && (
-            <>
+            <div id={`${combiningId}-both`} className="space-y-1">
               <p className="font-medium text-foreground">
                 You both changed these. The editor holds yours:
               </p>
@@ -349,7 +367,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
                     </li>
                   ))}
               </ul>
-            </>
+            </div>
           )}
         </div>
       )}
@@ -359,7 +377,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
         canEdit={canEdit}
         busy={busy}
         rowSchema={descriptor?.schemas.create}
-        onChange={(next, how) => void apply(next, how)}
+        onChange={apply}
         onEditingChange={endCombining}
         reopen={combined}
         uiBridgeId={`${uiBridgeId}.table`}
@@ -403,7 +421,9 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
           // combine, and their version is already in the table.
           onMerge={() => {
             settle();
-            if (pending.kind === "update") setCombining(pending);
+            if (pending.kind !== "update") return;
+            setCombining(pending);
+            focusAfterRender(combiningNote);
           }}
           uiBridgeId={`${uiBridgeId}.conflict`}
         />

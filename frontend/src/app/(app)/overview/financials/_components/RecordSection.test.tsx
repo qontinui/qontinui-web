@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -302,6 +303,53 @@ describe("RecordSection when somebody else saved first", () => {
       patch: { notes: "both notes" },
     });
     expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("keeps the combined row open, as typed, when it breaks a rule", async () => {
+    const server = shared([
+      { ...entry("a", "2026-01-10", "Server"), expects_delivery: true },
+    ]);
+    render(<SharedHarness server={server} />);
+    server.write("a", { expects_delivery: false });
+    edit("Server", { Received: "2026-01-12" });
+    await choose("Combine them myself");
+    type({ Notes: "typed while combining" });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Only a delivered item has a “received” date"
+    );
+    expect(server.sent).toHaveLength(1);
+    expect(screen.getByRole("note")).toBeTruthy();
+    expect(field("Received")).toBe("2026-01-12");
+    expect(field("Notes")).toBe("typed while combining");
+
+    fireEvent.click(screen.getByLabelText("To be delivered"));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(server.store.get("a")).toMatchObject({
+        expects_delivery: true,
+        received_on: "2026-01-12",
+        notes: "typed while combining",
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("moves focus to the note above the reopened row", async () => {
+    const server = start();
+    render(<SharedHarness server={server} />);
+    server.write("a", { vendor: "Theirs Ltd" });
+    edit("Server", { Notes: "my note" });
+    await choose("Combine them myself");
+    // The closing dialog settles focus in a timer of its own.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const note = screen.getByRole("note", {
+      name: /is open with your changes/,
+    });
+    expect(document.activeElement).toBe(note);
   });
 
   it("still combines a row their change filtered out of the table", async () => {
