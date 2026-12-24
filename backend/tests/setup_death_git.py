@@ -393,6 +393,11 @@ def run_pytest_probe(tmp_path: Path, source: str, *extra: str) -> tuple[int, str
             str(PYTEST_INI),
             "--rootdir",
             str(tmp_path),
+            # Without it pytest also collects every parent directory, the shared
+            # temp directory included. On Windows the run then dies when another
+            # process deletes an entry there during the scan.
+            "--confcutdir",
+            str(tmp_path),
             "--noconftest",
             "-p",
             "no:cacheprovider",
@@ -406,6 +411,8 @@ def run_pytest_probe(tmp_path: Path, source: str, *extra: str) -> tuple[int, str
             "CI": "true",
             "GITHUB_ACTIONS": "true",
             "PYTHONDONTWRITEBYTECODE": "1",
+            # Without it Windows cannot open a socket, and pytest dies importing asyncio.
+            **{k: v for k, v in os.environ.items() if k == "SYSTEMROOT"},
         },
         capture_output=True,
         text=True,
