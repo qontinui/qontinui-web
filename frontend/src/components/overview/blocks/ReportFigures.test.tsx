@@ -26,7 +26,7 @@ import {
   fence,
   serveReports,
 } from "./__fixtures__/render";
-import { SLUG, reportView } from "./__fixtures__/reportView";
+import { SLUG, docAt, reportView, stopAt } from "./__fixtures__/reportView";
 
 const FIGURES = fence("report-figures", `report: ${SLUG}`, "set: all");
 
@@ -98,6 +98,27 @@ describe("report-figures", () => {
       /Over every stop: Baseline review: 12; Checkpoint 1: not measured; Re-review: 7\./
     );
     expect(trend.querySelector("svg")).not.toBeNull();
+  });
+
+  it("writes a value so it never reads as the target it missed, and keeps the target line in the trend", async () => {
+    const [stop] = reportView().snapshots;
+    const doc = docAt(1);
+    const uptime = { ...doc.figures[0]!, value: 99.996, target: 99.999 };
+    serveReports(api, [
+      reportView({
+        snapshots: [
+          { ...stop!, data: { ...doc, figures: [uptime] } },
+          { ...stopAt(2), data: { ...docAt(2), figures: [uptime] } },
+        ],
+      }),
+    ]);
+    render(<InPageBody body={FIGURES} />);
+    await waitFor(() => expect(figure("uptime")).not.toBeNull());
+    expect(figure("uptime")!.textContent).toMatch(/99\.996 %/);
+    expect(figure("uptime")!.textContent).toMatch(/Target99\.999/);
+    expect(
+      figure("uptime")!.querySelector(".recharts-reference-line")
+    ).not.toBeNull();
   });
 
   it("shows one figure when the block names it, and says so when the stop has no such figure", async () => {

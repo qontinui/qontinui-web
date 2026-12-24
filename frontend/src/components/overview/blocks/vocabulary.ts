@@ -97,6 +97,41 @@ export function methodWords(kind: string | null | undefined): string {
   return (kind && METHOD_WORDS[kind]) || "Method not stated";
 }
 
+/** What a stop was, after "was": "a full review", "entered by hand". */
+export function methodPredicate(kind: string | null | undefined): string {
+  switch (kind) {
+    case "full_review":
+      return "a full review";
+    case "light_check":
+      return "a light check";
+    case "measured":
+      return "measured directly";
+    case "manual":
+      return "entered by hand";
+    default:
+      return "taken by a method it does not state";
+  }
+}
+
+/** When and how a stop was measured: "measured 13 Oct 2026, by full review".
+ *  A hand-entered or unstated one is only dated: nobody says it was measured. */
+export function measuredWords(
+  kind: string | null | undefined,
+  date: string
+): string {
+  switch (kind) {
+    case "full_review":
+    case "light_check":
+      return `measured ${date}, by ${methodWords(kind).toLowerCase()}`;
+    case "measured":
+      return `measured ${date}`;
+    case "manual":
+      return `entered by hand, as of ${date}`;
+    default:
+      return `as of ${date}, method not stated`;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Changes and verdicts
 // ---------------------------------------------------------------------------

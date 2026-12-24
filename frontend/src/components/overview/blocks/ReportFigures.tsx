@@ -21,6 +21,7 @@ import type { ReportBlockProps, ReportFiguresArgs } from "./blockArgs";
 import {
   BlockFrame,
   BlockNotice,
+  NoStops,
   ReportContextLine,
   ReportNotReady,
 } from "./blockChrome";
@@ -86,6 +87,8 @@ function Trend({
               y={target}
               stroke={colors.text.muted}
               strokeDasharray="3 3"
+              // Kept in view when every value is far from it.
+              ifOverflow="extendDomain"
             />
           )}
           <Line
@@ -142,7 +145,12 @@ function FigureCard({
           <NotMeasured reason={figure.unknown_reason} className="text-sm" />
         ) : (
           <>
-            {formatValue(figure.value)}{" "}
+            {formatValue(
+              figure.value,
+              figure.target,
+              figure.baseline,
+              previous
+            )}{" "}
             <span className="text-sm text-muted-foreground">
               <Served text={figure.unit} />
             </span>
@@ -163,13 +171,13 @@ function FigureCard({
         <dd className="text-foreground">
           {figure.baseline === null
             ? "no baseline recorded"
-            : formatValue(figure.baseline)}
+            : formatValue(figure.baseline, figure.value)}
         </dd>
         <dt className="text-muted-foreground">Target</dt>
         <dd className="text-foreground">
           {figure.target === null
             ? "no target set"
-            : formatValue(figure.target)}
+            : formatValue(figure.target, figure.value)}
         </dd>
         <dt className="text-muted-foreground">Direction</dt>
         <dd className="text-foreground">{betterWords(figure.better)}</dd>
@@ -206,12 +214,7 @@ function Figures({
 }) {
   const { selected, view } = report;
   if (!selected) {
-    return (
-      <BlockNotice
-        title="No stops have been published for this report yet."
-        uiBridgeId={`${uiBridgeId}.empty`}
-      />
-    );
+    return <NoStops view={view} uiBridgeId={uiBridgeId} />;
   }
   const doc = snapshotDoc(selected);
   const figures =
