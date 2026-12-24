@@ -1634,18 +1634,26 @@ class TestHttpSurface:
     async def test_a_scanner_status_correction_keeps_the_stored_list(
         self, client: httpx.AsyncClient
     ) -> None:
-        """The scanner's own request shape: heuristic kind, same body, a moved
-        ``status`` and no ``intent_refs``. The status lands, the list stays."""
+        """What a runner scan posts: a heuristic ``kind`` guess that disagrees
+        with the locked row, a moved ``status`` and no ``intent_refs``. The
+        status lands; the locked kind and the list stay."""
         payload, artifact_id = await self._create_cited(client)
 
         rescanned = await client.post(
             API_PREFIX,
-            json={**payload, "kind_is_heuristic": True, "status": "shipped"},
+            json={
+                **payload,
+                "kind": "plan",
+                "kind_is_heuristic": True,
+                "captured_by": "runner_scan",
+                "status": "shipped",
+            },
         )
         assert rescanned.status_code == 200, rescanned.text
         assert rescanned.json()["changed"] is True
         artifact = rescanned.json()["artifact"]
         assert artifact["id"] == artifact_id
+        assert artifact["kind"] == "diagnostic"
         assert artifact["status"] == "shipped"
         assert artifact["current_version"] == 1
 
