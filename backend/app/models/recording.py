@@ -54,7 +54,8 @@ class ProcessingPhase(StrEnum):
 class Recording(Base):
     """A recording session containing frames and interactions for state discovery."""
 
-    __tablename__ = "recordings"
+    # Not ``recordings``: that table belongs to the runner and has another shape.
+    __tablename__ = "state_discovery_recordings"
 
     # Primary identification
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -62,10 +63,9 @@ class Recording(Base):
         UUID(as_uuid=True),
         ForeignKey("project.projects.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     created_by_id = Column(
-        UUID(as_uuid=True), ForeignKey("auth.users.id"), nullable=False
+        UUID(as_uuid=True), ForeignKey("auth.users.id", ondelete="SET NULL")
     )
 
     # Recording metadata
@@ -113,7 +113,6 @@ class Recording(Base):
         Enum(RecordingStatus),
         default=RecordingStatus.UPLOADED,
         nullable=False,
-        index=True,
     )  # type: ignore[assignment]
     processing_phase: ProcessingPhase | None = Column(
         Enum(ProcessingPhase), nullable=True
@@ -153,31 +152,50 @@ class Recording(Base):
     # Relationships
     project = relationship("Project")
     created_by = relationship("User")
+    # The database deletes the children. The ORM cannot: an interaction and the
+    # transition it triggers reference each other.
     frames = relationship(
-        "RecordingFrame", back_populates="recording", cascade="all, delete-orphan"
+        "RecordingFrame",
+        back_populates="recording",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     interactions = relationship(
-        "RecordingInteraction", back_populates="recording", cascade="all, delete-orphan"
+        "RecordingInteraction",
+        back_populates="recording",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     context_events = relationship(
-        "RecordingContext", back_populates="recording", cascade="all, delete-orphan"
+        "RecordingContext",
+        back_populates="recording",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     discovered_states = relationship(
         "DiscoveredState",
         back_populates="recording",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         foreign_keys="DiscoveredState.recording_id",
     )
     discovered_transitions = relationship(
-        "DiscoveredTransition", back_populates="recording", cascade="all, delete-orphan"
+        "DiscoveredTransition",
+        back_populates="recording",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     processing_logs = relationship(
-        "ProcessingLog", back_populates="recording", cascade="all, delete-orphan"
+        "ProcessingLog",
+        back_populates="recording",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
     __table_args__ = (
-        Index("ix_recordings_project_status", "project_id", "status"),
-        Index("ix_recordings_created_at", "created_at"),
+        Index("ix_state_discovery_recordings_status", "status"),
+        Index("ix_state_discovery_recordings_project_status", "project_id", "status"),
+        Index("ix_state_discovery_recordings_created_at", "created_at"),
         {"schema": "project"},
     )
 
@@ -212,7 +230,7 @@ class RecordingFrame(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     recording_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("project.recordings.id", ondelete="CASCADE"),
+        ForeignKey("project.state_discovery_recordings.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -283,7 +301,7 @@ class RecordingInteraction(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     recording_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("project.recordings.id", ondelete="CASCADE"),
+        ForeignKey("project.state_discovery_recordings.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -379,7 +397,7 @@ class RecordingContext(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     recording_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("project.recordings.id", ondelete="CASCADE"),
+        ForeignKey("project.state_discovery_recordings.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -453,7 +471,7 @@ class DiscoveredTransition(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     recording_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("project.recordings.id", ondelete="CASCADE"),
+        ForeignKey("project.state_discovery_recordings.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -537,7 +555,7 @@ class ProcessingLog(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     recording_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("project.recordings.id", ondelete="CASCADE"),
+        ForeignKey("project.state_discovery_recordings.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
