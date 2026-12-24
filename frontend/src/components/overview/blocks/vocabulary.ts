@@ -148,6 +148,12 @@ export const DELTA: Record<DeltaKind, { shape: string; word: string }> = {
   unknown: { shape: "?", word: "unknown" },
 };
 
+/** Whether two numbers are one number written by two sums (0.3 and
+ *  0.1 + 0.2): a difference that small is arithmetic, never a move. */
+export function sameNumber(a: number, b: number): boolean {
+  return Math.abs(a - b) <= 1e-9;
+}
+
 /**
  * How a value moved. `previous` is `undefined` when the compared stop had no
  * such value at all (the cell, figure or row is new there), and `null` when
@@ -160,9 +166,8 @@ export function deltaOf(
 ): DeltaKind {
   if (previous === undefined) return "new";
   if (previous === null || current === null) return "unknown";
-  if (current > previous) return "up";
-  if (current < previous) return "down";
-  return "same";
+  if (sameNumber(previous, current)) return "same";
+  return current > previous ? "up" : "down";
 }
 
 /** Whether a move is an improvement on a scale where `better` is up or down;

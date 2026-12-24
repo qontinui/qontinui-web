@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { deltaSentence, formatValue } from "./delta";
-import { measuredWords, methodPredicate } from "./vocabulary";
+import { deltaOf, measuredWords, methodPredicate } from "./vocabulary";
 
 describe("a stop's method in a sentence", () => {
   it.each([
@@ -55,5 +55,13 @@ describe("formatValue", () => {
     expect(deltaSentence("up", 0.001, 0.004, "Baseline")).toBe(
       "up from 0.001 to 0.004 since Baseline"
     );
+  });
+});
+
+describe("deltaOf", () => {
+  it("calls the arithmetic noise of two sums no change", () => {
+    expect(deltaOf(0.3, 0.1 + 0.2)).toBe("same");
+    expect(deltaOf(0.001, 0.004)).toBe("up");
+    expect(deltaOf(0.004, 0.001)).toBe("down");
   });
 });

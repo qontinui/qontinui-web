@@ -63,11 +63,13 @@ function Trend({
   target: number | null;
 }) {
   if (points.length < 2) return null;
+  // Each value reads differently from the others, as the change beside it does.
+  const values = points.map((p) => p.value);
   const words = points
     .map((p) =>
       p.value === null
         ? `${p.label}: not measured`
-        : `${p.label}: ${formatValue(p.value)}`
+        : `${p.label}: ${formatValue(p.value, ...values)}`
     )
     .join("; ");
   return (

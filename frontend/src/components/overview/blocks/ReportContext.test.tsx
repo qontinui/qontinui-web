@@ -44,14 +44,29 @@ const project = vi.hoisted(() => {
 /** How the project list's own read stands. */
 const tenants = vi.hoisted(() => {
   let state = { loading: false, error: null as string | null };
-  return { get: () => state, set: (next: typeof state) => (state = next) };
+  const listeners = new Set<() => void>();
+  return {
+    get: () => state,
+    set(next: typeof state) {
+      state = next;
+      listeners.forEach((l) => l());
+    },
+    subscribe(l: () => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
 });
 vi.mock("@/contexts/tenant-context", async (original) => {
   const React = await import("react");
   return {
     ...(await original<object>()),
     useOptionalTenant: () => ({
-      ...tenants.get(),
+      ...React.useSyncExternalStore(
+        tenants.subscribe,
+        tenants.get,
+        tenants.get
+      ),
       activeTenantId: React.useSyncExternalStore(
         project.subscribe,
         project.get,
@@ -331,16 +346,15 @@ describe("before the project list has resolved", () => {
   it("reads nothing, then reads once it has", async () => {
     serve(viewTitled("Alpha review"));
     tenants.set({ loading: true, error: null });
-    const { rerender } = render(<InPageBody body={BLOCK} />);
+    render(<InPageBody body={BLOCK} />);
     await waitFor(() =>
       expect(
         document.querySelector('[aria-label="Loading the report"]')
       ).not.toBeNull()
     );
     expect(api.listResource).not.toHaveBeenCalled();
-    tenants.set({ loading: false, error: null });
-    act(() => project.set("project-b"));
-    rerender(<InPageBody body={BLOCK} />);
+    // The project itself does not change: only its list has landed.
+    act(() => tenants.set({ loading: false, error: null }));
     await waitFor(() => expect(shows("Alpha review")).toBe(true));
     expect(api.listResource).toHaveBeenCalledTimes(1);
   });
