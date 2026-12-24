@@ -732,8 +732,8 @@ jobs:
       # checkout at the in-workspace path `qontinui-schemas/` above — no collision.
       # ----------------------------------------------------------------------
 
-      # backend/pyproject.toml has path deps on ../../qontinui-schemas and
-      # ../../qontinui; without these clones `pip install -e .` fails ENOENT.
+      # backend/pyproject.toml has a path dep on ../../qontinui-schemas;
+      # without that clone `pip install -e .` fails ENOENT.
       # qontinui-cloud-control is needed for the test harness's side-effect
       # import (backend/tests/conftest.py). Same set + method as e2e-tests.yml's
       # "Clone backend Python sibling deps" step.
@@ -741,23 +741,10 @@ jobs:
         # SHADOW soft-fail: a provisioning failure must NOT abort the job — it
         # must flow through to no-snapshots -> CAPTURE-UNAVAILABLE (green shadow).
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          for spec in \
-            "qontinui/qontinui-schemas" \
-            "qontinui/qontinui" \
-            "qontinui/qontinui-cloud-control" \
-          ; do
-            repo_name="${spec#*/}"
-            target="../${repo_name}"
-            echo "::group::Cloning ${spec} → ${target}"
-            git clone --depth 1 \
-              "https://x-access-token:${GH_TOKEN}@github.com/${spec}.git" \
-              "${target}"
-            echo "::endgroup::"
-          done
+          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git ../qontinui-schemas
+          bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 
       - name: Set up Python
         id: setup_python
