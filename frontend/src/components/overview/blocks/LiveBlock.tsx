@@ -102,22 +102,27 @@ function Loaded({ name, children }: { name: string; children: ReactNode }) {
 }
 
 /** The plain words for a setting's schema: what it may be. */
-function hint(schema: z.AnyZodObject, key: string): string | null {
-  const field = schema.shape[key] as z.ZodTypeAny | undefined;
+function hint(schema: z.ZodObject, key: string): string | null {
+  const field = schema.shape[key] as z.ZodType | undefined;
   if (!field) return null;
   return (
     field.description ??
     (field instanceof z.ZodOptional
-      ? (field.unwrap() as z.ZodTypeAny).description
+      ? (field.unwrap() as z.ZodType).description
       : undefined) ??
     null
   );
 }
 
-/** The first schema failure, said in a sentence naming its setting. */
+/**
+ * The first schema failure, said in a sentence naming its setting. A setting
+ * counts as missing when the author did not write it (`given`): the failure
+ * itself does not say what it received.
+ */
 export function describeSettingsError(
   error: ZodError,
-  schema: z.AnyZodObject
+  schema: z.ZodObject,
+  given: Readonly<Record<string, unknown>>
 ): BlockArgsError {
   const issue = error.issues[0];
   const key = typeof issue?.path[0] === "string" ? issue.path[0] : null;
@@ -125,8 +130,7 @@ export function describeSettingsError(
     return { key: null, message: "These settings can't be read." };
   }
   const may = hint(schema, key);
-  const missing =
-    issue?.code === "invalid_type" && issue.received === "undefined";
+  const missing = !Object.hasOwn(given, key);
   return {
     key,
     message: missing
@@ -242,7 +246,7 @@ export function LiveBlock({
     return (
       <SettingsError
         name={name}
-        error={describeSettingsError(checked.error, entry.args)}
+        error={describeSettingsError(checked.error, entry.args, parsed.args)}
       />
     );
   }
