@@ -34,6 +34,10 @@ on:
       # tests/test_cloud_control_pin.py fails when the copy differs.
       - '.github/sibling-pins.conf'
       - '.github/scripts/cloud-control-pin.sh'
+      # Files that test scans and no entry here already covers.
+      - '.qontinui/ci.toml'
+      - '.github/workflows/coord-repair.yml'
+      - '.github/workflows/deploy-web.yml'
       # The frontend interfaces that tests/test_coord_down_envelope_contract.py
       # reads as the contract for the hand-written coord-down fallback
       # envelopes. A frontend-only commit adding a REQUIRED property is exactly
@@ -194,10 +198,10 @@ on:
       - '.github/scripts/harness-diff-guard.sh'
       - '.github/workflows/memory-recall-eval.yml'
   # Nightly run with NO path filter. The "Check OpenAPI snapshot is up to date"
-  # step regenerates the snapshot with the sibling repos installed — notably
-  # qontinui-cloud-control, which is git-cloned + `pip install -e`'d in the test
-  # job but lives OUTSIDE backend/**. A cloud-control (or other sibling) route
-  # change therefore never triggers the path-filtered PR/push runs above, so it
+  # step regenerates the snapshot with the sibling repos installed.
+  # qontinui-cloud-control is pinned, but qontinui-schemas is cloned at its
+  # default branch and lives OUTSIDE backend/**. A schemas change that moves
+  # the snapshot therefore never triggers the path-filtered PR/push runs above, so it
   # would SILENTLY stale the committed openapi-schema.json that coord's
   # external-surface observer reads as the api's declared-route source. The
   # nightly run makes that drift loud (the drift-check fails) instead of silent.

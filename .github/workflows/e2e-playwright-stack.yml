@@ -272,6 +272,7 @@ jobs:
             repo_name="${spec#*/}"
             target="../${repo_name}"
             echo "::group::Cloning ${spec} → ${target}"
+            rm -rf "${target}"
             git clone --depth 1 \
               "https://x-access-token:${GH_TOKEN}@github.com/${spec}.git" \
               "${target}"
