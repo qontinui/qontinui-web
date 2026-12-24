@@ -6,6 +6,9 @@ undeletable. The rest of the suite cannot see that: its database is built with
 ``Base.metadata.create_all``, which gives every model exactly the columns it
 maps. These tests run the same deletes on a database built by the alembic
 chain, which is the shape production has.
+
+``migrated_url`` (conftest) builds that database through ``tests/_alembic_harness.py``.
+The CI shard splitter reads that name to weigh this file as a migration test.
 """
 
 from __future__ import annotations
