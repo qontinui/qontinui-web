@@ -123,11 +123,15 @@ export interface PhaseRead {
   planned_end: string | null;
   stated_working_weeks: string | null;
   gate_criteria: string;
-  actual_start: string | null;
-  actual_end: string | null;
-  gate_status: GateStatus;
-  gate_decided_at: string | null;
-  gate_notes: string;
+  /**
+   * A phase's typed progress. The server no longer sends it (the Timeline
+   * derives progress from `/schedule`) and refuses a write naming it.
+   */
+  actual_start?: string | null;
+  actual_end?: string | null;
+  gate_status?: GateStatus;
+  gate_decided_at?: string | null;
+  gate_notes?: string;
   tasks: PhaseTaskRead[];
 }
 
@@ -327,8 +331,7 @@ export interface TaskWrite {
  * editor's draft (`team/edit/_lib/draft.ts`).
  *
  * A phase's progress (actual dates, the gate's outcome) is NOT here: it is
- * written through the `phase_progress` resource (`timeline-api.ts`), and a
- * content write naming it is refused.
+ * derived, never typed in, and a content write naming it is refused.
  */
 export interface PhaseWrite {
   code: string;

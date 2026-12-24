@@ -19646,29 +19646,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/overview/estimates/{estimate_id}/forecast": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read Forecast
-         * @description Where the delivery stands against the plan: the current phase, the next
-         *     gate, the forecast finish and its slip. Computed on read against today
-         *     (UTC); readable by any member. A figure that cannot be produced is null
-         *     and named in ``unavailable``, never 0.
-         */
-        get: operations["api_v1_overview_estimates_estimate_id_forecast_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/overview/estimates/{estimate_id}/rollup": {
         parameters: {
             query?: never;
@@ -19810,43 +19787,6 @@ export interface paths {
         head?: never;
         /** Update Intent Documents */
         patch: operations["api_v1_overview_intent_documents_record_id_patch"];
-        trace?: never;
-    };
-    "/api/v1/overview/milestones": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Milestones */
-        get: operations["api_v1_overview_milestones_get"];
-        put?: never;
-        /** Create Milestones */
-        post: operations["api_v1_overview_milestones_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/overview/milestones/{record_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Milestones */
-        get: operations["api_v1_overview_milestones_record_id_get"];
-        put?: never;
-        post?: never;
-        /** Delete Milestones */
-        delete: operations["api_v1_overview_milestones_record_id_delete"];
-        options?: never;
-        head?: never;
-        /** Update Milestones */
-        patch: operations["api_v1_overview_milestones_record_id_patch"];
         trace?: never;
     };
     "/api/v1/overview/objectives": {
@@ -19997,41 +19937,6 @@ export interface paths {
         head?: never;
         /** Update Pages */
         patch: operations["api_v1_overview_pages_record_id_patch"];
-        trace?: never;
-    };
-    "/api/v1/overview/phase-progress": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Phase Progress */
-        get: operations["api_v1_overview_phase_progress_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/overview/phase-progress/{record_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Phase Progress */
-        get: operations["api_v1_overview_phase_progress_record_id_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Phase Progress */
-        patch: operations["api_v1_overview_phase_progress_record_id_patch"];
         trace?: never;
     };
     "/api/v1/overview/recurring-costs": {
@@ -41736,15 +41641,6 @@ export interface components {
             changed: boolean;
             followup: components["schemas"]["OpenFollowup"];
         };
-        /** ForecastUnavailable */
-        ForecastUnavailable: {
-            /** Detail */
-            detail: string;
-            /** Figure */
-            figure: string;
-            /** Reason */
-            reason: string;
-        };
         /** ForecastValue */
         ForecastValue: {
             current_phase?: components["schemas"]["SchedulePhaseRef"] | null;
@@ -41931,20 +41827,6 @@ export interface components {
              * @description Step IDs that the gate requires
              */
             required_step_ids?: string[];
-        };
-        /** GateRef */
-        GateRef: {
-            /** Code */
-            code: string;
-            /** Criteria */
-            criteria: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
         };
         /**
          * GateRejectRequest
@@ -45650,108 +45532,6 @@ export interface components {
              */
             type: "migration";
         };
-        /** MilestoneCreate */
-        MilestoneCreate: {
-            /** Completed Date */
-            completed_date?: string | null;
-            /**
-             * Description
-             * @default
-             */
-            description: string;
-            /**
-             * Kind
-             * @default milestone
-             * @enum {string}
-             */
-            kind: "milestone" | "pilot" | "first_value" | "other";
-            /** Phase Id */
-            phase_id?: string | null;
-            /**
-             * Status
-             * @default planned
-             * @enum {string}
-             */
-            status: "planned" | "in_progress" | "done" | "at_risk";
-            /**
-             * Target Date
-             * Format: date
-             */
-            target_date: string;
-            /** Title */
-            title: string;
-        };
-        /**
-         * MilestoneRead
-         * @description One milestone on the Timeline. Gates are phases, not milestones, so they
-         *     are never duplicated here.
-         */
-        MilestoneRead: {
-            /** Completed Date */
-            completed_date: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Created By */
-            created_by: string | null;
-            /** Description */
-            description: string;
-            /** Id */
-            id: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "milestone" | "pilot" | "first_value" | "other";
-            /** Phase Code */
-            phase_code: string | null;
-            /** Phase Id */
-            phase_id: string | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "planned" | "in_progress" | "done" | "at_risk";
-            /**
-             * Target Date
-             * Format: date
-             */
-            target_date: string;
-            /** Title */
-            title: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            /** Updated By */
-            updated_by: string | null;
-            /** Version */
-            version: number;
-        };
-        /**
-         * MilestoneUpdate
-         * @description Every field optional — an absent field is left alone. The done/date rule
-         *     is checked on the milestone as it will be (by the store).
-         */
-        MilestoneUpdate: {
-            /** Completed Date */
-            completed_date?: string | null;
-            /** Description */
-            description?: string | null;
-            /** Kind */
-            kind?: ("milestone" | "pilot" | "first_value" | "other") | null;
-            /** Phase Id */
-            phase_id?: string | null;
-            /** Status */
-            status?: ("planned" | "in_progress" | "done" | "at_risk") | null;
-            /** Target Date */
-            target_date?: string | null;
-            /** Title */
-            title?: string | null;
-        };
         /** MilestoneView */
         MilestoneView: {
             /** Decision Record */
@@ -45770,28 +45550,6 @@ export interface components {
             shown_by: string;
             status: components["schemas"]["Resolved_Literal__met____not_met____not_confirmed___"];
             target_date: components["schemas"]["Resolved_date_"];
-        };
-        /** MilestonesItem */
-        MilestonesItem: {
-            /** Can Edit */
-            can_edit: boolean;
-            item: components["schemas"]["MilestoneRead"];
-        };
-        /** MilestonesList */
-        MilestonesList: {
-            /** Can Edit */
-            can_edit: boolean;
-            /** Degraded */
-            degraded?: string | null;
-            /** Items */
-            items: components["schemas"]["MilestoneRead"][];
-            /** Total */
-            total: number;
-            /**
-             * Withheld
-             * @default false
-             */
-            withheld: boolean;
         };
         /** MilestonesSection */
         MilestonesSection: {
@@ -47989,143 +47747,12 @@ export interface components {
             /** Value */
             value: number;
         };
-        /** PhaseForecast */
-        PhaseForecast: {
-            /** Code */
-            code: string;
-            /** Finish Slip Days */
-            finish_slip_days: number | null;
-            /** Forecast End */
-            forecast_end: string | null;
-            /** Forecast Start */
-            forecast_start: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /** Start Slip Days */
-            start_slip_days: number | null;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "not_started" | "in_progress" | "done";
-        };
-        /** PhaseProgressItem */
-        PhaseProgressItem: {
-            /** Can Edit */
-            can_edit: boolean;
-            item: components["schemas"]["PhaseProgressRead"];
-        };
-        /** PhaseProgressList */
-        PhaseProgressList: {
-            /** Can Edit */
-            can_edit: boolean;
-            /** Degraded */
-            degraded?: string | null;
-            /** Items */
-            items: components["schemas"]["PhaseProgressRead"][];
-            /** Total */
-            total: number;
-            /**
-             * Withheld
-             * @default false
-             */
-            withheld: boolean;
-        };
-        /**
-         * PhaseProgressRead
-         * @description What actually happened in one phase: its actual dates and its gate's
-         *     outcome — the ``phase_progress`` resource. ``id`` is the phase's id.
-         *
-         *     The plan fields beside them (code, name, planned dates, the gate's
-         *     criteria) are the estimate's, served here so a reader of progress needs
-         *     no second request. They are read-only on this resource and ``version``
-         *     does not cover them: it moves when PROGRESS is written, never when the
-         *     estimate's plan is.
-         */
-        PhaseProgressRead: {
-            /** Actual End */
-            actual_end: string | null;
-            /** Actual Start */
-            actual_start: string | null;
-            /** Code */
-            code: string;
-            /**
-             * Estimate Id
-             * Format: uuid
-             */
-            estimate_id: string;
-            /** Gate Criteria */
-            gate_criteria: string;
-            /** Gate Decided At */
-            gate_decided_at: string | null;
-            /** Gate Notes */
-            gate_notes: string;
-            /**
-             * Gate Status
-             * @enum {string}
-             */
-            gate_status: "pending" | "passed" | "failed" | "waived";
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Planned End */
-            planned_end: string | null;
-            /** Planned Start */
-            planned_start: string | null;
-            /** Sort Order */
-            sort_order: number;
-            /** Updated At */
-            updated_at: string | null;
-            /** Updated By */
-            updated_by: string | null;
-            /** Version */
-            version: number;
-        };
-        /**
-         * PhaseProgressUpdate
-         * @description Every field optional — an absent field is left alone; ``null`` clears a
-         *     date. The rules (a phase ends on or after it starts, and only once it has
-         *     started; a gate has a decision date exactly when it has been decided) are
-         *     checked on the phase AS IT WILL BE, so a write may change one field
-         *     without restating the others.
-         */
-        PhaseProgressUpdate: {
-            /** Actual End */
-            actual_end?: string | null;
-            /** Actual Start */
-            actual_start?: string | null;
-            /** Gate Decided At */
-            gate_decided_at?: string | null;
-            /** Gate Notes */
-            gate_notes?: string | null;
-            /** Gate Status */
-            gate_status?: ("pending" | "passed" | "failed" | "waived") | null;
-        };
         /** PhaseRead */
         PhaseRead: {
-            /** Actual End */
-            actual_end: string | null;
-            /** Actual Start */
-            actual_start: string | null;
             /** Code */
             code: string;
             /** Gate Criteria */
             gate_criteria: string;
-            /** Gate Decided At */
-            gate_decided_at: string | null;
-            /** Gate Notes */
-            gate_notes: string;
-            /**
-             * Gate Status
-             * @enum {string}
-             */
-            gate_status: "pending" | "passed" | "failed" | "waived";
             /**
              * Id
              * Format: uuid
@@ -48143,18 +47770,6 @@ export interface components {
             stated_working_weeks: string | null;
             /** Tasks */
             tasks: components["schemas"]["PhaseTaskRead"][];
-        };
-        /** PhaseRef */
-        PhaseRef: {
-            /** Code */
-            code: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
         };
         /**
          * PhaseResultIngestRequest
@@ -48313,9 +47928,8 @@ export interface components {
          * @description A phase as the PLAN states it.
          *
          *     Progress (actual dates, the gate's outcome) is not part of it: it is
-         *     written through ``phase_progress``, with its own version, so the estimate
-         *     editor and the Timeline can never overwrite each other's fields. A content
-         *     write naming a progress field is refused rather than half-applied.
+         *     derived, never typed in. A content write naming a progress field is
+         *     refused rather than half-applied.
          */
         PhaseWrite: {
             /** Code */
@@ -59191,50 +58805,6 @@ export interface components {
             id: string;
             /** Timestamp */
             timestamp: string;
-        };
-        /**
-         * TimelineForecast
-         * @description Where an estimate's delivery stands against its plan, computed on read
-         *     (``app.services.overview_forecast`` documents the model). A figure the
-         *     forecast cannot produce is ``None`` and named in ``unavailable`` — never 0.
-         */
-        TimelineForecast: {
-            /** Calendar Weeks */
-            calendar_weeks: string | null;
-            current_phase: components["schemas"]["PhaseRef"] | null;
-            /**
-             * Estimate Id
-             * Format: uuid
-             */
-            estimate_id: string;
-            /** Estimate Version */
-            estimate_version: number;
-            /** Forecast Finish */
-            forecast_finish: string | null;
-            next_gate: components["schemas"]["GateRef"] | null;
-            next_phase: components["schemas"]["PhaseRef"] | null;
-            /** Phases */
-            phases: components["schemas"]["PhaseForecast"][];
-            /** Planned Finish */
-            planned_finish: string | null;
-            /** Planned Start */
-            planned_start: string | null;
-            /**
-             * Position
-             * @enum {string}
-             */
-            position: "no_phases" | "not_started" | "in_progress" | "between_phases" | "finished";
-            /** Slip Days */
-            slip_days: number | null;
-            /**
-             * Today
-             * Format: date
-             */
-            today: string;
-            /** Unavailable */
-            unavailable: components["schemas"]["ForecastUnavailable"][];
-            /** Working Weeks */
-            working_weeks: string | null;
         };
         /**
          * TimingInfo
@@ -91069,37 +90639,6 @@ export interface operations {
             };
         };
     };
-    api_v1_overview_estimates_estimate_id_forecast_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                estimate_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TimelineForecast"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_overview_estimates_estimate_id_rollup_get: {
         parameters: {
             query?: never;
@@ -91505,160 +91044,6 @@ export interface operations {
             };
         };
     };
-    api_v1_overview_milestones_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MilestonesList"];
-                };
-            };
-        };
-    };
-    api_v1_overview_milestones_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "Idempotency-Key"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MilestoneCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MilestonesItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_overview_milestones_record_id_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MilestonesItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_overview_milestones_record_id_delete: {
-        parameters: {
-            query?: never;
-            header?: {
-                "If-Match"?: string | null;
-            };
-            path: {
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_overview_milestones_record_id_patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                "If-Match"?: string | null;
-            };
-            path: {
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MilestoneUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MilestonesItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_overview_objectives_get: {
         parameters: {
             query?: never;
@@ -91948,94 +91333,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PagesItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_overview_phase_progress_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PhaseProgressList"];
-                };
-            };
-        };
-    };
-    api_v1_overview_phase_progress_record_id_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PhaseProgressItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_overview_phase_progress_record_id_patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                "If-Match"?: string | null;
-            };
-            path: {
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PhaseProgressUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PhaseProgressItem"];
                 };
             };
             /** @description Validation Error */
