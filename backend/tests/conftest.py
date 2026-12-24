@@ -295,7 +295,7 @@ _test_engine = None
 def migrated_url() -> Generator[str, None, None]:
     """A throwaway database at the alembic heads, the shape production has.
 
-    Session-scoped because the chain takes minutes to run. Tests share its rows, so
+    Session-scoped because running the whole chain is slow. Tests share its rows, so
     each one creates its own user and reads only what that user owns.
     """
     from tests._alembic_harness import (
