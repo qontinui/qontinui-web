@@ -26,18 +26,15 @@ from uvicorn.logging import AccessFormatter
 from uvicorn.protocols.utils import get_path_with_query_string
 
 from app.config.logging_config import sanitize_event_dict
-from app.core.log_sanitizer import (
-    REDACTED_VALUE,
-    redact_path_credentials,
-    redact_path_credentials_in,
-    sanitize_request_target,
-)
+from app.core import log_sanitizer
+from app.core.log_sanitizer import REDACTED_VALUE, sanitize_request_target
 from app.middleware import logging_middleware
 
 _CODE = "ZZQ7PK"
 _TOKEN = "ExponentPushToken[zz-sentinel-push-4c9a]"
 _CODES = "/api/v1/devices/pair-codes"
 _DEVICES = "/api/v1/devices/push-devices"
+_UNREGISTER = "/api/v1/devices/push-devices/ExponentPushToken[zz-sentinel-push-4c9a]"
 
 
 # --- the one list -------------------------------------------------------------
@@ -76,7 +73,7 @@ _DEVICES = "/api/v1/devices/push-devices"
     ],
 )
 def test_a_path_credential_is_redacted_in_every_form(text: str, expected: str) -> None:
-    assert redact_path_credentials(text) == expected
+    assert log_sanitizer.redact_path_credentials(text) == expected
 
 
 def test_redacting_a_value_copies_it() -> None:
@@ -84,7 +81,7 @@ def test_redacting_a_value_copies_it() -> None:
     value = {"a": [path, {"b": (path, 7)}], "c": None}
     before = {"a": [path, {"b": (path, 7)}], "c": None}
     clean = f"{_CODES}/{REDACTED_VALUE}/redeem"
-    assert redact_path_credentials_in(value) == {
+    assert log_sanitizer.redact_path_credentials_in(value) == {
         "a": [clean, {"b": (clean, 7)}],
         "c": None,
     }
@@ -277,6 +274,20 @@ async def test_neither_route_writes_its_credential_to_any_line(
     # ... and none of them names the credential.
     for text in (log, access, json.dumps(entry)):
         assert credential not in text
+
+
+@pytest.mark.asyncio
+async def test_a_served_unregister_writes_its_token_to_no_line(
+    written: dict[str, Any],
+) -> None:
+    assert await _call("DELETE", _UNREGISTER, None) == 200
+    assert "http_request" in written["log"].getvalue()
+    for text in (
+        written["log"].getvalue(),
+        written["access"].getvalue(),
+        json.dumps(written["velocity"]),
+    ):
+        assert text and "zz-sentinel" not in text
 
 
 @pytest.mark.parametrize("path", [f"{_CODES}/{_CODE}", f"{_CODES}//{_CODE}/redeem"])
