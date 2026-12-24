@@ -87,7 +87,7 @@ def main():
         sys.exit(1)
 
     # Create database engine
-    engine = create_engine(database_url)
+    engine = create_engine(database_url, hide_parameters=True)
     Session = sessionmaker(bind=engine)  # noqa: N806
     session = Session()
 
@@ -127,11 +127,11 @@ def main():
         # Commit all changes
         if total_projects_migrated > 0:
             session.commit()
-            print(f"\n{'='*60}")
+            print(f"\n{'=' * 60}")
             print("✅ Migration complete!")
             print(f"   Projects migrated: {total_projects_migrated}/{len(projects)}")
             print(f"   Transitions migrated: {total_transitions_migrated}")
-            print(f"{'='*60}")
+            print(f"{'=' * 60}")
         else:
             print("\n✅ No migrations needed - all projects already up to date")
 

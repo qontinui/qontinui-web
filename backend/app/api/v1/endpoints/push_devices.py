@@ -6,6 +6,7 @@ from typing import Any
 import structlog
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
@@ -55,51 +56,38 @@ async def register_push_device(
         has_device_name=bool(device_in.device_name),
     )
 
-    # Check if token already exists
+    # One statement, so two registrations of one token cannot race: a check
+    # followed by an insert let the loser fail on the unique index, and
+    # PostgreSQL's text for that names the token. An existing row keeps its id
+    # and created_at. updated_at is set here because ON CONFLICT DO UPDATE does
+    # not apply the column's onupdate.
+    registration = {
+        "user_id": current_user.id,
+        "platform": device_in.platform,
+        "device_name": device_in.device_name,
+        "is_active": True,
+        "updated_at": datetime.now(UTC),
+    }
     result = await db.execute(
-        select(PushDevice).where(PushDevice.push_token == device_in.push_token)
-    )
-    existing = result.scalar_one_or_none()
-
-    if existing:
-        # Update existing — reassign to current user if needed
-        existing.user_id = current_user.id  # type: ignore[assignment]
-        existing.platform = device_in.platform  # type: ignore[assignment]
-        existing.device_name = device_in.device_name  # type: ignore[assignment]
-        existing.is_active = True  # type: ignore[assignment]
-        existing.updated_at = datetime.now(UTC)  # type: ignore[assignment]
-
-        await db.commit()
-        await db.refresh(existing)
-
-        logger.info(
-            "push_device_updated",
-            user_id=current_user.id,
-            device_id=existing.id,
+        insert(PushDevice)
+        .values(push_token=device_in.push_token, **registration)
+        .on_conflict_do_update(
+            index_elements=[PushDevice.push_token], set_=registration
         )
-
-        return PushDeviceResponse.model_validate(existing)
-
-    # Create new
-    device = PushDevice(
-        user_id=current_user.id,
-        push_token=device_in.push_token,
-        platform=device_in.platform,
-        device_name=device_in.device_name,
-        is_active=True,
+        .returning(PushDevice)
+        .execution_options(populate_existing=True)
     )
-
-    db.add(device)
+    device = result.scalar_one()
+    registered = PushDeviceResponse.model_validate(device)
     await db.commit()
-    await db.refresh(device)
 
     logger.info(
         "push_device_registered",
         user_id=current_user.id,
-        device_id=device.id,
+        device_id=registered.id,
     )
 
-    return PushDeviceResponse.model_validate(device)
+    return registered
 
 
 @router.get(

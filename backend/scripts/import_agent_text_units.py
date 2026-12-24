@@ -757,7 +757,7 @@ async def run_import(
     corpus = discover_corpus(source)
     payload = measure_wire_payload(corpus.items)
 
-    engine = create_async_engine(database_url, echo=False)
+    engine = create_async_engine(database_url, echo=False, hide_parameters=True)
     try:
         maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
         async with maker() as session:
