@@ -183,7 +183,7 @@ export function EgressPanel() {
     id: "coord-tenant-egress",
     name: "Egress switches",
     description:
-      "Per-tenant switches for the six outbound data flows a runner can send off its machine. Each action writes one flow's tenant-band level and resolves with whether the write was accepted.",
+      "Per-tenant switches for the six outbound data flows a runner can send off its machine. Each action writes one flow's tenant-band level and resolves with whether the write was accepted. Telemetry also governs Claude Code usage telemetry that stays on a machine with its own telemetry store.",
     actions: EGRESS_FLOWS.map((spec) => ({
       id: `set-egress-${spec.flow}`,
       label: `Set ${spec.label.toLowerCase()}`,
