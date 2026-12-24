@@ -243,29 +243,47 @@ class TestTheGenericRoutes:
 
 
 class TestTheReverts:
-    @pytest.mark.parametrize("resource", ["pages", "reports"])
-    async def test_a_refused_revert_is_not_in_the_database(
+    async def test_a_refused_page_revert_is_not_in_the_database(
         self,
         client: httpx.AsyncClient,
         sessions,
         tenant,
         monkeypatch: pytest.MonkeyPatch,
-        resource: str,
     ) -> None:
         from app.overview.pages import PageStore
+
+        body = {"title": "Notes", "body_md": "First.", "kind": "wiki"}
+        made = await client.post(f"{API}/pages", json=body)
+        assert made.status_code == 201, made.text
+        monkeypatch.setattr(
+            PageStore, "update", WritesThenRefuses("plainly", _stale).update
+        )
+        page_id = made.json()["item"]["id"]
+        response = await client.post(
+            f"{API}/pages/{page_id}/versions/1/revert", headers={"If-Match": '"1"'}
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["error"] == "version_conflict"
+        assert await _names(sessions, tenant) == []
+
+    async def test_a_refused_report_revert_is_not_in_the_database(
+        self,
+        client: httpx.AsyncClient,
+        sessions,
+        tenant,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         from app.overview.reports import ReportStore
 
-        body: dict[str, Any] = {"title": "Notes", "body_md": "First."}
-        if resource == "pages":
-            body["kind"] = "wiki"
-        made = await client.post(f"{API}/{resource}", json=body)
+        body = {"title": "Notes", "body_md": "First."}
+        made = await client.post(f"{API}/reports", json=body)
         assert made.status_code == 201, made.text
-        store = PageStore if resource == "pages" else ReportStore
         monkeypatch.setattr(
-            store, "update", WritesThenRefuses("plainly", _stale).update
+            ReportStore, "update", WritesThenRefuses("plainly", _stale).update
         )
+        report_id = made.json()["item"]["id"]
         response = await client.post(
-            f"{API}/{resource}/{made.json()['item']['id']}/versions/1/revert",
+            f"{API}/reports/{report_id}/versions/1/revert",
             headers={"If-Match": '"1"'},
         )
         assert response.status_code == 409, response.text

@@ -165,7 +165,7 @@ function SharedHarness({
     setRecords((all) => all.map((r) => (r.id === item.id ? item : r)));
   const shown = useMemo(() => records.filter(show), [records, show]);
   return (
-    <RecordSection<CostEntry, EntryRow>
+    <RecordSection
       resource="cost_entries"
       table={table}
       records={shown}
