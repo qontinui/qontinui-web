@@ -11599,10 +11599,12 @@ export interface paths {
          *     an empty list as "no census recorded yet" (UNKNOWN), never as clean.
          *
          *     Error answers pass through verbatim, status and JSON body, for the same
-         *     reason as :func:`get_fleet_worktree_slots`: coord answers
+         *     reason as :func:`get_fleet_worktree_slots`. Coord's companion route lands
+         *     after this one: a coord build without it answers 404, and the route is
+         *     specified to answer
          *     ``503 {"error": "dependency_advisories_surface_unavailable", ...}`` until
-         *     its migration applies, and the section names that state specifically
-         *     rather than a generic proxy failure. ``repo`` is forwarded only when set,
+         *     its migration applies, which the section names specifically rather than as
+         *     a generic proxy failure. ``repo`` is forwarded only when set,
          *     so an absent filter reaches coord as absent.
          */
         get: operations["api_v1_operations_coord_dependency_advisories_get"];

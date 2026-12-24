@@ -11,7 +11,8 @@
  *
  * ## What this section never renders as calm
  *
- * - A failed read (coord's `503 dependency_advisories_surface_unavailable`
+ * - A failed read (a coord build without the route, the
+ *   `503 dependency_advisories_surface_unavailable` it is specified to answer
  *   before its migration applies, a proxy failure, a body of another shape)
  *   with nothing read before: an explicit "census unavailable — UNKNOWN".
  * - A read that answered with no census rows: "no census recorded yet —
@@ -19,7 +20,8 @@
  * - A row in state `unknown`: its count is `–`, and its reason is shown.
  *   Advisories an earlier census left open stay on the row as last-known, and
  *   the header counts the repo.
- * - A `clean` row that carries a reason: the reason is shown, in amber.
+ * - A `clean` row that carries a reason: the reason is shown, in amber, and
+ *   the header counts the row as qualified.
  * - A stale or undatable census: a `stale` badge, and amber attention unless
  *   open advisories already make the row red.
  * - A verdict its own rows contradict (`clean` or `not_applicable` with an
@@ -95,7 +97,11 @@ function openCountText(view: CensusRowView): string {
 /** What an expanded row with no advisory to list says instead. */
 function emptyListText(view: CensusRowView): string {
   if (view.state === "not_applicable") {
-    return "The census found no Rust dependencies to audit in this repo.";
+    // What the census measured is the root manifest, so say no more than that.
+    return "No Cargo.toml at this repo's root, so the census audited nothing. A crate in a subdirectory is not covered.";
+  }
+  if (view.state === "unrecognised") {
+    return "This view does not recognise the state coord sent, so it cannot say what was measured.";
   }
   return view.openCount === null
     ? "No measured advisory list — this census did not complete."
@@ -165,6 +171,7 @@ function CensusRow({
             variant={badge.variant}
             className="text-xs"
             data-testid="dependency-advisories-state"
+            title={reason}
             data-state={view.state}
           >
             {badge.label}
@@ -222,8 +229,9 @@ function CensusRow({
                   className="mb-1 text-xs text-muted-foreground"
                   data-testid="dependency-advisories-last-known-note"
                 >
-                  Last known: this census measured nothing, so these come from
-                  an earlier one.
+                  {view.state === "unknown"
+                    ? "Last known: this census measured nothing, so these come from an earlier one."
+                    : "Last known: this view does not recognise the state coord sent, so these may come from an earlier census."}
                 </p>
               )}
               <ul className="space-y-1 text-xs">
@@ -291,14 +299,16 @@ export function DependencyAdvisoriesSection({ nowMs }: { nowMs: number }) {
     let stale = 0;
     let contradictions = 0;
     let lastKnown = 0;
+    let qualified = 0;
     for (const v of views) {
       if (v.contradiction !== null) contradictions += 1;
       if (v.state === "vulnerable") vulnerable += 1;
       if (v.state === "unknown" || v.state === "unrecognised") unknown += 1;
       if (v.stale) stale += 1;
       if (v.lastKnownOpen > 0) lastKnown += 1;
+      if (v.qualified) qualified += 1;
     }
-    return { vulnerable, unknown, stale, contradictions, lastKnown };
+    return { vulnerable, unknown, stale, contradictions, lastKnown, qualified };
   }, [views]);
 
   const cycle = useMemo(() => lastCensusCycle(views), [views]);
@@ -377,6 +387,15 @@ export function DependencyAdvisoriesSection({ nowMs }: { nowMs: number }) {
                 data-testid="dependency-advisories-unknown-badge"
               >
                 {counts.unknown} unknown
+              </Badge>
+            )}
+            {counts.qualified > 0 && (
+              <Badge
+                variant="warning"
+                className="ml-1"
+                data-testid="dependency-advisories-qualified-badge"
+              >
+                {counts.qualified} clean with a caveat
               </Badge>
             )}
             {counts.contradictions > 0 && (
