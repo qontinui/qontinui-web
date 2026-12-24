@@ -128,7 +128,7 @@ _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),
     reason=(
         "Postgres not reachable at the conftest URL. CI provisions a postgres "
-        "service; locally, set QONTINUI_TEST_PG_DSN (or DATABASE_URL)."
+        "service; locally, set QONTINUI_TEST_PG_DSN."
     ),
 )
 
