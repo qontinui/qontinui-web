@@ -3,7 +3,8 @@
  * reader runs, and the pure per-repo derivation the Dev Ops section renders
  * (plan `2026-11-02-rust-advisories-have-no-fleet-consumer` Phase 5).
  *
- * Coord's `GET /coord/dependency-advisories` serves one census row per repo:
+ * Coord's companion route, `GET /coord/dependency-advisories` (it lands after
+ * this page), is specified to serve one census row per repo:
  * the sha it audited, the advisory-DB commit it audited against, when, and a
  * `state` of `clean | vulnerable | not_applicable | unknown`. Nothing here
  * recomputes that verdict; it adds only what the census cannot know about
@@ -30,6 +31,8 @@
  *   no `age_secs`, or an `observed_at` more than
  *   {@link CLOCK_SKEW_ALLOWANCE_SECS} in the future) is treated as stale — an
  *   undatable reading is not fresh, and a future stamp is not "age 0".
+ * - A verdict whose `advisory_count` does not fit the advisories listed with it
+ *   is a contradiction too: `0 open` beside a count of 2 is not a clean repo.
  * - A verdict its own rows contradict — `clean` or `not_applicable` with an
  *   open advisory, or `vulnerable` with none — is amber and says so, never
  *   calm.
@@ -139,7 +142,8 @@ function parseRow(v: unknown): DependencyCensusRow | null {
     sha: strOrNull(r.sha),
     db_commit: strOrNull(r.db_commit),
     state: r.state,
-    reason: strOrNull(r.reason),
+    // A blank reason explains nothing: read it as none given.
+    reason: isStr(r.reason) && r.reason.trim() !== "" ? r.reason : null,
     advisory_count: numOrNull(r.advisory_count),
     observed_at: strOrNull(r.observed_at),
     age_secs: numOrNull(r.age_secs),
@@ -222,9 +226,22 @@ export interface CensusRowView {
   ageSecs: number | null;
   /** Older than the bound, or undatable. */
   stale: boolean;
+  /** `clean`, but carrying a reason that limits what the verdict covers. */
+  qualified: boolean;
   /** The verdict and the rows disagree, in words; `null` when they agree. */
   contradiction: string | null;
   attention: Attention;
+}
+
+/**
+ * Whether coord's own count fits the advisories it listed. The census counts
+ * each locked version apart, while a listed advisory folds the versions of one
+ * package into one `version` ("1.0.0, 2.0.0"), so any count from the number of
+ * rows to the number of versions they name agrees.
+ */
+function countFitsList(count: number, open: DependencyAdvisory[]): boolean {
+  const versions = open.reduce((n, a) => n + a.version.split(", ").length, 0);
+  return count >= open.length && count <= versions;
 }
 
 const KNOWN_STATES: ReadonlySet<string> = new Set([
@@ -271,6 +288,15 @@ export function viewCensusRow(
       open.length === 1 ? "advisory" : "advisories"
     } listed`;
   }
+  if (
+    contradiction === null &&
+    (measured || state === "not_applicable") &&
+    row.advisory_count !== null &&
+    !countFitsList(row.advisory_count, open)
+  ) {
+    contradiction = `coord counted ${row.advisory_count} open, but listed ${open.length}`;
+  }
+  const qualified = state === "clean" && row.reason !== null;
   const lastKnownOpen =
     state === "unknown" || state === "unrecognised" ? open.length : 0;
   let attention: Attention = "none";
@@ -281,7 +307,7 @@ export function viewCensusRow(
     state === "unrecognised" ||
     stale ||
     contradiction !== null ||
-    (state === "clean" && row.reason !== null)
+    qualified
   ) {
     attention = "waiting";
   }
@@ -294,6 +320,7 @@ export function viewCensusRow(
     ignoredCount: row.advisories.filter((a) => a.ignored).length,
     ageSecs,
     stale,
+    qualified,
     contradiction,
     attention,
   };
