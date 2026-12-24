@@ -3,14 +3,15 @@
  * the root layout, so what a page load does is pinned through it: the
  * abort/timeout contract (plan
  * 2026-11-23-an-exec-mode-pass-draws-an-unattributed-load-time-429, Phase 5),
- * and the in-house target, its page signals, and the names it leaves out of an
- * address (plan
+ * the in-house target, its page signals, and the names it leaves out of an
+ * address, and an app that stays on the screen whatever the beacon meets (plan
  * 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry,
- * Phase 7).
+ * Phases 7 and 17).
  */
 import { render, screen } from "@testing-library/react";
 import { UNDERSCORE_NOT_FOUND_ROUTE } from "next/dist/shared/lib/constants";
 import { useReportWebVitals } from "next/web-vitals";
+import { useEffect } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 import { uninstallBeacon } from "@/lib/telemetry/beacon";
@@ -34,6 +35,9 @@ vi.mock("next/navigation", () => ({
   useParams: () => page?.params ?? null,
   useSelectedLayoutSegments: () => page?.segments ?? null,
 }));
+
+/** The beacon of a test's own page load (`freshPageLoad`). */
+let freshBeacon: typeof import("@/lib/telemetry/beacon") | null = null;
 
 const DSN = "https://abc123def456@o4509.ingest.de.sentry.io/1234567";
 const INGEST_HOST = "https://o4509.ingest.de.sentry.io";
@@ -60,6 +64,8 @@ beforeEach(() => {
 
 afterEach(() => {
   uninstallBeacon();
+  freshBeacon?.uninstallBeacon();
+  freshBeacon = null;
   vi.unstubAllEnvs();
   page = null;
   window.history.replaceState(null, "", "/");
@@ -86,6 +92,24 @@ function inhouseSite(): Array<Record<string, unknown>> {
     }),
   });
   return sent;
+}
+
+/**
+ * The root layout on a page load of its own, with the app beside the beacon. The
+ * tests that do not call this share one page load, which sends one page_view.
+ */
+async function freshPageLoad() {
+  vi.resetModules();
+  const { TelemetryBeaconInit } = await import("./telemetry-beacon-init");
+  const beacon = await import("@/lib/telemetry/beacon");
+  freshBeacon = beacon;
+  const layout = () => (
+    <>
+      <TelemetryBeaconInit />
+      <main>the app</main>
+    </>
+  );
+  return { beacon, layout };
 }
 
 it("TelemetryBeaconInit installs a beacon that skips aborts and reports timeouts", async () => {
@@ -176,13 +200,14 @@ it("TelemetryBeaconInit reports the page load, its web vitals and a failed reque
 });
 
 it("TelemetryBeaconInit reports every address that matches no page as one route", async () => {
+  const { layout } = await freshPageLoad();
   const sent = inhouseSite();
   page = {
     pathname: "/overview/wikis/salary-review",
     params: {},
     segments: [UNDERSCORE_NOT_FOUND_ROUTE],
   };
-  render(<TelemetryBeaconInit />);
+  render(layout());
   await window.fetch("https://api.qontinui.example/api/v1/operations/runners");
   await settle();
 
@@ -192,31 +217,96 @@ it("TelemetryBeaconInit reports every address that matches no page as one route"
   });
 });
 
+it("where window.fetch cannot be replaced, TelemetryBeaconInit leaves the app on the screen and reports the page load", async () => {
+  const { layout } = await freshPageLoad();
+  const sent = inhouseSite();
+  const { fetch } = window;
+  Object.defineProperty(window, "fetch", {
+    configurable: true, // the next test puts its own there
+    get: () => fetch,
+  });
+
+  render(layout());
+  await settle();
+
+  expect(screen.getByText("the app")).toBeInTheDocument();
+  expect(sent.map((e) => e.kind)).toEqual(["page_view"]);
+});
+
+it("where window.onerror cannot be set, TelemetryBeaconInit leaves the app on the screen and reports the page load", async () => {
+  const { layout } = await freshPageLoad();
+  const sent = inhouseSite();
+  const own = Object.getOwnPropertyDescriptor(window, "onerror")!;
+  const setOnError = vi.fn(() => {
+    throw new TypeError("onerror is locked");
+  });
+  Object.defineProperty(window, "onerror", {
+    configurable: true,
+    get: () => null,
+    set: setOnError,
+  });
+  onTestFinished(() => {
+    Object.defineProperty(window, "onerror", own);
+  });
+
+  render(layout());
+  await settle();
+
+  expect(setOnError).toHaveBeenCalled();
+  expect(screen.getByText("the app")).toBeInTheDocument();
+  expect(sent.map((e) => e.kind)).toEqual(["page_view"]);
+});
+
+it("when part of it throws, TelemetryBeaconInit leaves the app on the screen and later reports name their page", async () => {
+  const { beacon, layout } = await freshPageLoad();
+  const sent = inhouseSite();
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => logged.mockRestore());
+  vi.mocked(useReportWebVitals).mockImplementationOnce(function useBroken() {
+    useEffect(() => {
+      throw new Error("no web vitals");
+    }, []);
+  });
+
+  const { rerender } = render(layout());
+  await settle();
+  expect(logged).toHaveBeenCalled(); // the boundary logs what it catches
+  expect(document.body.textContent).toBe("the app"); // and shows no error card
+
+  page = {
+    pathname: "/overview/wiki/salary-review",
+    params: { slug: "salary-review" },
+    segments: ["(app)", "overview", "wiki", "salary-review"],
+  };
+  rerender(layout());
+  beacon.captureReactError(new Error("on the new page"));
+  await settle();
+  expect(sent.at(-1)).toMatchObject({
+    kind: "react_error",
+    route_template: "/overview/wiki/:id",
+  });
+});
+
 it("when no report can be built, TelemetryBeaconInit leaves the app on the screen", async () => {
-  vi.resetModules(); // a page load of its own: each sends one page_view
-  const fresh = await import("./telemetry-beacon-init");
-  const beacon = await import("@/lib/telemetry/beacon");
+  const { layout } = await freshPageLoad();
   const uuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
     throw new Error("no random numbers");
   });
+  const logged = vi.spyOn(console, "error");
   onTestFinished(() => {
     uuid.mockRestore();
-    beacon.uninstallBeacon();
+    logged.mockRestore();
   });
   const sent = inhouseSite();
 
-  // As in the root layout, where no error boundary stands around the beacon.
-  render(
-    <>
-      <fresh.TelemetryBeaconInit />
-      <main>the app</main>
-    </>
-  );
+  render(layout());
   await settle();
 
   expect(uuid).toHaveBeenCalled(); // the page_view was tried
   expect(screen.getByText("the app")).toBeInTheDocument();
   expect(sent).toEqual([]);
+  // The beacon's error boundary logs what it catches, so it caught nothing.
+  expect(logged).not.toHaveBeenCalled();
 });
 
 it("with the kill switch off, TelemetryBeaconInit observes and sends nothing", async () => {
