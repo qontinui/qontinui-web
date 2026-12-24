@@ -1930,7 +1930,7 @@ async function main(): Promise<number> {
     const spec = specs[i];
     const unauth = requiresUnauthenticated(spec.doc);
     process.stderr.write(
-      `[spec-ci] ${i + 1}/${specs.length} ${spec.id}${unauth ? " [unauth]" : ""} … `
+      `[spec-ci] ${i + 1}/${specs.length} ${spec.id}${unauth ? " [unauth]" : ""} …\n`
     );
     // Mark the active spec for attribution. transitionId stays "initial-load":
     // the in-page transition walk is opaque to the outer listeners.
@@ -1943,9 +1943,11 @@ async function main(): Promise<number> {
     // Assigned by the first loop iteration below (attempt 0 always runs, since
     // SPEC_MATCH_RETRIES >= 0); tsc cannot see that, hence the `!`.
     let r!: SpecResult;
-    // On a structural retry the attempt's own entries are discarded, so only the
-    // final (winning or confirmed-persistent) attempt gates. What the retry must
-    // not discard, because no attempt of this spec caused it, collects here.
+    // On a structural retry the entries captured so far for this spec are
+    // discarded, so the final (winning or confirmed-persistent) attempt gates.
+    // What the old attempt's page still issues before the retry commits counts
+    // towards the final attempt: both carry this spec's id. Entries no attempt
+    // of this spec caused are not discarded; they collect here.
     const carriedConsole: ConsoleErrorEntry[] = [];
     const carriedServer: ServerErrorEntry[] = [];
     // Settle records of every attempt, and attempt 0's outcome: each attempt
@@ -2054,7 +2056,7 @@ async function main(): Promise<number> {
     });
     results.push(r);
     process.stderr.write(
-      `${r.matchOutcome} matchRate=${r.matchRate.toFixed(2)} transitions=${r.transitions.length} passRate=${r.transitionPassRate.toFixed(2)} consoleErrors=${r.consoleErrors.length} serverErrors=${r.serverErrors.length}${r.error ? ` error=${r.error}` : ""}\n`
+      `[spec-ci] ${spec.id} ${r.matchOutcome} matchRate=${r.matchRate.toFixed(2)} transitions=${r.transitions.length} passRate=${r.transitionPassRate.toFixed(2)} consoleErrors=${r.consoleErrors.length} serverErrors=${r.serverErrors.length}${r.error ? ` error=${r.error}` : ""}\n`
     );
   }
 
