@@ -446,7 +446,6 @@ __all__ = [
     "App",
     "AppDeployState",
     "TestTarget",
-    # State Machine Builder Configs
     # Workflow Step Type Configs
     "StepTypeConfig",
     "GuiActionTypeConfig",
