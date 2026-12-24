@@ -13,7 +13,7 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -43,6 +43,7 @@ from app.models.recording import (
 from app.models.ui_bridge_state import UIBridgeState, UIBridgeStateDomainKnowledge
 from app.models.ui_bridge_transition import UIBridgeTransition
 from app.models.user import User
+from app.repositories.recording import recording_repository
 from app.services.object_storage import S3Backend
 from app.services.recording import storage_manager
 from app.services.recording_pipeline_subscriber import _apply_merge_to_pg
@@ -363,6 +364,31 @@ async def test_deleting_a_recording_deletes_its_files(
     bucket.get_paginator.return_value.paginate.assert_called_once_with(
         Bucket="b", Prefix=f"recordings/{project}/{recording}/"
     )
+
+
+@pytest.mark.asyncio
+async def test_a_recording_that_cannot_be_deleted_keeps_its_files(
+    client: httpx.AsyncClient, project: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recording = await _upload(client, project)
+    bucket = _fake_bucket(monkeypatch)
+    refuse = AsyncMock(side_effect=RuntimeError("row not deleted"))
+    monkeypatch.setattr(recording_repository, "delete_recording", refuse)
+
+    with pytest.raises(RuntimeError, match="row not deleted"):
+        await client.delete(f"/api/v1/recordings/{recording}")
+
+    bucket.delete_objects.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("page", [{"limit": 0}, {"limit": 1001}, {"skip": -1}])
+async def test_a_page_out_of_bounds_is_refused(
+    client: httpx.AsyncClient, page: dict[str, int]
+) -> None:
+    response = await client.get("/api/v1/recordings", params=page)
+
+    assert response.status_code == 422, response.text
 
 
 @pytest.mark.parametrize(
