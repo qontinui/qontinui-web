@@ -36,6 +36,7 @@ import type { ReportBlockProps, ReportItemsArgs } from "./blockArgs";
 import {
   BlockFrame,
   BlockNotice,
+  NoStops,
   ReportContextLine,
   ReportNotReady,
   StopProvenance,
@@ -243,12 +244,7 @@ function Items({
 }) {
   const { selected, compared, view } = report;
   if (!selected) {
-    return (
-      <BlockNotice
-        title="No stops have been published for this report yet."
-        uiBridgeId={`${uiBridgeId}.empty`}
-      />
-    );
+    return <NoStops view={view} uiBridgeId={uiBridgeId} />;
   }
   const doc = snapshotDoc(selected);
   const changes = selected.changes_since_previous;

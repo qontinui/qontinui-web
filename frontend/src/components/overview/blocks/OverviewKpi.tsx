@@ -37,7 +37,11 @@ import type { ScheduleEnvelope } from "@/app/(app)/overview/_lib/schedule-api";
 import { describeSlip, formatDay } from "@/app/(app)/overview/_lib/timeline";
 import type { DataBlockProps, KpiFigure, OverviewKpiArgs } from "./blockArgs";
 import { BlockFrame, BlockNotice } from "./blockChrome";
-import { SCHEDULE_SOURCE, useScheduleRead } from "./scheduleBlock";
+import {
+  RefreshFailedNote,
+  SCHEDULE_SOURCE,
+  useScheduleRead,
+} from "./scheduleBlock";
 import { NotMeasured } from "./served";
 
 /** One figure, ready to show: a value, or the reason there is none. */
@@ -113,6 +117,14 @@ function forecastReading(figure: KpiFigure, env: ScheduleEnvelope): Reading {
           detail: null,
         };
       }
+      const next = gates.find((g) => g.verdict === "pending");
+      if (!next && env.gates.read.truncated) {
+        return {
+          value: null,
+          reason: "some of the project's gates were not read",
+          detail: null,
+        };
+      }
       if (gates.length === 0) {
         return {
           value: null,
@@ -120,7 +132,6 @@ function forecastReading(figure: KpiFigure, env: ScheduleEnvelope): Reading {
           detail: null,
         };
       }
-      const next = gates.find((g) => g.verdict === "pending");
       return {
         value: next ? next.title : "All gates decided",
         reason: "",
@@ -156,7 +167,7 @@ function useWorkCounts(projectId: string | null, hold: boolean) {
   useEffect(() => {
     if (hold) return;
     let live = true;
-    share(["work-counts", projectId], loadWorkCounts).then(
+    share(["work-counts", projectId], loadWorkCounts, "work-counts").then(
       (loaded) =>
         live &&
         setHeld({ project: projectId, state: { state: "ready", ...loaded } }),
@@ -182,11 +193,14 @@ function Figure({
   figure,
   state,
   source,
+  refreshError = null,
   uiBridgeId,
 }: {
   figure: KpiFigure;
   state: Loaded<{ reading: Reading; asOf: string | null }>;
   source: string;
+  /** A later refresh failed; the figure is the last good read. */
+  refreshError?: string | null;
   uiBridgeId: string;
 }) {
   const label = kpiLabel(figure);
@@ -231,6 +245,12 @@ function Figure({
           <div className="mt-2">
             <Provenance persistent source={source} asOf={state.asOf} />
           </div>
+          {refreshError !== null && (
+            <RefreshFailedNote
+              message={refreshError}
+              uiBridgeId={`${uiBridgeId}.refresh-failed`}
+            />
+          )}
         </>
       )}
     </BlockFrame>
@@ -274,6 +294,7 @@ function ForecastFigure({ figure }: { figure: KpiFigure }) {
       figure={figure}
       state={state}
       source={SCHEDULE_SOURCE}
+      refreshError={read.state === "ready" ? read.refreshError : null}
       uiBridgeId={`overview.block.kpi.${figure}`}
     />
   );

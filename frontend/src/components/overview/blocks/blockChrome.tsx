@@ -25,7 +25,12 @@ import { describeFailure } from "@/components/overview/LoadFailure";
 import { Provenance } from "@/components/presentation/Provenance";
 import { formatDay } from "@/app/(app)/overview/_lib/timeline";
 import { cn } from "@/lib/utils";
-import type { ReportState, ViewSnapshot } from "./ReportContext";
+import {
+  stopsWithheldWhole,
+  type ReportState,
+  type ReportView,
+  type ViewSnapshot,
+} from "./ReportContext";
 import { Served, servedText } from "./served";
 import { methodWords } from "./vocabulary";
 
@@ -227,15 +232,26 @@ export function ReportNotReady({
     <BlockNotice
       tone="problem"
       live
-      title="This report can't be read right now."
-      detail={describeFailure(state.message)}
+      title={
+        state.httpStatus === 403
+          ? "You can't open this report."
+          : "This report can't be read right now."
+      }
+      detail={
+        // A 403's own sentence says who may read it; ours would guess.
+        state.httpStatus === 403
+          ? state.message
+          : describeFailure(state.message, state.httpStatus)
+      }
       uiBridgeId={`${uiBridgeId}.error`}
     >
-      <RetryRead
-        retry={state.retry}
-        uiBridgeId={`${uiBridgeId}.retry`}
-        settled={settled}
-      />
+      {state.retry && (
+        <RetryRead
+          retry={state.retry}
+          uiBridgeId={`${uiBridgeId}.retry`}
+          settled={settled}
+        />
+      )}
       <details className="mt-2 text-xs text-muted-foreground">
         <summary className="inline-block cursor-pointer select-none rounded-sm py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           Technical details
@@ -244,6 +260,35 @@ export function ReportNotReady({
       </details>
     </BlockNotice>
   );
+}
+
+/** A report with no stop to show: none published, or none the server would
+ *  show. The second is never said as the first. */
+export function NoStops({
+  view,
+  uiBridgeId,
+}: {
+  view: ReportView;
+  uiBridgeId: string;
+}) {
+  return (
+    <BlockNotice
+      title={
+        view.total === 0
+          ? "No stops have been published for this report yet."
+          : "None of this report's stops can be shown."
+      }
+      uiBridgeId={`${uiBridgeId}.empty`}
+    />
+  );
+}
+
+/** A stop with nothing before it, in words: the report's first, unless the
+ *  server withheld whole stops, any of which may have come before it. */
+export function firstStopWords(view: ReportView): string {
+  return stopsWithheldWhole(view).length > 0
+    ? "the first stop shown"
+    : "the report's first stop";
 }
 
 /** "Baseline review, 13 Oct 2026 · Full review" — a stop in words. */
