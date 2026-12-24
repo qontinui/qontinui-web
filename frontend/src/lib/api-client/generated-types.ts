@@ -11663,7 +11663,7 @@ export interface paths {
          *          "truncated": bool}
          *
          *     ``truncated`` is true when coord capped the census list, so it holds more
-         *     repos than it sent. A repo with no census row is ABSENT from ``census`` — the caller renders
+         *     census rows than it sent. A repo with no census row is ABSENT from ``census`` — the caller renders
          *     an empty list as "no census recorded yet" (UNKNOWN), never as clean.
          *
          *     Error answers pass through verbatim, status and JSON body, for the same

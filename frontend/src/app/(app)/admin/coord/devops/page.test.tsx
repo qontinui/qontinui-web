@@ -4280,26 +4280,39 @@ describe("/admin/coord/devops — Rust advisory census", () => {
     expect(detail).not.toHaveTextContent("did not complete");
   });
 
-  it("a clean row whose count disagrees with its empty list is a contradiction", async () => {
-    mockWithCensus({
-      status: 200,
-      body: {
-        available: true,
-        census: [censusRow({ repo: "qontinui/lost-list", advisory_count: 2 })],
-      },
-    });
+  it.each([
+    ["clean", "No open advisories on this census"],
+    ["not_applicable", "the census audited nothing"],
+  ])(
+    "a %s row whose count disagrees with its empty list is a contradiction",
+    async (state, disputedClaim) => {
+      mockWithCensus({
+        status: 200,
+        body: {
+          available: true,
+          census: [
+            censusRow({ repo: "qontinui/lost-list", state, advisory_count: 2 }),
+          ],
+        },
+      });
 
-    render(<CoordDevOpsPage />);
+      render(<CoordDevOpsPage />);
 
-    const row = await waitFor(() => censusRowFor("qontinui/lost-list"));
-    expect(
-      within(row).getByTestId("dependency-advisories-reason")
-    ).toHaveTextContent("coord counted 2 open, but listed 0");
-    expect(censusAttention(row)).toBe("waiting");
-    expect(
-      screen.getByTestId("dependency-advisories-contradiction-badge")
-    ).toHaveTextContent("1 contradiction");
-  });
+      const row = await waitFor(() => censusRowFor("qontinui/lost-list"));
+      expect(
+        within(row).getByTestId("dependency-advisories-reason")
+      ).toHaveTextContent("coord counted 2 open, but listed 0");
+      expect(censusAttention(row)).toBe("waiting");
+      expect(
+        screen.getByTestId("dependency-advisories-contradiction-badge")
+      ).toHaveTextContent("1 contradiction");
+      // The detail must not assert the half the row says it cannot settle.
+      fireEvent.click(within(row).getByRole("button"));
+      const detail = within(row).getByTestId("dependency-advisories-detail");
+      expect(detail).toHaveTextContent("this census contradicts itself");
+      expect(detail).not.toHaveTextContent(disputedClaim);
+    }
+  );
 
   it("an unrecognised state does not claim its census failed", async () => {
     mockWithCensus({
