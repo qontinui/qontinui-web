@@ -61762,7 +61762,7 @@ export interface components {
         };
         /**
          * WorkArtifactDetail
-         * @description Single-artifact read: body + full version log + edges BOTH ways.
+         * @description Single-artifact read: body + version log (metadata only) + edges BOTH ways.
          *
          *     ``coord`` carries the linked work unit and its PR citations, with the same
          *     honesty flags ``/candidates`` uses — see :class:`CandidateCoordLink`. It is
@@ -62182,11 +62182,11 @@ export interface components {
         };
         /**
          * WorkArtifactVersionRead
-         * @description One immutable revision snapshot.
+         * @description One immutable revision snapshot's metadata, never its body.
+         *
+         *     One snapshot's body is served by ``GET /{id}/export?version_number=N``.
          */
         WorkArtifactVersionRead: {
-            /** Body */
-            body: string;
             /** Change Description */
             change_description: string | null;
             /** Content Sha256 */

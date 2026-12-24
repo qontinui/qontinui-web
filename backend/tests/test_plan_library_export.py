@@ -203,6 +203,7 @@ class TestSingleExport:
         detail = resp.json()["detail"]
         assert "99" in detail
         assert "head is" in detail
+        assert "Recorded versions: [1]" in detail
 
     async def test_unknown_artifact_404s(self, client: httpx.AsyncClient) -> None:
         resp = await client.get(f"{API_PREFIX}/{uuid4()}/export")

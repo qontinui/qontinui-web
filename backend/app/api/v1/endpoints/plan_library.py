@@ -15,7 +15,7 @@ Routes
 ``GET   /plan-library/followups``  follow-ups by state (open by default), repo, size class, anchoring
 ``GET   /plan-library/vocabulary`` every closed field the write doors accept + how a wrong write is corrected
 ``GET   /plan-library/export``     the filtered corpus as a zip of verbatim .md
-``GET   /plan-library/{id}``       body + full version log + edges BOTH directions
+``GET   /plan-library/{id}``       body + version log (metadata only) + edges BOTH directions
 ``GET   /plan-library/{id}/export`` one artifact's verbatim body (head or version)
 ``POST  /plan-library``            upsert by (org, kind, slug, source_repo)
 ``PATCH /plan-library/edges/{id}`` claim an open follow-up (Phase 7)

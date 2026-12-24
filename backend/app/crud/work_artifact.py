@@ -905,9 +905,28 @@ def resolve_scan_target(
 async def list_versions(
     db: AsyncSession, artifact_id: UUID
 ) -> list[WorkArtifactVersion]:
-    """Every snapshot of an artifact, oldest first."""
+    """Every snapshot of an artifact, oldest first, WITHOUT its body.
+
+    Metadata only: a long-lived plan has well over a hundred snapshots, and
+    loading every body could let a few parallel detail reads exhaust the
+    web process's memory. ``raiseload=True`` makes a later ``.body`` read on these
+    rows raise instead of lazy-loading it back one row at a time.
+    :func:`get_version` returns one snapshot with its body.
+    """
     stmt = (
         select(WorkArtifactVersion)
+        .options(
+            load_only(
+                WorkArtifactVersion.id,
+                WorkArtifactVersion.document_id,
+                WorkArtifactVersion.version_number,
+                WorkArtifactVersion.content_sha256,
+                WorkArtifactVersion.change_description,
+                WorkArtifactVersion.created_by,
+                WorkArtifactVersion.created_at,
+                raiseload=True,
+            )
+        )
         .where(WorkArtifactVersion.document_id == artifact_id)
         .order_by(WorkArtifactVersion.version_number)
     )
@@ -996,6 +1015,10 @@ async def list_edges(
     ``"incoming"`` when it is the ``to_id``, and ``peer`` is the artifact at
     the far end (``None`` should not happen — the FKs cascade — but the read
     tolerates it rather than 500ing).
+
+    A peer carries its identity only (``id``, ``kind``, ``slug``, ``title``).
+    Nothing bounds the number of edges, so the peers' head bodies are never
+    loaded, and reading any other column off a peer raises.
     """
     stmt = (
         select(WorkArtifactEdge)
@@ -1025,7 +1048,19 @@ async def list_edges(
     peers = {
         row.id: row
         for row in (
-            await db.execute(select(WorkArtifact).where(WorkArtifact.id.in_(peer_ids)))
+            await db.execute(
+                select(WorkArtifact)
+                .options(
+                    load_only(
+                        WorkArtifact.id,
+                        WorkArtifact.kind,
+                        WorkArtifact.slug,
+                        WorkArtifact.title,
+                        raiseload=True,
+                    )
+                )
+                .where(WorkArtifact.id.in_(peer_ids))
+            )
         )
         .scalars()
         .all()

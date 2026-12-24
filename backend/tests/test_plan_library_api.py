@@ -22,6 +22,8 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
@@ -31,9 +33,9 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
-from sqlalchemy import select, text
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import event, select, text
+from sqlalchemy.exc import InvalidRequestError, OperationalError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.api.strict_query import StrictQueryRoute, accepted_query_keys
 from app.api.v1.endpoints.plan_library import (
@@ -90,6 +92,22 @@ async def _upsert(
         change_description=change_description,
         created_by="test",
     )
+
+
+@contextmanager
+def _captured_sql(connection: AsyncConnection) -> Iterator[list[str]]:
+    """Every SQL statement the connection executes inside the block."""
+    statements: list[str] = []
+
+    def record(_conn, _cursor, statement, _params, _context, _many) -> None:
+        statements.append(statement)
+
+    target = connection.sync_connection
+    event.listen(target, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(target, "before_cursor_execute", record)
 
 
 # ===========================================================================
@@ -159,8 +177,10 @@ class TestUpsertContract:
         versions = await crud.list_versions(async_db_session, row.id)
         assert len(versions) == 1
         assert versions[0].version_number == 1
-        assert versions[0].body == "# hello"
         assert versions[0].content_sha256 == row.content_sha256
+        snapshot = await crud.get_version(async_db_session, row.id, 1)
+        assert snapshot is not None
+        assert snapshot.body == "# hello"
 
     async def test_identical_repost_is_a_noop(
         self, async_db_session: AsyncSession
@@ -258,9 +278,34 @@ class TestUpsertContract:
 
         versions = await crud.list_versions(async_db_session, first.id)
         assert [v.version_number for v in versions] == [1, 2]
-        assert versions[0].body == "v1 body"
-        assert versions[1].body == "v2 body"
         assert versions[1].change_description == "rewrote section 3"
+        v1 = await crud.get_version(async_db_session, first.id, 1)
+        v2 = await crud.get_version(async_db_session, first.id, 2)
+        assert v1 is not None
+        assert v2 is not None
+        assert v1.body == "v1 body"
+        assert v2.body == "v2 body"
+
+    async def test_version_log_is_read_without_bodies(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        """The bodies must stay in the database, not merely off the wire."""
+        row, _, _ = await _upsert(
+            async_db_session, org_id=None, slug=_slug("log"), body="v1 body"
+        )
+        artifact_id = row.id
+        # Rows the upsert left in the session would keep their loaded bodies.
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        with _captured_sql(await async_db_session.connection()) as statements:
+            versions = await crud.list_versions(async_db_session, artifact_id)
+
+        assert [v.version_number for v in versions] == [1]
+        assert any("agent.work_artifact_versions" in sql for sql in statements)
+        assert not any("work_artifact_versions.body" in sql for sql in statements)
+        with pytest.raises(InvalidRequestError, match="raiseload"):
+            _ = versions[0].body
 
     async def test_source_repo_is_part_of_identity(
         self, async_db_session: AsyncSession
@@ -867,6 +912,56 @@ class TestEdges:
 
         assert edge.relation == "produced_report"
 
+    async def test_peers_load_without_their_bodies(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        """A peer is its identity: nothing bounds how many edges a row has."""
+        org = uuid4()
+        prompt, _, _ = await _upsert(
+            async_db_session,
+            org_id=org,
+            kind="investigation_prompt",
+            slug=_slug("peer-prompt"),
+            title="The prompt",
+            body="a prompt body",
+        )
+        report_slug = _slug("peer-report")
+        report, _, _ = await _upsert(
+            async_db_session,
+            org_id=org,
+            kind="investigation_report",
+            slug=report_slug,
+            title="The report",
+            body="a report body",
+        )
+        await crud.create_edge(
+            async_db_session,
+            from_artifact=prompt,
+            to_artifact=report,
+            relation="produced_report",
+            note=None,
+            created_by="test",
+        )
+        prompt_id = prompt.id
+        # Rows the upserts left in the session would keep their loaded bodies.
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        with _captured_sql(await async_db_session.connection()) as statements:
+            edges = await crud.list_edges(async_db_session, prompt_id)
+
+        peer = edges[0][2]
+        assert peer is not None
+        assert (peer.kind, peer.slug, peer.title) == (
+            "investigation_report",
+            report_slug,
+            "The report",
+        )
+        assert any("agent.work_artifacts" in sql for sql in statements)
+        assert not any("work_artifacts.body" in sql for sql in statements)
+        with pytest.raises(InvalidRequestError, match="raiseload"):
+            _ = peer.body
+
     async def test_duplicate_edge_is_idempotent(
         self, async_db_session: AsyncSession
     ) -> None:
@@ -1008,6 +1103,89 @@ class TestHttpSurface:
 
         detail2 = await client.get(f"{API_PREFIX}/{artifact_id}")
         assert len(detail2.json()["versions"]) == 2
+
+    async def test_detail_serves_the_version_log_without_bodies(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """The version log is metadata; only the head's body is served.
+
+        One long-lived plan had 153 snapshots, and the detail read shipped the
+        body of every one of them.
+        """
+        payload = _payload(body="first body")
+        created = await client.post(API_PREFIX, json=payload)
+        assert created.status_code == 201, created.text
+        artifact_id = created.json()["artifact"]["id"]
+        for body, why in (("second body", "revised"), ("third body", None)):
+            resp = await client.post(
+                API_PREFIX,
+                json={**payload, "body": body, "change_description": why},
+            )
+            assert resp.status_code == 200, resp.text
+
+        detail = await client.get(
+            f"/api/v1/plan-library/{artifact_id}", params={"include_coord": "false"}
+        )
+        assert detail.status_code == 200, detail.text
+        served = detail.json()
+        assert served["body"] == "third body"
+
+        versions = served["versions"]
+        for version in versions:
+            assert set(version) == {
+                "id",
+                "document_id",
+                "version_number",
+                "content_sha256",
+                "change_description",
+                "created_by",
+                "created_at",
+            }
+        assert [v["version_number"] for v in versions] == [1, 2, 3]
+        assert [v["change_description"] for v in versions] == [
+            "initial capture",
+            "revised",
+            None,
+        ]
+        assert [v["content_sha256"] for v in versions] == [
+            crud.compute_content_sha256(body)
+            for body in ("first body", "second body", "third body")
+        ]
+        assert {v["document_id"] for v in versions} == {artifact_id}
+        assert len({v["id"] for v in versions}) == 3
+        assert all(v["created_by"] and v["created_at"] for v in versions)
+
+    async def test_detail_reads_only_the_heads_body(
+        self, async_db_session: AsyncSession, client: httpx.AsyncClient
+    ) -> None:
+        """One detail read loads ONE body, whatever the versions and edges."""
+        ids = []
+        for kind in ("investigation_prompt", "investigation_report"):
+            resp = await client.post(API_PREFIX, json=_payload(kind=kind))
+            assert resp.status_code == 201, resp.text
+            ids.append(resp.json()["artifact"]["id"])
+        edge = await client.post(
+            f"{API_PREFIX}/{ids[0]}/edges",
+            json={"to_id": ids[1], "relation": "produced_report"},
+        )
+        assert edge.status_code == 201, edge.text
+
+        with _captured_sql(await async_db_session.connection()) as statements:
+            detail = await client.get(
+                f"/api/v1/plan-library/{ids[0]}",
+                params={"include_coord": "false"},
+            )
+
+        assert detail.status_code == 200, detail.text
+        served = detail.json()
+        assert [v["version_number"] for v in served["versions"]] == [1]
+        assert [e["peer_kind"] for e in served["edges"]] == ["investigation_report"]
+        body_reads = [
+            sql
+            for sql in statements
+            if "work_artifacts.body" in sql or "work_artifact_versions.body" in sql
+        ]
+        assert len(body_reads) == 1, body_reads
 
     async def test_organization_id_in_the_body_is_refused(
         self, client: httpx.AsyncClient

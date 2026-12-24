@@ -77180,7 +77180,7 @@
         "type": "object"
       },
       "WorkArtifactDetail": {
-        "description": "Single-artifact read: body + full version log + edges BOTH ways.\n\n``coord`` carries the linked work unit and its PR citations, with the same\nhonesty flags ``/candidates`` uses \u2014 see :class:`CandidateCoordLink`. It is\nALWAYS present (defaulting to ``work_unit_state: \"unlinked\"``) so a\nconsumer never has to distinguish \"the field is missing\" from \"there is no\nlink\", and it is ``unavailable`` rather than empty whenever coord could not\nbe read. ``include_coord=false`` skips the fetch, which reports\n``unavailable`` for a linked artifact \u2014 deliberately, because \"we did not\nlook\" is not \"there is nothing there\".",
+        "description": "Single-artifact read: body + version log (metadata only) + edges BOTH ways.\n\n``coord`` carries the linked work unit and its PR citations, with the same\nhonesty flags ``/candidates`` uses \u2014 see :class:`CandidateCoordLink`. It is\nALWAYS present (defaulting to ``work_unit_state: \"unlinked\"``) so a\nconsumer never has to distinguish \"the field is missing\" from \"there is no\nlink\", and it is ``unavailable`` rather than empty whenever coord could not\nbe read. ``include_coord=false`` skips the fetch, which reports\n``unavailable`` for a linked artifact \u2014 deliberately, because \"we did not\nlook\" is not \"there is nothing there\".",
         "properties": {
           "authored_at": {
             "anyOf": [
@@ -78285,12 +78285,8 @@
         "type": "object"
       },
       "WorkArtifactVersionRead": {
-        "description": "One immutable revision snapshot.",
+        "description": "One immutable revision snapshot's metadata, never its body.\n\nOne snapshot's body is served by ``GET /{id}/export?version_number=N``.",
         "properties": {
-          "body": {
-            "title": "Body",
-            "type": "string"
-          },
           "change_description": {
             "anyOf": [
               {
@@ -78340,7 +78336,6 @@
           "id",
           "document_id",
           "version_number",
-          "body",
           "content_sha256",
           "change_description",
           "created_by",

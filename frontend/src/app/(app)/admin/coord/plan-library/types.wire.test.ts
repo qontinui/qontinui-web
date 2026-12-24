@@ -50,6 +50,7 @@ import {
   STATUS_CURRENCY_STATES,
   WORK_ARTIFACT_KINDS,
   WORK_ARTIFACT_RELATIONS,
+  WORK_ARTIFACT_VERSION_NULLABLE,
 } from "./types";
 
 /** Both snapshots backend CI regenerates: the composed one and the OSS base. */
@@ -130,6 +131,7 @@ describe.each(SNAPSHOTS)("the scan-root wire contract, against %s", (file) => {
   const coverage = component(file, "PlanCoverage");
   const side = component(file, "PlanCensusSide");
   const currency = component(file, "StatusCurrency");
+  const version = component(file, "WorkArtifactVersionRead");
   const summary = component(file, "WorkArtifactSummary");
   const candidate = component(file, "PlanCandidate");
 
@@ -240,6 +242,7 @@ describe.each(SNAPSHOTS)("the scan-root wire contract, against %s", (file) => {
     ["PlanCoverage", coverage, PLAN_COVERAGE_NULLABLE],
     ["PlanCensusSide", side, PLAN_CENSUS_SIDE_NULLABLE],
     ["StatusCurrency", currency, STATUS_CURRENCY_NULLABLE],
+    ["WorkArtifactVersionRead", version, WORK_ARTIFACT_VERSION_NULLABLE],
   ] as const)("%s", (_name, schema, witness) => {
     it("names exactly the fields the backend serves", () => {
       expect(sorted(Object.keys(witness))).toEqual(
