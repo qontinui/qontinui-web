@@ -57,7 +57,7 @@ async def discover_and_save_states(
     runner runs ``qontinui.discovery.state_discovery.StateDiscoveryService``
     against the supplied render-log entries and returns the discovered
     states + elements; web then persists the result to
-    ``ui_bridge_state_configs`` + ``ui_bridge_states`` rows and returns
+    ``ui_bridge_state_configs`` + ``ui_bridge_config_states`` rows and returns
     the persisted shape.
 
     **Strategies:**
