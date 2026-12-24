@@ -23,6 +23,7 @@ from fastapi import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import deps
+from app.crud.project import get_project
 from app.models.organization import PermissionLevel
 from app.models.recording import Recording, RecordingStatus
 from app.models.user import User
@@ -55,11 +56,16 @@ async def _require_project_access(
 ) -> UUID:
     """The parsed id, or 404 unless ``user`` has ``level`` on the project."""
     parsed_id = _parse_id(project_id)
-    if parsed_id is None or not await permission_service.can_user_access_project(
-        db,
-        user.id,  # type: ignore[arg-type]
-        parsed_id,
-        level,
+    # A superuser passes the access check for any id, so the project is looked up too.
+    if (
+        parsed_id is None
+        or not await permission_service.can_user_access_project(
+            db,
+            user.id,  # type: ignore[arg-type]
+            parsed_id,
+            level,
+        )
+        or await get_project(db, parsed_id) is None
     ):
         raise HTTPException(status_code=404, detail="Project not found")
     return parsed_id

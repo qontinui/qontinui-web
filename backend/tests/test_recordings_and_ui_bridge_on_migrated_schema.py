@@ -183,6 +183,31 @@ async def test_another_users_recordings_are_hidden(
 
 
 @pytest.mark.asyncio
+async def test_a_superuser_gets_404_for_a_project_that_does_not_exist(
+    client: httpx.AsyncClient,
+    session_factory: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admin = await _add_user(session_factory)
+    async with session_factory() as db:
+        await db.execute(
+            update(User).where(User.id == admin.id).values(is_superuser=True)
+        )
+        await db.commit()
+    monkeypatch.setitem(app.dependency_overrides, current_active_user, lambda: admin)
+    missing = {"project_id": str(uuid.uuid4())}
+
+    listed = await client.get("/api/v1/recordings", params=missing)
+    uploaded = await client.post(
+        "/api/v1/recordings/upload",
+        data=missing,
+        files={"file": ("recording.json", json.dumps(_UPLOAD))},
+    )
+
+    assert (listed.status_code, uploaded.status_code) == (404, 404)
+
+
+@pytest.mark.asyncio
 async def test_the_pipeline_runs_only_on_the_callers_own_projects(
     client: httpx.AsyncClient,
     session_factory: SessionFactory,
