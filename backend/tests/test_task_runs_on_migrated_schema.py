@@ -4,6 +4,9 @@
 the runner and have ``text`` ids. While the models said ``uuid``, every lookup by
 id failed with ``operator does not exist: text = uuid``, and the tests did not see
 it because their tables came from ``Base.metadata.create_all``.
+
+``migrated_url`` (conftest) builds the database through ``tests/_alembic_harness.py``.
+The CI shard splitter reads that name to weigh this file as a migration test.
 """
 
 from __future__ import annotations

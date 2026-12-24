@@ -129,3 +129,25 @@ def test_it_can_run_again_and_be_reversed(engine: Engine) -> None:
     _run(engine, _MODULE.downgrade)
     assert _validated(engine) == {}
     assert [_run_ids(engine, t) for t in _TABLES] == [[run_id]] * len(_TABLES)
+
+
+def test_it_finishes_after_a_crash_between_the_two_steps(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = _add_run(engine)
+    _add_rows(engine, run_id, _TABLES)
+
+    def crash(_table: str) -> None:
+        raise RuntimeError("crash")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_MODULE, "_validate_unless_orphaned", crash)
+        with pytest.raises(RuntimeError, match="crash"):
+            _run(engine, _MODULE.upgrade)
+    # The first step was committed: every key exists and none is validated.
+    assert _validated(engine) == dict.fromkeys(_TABLES, False)
+
+    _run(engine, _MODULE.upgrade)
+
+    assert _validated(engine) == dict.fromkeys(_TABLES, True)
+    assert [_run_ids(engine, t) for t in _TABLES] == [[str(run_id)]] * len(_TABLES)
