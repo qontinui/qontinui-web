@@ -8,7 +8,7 @@
  * on, so somebody else's save in between is a conflict, never an overwrite.
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useUIComponent } from "@qontinui/ui-bridge/react";
 import { MarkdownView } from "@/components/overview/MarkdownView";
 import {
@@ -99,22 +99,27 @@ export function ReportBody({
   uiBridgeId: string;
 }) {
   const body = report.body_md ?? "";
+  const [editing, setEditing] = useState(false);
   // A withheld text reads as a placeholder; an editor opened on it would save
   // the placeholder over the real words. A withheld title or summary blocks
   // the text too: the server checks the whole narrative on every save, and
-  // refuses it while any part of it names a confidential term.
+  // refuses it while any part of it names a confidential term. An editor
+  // already open stays open, though: a save conflict can bring back a copy
+  // with a withheld part, and the writer's words must not vanish with it.
   const withheld = withheldNarrative(report);
   const blocked = withheld.find((w) => w.slot === "body_md") ?? withheld[0];
   return (
     <>
       {blocked ? (
-        <p
-          role="status"
-          className="text-sm text-muted-foreground"
-          data-ui-bridge-id={`${uiBridgeId}.withheld`}
-        >
-          {`The text of this report can't be edited here: ${blocked.words} is withheld from you, because ${withheldBecause(blocked.reason)}.`}
-        </p>
+        canEdit && (
+          <p
+            role="status"
+            className="text-sm text-muted-foreground"
+            data-ui-bridge-id={`${uiBridgeId}.withheld`}
+          >
+            {`The text of this report can't be edited here: ${blocked.words} is withheld from you, because ${withheldBecause(blocked.reason)}.`}
+          </p>
+        )
       ) : (
         <EditGate resource="reports">
           <NarrativeActions
@@ -130,7 +135,9 @@ export function ReportBody({
         recordId={report.id}
         viewerId={viewerId}
         record={asText(report)}
-        canEdit={canEdit && !blocked}
+        canEdit={canEdit && (!blocked || editing)}
+        onOpen={() => setEditing(true)}
+        onDone={() => setEditing(false)}
         label={report.title}
         onSave={async (text, version) =>
           asEditableResult(await update({ body_md: text }, version))

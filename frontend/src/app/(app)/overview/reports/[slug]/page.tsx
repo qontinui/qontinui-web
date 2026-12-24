@@ -111,6 +111,15 @@ export default function ReportView() {
           address may be mistyped.
         </p>
       )}
+      {page.state.state === "none-shared" && (
+        <p
+          className="text-[15px] text-muted-foreground"
+          data-ui-bridge-id="overview.report.none-shared"
+        >
+          This project&rsquo;s reports are not shared with you. Ask a project
+          administrator if you should be able to read them.
+        </p>
+      )}
       {page.state.state === "not-shared" && (
         <p
           className="text-[15px] text-muted-foreground"
