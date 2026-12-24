@@ -18,8 +18,8 @@ nothing; set ``QONTINUI_TEST_PG_DSN``):
 3. **The declared shape**: columns in order with type, nullability and default;
    the primary key; the exact set of CHECKs, so a vocabulary CHECK would fail.
 4. **UNKNOWN is storable, a negative is not**: a row with every nullable column
-   NULL inserts and reads back NULL, and each count and hour column refuses a
-   negative through its own CHECK.
+   NULL inserts and reads back NULL, each count, hour and price column refuses
+   a negative through its own CHECK, and a double also refuses NaN and Infinity.
 5. **The tenant roles can use the table** through default privileges alone.
 6. **Every comment is present**, and each nullable column's says NULL is
    UNKNOWN, never zero.
@@ -93,26 +93,29 @@ _COLUMNS: tuple[tuple[str, str, bool, str | None], ...] = (
 
 _NULLABLE = tuple(name for name, _, nullable, _ in _COLUMNS if nullable)
 
-# Every count and hour column, each refused below zero by its own CHECK.
-_NON_NEGATIVE = (
+# Every count, hour and price column refuses a negative through its own CHECK.
+_COUNTS = (
     "gates_registered",
     "gates_cleared",
-    "wait_hours_anchored",
-    "wait_hours_misanchored",
-    "wait_hours_dark",
-    "wait_hours_unknown",
     "commits_landed",
-    "surface_count",
-    "debt_hours",
     "skew_incidents",
     "rework_incidents",
 )
+# A double precision column also refuses NaN and Infinity.
+_DOUBLES = tuple(name for name, data_type, _, _ in _COLUMNS if data_type == _DOUBLE)
+_RANGE_CHECKS = {
+    **{c: f"{_TABLE}_{c}_nonneg" for c in _COUNTS},
+    **{c: f"{_TABLE}_{c}_finite_nonneg" for c in _DOUBLES},
+}
+_MONDAY_CHECK = f"{_TABLE}_week_start_monday"
 
 # Columns that carry a comment besides the nullable ones, with a substring of it.
 _OTHER_COMMENTS = {
     "week_start": "Monday",
     "surface_class": "no CHECK",
     "surface": "no CHECK",
+    "gates_registered": "measured zero",
+    "gates_cleared": "measured zero",
     "wait_hours_anchored": "only bucket that is priced",
     "wait_hours_misanchored": "never priced",
     "wait_hours_dark": "never priced",
@@ -276,11 +279,21 @@ def _insert(engine: Engine, surface: str, **overrides: Any) -> Any:
 
 
 @pytest.fixture(scope="module")
-def ledger_db() -> Iterator[Engine]:
-    """One ephemeral DB upgraded through this revision."""
+def _ledger() -> Iterator[tuple[Engine, str]]:
+    """One ephemeral DB upgraded through this revision, and its URL."""
     with ephemeral_database(admin_url_or_skip(), "coord_plag01") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _REVISION_ID)
-        yield engine
+        yield engine, url
+
+
+@pytest.fixture(scope="module")
+def ledger_db(_ledger: tuple[Engine, str]) -> Engine:
+    return _ledger[0]
+
+
+@pytest.fixture(scope="module")
+def ledger_url(_ledger: tuple[Engine, str]) -> str:
+    return _ledger[1]
 
 
 @_needs_pg
@@ -291,9 +304,9 @@ def test_the_table_has_the_declared_shape(ledger_db: Engine) -> None:
         "PRIMARY KEY (week_start, surface_class, surface)"
     )
     # Exact, so a CHECK on the class or surface vocabulary would fail here.
-    assert set(constraints) == {f"{_TABLE}_{c}_nonneg" for c in _NON_NEGATIVE}
-    for column in _NON_NEGATIVE:
-        definition = constraints[f"{_TABLE}_{column}_nonneg"]
+    assert set(constraints) == {*_RANGE_CHECKS.values(), _MONDAY_CHECK}
+    for column, name in _RANGE_CHECKS.items():
+        definition = constraints[name]
         assert definition.startswith("CHECK (") and f"{column} >= " in definition
 
 
@@ -316,14 +329,25 @@ def test_one_row_per_week_class_and_surface(ledger_db: Engine) -> None:
 
 
 @_needs_pg
-@pytest.mark.parametrize("column", _NON_NEGATIVE)
-def test_a_negative_count_or_hour_is_refused(ledger_db: Engine, column: str) -> None:
-    _insert(ledger_db, f"zero_{column}", **{column: 0})
+def test_a_week_that_does_not_start_on_monday_is_refused(ledger_db: Engine) -> None:
     with pytest.raises(IntegrityError) as excinfo:
-        _insert(ledger_db, f"negative_{column}", **{column: -1})
-    assert excinfo.value.orig.diag.constraint_name == (  # type: ignore[union-attr]
-        f"{_TABLE}_{column}_nonneg"
-    )
+        _insert(ledger_db, "tuesday", week_start="2026-12-22")
+    assert excinfo.value.orig.diag.constraint_name == _MONDAY_CHECK  # type: ignore[union-attr]
+
+
+@_needs_pg
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [(c, -1) for c in _RANGE_CHECKS]
+    + [(c, float(v)) for c in _DOUBLES for v in ("nan", "inf")],
+)
+def test_a_value_out_of_range_is_refused(
+    ledger_db: Engine, column: str, value: float
+) -> None:
+    _insert(ledger_db, f"zero_{column}_{value}", **{column: 0})
+    with pytest.raises(IntegrityError) as excinfo:
+        _insert(ledger_db, f"bad_{column}_{value}", **{column: value})
+    assert excinfo.value.orig.diag.constraint_name == _RANGE_CHECKS[column]  # type: ignore[union-attr]
 
 
 @_needs_pg
@@ -363,16 +387,17 @@ def test_every_comment_is_present(ledger_db: Engine) -> None:
 
 
 @_needs_pg
-def test_downgrade_removes_the_table_and_a_re_upgrade_restores_it() -> None:
+def test_downgrade_removes_the_table_and_a_re_upgrade_restores_it(
+    ledger_db: Engine, ledger_url: str
+) -> None:
+    """Leaves the shared database upgraded, so test order does not matter."""
     root = backend_root()
-    with ephemeral_database(admin_database_url(), "coord_plag01d") as (engine, url):
-        run_alembic(root, url, "upgrade", _REVISION_ID)
-        before = (_shape(engine), _constraints(engine))
-        assert before[0] == list(_COLUMNS)
-
-        run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
-        assert not table_exists(engine, "coord", _TABLE)
-        assert table_exists(engine, "coord", "dossier_head_history"), "siblings stay"
-
-        run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert (_shape(engine), _constraints(engine)) == before
+    before = (_shape(ledger_db), _constraints(ledger_db))
+    assert before[0] == list(_COLUMNS)
+    try:
+        run_alembic(root, ledger_url, "downgrade", _PARENT_REVISION_ID)
+        assert not table_exists(ledger_db, "coord", _TABLE)
+        assert table_exists(ledger_db, "coord", "dossier_head_history"), "siblings stay"
+    finally:
+        run_alembic(root, ledger_url, "upgrade", _REVISION_ID)
+    assert (_shape(ledger_db), _constraints(ledger_db)) == before
