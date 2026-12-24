@@ -28,6 +28,7 @@ from uvicorn.protocols.utils import get_path_with_query_string
 from app.config.logging_config import sanitize_event_dict
 from app.core import log_sanitizer
 from app.core.log_sanitizer import REDACTED_VALUE, sanitize_request_target
+from app.core.sentry_config import _scrub_path_credentials
 from app.middleware import logging_middleware
 
 _CODE = "ZZQ7PK"
@@ -68,6 +69,7 @@ _UNREGISTER = "/api/v1/devices/push-devices/ExponentPushToken[zz-sentinel-push-4
         # What a decoded path can hold.
         (f"{_CODES}/ {_CODE}/redeem", f"{_CODES}/{REDACTED_VALUE}/redeem"),
         (f"{_CODES}/'{_CODE}'/redeem", f"{_CODES}/{REDACTED_VALUE}/redeem"),
+        (f"{_CODES}/\n{_CODE}/redeem", f"{_CODES}/{REDACTED_VALUE}/redeem"),
         (f"{_CODES}/ZZ Q7PK/redeem", f"{_CODES}/{REDACTED_VALUE}/redeem"),
         (f"/Pair-Codes/{_CODE}/redeem", f"/Pair-Codes/{REDACTED_VALUE}/redeem"),
         # The collection routes, and any other path, are left as they are.
@@ -92,6 +94,13 @@ def test_a_request_path_keeps_nothing_of_its_credential(sent: str, end: str) -> 
     assert log_sanitizer.redact_path(path) == f"{_CODES}/{REDACTED_VALUE}{end}"
     event = sanitize_event_dict(None, "info", {"event": "e", "path": path})
     assert event["path"] == f"{_CODES}/{REDACTED_VALUE}{end}"
+    reported: Any = {
+        "request": {"url": f"http://test{path}"},
+        "transaction": f"http://test{path}",
+    }
+    _scrub_path_credentials(reported)
+    filtered = f"http://test{_CODES}/[Filtered]{end}"
+    assert reported == {"request": {"url": filtered}, "transaction": filtered}
 
 
 def test_a_path_with_no_credential_is_kept() -> None:
@@ -330,6 +339,8 @@ async def test_neither_route_writes_its_credential_to_any_line(
 async def test_a_served_unregister_writes_its_token_to_no_line(
     written: dict[str, Any],
 ) -> None:
+    """The push case above, by a URL written out in full: the arming record names
+    this test, and its check reads the route a test enters by from the source."""
     assert await _call("DELETE", _UNREGISTER, None) == 200
     assert "http_request" in written["log"].getvalue()
     for text in (

@@ -130,7 +130,7 @@ _MARKER = rf"(?:{'|'.join(map(re.escape, _PATH_CREDENTIAL_MARKERS))})/+"
 #: decoded path. Otherwise it ends where a path written in text does. A malformed
 #: request is filtered too: it is answered 404 or 405, and its code still works.
 _PATH_CREDENTIALS = re.compile(
-    rf"({_MARKER})(?:[^/\r\n]+(?=/+redeem)|"
+    rf"({_MARKER})(?:[\r\n]*[^/\r\n]+(?=/+redeem)|"
     r"""[ ]*['"]?[^/?#'"\\\s]+)""",
     re.IGNORECASE,
 )
