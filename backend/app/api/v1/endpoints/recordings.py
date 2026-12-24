@@ -4,7 +4,10 @@ API endpoints for recording management and automated state discovery.
 Handles recording uploads, processing status, and state structure discovery.
 """
 
+import asyncio
 import json
+from typing import cast
+from uuid import UUID
 
 import structlog
 from fastapi import (
@@ -14,14 +17,14 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     UploadFile,
 )
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import deps
-from app.models.project import Project
-from app.models.recording import RecordingStatus
+from app.models.organization import PermissionLevel
+from app.models.recording import Recording, RecordingStatus
 from app.models.user import User
 from app.repositories.recording import recording_repository
 from app.schemas.recording import (
@@ -32,10 +35,50 @@ from app.schemas.recording import (
     RecordingResponse,
     UploadResponse,
 )
+from app.services.permission_service import permission_service
+from app.services.recording.storage_manager import RecordingStorageManager
 from app.services.recording_service import recording_service
 
 logger = structlog.get_logger(__name__)
 router = APIRouter()
+
+
+def _parse_id(value: str) -> UUID | None:
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
+
+
+async def _require_project_access(
+    db: AsyncSession, user: User, project_id: str, level: PermissionLevel
+) -> UUID:
+    """The parsed id, or 404 unless ``user`` has ``level`` on the project."""
+    parsed_id = _parse_id(project_id)
+    if parsed_id is None or not await permission_service.can_user_access_project(
+        db,
+        user.id,  # type: ignore[arg-type]
+        parsed_id,
+        level,
+    ):
+        raise HTTPException(status_code=404, detail="Project not found")
+    return parsed_id
+
+
+async def _get_accessible_recording(
+    db: AsyncSession, user: User, recording_id: str, level: PermissionLevel
+) -> Recording:
+    """The recording, or 404 unless ``user`` has ``level`` on its project."""
+    parsed_id = _parse_id(recording_id)
+    recording = parsed_id and await recording_repository.get_by_id(db, str(parsed_id))
+    if not recording or not await permission_service.can_user_access_project(
+        db,
+        user.id,  # type: ignore[arg-type]
+        recording.project_id,  # type: ignore[arg-type]
+        level,
+    ):
+        raise HTTPException(status_code=404, detail="Recording not found")
+    return recording
 
 
 # ============================================================================
@@ -70,13 +113,13 @@ async def upload_recording(
     )
 
     try:
-        # Verify project exists and user has access
-        project_result = await db.execute(
-            select(Project).where(Project.id == project_id)
+        # The files are stored under the id as Postgres writes it, where deleting
+        # the project looks for them.
+        project_id = str(
+            await _require_project_access(
+                db, current_user, project_id, PermissionLevel.EDIT
+            )
         )
-        project = project_result.scalar_one_or_none()
-        if not project:
-            raise HTTPException(status_code=404, detail="Project not found")
 
         # Parse tags if provided
         tag_list: list[str] = []
@@ -150,15 +193,16 @@ async def upload_recording(
 async def list_recordings(
     project_id: str | None = None,
     status: RecordingStatus | None = None,
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000),
     db: AsyncSession = Depends(deps.get_async_db),
     current_user: User = Depends(deps.get_current_user_async),
 ) -> RecordingListResponse:
     """
     List recordings with optional filtering.
 
-    Supports filtering by project_id and status, with pagination.
+    Supports filtering by project_id and status, with pagination. Without a
+    project_id, lists those of the projects the user owns or was given access to.
 
     Returns:
         RecordingListResponse with paginated recording list
@@ -170,8 +214,21 @@ async def list_recordings(
         status=status.value if status else None,
     )
 
+    if project_id:
+        project_ids = [
+            await _require_project_access(
+                db, current_user, project_id, PermissionLevel.VIEW
+            )
+        ]
+    else:
+        projects = await permission_service.get_user_accessible_projects(
+            db,
+            current_user.id,  # type: ignore[arg-type]
+        )
+        project_ids = [project.id for project in projects]  # type: ignore[misc]
+
     recordings, total = await recording_repository.list_recordings(
-        db, project_id=project_id, status=status, skip=skip, limit=limit
+        db, project_ids, status=status, skip=skip, limit=limit
     )
 
     # Build response
@@ -212,9 +269,9 @@ async def get_recording(
         recording_id=recording_id,
     )
 
-    recording = await recording_repository.get_by_id(db, recording_id)
-    if not recording:
-        raise HTTPException(status_code=404, detail="Recording not found")
+    recording = await _get_accessible_recording(
+        db, current_user, recording_id, PermissionLevel.VIEW
+    )
 
     return recording_service.build_recording_response(recording)
 
@@ -262,9 +319,9 @@ async def get_processing_status(
         recording_id=recording_id,
     )
 
-    recording = await recording_repository.get_by_id(db, recording_id)
-    if not recording:
-        raise HTTPException(status_code=404, detail="Recording not found")
+    recording = await _get_accessible_recording(
+        db, current_user, recording_id, PermissionLevel.VIEW
+    )
 
     return recording_service.build_processing_status(recording)
 
@@ -277,8 +334,8 @@ async def get_processing_status(
 @router.get("/{recording_id}/frames", response_model=list[FrameResponse])
 async def get_recording_frames(
     recording_id: str,
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000),
     db: AsyncSession = Depends(deps.get_async_db),
     current_user: User = Depends(deps.get_current_user_async),
 ) -> list[FrameResponse]:
@@ -296,13 +353,12 @@ async def get_recording_frames(
         recording_id=recording_id,
     )
 
-    # Verify recording exists
-    recording = await recording_repository.get_by_id(db, recording_id)
-    if not recording:
-        raise HTTPException(status_code=404, detail="Recording not found")
+    recording = await _get_accessible_recording(
+        db, current_user, recording_id, PermissionLevel.VIEW
+    )
 
     # Get frames
-    frames = await recording_repository.get_frames(db, recording_id, skip, limit)
+    frames = await recording_repository.get_frames(db, str(recording.id), skip, limit)
 
     # Regenerate presigned URLs if expired
     await recording_repository.refresh_frame_urls(db, frames)
@@ -348,10 +404,9 @@ async def get_discovered_state_structure(
         recording_id=recording_id,
     )
 
-    # Verify recording exists
-    recording = await recording_repository.get_by_id(db, recording_id)
-    if not recording:
-        raise HTTPException(status_code=404, detail="Recording not found")
+    recording = await _get_accessible_recording(
+        db, current_user, recording_id, PermissionLevel.VIEW
+    )
 
     if not recording.is_completed:
         raise HTTPException(
@@ -359,9 +414,9 @@ async def get_discovered_state_structure(
         )
 
     # Get discovered states and transitions
-    states = await recording_repository.get_discovered_states(db, recording_id)
+    states = await recording_repository.get_discovered_states(db, str(recording.id))
     transitions = await recording_repository.get_discovered_transitions(
-        db, recording_id
+        db, str(recording.id)
     )
 
     # Build response
@@ -429,20 +484,23 @@ async def delete_recording(
         recording_id=recording_id,
     )
 
-    recording = await recording_repository.get_by_id(db, recording_id)
-    if not recording:
-        raise HTTPException(status_code=404, detail="Recording not found")
+    recording = await _get_accessible_recording(
+        db, current_user, recording_id, PermissionLevel.EDIT
+    )
 
-    # Delete S3 files
-    deleted_count = recording_service.delete_recording_files(recording)
+    # The row goes first (its related records with it): a refused delete must not
+    # leave a recording whose files are already gone.
+    s3_prefix = cast(str | None, recording.s3_prefix)
+    await recording_repository.delete_recording(db, recording)
+
+    deleted_count = await asyncio.to_thread(
+        RecordingStorageManager.delete_recording_files, s3_prefix
+    )
     logger.info(
         "recording_files_deleted",
         recording_id=recording_id,
         deleted_count=deleted_count,
     )
-
-    # Delete database record (cascades to all related records)
-    await recording_repository.delete_recording(db, recording)
 
     logger.info(
         "delete_recording_complete",
