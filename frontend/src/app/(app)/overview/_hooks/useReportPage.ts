@@ -30,6 +30,9 @@ export type ReportPageState =
   | { state: "missing" }
   /** The report exists but is not shared with this reader. */
   | { state: "not-shared" }
+  /** The project's reports are refused to this reader as a whole, before any
+   *  one is looked up: whether this one exists is not said. */
+  | { state: "none-shared" }
   | { state: "ready"; report: ReportRecord };
 
 /** The server's reason when a project's reports are not shared with the
@@ -52,7 +55,7 @@ function failedRead(failure: {
   status: number | null;
   code: string | null;
 }): ReportPageState {
-  if (failure.code === NOT_SHARED) return { state: "not-shared" };
+  if (failure.code === NOT_SHARED) return { state: "none-shared" };
   if (failure.status === 404) return { state: "missing" };
   return { state: "error", message: failure.message, status: failure.status };
 }
@@ -83,7 +86,7 @@ export function useReportPage(
   else if (found.list.state === "error")
     state =
       found.list.code === NOT_SHARED
-        ? { state: "not-shared" }
+        ? { state: "none-shared" }
         : {
             state: "error",
             message: found.list.message,
