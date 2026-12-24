@@ -34,7 +34,12 @@ import {
   type ReadyReport,
 } from "./ReportContext";
 import { NotMeasured, Served, servedText } from "./served";
-import { VERDICT, methodPredicate, statusWords } from "./vocabulary";
+import {
+  VERDICT,
+  methodPredicate,
+  sameNumber,
+  statusWords,
+} from "./vocabulary";
 
 type Schemas = components["schemas"];
 type Doc = Schemas["ReportSnapshotDoc"];
@@ -49,6 +54,19 @@ function value(
   beside: number | null = null
 ) {
   return v === null ? <NotMeasured reason={reason} /> : formatValue(v, beside);
+}
+
+/** Whether a listed change left its value where it was. The server compares
+ *  exactly, so 0.3 to 0.1 + 0.2 is listed; a reader sees no move there. */
+function unmoved(change: {
+  new: boolean;
+  from: number | null;
+  to: number | null;
+}): boolean {
+  if (change.new) return false;
+  if (change.from === null || change.to === null)
+    return change.from === change.to;
+  return sameNumber(change.from, change.to);
 }
 
 /** A table row of a document, summary rows included. */
@@ -126,9 +144,13 @@ function Changes({
   const name = (text: string | undefined, fallback: string) =>
     text === undefined ? fallback : <Served text={text} />;
 
+  const cells = changes.cells.filter((c) => !unmoved(c));
+  const figures = changes.figures.filter(
+    (f) => !unmoved(f) || f.verdict_from !== f.verdict_to
+  );
   const nothing =
-    changes.cells.length === 0 &&
-    changes.figures.length === 0 &&
+    cells.length === 0 &&
+    figures.length === 0 &&
     changes.items.length === 0 &&
     changes.events.length === 0;
 
@@ -159,12 +181,12 @@ function Changes({
           className="mt-2 text-muted-foreground"
           data-ui-bridge-id={`${uiBridgeId}.nothing`}
         >
-          None of the scores, figures or statuses at this stop changed since{" "}
-          {comparedName}, and nothing dated happened in between.
+          No score, figure value, verdict or status at this stop changed since{" "}
+          {comparedName}, and its items record no dated event in between.
         </p>
       ) : (
         <ul className="mt-2 space-y-1" data-ui-bridge-id={`${uiBridgeId}.list`}>
-          {changes.cells.map((c) => (
+          {cells.map((c) => (
             <li key={`cell:${c.table_id}:${c.row_id}:${c.column_id}`}>
               {name(tableOf(c.table_id)?.title, "A table")}:{" "}
               {name(rowOf(c.table_id, c.row_id)?.label, "a row")},{" "}
@@ -193,14 +215,14 @@ function Changes({
               )}
             </li>
           ))}
-          {changes.figures.map((f) => {
+          {figures.map((f) => {
             const figure = figureOf(f.figure_id);
             return (
               <li key={`figure:${f.figure_id}`}>
                 {name(figure?.label, "A figure")}{" "}
                 {f.new ? (
                   <>is new: {value(f.to, figure?.unknown_reason ?? null)}</>
-                ) : f.from === f.to ? (
+                ) : unmoved(f) ? (
                   // Listed for its verdict alone: the target moved, say.
                   <>stayed at {value(f.to, figure?.unknown_reason ?? null)}</>
                 ) : (

@@ -101,6 +101,21 @@ describe("objective-checkpoints when the read fails", () => {
 });
 
 describe("objective-checkpoints when the read serves", () => {
+  it("reads afresh when the reader comes back to a project", async () => {
+    mocks.fetchObjectives.mockResolvedValue(objectives());
+    render(<InPageBody body={BLOCK} />);
+    await screen.findByText("Review scorecard: checkpoints");
+    for (const [id, reads] of [
+      ["p2", 2],
+      ["p1", 3],
+    ] as const) {
+      act(() => project.set(id));
+      await waitFor(() =>
+        expect(mocks.fetchObjectives).toHaveBeenCalledTimes(reads)
+      );
+    }
+  });
+
   it("shows each checkpoint with its due date and tally, and the read's source and as-of", async () => {
     mocks.fetchObjectives.mockResolvedValue(objectives());
     render(<InPageBody body={BLOCK} />);

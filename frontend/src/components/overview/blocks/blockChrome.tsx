@@ -252,12 +252,15 @@ export function ReportNotReady({
           settled={settled}
         />
       )}
-      <details className="mt-2 text-xs text-muted-foreground">
-        <summary className="inline-block cursor-pointer select-none rounded-sm py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          Technical details
-        </summary>
-        <p className="mt-1 break-all font-mono">{state.message}</p>
-      </details>
+      {/* A 403 already says its whole answer above. */}
+      {state.httpStatus !== 403 && (
+        <details className="mt-2 text-xs text-muted-foreground">
+          <summary className="inline-block cursor-pointer select-none rounded-sm py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Technical details
+          </summary>
+          <p className="mt-1 break-all font-mono">{state.message}</p>
+        </details>
+      )}
     </BlockNotice>
   );
 }

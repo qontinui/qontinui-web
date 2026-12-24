@@ -176,6 +176,48 @@ describe("report-changes", () => {
     ]);
   });
 
+  it("lists no move for a number two sums wrote differently", async () => {
+    serveReports(api, [
+      reportView({
+        snapshots: [
+          stopAt(1),
+          {
+            ...stopAt(2),
+            changes_since_previous: {
+              previous_seq: 1,
+              method_changed: false,
+              cells: [
+                {
+                  table_id: "scorecard",
+                  row_id: "reliability",
+                  column_id: "score",
+                  from: 0.3,
+                  to: 0.1 + 0.2,
+                  new: false,
+                },
+              ],
+              figures: [
+                {
+                  figure_id: "uptime",
+                  from: 0.3,
+                  to: 0.1 + 0.2,
+                  verdict_from: "met",
+                  verdict_to: "met",
+                  new: false,
+                },
+              ],
+              items: [],
+              events: [],
+            },
+          },
+        ],
+      }),
+    ]);
+    render(<InIntentSection body={CHANGES} />);
+    expect(await screen.findByText(/^No score, figure value/)).toBeTruthy();
+    expect(block()?.querySelector("ul")).toBeNull();
+  });
+
   it("says when nothing it compares changed", async () => {
     const two = stopAt(2);
     serveReports(api, [
@@ -199,7 +241,7 @@ describe("report-changes", () => {
     render(<InIntentSection body={CHANGES} />);
     expect(
       await screen.findByText(
-        "None of the scores, figures or statuses at this stop changed since Baseline review, and nothing dated happened in between."
+        "No score, figure value, verdict or status at this stop changed since Baseline review, and its items record no dated event in between."
       )
     ).toBeTruthy();
   });
