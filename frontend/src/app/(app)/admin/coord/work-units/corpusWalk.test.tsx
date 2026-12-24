@@ -865,6 +865,10 @@ describe("/admin/coord/work-units — corpus walk", () => {
  */
 describe("/admin/coord/work-units — corpus walk × shepherd control", () => {
   it("sends exclude_slug_prefix on every page of the walk once chosen, and says the totals then differ in kind", async () => {
+    // A short first page: `next_cursor` is what makes this a two-page walk, and
+    // nothing here reads the row count. 500 rows would be rendered twice and
+    // searched on every query.
+    const firstPage = PAGE_ONE.slice(0, 3);
     get.mockImplementation(async (url: string) => {
       if (url.endsWith("/plans/overview")) return OVERVIEW;
       if (url.includes("after_slug=")) {
@@ -876,10 +880,10 @@ describe("/admin/coord/work-units — corpus walk × shepherd control", () => {
       }
       return {
         order: "authored_desc",
-        work_units: PAGE_ONE,
+        work_units: firstPage,
         next_cursor: {
           after_authored_at: "2026-09-10T00:00:00Z",
-          after_slug: PAGE_ONE[LIMIT - 1].slug,
+          after_slug: firstPage[firstPage.length - 1].slug,
         },
       };
     });
