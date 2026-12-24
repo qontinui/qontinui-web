@@ -10,7 +10,7 @@
  * else, and neither is ever shown as the other.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchReportView } from "@/components/overview/editing/api";
 import {
   useResourceList,
@@ -26,17 +26,42 @@ import type { ReportRecord } from "../_lib/reports";
 
 export type ReportPageState =
   | { state: "loading" }
-  | { state: "error"; message: string }
+  | { state: "error"; message: string; status: number | null }
   | { state: "missing" }
   /** The report exists but is not shared with this reader. */
   | { state: "not-shared" }
   | { state: "ready"; report: ReportRecord };
 
+/** The server's reason when a project's reports are not shared with the
+ *  caller (`NOT_SHARED_WITH_YOU` in `backend/app/overview/permissions.py`). */
+export const NOT_SHARED = "not_shared_with_you";
+
+/** The route's slug as text: `useParams` hands it percent-encoded. Decoded
+ *  defensively, since a slug never contains `%`. */
+function segment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/** A failed read of the record itself. */
+function failedRead(failure: {
+  message: string;
+  status: number | null;
+  code: string | null;
+}): ReportPageState {
+  if (failure.code === NOT_SHARED) return { state: "not-shared" };
+  if (failure.status === 404) return { state: "missing" };
+  return { state: "error", message: failure.message, status: failure.status };
+}
+
 export function useReportPage(
   slug: string,
   { hold, reloadKey }: { hold: boolean; reloadKey: unknown }
 ) {
-  const wanted = slugify(slug);
+  const wanted = slugify(segment(slug));
   // Never ask for the unfiltered list: an empty slug filter would read as all.
   const found = useResourceList<ReportRecord>("reports", {
     params: { slug: wanted || "-" },
@@ -56,12 +81,19 @@ export function useReportPage(
   if (!wanted) state = { state: "missing" };
   else if (found.list.state === "loading") state = { state: "loading" };
   else if (found.list.state === "error")
-    state = { state: "error", message: found.list.message };
+    state =
+      found.list.code === NOT_SHARED
+        ? { state: "not-shared" }
+        : {
+            state: "error",
+            message: found.list.message,
+            status: found.list.status,
+          };
   else if (!match) {
     // The store answered but could not see its data: "none" would be a guess.
     // And a report withheld from this reader exists: it is not "no such".
     if (found.list.degraded)
-      state = { state: "error", message: found.list.degraded };
+      state = { state: "error", message: found.list.degraded, status: null };
     else if (found.list.withheld) state = { state: "not-shared" };
     else state = { state: "missing" };
   } else if (
@@ -71,10 +103,7 @@ export function useReportPage(
     // Still the previous report's record for one render after a slug change.
     state = { state: "loading" };
   } else if (record.record.state === "error") {
-    state =
-      record.record.status === 404
-        ? { state: "missing" }
-        : { state: "error", message: record.record.message };
+    state = failedRead(record.record);
   } else state = { state: "ready", report: record.record.item };
 
   const reloadList = found.reload;
@@ -106,35 +135,26 @@ export function useReportView(
     id: string;
     result: ReportViewState;
   } | null>(null);
+  // Which read is the latest: an answer to an earlier one, however late it
+  // lands, never replaces what a later read showed.
+  const latest = useRef(0);
+  const read = useCallback(async (id: string) => {
+    const request = (latest.current += 1);
+    let result: ReportViewState;
+    try {
+      result = { state: "ready", view: await fetchReportView<ReportView>(id) };
+    } catch (err) {
+      result = failureOf(err);
+    }
+    if (request === latest.current) setHeld({ id, result });
+  }, []);
   useEffect(() => {
     if (hold || reportId === null) return;
-    let live = true;
-    fetchReportView<ReportView>(reportId).then(
-      (view) =>
-        live && setHeld({ id: reportId, result: { state: "ready", view } }),
-      (err: unknown) =>
-        live &&
-        setHeld({
-          id: reportId,
-          result: failureOf(err),
-        })
-    );
-    return () => {
-      live = false;
-    };
-  }, [reportId, hold, refreshKey]);
+    void read(reportId);
+  }, [reportId, hold, refreshKey, read]);
   const retry = useCallback(async () => {
-    if (reportId === null) return;
-    try {
-      const view = await fetchReportView<ReportView>(reportId);
-      setHeld({ id: reportId, result: { state: "ready", view } });
-    } catch (err) {
-      setHeld({
-        id: reportId,
-        result: failureOf(err),
-      });
-    }
-  }, [reportId]);
+    if (reportId !== null) await read(reportId);
+  }, [reportId, read]);
   const state: ReportViewState =
     held && held.id === reportId ? held.result : { state: "loading" };
   return { state, retry };

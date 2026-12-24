@@ -17,6 +17,23 @@ export function reportHref(report: Pick<ReportRecord, "slug">): string {
   return `/overview/reports/${encodeURIComponent(report.slug)}`;
 }
 
+const NARRATIVE_WORDS: Record<string, string> = {
+  title: "the title",
+  summary: "the summary",
+  body_md: "the text",
+};
+
+/** The parts of a report's narrative withheld from this reader: each one's
+ *  words and the server's reason code. */
+export function withheldNarrative(
+  report: Pick<ReportRecord, "withheld">
+): { slot: string; words: string; reason: string }[] {
+  return report.withheld.flatMap(({ slot, reason }) => {
+    const words = NARRATIVE_WORDS[slot];
+    return words ? [{ slot, words, reason }] : [];
+  });
+}
+
 /** A stop's date as a reader says it, the same on every machine. */
 export function stopDate(asOf: string): string {
   return new Date(asOf).toLocaleDateString("en-US", {

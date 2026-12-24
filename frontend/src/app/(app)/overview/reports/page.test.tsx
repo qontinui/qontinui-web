@@ -32,6 +32,7 @@ import {
   reportRead,
   stopAt,
 } from "@/components/overview/blocks/__fixtures__/reportView";
+import { ResourceError } from "@/components/overview/editing/api";
 import ReportsPage from "./page";
 
 type Stop = ReturnType<typeof stopOf>;
@@ -160,6 +161,20 @@ describe("the Reports list", () => {
     expect(
       document.querySelector('[data-ui-bridge-id="overview.reports.empty"]')
     ).toBeNull();
+  });
+
+  it("says the project's reports are not shared when the server refuses them", async () => {
+    api.listResource.mockRejectedValue(
+      new ResourceError(
+        403,
+        "not_shared_with_you",
+        "This part of the overview isn't shared with you."
+      )
+    );
+    render(<ReportsPage />);
+    expect(await screen.findByText(/are not shared with you/)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/No report has been published/)).toBeNull();
   });
 
   it("says the reports can't be read when the store answered without its data", async () => {
