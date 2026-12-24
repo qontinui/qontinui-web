@@ -4,6 +4,7 @@ Pytest configuration and shared fixtures for integration tests.
 
 import os
 import re
+import sys
 import tempfile
 from collections.abc import AsyncGenerator, Generator
 from uuid import uuid4
@@ -16,6 +17,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
 from tests._dsn_redaction import redact_report
+from tests._expire_dead_tmp_locks import expire_dead_tmp_locks, keep_session_dir
 
 # Set test environment
 os.environ["TESTING"] = "1"
@@ -240,6 +242,17 @@ def pytest_collection_modifyitems(config, items):
         # Mark slow tests
         if "test_large" in item.name or "test_many" in item.name:
             item.add_marker(pytest.mark.slow)
+
+
+@pytest.hookimpl(tryfirst=True)  # before pytest deletes the session's directory
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """Let pytest's exit-time cleanup delete the temp trees of killed sessions."""
+    try:
+        keep_session_dir(session.config)
+        expire_dead_tmp_locks(session.config)
+    except Exception as error:  # noqa: BLE001
+        # Raised from here, it would replace the session's failures and summary.
+        print(f"temp-tree housekeeping failed: {error!r}", file=sys.stderr)
 
 
 # ===== REPORT REDACTION =====
