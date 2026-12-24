@@ -15,16 +15,24 @@
  * - A repo with no census row is absent from the body. An empty `census` is
  *   therefore "no census recorded yet" — UNKNOWN — never "clean".
  * - A row in state `unknown` has no measured advisory count: its open count
- *   is `null` (rendered `–`), never `0`, and its `reason` is shown.
+ *   is `null` (rendered `–`), never `0`, and its `reason` is shown. A failed
+ *   census resolves nothing, so advisories an earlier census left open are
+ *   still listed: they are counted as last-known ({@link CensusRowView}
+ *   `lastKnownOpen`), never dropped and never passed off as this census's.
+ * - A `clean` verdict that carries a `reason` is a qualified one (the audit
+ *   read an advisory DB it could not refresh): the reason is shown and the row
+ *   is raised to `waiting`.
  * - A census older than {@link CENSUS_STALE_AFTER_SECS} is stale: a `clean`
  *   verdict from three days ago is not a statement about today's lockfile or
- *   today's advisory DB, so the row is flagged and raised to `waiting`.
+ *   today's advisory DB, so the row is flagged and raised to `waiting` —
+ *   unless it lists open advisories that already put it at `author`.
  * - A census whose age cannot be established (no parseable `observed_at` and
  *   no `age_secs`, or an `observed_at` more than
  *   {@link CLOCK_SKEW_ALLOWANCE_SECS} in the future) is treated as stale — an
  *   undatable reading is not fresh, and a future stamp is not "age 0".
- * - A verdict its own rows contradict — `clean` with an open advisory, or
- *   `vulnerable` with none — is amber and says so, never calm.
+ * - A verdict its own rows contradict — `clean` or `not_applicable` with an
+ *   open advisory, or `vulnerable` with none — is amber and says so, never
+ *   calm.
  * - The census only holds repos coord has a row for, so the list is NOT the
  *   fleet: {@link lastCensusCycle} dates the newest row, and the section says
  *   the list covers recorded repos only. No expected-repo list is invented
@@ -44,8 +52,11 @@ export interface DependencyAdvisory {
   advisory_id: string;
   package: string;
   version: string;
-  /** Version requirements that fix it; empty = no fixed release exists. */
-  patched: string[];
+  /**
+   * Version requirements that fix it. Empty = no fixed release exists; `null`
+   * = coord sent no readable list, which is not the same claim.
+   */
+  patched: string[] | null;
   severity: string | null;
   /** Listed in the repo's `.cargo/audit.toml` ignore list. */
   ignored: boolean;
@@ -101,7 +112,8 @@ function parseAdvisory(v: unknown): DependencyAdvisory | null {
     advisory_id: a.advisory_id,
     package: a.package,
     version: isStr(a.version) ? a.version : "",
-    patched: Array.isArray(a.patched) ? a.patched.filter(isStr) : [],
+    patched:
+      Array.isArray(a.patched) && a.patched.every(isStr) ? a.patched : null,
     severity: strOrNull(a.severity),
     ignored: a.ignored === true,
     first_seen_at: strOrNull(a.first_seen_at),
@@ -201,6 +213,11 @@ export interface CensusRowView {
   open: DependencyAdvisory[];
   /** `null` = not measured (state unknown / unrecognised); never `0` then. */
   openCount: number | null;
+  /**
+   * Open advisories left by an EARLIER census, on a row whose own census did
+   * not measure any (unknown / unrecognised); `0` on every other row.
+   */
+  lastKnownOpen: number;
   ignoredCount: number;
   ageSecs: number | null;
   /** Older than the bound, or undatable. */
@@ -219,9 +236,12 @@ const KNOWN_STATES: ReadonlySet<string> = new Set([
 
 /**
  * One repo's view. Attention (style guide R3): `vulnerable` with an open
- * advisory is `author` — someone must act. `unknown`, an unrecognised state,
- * and any stale or undatable census are `waiting` — amber's "we do not know".
- * Only a fresh `clean` / `not_applicable` is `none`.
+ * advisory is `author` — someone must act — however old the census is, and so
+ * is an unmeasured row that still holds open advisories from an earlier
+ * census: a failed census resolved none of them. Otherwise an `unknown` or
+ * unrecognised state, a stale or undatable census, a contradiction and a
+ * `clean` that carries a reason are `waiting` — amber's "we do not know".
+ * Only a fresh, unqualified `clean` or a fresh `not_applicable` is `none`.
  */
 export function viewCensusRow(
   row: DependencyCensusRow,
@@ -236,23 +256,32 @@ export function viewCensusRow(
   const ageSecs = censusAgeSecs(row, nowMs, answeredAtMs);
   const stale = ageSecs === null || ageSecs > CENSUS_STALE_AFTER_SECS;
   // A verdict its own rows contradict is not a calm state either way round:
-  // `vulnerable` with nothing open, or `clean` with something open. Both are
-  // amber (`waiting`) — we do not know which half is right.
+  // `vulnerable` with nothing open, or `clean` / `not_applicable` with
+  // something open. All are amber (`waiting`) — we do not know which half is
+  // right.
   let contradiction: string | null = null;
   if (state === "vulnerable" && open.length === 0) {
     contradiction = "state vulnerable, but no open advisory listed";
-  } else if (state === "clean" && open.length > 0) {
-    contradiction = `state clean, but ${open.length} open ${
+  } else if (
+    (state === "clean" || state === "not_applicable") &&
+    open.length > 0
+  ) {
+    const name = state === "clean" ? "clean" : "not applicable";
+    contradiction = `state ${name}, but ${open.length} open ${
       open.length === 1 ? "advisory" : "advisories"
     } listed`;
   }
+  const lastKnownOpen =
+    state === "unknown" || state === "unrecognised" ? open.length : 0;
   let attention: Attention = "none";
-  if (state === "vulnerable" && open.length > 0) attention = "author";
-  else if (
+  if ((state === "vulnerable" && open.length > 0) || lastKnownOpen > 0) {
+    attention = "author";
+  } else if (
     state === "unknown" ||
     state === "unrecognised" ||
     stale ||
-    contradiction !== null
+    contradiction !== null ||
+    (state === "clean" && row.reason !== null)
   ) {
     attention = "waiting";
   }
@@ -261,6 +290,7 @@ export function viewCensusRow(
     state,
     open,
     openCount: measured ? open.length : null,
+    lastKnownOpen,
     ignoredCount: row.advisories.filter((a) => a.ignored).length,
     ageSecs,
     stale,

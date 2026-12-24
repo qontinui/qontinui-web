@@ -17,10 +17,16 @@
  * - A read that answered with no census rows: "no census recorded yet —
  *   UNKNOWN". A repo the census has not reached is not a clean repo.
  * - A row in state `unknown`: its count is `–`, and its reason is shown.
- * - A stale or undatable census: a `stale` badge and amber attention, whatever
- *   its state says.
- * - A verdict its own rows contradict (`clean` with an open advisory,
- *   `vulnerable` with none): amber, with the contradiction as its reason.
+ *   Advisories an earlier census left open stay on the row as last-known, and
+ *   the header counts the repo.
+ * - A `clean` row that carries a reason: the reason is shown, in amber.
+ * - A stale or undatable census: a `stale` badge, and amber attention unless
+ *   open advisories already make the row red.
+ * - A verdict its own rows contradict (`clean` or `not_applicable` with an
+ *   open advisory, `vulnerable` with none): amber, with the contradiction as
+ *   its reason.
+ * - A failed refresh over rows already read: the header says `last-known`, so
+ *   a collapsed panel does not pass old counts off as current.
  * - A partial census as a clean fleet: rows exist only for repos coord holds a
  *   census for, so the header says the list covers recorded repos only and
  *   dates the newest row as "last census cycle" — stale-flagged past 36 h. No
@@ -81,8 +87,26 @@ const STALE_HOURS = CENSUS_STALE_AFTER_SECS / 3600;
 
 function openCountText(view: CensusRowView): string {
   if (view.state === "not_applicable") return "n/a";
+  if (view.lastKnownOpen > 0) return `${view.lastKnownOpen} open, last known`;
   if (view.openCount === null) return "– open";
   return `${view.openCount} open`;
+}
+
+/** What an expanded row with no advisory to list says instead. */
+function emptyListText(view: CensusRowView): string {
+  if (view.state === "not_applicable") {
+    return "The census found no Rust dependencies to audit in this repo.";
+  }
+  return view.openCount === null
+    ? "No measured advisory list — this census did not complete."
+    : "No open advisories on this census.";
+}
+
+function patchedText(patched: string[] | null): string {
+  if (patched === null) return "patched versions unknown";
+  return patched.length > 0
+    ? `patched: ${patched.join(", ")}`
+    : "no patched release";
 }
 
 /** The muted line under a row's reason: what the row cannot claim. */
@@ -96,6 +120,10 @@ function rowReason(view: CensusRowView): string | undefined {
           ? "coord recorded no reason"
           : `coord sent state "${view.row.state}"`)
     );
+  } else if (view.row.reason !== null) {
+    // A measured verdict can be qualified too (an advisory DB that could not
+    // be refreshed), and dropping the qualifier would overstate the verdict.
+    parts.push(view.row.reason);
   }
   if (view.ageSecs === null) parts.push("census age unknown");
   else if (view.stale) parts.push(`census older than ${STALE_HOURS}h`);
@@ -188,35 +216,44 @@ function CensusRow({
         }
         problems={
           view.open.length > 0 ? (
-            <ul className="space-y-1 text-xs">
-              {view.open.map((a) => (
-                <li
-                  key={`${a.advisory_id}:${a.package}:${a.version}`}
-                  data-testid="dependency-advisories-advisory"
-                  className="flex flex-wrap items-center gap-x-2"
+            <>
+              {view.lastKnownOpen > 0 && (
+                <p
+                  className="mb-1 text-xs text-muted-foreground"
+                  data-testid="dependency-advisories-last-known-note"
                 >
-                  <span className="font-mono font-medium">{a.advisory_id}</span>
-                  <span>
-                    {a.package} {a.version}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {a.patched.length > 0
-                      ? `patched: ${a.patched.join(", ")}`
-                      : "no patched release"}
-                  </span>
-                  {a.severity && (
-                    <Badge variant="outline" className="text-[10px]">
-                      {a.severity}
-                    </Badge>
-                  )}
-                </li>
-              ))}
-            </ul>
+                  Last known: this census measured nothing, so these come from
+                  an earlier one.
+                </p>
+              )}
+              <ul className="space-y-1 text-xs">
+                {view.open.map((a) => (
+                  <li
+                    key={`${a.advisory_id}:${a.package}:${a.version}`}
+                    data-testid="dependency-advisories-advisory"
+                    className="flex flex-wrap items-center gap-x-2"
+                  >
+                    <span className="font-mono font-medium">
+                      {a.advisory_id}
+                    </span>
+                    <span>
+                      {a.package} {a.version}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {patchedText(a.patched)}
+                    </span>
+                    {a.severity && (
+                      <Badge variant="outline" className="text-[10px]">
+                        {a.severity}
+                      </Badge>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
           ) : (
             <p className="text-xs text-muted-foreground italic">
-              {view.openCount === null
-                ? "No measured advisory list — this census did not complete."
-                : "No open advisories on this census."}
+              {emptyListText(view)}
             </p>
           )
         }
@@ -253,13 +290,15 @@ export function DependencyAdvisoriesSection({ nowMs }: { nowMs: number }) {
     let unknown = 0;
     let stale = 0;
     let contradictions = 0;
+    let lastKnown = 0;
     for (const v of views) {
       if (v.contradiction !== null) contradictions += 1;
       if (v.state === "vulnerable") vulnerable += 1;
       if (v.state === "unknown" || v.state === "unrecognised") unknown += 1;
       if (v.stale) stale += 1;
+      if (v.lastKnownOpen > 0) lastKnown += 1;
     }
-    return { vulnerable, unknown, stale, contradictions };
+    return { vulnerable, unknown, stale, contradictions, lastKnown };
   }, [views]);
 
   const cycle = useMemo(() => lastCensusCycle(views), [views]);
@@ -304,6 +343,15 @@ export function DependencyAdvisoriesSection({ nowMs }: { nowMs: number }) {
             <Badge variant="outline" className="ml-2">
               {views.length} {views.length === 1 ? "repo" : "repos"}
             </Badge>
+            {error !== null && (
+              <Badge
+                variant="warning"
+                className="ml-1"
+                data-testid="dependency-advisories-last-known-badge"
+              >
+                last-known: refresh failed
+              </Badge>
+            )}
             {counts.vulnerable > 0 && (
               <Badge
                 variant="destructive"
@@ -311,6 +359,15 @@ export function DependencyAdvisoriesSection({ nowMs }: { nowMs: number }) {
                 data-testid="dependency-advisories-vulnerable-badge"
               >
                 {counts.vulnerable} vulnerable
+              </Badge>
+            )}
+            {counts.lastKnown > 0 && (
+              <Badge
+                variant="destructive"
+                className="ml-1"
+                data-testid="dependency-advisories-last-known-open-badge"
+              >
+                {counts.lastKnown} with last-known open advisories
               </Badge>
             )}
             {counts.unknown > 0 && (

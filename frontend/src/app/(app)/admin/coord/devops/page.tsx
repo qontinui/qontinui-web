@@ -79,7 +79,7 @@
  * reaches it, not that work has stopped being sent, because coord's dispatchers
  * rank machines by load and only prefer (`ci_dispatch.rs`).
  *
- * Beside the device-status stream's own reads, it opens TEN POLLS, each of a
+ * Beside the device-status stream's own reads, it opens ELEVEN POLLS, each of a
  * DIFFERENT route: `/fleet/health` here at
  * 10 s, `/fleet/resource-samples` inside `FleetResourcesSection` (which passes
  * the same rows to both the strip and the CI panel), `/fleet/machines` here at
@@ -97,8 +97,8 @@
  * Phase 8 — a trailing-window percentile no other read on the page carries,
  * which is why the strip's one badge built from it is the single exception to
  * R1's "derived from data already on the page": the page owns that read, and
- * the strip still only renders what it was handed). An EIGHTH,
- * `/coord/dependency-advisories` at 5 min, is owned by
+ * the strip still only renders what it was handed).
+ * `/coord/dependency-advisories` at 5 min is owned by
  * `DependencyAdvisoriesSection` itself (plan
  * `2026-11-02-rust-advisories-have-no-fleet-consumer` Phase 5): the fleet Rust
  * advisory census, one row per repo, read by nothing else on the page — and
@@ -107,7 +107,7 @@
  * looks like right now; one poll per route is one read per fact, which is the
  * shape this page is built on — worktree-slot occupancy is a fact from a
  * DIFFERENT coord route than resource samples, so it gets its own poll
- * rather than folding into `FleetResourcesSection`'s. The eighth and ninth
+ * rather than folding into `FleetResourcesSection`'s. The last two
  * are the Capacity section's (plan
  * `2026-11-05-one-free-resource-model-places-sessions-builds-and-ci`
  * Phase 11): `/fleet/capacity` at 30 s (coord caches one answer per tenant
