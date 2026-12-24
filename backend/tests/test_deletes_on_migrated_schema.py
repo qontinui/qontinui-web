@@ -17,13 +17,11 @@ from unittest.mock import Mock, patch
 
 import httpx
 import pytest
-import pytest_asyncio
 from fastapi import Depends
 from sqlalchemy import create_engine, inspect, select, text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapper, RelationshipProperty
 from sqlalchemy.orm.interfaces import ONETOMANY
-from sqlalchemy.pool import NullPool
 
 from app.api.deps import (
     get_async_db,
@@ -66,34 +64,8 @@ from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_run import ExecutionRunRepository
 from app.services.execution_run_service import ExecutionRunService
 from app.services.storage_service import StorageService
-from tests._alembic_harness import (
-    admin_url_or_skip,
-    backend_root,
-    ephemeral_database,
-    run_alembic,
-)
 
 SessionFactory = async_sessionmaker[AsyncSession]
-
-
-@pytest.fixture(scope="module")
-def migrated_url() -> Iterator[str]:
-    """A throwaway database at the alembic heads, shared by this module."""
-    admin_url = admin_url_or_skip(fail_in_ci=True)
-    with ephemeral_database(admin_url, "deletes_migrated") as (_, url):
-        run_alembic(backend_root(), url, "upgrade", "heads")
-        yield url
-
-
-@pytest_asyncio.fixture
-async def session_factory(migrated_url: str) -> AsyncIterator[SessionFactory]:
-    engine = create_async_engine(
-        migrated_url.replace("postgresql://", "postgresql+asyncpg://"),
-        poolclass=NullPool,
-    )
-    # ``expire_on_commit=False`` is the application's own session setting.
-    yield async_sessionmaker(engine, expire_on_commit=False)
-    await engine.dispose()
 
 
 class _NoDirectories:
