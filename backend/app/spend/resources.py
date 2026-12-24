@@ -292,19 +292,19 @@ class _OrmStore:
     def _duplicate(self) -> StoreRefused:
         return StoreRefused(409, "name_taken", f"That {self.resource_label} exists.")
 
-    async def _load(self, ctx: StoreContext, record_id: str) -> Any:
-        row = (
-            (
-                await ctx.db.execute(
-                    select(self.model).where(
-                        self.model.id == _parse_id(record_id),
-                        self.model.tenant_id == ctx.access.tenant_id,
-                    )
-                )
-            )
-            .scalars()
-            .first()
+    async def _load(
+        self, ctx: StoreContext, record_id: str, *, lock: bool = False
+    ) -> Any:
+        """``lock`` for a write: the row is held until the request commits and
+        re-read even when the session already has it, so of two writes naming
+        one version the second sees the first's and is refused as stale."""
+        stmt = select(self.model).where(
+            self.model.id == _parse_id(record_id),
+            self.model.tenant_id == ctx.access.tenant_id,
         )
+        if lock:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        row = (await ctx.db.execute(stmt)).scalars().first()
         if row is None:
             raise RecordNotFound(record_id)
         return row
@@ -392,7 +392,7 @@ class _OrmStore:
         payload: BaseModel,
         expected_version: int,
     ) -> tuple[BaseModel, BaseModel]:
-        row = await self._load(ctx, record_id)
+        row = await self._load(ctx, record_id, lock=True)
         before = self._read(row)
         if row.version != expected_version:
             raise StaleVersion(before)
@@ -428,7 +428,7 @@ class _OrmStore:
     async def delete(
         self, ctx: StoreContext, record_id: str, expected_version: int
     ) -> BaseModel:
-        row = await self._load(ctx, record_id)
+        row = await self._load(ctx, record_id, lock=True)
         before = self._read(row)
         if row.version != expected_version:
             raise StaleVersion(before)
