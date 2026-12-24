@@ -12,11 +12,52 @@
 
 import { DELTA, improvement, type DeltaKind } from "./vocabulary";
 
-const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const FEWEST_DECIMALS = 2;
+const MOST_DECIMALS = 10;
 
-/** A snapshot number as the overview writes it. */
-export function formatValue(value: number): string {
-  return NUMBER.format(value);
+/** Two numbers this close are one number written by two sums. */
+const SAME = 1e-9;
+
+const formats = new Map<number, Intl.NumberFormat>();
+
+function toDecimals(value: number, decimals: number): string {
+  let format = formats.get(decimals);
+  if (!format) {
+    format = new Intl.NumberFormat("en-US", {
+      maximumFractionDigits: decimals,
+    });
+    formats.set(decimals, format);
+  }
+  return format.format(value);
+}
+
+const TINY = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
+
+/**
+ * A snapshot number as the overview writes it: two decimals, or as many more
+ * as it takes to stay true. A value that is not a whole number never reads as
+ * one (0.004 is not "0", 99.996 is not "100"), and it never reads the same as
+ * a different number shown `beside` it (the target it missed, the value it
+ * moved from).
+ */
+export function formatValue(
+  value: number,
+  ...beside: readonly (number | null | undefined)[]
+): string {
+  const others = beside.filter(
+    (n): n is number =>
+      n !== null && n !== undefined && Math.abs(n - value) > SAME
+  );
+  for (let d = FEWEST_DECIMALS; d <= MOST_DECIMALS; d += 1) {
+    const rounded = Number(value.toFixed(d));
+    const readsWhole =
+      Number.isInteger(rounded) && Math.abs(rounded - value) > SAME;
+    const vanished = rounded === 0 && value !== 0;
+    if (readsWhole || vanished) continue;
+    const text = toDecimals(value, d);
+    if (others.every((n) => toDecimals(n, d) !== text)) return text;
+  }
+  return TINY.format(value);
 }
 
 /** The change in a sentence: "up from 2 to 3 since Baseline review (better)". */
@@ -41,7 +82,7 @@ export function deltaSentence(
     case "up":
     case "down": {
       const way = better ? improvement(kind, better) : null;
-      return `${DELTA[kind].word} from ${formatValue(previous as number)} to ${formatValue(current as number)} since ${comparedLabel}${way ? ` (${way})` : ""}`;
+      return `${DELTA[kind].word} from ${formatValue(previous as number, current)} to ${formatValue(current as number, previous)} since ${comparedLabel}${way ? ` (${way})` : ""}`;
     }
   }
 }

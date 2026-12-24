@@ -8,17 +8,18 @@
  * <reason>" for a figure that cannot be produced.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  project: { id: "p1" },
   fetchSchedule: vi.fn(),
   fetchChangeLog: vi.fn(async () => ({ entries: [], truncated: false })),
   fetchProjectState: vi.fn(),
 }));
 vi.mock("@/app/(app)/overview/_hooks/useOverviewProject", () => ({
   useOverviewProject: () => ({
-    projectId: "p1",
+    projectId: mocks.project.id,
     hold: false,
     tenantsError: null,
     viewerId: "u1",
@@ -41,6 +42,7 @@ vi.mock("@/components/overview/editing/permissions", () => ({
 }));
 
 import { known, unknown } from "@/app/(app)/overview/_lib/schedule-fixtures";
+import { SCHEDULE_POLL_MS } from "@/app/(app)/overview/_lib/schedule-api";
 import type {
   ForecastValue,
   GateView,
@@ -104,6 +106,7 @@ function both(a: string, b: string): string {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.project.id = "p1";
   mocks.fetchSchedule.mockResolvedValue(knownSchedule());
   mocks.fetchProjectState.mockResolvedValue(STATE);
 });
@@ -146,6 +149,29 @@ describe("overview-kpi — the Timeline's figures", () => {
     render(<InIntentSection body={fence("overview-kpi next-gate")} />);
     expect((await value("next-gate")).textContent).toBe("All gates decided");
   });
+
+  it.each([
+    ["the gates it read are all decided", [GATES[0]!]],
+    ["it read none", []],
+  ])(
+    "claims nothing about gates when some were not read and %s",
+    async (_case, items) => {
+      const { gates } = knownSchedule();
+      mocks.fetchSchedule.mockResolvedValue(
+        knownSchedule({
+          gates: {
+            ...gates,
+            items: known<GateView[]>(items),
+            read: { read: 12, total: null, truncated: true },
+          },
+        })
+      );
+      render(<InIntentSection body={fence("overview-kpi next-gate")} />);
+      expect((await value("next-gate")).textContent).toBe(
+        "not measured — some of the project's gates were not read"
+      );
+    }
+  );
 
   it("says 'not measured' with the reason when the forecast is unknown — never 0 or a blank", async () => {
     mocks.fetchSchedule.mockResolvedValue(
@@ -217,6 +243,27 @@ describe("overview-kpi — the Timeline's figures", () => {
   });
 });
 
+describe("overview-kpi — a schedule whose refresh failed", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("keeps the last figure and says the latest update can't be read", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<InIntentSection body={fence("overview-kpi slip")} />);
+    await value("slip");
+    expect(kpi("slip")!.textContent).not.toMatch(/latest update/);
+    mocks.fetchSchedule.mockRejectedValue(
+      new Error("GET /api/v1/overview/schedule failed: 503 - down")
+    );
+    await act(() => vi.advanceTimersByTimeAsync(SCHEDULE_POLL_MS + 1000));
+    await waitFor(() =>
+      expect(kpi("slip")!.textContent).toMatch(
+        /The latest update of the schedule can.t be read right now/
+      )
+    );
+    expect((await value("slip")).textContent).toBe("3 weeks late");
+  });
+});
+
 describe("overview-kpi — the work counts", () => {
   it("counts the work in the Summary's buckets and words, with coord as its source", async () => {
     render(
@@ -264,6 +311,23 @@ describe("overview-kpi — the work counts", () => {
     expect((await value("slip")).textContent).toBe("3 weeks late");
     expect(mocks.fetchProjectState).toHaveBeenCalledTimes(1);
     expect(mocks.fetchSchedule).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads afresh when the reader comes back to a project", async () => {
+    const body = fence("overview-kpi work-done");
+    const { rerender } = render(<InIntentSection body={body} />);
+    await value("work-done");
+    for (const [id, reads] of [
+      ["p2", 2],
+      ["p1", 3],
+    ] as const) {
+      mocks.project.id = id;
+      rerender(<InIntentSection body={`${body}\n`} />);
+      rerender(<InIntentSection body={body} />);
+      await waitFor(() =>
+        expect(mocks.fetchProjectState).toHaveBeenCalledTimes(reads)
+      );
+    }
   });
 
   it("says 'not measured' when the count could not be read — never zeros", async () => {

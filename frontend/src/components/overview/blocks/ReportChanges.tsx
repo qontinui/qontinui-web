@@ -19,9 +19,11 @@ import type { ReportBlockProps, ReportChangesArgs } from "./blockArgs";
 import {
   BlockFrame,
   BlockNotice,
+  NoStops,
   ReportContextLine,
   ReportNotReady,
   StopProvenance,
+  firstStopWords,
 } from "./blockChrome";
 import { formatValue } from "./delta";
 import {
@@ -32,7 +34,7 @@ import {
   type ReadyReport,
 } from "./ReportContext";
 import { NotMeasured, Served, servedText } from "./served";
-import { VERDICT, methodWords, statusWords } from "./vocabulary";
+import { VERDICT, methodPredicate, statusWords } from "./vocabulary";
 
 type Schemas = components["schemas"];
 type Doc = Schemas["ReportSnapshotDoc"];
@@ -40,8 +42,13 @@ type Doc = Schemas["ReportSnapshotDoc"];
 /** Said when the stop that held a reason is not on this page. */
 const REASON_ON_THAT_STOP = "its reason is recorded with that stop";
 
-function value(v: number | null, reason: string | null) {
-  return v === null ? <NotMeasured reason={reason} /> : formatValue(v);
+/** A value, written so that it reads differently from `beside`. */
+function value(
+  v: number | null,
+  reason: string | null,
+  beside: number | null = null
+) {
+  return v === null ? <NotMeasured reason={reason} /> : formatValue(v, beside);
 }
 
 /** A table row of a document, summary rows included. */
@@ -67,12 +74,7 @@ function Changes({
 }) {
   const { selected, compared, view } = report;
   if (!selected) {
-    return (
-      <BlockNotice
-        title="No stops have been published for this report yet."
-        uiBridgeId={`${uiBridgeId}.empty`}
-      />
-    );
+    return <NoStops view={view} uiBridgeId={uiBridgeId} />;
   }
   const changes = selected.changes_since_previous;
   const header = (
@@ -83,7 +85,7 @@ function Changes({
       <>
         {header}
         <BlockNotice
-          title="This is the report's first stop, so there is nothing earlier to compare it with."
+          title={`This is ${firstStopWords(view)}, so there is nothing earlier to compare it with.`}
           uiBridgeId={`${uiBridgeId}.first`}
         />
       </>
@@ -147,7 +149,7 @@ function Changes({
           </p>
           <p className="text-xs text-muted-foreground">
             {compared
-              ? `${servedText(compared.label)} was a ${methodWords(compared.method_kind).toLowerCase()}; this stop is a ${methodWords(selected.method_kind).toLowerCase()}. Not every difference is a change in the project.`
+              ? `${servedText(compared.label)} was ${methodPredicate(compared.method_kind)}; this stop was ${methodPredicate(selected.method_kind)}. Not every difference is a change in the project.`
               : `This stop was measured by a different method from the stop before. Not every difference is a change in the project.`}
           </p>
         </div>
@@ -157,7 +159,8 @@ function Changes({
           className="mt-2 text-muted-foreground"
           data-ui-bridge-id={`${uiBridgeId}.nothing`}
         >
-          Nothing changed since {comparedName}.
+          None of the scores, figures or statuses at this stop changed since{" "}
+          {comparedName}, and nothing dated happened in between.
         </p>
       ) : (
         <ul className="mt-2 space-y-1" data-ui-bridge-id={`${uiBridgeId}.list`}>
@@ -176,10 +179,16 @@ function Changes({
                   went from{" "}
                   {value(
                     c.from,
-                    cellReasonBefore(c.table_id, c.row_id, c.column_id)
+                    cellReasonBefore(c.table_id, c.row_id, c.column_id),
+                    c.to
                   )}{" "}
                   to{" "}
-                  {value(c.to, cellReason(c.table_id, c.row_id, c.column_id))}.
+                  {value(
+                    c.to,
+                    cellReason(c.table_id, c.row_id, c.column_id),
+                    c.from
+                  )}
+                  .
                 </>
               )}
             </li>
@@ -191,10 +200,14 @@ function Changes({
                 {name(figure?.label, "A figure")}{" "}
                 {f.new ? (
                   <>is new: {value(f.to, figure?.unknown_reason ?? null)}</>
+                ) : f.from === f.to ? (
+                  // Listed for its verdict alone: the target moved, say.
+                  <>stayed at {value(f.to, figure?.unknown_reason ?? null)}</>
                 ) : (
                   <>
-                    went from {value(f.from, figureReasonBefore(f.figure_id))}{" "}
-                    to {value(f.to, figure?.unknown_reason ?? null)}
+                    went from{" "}
+                    {value(f.from, figureReasonBefore(f.figure_id), f.to)} to{" "}
+                    {value(f.to, figure?.unknown_reason ?? null, f.from)}
                   </>
                 )}
                 {f.verdict_from !== f.verdict_to

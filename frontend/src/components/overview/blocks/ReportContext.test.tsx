@@ -41,11 +41,17 @@ const project = vi.hoisted(() => {
     },
   };
 });
+/** How the project list's own read stands. */
+const tenants = vi.hoisted(() => {
+  let state = { loading: false, error: null as string | null };
+  return { get: () => state, set: (next: typeof state) => (state = next) };
+});
 vi.mock("@/contexts/tenant-context", async (original) => {
   const React = await import("react");
   return {
     ...(await original<object>()),
     useOptionalTenant: () => ({
+      ...tenants.get(),
       activeTenantId: React.useSyncExternalStore(
         project.subscribe,
         project.get,
@@ -56,6 +62,7 @@ vi.mock("@/contexts/tenant-context", async (original) => {
 });
 
 import { renderInPresentationMode } from "@/test/presentation";
+import { ResourceError } from "@/components/overview/editing/api";
 import { ReportProvider, landLoad, type ReportLoad } from "./ReportContext";
 import { InPageBody, fence } from "./__fixtures__/render";
 import { SLUG, reportRead, reportView } from "./__fixtures__/reportView";
@@ -79,6 +86,7 @@ function serve(view: ReturnType<typeof viewTitled>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  tenants.set({ loading: false, error: null });
   project.set("project-a");
   window.history.replaceState({}, "", "/overview/documents/doc-1");
 });
@@ -284,6 +292,77 @@ describe("a report that failed to load", () => {
     await waitFor(() => expect(shows("Alpha review")).toBe(true));
     expect(api.listResource).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+describe("a refused or unanswered report", () => {
+  const text = () => document.querySelector(ITEM)?.textContent ?? "";
+
+  it("says the server's own reason for a refusal, and offers no Try again", async () => {
+    api.listResource.mockRejectedValue(
+      new ResourceError(
+        403,
+        "not_shared_with_you",
+        "This part of the overview isn't shared with you."
+      )
+    );
+    render(<InPageBody body={BLOCK} />);
+    await screen.findByText("You can't open this report.");
+    expect(text()).toContain(
+      "This part of the overview isn't shared with you."
+    );
+    expect(text()).not.toMatch(/Try again/);
+  });
+
+  it.each([
+    [401, /Your session has expired/],
+    [503, /isn't responding right now/],
+  ])("words a %i by its status", async (status, words) => {
+    api.listResource.mockRejectedValue(
+      new ResourceError(status, null, "The server's sentence.")
+    );
+    render(<InPageBody body={BLOCK} />);
+    await screen.findByRole("button", { name: "Try again" });
+    expect(text()).toMatch(words);
+  });
+});
+
+describe("before the project list has resolved", () => {
+  it("reads nothing, then reads once it has", async () => {
+    serve(viewTitled("Alpha review"));
+    tenants.set({ loading: true, error: null });
+    const { rerender } = render(<InPageBody body={BLOCK} />);
+    await waitFor(() =>
+      expect(
+        document.querySelector('[aria-label="Loading the report"]')
+      ).not.toBeNull()
+    );
+    expect(api.listResource).not.toHaveBeenCalled();
+    tenants.set({ loading: false, error: null });
+    act(() => project.set("project-b"));
+    rerender(<InPageBody body={BLOCK} />);
+    await waitFor(() => expect(shows("Alpha review")).toBe(true));
+    expect(api.listResource).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no report while the list has failed, and offers no Try again", async () => {
+    serve(viewTitled("Alpha review"));
+    tenants.set({ loading: false, error: "GET /x failed: 503 - down" });
+    render(<InPageBody body={BLOCK} />);
+    await screen.findByText("This report can't be read right now.");
+    expect(api.listResource).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+describe("a report named as a writer types it", () => {
+  it("finds the report by the server's own slug rule", async () => {
+    serve(viewTitled("Alpha review"));
+    render(
+      <InPageBody body={fence("report-items", "report: Plátform-Review")} />
+    );
+    await waitFor(() => expect(shows("Alpha review")).toBe(true));
+    expect(api.listResource).toHaveBeenCalledWith("reports", { slug: SLUG });
   });
 });
 

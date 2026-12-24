@@ -264,7 +264,8 @@ describe("SharedReadsBoundary", () => {
 
     it("keeps reads of other scopes", async () => {
       const load = vi.fn(async () => "x");
-      const ui = (windowId: number) => (
+      const counts = vi.fn(async () => "counts");
+      const ui = (windowId: number, again = false) => (
         <SharedReadsBoundary>
           <Reader
             name="a"
@@ -272,14 +273,20 @@ describe("SharedReadsBoundary", () => {
             load={load}
             scope="schedule:p1"
           />
-          <Reader name="b" readKey={["work-counts", "p1"]} load={load} />
+          <Reader name="b" readKey={["work-counts", "p1"]} load={counts} />
+          {again && (
+            <Reader name="c" readKey={["work-counts", "p1"]} load={counts} />
+          )}
         </SharedReadsBoundary>
       );
       const { rerender } = render(ui(1));
-      await waitFor(() => expect(text("b")).toBe("ok:x"));
+      await waitFor(() => expect(text("b")).toBe("ok:counts"));
       rerender(ui(2));
-      await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
-      expect(text("b")).toBe("ok:x");
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      // A block that asks now shares the read the schedule's scope left alone.
+      rerender(ui(2, true));
+      await waitFor(() => expect(text("c")).toBe("ok:counts"));
+      expect(counts).toHaveBeenCalledTimes(1);
     });
   });
 });

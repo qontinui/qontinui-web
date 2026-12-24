@@ -27,10 +27,11 @@ import { cn } from "@/lib/utils";
 import type { ReportBlockProps, ReportTimelineArgs } from "./blockArgs";
 import {
   BlockFrame,
-  BlockNotice,
   ReportContextLine,
   ReportNotReady,
+  NoStops,
   StopProvenance,
+  firstStopWords,
 } from "./blockChrome";
 import {
   snapshotDoc,
@@ -41,7 +42,7 @@ import {
   type ViewSnapshot,
 } from "./ReportContext";
 import { Served } from "./served";
-import { methodWords } from "./vocabulary";
+import { measuredWords, methodWords } from "./vocabulary";
 
 function stopDate(stop: ViewSnapshot): string {
   return formatDay(stop.as_of.slice(0, 10)) ?? "date unknown";
@@ -83,6 +84,8 @@ function Stepper({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Alt+Left and the like belong to the browser.
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const to = target(event.key, index, stops.length);
     if (to === null) return;
     event.preventDefault();
@@ -222,7 +225,7 @@ function Stepper({
             <span className="font-medium">
               <Served text={selected.label} />
             </span>
-            {` — measured ${stopDate(selected)}, by ${methodWords(selected.method_kind).toLowerCase()}`}
+            {` — ${measuredWords(selected.method_kind, stopDate(selected))}`}
             {": "}
             <Served text={selected.method_label} />
           </p>
@@ -246,7 +249,7 @@ function Stepper({
           )}
           {changes === null ? (
             <p className="text-muted-foreground">
-              This is the report&rsquo;s first stop, so there is nothing earlier
+              This is {firstStopWords(report.view)}, so there is nothing earlier
               to compare it with.
             </p>
           ) : changes.events.length > 0 ? (
@@ -372,14 +375,7 @@ export function ReportTimeline({
           <ReportContextLine title={state.view.report.title} stop={null} />
           {state.stops.length === 0 ? (
             <>
-              <BlockNotice
-                title={
-                  state.view.total === 0
-                    ? "No stops have been published for this report yet."
-                    : "None of this report's stops can be shown."
-                }
-                uiBridgeId={`${uiBridgeId}.empty`}
-              />
+              <NoStops view={state.view} uiBridgeId={uiBridgeId} />
               <Caveats report={state} uiBridgeId={uiBridgeId} />
             </>
           ) : (

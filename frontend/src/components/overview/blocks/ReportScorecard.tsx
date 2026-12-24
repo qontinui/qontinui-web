@@ -18,9 +18,11 @@ import type { ReportBlockProps, ReportScorecardArgs } from "./blockArgs";
 import {
   BlockFrame,
   BlockNotice,
+  NoStops,
   ReportContextLine,
   ReportNotReady,
   StopProvenance,
+  firstStopWords,
 } from "./blockChrome";
 import { DeltaMark, formatValue } from "./delta";
 import {
@@ -49,12 +51,14 @@ function ScoreCell({
   comparing,
   comparedLabel,
   better,
+  target,
 }: {
   cell: Cell | undefined;
   change: CellChange | undefined;
   comparing: boolean;
   comparedLabel: string;
   better: "higher" | "lower";
+  target: number | null;
 }) {
   if (cell === undefined) {
     // The contract requires a cell for every column; a missing one is not
@@ -69,7 +73,9 @@ function ScoreCell({
       {cell.value === null ? (
         <NotMeasured reason={cell.unknown_reason} compact />
       ) : (
-        <span className="text-foreground">{formatValue(cell.value)}</span>
+        <span className="text-foreground">
+          {formatValue(cell.value, target, previous)}
+        </span>
       )}
       {comparing && (
         <DeltaMark
@@ -142,6 +148,7 @@ function ScoreTable({
               comparing={comparing}
               comparedLabel={comparedLabel}
               better={scale.better}
+              target={scale.target}
             />
           </td>
         ))}
@@ -213,12 +220,7 @@ function Scorecard({
 }) {
   const { selected, compared, view } = report;
   if (!selected) {
-    return (
-      <BlockNotice
-        title="No stops have been published for this report yet."
-        uiBridgeId={`${uiBridgeId}.empty`}
-      />
-    );
+    return <NoStops view={view} uiBridgeId={uiBridgeId} />;
   }
   const doc = snapshotDoc(selected);
   const table = doc?.tables.find((t) => t.id === tableId) ?? null;
@@ -256,7 +258,7 @@ function Scorecard({
           />
           <p className="mt-2 text-xs text-muted-foreground">
             {changes === null ? (
-              "This is the report's first stop, so no changes are shown."
+              `This is ${firstStopWords(view)}, so no changes are shown.`
             ) : (
               <>
                 Changes are since{" "}
