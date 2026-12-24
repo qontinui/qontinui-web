@@ -61,7 +61,9 @@ export function RecordTable<Row extends object>({
 }: {
   table: TableDeclaration<Row>;
   rows: Row[];
-  onChange: (rows: Row[], how: ChangeHow) => void;
+  /** Return `false` to refuse an edited row: its editor stays open, with
+   *  what was typed, and the caller says why. */
+  onChange: (rows: Row[], how: ChangeHow) => boolean | void;
   canEdit: boolean;
   busy?: boolean;
   /** The row shape the server validates, from the resource catalog. */
@@ -169,8 +171,8 @@ export function RecordTable<Row extends object>({
       editing.at === "new"
         ? [...rows, read.row]
         : rows.map((row, index) => (index === editing.at ? read.row : row));
+    if (onChange(next, "edit") === false) return;
     setEditing(null);
-    onChange(next, "edit");
   };
 
   const editRow = (at: number | "new") =>
