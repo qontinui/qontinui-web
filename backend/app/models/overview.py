@@ -371,10 +371,9 @@ class Phase(_AuditMixin, Base):
         Text, nullable=False, server_default=text("''"), default=""
     )
     #: The version of the phase's PROGRESS (the five fields above, from
-    #: ``actual_start``) — the ``phase_progress`` resource's ``version``. It
-    #: is apart from the estimate's own version on purpose: progress is
-    #: recorded on the Timeline and the plan in the estimate editor, and
-    #: neither write may conflict with, or overwrite, the other.
+    #: ``actual_start``), apart from the estimate's own version. Nothing writes
+    #: progress any more: the Timeline is derived from coord. The columns stay
+    #: for the values recorded before.
     #: NULLABLE only so ``overview_04_timeline`` is provably additive; its
     #: constant default fills every existing row, and a reader maps a NULL
     #: to 1.
@@ -745,9 +744,9 @@ class Milestone(_AuditMixin, Base):
     other marker. Gates are phases, not milestones.
 
     ``phase_id`` is SET NULL, never cascaded, when its phase goes: a
-    milestone outlives a re-planned schedule. The estimate store detaches it
-    as a write of its own first (version moved, change-log row), so the FK
-    action is the backstop, not the path.
+    milestone outlives a re-planned schedule. No resource writes this table
+    any more (the Timeline is derived from coord), so the FK action is what
+    unties a stored row.
     """
 
     __tablename__ = "milestones"
