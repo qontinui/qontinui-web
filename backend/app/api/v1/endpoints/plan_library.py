@@ -535,7 +535,7 @@ async def _resolve_org_id(db: AsyncSession, user: User) -> UUID | None:
         )
         return None
     # ``Organization`` is a legacy-style model, so mypy types ``id`` as
-    # ``Column[UUID]`` rather than ``UUID`` — same cast known_issues.py makes.
+    # ``Column[UUID]`` rather than ``UUID``.
     return org.id  # type: ignore[return-value]
 
 

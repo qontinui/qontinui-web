@@ -368,7 +368,7 @@ async def resolve_body_knowledge(
         # below is the only other exit.
         # ``Organization`` is a legacy-style model, so mypy types ``id`` as
         # ``Column[UUID]`` rather than ``UUID`` — the same cast
-        # ``plan_library._resolve_org_id`` and ``known_issues.py`` make.
+        # ``plan_library._resolve_org_id`` makes.
         org_id: UUID | None = org.id if org is not None else None  # type: ignore[assignment]
         corpus = await crud.count_artifacts(db, org_id=org_id, kind=PLAN_ARTIFACT_KIND)
         present = await crud.work_unit_slugs_with_artifacts(
