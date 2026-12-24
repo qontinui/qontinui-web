@@ -4222,6 +4222,119 @@ describe("/admin/coord/devops — Rust advisory census", () => {
     );
   });
 
+  const censusAttention = (row: HTMLElement) =>
+    row.querySelector("[data-console-row]")?.getAttribute("data-attention");
+
+  it("a clean row that carries a reason shows it, in amber", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({
+            repo: "qontinui/qualified",
+            reason: "advisory_db_fetch_failed",
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/qualified"));
+    expect(
+      within(row).getByTestId("dependency-advisories-reason")
+    ).toHaveTextContent("advisory_db_fetch_failed");
+    expect(censusAttention(row)).toBe("waiting");
+  });
+
+  it("a not-applicable row is calm, and does not say its census failed", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({ repo: "qontinui/no-rust", state: "not_applicable" }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/no-rust"));
+    expect(
+      within(row).getByTestId("dependency-advisories-open-count")
+    ).toHaveTextContent("n/a");
+    expect(censusAttention(row)).toBe("none");
+    fireEvent.click(within(row).getByRole("button"));
+    const detail = within(row).getByTestId("dependency-advisories-detail");
+    expect(detail).toHaveTextContent("no Rust dependencies to audit");
+    expect(detail).not.toHaveTextContent("did not complete");
+  });
+
+  it("a failed census keeps the advisories an earlier one left open, as last-known", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({
+            repo: "qontinui/was-vulnerable",
+            state: "unknown",
+            reason: "fetch_failed",
+            advisories: [
+              advisory("RUSTSEC-2026-0001"),
+              advisory("RUSTSEC-2026-0002", { patched: undefined }),
+            ],
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/was-vulnerable"));
+    expect(
+      within(row).getByTestId("dependency-advisories-open-count")
+    ).toHaveTextContent("2 open, last known");
+    expect(censusAttention(row)).toBe("author");
+    expect(
+      screen.getByTestId("dependency-advisories-last-known-open-badge")
+    ).toHaveTextContent("1 with last-known open advisories");
+    fireEvent.click(within(row).getByRole("button"));
+    expect(
+      within(row).getByTestId("dependency-advisories-last-known-note")
+    ).toHaveTextContent("this census measured nothing");
+    const items = within(row).getAllByTestId("dependency-advisories-advisory");
+    expect(items[0]).toHaveTextContent("patched: >=1.0.1");
+    // An absent list is not the claim that no fix exists.
+    expect(items[1]).toHaveTextContent("patched versions unknown");
+    expect(items[1]).not.toHaveTextContent("no patched release");
+  });
+
+  it("a failed refresh keeps the rows and marks them last-known, in the header too", async () => {
+    mockWithCensus({
+      status: 200,
+      body: { available: true, census: [censusRow({ repo: "qontinui/a" })] },
+    });
+    render(<CoordDevOpsPage />);
+    await screen.findByTestId("dependency-advisories-row");
+    expect(
+      screen.queryByTestId("dependency-advisories-last-known-badge")
+    ).toBeNull();
+
+    mockWithCensus({ status: 502, body: { detail: "coord unreachable" } });
+    fireEvent.click(screen.getByTestId("dependency-advisories-refresh"));
+
+    expect(
+      await screen.findByTestId("dependency-advisories-last-known-badge")
+    ).toHaveTextContent("last-known: refresh failed");
+    expect(screen.getByTestId("dependency-advisories-error")).toHaveTextContent(
+      "last-known, not current"
+    );
+    expect(screen.getByTestId("dependency-advisories-row")).toBeInTheDocument();
+  });
+
   it("is not mounted in presentation mode, and makes no read there", async () => {
     mockWithCensus({ status: 200, body: { available: true, census: [] } });
 

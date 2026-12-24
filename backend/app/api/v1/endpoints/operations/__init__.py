@@ -8580,9 +8580,11 @@ async def get_coord_dependency_advisories(
                      "advisories": [{"advisory_id", "package", "version",
                                      "patched": [...], "severity", "ignored",
                                      "first_seen_at", "last_seen_at",
-                                     "resolved_at"}]}]}
+                                     "resolved_at"}]}],
+         "truncated": bool}
 
-    A repo with no census row is ABSENT from ``census`` — the caller renders
+    ``truncated`` is true when coord capped the census list, so it holds more
+    repos than it sent. A repo with no census row is ABSENT from ``census`` — the caller renders
     an empty list as "no census recorded yet" (UNKNOWN), never as clean.
 
     Error answers pass through verbatim, status and JSON body, for the same
