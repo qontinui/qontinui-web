@@ -43,7 +43,6 @@ export type EstimateStatus =
   | "for_decision"
   | "approved"
   | "superseded";
-export type GateStatus = "pending" | "passed" | "failed" | "waived";
 export type TaskStatus = "planned" | "in_progress" | "done";
 export type CostLineKind = "build_non_labour" | "run_annual";
 
@@ -123,15 +122,6 @@ export interface PhaseRead {
   planned_end: string | null;
   stated_working_weeks: string | null;
   gate_criteria: string;
-  /**
-   * A phase's typed progress. The server no longer sends it (the Timeline
-   * derives progress from `/schedule`) and refuses a write naming it.
-   */
-  actual_start?: string | null;
-  actual_end?: string | null;
-  gate_status?: GateStatus;
-  gate_decided_at?: string | null;
-  gate_notes?: string;
   tasks: PhaseTaskRead[];
 }
 
@@ -207,9 +197,6 @@ export interface RollupPhase {
   sort_order: number;
   planned_start: string | null;
   planned_end: string | null;
-  actual_start: string | null;
-  actual_end: string | null;
-  gate_status: GateStatus;
   gate_criteria: string;
   calendar_weeks: string | null;
   working_days: string | null;

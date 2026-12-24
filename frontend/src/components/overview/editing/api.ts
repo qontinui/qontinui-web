@@ -356,20 +356,6 @@ export async function deleteFile<T>(
   if (!response.ok) throw await refusal<T>(response);
 }
 
-/** Delete a milestone, built on `version` (the one on screen). A stale
- *  version is a {@link VersionConflictError} carrying the server's copy. */
-export async function deleteMilestone<T>(
-  id: string,
-  version: number
-): Promise<void> {
-  const response = await send(
-    "DELETE",
-    `${OVERVIEW_API}/milestones/${encodeURIComponent(id)}`,
-    { ifMatch: version, source: "ui" }
-  );
-  if (!response.ok) throw await refusal<T>(response);
-}
-
 /** Delete a recorded cost, built on `version` (the one on screen). */
 export async function deleteCostEntry<T>(
   id: string,
