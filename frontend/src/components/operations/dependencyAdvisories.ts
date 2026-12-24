@@ -86,7 +86,7 @@ export interface DependencyCensusRow {
 export interface DependencyAdvisoriesPayload {
   available: boolean;
   census: DependencyCensusRow[];
-  /** coord capped the census page (its `limit`): more repos exist than listed. */
+  /** coord capped the census page (its `limit`): it holds more rows than sent. */
   truncated: boolean;
 }
 
