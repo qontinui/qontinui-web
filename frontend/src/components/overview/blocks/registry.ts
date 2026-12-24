@@ -128,7 +128,7 @@ interface EntryBase {
 
 export type BlockEntry = EntryBase & {
   /** Every setting the block accepts, and what each may be. */
-  args: z.AnyZodObject;
+  args: z.ZodObject;
 } & (
     | {
         /** Reads one report from `ReportContext`; takes `report: <slug>`. */
@@ -142,7 +142,7 @@ export type BlockEntry = EntryBase & {
       }
   );
 
-function reportBlock<S extends z.AnyZodObject>(
+function reportBlock<S extends z.ZodObject>(
   entry: EntryBase & {
     args: S;
     component: ComponentType<ReportBlockProps<z.infer<S>>>;
@@ -151,7 +151,7 @@ function reportBlock<S extends z.AnyZodObject>(
   return { ...entry, kind: "report" } as unknown as BlockEntry;
 }
 
-function dataBlock<S extends z.AnyZodObject>(
+function dataBlock<S extends z.ZodObject>(
   kind: "overview" | "objective",
   entry: EntryBase & {
     args: S;

@@ -136,6 +136,13 @@ describe("settings that are not valid", () => {
     expect(settingsError()?.textContent).toMatch(/This block needs `table`/);
   });
 
+  it("names a needed setting that has a closed list of values", () => {
+    render(<InIntentSection body={fence("overview-kpi")} />);
+    expect(settingsError()?.textContent).toMatch(
+      /This block needs `figure`: one of: forecast-finish, slip/
+    );
+  });
+
   it("refuses a line that is not a setting", () => {
     render(
       <InIntentSection
