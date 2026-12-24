@@ -38,6 +38,16 @@ function formatWhen(iso: string | null): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
 
+/** The artifact's coord tenant, with an absent attribution stated as such. */
+function tenantLine(detail: WorkArtifactDetail): string {
+  if (detail.tenant_source === "ambiguous") {
+    return "tenant contested — more than one tenant has written this row";
+  }
+  return detail.tenant_id
+    ? `tenant ${detail.tenant_id} (${detail.tenant_source})`
+    : "tenant unattributed";
+}
+
 /** A duration in seconds at a readable grain (`5s`, `12m`, `11h`, `3d`). */
 function formatAge(secs: number): string {
   if (secs < 120) return `${secs}s`;
@@ -555,6 +565,12 @@ export function ArtifactDetailPanel({
               {detail.source_path ? ` · ${detail.source_path}` : ""} · authored{" "}
               {formatWhen(detail.authored_at)} · updated{" "}
               {formatWhen(detail.updated_at)}
+            </p>
+            <p
+              className="text-xs text-muted-foreground"
+              data-testid="artifact-detail-tenant"
+            >
+              {tenantLine(detail)}
             </p>
             <StatusCurrencyEvidence detail={detail} />
 

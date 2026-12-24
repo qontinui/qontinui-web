@@ -20,6 +20,16 @@
  * reports them separately, and why this module keeps them separate rather than
  * flattening both into one list with a discriminator nobody reads.
  *
+ * ## A third list: rows two tenants both wrote
+ *
+ * `contested_tenants` is neither of the two above. The identity index is unique
+ * per `(organization, kind, slug, source_repo)`, so two coord tenants' copies
+ * of one stem cannot sit side by side — they overwrite each other on ONE row,
+ * which the upsert stamps `tenant_source = "ambiguous"`. It is rendered apart
+ * because there are no variants to compare, and an empty list is only a clean
+ * read once `tenant_unattributed_count` is 0 (plan
+ * `2026-09-22-the-plan-corpus-has-no-tenant-axis-...` Phase 3).
+ *
  * ## The page presents the fork. It does not resolve it.
  *
  * The parent plan's own framing — *"the fork is surfaced, not declared
@@ -106,11 +116,27 @@ export interface KindForkGroup {
   variants: DivergentVariant[];
 }
 
+/** One row two coord tenants both wrote. */
+export interface ContestedTenantRow {
+  id: string;
+  kind: string;
+  slug: string;
+  source_repo?: string | null;
+  /** The tenant that wrote LAST — not an answer to whose the row is. */
+  tenant_id?: string | null;
+  tenant_source: string;
+  updated_at: string;
+}
+
 export interface DivergentResponse {
   groups?: DivergentGroup[];
   total?: number;
   kind_forks?: KindForkGroup[];
   kind_fork_total?: number;
+  contested_tenants?: ContestedTenantRow[];
+  contested_tenant_total?: number;
+  /** Rows no write has attributed to a tenant, so none could have contested. */
+  tenant_unattributed_count?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -118,7 +144,10 @@ export interface DivergentResponse {
 // ---------------------------------------------------------------------------
 
 /**
- * Three kinds, and the attention each carries.
+ * Four kinds, and the attention each carries.
+ *
+ * `tenant_contest` is RED as well: no write clears the flag, so only a person
+ * ever will — although no control for doing it exists yet.
  *
  * `content` and `kind_operator` are RED for the same reason
  * `planReconciliationStatus`'s `disagree` is: two writers of one fact hold
@@ -134,18 +163,24 @@ export const FORK_ATTENTION_BY_KIND = {
   content: "author",
   kind_operator: "author",
   kind_self_healing: "waiting",
+  tenant_contest: "author",
 } satisfies AttentionMap<ForkKind>;
 
-export type ForkKind = "content" | "kind_operator" | "kind_self_healing";
+export type ForkKind =
+  | "content"
+  | "kind_operator"
+  | "kind_self_healing"
+  | "tenant_contest";
 
 export const FORK_KIND_CLASS: Record<ForkKind, string> = {
   content: AUTHOR_RED,
   kind_operator: AUTHOR_RED,
   kind_self_healing: UNKNOWN_AMBER,
+  tenant_contest: AUTHOR_RED,
 };
 
 export const FORK_AUTHOR_GLYPH_KINDS: ReadonlySet<ForkKind> = new Set<ForkKind>(
-  ["content", "kind_operator"]
+  ["content", "kind_operator", "tenant_contest"]
 );
 
 export const FORK_PALETTE: StatusPalette<ForkKind> = {
@@ -215,6 +250,20 @@ export function describeKindFork(group: KindForkGroup): RowStatus<ForkKind> {
       "upsert refuses to resolve it — it 409s rather than pick a winner. " +
       "A person settles it with PATCH /plan-library/{id}/kind.",
     attention: FORK_ATTENTION_BY_KIND.kind_operator,
+  };
+}
+
+/** The badge for a row two tenants both wrote. */
+export function describeTenantContest(): RowStatus<ForkKind> {
+  return {
+    kind: "tenant_contest",
+    label: "two tenants wrote this",
+    reason:
+      "More than one coord tenant has pushed this (kind, slug, source repo), " +
+      "so they share one row and each push overwrites the last. The copies " +
+      "may have matched byte for byte. No write clears the flag and no " +
+      "control settles it yet.",
+    attention: FORK_ATTENTION_BY_KIND.tenant_contest,
   };
 }
 
@@ -340,6 +389,11 @@ export interface ForkCensus {
    */
   groupsUnstated: boolean;
   kindForksUnstated: boolean;
+  contested: ContestedTenantRow[];
+  /** `null` when unserved — UNKNOWN, never the list's length. */
+  contestedTotal: number | null;
+  contestedUnstated: boolean;
+  unattributedTotal: number | null;
   /** Both lists empty AND both totals zero — a measured "no fork". */
   measuredClean: boolean;
 }
@@ -355,6 +409,16 @@ export function deriveForkCensus(res: DivergentResponse | null): ForkCensus {
     kindForks,
     contentTotal,
     kindForkTotal,
+    contested: res?.contested_tenants ?? [],
+    contestedTotal:
+      typeof res?.contested_tenant_total === "number"
+        ? res.contested_tenant_total
+        : null,
+    contestedUnstated: res !== null && !Array.isArray(res.contested_tenants),
+    unattributedTotal:
+      typeof res?.tenant_unattributed_count === "number"
+        ? res.tenant_unattributed_count
+        : null,
     groupsUnstated: res !== null && !Array.isArray(res.groups),
     kindForksUnstated: res !== null && !Array.isArray(res.kind_forks),
     measuredClean:
@@ -400,6 +464,11 @@ export function deriveForkHealth(
   const dashes = [
     { key: "content", label: `content forks ${DASH}`, tone: "muted" as const },
     { key: "kind", label: `kind forks ${DASH}`, tone: "muted" as const },
+    {
+      key: "tenant",
+      label: `tenant contests ${DASH}`,
+      tone: "muted" as const,
+    },
   ];
   if (!loaded || census === null) {
     return readFailed
@@ -451,7 +520,17 @@ export function deriveForkHealth(
   const kindHealClaimable =
     kindForksPresent === true && !census.kindForksUnstated;
   const forkListUnstated = census.groupsUnstated || census.kindForksUnstated;
-  const needsPerson = contentForksPresent === true || operatorForks > 0;
+  const forksNeedPerson = contentForksPresent === true || operatorForks > 0;
+  const contested = census.contestedTotal;
+  const contestsPresent = (contested ?? 0) > 0 || census.contested.length > 0;
+  const needsPerson = forksNeedPerson || contestsPresent;
+  // An empty contested list is a measured zero only when the route served the
+  // list, its total, and a zero unattributed count.
+  const tenantUnmeasured =
+    !contestsPresent &&
+    (census.contestedUnstated ||
+      contested === null ||
+      census.unattributedTotal !== 0);
   // A count the route did not serve stays a dash on the badge either way —
   // the strip may say a fork is THERE without inventing how many.
   const totalsUnserved =
@@ -467,19 +546,24 @@ export function deriveForkHealth(
       ? "red"
       : kindForksPresent === true ||
           forkListUnstated ||
+          tenantUnmeasured ||
           readFailed ||
           !census.measuredClean
         ? "amber"
         : "green",
-    headline: needsPerson
+    headline: forksNeedPerson
       ? "Copies of a plan disagree, and only a person can settle it"
-      : kindHealClaimable
-        ? "Kind forks only — the scanner can heal every one of them"
-        : forkListUnstated
-          ? "The route served no fork list — unknown, not clean"
-          : census.measuredClean
-            ? "No copy of any plan disagrees with another"
-            : "No fork in what this read returned",
+      : contestsPresent
+        ? "Two tenants have written the same plan row"
+        : kindHealClaimable
+          ? "Kind forks only — the scanner can heal every one of them"
+          : forkListUnstated
+            ? "The route served no fork list — unknown, not clean"
+            : census.measuredClean
+              ? tenantUnmeasured
+                ? "No copy disagrees — tenant contests are not fully measured"
+                : "No copy of any plan disagrees with another"
+              : "No fork in what this read returned",
     // An unserved LIST and an unserved TOTAL are different gaps, and one
     // response carries both when a served `groups` has no `total` beside an
     // absent `kind_forks`. So the two readings COMPOSE rather than shadow each
@@ -497,7 +581,17 @@ export function deriveForkHealth(
               "forks below are real and their count is UNKNOWN — the badge " +
               "is a dash, not a zero."
             : null,
-          !forkListUnstated && !totalsUnserved && census.measuredClean
+          census.contestedUnstated
+            ? "This response carried no contested_tenants list, so whether " +
+              "two tenants share a row is unknown."
+            : census.unattributedTotal !== null && census.unattributedTotal > 0
+              ? `${census.unattributedTotal} rows have no tenant attributed, ` +
+                "so no contest on them could have been detected."
+              : null,
+          !forkListUnstated &&
+          !totalsUnserved &&
+          !tenantUnmeasured &&
+          census.measuredClean
             ? "Measured now: the route recomputes on every read, so this is " +
               "a fresh zero rather than a cached one."
             : null,
@@ -532,6 +626,12 @@ export function deriveForkHealth(
           (kind === null
             ? " The route served no total for this read, so the count is unknown."
             : ""),
+      },
+      {
+        key: "tenant",
+        label: `tenant contests ${contested ?? DASH}`,
+        tone: contestsPresent ? "attention" : "muted",
+        title: "Rows more than one coord tenant has written.",
       },
     ],
   };
