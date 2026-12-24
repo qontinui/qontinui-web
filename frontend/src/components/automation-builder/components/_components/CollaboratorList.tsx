@@ -50,7 +50,7 @@ interface CollaboratorRowProps {
     collaboratorId: string,
     permission: PermissionLevel
   ) => void;
-  onRevoke: (collaboratorId: string, collaboratorEmail: string) => void;
+  onRevoke: (collaboratorId: string, collaboratorName: string) => void;
 }
 
 function CollaboratorRow({
@@ -68,18 +68,24 @@ function CollaboratorRow({
         <Avatar
           fallback={
             <span className="text-xs font-medium">
-              {getInitials(collaborator.name || collaborator.email)}
+              {getInitials(collaborator.name)}
             </span>
           }
           className="h-8 w-8 bg-surface-raised"
         />
         <div className="flex flex-col min-w-0 flex-1">
           <span className="font-medium truncate text-sm">
-            {collaborator.name || collaborator.email}
+            {collaborator.name}
           </span>
           <span className="text-xs text-text-muted truncate">
             {collaborator.email}
           </span>
+          {collaborator.expires_at && (
+            <span className="text-xs text-text-muted truncate">
+              {collaborator.is_expired ? "Expired" : "Expires"}{" "}
+              {new Date(collaborator.expires_at).toLocaleDateString()}
+            </span>
+          )}
         </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
@@ -121,9 +127,9 @@ function CollaboratorRow({
             <DestructiveButton
               size="icon"
               className="h-8 w-8 text-red-400 hover:text-red-300 hover:bg-red-950/30"
-              onClick={() => onRevoke(collaborator.id, collaborator.email)}
+              onClick={() => onRevoke(collaborator.id, collaborator.name)}
               disabled={isUpdating}
-              aria-label={`Remove ${collaborator.name || collaborator.email}`}
+              aria-label={`Remove ${collaborator.name}`}
             >
               {isUpdating ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -145,7 +151,7 @@ interface CollaboratorListProps {
     collaboratorId: string,
     permission: PermissionLevel
   ) => void;
-  onRevoke: (collaboratorId: string, collaboratorEmail: string) => void;
+  onRevoke: (collaboratorId: string, collaboratorName: string) => void;
 }
 
 export function CollaboratorList({

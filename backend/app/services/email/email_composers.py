@@ -1,11 +1,10 @@
 """Email composer classes - handle specific email types."""
 
-import re
-
 import structlog
 
 from app.core.config import settings
 from app.models.user import User
+from app.services.email.display_names import safe_display_name
 from app.services.email.email_template_service import EmailTemplateService
 from app.services.email.email_transport_service import EmailTransportService
 
@@ -75,89 +74,16 @@ _MEMBER_ROLE_LABELS = {
 #: identifier that makes a legitimate email read like a phishing attempt.
 _UNNAMED_TENANT = "a team"
 
-#: How much of a tenant name may reach the recipient.
-#:
-#: A tenant's ``display_name`` is chosen by whoever created the tenant, which
-#: is any authenticated user — tenant creation is self-service — and coord
-#: validates only that it slugifies, up to
-#: ``tenant_self_service::MAX_DISPLAY_NAME_CHARS``, which is **200**. So this
-#: string is ATTACKER-CONTROLLED text inside a genuine, DKIM-signed email from
-#: the product's own sender.
-#:
-#: 200 is the number to design against, not the 120 in this repo's own
-#: ``_TenantCreateBody``: that caps ONE client path (qontinui-web's create
-#: proxy). Coord owns the column, accepts 200 on its own route, and also
-#: writes display names from the SSO auto-provision and group auto-create
-#: paths — so 120 bounds what this UI sends, never what a name read back
-#: from ``coord.tenants`` can be.
-#:
-#: This is not an escaping problem: the HTML template autoescapes, and the
-#: transport builds the subject as a structured SES parameter rather than a
-#: raw header, so neither HTML nor header injection is reachable. It is a
-#: CONTENT-SPOOFING problem — 200 characters is ample room for a convincing
-#: second sentence ("… — your password has expired, click here"). Forty is
-#: enough to recognise a team you belong to and too little to write a
-#: plausible instruction.
-_MEMBER_TENANT_NAME_MAX = 40
-
-#: Characters that must never survive into a rendered name.
-#:
-#: Three groups, and the LAST two are the ones that matter for spoofing:
-#:
-#: * C0/C1 controls (includes CR and LF) and the Unicode line/paragraph
-#:   separators. Stripped for tidiness rather than for safety — neither HTML
-#:   nor header injection is reachable here.
-#: * **Bidirectional formatting**: U+061C, the embeddings/overrides
-#:   U+202A–U+202E, and the isolates U+2066–U+2069. A bare RIGHT-TO-LEFT
-#:   OVERRIDE reverses the rendering of everything after it, so forty
-#:   characters is more than enough to make the rest of a line read as
-#:   something else entirely — and in the plain-text part there is no markup
-#:   boundary to stop it leaking into the sentences that follow.
-#: * **Zero-width and invisible**: U+200B–U+200F (ZWSP/ZWNJ/ZWJ/LRM/RLM),
-#:   U+2060–U+2064, U+FEFF (ZWNBSP) and U+180E. These are invisible, so they
-#:   let a name pass a human review while carrying content a filter or a
-#:   reader would otherwise catch, and they defeat length intuition because
-#:   they cost characters while rendering as nothing.
-#:
-#: Every code point below is written as a BACKSLASH ESCAPE inside a raw
-#: string, never as the literal character. A module whose job is to stop
-#: bidirectional overrides reaching a reader must not ship them to its own
-#: reviewers: a literal U+202E reverses the rendering of the source line it
-#: sits on, and a literal U+2028 makes `str.splitlines` disagree with the
-#: file's real line numbering below it — Trojan Source, in the one file least
-#: able to afford it. Ruff's enabled rule set does not flag either. `re`
-#: interprets these escapes itself, so the compiled class is identical.
-_CONTROL_CHARS = re.compile(
-    "["
-    r"\x00-\x1f\x7f-\x9f"  # C0 / C1 controls, incl. CR and LF
-    r"\u061c"  # ARABIC LETTER MARK
-    r"\u180e"  # MONGOLIAN VOWEL SEPARATOR
-    r"\u200b-\u200f"  # ZWSP, ZWNJ, ZWJ, LRM, RLM
-    r"\u2028\u2029"  # LINE / PARAGRAPH SEPARATOR
-    r"\u202a-\u202e"  # LRE, RLE, PDF, LRO, RLO
-    r"\u2060-\u2064"  # WJ, invisible operators
-    r"\u2066-\u2069"  # LRI, RLI, FSI, PDI
-    r"\ufeff"  # ZWNBSP / BOM
-    "]"
-)
-
 
 def _safe_tenant_name(tenant_name: str | None) -> str:
     """Render an operator-supplied tenant name safe to show a recipient.
 
-    Strips control characters, collapses internal whitespace to single
-    spaces, and truncates to :data:`_MEMBER_TENANT_NAME_MAX` characters with
-    an ellipsis. Anything left empty falls back to :data:`_UNNAMED_TENANT`.
+    A tenant's ``display_name`` is chosen by whoever created the tenant, which
+    is any authenticated user, and coord allows it 200 characters
+    (``tenant_self_service::MAX_DISPLAY_NAME_CHARS``). The 120 in this repo's
+    own ``TenantCreateIn`` caps one client path, not the column.
     """
-    if not tenant_name:
-        return _UNNAMED_TENANT
-    cleaned = _CONTROL_CHARS.sub(" ", tenant_name)
-    cleaned = " ".join(cleaned.split())
-    if not cleaned:
-        return _UNNAMED_TENANT
-    if len(cleaned) > _MEMBER_TENANT_NAME_MAX:
-        cleaned = cleaned[: _MEMBER_TENANT_NAME_MAX - 1].rstrip() + "…"
-    return cleaned
+    return safe_display_name(tenant_name, _UNNAMED_TENANT)
 
 
 #: The subject line, fixed. The tenant name is deliberately NOT in it.

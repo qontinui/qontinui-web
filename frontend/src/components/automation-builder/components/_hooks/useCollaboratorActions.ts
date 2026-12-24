@@ -35,12 +35,12 @@ export function useCollaboratorActions({
 
   const handleRevoke = async (
     collaboratorId: string,
-    collaboratorEmail: string
+    collaboratorName: string
   ) => {
     setActionLoading(collaboratorId);
     try {
       await onRevoke(collaboratorId);
-      toast.success(`Revoked access for ${collaboratorEmail}`);
+      toast.success(`Revoked access for ${collaboratorName}`);
     } catch (error: unknown) {
       toast.error(
         error instanceof Error ? error.message : "Failed to revoke access"

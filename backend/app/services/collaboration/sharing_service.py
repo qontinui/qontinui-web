@@ -20,11 +20,17 @@ from app.models.organization import (
 )
 from app.repositories.collaboration.access_repository import access_repository
 from app.schemas.collaboration import CollaboratorResponse
+from app.services.email.display_names import safe_display_name
 from app.services.email.email_template_service import EmailTemplateService
 from app.services.email.email_transport_service import EmailTransportService
 from app.services.permission_service import permission_service
 
 logger = structlog.get_logger(__name__)
+
+#: Fixed subjects: the names in these emails are chosen by users, so none of
+#: them reaches the line a recipient reads first.
+_INVITATION_SUBJECT = "You've been invited to join an organization on Qontinui"
+_PROJECT_SHARE_SUBJECT = "A project has been shared with you on Qontinui"
 
 
 class SharingService:
@@ -182,7 +188,7 @@ class SharingService:
             expires_at: Optional expiration date
 
         Returns:
-            CollaboratorResponse if shared, None if access already exists
+            CollaboratorResponse if shared, None if unexpired access already exists
         """
         # Check for existing access
         if user_id:
@@ -194,18 +200,25 @@ class SharingService:
                 organization_id,  # type: ignore
             )
 
-        if existing:
+        if existing and not existing.is_expired:
             return None
 
-        access = await access_repository.create_access_control(
-            db,
-            project_id=project_id,
-            permission_level=permission_level,
-            created_by=created_by,
-            user_id=user_id,
-            organization_id=organization_id,
-            expires_at=expires_at,
-        )
+        if existing:
+            # Expired access can be granted again, on the same row.
+            access = existing
+            access.permission_level = permission_level  # type: ignore[assignment]
+            access.created_by = created_by  # type: ignore[assignment]
+            access.expires_at = expires_at  # type: ignore[assignment]
+        else:
+            access = await access_repository.create_access_control(
+                db,
+                project_id=project_id,
+                permission_level=permission_level,
+                created_by=created_by,
+                user_id=user_id,
+                organization_id=organization_id,
+                expires_at=expires_at,
+            )
 
         await db.commit()
         await db.refresh(access)
@@ -293,6 +306,10 @@ class SharingService:
 
     # ========================================================================
     # Email Notifications
+    #
+    # `render_template` answers a missing template with a stub "Notification"
+    # body instead of raising, so each sender checks for its template first and
+    # refuses an empty render: a blank email must never count as sent.
     # ========================================================================
 
     async def send_invitation_email(
@@ -311,26 +328,44 @@ class SharingService:
         try:
             from app.core.config import settings
 
+            if not self.email_templates.template_exists("organization_invitation"):
+                logger.error(
+                    "invitation_email_template_missing",
+                    template="organization_invitation",
+                    template_dir=str(self.email_templates.template_dir),
+                )
+                return False
+
             invitation_url = (
                 f"{settings.FRONTEND_URL}/invitations/accept?token={invitation.token}"
             )
-
+            context = {
+                "organization_name": safe_display_name(
+                    cast(str, organization.name), "an organization"
+                ),
+                "role": invitation.role,
+                "invitation_url": invitation_url,
+                "expires_at": invitation.expires_at.strftime("%B %d, %Y"),
+            }
             html_body = self.email_templates.render_template(
-                "organization_invitation",
-                {
-                    "organization_name": organization.name,
-                    "organization_description": organization.description or "",
-                    "role": invitation.role,
-                    "invitation_url": invitation_url,
-                    "expires_at": invitation.expires_at.strftime("%B %d, %Y"),
-                },
+                "organization_invitation", context
             )
+            text_body = self.email_templates.render_text_template(
+                "organization_invitation", context
+            )
+            if not html_body.strip() or not text_body.strip():
+                logger.error(
+                    "invitation_email_render_empty",
+                    html_chars=len(html_body.strip()),
+                    text_chars=len(text_body.strip()),
+                )
+                return False
 
             email_value: str = invitation.email  # type: ignore[assignment]
             success = await self.email_transport.send_email(
                 to_email=email_value,
-                subject=f"You've been invited to join {organization.name} on Qontinui",
-                text_body=f"You've been invited to join {organization.name}. Visit {invitation_url} to accept.",
+                subject=_INVITATION_SUBJECT,
+                text_body=text_body,
                 html_body=html_body,
             )
 
@@ -377,23 +412,40 @@ class SharingService:
         try:
             from app.core.config import settings
 
-            project_url = f"{settings.FRONTEND_URL}/projects"
+            if not self.email_templates.template_exists("project_shared"):
+                logger.error(
+                    "project_share_email_template_missing",
+                    template="project_shared",
+                    template_dir=str(self.email_templates.template_dir),
+                )
+                return False
 
-            html_body = self.email_templates.render_template(
-                "project_shared",
-                {
-                    "recipient_name": to_name,
-                    "project_name": project_name,
-                    "shared_by": shared_by_name,
-                    "permission": permission_level,
-                    "project_url": project_url,
-                },
+            # The page that lists the user's projects; `/projects` has no page.
+            project_url = f"{settings.FRONTEND_URL}/tools/visual-automation"
+            context = {
+                "recipient_name": safe_display_name(to_name, "there"),
+                "project_name": safe_display_name(project_name, "a project"),
+                "shared_by": safe_display_name(shared_by_name, "Someone"),
+                "permission": permission_level,
+                "project_url": project_url,
+                "settings_url": f"{settings.FRONTEND_URL}/settings/notifications",
+            }
+            html_body = self.email_templates.render_template("project_shared", context)
+            text_body = self.email_templates.render_text_template(
+                "project_shared", context
             )
+            if not html_body.strip() or not text_body.strip():
+                logger.error(
+                    "project_share_email_render_empty",
+                    html_chars=len(html_body.strip()),
+                    text_chars=len(text_body.strip()),
+                )
+                return False
 
             success = await self.email_transport.send_email(
                 to_email=to_email,
-                subject=f"{shared_by_name} shared '{project_name}' with you",
-                text_body=f"{shared_by_name} has shared the project '{project_name}' with you. You have {permission_level} access.",
+                subject=_PROJECT_SHARE_SUBJECT,
+                text_body=text_body,
                 html_body=html_body,
             )
 
