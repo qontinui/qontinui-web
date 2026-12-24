@@ -251,8 +251,10 @@ const TWIN_MAP_CAPTIONS: CaptionKey[] = [
 // take most of the global 20 s bound on a loaded CI shard; two of them timed out
 // on Unit tests (OSS) shard 2/4 and (composed) shard 2/4 on 2026-12-11 (run
 // 48829694498, attempts 1 and 2) with no code change under test. Same remedy as
-// the spawns presentation test (73a3c560): a real hang still fails, at 60 s.
-vi.setConfig({ testTimeout: 60_000 });
+// the spawns presentation test (73a3c560): a real hang still fails.
+// 60 s was not enough either: on 2026-12-24 the walks took 60.5 to 63.1 s on
+// both CI hosts, on main (915580d9c) and on a PR that does not touch this page.
+vi.setConfig({ testTimeout: 120_000 });
 
 beforeEach(() => {
   state.probe = answered(stubBody("**/api/v1/digital-twin/subspaces"));

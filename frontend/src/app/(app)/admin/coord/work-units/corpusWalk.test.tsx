@@ -131,6 +131,11 @@ beforeEach(() => {
   }
 });
 
+// Walking the 500-row corpus overran the global 20 s bound in two Frontend CI
+// runs on main on 2026-12-23/24, on both CI hosts. A real hang still fails, at
+// 60 s.
+vi.setConfig({ testTimeout: 60_000 });
+
 describe("/admin/coord/work-units — corpus walk", () => {
   it("walks next_cursor to the end, shows the quiet plan, and says ALL are shown", async () => {
     get.mockImplementation(async (url: string) => {
