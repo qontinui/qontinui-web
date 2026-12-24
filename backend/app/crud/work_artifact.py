@@ -27,8 +27,9 @@ a snapshot is appended in the SAME transaction.
 
 ``intent_refs`` alone is written only when the caller ASSERTED it: ``None``
 means "this write says nothing about citations" and keeps the stored list, on
-both arms; ``[]`` clears it. No scanner derives that field, so for it alone an
-absent key never meant "empty". Every other metadata field is full-replace.
+both arms; ``[]`` clears it. No scanner derives that field, so an absent key
+there says nothing. Every other metadata field stays full-replace, omitted or
+not.
 
 Terminal-status contract
 ------------------------
