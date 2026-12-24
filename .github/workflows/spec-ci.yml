@@ -750,6 +750,16 @@ jobs:
           fi
           npx playwright install chromium
 
+      # Late 5xx and console findings are attributed to the document that issued
+      # them (tests/spec-ci/capture-attribution.ts). That rests on Chromium
+      # delivering `framenavigated` before the new document's requests, which
+      # this checks in the real browser through the production listeners. It
+      # fails on a mis-stamp, and when the late case never occurred.
+      - name: Issuing-document order probe
+        timeout-minutes: 2
+        working-directory: ./frontend
+        run: npx tsx tests/spec-ci/issuing-order-probe.ts
+
       - name: Build frontend
         working-directory: ./frontend
         run: npm run build
