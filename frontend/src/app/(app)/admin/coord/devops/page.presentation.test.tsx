@@ -228,6 +228,12 @@ function auditRow(n: number): HTMLElement {
   return row;
 }
 
+// The whole-page walks below overran the global 20 s bound in four Frontend CI
+// runs on 2026-12-23/24 (three on main), on both CI hosts; the slowest took
+// 34.5 s. Same remedy as the digital-twin presentation test: a real hang still
+// fails, at 90 s.
+vi.setConfig({ testTimeout: 90_000 });
+
 describe("/admin/coord/devops?present=1 — no drain control, only aliased machines", () => {
   beforeEach(resetEnvironment);
 
