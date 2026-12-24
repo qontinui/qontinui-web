@@ -8,11 +8,12 @@
  * Every row is its own record, so a change is written as soon as it is made:
  * one create, update or delete per row (`planWrites`), each naming the
  * version it was built on. A write somebody else has overtaken is a conflict
- * shown side by side, never an overwrite. Controls are absent for a reader
- * who may not edit.
+ * shown side by side, never an overwrite: whatever the writer chooses, a field
+ * only the other person changed stays as they wrote it (`threeWayMerge`).
+ * Controls are absent for a reader who may not edit.
  */
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ChangeLogPanel } from "@/components/overview/editing/ChangeLogPanel";
 import { ConflictDialog } from "@/components/overview/editing/ConflictDialog";
 import { RecordTable } from "@/components/overview/editing/RecordTable";
@@ -22,6 +23,8 @@ import {
   type VersionedRecord,
   type WriteSource,
 } from "@/components/overview/editing/api";
+import { cellText } from "@/components/overview/editing/fields";
+import { threeWayMerge } from "@/components/overview/editing/merge";
 import { useResourceDescriptor } from "@/components/overview/editing/permissions";
 import type { TableDeclaration } from "@/components/overview/editing/registry";
 import type {
@@ -35,9 +38,16 @@ interface Audited extends VersionedRecord {
   updated_by: string | null;
 }
 
-type Pending<Rec, Row> =
-  | { kind: "update"; mine: Row; theirs: Rec }
-  | { kind: "delete"; theirs: Rec };
+/** An update somebody else overtook. `base` is the row mine was built on, so
+ *  a choice can tell what I changed from what they did. */
+interface Overtaken<Rec, Row> {
+  kind: "update";
+  base: Row;
+  mine: Row;
+  theirs: Rec;
+}
+
+type Pending<Rec, Row> = Overtaken<Rec, Row> | { kind: "delete"; theirs: Rec };
 
 export interface RecordSectionProps<
   Rec extends Audited,
@@ -116,21 +126,67 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
   const descriptor = useResourceDescriptor(resource);
   // Records added in this view, one batch per add or paste, newest first.
   const [pinned, setPinned] = useState<string[][]>([]);
+  // The conflict being combined: its row is open in the table's editor.
+  const [combining, setCombining] = useState<Overtaken<Rec, Row> | null>(null);
+  // Their change can take the row out of `records` (the page's category
+  // filter); it stays in the table while it is being combined.
+  const held = useMemo(
+    () =>
+      combining && !records.some((r) => r.id === combining.theirs.id)
+        ? [...records, combining.theirs]
+        : records,
+    [combining, records]
+  );
   const arranged = useMemo(
-    () => (arrange ? arrange(records, pinned) : records),
-    [arrange, records, pinned]
+    () => (arrange ? arrange(held, pinned) : held),
+    [arrange, held, pinned]
   );
   const rows = useMemo(() => arranged.map(toRow), [arranged, toRow]);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   // Every overtaken write of one save, shown one at a time so none is lost.
   const [conflicts, setConflicts] = useState<Pending<Rec, Row>[]>([]);
-  const pending = conflicts[0] ?? null;
+  // One at a time, and not while a row is being combined or written: settling
+  // it would replace the rows under the open editor.
+  const pending = busy || combining ? null : (conflicts[0] ?? null);
   const addConflict = (c: Pending<Rec, Row>) =>
     setConflicts((all) => [...all, c]);
   const settle = () => setConflicts((all) => all.slice(1));
 
-  const recordOf = (id: string) => records.find((r) => r.id === id);
+  const recordOf = (id: string) => held.find((r) => r.id === id);
+
+  /** My change on top of their version. */
+  const rebase = useCallback(
+    (base: Row, mine: Row, theirs: Row) =>
+      threeWayMerge(
+        base,
+        mine,
+        theirs,
+        writable as readonly (keyof Row)[],
+        table.fields.flatMap((f) =>
+          f.kind === "money" ? [[f.field, f.currencyField]] : []
+        )
+      ),
+    [writable, table]
+  );
+
+  // Rebuilt when the rows change, so it always sits on the version shown.
+  const combined = useMemo(() => {
+    if (!combining) return null;
+    const at = rows.findIndex((r) => r.id === combining.theirs.id);
+    const theirs = rows[at];
+    if (!theirs) return null;
+    const { merged, both } = rebase(combining.base, combining.mine, theirs);
+    return { at, row: merged, theirs, both };
+    // `rebase` moves with the declared table (a renamed category), which must
+    // not reopen the editor over what has been typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [combining, rows]);
+  // Stable, so the table calls it only when its editor opens or closes —
+  // closing it (Done or Cancel) ends the combine.
+  const endCombining = useCallback((open: boolean) => {
+    if (!open) setCombining(null);
+  }, []);
 
   const removeRecord = async (record: Rec): Promise<string | null> => {
     try {
@@ -149,6 +205,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
   };
 
   const apply = async (next: Row[], how: "edit" | "import") => {
+    setCombining(null);
     const source: WriteSource = how === "import" ? "import" : "ui";
     const plan = planWrites(rows, next, how, writable, matchKey);
     if (rowProblem) {
@@ -196,6 +253,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
       else if ("conflict" in result)
         addConflict({
           kind: "update",
+          base: row,
           mine: { ...row, ...patch },
           theirs: result.conflict,
         });
@@ -213,6 +271,47 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
     if (wrote) onWritten();
   };
 
+  /** Mine over theirs: only the fields I changed are sent. */
+  const keepMine = async (chosen: Pending<Rec, Row>) => {
+    setBusy(true);
+    if (chosen.kind === "delete") {
+      const failure = await removeRecord(chosen.theirs);
+      if (failure) setErrors([failure]);
+      else onWritten();
+    } else {
+      const { merged, mineOnly, both } = rebase(
+        chosen.base,
+        chosen.mine,
+        toRow(chosen.theirs)
+      );
+      const fields = [...mineOnly, ...both] as string[];
+      // Nothing left to send when they made the same change.
+      if (fields.length > 0) {
+        const body = toBody(bodyOf(merged, fields) as Partial<Row>, "update");
+        if (typeof body === "string") setErrors([body]);
+        else {
+          const result = await update(chosen.theirs, body);
+          if (result.ok) onWritten();
+          else if ("conflict" in result)
+            // Overtaken again: asked again, ahead of the rest.
+            setConflicts((all) => [
+              { ...chosen, theirs: result.conflict },
+              ...all,
+            ]);
+          else setErrors([result.error]);
+        }
+      }
+    }
+    setBusy(false);
+  };
+
+  // What "Save mine over theirs" would leave stored, and why it cannot be.
+  const kept =
+    pending?.kind === "update"
+      ? rebase(pending.base, pending.mine, toRow(pending.theirs)).merged
+      : null;
+  const keptProblem = kept ? (rowProblem?.(kept) ?? null) : null;
+
   const latest = records.reduce<Rec | null>(
     (newest, r) => (!newest || r.updated_at > newest.updated_at ? r : newest),
     null
@@ -220,6 +319,40 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
 
   return (
     <div className="space-y-3" data-ui-bridge-id={uiBridgeId}>
+      {combined && (
+        <div
+          role="note"
+          className="space-y-1 rounded-md border border-border bg-muted/40 p-2 text-sm"
+          data-ui-bridge-id={`${uiBridgeId}.combining`}
+        >
+          <p className="text-foreground">
+            “{label(combined.row)}” is open with your changes on top of theirs.
+            What only they changed is kept. Check it, then choose Done.
+          </p>
+          {combined.both.length > 0 && (
+            <>
+              <p className="font-medium text-foreground">
+                You both changed these. The editor holds yours:
+              </p>
+              <ul className="list-disc pl-5 text-muted-foreground">
+                {table.fields
+                  .filter(
+                    (f) =>
+                      combined.both.includes(f.field) ||
+                      (f.kind === "money" &&
+                        combined.both.includes(f.currencyField))
+                  )
+                  .map((f) => (
+                    <li key={f.field}>
+                      {f.label}: yours {cellText(f, combined.row)} · theirs{" "}
+                      {cellText(f, combined.theirs)}
+                    </li>
+                  ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
       <RecordTable
         table={table}
         rows={rows}
@@ -227,6 +360,8 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
         busy={busy}
         rowSchema={descriptor?.schemas.create}
         onChange={(next, how) => void apply(next, how)}
+        onEditingChange={endCombining}
+        reopen={combined}
         uiBridgeId={`${uiBridgeId}.table`}
         newRowFirst={newRowFirst}
       />
@@ -253,41 +388,23 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
       {pending && (
         <ConflictDialog
           open
-          mine={
-            pending.kind === "update" ? describe(pending.mine) : "(removed)"
-          }
+          // What "keep mine" would write: my changes, on their version.
+          mine={kept ? describe(kept) : "(removed)"}
           theirs={describe(toRow(pending.theirs))}
           theirsBy={pending.theirs.updated_by}
           theirsAt={pending.theirs.updated_at}
+          keepMineBlocked={keptProblem ? [keptProblem] : []}
           onKeepMine={() => {
-            const chosen = pending;
             settle();
-            void (async () => {
-              if (chosen.kind === "update") {
-                // The whole row as I left it, onto their version.
-                const body = toBody(
-                  bodyOf(chosen.mine, writable) as Partial<Row>,
-                  "update"
-                );
-                if (typeof body === "string") {
-                  setErrors([body]);
-                  return;
-                }
-                const result = await update(chosen.theirs, body);
-                if (!result.ok && "conflict" in result)
-                  addConflict({ ...chosen, theirs: result.conflict });
-                else if (!result.ok) setErrors([result.error]);
-                else onWritten();
-              } else {
-                const failure = await removeRecord(chosen.theirs);
-                if (failure) setErrors([failure]);
-                else onWritten();
-              }
-            })();
+            void keepMine(pending);
           }}
           onTakeTheirs={settle}
-          // Their version is already in the table; combining is editing it.
-          onMerge={settle}
+          // An update reopens its row, merged; a removal has nothing to
+          // combine, and their version is already in the table.
+          onMerge={() => {
+            settle();
+            if (pending.kind === "update") setCombining(pending);
+          }}
           uiBridgeId={`${uiBridgeId}.conflict`}
         />
       )}
