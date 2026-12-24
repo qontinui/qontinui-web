@@ -7,13 +7,13 @@ import re
 import tempfile
 from collections.abc import AsyncGenerator, Generator
 from typing import Any
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import psycopg2
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
+from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
@@ -45,9 +45,10 @@ os.environ["ENVIRONMENT"] = "development"  # Use development for tests
 # One database per concurrent pytest session: `test_engine` creates every table
 # at the start of a session and drops them all at its end. `test_database_lock`
 # below holds an advisory lock on the database for as long as a session uses it,
-# and a second session that finds the lock held stops with exit code 4 before
-# touching anything. A session on a branch without that fixture takes no lock,
-# so it can still drop the tables of a session that holds one.
+# and a second session that finds the lock held stops with exit code 4 (2 from
+# `pytest -n`) before touching anything. A session on a branch without that
+# fixture takes no lock, so it can still drop the tables of a session that holds
+# one.
 def _test_pg_dsn_tail() -> str:
     """The DSN with its scheme stripped: `user:pw@host:port/db`."""
     dsn = os.environ.get("QONTINUI_TEST_PG_DSN", "").strip()
@@ -303,8 +304,8 @@ _LOCK_HOLDER_SQL = """
 
 def _database_in_use_message(holder: tuple[Any, ...] | None) -> str:
     """Why this run stopped. Names the database, never its user or password."""
-    url = urlsplit(f"postgresql://{_TEST_PG_DSN}")
-    database = f"{url.hostname}:{url.port or 5432}{url.path}"
+    url = make_url(f"postgresql://{_TEST_PG_DSN}")
+    database = f"{url.host}:{url.port or 5432}/{url.database}"
     held_by = (
         "{}, pid {}, connected since {}".format(*holder)
         if holder
