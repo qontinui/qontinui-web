@@ -1,7 +1,7 @@
 """agent.work_artifact_projections + _projection_builds — who derived what
 
 Revision ID: plan_library_14_projection_provenance
-Revises: coord_claude_acct_usage_03
+Revises: coord_foldhist_01_dossier_head_history
 Create Date: 2026-12-23
 
 Phase 5 (design decision D3) of plan
@@ -49,9 +49,9 @@ Two new, empty tables. ``IF NOT EXISTS`` throughout. The indexes
 are not built ``CONCURRENTLY``, as a revision indexing a populated table would:
 there is nothing to scan and no reader to block, and one transaction means an
 interrupted run leaves nothing behind, never an INVALID index that a re-run
-would skip over. No existing table is altered, but creating (and dropping) the
-foreign key locks ``agent.work_artifacts`` against writes until the
-upgrade batch commits.
+would skip over. No existing table is altered, but the foreign key locks
+``agent.work_artifacts`` until the migration batch commits: creating it blocks
+writes, and dropping it (the downgrade) blocks reads as well.
 ``lock_timeout`` bounds the wait for that lock, so a long writer fails this
 revision instead of queueing every plan push behind it; it is safe to re-run.
 """
@@ -64,7 +64,7 @@ from alembic import op
 revision: str = "plan_library_14_projection_provenance"
 # One line, unannotated — see plan_library_06_scan_root_slug_census for why a
 # wrapped down_revision once blocked coord deploys.
-down_revision = "coord_claude_acct_usage_03"
+down_revision = "coord_foldhist_01_dossier_head_history"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
