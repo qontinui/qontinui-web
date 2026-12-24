@@ -19,6 +19,7 @@ import {
 } from "@/components/overview/editing/useResource";
 import { formatRelativeTime } from "@/lib/time-utils";
 import { useOverviewProject } from "../_hooks/useOverviewProject";
+import { NOT_SHARED } from "../_hooks/useReportPage";
 import {
   reportHref,
   STOP_LIST_LIMIT,
@@ -87,6 +88,7 @@ export default function ReportsPage() {
   }
 
   const list = reports.list;
+  const notShared = list.state === "error" && list.code === NOT_SHARED;
   return (
     <div
       className="max-w-[48rem] space-y-6"
@@ -107,10 +109,20 @@ export default function ReportsPage() {
       {list.state === "loading" && (
         <p className="text-sm text-muted-foreground">Loading reports…</p>
       )}
-      {list.state === "error" && (
+      {notShared && (
+        <p
+          className="text-[15px] text-muted-foreground"
+          data-ui-bridge-id="overview.reports.not-shared"
+        >
+          This project&rsquo;s reports are not shared with you. Ask a project
+          administrator if you should be able to read them.
+        </p>
+      )}
+      {list.state === "error" && !notShared && (
         <LoadFailure
           what="the reports"
           message={list.message}
+          httpStatus={list.status}
           uiBridgeId="overview.reports.error"
         />
       )}
