@@ -630,7 +630,6 @@
   "tests/test_scheduler.py": 4.7,
   "tests/test_scheduler_db.py": 5.0,
   "tests/test_scheduler_dispatch_sweeper_off_in_tests.py": 0.0,
-  "tests/test_schema_enum_parity.py": 0.2,
   "tests/test_schrs_01_schema_read_surfaces_migration.py": 32.6,
   "tests/test_screenshots_serves_only_dev_logs_images.py": 38.4,
   "tests/test_secret_scan_download_guard.py": 1.6,

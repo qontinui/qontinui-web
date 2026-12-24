@@ -15,7 +15,11 @@ import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
 from sqlalchemy import make_url
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
@@ -368,6 +372,39 @@ def test_database_lock(request: pytest.FixtureRequest) -> Generator[Any, None, N
 
 # Session-scoped engine for reuse across tests
 _test_engine = None
+
+
+@pytest.fixture(scope="session")
+def migrated_url() -> Generator[str, None, None]:
+    """A throwaway database at the alembic heads, the shape production has.
+
+    Session-scoped because the chain takes minutes to run. Tests share its rows, so
+    each one creates its own user and reads only what that user owns.
+    """
+    from tests._alembic_harness import (
+        admin_url_or_skip,
+        backend_root,
+        ephemeral_database,
+        run_alembic,
+    )
+
+    admin_url = admin_url_or_skip(fail_in_ci=True)
+    with ephemeral_database(admin_url, "migrated") as (_, url):
+        run_alembic(backend_root(), url, "upgrade", "heads")
+        yield url
+
+
+@pytest_asyncio.fixture
+async def session_factory(
+    migrated_url: str,
+) -> AsyncGenerator[async_sessionmaker[AsyncSession], None]:
+    """Sessions on ``migrated_url``, with the application's own session setting."""
+    engine = create_async_engine(
+        migrated_url.replace("postgresql://", "postgresql+asyncpg://"),
+        poolclass=NullPool,
+    )
+    yield async_sessionmaker(engine, expire_on_commit=False)
+    await engine.dispose()
 
 
 @pytest_asyncio.fixture(scope="session")

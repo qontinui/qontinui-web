@@ -270,14 +270,8 @@
     "index ix_project_custom_functions_project_id btree (project_id): only in the model"
   ],
   "project.deferred_questions": [
-    "column auto_decision_type: type is text in the migrations, character varying(100) in the model",
     "column context_json: NULL in the migrations, NOT NULL in the model",
     "column contingent_iterations: NULL in the migrations, NOT NULL in the model",
-    "column git_checkpoint: type is text in the migrations, character varying(255) in the model",
-    "column id: type is text in the migrations, uuid in the model",
-    "column risk_level: type is text in the migrations, character varying(50) in the model",
-    "column status: type is text in the migrations, character varying(50) in the model",
-    "column task_run_id: type is text in the migrations, uuid in the model",
     "index idx_dq_fts gin (to_tsvector('english'::regconfig, ((question || ' '::text) || COALESCE(context_json, ''::text)))): only in the migrations",
     "index idx_dq_status btree (status): only in the migrations",
     "index idx_dq_task_run_id btree (task_run_id): only in the migrations",
@@ -354,7 +348,6 @@
     "index ix_project_embedding_generation_jobs_user_id btree (user_id): only in the model"
   ],
   "project.error_monitor_entries": [
-    "foreign key (task_run_id) -> project.task_runs.id ON DELETE SET NULL: only in the model",
     "index ix_error_monitor_entries_category btree (category): only in the migrations",
     "index ix_error_monitor_entries_created_by_user_id btree (created_by_user_id): only in the migrations",
     "index ix_error_monitor_entries_error_type btree (error_type): only in the migrations",
@@ -830,24 +823,13 @@
     "index ix_sync_locks_project_id btree (project_id): only in the migrations"
   ],
   "project.task_run_automations": [
-    "foreign key (task_run_id) -> project.task_runs.id ON DELETE CASCADE: only in the model",
     "index ix_project_task_run_automations_task_run_id btree (task_run_id): only in the model",
     "index ix_task_run_automations_task_run_id btree (task_run_id): only in the migrations"
   ],
   "project.task_run_findings": [
-    "column action_type: type is text in the migrations, finding_action_type in the model",
-    "column category: type is text in the migrations, finding_category in the model",
     "column description_embedding bytea: only in the migrations",
-    "column file_path: type is text in the migrations, character varying(1000) in the model",
-    "column id: type is text in the migrations, uuid in the model",
-    "column input_options: type is text in the migrations, jsonb in the model",
     "column needs_input: NULL in the migrations, NOT NULL in the model",
     "column reflection_fix_id text: only in the migrations",
-    "column severity: type is text in the migrations, finding_severity in the model",
-    "column signature_hash: type is text in the migrations, character varying(64) in the model",
-    "column status: type is text in the migrations, finding_status in the model",
-    "column task_run_id: type is text in the migrations, uuid in the model",
-    "column title: type is text in the migrations, character varying(500) in the model",
     "column title_embedding bytea: only in the migrations",
     "index idx_findings_category btree (category): only in the migrations",
     "index idx_findings_signature btree (signature_hash): only in the migrations",
@@ -860,12 +842,10 @@
     "index ix_project_task_run_findings_task_run_id btree (task_run_id): only in the model"
   ],
   "project.task_run_sessions": [
-    "foreign key (task_run_id) -> project.task_runs.id ON DELETE CASCADE: only in the model",
     "index ix_ai_task_sessions_task_id btree (task_run_id): only in the migrations",
     "index ix_project_task_run_sessions_task_run_id btree (task_run_id): only in the model"
   ],
   "project.task_run_verification_results": [
-    "foreign key (task_run_id) -> project.task_runs.id ON DELETE CASCADE: only in the model",
     "index ix_project_task_run_verification_results_task_run_id btree (task_run_id): only in the model",
     "index ix_task_run_verification_results_task_run_id btree (task_run_id): only in the migrations"
   ],
@@ -874,12 +854,10 @@
     "column blocks_parent boolean: only in the migrations",
     "column bridge_id text: only in the migrations",
     "column ci_auto_resumes integer: only in the migrations",
-    "column config_id: type is text in the migrations, character varying(255) in the model",
     "column depth integer: only in the migrations",
     "column fix_attempts integer: only in the migrations",
     "column fixer_source_task_run_id text: only in the migrations",
     "column follow_up_source_task_run_id text: only in the migrations",
-    "column id: type is text in the migrations, uuid in the model",
     "column is_fixer boolean: only in the migrations",
     "column is_follow_up boolean: only in the migrations",
     "column is_meta_optimizer boolean: only in the migrations",
@@ -897,10 +875,7 @@
     "column root_task_run_id text: only in the migrations",
     "column runner_port integer: only in the migrations",
     "column runtime_context_json text: only in the migrations",
-    "column status: type is text in the migrations, task_run_status in the model",
     "column summary_embedding bytea: only in the migrations",
-    "column task_name: type is text in the migrations, character varying(255) in the model",
-    "column task_type: type is text in the migrations, task_type in the model",
     "column total_cost_cents bigint: only in the migrations",
     "column total_input_tokens bigint: only in the migrations",
     "column total_output_tokens bigint: only in the migrations",
@@ -908,7 +883,6 @@
     "column triggered_by text: only in the migrations",
     "column verification_passed boolean: only in the migrations",
     "column workflow_id text: only in the migrations",
-    "column workflow_name: type is text in the migrations, character varying(255) in the model",
     "column workflow_type text: only in the migrations",
     "column workspace_id text: only in the migrations",
     "foreign key (parent_task_run_id) -> project.task_runs.id ON DELETE SET NULL: only in the migrations",
