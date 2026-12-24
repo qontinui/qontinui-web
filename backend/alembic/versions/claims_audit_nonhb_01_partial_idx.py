@@ -1,7 +1,7 @@
 """coord.claims_audit: a partial index that skips heartbeat rows
 
 Revision ID: claims_audit_nonhb_01_partial_idx
-Revises: coord_foldhist_01_dossier_head_history
+Revises: plan_library_tenant_axis_01
 Create Date: 2026-12-23
 
 Phase 2 of plan
@@ -79,7 +79,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "claims_audit_nonhb_01_partial_idx"
-down_revision: str | Sequence[str] | None = "coord_foldhist_01_dossier_head_history"
+down_revision: str | Sequence[str] | None = "plan_library_tenant_axis_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
