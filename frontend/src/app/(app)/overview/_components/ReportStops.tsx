@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { useUIComponent } from "@qontinui/ui-bridge/react";
 import { Button } from "@/components/ui/button";
 import { LoadFailure } from "@/components/overview/LoadFailure";
+import { isWithheld } from "@/components/overview/blocks/served";
 import { EditGate } from "@/components/overview/editing/permissions";
 import { useFocusAfterRender } from "@/components/overview/editing/focus";
 import {
@@ -109,7 +110,8 @@ function StopControls({
       {
         id: "withdraw",
         label: "Withdraw this stop",
-        description: "Hide the stop from readers; params.reason says why",
+        description:
+          "Take the stop off the timeline; params.reason says why, and everyone who can read the report sees it",
         effect: "write" as const,
         handler: async (params?: unknown) => {
           const text = (params as { reason?: unknown } | undefined)?.reason;
@@ -144,6 +146,12 @@ function StopControls({
           >
             Why is {stop.label} being withdrawn?
           </label>
+          <p
+            id={`${uiBridgeId}.reason-help`}
+            className="text-xs text-muted-foreground"
+          >
+            Everyone who can read this report sees the reason.
+          </p>
           <textarea
             ref={reasonRef}
             id={`${uiBridgeId}.reason`}
@@ -151,7 +159,7 @@ function StopControls({
             onChange={(e) => setReason(e.target.value)}
             rows={2}
             maxLength={MAX_WITHDRAWN_REASON}
-            aria-describedby={`${uiBridgeId}.reason-count`}
+            aria-describedby={`${uiBridgeId}.reason-help ${uiBridgeId}.reason-count`}
             className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
             data-ui-bridge-id={`${uiBridgeId}.reason`}
           />
@@ -238,7 +246,7 @@ export function ReportStops({
   reportId: string;
   hold: boolean;
   projectId: string | null;
-  /** A stop was withdrawn or restored: the timeline above must read again. */
+  /** A stop was withdrawn or restored, here or by somebody else: the timeline above must read again. */
   onChanged: () => void;
   uiBridgeId: string;
 }) {
@@ -249,7 +257,9 @@ export function ReportStops({
   });
   const change: Change = async (stop, patch) => {
     const result = await update(stop, patch);
-    if (result.ok) onChanged();
+    // A conflict means somebody else changed the stop: the timeline is as
+    // stale as this list was.
+    if (result.ok || "conflict" in result) onChanged();
     return result;
   };
 
@@ -272,6 +282,7 @@ export function ReportStops({
         <LoadFailure
           what="the stops"
           message={list.message}
+          httpStatus={list.status}
           announce={false}
           uiBridgeId={`${uiBridgeId}.error`}
         />
@@ -330,7 +341,7 @@ export function ReportStops({
               </p>
               {stop.withdrawn && (
                 <p className="text-muted-foreground">
-                  {stop.withdrawn_reason
+                  {stop.withdrawn_reason && !isWithheld(stop.withdrawn_reason)
                     ? `Withdrawn because: ${stop.withdrawn_reason}`
                     : "Withdrawn; the reason is not shown."}
                 </p>

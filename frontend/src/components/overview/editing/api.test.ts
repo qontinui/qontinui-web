@@ -102,6 +102,26 @@ describe("overview write calls send what the server reads", () => {
     );
   });
 
+  it("carries the rules a refused write broke", async () => {
+    const violations = [{ slot: "body_md", kind: "email" }];
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: "report_rejected",
+          message: "The report breaks the report contract in 1 place(s)",
+          violations,
+          violation_count: 1,
+        }),
+        { status: 422 }
+      )
+    );
+    await expect(revertPage("p1", 1, 2)).rejects.toMatchObject({
+      status: 422,
+      code: "report_rejected",
+      violations,
+    });
+  });
+
   it("deleteFile names the file and its version", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     await deleteFile("f1", 1);

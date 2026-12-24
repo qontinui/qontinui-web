@@ -26,10 +26,12 @@ type Loadable<T> =
   | { state: "error"; message: string }
   | { state: "ready"; value: T };
 
-/** What a past version shows: its title and its text. */
+/** What a past version shows: its title, its summary when the record has one,
+ *  and its text — everything restoring it would bring back. */
 export interface VersionView {
   version: number;
   title: string;
+  summary?: string;
   body_md: string;
 }
 
@@ -264,6 +266,14 @@ export function PageHistory<R extends { id: string; version: number }>({
                   Close
                 </Button>
               </div>
+              {shown.value.summary && (
+                <p
+                  className="mb-3 text-muted-foreground"
+                  data-ui-bridge-id={`${uiBridgeId}.shown-summary`}
+                >
+                  Summary: {shown.value.summary}
+                </p>
+              )}
               {shown.value.body_md.trim() ? (
                 // A past version as it was written: a block fence shows its
                 // source, never today's data under an old version's name.

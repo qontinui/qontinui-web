@@ -26,6 +26,7 @@ export function describeFailure(message: string, httpStatus?: number): string {
 export function LoadFailure({
   what,
   message,
+  httpStatus,
   uiBridgeId,
   announce = true,
 }: {
@@ -33,6 +34,8 @@ export function LoadFailure({
   what: string;
   /** The raw error message. */
   message: string;
+  /** The answer's status, when the caller holds it. */
+  httpStatus?: number | null;
   uiBridgeId?: string;
   /**
    * Interrupt a screen reader (`role="alert"`). Page-level failures do;
@@ -51,7 +54,7 @@ export function LoadFailure({
         Couldn&rsquo;t load {what}.
       </p>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-        {describeFailure(message)}
+        {describeFailure(message, httpStatus ?? undefined)}
       </p>
       <details className="mt-2 text-xs text-muted-foreground">
         <summary className="inline-block cursor-pointer select-none rounded-sm py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
