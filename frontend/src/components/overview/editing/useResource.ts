@@ -24,10 +24,18 @@ import {
   type VersionedRecord,
   type WriteSource,
 } from "./api";
+import { useSharedRead } from "./sharedReads";
 
 export type ListState<T> =
   | { state: "loading" }
-  | { state: "error"; message: string }
+  /** `status` and `code` are the server's answer (403,
+   *  `not_shared_with_you`), null when it could not be asked. */
+  | {
+      state: "error";
+      message: string;
+      status: number | null;
+      code: string | null;
+    }
   | {
       state: "ready";
       items: T[];
@@ -52,6 +60,15 @@ export interface UpdateOptions<T> {
   source?: WriteSource;
 }
 
+function readFailure(err: unknown) {
+  return {
+    state: "error" as const,
+    message: err instanceof Error ? err.message : String(err),
+    status: err instanceof ResourceError ? err.status : null,
+    code: err instanceof ResourceError ? err.code : null,
+  };
+}
+
 function newKey(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
@@ -62,7 +79,9 @@ function newKey(): string {
 /**
  * `path` is the resource's route segment (`intent-documents`). Nothing is
  * read while `hold` is true (the active project is not yet known); `reloadKey`
- * re-reads when it changes — pass the active project id.
+ * re-reads when it changes — pass the active project id. Inside a document's
+ * `SharedReadsBoundary` (`sharedReads.tsx`), the same read made by another
+ * block is shared instead of made again.
  */
 export function useResourceList<T extends VersionedRecord>(
   path: string,
@@ -87,14 +106,17 @@ export function useResourceList<T extends VersionedRecord>(
   }, [list]);
   // The params object is usually a literal; compare by value, not identity.
   const paramsKey = JSON.stringify(params ?? {});
+  const share = useSharedRead();
 
   useEffect(() => {
     if (hold) return;
     let live = true;
     setList({ state: "loading" });
-    listResource<T>(
-      path,
-      JSON.parse(paramsKey) as Record<string, string | readonly string[]>
+    share(["list", path, paramsKey, reloadKey, nonce], () =>
+      listResource<T>(
+        path,
+        JSON.parse(paramsKey) as Record<string, string | readonly string[]>
+      )
     ).then(
       (body) =>
         live &&
@@ -104,17 +126,12 @@ export function useResourceList<T extends VersionedRecord>(
           degraded: body.degraded,
           withheld: body.withheld === true,
         }),
-      (err: unknown) =>
-        live &&
-        setList({
-          state: "error",
-          message: err instanceof Error ? err.message : String(err),
-        })
+      (err: unknown) => live && setList(readFailure(err))
     );
     return () => {
       live = false;
     };
-  }, [path, paramsKey, hold, reloadKey, nonce]);
+  }, [path, paramsKey, hold, reloadKey, nonce, share]);
 
   const replace = useCallback((item: T) => {
     setList((prev) =>
@@ -205,8 +222,13 @@ export function useResourceList<T extends VersionedRecord>(
 export type RecordState<T> =
   | { state: "loading" }
   /** `status` is the HTTP status when the server answered (404: no such
-   *  record here), null when it could not be asked. */
-  | { state: "error"; message: string; status: number | null }
+   *  record here) and `code` its reason, null when it could not be asked. */
+  | {
+      state: "error";
+      message: string;
+      status: number | null;
+      code: string | null;
+    }
   | { state: "ready"; item: T; canEdit: boolean };
 
 /**
@@ -227,27 +249,24 @@ export function useResourceRecord<T extends VersionedRecord>(
 ) {
   const [record, setRecord] = useState<RecordState<T>>({ state: "loading" });
   const [nonce, setNonce] = useState(0);
+  const share = useSharedRead();
 
   useEffect(() => {
     if (hold || id === null) return;
     let live = true;
     setRecord({ state: "loading" });
-    getResource<T>(path, id).then(
+    share(["record", path, id, reloadKey, nonce], () =>
+      getResource<T>(path, id)
+    ).then(
       (body) =>
         live &&
         setRecord({ state: "ready", item: body.item, canEdit: body.can_edit }),
-      (err: unknown) =>
-        live &&
-        setRecord({
-          state: "error",
-          message: err instanceof Error ? err.message : String(err),
-          status: err instanceof ResourceError ? err.status : null,
-        })
+      (err: unknown) => live && setRecord(readFailure(err))
     );
     return () => {
       live = false;
     };
-  }, [path, id, hold, reloadKey, nonce]);
+  }, [path, id, hold, reloadKey, nonce, share]);
 
   const replace = useCallback((item: T) => {
     setRecord((prev) => (prev.state === "ready" ? { ...prev, item } : prev));

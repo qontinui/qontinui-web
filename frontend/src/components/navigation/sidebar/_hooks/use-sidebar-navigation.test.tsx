@@ -138,6 +138,7 @@ describe("useSidebarNavigation — AI Dev menu", () => {
     expect(overview.map((i) => i.route)).toEqual([
       "/overview",
       "/overview/objectives",
+      "/overview/reports",
       "/overview/timeline",
       "/overview/financials",
       "/overview/team",

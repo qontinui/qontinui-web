@@ -17,6 +17,11 @@
 
 import { httpClient } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
+import {
+  describeViolations,
+  readViolations,
+  type Violation,
+} from "./violations";
 
 export const OVERVIEW_API = "/api/v1/overview";
 
@@ -108,12 +113,14 @@ export interface JsonSchema {
   [key: string]: unknown;
 }
 
-/** Any refusal: the status, the server's `error` code and a readable line. */
+/** Any refusal: the status, the server's `error` code, a readable line, and
+ *  the rules the write broke when the server listed them. */
 export class ResourceError extends Error {
   constructor(
     readonly status: number,
     readonly code: string | null,
-    message: string
+    message: string,
+    readonly violations: readonly Violation[] = []
   ) {
     super(message);
     this.name = "ResourceError";
@@ -140,6 +147,8 @@ export function describeWriteFailure(err: unknown): string {
     if (err.status === 401) return "Your session has expired. Sign in again.";
     if (err.status >= 500)
       return "The service that stores this isn't responding. Your text is kept here; try again in a few minutes.";
+    if (err.violations.length > 0)
+      return `It wasn't saved. ${describeViolations(err.violations)}`;
     return err.message;
   }
   return err instanceof Error ? err.message : String(err);
@@ -153,6 +162,7 @@ async function readError(response: Response): Promise<ResourceError> {
 function errorFrom(status: number, text: string): ResourceError {
   let code: string | null = null;
   let message = text || `The request failed (${status}).`;
+  let violations: Violation[] = [];
   try {
     const body = JSON.parse(text) as Record<string, unknown>;
     const detail = (body.detail ?? body) as unknown;
@@ -160,6 +170,7 @@ function errorFrom(status: number, text: string): ResourceError {
       const d = detail as Record<string, unknown>;
       if (typeof d.error === "string") code = d.error;
       if (typeof d.message === "string") message = d.message;
+      violations = readViolations(d.violations);
     } else if (Array.isArray(detail)) {
       // FastAPI validation: [{loc, msg}] — name the field and say why.
       message = detail
@@ -176,7 +187,7 @@ function errorFrom(status: number, text: string): ResourceError {
   } catch {
     // Not JSON — keep the raw text.
   }
-  return new ResourceError(status, code, message);
+  return new ResourceError(status, code, message, violations);
 }
 
 /**
@@ -443,6 +454,21 @@ export async function fetchPageBacklinks<T>(pageId: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+/**
+ * A report's timeline (plan
+ * `2026-11-07-interactive-stakeholder-reports-in-the-project-overview` D10):
+ * the report, its stops in time order, what changed at each, and what the
+ * server withheld. Report blocks read it only through `ReportContext`.
+ */
+export async function fetchReportView<T>(reportId: string): Promise<T> {
+  const response = await send(
+    "GET",
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/view`
+  );
+  if (!response.ok) throw await readError(response);
+  return (await response.json()) as T;
+}
+
 /** Restore `version` of a page, written on `current` (the version on
  *  screen). Answers the page as the restore left it. */
 export async function revertPage<T>(
@@ -453,6 +479,45 @@ export async function revertPage<T>(
   const response = await send(
     "POST",
     `${OVERVIEW_API}/pages/${encodeURIComponent(pageId)}/versions/${version}/revert`,
+    { ifMatch: current, source: "ui" }
+  );
+  if (!response.ok) throw await refusal<T>(response);
+  return ((await response.json()) as ResourceItem<T>).item;
+}
+
+/** A report's saved versions, newest first. */
+export async function fetchReportVersions<T>(reportId: string): Promise<T> {
+  const response = await send(
+    "GET",
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/versions`
+  );
+  if (!response.ok) throw await readError(response);
+  return (await response.json()) as T;
+}
+
+/** One version of a report, with its text. */
+export async function fetchReportVersion<T>(
+  reportId: string,
+  version: number
+): Promise<T> {
+  const response = await send(
+    "GET",
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/versions/${version}`
+  );
+  if (!response.ok) throw await readError(response);
+  return (await response.json()) as T;
+}
+
+/** Restore `version` of a report, written on `current` (the version on
+ *  screen). Answers the report as the restore left it. */
+export async function revertReport<T>(
+  reportId: string,
+  version: number,
+  current: number
+): Promise<T> {
+  const response = await send(
+    "POST",
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/versions/${version}/revert`,
     { ifMatch: current, source: "ui" }
   );
   if (!response.ok) throw await refusal<T>(response);

@@ -35,6 +35,7 @@ export function ConflictDialog({
   onTakeTheirs,
   onMerge,
   keepMineBlocked = [],
+  onCloseAutoFocus,
   uiBridgeId,
 }: {
   open: boolean;
@@ -47,6 +48,8 @@ export function ConflictDialog({
   onMerge: () => void;
   /** Why "keep mine" would lose or break something; non-empty hides it. */
   keepMineBlocked?: string[];
+  /** Where focus goes once the dialog has closed. */
+  onCloseAutoFocus?: (event: Event) => void;
   uiBridgeId: string;
 }) {
   const who = theirsBy ?? "Somebody";
@@ -57,6 +60,7 @@ export function ConflictDialog({
     <Dialog open={open} onOpenChange={(next) => !next && onMerge()}>
       <DialogContent
         className="max-h-[90vh] max-w-4xl overflow-y-auto"
+        onCloseAutoFocus={onCloseAutoFocus}
         data-ui-bridge-id={uiBridgeId}
       >
         <DialogHeader>

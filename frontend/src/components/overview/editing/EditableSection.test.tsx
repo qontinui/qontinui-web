@@ -277,6 +277,15 @@ describe("EditableSection", () => {
       expect(
         screen.getByLabelText("Their version, for reference")
       ).toBeTruthy();
+      // The dialog hands focus back to the text, not to the page.
+      await waitFor(() =>
+        expect(
+          screen.queryByText(
+            "Somebody else changed this while you were editing"
+          )
+        ).toBeNull()
+      );
+      await waitFor(() => expect(document.activeElement).toBe(textbox()));
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() =>
         expect(onSave).toHaveBeenLastCalledWith("My words.", 4)

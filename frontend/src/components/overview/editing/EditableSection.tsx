@@ -113,6 +113,7 @@ export function EditableSection({
   const [askingToLeave, setAskingToLeave] = useState(false);
   const errorId = useId();
   const editButton = useRef<HTMLButtonElement>(null);
+  const textBox = useRef<HTMLTextAreaElement>(null);
   const focusAfterRender = useFocusAfterRender();
 
   const initial = startText ?? record.text;
@@ -252,6 +253,7 @@ export function EditableSection({
       invalid={error !== null}
       describedBy={error ? errorId : undefined}
       autoFocus
+      textRef={textBox}
       wikiLinks={wikiLinks}
     />
   );
@@ -364,6 +366,13 @@ export function EditableSection({
         theirsBy={conflict?.updatedBy ?? null}
         theirsAt={conflict?.updatedAt ?? null}
         uiBridgeId={`${uiBridgeId}.conflict`}
+        onCloseAutoFocus={(event) => {
+          // The dialog would return focus to Save, which was disabled (so not
+          // focused) when it opened. Back to the text instead; when the
+          // editor closed too, `close` has already placed focus.
+          event.preventDefault();
+          textBox.current?.focus();
+        }}
         onKeepMine={() => {
           const theirs = conflict;
           setConflict(null);

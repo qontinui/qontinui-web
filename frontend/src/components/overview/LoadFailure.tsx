@@ -6,9 +6,14 @@
  */
 
 /** A plain-language cause for the common failure shapes `httpClient`
- *  reports (`"<METHOD> <path> failed: <status> - <body>"`). */
-export function describeFailure(message: string): string {
-  const status = /failed: (\d{3})\b/.exec(message)?.[1];
+ *  reports (`"<METHOD> <path> failed: <status> - <body>"`). A caller holding
+ *  the answer's status passes it: a `ResourceError`'s message is the server's
+ *  own sentence and names no status. */
+export function describeFailure(message: string, httpStatus?: number): string {
+  const status =
+    httpStatus !== undefined
+      ? String(httpStatus)
+      : /failed: (\d{3})\b/.exec(message)?.[1];
   if (status === "401")
     return "Your session has expired. Sign in again to see it.";
   if (status === "403")
@@ -21,6 +26,7 @@ export function describeFailure(message: string): string {
 export function LoadFailure({
   what,
   message,
+  httpStatus,
   uiBridgeId,
   announce = true,
 }: {
@@ -28,6 +34,8 @@ export function LoadFailure({
   what: string;
   /** The raw error message. */
   message: string;
+  /** The answer's status, when the caller holds it. */
+  httpStatus?: number | null;
   uiBridgeId?: string;
   /**
    * Interrupt a screen reader (`role="alert"`). Page-level failures do;
@@ -46,7 +54,7 @@ export function LoadFailure({
         Couldn&rsquo;t load {what}.
       </p>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-        {describeFailure(message)}
+        {describeFailure(message, httpStatus ?? undefined)}
       </p>
       <details className="mt-2 text-xs text-muted-foreground">
         <summary className="inline-block cursor-pointer select-none rounded-sm py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

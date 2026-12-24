@@ -7,6 +7,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { envelope } from "../_lib/schedule-fixtures";
 
@@ -16,6 +17,7 @@ vi.mock("../_lib/schedule-api", async (importOriginal) => ({
   fetchSchedule: () => fetchSchedule(),
 }));
 
+import { SharedReadsBoundary } from "@/components/overview/editing/sharedReads";
 import { useSchedule } from "./useSchedule";
 
 describe("useSchedule", () => {
@@ -81,5 +83,33 @@ describe("useSchedule", () => {
       release(envelope());
     });
     await waitFor(() => expect(result.current.data).not.toBeNull());
+  });
+
+  it("inside a document's boundary, two blocks make one read between them", async () => {
+    fetchSchedule.mockResolvedValue(envelope());
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      createElement(SharedReadsBoundary, null, children);
+    const { result } = renderHook(
+      () => ({ a: useSchedule("t-1", false), b: useSchedule("t-1", false) }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.b.data).not.toBeNull());
+    expect(result.current.a.data).toBe(result.current.b.data);
+    expect(fetchSchedule).toHaveBeenCalledTimes(1);
+  });
+
+  it("an explicit refresh inside a boundary reads again rather than joining the window's read", async () => {
+    fetchSchedule.mockResolvedValue(envelope());
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      createElement(SharedReadsBoundary, null, children);
+    const { result } = renderHook(() => useSchedule("t-1", false), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+    expect(fetchSchedule).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(fetchSchedule).toHaveBeenCalledTimes(2);
   });
 });
