@@ -14,15 +14,20 @@ Cognito is the sole user-authentication mechanism. Two surfaces:
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.models.organization import Organization
 from app.models.user import User
+from app.services import cognito_provision
 from app.services.cognito_provision import (
     CognitoClaimError,
     resolve_user_for_cognito_claims,
@@ -152,6 +157,280 @@ async def test_unverified_email_no_collision_creates_user(
 async def test_missing_sub_raises(async_db_session: AsyncSession) -> None:
     with pytest.raises(CognitoClaimError):
         await resolve_user_for_cognito_claims(async_db_session, {"email": "x@y.z"})
+
+
+# ---------------------------------------------------------------------------
+# Provisioning under concurrency
+#
+# Each request gets its own session on its own connection, and commits, as in
+# the app. The rows outlive the test's transaction, so each test deletes them.
+# ---------------------------------------------------------------------------
+
+SessionMaker = async_sessionmaker[AsyncSession]
+
+
+@asynccontextmanager
+async def _committing_sessions(
+    engine: AsyncEngine, *emails: str
+) -> AsyncIterator[SessionMaker]:
+    """A session factory; deletes the users of ``emails`` afterwards."""
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        yield maker
+    finally:
+        async with maker() as cleanup:
+            ids = select(User.id).where(User.email.in_(emails))
+            # Organization.owner_id has no cascade: organizations go first.
+            await cleanup.execute(
+                delete(Organization).where(Organization.owner_id.in_(ids))
+            )
+            await cleanup.execute(delete(User).where(User.email.in_(emails)))
+            await cleanup.commit()
+
+
+async def _request(maker: SessionMaker, claims: dict[str, Any]) -> User:
+    """Resolve ``claims`` as one request does: own session, commit at the end."""
+    async with maker() as session:
+        user = await resolve_user_for_cognito_claims(session, claims)
+        await session.commit()
+        return user
+
+
+async def _users_with_email(maker: SessionMaker, email: str) -> list[User]:
+    async with maker() as session:
+        result = await session.execute(select(User).where(User.email == email))
+        return list(result.scalars().all())
+
+
+async def _wait_until_blocked_on_a_user_row(maker: SessionMaker) -> None:
+    """Return once a locking read of ``auth.users`` waits for another session.
+
+    Only a locking read waits on a row, so matching the start of the query is
+    enough; its end, where ``FOR UPDATE`` is, may be cut off in the view.
+    """
+    blocked = text(
+        "SELECT count(*) FROM pg_stat_activity"
+        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        " AND query LIKE 'SELECT auth.users%'"
+    )
+    async with asyncio.timeout(30), maker() as session:
+        while not await session.scalar(blocked):
+            # The view is a snapshot per transaction: end it to read afresh.
+            await session.rollback()
+            await asyncio.sleep(0.05)
+
+
+@pytest.fixture
+def meet_before_insert(monkeypatch: pytest.MonkeyPatch) -> Callable[[int], None]:
+    """Force the race: hold N requests until all have read "no such user".
+
+    Username derivation runs after both reads and before the insert. Only the
+    first call of each request waits, so a retry is not held.
+    """
+
+    def _arm(requests: int) -> None:
+        barrier = asyncio.Barrier(requests)
+        waited: set[AsyncSession] = set()
+        derive = cognito_provision._derive_unique_username
+
+        async def _derive_then_meet(
+            session: AsyncSession, *, email: str | None, sub: str
+        ) -> str:
+            username = await derive(session, email=email, sub=sub)
+            if session not in waited:
+                waited.add(session)
+                await asyncio.wait_for(barrier.wait(), timeout=30)
+            return username
+
+        monkeypatch.setattr(
+            cognito_provision, "_derive_unique_username", _derive_then_meet
+        )
+
+    return _arm
+
+
+@pytest.mark.asyncio
+async def test_concurrent_first_requests_resolve_one_user(
+    test_engine: AsyncEngine,
+    meet_before_insert: Callable[[int], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new user's parallel first requests all resolve to one account.
+
+    Half enter at the auth strategy, as an HTTP request does, and half at the
+    shared verifier, as the endpoints that authenticate for themselves do. An
+    exception that leaves either is what the caller used to see as HTTP 500.
+    """
+    from app.auth.cognito_user import verify_cognito_token_and_resolve_user
+    from app.services import cognito_jwks
+
+    claims = _claims()
+    monkeypatch.setattr(cognito_jwks.cognito_jwks_client, "_issuer", _ISSUER)
+    monkeypatch.setattr(
+        cognito_jwks.cognito_jwks_client,
+        "verify_token",
+        AsyncMock(return_value=claims),
+    )
+    strategy = _strategy()
+    meet_before_insert(8)
+    async with _committing_sessions(test_engine, claims["email"]) as maker:
+
+        async def _via_strategy() -> User:
+            async with maker() as session:
+                manager = _user_manager_with_session(session)
+                user = await strategy.read_token("any-token", manager)
+                assert user is not None
+                await session.commit()
+                return user
+
+        async def _via_verifier() -> User:
+            async with maker() as session:
+                user = await verify_cognito_token_and_resolve_user("any-token", session)
+                await session.commit()
+                return user
+
+        requests = [_via_strategy() for _ in range(4)]
+        requests += [_via_verifier() for _ in range(4)]
+        users = await asyncio.gather(*requests)
+
+        rows = await _users_with_email(maker, claims["email"])
+        assert len(rows) == 1
+        assert {u.id for u in users} == {rows[0].id}
+        assert rows[0].cognito_sub == claims["sub"]
+        async with maker() as session:
+            organizations = await session.scalar(
+                select(func.count())
+                .select_from(Organization)
+                .where(Organization.owner_id == rows[0].id)
+            )
+        assert organizations == 1
+
+
+@pytest.mark.asyncio
+async def test_same_identity_committed_between_the_two_reads(
+    test_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The by-sub read misses, the winner commits, the by-email read hits.
+
+    That row is the caller's own, so it is returned even though the email is
+    unverified.
+    """
+    claims = _claims(email_verified=False)
+    async with _committing_sessions(test_engine, claims["email"]) as maker:
+        winner: list[User] = []
+        async with maker() as session:
+            execute = session.execute
+            reads = 0
+
+            async def _execute(*args: Any, **kwargs: Any) -> Any:
+                nonlocal reads
+                reads += 1
+                if reads == 2:
+                    winner.append(await _request(maker, claims))
+                return await execute(*args, **kwargs)
+
+            monkeypatch.setattr(session, "execute", _execute)
+            loser = await resolve_user_for_cognito_claims(session, claims)
+
+        assert loser.id == winner[0].id
+        assert len(await _users_with_email(maker, claims["email"])) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("second_verified", [True, False])
+async def test_second_identity_is_refused_the_linked_account(
+    test_engine: AsyncEngine, second_verified: bool
+) -> None:
+    """An account stays with its first Cognito identity.
+
+    A verified email used to move the account to the newer ``sub``.
+    """
+    first = _claims()
+    second = _claims(email=first["email"], email_verified=second_verified)
+    async with _committing_sessions(test_engine, first["email"]) as maker:
+        owner = await _request(maker, first)
+
+        with pytest.raises(CognitoClaimError):
+            await _request(maker, second)
+
+        (row,) = await _users_with_email(maker, first["email"])
+        assert (row.id, row.cognito_sub) == (owner.id, first["sub"])
+
+
+@pytest.mark.asyncio
+async def test_two_identities_racing_for_one_email(
+    test_engine: AsyncEngine, meet_before_insert: Callable[[int], None]
+) -> None:
+    """Exactly one of two racing identities gets the account."""
+    first = _claims()
+    second = _claims(email=first["email"])
+    meet_before_insert(2)
+    async with _committing_sessions(test_engine, first["email"]) as maker:
+        results = await asyncio.gather(
+            _request(maker, first), _request(maker, second), return_exceptions=True
+        )
+
+        winners = [r for r in results if isinstance(r, User)]
+        losers = [r for r in results if not isinstance(r, User)]
+        assert len(winners) == 1, results
+        assert [type(r) for r in losers] == [CognitoClaimError]
+        (row,) = await _users_with_email(maker, first["email"])
+        assert (row.id, row.cognito_sub) == (winners[0].id, winners[0].cognito_sub)
+
+
+@pytest.mark.asyncio
+async def test_two_identities_racing_to_link_one_account(
+    test_engine: AsyncEngine,
+) -> None:
+    """The second identity waits for the first link, then is refused.
+
+    Without the row lock both read the account as unlinked, and the later
+    link overwrites the earlier one.
+    """
+    first = _claims()
+    second = _claims(email=first["email"])
+    async with _committing_sessions(test_engine, first["email"]) as maker:
+        async with maker() as setup:
+            setup.add(
+                User(
+                    id=uuid4(),
+                    email=first["email"],
+                    username=f"local_{uuid4().hex[:8]}",
+                    is_active=True,
+                    is_verified=True,
+                )
+            )
+            await setup.commit()
+
+        async with maker() as linking:
+            await resolve_user_for_cognito_claims(linking, first)
+            waiting = asyncio.create_task(_request(maker, second))
+            await _wait_until_blocked_on_a_user_row(maker)
+            await linking.commit()
+
+        with pytest.raises(CognitoClaimError):
+            await asyncio.wait_for(waiting, timeout=30)
+        (row,) = await _users_with_email(maker, first["email"])
+        assert row.cognito_sub == first["sub"]
+
+
+@pytest.mark.asyncio
+async def test_two_users_racing_for_one_username(
+    test_engine: AsyncEngine, meet_before_insert: Callable[[int], None]
+) -> None:
+    """Different users with the same email local-part both get an account."""
+    local_part = f"same_{uuid4().hex[:8]}"
+    first = _claims(email=f"{local_part}@one.example.com")
+    second = _claims(email=f"{local_part}@two.example.com")
+    meet_before_insert(2)
+    async with _committing_sessions(
+        test_engine, first["email"], second["email"]
+    ) as maker:
+        users = await asyncio.gather(_request(maker, first), _request(maker, second))
+
+        assert [u.email for u in users] == [first["email"], second["email"]]
+        assert len({u.id for u in users}) == 2
+        assert len({u.username for u in users}) == 2
 
 
 # ---------------------------------------------------------------------------

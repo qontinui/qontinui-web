@@ -134,15 +134,16 @@ async function mintCognitoIdToken(
  * storageState that makes every captured route render the /login screen (the P0
  * "the gate audits the login page" failure).
  *
- * Returns true on a verified-authed seed, false on a rejected token (so the
- * caller can fall through to the next lane). Throws only on unexpected errors.
+ * Returns null on a verified-authed seed, or the probe's HTTP status when it
+ * was not 2xx, so the caller can report what the backend actually answered.
+ * Throws only on unexpected errors.
  */
 async function seedAndVerifyToken(
   page: Page,
   context: BrowserContext,
   idToken: string,
   lane: string,
-): Promise<boolean> {
+): Promise<number | null> {
   await page.goto("/");
   await page.waitForLoadState("domcontentloaded");
   const origin = new URL(page.url()).origin;
@@ -166,12 +167,12 @@ async function seedAndVerifyToken(
   });
   if (!probe.ok()) {
     console.warn(
-      `[Auth Setup] ${lane} token rejected by probe ` +
+      `[Auth Setup] ${lane} token failed the probe ` +
         `GET /api/v1/auth/users/me -> http_${probe.status()}.`,
     );
     // Clear the bad cookie so the next lane (or the storageState) is clean.
     await context.clearCookies();
-    return false;
+    return probe.status();
   }
 
   // Seed the client-side auth markers the route guard reads. CRITICAL: both
@@ -215,7 +216,27 @@ async function seedAndVerifyToken(
   console.log(
     `[Auth Setup] Authentication state (${lane}) saved to ${STORAGE_STATE_PATH}`,
   );
-  return true;
+  return null;
+}
+
+/** Where to look for the cause of a non-2xx probe, by HTTP status. */
+function probeFailureAdvice(status: number): string {
+  if (status === 401) {
+    return (
+      "The backend refused the token: check that COGNITO_ISSUER points at the " +
+      "run-local JWKS server, COGNITO_ALLOWED_AUDIENCES matches the token's " +
+      "`aud`, and the JWKS server is serving .well-known/jwks.json. If those " +
+      "are right, read the backend log for why the claims were refused."
+    );
+  }
+  if (status >= 500) {
+    return (
+      "The backend, or the Next proxy in front of it, failed, which says " +
+      "nothing about the token: check that the backend is up and BACKEND_URL " +
+      "is set, then read the backend log for a traceback."
+    );
+  }
+  return "Read the backend log for this request.";
 }
 
 setup("authenticate", async ({ page, context }) => {
@@ -227,18 +248,22 @@ setup("authenticate", async ({ page, context }) => {
   const injected = process.env.QONTINUI_TEST_ID_TOKEN;
   if (injected) {
     console.log("[Auth Setup] Using hermetic injected id token");
-    if (await seedAndVerifyToken(page, context, injected, "injected")) {
+    const failedStatus = await seedAndVerifyToken(
+      page,
+      context,
+      injected,
+      "injected",
+    );
+    if (failedStatus === null) {
       return;
     }
-    // A rejected INJECTED token means the hermetic stack is misconfigured —
-    // falling through to real Cognito would only mask it. Fail loudly.
+    // A failed INJECTED token means the hermetic stack is broken — falling
+    // through to real Cognito would only mask it. Fail loudly.
     throw new Error(
-      "[Auth Setup] QONTINUI_TEST_ID_TOKEN was set but the run-local backend " +
-        "rejected it (probe /api/v1/auth/users/me non-2xx). The hermetic stack " +
-        "is misconfigured: check that COGNITO_ISSUER points at the run-local " +
-        "JWKS server, COGNITO_ALLOWED_AUDIENCES matches the token's `aud`, and " +
-        "the JWKS server is serving .well-known/jwks.json. NOT falling back to " +
-        "real Cognito — that would mask a broken hermetic auth wiring.",
+      "[Auth Setup] QONTINUI_TEST_ID_TOKEN was set but the probe GET " +
+        `/api/v1/auth/users/me answered http_${failedStatus}. ` +
+        `${probeFailureAdvice(failedStatus)} NOT falling back to real ` +
+        "Cognito — that would mask a broken hermetic auth wiring.",
     );
   }
 
