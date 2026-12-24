@@ -1117,6 +1117,7 @@ export function createRunnerApi(target: RunnerTarget) {
       }>(target, "/ui-bridge/sdk/discover", {
         method: "POST",
         body: JSON.stringify(params),
+        rejectRefusal: true,
         timeoutMs: 15000,
       }),
     uiBridgeConnections: () =>
@@ -1177,6 +1178,7 @@ export function createRunnerApi(target: RunnerTarget) {
         "/ui-bridge/sdk/page/navigate",
         {
           method: "POST",
+          rejectRefusal: true,
           body: JSON.stringify({
             url,
             ...(targetTabId ? { targetTabId } : {}),
