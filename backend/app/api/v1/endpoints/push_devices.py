@@ -61,16 +61,17 @@ async def register_push_device(
     # PostgreSQL's text for that names the token. An existing row keeps its id
     # and created_at. updated_at is set here because ON CONFLICT DO UPDATE does
     # not apply the column's onupdate.
+    now = datetime.now(UTC)
     registration = {
         "user_id": current_user.id,
         "platform": device_in.platform,
         "device_name": device_in.device_name,
         "is_active": True,
-        "updated_at": datetime.now(UTC),
+        "updated_at": now,
     }
     result = await db.execute(
         insert(PushDevice)
-        .values(push_token=device_in.push_token, **registration)
+        .values(push_token=device_in.push_token, created_at=now, **registration)
         .on_conflict_do_update(
             index_elements=[PushDevice.push_token], set_=registration
         )
@@ -85,6 +86,8 @@ async def register_push_device(
         "push_device_registered",
         user_id=current_user.id,
         device_id=registered.id,
+        # False when the token was registered already, perhaps to another user.
+        created=registered.created_at == now,
     )
 
     return registered
