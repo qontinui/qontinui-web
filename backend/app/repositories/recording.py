@@ -4,7 +4,9 @@ Repository for recording database operations.
 Extracts database query logic from recordings.py endpoints into reusable methods.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import structlog
 from pydantic import BaseModel
@@ -78,17 +80,17 @@ class RecordingRepository(BaseRepository[Recording, RecordingCreate]):
     async def list_recordings(
         self,
         db: AsyncSession,
-        project_id: str | None = None,
+        project_ids: Sequence[UUID],
         status: RecordingStatus | None = None,
         skip: int = 0,
         limit: int = 100,
     ) -> tuple[list[Recording], int]:
         """
-        List recordings with optional filtering.
+        List the recordings of the given projects.
 
         Args:
             db: Async database session
-            project_id: Optional filter by project
+            project_ids: The projects to list, already checked for access
             status: Optional filter by status
             skip: Pagination offset
             limit: Maximum number of results
@@ -96,11 +98,11 @@ class RecordingRepository(BaseRepository[Recording, RecordingCreate]):
         Returns:
             Tuple of (list of recordings, total count)
         """
-        query = select(Recording).order_by(desc(Recording.created_at))
-
-        # Apply filters
-        if project_id:
-            query = query.where(Recording.project_id == project_id)
+        query = (
+            select(Recording)
+            .where(Recording.project_id.in_(project_ids))
+            .order_by(desc(Recording.created_at))
+        )
         if status:
             query = query.where(Recording.status == status)  # type: ignore[arg-type]
 
@@ -116,7 +118,7 @@ class RecordingRepository(BaseRepository[Recording, RecordingCreate]):
 
         logger.debug(
             "list_recordings_completed",
-            project_id=project_id,
+            project_count=len(project_ids),
             total=total,
             returned=len(recordings),
         )
