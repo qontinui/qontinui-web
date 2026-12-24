@@ -45,7 +45,9 @@ npx tsx tests/spec-ci/run-spec-ci.ts \
 Spec CI enforces a **default-on, corpus-wide** console-error check: while each
 spec navigates (`goto`) and walks its transitions, a `page.on("console")` +
 `page.on("pageerror")` listener captures critical browser errors and attributes
-them to the executing spec. Any critical hit fails the gate. This is attached to
+them to the spec whose document issued them (see
+[Attribution](#attribution-who-gets-a-late-finding)). Any critical hit fails the
+gate. This is attached to
 **every** page the harness drives — both the shared authenticated page and the
 per-spec unauthenticated pages (login / invalid-creds / password-reset). New
 specs are covered the day they land, with no author action.
@@ -106,6 +108,33 @@ waiver is in the diff.
 No qontinui-schemas change is needed for this field: the harness reads the raw
 spec JSON (not a typed `IRDocument`), the same way `requiresUnauthenticated`
 reads `metadata.requiresUnauthenticated`.
+
+## Attribution: who gets a late finding
+
+The harness drives one page through every spec and then every crawl route, so a
+5xx or console error can be delivered after the harness has moved on.
+`capture-attribution.ts` sends each one to the spec or route that caused it, in
+both lanes:
+
+- **Stamp by issuing document.** An entry takes the context of the document that
+  issued it. Until the next navigation commits, the page still holds the
+  previous document, so what its timers and retry chains produce is stamped with
+  the previous spec or route.
+- **Hand back.** Each sink has one cursor for the whole run, so every entry falls
+  in exactly one window. An entry that an earlier spec or route issued goes back
+  to it, through its own waivers, and is logged as
+  `[spec-ci] <spec <id>|crawl <route>> late <5xx|console>, delivered during <where>: … <verdict>`.
+  The verdict is `GATING`, `waived`, or `not gating (session lost)`. An entry
+  issued before the first spec (`(unattributed)`) stays with the spec or route
+  that was current when it was read, and still gates.
+- **Account for every entry.** The run prints one
+  `[spec-ci] attribution: … invariant=ok` line. An entry that reached no spec or
+  route, or two, prints `ATTRIBUTION-INVARIANT` and fails the run.
+
+The stamp relies on Chromium reporting a navigation's commit before the new
+document's requests and console output. `issuing-order-probe.ts` checks that in
+the real browser, through the production listeners (`capture-listeners.ts`), on
+every Spec CI run: `npx tsx tests/spec-ci/issuing-order-probe.ts`.
 
 ## Spec-less route crawl (C8) — GATING
 

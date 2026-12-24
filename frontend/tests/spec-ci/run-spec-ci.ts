@@ -37,23 +37,24 @@ import {
   type Browser,
   type BrowserContext,
   type Page,
-  type Request as PwRequest,
 } from "@playwright/test";
 import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import {
-  classifyConsole,
+  createSinkAttribution,
+  findingVerdict,
+  formatAttribution,
+  formatHandBack,
+  runBoundedDrain,
+  type AttributionCtx,
+} from "./capture-attribution";
+import { attachCapture, type CaptureOptions } from "./capture-listeners";
+import {
   compileExpectedConsoleErrors,
   type ConsoleErrorEntry,
-  type ConsoleLevel,
 } from "./console-policy";
 import {
-  assignToIssuer,
   compileExpectedServerErrors,
-  createRequestAttributor,
-  groupTailByIssuer,
-  isHarnessReprobe,
-  isSameOriginServerError,
   REPROBE_HEADER,
   type ServerErrorEntry,
 } from "./server-error-policy";
@@ -99,66 +100,22 @@ import {
 } from "./diagnostics";
 
 // ---------------------------------------------------------------------------
-// Console-error capture (the run-level invariant; see console-policy.ts)
+// Run-level capture: critical console errors (console-policy.ts) and
+// same-origin HTTP 5xx (server-error-policy.ts)
 //
-// A console error is a property of the JS runtime DURING the run, not of any
-// element or state — so it lives in the harness that owns the page, not in the
-// IRPageSpec schema or the element-assertion DSL. We attach a `page.on` listener
-// to EVERY page the harness drives (the shared authed page AND each fresh
-// `unauthPage` minted per unauthenticated spec — the unauth lane is otherwise
-// invisible to a single-page listener) and write critical hits into a shared
-// sink. Per-spec attribution is by array-length-diff around each evaluateSpec
-// call (see main()); transition-level attribution is `null` because the
-// transition walk runs inside `page.evaluate`, opaque to the outer listener.
+// Both are properties of the RUN, not of any element or state, so they live in
+// the harness that owns the page, not in the IRPageSpec schema or the
+// element-assertion DSL. The 5xx capture sees what the console cannot: a
+// `fetch()` to a 500 RESOLVES (`response.ok === false`) without throwing.
+//
+// `attachCapture` (capture-listeners.ts) puts the listeners on EVERY page the
+// harness drives: the shared authed page AND each fresh `unauthPage`, a lane a
+// single-page listener would miss. Each entry is stamped with the spec or route
+// whose DOCUMENT issued it. main() reads each sink through one run-level cursor
+// and hands an entry delivered late back to its issuer (capture-attribution.ts).
+// `transitionId` stays "initial-load" in the spec lane because the transition
+// walk runs inside `page.evaluate`, opaque to the outer listeners.
 // ---------------------------------------------------------------------------
-
-interface CaptureCtx {
-  specId: string | null;
-  transitionId: string | null;
-}
-
-/**
- * Attach `console` + `pageerror` listeners to a page, pushing only
- * gate-relevant (critical) entries into `sink`, attributed via `getCtx()`.
- * A factory (not inline) because there are two page sites to cover.
- */
-function attachConsoleCapture(
-  page: Page,
-  getCtx: () => CaptureCtx,
-  sink: ConsoleErrorEntry[]
-): void {
-  page.on("console", (msg) => {
-    const level = msg.type();
-    const text = msg.text();
-    if (classifyConsole(level, text) !== "critical") return;
-    const ctx = getCtx();
-    sink.push({
-      specId: ctx.specId ?? "(unattributed)",
-      transitionId: ctx.transitionId,
-      level: level as ConsoleLevel,
-      text,
-      stack: null,
-      ts: Date.now(),
-    });
-  });
-  page.on("pageerror", (err) => {
-    const text = err.message;
-    // Route through the same classifier as console events so the
-    // network-noise denylist (e.g. aborted "Failed to fetch" rejections)
-    // applies to pageerrors too; otherwise the gate reds on environmental
-    // fetch failures on every page.
-    if (classifyConsole("pageerror", text) !== "critical") return;
-    const ctx = getCtx();
-    sink.push({
-      specId: ctx.specId ?? "(unattributed)",
-      transitionId: ctx.transitionId,
-      level: "pageerror",
-      text,
-      stack: err.stack ?? null,
-      ts: Date.now(),
-    });
-  });
-}
 
 /**
  * Read a spec's `metadata.expectedConsoleErrors` waiver. Uses the same loose
@@ -171,71 +128,6 @@ function readExpectedConsoleErrors(doc: Record<string, unknown>): RegExp[] {
   const meta = (doc as { metadata?: { expectedConsoleErrors?: unknown } })
     .metadata;
   return compileExpectedConsoleErrors(meta?.expectedConsoleErrors);
-}
-
-// ---------------------------------------------------------------------------
-// Same-origin HTTP-500 capture (the run-level invariant; see
-// server-error-policy.ts)
-//
-// HTTP response status is a property of the run that the console listener
-// CANNOT see: a `fetch()` to a 500 RESOLVES (`response.ok === false`) without
-// throwing, so it emits no console.error and no pageerror. We attach a
-// `page.on("response")` listener — alongside the console capture, on EVERY page
-// the harness drives (the shared authed page AND each fresh unauthPage) — that
-// records any response whose origin === the page's base origin (the
-// localhost:3001 Next proxy, i.e. a same-origin app/API call) with status >=
-// 500. Each entry carries the capture context its REQUEST went out under
-// (createRequestAttributor). The spec lane slices those entries the SAME way it
-// slices consoleErrors, by array length (see main()). The crawl lane slices
-// with a running cursor and hands a late 5xx back to the route that issued it
-// (assignToIssuer). transitionId stays "initial-load" in the spec lane because
-// the transition walk runs inside page.evaluate, opaque to the outer listener.
-// Scoped to same-origin so it does NOT double-count the network-layer aborts
-// the console NETWORK_NOISE_DENYLIST handles — those are not 500 RESPONSES.
-// ---------------------------------------------------------------------------
-
-/**
- * Attach a `response` listener to a page, pushing any same-origin HTTP-5xx
- * (per `isSameOriginServerError`) into `sink`, stamped with the `getCtx()`
- * context its request went out under (see the body).
- * A factory (not inline) because there are two page sites to cover, mirroring
- * `attachConsoleCapture`.
- */
-function attachResponseCapture(
-  page: Page,
-  baseOrigin: string,
-  getCtx: () => CaptureCtx,
-  sink: ServerErrorEntry[]
-): void {
-  // Attribute each response to the context current when its REQUEST event
-  // reached the harness, not the one current when Playwright delivers the
-  // `response` event: that event can arrive after the harness has moved on to
-  // the next spec/route, and a finding stamped with the next route's id gates
-  // a page that never made the request (Spec CI run 48795118014: a registry
-  // 502 gated /admin/coord/agent-skills, which never calls that endpoint).
-  // What the snapshot does and does not cover is on createRequestAttributor.
-  const attributor = createRequestAttributor<PwRequest>(getCtx);
-  page.on("request", (request) => {
-    attributor.noteRequest(request);
-  });
-  page.on("response", (response) => {
-    const status = response.status();
-    const url = response.url();
-    if (!isSameOriginServerError(url, status, baseOrigin)) return;
-    const request = response.request();
-    // The harness's own gateway re-probe is not an app request; see
-    // REPROBE_HEADER for how recording it misattributed a finding.
-    if (isHarnessReprobe(request.headers())) return;
-    const ctx = attributor.ctxFor(request);
-    sink.push({
-      specId: ctx.specId ?? "(unattributed)",
-      transitionId: ctx.transitionId,
-      url,
-      status,
-      method: response.request().method(),
-      ts: Date.now(),
-    });
-  });
 }
 
 /**
@@ -253,7 +145,7 @@ function readExpectedServerErrors(doc: Record<string, unknown>): RegExp[] {
 // ---------------------------------------------------------------------------
 // Gateway-class re-probe (502/503/504 transient-vs-persistent confirmation)
 //
-// The `page.on("response")` capture above gates on any same-origin status
+// The response capture (capture-listeners.ts) records any same-origin status
 // >= 500 (per `isSameOriginServerError`). In practice the localhost:3001 →
 // `api.qontinui.io` proxy intermittently returns 502/503/504 when the upstream
 // blips for sub-second windows — global background calls (e.g.
@@ -994,14 +886,14 @@ interface SpecResult {
   transitions: TransitionResult[];
   transitionPassRate: number;
   /**
-   * Critical console errors attributed to this spec (filled in by main() via
-   * length-diff slicing around the evaluateSpec call, after any
-   * `metadata.expectedConsoleErrors` waivers are removed). Empty = console-clean.
+   * Critical console errors attributed to this spec (filled in by main() from the
+   * console sink's attribution, after any `metadata.expectedConsoleErrors`
+   * waivers are removed). Empty = console-clean.
    */
   consoleErrors: ConsoleErrorEntry[];
   /**
    * Same-origin HTTP-5xx responses attributed to this spec (filled in by main()
-   * via length-diff slicing around the evaluateSpec call, after any
+   * from the server sink's attribution, after any
    * `metadata.expectedServerErrors` waivers are removed). Empty = no same-origin
    * server errors. See server-error-policy.ts.
    */
@@ -1926,25 +1818,38 @@ async function main(): Promise<number> {
 
   const page = await context.newPage();
 
-  // Console-error invariant: a single shared sink + a mutable per-spec context
-  // marker, with listeners attached to EVERY page the harness drives. The
-  // marker is updated in the spec loop below before each navigation; the
-  // listener reads it at fire time for attribution. Attach to the shared authed
-  // page here and to each fresh unauthPage inside runUnauthSpec — otherwise the
-  // unauth lane (login / invalid-creds / password-reset) escapes the gate.
+  // The two run-level invariants: one sink each, plus a mutable marker naming
+  // the spec or route being evaluated. The marker is updated before each
+  // navigation, and the listeners read it to stamp their entries. baseOrigin is
+  // the localhost proxy origin; only 5xx responses from THAT origin gate.
   const criticalConsole: ConsoleErrorEntry[] = [];
-  const captureCtx: CaptureCtx = { specId: null, transitionId: null };
-  attachConsoleCapture(page, () => captureCtx, criticalConsole);
-
-  // Same-origin HTTP-500 invariant: a parallel sink + the SAME per-spec context
-  // marker, with a `page.on("response")` listener on every page the harness
-  // drives. baseOrigin is the localhost proxy origin; only responses from THAT
-  // origin with status >= 500 gate (see server-error-policy.ts). Attached here
-  // for the shared authed page and inside runUnauthSpec for the unauth lane,
-  // exactly mirroring the console capture.
-  const baseOrigin = new URL(args.baseUrl).origin;
   const serverErrors: ServerErrorEntry[] = [];
-  attachResponseCapture(page, baseOrigin, () => captureCtx, serverErrors);
+  const captureCtx: AttributionCtx = { specId: null, transitionId: null };
+  const baseOrigin = new URL(args.baseUrl).origin;
+  const capture: CaptureOptions = {
+    baseOrigin,
+    getCtx: () => captureCtx,
+    consoleSink: criticalConsole,
+    serverSink: serverErrors,
+  };
+  attachCapture(page, capture);
+  // One cursor and one owner registry per sink, for the whole run. Gateway-class
+  // 5xx are re-probed before they are judged. That re-probe is the only await
+  // between reading a window and judging it; a response landing during it falls
+  // in the next window.
+  const consoleAttribution = createSinkAttribution(criticalConsole);
+  const serverAttribution = createSinkAttribution(
+    serverErrors,
+    async (entries, during) => {
+      const result = await confirmGatewayPersistence(page, entries);
+      for (const d of result.dropped) {
+        process.stderr.write(
+          `[spec-ci] ${during} gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
+        );
+      }
+      return result;
+    }
+  );
   // Phase 0 flake-diagnostics: observes the FULL response stream (gate-irrelevant)
   // on the same pages, reusing the gate's `captureCtx` for spec attribution.
   const diag = new DiagnosticsCollector(baseOrigin);
@@ -2000,16 +1905,9 @@ async function main(): Promise<number> {
     const stubs = readRouteStubs(spec.doc);
     const teardownStubs = await applyRouteStubs(unauthContext, stubs);
     const unauthPage = await unauthContext.newPage();
-    // Same console sink + context marker as the shared authed page, so unauth
-    // specs are covered by the run-level invariant (they were the one lane a
-    // single shared-page listener would silently miss).
-    attachConsoleCapture(unauthPage, () => captureCtx, criticalConsole);
-    attachResponseCapture(
-      unauthPage,
-      baseOrigin,
-      () => captureCtx,
-      serverErrors
-    );
+    // Same sinks + context marker as the shared authed page, so unauth specs
+    // are covered by the run-level invariants.
+    attachCapture(unauthPage, capture);
     diag.attach(unauthPage, () => captureCtx);
     try {
       return await evaluateSpec(
@@ -2034,25 +1932,22 @@ async function main(): Promise<number> {
     process.stderr.write(
       `[spec-ci] ${i + 1}/${specs.length} ${spec.id}${unauth ? " [unauth]" : ""} … `
     );
-    // Mark the active spec for console attribution, then capture the sink
-    // length so we can slice off exactly this spec's critical console hits.
-    // transitionId stays "initial-load" — the in-page transition walk is
-    // opaque to the outer listener (see attachConsoleCapture).
+    // Mark the active spec for attribution. transitionId stays "initial-load":
+    // the in-page transition walk is opaque to the outer listeners.
     captureCtx.specId = spec.id;
     captureCtx.transitionId = "initial-load";
-    const consoleBefore = criticalConsole.length;
-    const serverBefore = serverErrors.length;
+    const during = `spec ${spec.id}`;
     // Per-spec route stubs: apply on the appropriate context before eval,
     // tear down after. The unauth lane handles its own stubs inside
     // runUnauthSpec; the auth lane applies them on the shared `context`.
     // Assigned by the first loop iteration below (attempt 0 always runs, since
     // SPEC_MATCH_RETRIES >= 0); tsc cannot see that, hence the `!`.
     let r!: SpecResult;
-    // Console/server attribution baselines. On a structural retry these advance
-    // to the retry attempt so attempt-1's transient noise is discarded and only
-    // the final (winning or confirmed-persistent) attempt's events are gated on.
-    let consoleSliceBase = consoleBefore;
-    let serverSliceBase = serverBefore;
+    // On a structural retry the attempt's own entries are discarded, so only the
+    // final (winning or confirmed-persistent) attempt gates. What the retry must
+    // not discard, because no attempt of this spec caused it, collects here.
+    const carriedConsole: ConsoleErrorEntry[] = [];
+    const carriedServer: ServerErrorEntry[] = [];
     // Settle records of every attempt, and attempt 0's outcome: each attempt
     // replaces `r`, so they are folded here and carried on the latest `r`.
     let settleAttempts = initialSettleAttempts<SpecResult["matchOutcome"]>();
@@ -2098,35 +1993,65 @@ async function main(): Promise<number> {
       process.stderr.write(
         `[spec-ci] ${spec.id} ${r.matchOutcome} (rate ${r.matchRate.toFixed(2)}) — retry ${attempt + 1}/${SPEC_MATCH_RETRIES} (transient-vs-persistent)\n`
       );
-      consoleSliceBase = criticalConsole.length;
-      serverSliceBase = serverErrors.length;
-    }
-    // Attribute this spec's slice, dropping any author-declared expected errors.
-    const expected = readExpectedConsoleErrors(spec.doc);
-    r.consoleErrors = criticalConsole
-      .slice(consoleSliceBase)
-      .filter((e) => !expected.some((rx) => rx.test(e.text)));
-    // Same slice mechanism for same-origin 5xx, dropping expectedServerErrors
-    // waivers (matched against the response URL). Gateway-class (502/503/504)
-    // entries are then re-probed once — a persistent backend outage re-probes
-    // to >=500 (kept); a transient upstream blip re-probes <500 (dropped).
-    const expectedServer = readExpectedServerErrors(spec.doc);
-    const sliced = serverErrors
-      .slice(serverSliceBase)
-      .filter((e) => !expectedServer.some((rx) => rx.test(e.url)))
-      // Global `ci-env` waiver classes apply to the spec lane too: hermetic
-      // CI makes the coord upstream classes reachable from spec'd pages
-      // (background pollers), not just crawl routes. See
-      // crawl-baseline.ts GLOBAL_SERVER_WAIVERS.
-      .filter((e) => !isGloballyWaivedServerUrl(e.url, e.status));
-    const { kept: serverKept, dropped: serverDropped } =
-      await confirmGatewayPersistence(page, sliced);
-    r.serverErrors = serverKept;
-    for (const d of serverDropped) {
-      process.stderr.write(
-        `[spec-ci] ${spec.id} gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
+      carriedConsole.push(
+        ...(await consoleAttribution.discardAttempt(spec.id, during))
+      );
+      carriedServer.push(
+        ...(await serverAttribution.discardAttempt(spec.id, during))
       );
     }
+    // Judge this spec's findings, dropping author-declared expected errors. The
+    // global `ci-env` waiver classes apply here too: hermetic CI makes the coord
+    // upstream classes reachable from spec'd pages (background pollers), not
+    // just crawl routes. See crawl-baseline.ts GLOBAL_SERVER_WAIVERS.
+    const expectedConsole = readExpectedConsoleErrors(spec.doc);
+    const expectedServer = readExpectedServerErrors(spec.doc);
+    const consoleWaived = (e: ConsoleErrorEntry): boolean =>
+      expectedConsole.some((rx) => rx.test(e.text));
+    const serverWaived = (e: ServerErrorEntry): boolean =>
+      expectedServer.some((rx) => rx.test(e.url)) ||
+      isGloballyWaivedServerUrl(e.url, e.status);
+    const consoleWindow = await consoleAttribution.takeWindow(spec.id, during);
+    r.consoleErrors = [...carriedConsole, ...consoleWindow].filter(
+      (e) => !consoleWaived(e)
+    );
+    const serverWindow = await serverAttribution.takeWindow(spec.id, during);
+    r.serverErrors = [...carriedServer, ...serverWindow].filter(
+      (e) => !serverWaived(e)
+    );
+    // From here on, a finding this spec issued but that is delivered later
+    // comes back to it, through its own waivers.
+    const owned = r;
+    consoleAttribution.registerOwner(spec.id, (entries, deliveredDuring) => {
+      for (const e of entries) {
+        const waived = consoleWaived(e);
+        if (!waived) owned.consoleErrors.push(e);
+        process.stderr.write(
+          formatHandBack({
+            owner: `spec ${spec.id}`,
+            what: "console",
+            during: deliveredDuring,
+            detail: `[${e.level}] ${e.text}`,
+            verdict: findingVerdict({ waived, sessionLost: false }),
+          })
+        );
+      }
+    });
+    serverAttribution.registerOwner(spec.id, (entries, deliveredDuring) => {
+      for (const e of entries) {
+        const waived = serverWaived(e);
+        if (!waived) owned.serverErrors.push(e);
+        process.stderr.write(
+          formatHandBack({
+            owner: `spec ${spec.id}`,
+            what: "5xx",
+            during: deliveredDuring,
+            detail: `${e.method} ${e.status} ${e.url}`,
+            verdict: findingVerdict({ waived, sessionLost: false }),
+          })
+        );
+      }
+    });
     results.push(r);
     process.stderr.write(
       `${r.matchOutcome} matchRate=${r.matchRate.toFixed(2)} transitions=${r.transitions.length} passRate=${r.transitionPassRate.toFixed(2)} consoleErrors=${r.consoleErrors.length} serverErrors=${r.serverErrors.length}${r.error ? ` error=${r.error}` : ""}\n`
@@ -2173,77 +2098,68 @@ async function main(): Promise<number> {
     `[spec-ci] crawl: ${allRoutes.length} total routes, ${specRoutes.size} spec-covered, ${unspecRoutes.length} unspec'd (${unspecRoutes.filter((r) => r.isDynamic).length} dynamic — skipped)\n`
   );
 
-  // Each crawl route's LATEST attempt by the specId its requests were stamped
-  // with, so a 5xx delivered after its route took its slice can be handed back
-  // to that route. A re-visit reuses its route's specId and replaces the entry.
-  const crawlAttemptBySpecId = new Map<string, CrawlAttempt>();
-  let lastRouteSpecId: string | null = null;
-  // Each route's server slice starts where the previous route's slice ended,
-  // not at the route's own start. A response can land while the previous route
-  // is still being processed (its gateway re-probe, its waivers), and starting
-  // at the route's own start would leave it in no route's slice at all.
-  let serverCursor = serverErrors.length;
-  // Hand late 5xx back to the crawl route that issued them, through THAT
-  // route's waivers, so one that gates, gates the route that caused it.
-  const returnLateServerErrors = (
-    late: Map<string, ServerErrorEntry[]>,
-    deliveredDuring: string
-  ): void => {
-    for (const [specId, entries] of late) {
-      // assignToIssuer groups only specIds taken from this map.
-      const owner = crawlAttemptBySpecId.get(specId)!;
+  // Hand late findings back to the crawl visit that issued them, through THAT
+  // route's waivers. A re-visit reuses its route's specId and replaces the
+  // owner, so a later finding goes to the route's latest attempt. The logged
+  // verdict is the one at hand-back time: a re-sample can still drop a
+  // first-visit gateway-class finding (foldResample).
+  const registerCrawlOwner = (specId: string, owner: CrawlAttempt): void => {
+    const log = (
+      what: "5xx" | "console",
+      during: string,
+      detail: string,
+      waived: boolean
+    ): void => {
+      process.stderr.write(
+        formatHandBack({
+          owner: `crawl ${owner.route}`,
+          what,
+          during,
+          detail,
+          verdict: findingVerdict({ waived, sessionLost: owner.sessionLost }),
+        })
+      );
+    };
+    consoleAttribution.registerOwner(specId, (entries, during) => {
+      const { unwaivedConsole } = applyCrawlWaivers(owner.route, entries, []);
+      owner.consoleErrors.push(...entries);
+      owner.unwaivedConsoleErrors.push(...unwaivedConsole);
+      for (const e of entries) {
+        const waived = !unwaivedConsole.includes(e);
+        log("console", during, `[${e.level}] ${e.text}`, waived);
+      }
+    });
+    serverAttribution.registerOwner(specId, (entries, during) => {
       const { unwaivedServer } = applyCrawlWaivers(owner.route, [], entries);
       owner.serverErrors.push(...entries);
       owner.unwaivedServerErrors.push(...unwaivedServer);
       for (const e of entries) {
-        process.stderr.write(
-          `[spec-ci] crawl ${owner.route} late 5xx, delivered during ${deliveredDuring}: ` +
-            `${e.method} ${e.status} ${e.url} ${unwaivedServer.includes(e) ? "GATING" : "waived"}\n`
-        );
+        const waived = !unwaivedServer.includes(e);
+        log("5xx", during, `${e.method} ${e.status} ${e.url}`, waived);
       }
-    }
+    });
   };
-  // Take everything captured since the last slice, re-probe its gateway-class
-  // entries, and hand each back to the crawl route that issued it; an entry
-  // with no crawl issuer goes to `orphanOwner`, as it would have in that
-  // route's own slice. Call it only while the page is on an app route: the
-  // re-probe fetches from the page.
-  const drainServerErrorsToIssuers = async (
-    deliveredDuring: string,
-    orphanOwner: string
-  ): Promise<void> => {
-    const sliceEnd = serverErrors.length;
-    const { kept, dropped } = await confirmGatewayPersistence(
-      page,
-      serverErrors.slice(serverCursor, sliceEnd)
-    );
-    serverCursor = sliceEnd;
-    for (const d of dropped) {
-      process.stderr.write(
-        `[spec-ci] crawl (${deliveredDuring}) gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
-      );
-    }
-    returnLateServerErrors(
-      groupTailByIssuer(
-        kept,
-        orphanOwner,
-        new Set(crawlAttemptBySpecId.keys())
-      ),
-      deliveredDuring
-    );
-  };
+  // Hand back everything captured since the last window, with no route current.
+  // Re-probe only while the page is on an app route: the re-probe fetches from
+  // the page.
+  const drainSinks = async (
+    during: string,
+    opts: { reprobe: boolean }
+  ): Promise<number> =>
+    (await consoleAttribution.drain(during, opts)) +
+    (await serverAttribution.drain(during, opts));
 
   // One visit of one crawl route. The crawl loop calls it once per route, and
   // the end-of-crawl re-sample pass calls it again for a route whose first
-  // `goto` timed out (crawl-resample.ts). Each call slices its OWN console and
-  // server findings, so a re-visit is judged on its own evidence.
+  // `goto` timed out (crawl-resample.ts). Each call takes its OWN windows, so a
+  // re-visit is judged on its own evidence.
   const visitCrawlRoute = async (routePath: string): Promise<CrawlAttempt> => {
     const url = `${args.baseUrl.replace(/\/$/, "")}${routePath}`;
     const started = Date.now();
     const routeSpecId = `crawl:${routePath}`;
     captureCtx.specId = routeSpecId;
     captureCtx.transitionId = "crawl";
-    const consoleBefore = criticalConsole.length;
+    const during = `crawl ${routePath}`;
 
     let navigatedOk = true;
     let navError: string | null = null;
@@ -2286,32 +2202,14 @@ async function main(): Promise<number> {
       isTimeoutError: navTimedOut,
       landedOnLogin: sessionLost,
     });
-    const crawlConsole = criticalConsole.slice(consoleBefore);
-    // Re-probe gateway-class (502/503/504) entries before they reach the
-    // waiver registry — same rationale as the spec lane: transient upstream
-    // blips on shared background calls drop; real persistent app/upstream
-    // failures stay and gate.
-    const serverSliceEnd = serverErrors.length;
-    const { kept: crawlServerKept, dropped: crawlServerDropped } =
-      await confirmGatewayPersistence(
-        page,
-        serverErrors.slice(serverCursor, serverSliceEnd)
-      );
-    serverCursor = serverSliceEnd;
-    for (const d of crawlServerDropped) {
-      process.stderr.write(
-        `[spec-ci] crawl ${routePath} gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
-      );
-    }
-    // A response to a request an EARLIER route issued can be delivered during
-    // this route (see attachResponseCapture). It is that route's finding, not
-    // this one's, so it goes back to that route rather than gating this one.
-    const { current: crawlServer, late: lateServer } = assignToIssuer(
-      crawlServerKept,
+    // This route's own findings. One an earlier spec or route issued goes back
+    // to it. Gateway-class (502/503/504) entries are re-probed first, as in the
+    // spec lane: transient upstream blips drop, persistent failures gate.
+    const crawlConsole = await consoleAttribution.takeWindow(
       routeSpecId,
-      new Set(crawlAttemptBySpecId.keys())
+      during
     );
-    returnLateServerErrors(lateServer, routePath);
+    const crawlServer = await serverAttribution.takeWindow(routeSpecId, during);
     // Fold the raw findings through the crawl waiver registry (crawl-baseline
     // .ts): global CI-env URL classes (/coord-api/*, /api/vga/*) + per-route
     // waivers. Whatever survives GATES, attributed to this route.
@@ -2337,8 +2235,7 @@ async function main(): Promise<number> {
       startedAt: new Date(started).toISOString(),
       endedAt: new Date(endedAtMs).toISOString(),
     };
-    crawlAttemptBySpecId.set(routeSpecId, attempt);
-    lastRouteSpecId = routeSpecId;
+    registerCrawlOwner(routeSpecId, attempt);
     return attempt;
   };
 
@@ -2360,15 +2257,11 @@ async function main(): Promise<number> {
     );
   }
 
-  // Responses delivered after the last first-pass route took its slice. Each
-  // goes back to the route that issued it; one with no crawl issuer stays with
-  // the last route, as it would have in a route's own slice. Drained BEFORE the
-  // re-sample so the first pass is complete when re-sampled routes are folded.
-  if (lastRouteSpecId !== null) {
-    await drainServerErrorsToIssuers(
-      "the end of the first pass",
-      lastRouteSpecId
-    );
+  // Findings delivered after the last first-pass route took its window. Drained
+  // BEFORE the re-sample, while the page is still on an app route, so the
+  // first pass is complete when re-sampled routes are folded.
+  if (firstPass.length > 0) {
+    await drainSinks("the end of the first pass", { reprobe: true });
   }
 
   // End-of-crawl re-sample (crawl-resample.ts). A route whose first `goto`
@@ -2388,14 +2281,12 @@ async function main(): Promise<number> {
     revisit: (first) => visitCrawlRoute(first.route),
     sleep: async (ms) => {
       // Park the page on about:blank so the last crawled route runs nothing
-      // during the separation sleep. A 5xx captured in this window is NOT
+      // during the separation sleep. Findings captured in this window are NOT
       // drained here: a gateway re-probe from about:blank always fails, so it
-      // could never clear a transient 502/503/504. It stays past the server
-      // cursor, and the first re-visit's slice takes it — re-probed from that
-      // visit's page (a real app page when the re-visit navigates) and handed
-      // back to its issuing route by assignToIssuer.
-      // Console errors here land in no route's slice; they are counted and
-      // logged.
+      // could never clear a transient 502/503/504. They stay past the cursors,
+      // and the first re-visit's windows take them, re-probe them from that
+      // visit's page and hand them back to the route that issued them. They are
+      // counted and logged here.
       const consoleAtSleep = criticalConsole.length;
       const serverAtSleep = serverErrors.length;
       captureCtx.specId = "crawl:resample-sleep";
@@ -2418,17 +2309,25 @@ async function main(): Promise<number> {
     },
     now: () => Date.now(),
   });
-  // Late 5xx delivered after the last re-visit took its slice go back to their
-  // issuing attempt like the first pass's did. A late 5xx is pushed onto the
-  // ATTEMPT it belongs to, so each re-sampled route is folded again here: the
-  // fold copies its attempts' findings, and a push after the pass's own fold
-  // would otherwise reach `attempts` but not the entry that gates.
-  if (
-    resamplePass.results.some((r) => r.resampled) &&
-    lastRouteSpecId !== null
-  ) {
-    await drainServerErrorsToIssuers("the end of the crawl", lastRouteSpecId);
-  }
+  // The final drain, after the last lane that ran. The page stays live until
+  // the browser closes, so what the last pass's re-probe let in is taken once
+  // more afterwards, without a re-probe.
+  const drainPasses = await runBoundedDrain((opts) =>
+    drainSinks("the end of the run", opts)
+  );
+  await browser.close();
+  await drainSinks("the browser close", { reprobe: false });
+  const serverTally = serverAttribution.tally();
+  const consoleTally = consoleAttribution.tally();
+  const attributionOk = serverTally.ok && consoleTally.ok;
+  process.stderr.write(
+    formatAttribution(serverTally, consoleTally, drainPasses)
+  );
+
+  // Late findings are pushed onto the ATTEMPT they belong to, so each re-sampled
+  // route is folded again here, after the last drain: the fold copies its
+  // attempts' findings, and a push after the pass's own fold would otherwise
+  // reach `attempts` but not the entry that gates.
   const crawlResults: CrawlResult[] = resamplePass.results.map((r) =>
     r.resampled && r.attempts?.length === 2
       ? foldResample(r.attempts[0]!, r.attempts[1]!)
@@ -2448,8 +2347,6 @@ async function main(): Promise<number> {
     }
   }
   const crawlResample = summarizeResample(crawlResults, stall);
-
-  await browser.close();
 
   // Aggregate
   const fullMatch = results.filter(
@@ -2608,7 +2505,8 @@ async function main(): Promise<number> {
     consoleClean &&
     serverClean &&
     apiContractClean &&
-    crawlClean;
+    crawlClean &&
+    attributionOk;
   report.passed = passed;
 
   writeFileSync(args.output, JSON.stringify(report, null, 2), "utf-8");
@@ -2688,6 +2586,8 @@ async function main(): Promise<number> {
   // per-URL-class baseline waivers (crawl-baseline.ts) are subtracted. This
   // extends the same per-spec consoleClean/serverClean folding to the ~200
   // routes that have no IR spec, so the gate is no longer blind to them.
+  // ...or (h) a captured finding reached no spec or route, or two (the
+  // attribution invariant, capture-attribution.ts).
   // (`passed` is computed + persisted above, before the report is written.)
 
   // Best-effort corroboration leg: ship ALL same-origin 5xx observed this run
