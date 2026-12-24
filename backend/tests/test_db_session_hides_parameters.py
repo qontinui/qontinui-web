@@ -56,6 +56,9 @@ def test_a_task_loops_own_engine_hides_bound_values(
     built: list[dict[str, Any]] = []
 
     class _Engine:
+        def __init__(self) -> None:
+            self.sync_engine = create_engine("sqlite://")
+
         async def dispose(self) -> None:
             return None
 

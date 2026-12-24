@@ -14,13 +14,13 @@ two-ended post runs against the stored row, and :func:`claim_followup`.
 
 from __future__ import annotations
 
-import re
 from uuid import UUID
 
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.driver_errors import violated_constraint
 from app.models.work_artifact import (
     NOTE_TRIM_CHARS,
     SPAWNED_FOLLOWUP_RELATION,
@@ -30,25 +30,6 @@ from app.models.work_artifact import (
 #: The one index whose violation on a CLAIM means "the requested owner already
 #: holds this finding".
 _OWNED_FOLLOWUP_INDEX = "uq_work_artifact_edges_owned_followup"
-
-
-def _violated_constraint(exc: IntegrityError) -> str | None:
-    """The constraint or unique index an ``IntegrityError`` names, or ``None``
-    when the driver does not say.
-
-    asyncpg reports it on the exception SQLAlchemy wraps (``__cause__``);
-    ``app.crud.taste._is_asset_fk_violation`` reads it the same way. The
-    server's message is the fallback, for a driver that exposes no attribute.
-    """
-    orig = exc.orig
-    cause = getattr(orig, "__cause__", None)
-    name = getattr(cause, "constraint_name", None) or getattr(
-        orig, "constraint_name", None
-    )
-    if isinstance(name, str) and name:
-        return name
-    match = re.search(r'constraint "([^"]+)"', str(orig))
-    return match.group(1) if match else None
 
 
 #: Serializes the writers of ONE follow-up finding: ``(source, trimmed note)``,
@@ -383,7 +364,7 @@ async def claim_followup(
             edge.to_id = to_id
             await db.flush()
     except IntegrityError as exc:
-        constraint = _violated_constraint(exc)
+        constraint = violated_constraint(exc)
         if constraint is None or constraint == _OWNED_FOLLOWUP_INDEX:
             twin = await _owned_twin(
                 db, from_id=from_id, to_id=to_id, note=note, exclude_id=edge_id

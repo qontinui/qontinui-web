@@ -32,6 +32,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.driver_errors import UNIQUE_VIOLATION, sqlstate
 from app.models.unified_workflow import UnifiedWorkflow
 from app.repositories.unified_workflow import UnifiedWorkflowRepository
 
@@ -302,7 +303,7 @@ class UnifiedWorkflowService:
             await db.commit()
         except Exception as e:
             await db.rollback()
-            if "duplicate" in str(e).lower() or "unique" in str(e).lower():
+            if sqlstate(e) == UNIQUE_VIOLATION:
                 raise HTTPException(
                     status_code=409,
                     detail=f"Workflow with ID {supplied_id} already exists",

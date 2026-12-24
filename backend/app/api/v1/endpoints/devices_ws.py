@@ -64,6 +64,7 @@ from app.crud.device_crud import (
     DeviceIsCiRunnerError,
     drop_ci_runner_capability,
 )
+from app.db.driver_errors import violated_constraint
 from app.db.session import AsyncSessionLocal
 from app.services import devenv_auto_enroll
 from app.services.coord_jwks import (
@@ -669,7 +670,7 @@ async def _register_socket_unguarded(
         # is live by construction (it just registered), so refuse. Any OTHER
         # integrity failure is not a duplicate and must not be reported as one.
         await db.rollback()
-        if _LIVE_KEY_INDEX not in str(exc.orig if exc.orig is not None else exc):
+        if violated_constraint(exc) != _LIVE_KEY_INDEX:
             raise
         logger.warning(
             "devices_ws_instance_key_conflict",

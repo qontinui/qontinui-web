@@ -98,8 +98,8 @@ from app.core.bounded_read import KeysetPosition, SortKey
 from app.crud.work_artifact_followup_identity import (
     _lock_followup_identity,
     _refuse_other_owner,
-    _violated_constraint,
 )
+from app.db.driver_errors import violated_constraint
 from app.models.work_artifact import (
     NIL_ORGANIZATION_ID,
     NOTE_TRIM_CHARS,
@@ -1838,7 +1838,7 @@ async def create_edge(
             if on_write is not None:
                 await on_write(edge, True)
     except IntegrityError as exc:
-        constraint = _violated_constraint(exc)
+        constraint = violated_constraint(exc)
         if constraint is not None and constraint not in _EDGE_IDENTITY_INDEXES:
             raise
         found = await _find_existing_edge(
