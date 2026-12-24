@@ -19,6 +19,18 @@ describe("actionFailureReason", () => {
     ).toBe("NOT_FOUND: no save");
   });
 
+  it("does not repeat a code the error already opens with", () => {
+    expect(
+      actionFailureReason({ success: false, code: "X", error: "X: no" })
+    ).toBe("X: no");
+  });
+
+  it("takes the nested reason when the outer envelope has none", () => {
+    expect(
+      actionFailureReason({ success: false, data: { error: "no save" } })
+    ).toBe("no save");
+  });
+
   it.each([undefined, null, "ok", {}, { success: "true" }])(
     "does not count %j as done",
     (answer) => {
