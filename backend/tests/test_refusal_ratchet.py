@@ -94,7 +94,12 @@ from pathlib import Path
 #: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``
 #: (1) and ``services/known_issue_service.py`` (4) left with their files. A
 #: deletion, not a conversion.
-BASELINE = 729
+#: 726 (from 729), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 2: nine copies of the task-run 404 and 403 in
+#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four
+#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the
+#: ``services/task_run`` modules 3). A de-duplication, not a conversion.
+BASELINE = 726
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
