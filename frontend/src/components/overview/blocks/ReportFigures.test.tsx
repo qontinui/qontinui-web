@@ -100,22 +100,41 @@ describe("report-figures", () => {
     expect(trend.querySelector("svg")).not.toBeNull();
   });
 
-  it("writes a value so it never reads as the target it missed, and keeps the target line in the trend", async () => {
-    const [stop] = reportView().snapshots;
-    const doc = docAt(1);
-    const uptime = { ...doc.figures[0]!, value: 99.996, target: 99.999 };
+  /** The uptime figure at two stops, with these values and this target. */
+  function serveUptime(first: number, second: number, target: number) {
+    const at = (seq: 1 | 2, value: number) => {
+      const doc = docAt(seq);
+      return {
+        ...stopAt(seq),
+        data: { ...doc, figures: [{ ...doc.figures[0]!, value, target }] },
+      };
+    };
     serveReports(api, [
-      reportView({
-        snapshots: [
-          { ...stop!, data: { ...doc, figures: [uptime] } },
-          { ...stopAt(2), data: { ...docAt(2), figures: [uptime] } },
-        ],
-      }),
+      reportView({ snapshots: [at(1, first), at(2, second)] }),
     ]);
+  }
+
+  it("writes a value so it never reads as the target it missed", async () => {
+    serveUptime(99.996, 99.996, 99.999);
     render(<InPageBody body={FIGURES} />);
     await waitFor(() => expect(figure("uptime")).not.toBeNull());
     expect(figure("uptime")!.textContent).toMatch(/99\.996 %/);
     expect(figure("uptime")!.textContent).toMatch(/Target99\.999/);
+  });
+
+  it("never says two different values the same in the trend", async () => {
+    serveUptime(99.991, 99.994, 99.999);
+    render(<InPageBody body={FIGURES} />);
+    await waitFor(() => expect(figure("uptime")).not.toBeNull());
+    expect(
+      figure("uptime")!.querySelector("[data-trend-points]")!.textContent
+    ).toMatch(/: 99\.991; .*: 99\.994\./);
+  });
+
+  it("keeps the target line in the trend when every value is far from it", async () => {
+    serveUptime(10, 12, 95);
+    render(<InPageBody body={FIGURES} />);
+    await waitFor(() => expect(figure("uptime")).not.toBeNull());
     expect(
       figure("uptime")!.querySelector(".recharts-reference-line")
     ).not.toBeNull();
