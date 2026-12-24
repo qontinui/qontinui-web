@@ -232,6 +232,14 @@ class TestTheTypedPathsAreGone:
         estimate = await _estimate(admin)
         assert not set(estimate["content"]["phases"][0]) & set(PHASE_PROGRESS_FIELDS)
 
+    async def test_nor_does_its_rollup(self, admin: httpx.AsyncClient) -> None:
+        estimate = await _estimate(admin)
+        response = await admin.get(f"{API}/estimates/{estimate['id']}/rollup")
+        assert response.status_code == 200, response.text
+        phase = response.json()["phases"][0]
+        assert phase["gate_criteria"] == "Gate A0 demonstrated"
+        assert not set(phase) & set(PHASE_PROGRESS_FIELDS)
+
     async def test_a_content_write_naming_progress_is_refused_whole(
         self, admin: httpx.AsyncClient
     ) -> None:

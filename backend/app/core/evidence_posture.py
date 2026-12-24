@@ -235,7 +235,8 @@ STORES: Final[dict[str, Store]] = {
     ),
     # An overview record (a page, an estimate, a file). Nothing automatic
     # moves either state: a live record rests until somebody edits it, and a
-    # deleted one is gone from its table, with its last full read shape kept in ``overview.change_log.before``.
+    # deleted one is gone from its table, with its last full read shape kept
+    # in ``overview.change_log.before``.
     "overview_records": Store(
         states=("live", "deleted"),
         terminal=("live", "deleted"),
