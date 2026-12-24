@@ -302,14 +302,26 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # The toolchain the pinned qontinui-schemas commit names, from the keyed,
+      # immutable store under the account's home (the action's README is the
+      # contract). Reading that checkout's file means the toolchain moves with
+      # style-gate.lock. The step exports RUSTUP_HOME and RUSTUP_TOOLCHAIN and
+      # puts the real cargo first on PATH, so no line below may use
+      # `cargo +<toolchain>`. Its `toolchain-store` annotation on the check run
+      # says which entry the job used and whether it installed it: every job
+      # here starts with an empty store, so `role=installed` is expected.
+      # No release tag names the pinned sha: it is a commit on qontinui-schemas
+      # main.
       - name: Set up Rust toolchain
         id: rust_toolchain
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: qontinui/qontinui-schemas/.github/actions/rust-toolchain-store@81ae9dfb7924f6b3f4f67edc684898b237d478c4
         with:
-          toolchain: stable
+          toolchain-file: qontinui-schemas/rust-toolchain.toml
 
-      # Cache cargo registry + the analyzer's build output, keyed on the pinned
-      # SHA so a schemas bump invalidates cleanly.
+      # Cache cargo registry + the analyzer's build output, keyed on the
+      # toolchain and the pinned SHA. The SHA alone fixes the version; the
+      # toolchain segment keeps `restore-keys` from reusing a target across a
+      # toolchain bump, and puts the host triple in the key.
       - name: Cache cargo build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -317,9 +329,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             qontinui-schemas/target
-          key: ${{ runner.os }}-${{ runner.environment }}-vision-audit-${{ steps.lock.outputs.schemas_sha }}
+          key: ${{ runner.os }}-${{ runner.environment }}-vision-audit-${{ steps.rust_toolchain.outputs.toolchain }}-${{ steps.lock.outputs.schemas_sha }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.environment }}-vision-audit-
+            ${{ runner.os }}-${{ runner.environment }}-vision-audit-${{ steps.rust_toolchain.outputs.toolchain }}-
 
       # Verified build invocation (rust-vision-core crate, [[bin]] name
       # `vision-audit`, path src/bin/vision_audit.rs at the pinned SHA). Run from
@@ -336,6 +348,8 @@ jobs:
           # (Stage B). cargo's own net-retry plus the bounded outer
           # retry-with-backoff below neutralize that single observed flake vector
           # without masking a genuine build break (still fails after `max`).
+          # dtolnay/rust-toolchain used to export this; the store does not.
+          CARGO_INCREMENTAL: "0"
           CARGO_NET_RETRY: "5"
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         run: |
@@ -1560,7 +1574,10 @@ jobs:
           # `apt_playwright` runs `npx playwright install-deps chromium` from
           # ./frontend, so its apt package list follows the Playwright version
           # the PR's lockfile pins. A PR editing either can cause that death.
-          HARNESS_PATHS_RE: '^\.github/workflows/style-gate\.yml$|^\.github/actions/|^\.github/scripts/declare-setup-death\.sh$|^\.github/scripts/harness-diff-guard\.sh$|^frontend/package(-lock)?\.json$|^rust-toolchain(\.toml)?$'
+          # Plus style-gate.lock: `Set up Rust toolchain` reads the toolchain
+          # file of the qontinui-schemas commit it pins. A repo-root
+          # rust-toolchain file is not listed, because that step never reads it.
+          HARNESS_PATHS_RE: '^\.github/workflows/style-gate\.yml$|^\.github/actions/|^\.github/scripts/declare-setup-death\.sh$|^\.github/scripts/harness-diff-guard\.sh$|^frontend/package(-lock)?\.json$|^style-gate\.lock$'
         run: |
           if [ ! -f .github/scripts/declare-setup-death.sh ]; then
             echo "declare-setup-death.sh is absent from this checkout, so no setup death can be declared."

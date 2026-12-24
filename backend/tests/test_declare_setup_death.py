@@ -924,14 +924,13 @@ FRONTEND_LOCKFILE_CARRIERS = frozenset(
     {"e2e-playwright-stack.yml", "spec-ci.yml", "style-gate.yml"}
 )
 
-#: Carriers whose SETUP rows read a repo-root rust-toolchain override file.
-#: style-gate's `Set up Rust toolchain` (dtolnay/rust-toolchain, pinned at
-#: e2a55d2) runs `rustup default "$toolchain"` in the workspace (its
-#: action.yml:112), and rustup reads that file there after setting the
-#: default: one naming a toolchain that is not installed exits 1 (measured,
-#: rustup 1.29.3). Every `rustc` the action runs is `rustc +"$toolchain"`,
-#: which ignores the file. A PR adding one can cause the death it would excuse.
-RUST_TOOLCHAIN_CARRIERS = frozenset({"style-gate.yml"})
+#: Carriers whose SETUP rows read style-gate.lock. style-gate's `Set up Rust
+#: toolchain` (qontinui-schemas' rust-toolchain-store action) reads the
+#: rust-toolchain.toml of the qontinui-schemas commit that lock pins, and
+#: refuses a file it cannot parse or a moving channel. A PR editing the lock can
+#: cause the death it would excuse. A repo-root rust-toolchain file cannot,
+#: because the step's `toolchain-file` input names the schemas checkout's file.
+STYLE_GATE_LOCK_CARRIERS = frozenset({"style-gate.yml"})
 
 # backend-ci's `Install safety` resolves its interpreter through poetry, which
 # reads the PR's own backend/poetry.toml (`create = false`, `no-pip = true`).
@@ -958,8 +957,8 @@ def _harness_literal(workflow: str) -> str:
         pattern += "|^\\.github/scripts/fetch-pinned-binary\\.sh$"
     if workflow in FRONTEND_LOCKFILE_CARRIERS:
         pattern += "|^frontend/package(-lock)?\\.json$"
-    if workflow in RUST_TOOLCHAIN_CARRIERS:
-        pattern += "|^rust-toolchain(\\.toml)?$"
+    if workflow in STYLE_GATE_LOCK_CARRIERS:
+        pattern += "|^style-gate\\.lock$"
     if workflow in POETRY_TOML_CARRIERS:
         pattern += "|^backend/poetry\\.toml$"
     return pattern
@@ -1124,8 +1123,9 @@ CARRIERS: dict[tuple[str, str], dict[str, object]] = {
         # The sibling clone and `Install postgresql-client` are
         # `continue-on-error` SHADOW steps here, so they cannot be SETUP; their
         # soft failures cascade into a red `assert` that is never declared.
-        # `Set up Rust toolchain` is a pure download of the workflow-pinned
-        # `stable` toolchain, so it is SETUP.
+        # `Set up Rust toolchain` downloads the version named by the
+        # qontinui-schemas commit style-gate.lock pins, so it is SETUP; a lock
+        # edit withholds the declaration (STYLE_GATE_LOCK_CARRIERS).
         "declare_job": "Style Gate (shadow)",
         "setup": [
             "Self-hosted: host provisioned",
@@ -1571,25 +1571,24 @@ def test_a_pr_that_touches_only_the_guard_helper_is_never_declared(
 
 
 @requires_bash_and_git
-@pytest.mark.parametrize("toolchain", ["rust-toolchain", "rust-toolchain.toml"])
 @pytest.mark.parametrize(("workflow", "job_id"), list(CARRIERS), ids=CARRIER_IDS)
-def test_a_rust_toolchain_file_withholds_only_where_setup_reads_it(
-    tmp_path, home, workflow, job_id, toolchain
+def test_a_style_gate_lock_edit_withholds_only_where_setup_reads_it(
+    tmp_path, home, workflow, job_id
 ):
-    """The YAML's own pattern, against a PR that adds only a toolchain file."""
+    """The YAML's own pattern, against a PR that edits only style-gate.lock."""
     step = _declarer(_job(workflow, job_id))
     repo = PrRepo(
-        tmp_path / "repo", home, changes={toolchain: '[toolchain]\nchannel = "x"\n'}
+        tmp_path / "repo", home, changes={"style-gate.lock": '{"edited": true}\n'}
     )
     env = {
         **_pr_env(repo),
         "HARNESS_PATHS_RE": str(step["env"]["HARNESS_PATHS_RE"]),
     }
     _, out, _ = _run(env)
-    if workflow in RUST_TOOLCHAIN_CARRIERS:
+    if workflow in STYLE_GATE_LOCK_CARRIERS:
         reason = _assert_withheld(out)
         assert "harness-diff guard read true" in reason, _defang(out)
-        assert f"('{toolchain}')" in reason, _defang(out)
+        assert "('style-gate.lock')" in reason, _defang(out)
     else:
         assert _titles(out) == [LINT_TITLE], _defang(out)
 
