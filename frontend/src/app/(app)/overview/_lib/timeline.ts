@@ -1,10 +1,9 @@
 /**
  * The Timeline's pure pieces: where a date sits on the month axis, how a
- * slip is said, what each status is called, and the plan as a mermaid
- * `gantt` block.
+ * slip is said, and the plan as a mermaid `gantt` block.
  *
- * Nothing here decides a forecast — the server does (`timeline-api.ts`,
- * `fetchForecast`). This file only PLACES what it is given, and words it.
+ * Nothing here decides a forecast — the server does (`schedule-api.ts`).
+ * This file only PLACES what it is given, and words it.
  *
  * Every date is a calendar day (`YYYY-MM-DD`), read as local midnight and
  * compared by calendar day, so a bar never shifts by the reader's time zone.
@@ -21,13 +20,6 @@ import {
   startOfDay,
   startOfMonth,
 } from "date-fns";
-import type { GateStatus } from "./estimate-api";
-import type {
-  Milestone,
-  MilestoneKind,
-  MilestoneStatus,
-  PhaseState,
-} from "./timeline-api";
 
 // ---------------------------------------------------------------------------
 // Days
@@ -205,62 +197,6 @@ export function describeSlip(
     : { text: `${duration(-days)} early`, tone: "early" };
 }
 
-export const PHASE_STATE_LABEL: Record<PhaseState, string> = {
-  not_started: "Not started",
-  in_progress: "In progress",
-  done: "Done",
-};
-
-/** A gate's outcome: its words, a shape that does not rely on colour, and
- *  the colour classes the marker and the pill use. */
-export const GATE: Record<
-  GateStatus,
-  { label: string; symbol: string; marker: string; pill: string }
-> = {
-  pending: {
-    label: "Not decided yet",
-    symbol: "◇",
-    marker: "border-muted-foreground bg-background",
-    pill: "border-border text-muted-foreground",
-  },
-  passed: {
-    label: "Passed",
-    symbol: "✓",
-    marker: "border-emerald-600 bg-emerald-600",
-    pill: "border-emerald-600/40 text-emerald-700 dark:text-emerald-400",
-  },
-  failed: {
-    label: "Failed",
-    symbol: "✕",
-    marker: "border-red-600 bg-red-600",
-    pill: "border-red-600/40 text-red-700 dark:text-red-400",
-  },
-  waived: {
-    label: "Waived",
-    symbol: "–",
-    marker: "border-amber-500 bg-amber-500",
-    pill: "border-amber-500/40 text-amber-700 dark:text-amber-400",
-  },
-};
-
-export const GATE_OPTIONS: { value: GateStatus; label: string }[] = (
-  ["pending", "passed", "failed", "waived"] as const
-).map((value) => ({ value, label: GATE[value].label }));
-
-export const MILESTONE_KIND_LABEL: Record<MilestoneKind, string> = {
-  milestone: "Milestone",
-  pilot: "Pilot",
-  first_value: "First value",
-  other: "Other",
-};
-
-export const MILESTONE_STATUS_LABEL: Record<MilestoneStatus, string> = {
-  planned: "Planned",
-  in_progress: "In progress",
-  done: "Done",
-  at_risk: "At risk",
-};
-
 // ---------------------------------------------------------------------------
 // "Copy as mermaid gantt"
 // ---------------------------------------------------------------------------
@@ -279,6 +215,14 @@ export interface ExportPhase {
     is_critical: boolean;
     status: "planned" | "in_progress" | "done";
   }[];
+}
+
+export interface ExportMilestone {
+  title: string;
+  /** The phase it belongs to, by id; null when it belongs to none. */
+  phase_id: string | null;
+  target_date: string;
+  status: "planned" | "in_progress" | "done" | "at_risk";
 }
 
 /** Text mermaid reads as part of a task line: no `:` (the meta separator),
@@ -306,7 +250,7 @@ function slugId(prefix: string, raw: string): string {
 export function toMermaidGantt(
   title: string,
   phases: ExportPhase[],
-  milestones: Milestone[]
+  milestones: ExportMilestone[]
 ): { text: string; skipped: string[] } {
   const lines = [
     "```mermaid",
@@ -315,8 +259,8 @@ export function toMermaidGantt(
     "    dateFormat YYYY-MM-DD",
   ];
   const skipped: string[] = [];
-  const byPhase = new Map<string, Milestone[]>();
-  const loose: Milestone[] = [];
+  const byPhase = new Map<string, ExportMilestone[]>();
+  const loose: ExportMilestone[] = [];
   // By id, not code: codes are unique only within one estimate, and a
   // milestone may belong to a phase of another.
   const drawn = new Set(phases.map((p) => p.id));
@@ -329,7 +273,7 @@ export function toMermaidGantt(
       loose.push(milestone);
     }
   }
-  const milestoneLine = (m: Milestone, index: number) => {
+  const milestoneLine = (m: ExportMilestone, index: number) => {
     const tags = ["milestone", ...(m.status === "done" ? ["done"] : [])];
     return `    ${label(m.title)} :${tags.join(", ")}, ${slugId("m", `${index}`)}, ${m.target_date}, 0d`;
   };

@@ -9,9 +9,9 @@ import {
   toDay,
   toMermaidGantt,
   zoomWindow,
+  type ExportMilestone,
   type ExportPhase,
 } from "./timeline";
-import type { Milestone } from "./timeline-api";
 
 const day = (iso: string) => toDay(iso)!;
 
@@ -125,37 +125,22 @@ const PHASES: ExportPhase[] = [
   },
 ];
 
-function milestone(over: Partial<Milestone>): Milestone {
+function milestone(over: Partial<ExportMilestone>): ExportMilestone {
   return {
-    id: "m",
     title: "Pilot live",
-    description: "",
-    kind: "pilot",
     phase_id: null,
-    phase_code: null,
     target_date: "2026-03-02",
-    completed_date: null,
     status: "planned",
-    version: 1,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-    created_by: null,
-    updated_by: null,
     ...over,
   };
 }
 
 describe("toMermaidGantt", () => {
   const { text, skipped } = toMermaidGantt("Delivery: plan", PHASES, [
-    milestone({ phase_id: "p1", phase_code: "A1", title: "Sign-off" }),
+    milestone({ phase_id: "p1", title: "Sign-off" }),
     // Another estimate's A1: same code, different phase.
-    milestone({
-      id: "m3",
-      phase_id: "elsewhere",
-      phase_code: "A1",
-      title: "Elsewhere",
-    }),
-    milestone({ id: "m2", title: "First value", status: "done" }),
+    milestone({ phase_id: "elsewhere", title: "Elsewhere" }),
+    milestone({ title: "First value", status: "done" }),
   ]);
 
   it("is a fenced mermaid gantt of the plan", () => {

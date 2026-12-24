@@ -35,7 +35,6 @@ from app.overview.precision import numeric
 LabourBilling = Literal["unbilled", "day_rates", "fixed_fee"]
 EstimatePurpose = Literal["budget", "comparison", "forecast"]
 EstimateStatus = Literal["draft", "for_decision", "approved", "superseded"]
-GateStatus = Literal["pending", "passed", "failed", "waived"]
 TaskStatus = Literal["planned", "in_progress", "done"]
 CostLineKind = Literal["build_non_labour", "run_annual"]
 EditingRole = Literal["admin", "agent_supervisor", "operator"]
@@ -216,9 +215,9 @@ class PhaseTaskWrite(_WriteModel):
         return self
 
 
-#: A phase's PROGRESS — what actually happened, recorded on the Timeline
-#: through the ``phase_progress`` resource. A content write does not carry
-#: these: it owns the plan, and a phase it keeps (by code) keeps its progress.
+#: A phase's typed PROGRESS, which is retired: nothing writes it any more
+#: (the Timeline is derived from coord, ``GET /schedule``). A content
+#: write naming one of these is refused, never silently dropped.
 PHASE_PROGRESS_FIELDS: tuple[str, ...] = (
     "actual_start",
     "actual_end",
@@ -232,9 +231,8 @@ class PhaseWrite(_WriteModel):
     """A phase as the PLAN states it.
 
     Progress (actual dates, the gate's outcome) is not part of it: it is
-    written through ``phase_progress``, with its own version, so the estimate
-    editor and the Timeline can never overwrite each other's fields. A content
-    write naming a progress field is refused rather than half-applied.
+    derived, never typed in. A content write naming a progress field is
+    refused rather than half-applied.
     """
 
     code: str = Field(min_length=1, max_length=50)
@@ -257,8 +255,8 @@ class PhaseWrite(_WriteModel):
             if named:
                 raise ValueError(
                     f"phase {data.get('code', '?')}: {', '.join(named)} "
-                    "describe what happened, not the plan — record them "
-                    "through /phase-progress"
+                    "describe what happened, not the plan — progress is "
+                    "derived (GET /schedule) and cannot be typed in"
                 )
         return data
 
@@ -532,11 +530,6 @@ class PhaseRead(BaseModel):
     planned_end: date | None
     stated_working_weeks: Decimal | None
     gate_criteria: str
-    actual_start: date | None
-    actual_end: date | None
-    gate_status: GateStatus
-    gate_decided_at: date | None
-    gate_notes: str
     tasks: list[PhaseTaskRead]
 
 
@@ -623,7 +616,7 @@ class EstimateRead(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# The Timeline: phase progress and milestones
+# Shared by every write body that takes a date or a note
 # ---------------------------------------------------------------------------
 #
 # Dates a person records about the project are bounded to a range a project
@@ -646,263 +639,4 @@ ProjectDate = Annotated[
     ),
 ]
 
-MilestoneKind = Literal["milestone", "pilot", "first_value", "other"]
-MilestoneStatus = Literal["planned", "in_progress", "done", "at_risk"]
-
 MAX_NOTES = 4_000
-MAX_MILESTONE_TITLE = 200
-
-
-class PhaseProgressRead(BaseModel):
-    """What actually happened in one phase: its actual dates and its gate's
-    outcome — the ``phase_progress`` resource. ``id`` is the phase's id.
-
-    The plan fields beside them (code, name, planned dates, the gate's
-    criteria) are the estimate's, served here so a reader of progress needs
-    no second request. They are read-only on this resource and ``version``
-    does not cover them: it moves when PROGRESS is written, never when the
-    estimate's plan is.
-    """
-
-    id: str
-    estimate_id: UUID
-    code: str
-    name: str
-    sort_order: int
-    planned_start: date | None
-    planned_end: date | None
-    gate_criteria: str
-    actual_start: date | None
-    actual_end: date | None
-    gate_status: GateStatus
-    gate_decided_at: date | None
-    gate_notes: str
-    version: int
-    #: Who last recorded progress, and when — ``None`` until somebody has.
-    #: An edit to the estimate's plan does not move these.
-    updated_at: datetime | None
-    updated_by: str | None
-
-
-class PhaseProgressUpdate(_WriteModel):
-    """Every field optional — an absent field is left alone; ``null`` clears a
-    date. The rules (a phase ends on or after it starts, and only once it has
-    started; a gate has a decision date exactly when it has been decided) are
-    checked on the phase AS IT WILL BE, so a write may change one field
-    without restating the others."""
-
-    actual_start: ProjectDate | None = None
-    actual_end: ProjectDate | None = None
-    gate_status: GateStatus | None = None
-    gate_decided_at: ProjectDate | None = None
-    gate_notes: str | None = Field(default=None, max_length=MAX_NOTES)
-
-    _NOT_NULLABLE = ("gate_status", "gate_notes")
-
-    @model_validator(mode="after")
-    def _something_and_no_cleared_required(self) -> PhaseProgressUpdate:
-        if not self.model_fields_set:
-            raise ValueError("give at least one field to change")
-        nulled = [
-            f
-            for f in self._NOT_NULLABLE
-            if f in self.model_fields_set and getattr(self, f) is None
-        ]
-        if nulled:
-            raise ValueError(
-                "these cannot be cleared, only changed: " + ", ".join(nulled)
-            )
-        return self
-
-
-def phase_progress_problem(
-    *,
-    actual_start: date | None,
-    actual_end: date | None,
-    gate_status: str,
-    gate_decided_at: date | None,
-) -> str | None:
-    """Why a phase's progress, as it would stand, is not a coherent record —
-    or ``None``. Enforced by the API only: the database checks just the
-    actual-date order (``ck_overview_phases_actual_order``), so a row written
-    before this rule existed can break it, and its next progress write is
-    refused with this sentence until the record is made coherent."""
-    if actual_end is not None and actual_start is None:
-        return "a phase cannot have finished without having started — give actual_start"
-    if actual_start and actual_end and actual_end < actual_start:
-        return "actual_end is before actual_start"
-    if gate_status == "pending" and gate_decided_at is not None:
-        return "a pending gate has no decision date — clear gate_decided_at"
-    if gate_status != "pending" and gate_decided_at is None:
-        return f"a {gate_status} gate needs the date it was decided (gate_decided_at)"
-    return None
-
-
-class MilestoneRead(BaseModel):
-    """One milestone on the Timeline. Gates are phases, not milestones, so they
-    are never duplicated here."""
-
-    id: str
-    title: str
-    description: str
-    kind: MilestoneKind
-    #: The phase it belongs to, if any — set to null when that phase is
-    #: removed from the estimate (a write of its own, in the change log).
-    phase_id: UUID | None
-    #: That phase's code, resolved for display; null with ``phase_id``.
-    phase_code: str | None
-    target_date: date
-    completed_date: date | None
-    status: MilestoneStatus
-    version: int
-    created_at: datetime
-    updated_at: datetime
-    created_by: str | None
-    updated_by: str | None
-
-
-def milestone_problem(*, status: str, completed_date: date | None) -> str | None:
-    """A milestone is done exactly when it has the date it was completed."""
-    if status == "done" and completed_date is None:
-        return "a done milestone needs the date it was completed (completed_date)"
-    if status != "done" and completed_date is not None:
-        return "only a done milestone has a completed_date — mark it done or clear the date"
-    return None
-
-
-class MilestoneCreate(_WriteModel):
-    title: str = Field(min_length=1, max_length=MAX_MILESTONE_TITLE)
-    description: str = Field(default="", max_length=MAX_NOTES)
-    kind: MilestoneKind = "milestone"
-    #: A phase of this project's estimates, or nothing. Anything else is a
-    #: 422 ``phase_not_found``.
-    phase_id: UUID | None = None
-    target_date: ProjectDate
-    completed_date: ProjectDate | None = None
-    status: MilestoneStatus = "planned"
-
-    @field_validator("title")
-    @classmethod
-    def _title(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("title cannot be blank")
-        return v
-
-    @model_validator(mode="after")
-    def _done_has_a_date(self) -> MilestoneCreate:
-        problem = milestone_problem(
-            status=self.status, completed_date=self.completed_date
-        )
-        if problem:
-            raise ValueError(problem)
-        return self
-
-
-class MilestoneUpdate(_WriteModel):
-    """Every field optional — an absent field is left alone. The done/date rule
-    is checked on the milestone as it will be (by the store)."""
-
-    title: str | None = Field(
-        default=None, min_length=1, max_length=MAX_MILESTONE_TITLE
-    )
-    description: str | None = Field(default=None, max_length=MAX_NOTES)
-    kind: MilestoneKind | None = None
-    phase_id: UUID | None = None
-    target_date: ProjectDate | None = None
-    completed_date: ProjectDate | None = None
-    status: MilestoneStatus | None = None
-
-    _NOT_NULLABLE = ("title", "description", "kind", "target_date", "status")
-
-    @field_validator("title")
-    @classmethod
-    def _title(cls, v: str | None) -> str | None:
-        if v is None:
-            return None
-        v = v.strip()
-        if not v:
-            raise ValueError("title cannot be blank")
-        return v
-
-    @model_validator(mode="after")
-    def _something_and_no_cleared_required(self) -> MilestoneUpdate:
-        if not self.model_fields_set:
-            raise ValueError("give at least one field to change")
-        nulled = [
-            f
-            for f in self._NOT_NULLABLE
-            if f in self.model_fields_set and getattr(self, f) is None
-        ]
-        if nulled:
-            raise ValueError(
-                "these cannot be cleared, only changed: " + ", ".join(nulled)
-            )
-        return self
-
-
-# ---------------------------------------------------------------------------
-# The Timeline's derived figures (GET /estimates/{id}/forecast)
-# ---------------------------------------------------------------------------
-
-PhaseState = Literal["not_started", "in_progress", "done"]
-SchedulePosition = Literal[
-    "no_phases", "not_started", "in_progress", "between_phases", "finished"
-]
-
-
-class PhaseRef(BaseModel):
-    id: UUID
-    code: str
-    name: str
-
-
-class GateRef(PhaseRef):
-    criteria: str
-
-
-class PhaseForecast(PhaseRef):
-    state: PhaseState
-    #: For a done phase, what happened; otherwise the forecast. ``None`` when
-    #: the phase has no planned dates to forecast from.
-    forecast_start: date | None
-    forecast_end: date | None
-    #: Calendar days later (positive) or earlier (negative) than planned.
-    start_slip_days: int | None
-    finish_slip_days: int | None
-
-
-class ForecastUnavailable(BaseModel):
-    figure: str
-    reason: str
-    detail: str
-
-
-class TimelineForecast(BaseModel):
-    """Where an estimate's delivery stands against its plan, computed on read
-    (``app.services.overview_forecast`` documents the model). A figure the
-    forecast cannot produce is ``None`` and named in ``unavailable`` — never 0.
-    """
-
-    estimate_id: UUID
-    #: The estimate version the figures were computed from.
-    estimate_version: int
-    #: The day the server took as today (UTC).
-    today: date
-    planned_start: date | None
-    planned_finish: date | None
-    #: Strings, like every derived decimal on the overview.
-    calendar_weeks: str | None
-    working_weeks: str | None
-    position: SchedulePosition
-    current_phase: PhaseRef | None
-    next_phase: PhaseRef | None
-    #: The first phase, in plan order, whose gate is still pending.
-    next_gate: GateRef | None
-    forecast_finish: date | None
-    #: Calendar days the forecast finish is later (positive) or earlier
-    #: (negative) than the planned finish. Never shown as a bare negative: the
-    #: page words it as "late" or "early".
-    slip_days: int | None
-    phases: list[PhaseForecast]
-    unavailable: list[ForecastUnavailable]

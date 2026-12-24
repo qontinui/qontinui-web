@@ -64,7 +64,6 @@ from app.overview.permissions import (
     require_read,
     resolve_overview_access,
 )
-from app.overview.phase_progress import router as timeline_routes
 from app.overview.registry import REGISTRY
 from app.overview.reports import router as reports_routes
 from app.overview.reports import withhold_logged_text
@@ -637,11 +636,10 @@ for _spec in REGISTRY.values():
         _mount(_spec)
 
 # The routes beyond the generic contract, on the same prefix: the estimate's
-# rollup and forecast; page versions, revert and backlinks; a report's view,
+# rollup; page versions, revert and backlinks; a report's view,
 # versions and revert; file upload and download.
 router.include_router(estimates_routes)
 router.include_router(costs_routes)
-router.include_router(timeline_routes)
 router.include_router(schedule_routes)
 router.include_router(objectives_routes)
 router.include_router(pages_routes)
