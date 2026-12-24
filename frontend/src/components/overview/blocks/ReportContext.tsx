@@ -212,7 +212,8 @@ export function useBlockIdState(base: string): {
 
 const BindingContext = createContext<string | null>(null);
 
-function failureOf(err: unknown): ReportFailure {
+/** A failed read of a report, as every source says it. */
+export function failureOf(err: unknown): ReportFailure {
   const message = err instanceof Error ? err.message : String(err);
   return err instanceof ResourceError
     ? {
