@@ -462,6 +462,27 @@ describe("/digital-twin in presentation mode", () => {
         .querySelector("[data-provenance]")
     ).toHaveTextContent("source: coord's live twin probe");
 
+    // The index of all parts is navigation and stays live; the control that
+    // leads to Ask the Twin is not offered.
+    expect(screen.queryByTestId("digital-twin-open-ask-the-twin")).toBeNull();
+    await user.click(screen.getByTestId("digital-twin-open-index"));
+    await screen.findByTestId("digital-twin-index-scheduler_trace");
+    expectPresentationSafe(view);
+    await user.click(screen.getByTestId("digital-twin-index-scheduler_trace"));
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("digital-twin-index-scheduler_trace")
+      ).toBeNull()
+    );
+    expect(
+      within(screen.getByRole("dialog")).getByRole("heading", {
+        name: /scheduler trace/i,
+      })
+    ).toBeInTheDocument();
+    expectPresentationSafe(view);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
     // A row Ask the Twin can answer: the drawer's ask is held back too.
     await user.click(screen.getByTestId("digital-twin-cell-gates"));
     await screen.findByRole("dialog");

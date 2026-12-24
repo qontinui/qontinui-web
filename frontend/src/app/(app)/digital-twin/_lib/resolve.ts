@@ -299,6 +299,13 @@ export interface CompletenessSummary {
    */
   graded: number;
   /**
+   * The live-probed rows the live count leaves out: neither answering, nor in
+   * flight, nor `served`, nor `restricted`, in manifest order. There are
+   * always `graded - responding - pending` of them, so a view that names them
+   * beside the count cannot disagree with it.
+   */
+  notResponding: ResolvedSubspace[];
+  /**
    * Sub-spaces the manifest CLAIMS are built (implemented or partial) — a
    * static claim across every row, not a live verdict.
    */
@@ -315,6 +322,7 @@ export function summarize(
   let served = 0;
   let restricted = 0;
   let snapshotTotal = 0;
+  const notResponding: ResolvedSubspace[] = [];
   let built = 0;
   for (const r of rows) {
     if (r.liveProbed) {
@@ -327,6 +335,8 @@ export function summarize(
         served += 1;
       } else if (r.cellStatus === "restricted") {
         restricted += 1;
+      } else {
+        notResponding.push(r);
       }
     }
     if (claimsBuilt(r.research_status)) {
@@ -340,6 +350,7 @@ export function summarize(
     restricted,
     snapshotTotal,
     graded: snapshotTotal - served - restricted,
+    notResponding,
     built,
     total: rows.length,
   };
