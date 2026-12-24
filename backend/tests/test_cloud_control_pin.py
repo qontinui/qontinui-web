@@ -11,18 +11,18 @@ import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "qontinui/qontinui-cloud-control"
 SCRIPT = ROOT / ".github/scripts/cloud-control-pin.sh"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
-# A clone or an actions/checkout of either repo. The quoted form is a clone
-# loop's item, as in e2e-playwright-stack.yml.
+# Either repo named as `<owner>/<repo>`, however the line spells the checkout: a
+# clone URL, `gh repo clone`, a loop item or an actions/checkout `repository:`.
+# A name assembled from a variable is not seen.
 _CLONE = re.compile(
-    r"github\.com/(?:qontinui|jspinak)/(qontinui(?:-cloud-control)?)(?:\.git)?(?![\w.-])"
-    r"|\"(?:qontinui|jspinak)/(qontinui(?:-cloud-control)?)\""
-    r"|repository:\s*(?:qontinui|jspinak)/(qontinui(?:-cloud-control)?)\s*$"
+    r"(?<![\w.-])(?:qontinui|jspinak)/qontinui(?:-cloud-control)?(?:\.git)?(?![\w./-])"
 )
 
 
@@ -48,8 +48,7 @@ def _unpinned(text: str) -> list[str]:
     lines = text.splitlines()
     bad = []
     for i, line in enumerate(lines):
-        m = _CLONE.search(line)
-        if not m or line.lstrip().startswith("#"):
+        if line.lstrip().startswith("#") or not _CLONE.search(line):
             continue
         ref = "\n".join(lines[i : i + 4])
         if "needs.cloud-control-pin.outputs.sha" not in ref:
@@ -86,13 +85,30 @@ def test_no_workflow_checks_out_cloud_control_or_the_core_repo_unpinned() -> Non
     )
 
 
+def test_a_pull_request_that_edits_a_pin_user_runs_this_module() -> None:
+    on = yaml.safe_load((ROOT / ".github/workflows/backend-ci.yml").read_text())[True]
+    paths = on["pull_request"]["paths"]
+    users = [
+        str(path.relative_to(ROOT))
+        for path in _workflow_files()
+        if "cloud-control-pin.sh" in path.read_text()
+    ]
+    assert len(users) > 5
+    needed = {*users, ".qontinui/ci.toml", ".github/sibling-pins.conf"}
+    assert needed <= set(paths), sorted(needed - set(paths))
+
+
 @pytest.mark.parametrize(
     "line",
     [
         "git clone --depth 1 https://github.com/qontinui/qontinui-cloud-control.git",
         "git clone --depth 1 https://github.com/jspinak/qontinui.git",
         '  "qontinui/qontinui-cloud-control" \\',
-        "    repository: qontinui/qontinui-cloud-control",
+        "repository: qontinui/qontinui-cloud-control # note",
+        "repository: 'qontinui/qontinui-cloud-control'",
+        "git clone git@github.com:qontinui/qontinui-cloud-control.git",
+        "gh repo clone qontinui/qontinui-cloud-control",
+        "for r in qontinui/qontinui qontinui/ui-bridge; do",
     ],
 )
 def test_the_scan_sees_each_unpinned_form(line: str) -> None:
