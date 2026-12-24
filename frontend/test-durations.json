@@ -410,7 +410,6 @@
   "src/app/(app)/overview/_lib/domainCost.test.ts": 0.02,
   "src/app/(app)/overview/_lib/gantt.test.ts": 0.04,
   "src/app/(app)/overview/_lib/intent.test.ts": 0.044,
-  "src/app/(app)/overview/_lib/milestones.test.ts": 0.013,
   "src/app/(app)/overview/_lib/objectives.test.ts": 0.039,
   "src/app/(app)/overview/_lib/pages.test.ts": 0.016,
   "src/app/(app)/overview/_lib/progress.test.ts": 0.019,
