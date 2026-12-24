@@ -20641,6 +20641,10 @@ export interface paths {
          *     ``unknown`` (:func:`~app.crud.work_artifact._settle_tenant`). Absence of
          *     evidence is not evidence of absence, so an unattributed re-scan cannot
          *     blank a recorded tenant — nor clear a contested flag.
+         *
+         *     A request that omits ``intent_refs`` keeps the stored list, whether or not
+         *     the body changed; ``[]`` clears it and ``null`` is a 422. Every other
+         *     metadata field is replaced by the request, omitted or not.
          */
         post: operations["api_v1_plan_library_post"];
         delete?: never;
@@ -61440,7 +61444,8 @@ export interface components {
          * WorkArtifactUpsert
          * @description Upsert payload. Identity is ``(kind, slug, source_repo)`` + the
          *     server-derived organization — those three fields are the natural key,
-         *     everything else is content or metadata that the upsert overwrites.
+         *     everything else is content or metadata that the upsert overwrites, with
+         *     one exception: a request that omits ``intent_refs`` keeps the stored list.
          *
          *     NOTE the absence of ``organization_id``. See the module docstring.
          */
@@ -61502,8 +61507,9 @@ export interface components {
          *     ``changed`` says whether THIS request moved anything on the head row —
          *     the body (a version bump and a snapshot) or only its metadata (``title``,
          *     ``status``, ``repos``, ``intent_refs``, ``work_unit_slug``,
-         *     ``authored_at``, ``source_path``, ``captured_by``; no version bump). A byte-identical
-         *     re-post is the "304-equivalent" the plan asks for: ``changed=False``, the
+         *     ``authored_at``, ``source_path``, ``captured_by``; no version bump). An
+         *     omitted ``intent_refs`` keeps the stored list, so it never moves. A
+         *     byte-identical re-post is the "304-equivalent" the plan asks for: ``changed=False``, the
          *     ``X-Artifact-Unchanged: true`` header and an ``ETag`` of the digest. A
          *     literal HTTP 304 is not used because 304 must carry no body and the
          *     caller still wants the current row back — notably ``current_version``,
