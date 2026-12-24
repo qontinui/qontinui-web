@@ -118,7 +118,8 @@ _NON_NULLABLE_COLUMN_DEFAULTS: dict[str, Any] = {
 
 _CANONICAL_KEYS = {
     **{column: key for column, (key, _) in _COLUMN_SOURCES.items()},
-    # Fields with no column that the settings panel once saved in snake_case.
+    # Fields web has no column mapping for, so they live in ``definition`` even where
+    # the table has a column. The settings panel once saved them in snake_case.
     "enforce_token_budget": "enforceTokenBudget",
     "htn_enabled": "htnEnabled",
     "rollback_policy": "rollbackPolicy",
@@ -210,7 +211,7 @@ def _stored_definition(workflow: UnifiedWorkflow) -> dict[str, Any]:
     """The canonical workflow a row holds: its ``definition`` under its columns.
 
     The columns win because the runner updates them and leaves ``definition`` as it
-    was. ``definition`` adds the fields that have no column.
+    was. ``definition`` adds the fields this model has no column for.
     """
     return {
         **_canonical_keys(workflow.definition or {}),

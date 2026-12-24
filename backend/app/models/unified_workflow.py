@@ -89,7 +89,7 @@ class UnifiedWorkflow(Base):
         server_default=text("'{}'::jsonb"),
         default=dict,
         comment="Full canonical UnifiedWorkflow payload (camelCase, ~58 fields). "
-        "The only home of a field with no column. For the others the column "
+        "The only home of a field this model has no column for. For the others the column "
         "is right: the runner writes columns and never this.",
     )
 
