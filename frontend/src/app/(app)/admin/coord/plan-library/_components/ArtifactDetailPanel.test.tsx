@@ -749,3 +749,37 @@ describe("<ArtifactDetailPanel> tenant line", () => {
     ).toHaveTextContent(expected);
   });
 });
+
+describe("ArtifactDetailPanel — the head digest", () => {
+  it("shows the artifact's own digest, not the oldest version's", async () => {
+    renderDialog(
+      detail({
+        content_sha256: "headdigest222",
+        current_version: 2,
+        versions: [
+          {
+            id: "v-1",
+            document_id: "art-1",
+            version_number: 1,
+            content_sha256: "olddigest111",
+            change_description: null,
+            created_by: null,
+            created_at: "2026-08-10T00:00:00Z",
+          },
+          {
+            id: "v-2",
+            document_id: "art-1",
+            version_number: 2,
+            content_sha256: "headdigest222",
+            change_description: null,
+            created_by: null,
+            created_at: "2026-08-11T00:00:00Z",
+          },
+        ],
+      })
+    );
+    const raw = await screen.findByText(/head sha256:/);
+    expect(raw.textContent).toContain("head sha256: headdigest222");
+    expect(raw.textContent).not.toContain("olddigest111");
+  });
+});

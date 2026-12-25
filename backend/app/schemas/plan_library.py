@@ -579,12 +579,14 @@ class WorkArtifactSummary(BaseORMSchema):
 
 
 class WorkArtifactVersionRead(BaseORMSchema):
-    """One immutable revision snapshot."""
+    """One immutable revision snapshot's metadata, never its body.
+
+    One snapshot's body is served by ``GET /{id}/export?version_number=N``.
+    """
 
     id: UUID
     document_id: UUID
     version_number: int
-    body: str
     content_sha256: str
     change_description: str | None
     created_by: str | None
@@ -620,7 +622,7 @@ class WorkArtifactEdgeRead(BaseORMSchema):
 
 
 class WorkArtifactDetail(WorkArtifactSummary):
-    """Single-artifact read: body + full version log + edges BOTH ways.
+    """Single-artifact read: body + version log (metadata only) + edges BOTH ways.
 
     ``coord`` carries the linked work unit and its PR citations, with the same
     honesty flags ``/candidates`` uses — see :class:`CandidateCoordLink`. It is

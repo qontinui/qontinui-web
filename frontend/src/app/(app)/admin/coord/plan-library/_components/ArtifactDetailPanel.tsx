@@ -693,10 +693,8 @@ export function ArtifactDetailPanel({
            (`X-Content-Sha256`). Neither was on this surface at all before. */
         detail ? (
           <div className="break-all font-mono text-[10px] text-muted-foreground/60">
-            artifact_id: {detail.id} · kind: {detail.kind}
-            {detail.versions[0]
-              ? ` · head sha256: ${detail.versions[0].content_sha256}`
-              : ""}
+            artifact_id: {detail.id} · kind: {detail.kind} · head sha256:{" "}
+            {detail.content_sha256}
           </div>
         ) : undefined
       }

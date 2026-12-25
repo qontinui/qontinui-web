@@ -206,7 +206,6 @@ export interface WorkArtifactVersion {
   id: string;
   document_id: string;
   version_number: number;
-  body: string;
   content_sha256: string;
   change_description: string | null;
   created_by: string | null;
@@ -895,6 +894,18 @@ export const STATUS_CURRENCY_NULLABLE: WireNullability<StatusCurrency> = {
   ref_age_secs: true,
   detail: true,
 };
+
+/** `WorkArtifactVersion`'s nullability, as a value. See [`WireNullability`]. */
+export const WORK_ARTIFACT_VERSION_NULLABLE: WireNullability<WorkArtifactVersion> =
+  {
+    id: false,
+    document_id: false,
+    version_number: false,
+    content_sha256: false,
+    change_description: true,
+    created_by: true,
+    created_at: false,
+  };
 
 /** `ScanRootListResponse`'s nullability, as a value. See [`WireNullability`]. */
 export const SCAN_ROOT_LIST_NULLABLE: WireNullability<ScanRootListResponse> = {
