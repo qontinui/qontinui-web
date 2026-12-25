@@ -255,6 +255,8 @@ class TestBulkExport:
         assert len(mine) == 1
         assert mine[0]["content_sha256"] == row.content_sha256
         assert mine[0]["file"] == entry
+        assert mine[0]["tenant_id"] is None
+        assert mine[0]["tenant_source"] == "unknown"
 
     async def test_truncation_is_reported_on_both_branches(
         self, async_db_session: AsyncSession, client: httpx.AsyncClient

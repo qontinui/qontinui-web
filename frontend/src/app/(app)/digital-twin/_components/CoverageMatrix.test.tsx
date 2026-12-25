@@ -6,7 +6,14 @@
  * and fills with the claim colour — never the live green.
  */
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -190,6 +197,197 @@ function setProbe(data: SubspacesProbeResponse) {
     errorUpdatedAt: 0,
   };
 }
+
+describe("CoverageMatrix names what its live count leaves out", () => {
+  /** The strip's line: each button's text, in order; `null` for no line. */
+  function lineTexts(): string[] | null {
+    const line = screen.queryByTestId("digital-twin-gauge-not-responding");
+    if (!line) return null;
+    return within(line)
+      .queryAllByRole("button")
+      .map((b) => b.textContent!.trim());
+  }
+
+  function answer(statuses: Partial<Record<string, SubspaceProbe["status"]>>) {
+    state.probe.data = {
+      subspaces: SNAPSHOT_IDS.map((id) => ({
+        id,
+        status: statuses[id] ?? "implemented",
+      })),
+      probed: SNAPSHOT_IDS.length,
+      restricted: false,
+    };
+  }
+
+  it("names the one part that does not respond, and opens its reading", () => {
+    render(<CoverageMatrix />);
+    expect(lineTexts()).toEqual(["deps Blind"]);
+    fireEvent.click(screen.getByTestId("digital-twin-not-responding-deps"));
+    expect(
+      within(screen.getByRole("dialog")).getByRole("heading", { name: /deps/i })
+    ).toBeInTheDocument();
+  });
+
+  it("gives the focus to the strip when the part whose reading was open has answered since", async () => {
+    const { rerender } = render(<CoverageMatrix />);
+    const pressed = screen.getByTestId("digital-twin-not-responding-deps");
+    pressed.focus();
+    fireEvent.click(pressed);
+    const drawer = screen.getByRole("dialog");
+    answer({});
+    rerender(<CoverageMatrix />);
+    expect(pressed).not.toBeInTheDocument();
+    fireEvent.keyDown(drawer, { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("group", { name: "Live and built counts" })
+      ).toHaveFocus()
+    );
+  });
+
+  it("ties its buttons to what they are a list of", () => {
+    render(<CoverageMatrix />);
+    expect(
+      within(
+        screen.getByRole("group", { name: "Not responding:" })
+      ).getAllByRole("button")
+    ).toHaveLength(1);
+  });
+
+  it("names several in the matrix's order, whole, as many as the gauge leaves out", () => {
+    answer({
+      deps: "blind",
+      health: "error",
+      release: "partial",
+      schema: "blind",
+    });
+    render(<CoverageMatrix />);
+    const texts = lineTexts()!;
+    expect(new Set(texts)).toEqual(
+      new Set(["schema Blind", "health Error", "deps Blind"])
+    );
+    expect(texts).toEqual(
+      SNAPSHOT_IDS.filter((id) =>
+        ["deps", "health", "schema"].includes(id)
+      ).map((id) => (id === "health" ? "health Error" : `${id} Blind`))
+    );
+    expect(screen.getByTestId("digital-twin-gauge-live")).toHaveTextContent(
+      `${SNAPSHOT_IDS.length - 3}/${SNAPSHOT_IDS.length}`
+    );
+    for (const el of screen
+      .getByTestId("digital-twin-gauge-not-responding")
+      .querySelectorAll("*")) {
+      expect(el).not.toHaveClass("truncate");
+    }
+  });
+
+  it("names every part when none responds", () => {
+    answer(Object.fromEntries(SNAPSHOT_IDS.map((id) => [id, "blind"])));
+    render(<CoverageMatrix />);
+    expect(lineTexts()).toHaveLength(SNAPSHOT_IDS.length);
+  });
+
+  it("shows no line when every part responds", () => {
+    answer({});
+    render(<CoverageMatrix />);
+    expect(lineTexts()).toBeNull();
+  });
+
+  it("says probing… while the probe is in flight, and names nothing", () => {
+    state.probe = {
+      ...state.probe,
+      data: undefined,
+      isLoading: true,
+      dataUpdatedAt: 0,
+    };
+    render(<CoverageMatrix />);
+    expect(
+      screen.getByTestId("digital-twin-gauge-not-responding")
+    ).toHaveTextContent(/^Not responding: probing…$/);
+    expect(lineTexts()).toEqual([]);
+  });
+
+  it("dates the strip's reading for the operator", () => {
+    render(<CoverageMatrix />);
+    expect(
+      screen
+        .getByTestId("digital-twin-gauges")
+        .querySelector("[data-provenance]")
+    ).toHaveTextContent("source: coord's live twin probe");
+  });
+
+  describe("how many sub-spaces have no live probe", () => {
+    const NOT_LIVE = /sub-spaces have no live probe here/;
+    const present = () =>
+      renderInPresentationMode(<CoverageMatrix />, {
+        uiBridge: {
+          unobservable:
+            "CoverageMatrix.test.tsx mocks @qontinui/ui-bridge/react",
+        },
+      });
+    const live = () => screen.getByTestId("digital-twin-gauge-live");
+
+    it("is said beside the count while presenting", () => {
+      present();
+      expect(live()).toHaveTextContent(
+        "live observers responding (this tenant); 52 of 70 sub-spaces have no live probe here"
+      );
+    });
+
+    it("is not said in the operator's view", () => {
+      render(<CoverageMatrix />);
+      expect(live()).not.toHaveTextContent(NOT_LIVE);
+    });
+
+    it("is not said while the probe is in flight, or when it holds no reading", () => {
+      state.probe = {
+        ...state.probe,
+        data: undefined,
+        isLoading: true,
+        dataUpdatedAt: 0,
+      };
+      present();
+      expect(live()).not.toHaveTextContent(NOT_LIVE);
+      cleanup();
+      state.probe = {
+        ...state.probe,
+        isLoading: false,
+        isError: true,
+        error: new Error("down"),
+        errorUpdatedAt: Date.now(),
+      };
+      present();
+      expect(live()).toHaveTextContent("UNKNOWN");
+      expect(live()).not.toHaveTextContent(NOT_LIVE);
+      expect(lineTexts()).toBeNull();
+    });
+  });
+});
+
+describe("CoverageMatrix's cells", () => {
+  it("stay in the order tier 1, 2, 3, every one of them", () => {
+    render(<CoverageMatrix />);
+    const cells = [
+      ...document.querySelectorAll('[data-testid^="digital-twin-cell-"]'),
+    ].map((el) => el.getAttribute("data-testid")!.slice(18));
+    const tierOf = new Map(manifest.subspaces.map((s) => [s.id, s.tier]));
+    const tiers = cells.map((id) => tierOf.get(id)!);
+    expect(tiers).toEqual([...tiers].sort());
+    expect([1, 2, 3].map((t) => tiers.filter((x) => x === t).length)).toEqual([
+      33, 26, 11,
+    ]);
+  });
+
+  it("show three lines of a description where they are narrow, two from 2xl up", () => {
+    render(<CoverageMatrix />);
+    const schema = manifest.subspaces.find((s) => s.id === "schema")!;
+    const description = within(
+      screen.getByTestId("digital-twin-cell-schema")
+    ).getByText(schema.description);
+    expect(description).toHaveClass("line-clamp-3", "2xl:line-clamp-2");
+    expect(description).not.toHaveClass("line-clamp-2");
+  });
+});
 
 describe("CoverageMatrix per-cell access", () => {
   it("renders one refused sub-space as its own Restricted cell, never the access notice", () => {
@@ -937,8 +1135,8 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
       ...state.probe,
       isError: true,
       error: HTTP_502,
-      dataUpdatedAt: AT - 120_000,
-      errorUpdatedAt: AT,
+      dataUpdatedAt: Date.now() - 120_000,
+      errorUpdatedAt: Date.now(),
     };
     render(<CoverageMatrix />);
     expect(screen.getByTestId("digital-twin-gauge-live")).toHaveTextContent(
@@ -947,6 +1145,12 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
     expect(
       screen.getByTestId("digital-twin-coord-unreachable")
     ).toHaveTextContent("Live cells fall back to their last status");
+    // The operator too sees when that answer was read, not when the read failed.
+    const chip = screen
+      .getByTestId("digital-twin-gauges")
+      .querySelector("[data-provenance]");
+    expect(chip).toHaveTextContent("source: coord's live twin probe");
+    expect(chip).toHaveTextContent(/as of 2\s?m/);
   });
 
   it("dates the UNKNOWN gauge's chip by the failed attempt while presenting", () => {

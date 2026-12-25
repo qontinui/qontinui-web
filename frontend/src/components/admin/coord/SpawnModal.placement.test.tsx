@@ -99,8 +99,10 @@ async function openReady(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByTestId("coord-spawn-initial-prompt"), "go");
 }
 
+/** Pasted, not typed: typing renders the whole modal once per character. */
 async function pinDevice(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByTestId("coord-spawn-device-input"), DEVICE);
+  await user.click(screen.getByTestId("coord-spawn-device-input"));
+  await user.paste(DEVICE);
 }
 
 function submit(user: ReturnType<typeof userEvent.setup>) {

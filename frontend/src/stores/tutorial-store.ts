@@ -54,18 +54,6 @@ export interface ValidationAttempt {
   success: boolean;
 }
 
-/**
- * Tutorial trigger record
- */
-export interface TriggerRecord {
-  /** Tutorial ID */
-  tutorialId: string;
-  /** Timestamp when trigger was shown */
-  timestamp: number;
-  /** Number of times shown */
-  count: number;
-}
-
 export interface TutorialState {
   // ========================================================================
   // Core Tutorial State (Overlay Mode)
@@ -96,17 +84,13 @@ export interface TutorialState {
   tooltipPosition: TooltipPosition | null;
   /** Current validation state for interactive steps */
   validationState: ValidationState | null;
-  /** Whether the contextual tutorial panel is collapsed */
-  contextualPanelCollapsed: boolean;
 
   // ========================================================================
-  // Validation & Trigger Tracking (Persisted)
+  // Validation Tracking (Persisted)
   // ========================================================================
 
   /** History of validation attempts */
   validationAttempts: ValidationAttempt[];
-  /** History of tutorial triggers shown */
-  triggerHistory: TriggerRecord[];
 }
 
 export interface TutorialActions {
@@ -209,16 +193,6 @@ export interface TutorialActions {
   setTargetElement: (element: HTMLElement | null) => void;
 
   /**
-   * Update the validation state
-   */
-  updateValidation: (state: ValidationState | null) => void;
-
-  /**
-   * Toggle the contextual tutorial panel collapsed state
-   */
-  toggleContextualPanel: () => void;
-
-  /**
    * Highlight an element by selector
    */
   highlightElement: (selector: string) => boolean;
@@ -241,25 +215,6 @@ export interface TutorialActions {
    * Record a validation attempt
    */
   recordValidationAttempt: (stepId: string, success: boolean) => void;
-
-  // ========================================================================
-  // Tutorial Trigger Methods
-  // ========================================================================
-
-  /**
-   * Check if any tutorial should be triggered for the current context
-   */
-  checkTriggers: (page: string, context?: unknown) => Tutorial | null;
-
-  /**
-   * Record that a trigger was shown
-   */
-  recordTriggerShown: (tutorialId: string) => void;
-
-  /**
-   * Check if a trigger should be shown
-   */
-  shouldShowTrigger: (tutorialId: string) => boolean;
 }
 
 export type TutorialStore = TutorialState & TutorialActions;
@@ -282,11 +237,9 @@ const initialState: TutorialState = {
   targetElement: null,
   tooltipPosition: null,
   validationState: null,
-  contextualPanelCollapsed: false,
 
-  // Validation & trigger tracking
+  // Validation tracking
   validationAttempts: [],
-  triggerHistory: [],
 };
 
 // ============================================================================
@@ -572,16 +525,6 @@ export const useTutorialStore = create<TutorialStore>()(
         }
       },
 
-      updateValidation: (state: ValidationState | null) => {
-        set({ validationState: state });
-      },
-
-      toggleContextualPanel: () => {
-        set((state) => ({
-          contextualPanelCollapsed: !state.contextualPanelCollapsed,
-        }));
-      },
-
       highlightElement: (selector: string): boolean => {
         try {
           const element = document.querySelector<HTMLElement>(selector);
@@ -697,91 +640,6 @@ export const useTutorialStore = create<TutorialStore>()(
           validationAttempts: [...state.validationAttempts, attempt],
         }));
       },
-
-      // ========================================================================
-      // Tutorial Trigger Methods
-      // ========================================================================
-
-      checkTriggers: (_page: string, _context?: unknown): Tutorial | null => {
-        // This is a placeholder implementation
-        // In a real application, you would:
-        // 1. Load all available tutorials
-        // 2. Check their trigger conditions
-        // 3. Return the first matching tutorial that should be shown
-
-        // For now, just return null
-        // This should be implemented based on your tutorial loading mechanism
-        return null;
-      },
-
-      recordTriggerShown: (tutorialId: string) => {
-        set((state) => {
-          const existingRecord = state.triggerHistory.find(
-            (record) => record.tutorialId === tutorialId
-          );
-
-          if (existingRecord) {
-            // Update existing record
-            return {
-              triggerHistory: state.triggerHistory.map((record) =>
-                record.tutorialId === tutorialId
-                  ? {
-                      ...record,
-                      timestamp: Date.now(),
-                      count: record.count + 1,
-                    }
-                  : record
-              ),
-            };
-          } else {
-            // Add new record
-            return {
-              triggerHistory: [
-                ...state.triggerHistory,
-                {
-                  tutorialId,
-                  timestamp: Date.now(),
-                  count: 1,
-                },
-              ],
-            };
-          }
-        });
-      },
-
-      shouldShowTrigger: (tutorialId: string): boolean => {
-        const { triggerHistory, completedTutorials, dontShowTutorialsAgain } =
-          get();
-
-        // Don't show if user disabled tutorials
-        if (dontShowTutorialsAgain) {
-          return false;
-        }
-
-        // Don't show if already completed
-        if (completedTutorials.includes(tutorialId)) {
-          return false;
-        }
-
-        // Check trigger history
-        const record = triggerHistory.find((r) => r.tutorialId === tutorialId);
-
-        // Don't show if shown more than 3 times
-        if (record && record.count >= 3) {
-          return false;
-        }
-
-        // Don't show if shown within last 24 hours
-        if (record) {
-          const dayInMs = 24 * 60 * 60 * 1000;
-          const timeSinceLastShown = Date.now() - record.timestamp;
-          if (timeSinceLastShown < dayInMs) {
-            return false;
-          }
-        }
-
-        return true;
-      },
     }),
     {
       name: "qontinui-tutorial-state",
@@ -791,8 +649,6 @@ export const useTutorialStore = create<TutorialStore>()(
         dontShowTutorialsAgain: state.dontShowTutorialsAgain,
         inProgressTutorials: state.inProgressTutorials,
         validationAttempts: state.validationAttempts,
-        triggerHistory: state.triggerHistory,
-        contextualPanelCollapsed: state.contextualPanelCollapsed,
         // Note: targetElement, tooltipPosition, and validationState are not persisted
         // as they are transient UI state that should not survive page reloads
       }),

@@ -43,7 +43,6 @@ export const gettingStartedTutorial: Tutorial = {
         "The sidebar is your main navigation hub. It contains all the tools you need to build and manage your automations.",
       targetElement: {
         selector: '[data-tutorial-id="sidebar-main"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
         scrollIntoView: false,
@@ -61,7 +60,6 @@ export const gettingStartedTutorial: Tutorial = {
         "Click here to see your projects and create new ones.",
       targetElement: {
         selector: '[data-tutorial-id="sidebar-project-switcher"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: true,
       },
@@ -85,7 +83,6 @@ export const gettingStartedTutorial: Tutorial = {
         "Click '+ Create new project' to create your first automation project.",
       targetElement: {
         selector: '[data-tutorial-id="sidebar-create-project"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: true,
       },
@@ -110,7 +107,6 @@ export const gettingStartedTutorial: Tutorial = {
         "• **Variables** - Store configuration values",
       targetElement: {
         selector: '[data-tutorial-id="nav-build"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
       },
@@ -124,7 +120,6 @@ export const gettingStartedTutorial: Tutorial = {
         "• **Screenshots** - Full screenshots for pattern extraction",
       targetElement: {
         selector: '[data-tutorial-id="nav-assets"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
       },
@@ -138,7 +133,6 @@ export const gettingStartedTutorial: Tutorial = {
         "• **Pattern Extraction** - AI-assisted pattern optimization",
       targetElement: {
         selector: '[data-tutorial-id="nav-create"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
       },
@@ -151,7 +145,6 @@ export const gettingStartedTutorial: Tutorial = {
         "You'll need to install and connect a runner to run your automations on your computer.",
       targetElement: {
         selector: '[data-tutorial-id="nav-runners"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
       },
@@ -201,7 +194,6 @@ export const quickTourTutorial: Tutorial = {
         "Use the sidebar to navigate between different sections of the app.",
       targetElement: {
         selector: '[data-tutorial-id="sidebar-nav"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
       },
@@ -213,7 +205,6 @@ export const quickTourTutorial: Tutorial = {
         "Switch between projects or create new ones using the project switcher.",
       targetElement: {
         selector: '[data-tutorial-id="sidebar-project-switcher"]',
-        highlightType: "spotlight",
         position: "right",
         allowInteraction: false,
       },

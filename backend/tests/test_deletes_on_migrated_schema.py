@@ -10,7 +10,6 @@ chain, which is the shape production has.
 
 from __future__ import annotations
 
-import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
@@ -68,9 +67,8 @@ from app.repositories.execution_run import ExecutionRunRepository
 from app.services.execution_run_service import ExecutionRunService
 from app.services.storage_service import StorageService
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     ephemeral_database,
     run_alembic,
 )
@@ -81,12 +79,8 @@ SessionFactory = async_sessionmaker[AsyncSession]
 @pytest.fixture(scope="module")
 def migrated_url() -> Iterator[str]:
     """A throwaway database at the alembic heads, shared by this module."""
-    if not can_connect(admin_database_url()):
-        reason = "needs a reachable Postgres to build a database with alembic"
-        if os.environ.get("CI") == "true":
-            pytest.fail(reason)
-        pytest.skip(reason)
-    with ephemeral_database(admin_database_url(), "deletes_migrated") as (_, url):
+    admin_url = admin_url_or_skip(fail_in_ci=True)
+    with ephemeral_database(admin_url, "deletes_migrated") as (_, url):
         run_alembic(backend_root(), url, "upgrade", "heads")
         yield url
 

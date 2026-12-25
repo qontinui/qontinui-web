@@ -14,6 +14,7 @@ import { STATUS_STYLES } from "./status-presentation";
 import { outboundEnvelope } from "./test-catalog";
 import type {
   CellStatus,
+  ResolvedSubspace,
   SubspaceProbe,
   TwinCatalogEntry,
   TwinCatalogResponse,
@@ -341,6 +342,60 @@ describe("summarize", () => {
     expect(s.snapshotTotal).toBe(snapshotIds.length);
     expect(s.restricted).toBe(SYSTEM_TENANT_SUBSPACES.size);
     expect(s.pending).toBe(0);
+  });
+
+  describe("notResponding", () => {
+    /** A manifest row as a live-probed one with `cellStatus`. */
+    const row = (
+      id: string,
+      cellStatus: CellStatus,
+      overrides: Partial<ResolvedSubspace> = {}
+    ): ResolvedSubspace => {
+      const entry = manifest.subspaces.find((s) => s.id === id);
+      if (!entry) throw new Error(`no manifest row ${id}`);
+      return { ...entry, liveProbed: true, cellStatus, ...overrides };
+    };
+
+    it("lists the live-probed rows the live count leaves out, in the order given", () => {
+      const s = summarize([
+        row("schema", "implemented"),
+        row("deps", "blind"),
+        row("release", "partial"),
+        row("workers", "error"),
+        row("worktree", "served"),
+        row("infra", "restricted"),
+        row("memory", "probing"),
+        row("health", "unknown"),
+        // Not live-probed: claims and drift are no observer's silence.
+        row("gates", "interactive", { liveProbed: false }),
+        row("ast", "planned", { liveProbed: false }),
+        row("config", "not-served", { liveProbed: false }),
+      ]);
+      expect(s.notResponding.map((r) => r.id)).toEqual([
+        "deps",
+        "workers",
+        "health",
+      ]);
+      expect(s.graded).toBe(6);
+      expect(s.notResponding).toHaveLength(s.graded - s.responding - s.pending);
+    });
+
+    it("lists a report door only when it fails, and then counts it in the total", () => {
+      const door = { doorShape: "report" as const };
+      const schema = row("schema", "implemented");
+      const answered = summarize([
+        schema,
+        row("merge_economics", "served", door),
+      ]);
+      expect(answered.notResponding).toEqual([]);
+      expect(answered.graded).toBe(1);
+
+      const failed = summarize([schema, row("merge_economics", "error", door)]);
+      expect(failed.notResponding.map((r) => r.id)).toEqual([
+        "merge_economics",
+      ]);
+      expect(failed.graded).toBe(2);
+    });
   });
 
   it("counts built from the manifest claim alone, independent of the probe", () => {
