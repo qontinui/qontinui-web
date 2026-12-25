@@ -7,12 +7,13 @@ Losslessness contract
 ----------------------
 ``POST`` / ``PUT /api/v1/unified-workflows`` is a lossless round-trip for the
 full canonical ``UnifiedWorkflow`` (~58 camelCase fields). The complete
-incoming object is stored verbatim in ``UnifiedWorkflow.definition`` (JSONB).
+incoming object is stored in ``UnifiedWorkflow.definition`` (JSONB), its fields under
+their camelCase names (:func:`_canonical_keys`).
 The typed ORM columns (``name``, ``setup_steps``, ``provider``, ...) are a
 *derived denormalized index* projected from ``definition`` via the single
 :func:`_project_definition_to_columns` function; dispatch + list/search read
-those columns. The columns are never set independently of ``definition`` — they
-are always re-derived, so the two cannot drift.
+those columns. The runner updates the columns and never ``definition``, so a read
+takes a field that has a column from the column: see :func:`_stored_definition`.
 
 The request body is a permissive ``dict[str, Any]`` (canonical camelCase),
 **not** the generated ``qontinui_schemas`` ``UnifiedWorkflow`` Pydantic type:
@@ -63,7 +64,8 @@ _COLUMN_SOURCES: dict[str, tuple[str, Any]] = {
     "verification_steps": ("verificationSteps", []),
     "agentic_steps": ("agenticSteps", []),
     "completion_steps": ("completionSteps", []),
-    "max_iterations": ("maxIterations", 10),
+    # None means no cap, to the runner too.
+    "max_iterations": ("maxIterations", None),
     "timeout_seconds": ("timeoutSeconds", None),
     "provider": ("provider", None),
     "model": ("model", None),
@@ -88,9 +90,8 @@ _COLUMN_SOURCES: dict[str, tuple[str, Any]] = {
     "model_overrides": ("modelOverrides", None),
 }
 
-# Columns whose stored value must never be NULL (the model declares them
-# NOT NULL). When the canonical key is present but explicitly null, fall back
-# to the column default so we never violate the constraint.
+# Columns where NULL has no meaning of its own, although the table allows it. When
+# the canonical key is present but explicitly null, fall back to the column default.
 _NON_NULLABLE_COLUMN_DEFAULTS: dict[str, Any] = {
     "description": "",
     "category": "general",
@@ -99,7 +100,6 @@ _NON_NULLABLE_COLUMN_DEFAULTS: dict[str, Any] = {
     "verification_steps": [],
     "agentic_steps": [],
     "completion_steps": [],
-    "max_iterations": 10,
     "skip_ai_summary": False,
     "log_watch_enabled": True,
     "health_check_enabled": True,
@@ -117,12 +117,35 @@ _NON_NULLABLE_COLUMN_DEFAULTS: dict[str, Any] = {
 }
 
 
+_CANONICAL_KEYS = {
+    **{column: key for column, (key, _) in _COLUMN_SOURCES.items()},
+    # Fields web has no column mapping for, so they live in ``definition`` even where
+    # the table has a column. The settings panel once saved them in snake_case.
+    "enforce_token_budget": "enforceTokenBudget",
+    "htn_enabled": "htnEnabled",
+    "rollback_policy": "rollbackPolicy",
+    "strict_cwd": "strictCwd",
+    "use_worktree": "useWorktree",
+    "workflow_architecture": "workflowArchitecture",
+}
+
+
+def _canonical_keys(definition: dict[str, Any]) -> dict[str, Any]:
+    """Rename a field sent in snake_case, as ``max_iterations``, to camelCase.
+
+    The runner's type takes either spelling but refuses both in one object. Where
+    both are present the camelCase one is kept.
+    """
+    renamed = {_CANONICAL_KEYS.get(key, key): v for key, v in definition.items()}
+    return {key: definition.get(key, value) for key, value in renamed.items()}
+
+
 def _project_definition_to_columns(definition: dict[str, Any]) -> dict[str, Any]:
     """Project the canonical (camelCase) workflow onto typed ORM column kwargs.
 
     This is the ONE place camelCase->snake_case translation happens. It is
-    called from both create and update so the denormalized columns are always
-    a faithful derivation of ``definition`` and the two cannot drift.
+    called from both create and update, so web's own writes keep the two in step.
+    The runner writes only the columns: see :func:`_stored_definition`.
 
     ``name`` is intentionally not included here — it is required and handled by
     the callers directly so a missing/empty name is a hard validation error
@@ -131,7 +154,6 @@ def _project_definition_to_columns(definition: dict[str, Any]) -> dict[str, Any]
     columns: dict[str, Any] = {}
     for column, (canonical_key, default) in _COLUMN_SOURCES.items():
         value = definition.get(canonical_key, default)
-        # Honour explicit null on NOT NULL columns by substituting the default.
         if value is None and column in _NON_NULLABLE_COLUMN_DEFAULTS:
             value = _NON_NULLABLE_COLUMN_DEFAULTS[column]
         columns[column] = value
@@ -176,41 +198,40 @@ def _iso(value: datetime | None) -> str | None:
 def _columns_to_definition(workflow: UnifiedWorkflow) -> dict[str, Any]:
     """Reconstruct a canonical (camelCase) object from the typed columns.
 
-    Inverse of :func:`_project_definition_to_columns` — the single mapping is
-    reused so the two never disagree. Used as the read fallback for rows whose
-    ``definition`` blob is empty: rows that pre-date the ``definition`` column
-    (their data lives only in the typed columns) and any row written by a path
-    that bypasses this service. Without it those rows would read back as an
-    empty canonical object, dropping their name/steps/settings on every GET.
+    Inverse of :func:`_project_definition_to_columns`. The runner writes only the
+    columns, so they are all that some rows have.
     """
     canonical: dict[str, Any] = {"name": workflow.name}
-    for column, (canonical_key, _default) in _COLUMN_SOURCES.items():
-        canonical[canonical_key] = getattr(workflow, column)
+    for column, (canonical_key, default) in _COLUMN_SOURCES.items():
+        value = getattr(workflow, column)
+        canonical[canonical_key] = default if value is None else value
     return canonical
 
 
-def _model_to_response(workflow: UnifiedWorkflow) -> dict[str, Any]:
-    """Return the lossless canonical workflow for a stored row.
+def _stored_definition(workflow: UnifiedWorkflow) -> dict[str, Any]:
+    """The canonical workflow a row holds: its ``definition`` under its columns.
 
-    The response is the stored ``definition`` layered over a column-derived
-    reconstruction, then augmented with server-authoritative fields. Layering
-    ``definition`` on top of :func:`_columns_to_definition` means service-written
-    rows return their lossless blob verbatim (it wins key-for-key and carries the
-    ~24 fields that have no column), while pre-``definition`` rows (empty blob)
-    still return a faithful canonical object rebuilt from the typed columns —
-    without this fallback they would read back empty. Server fields overwrite any
-    stale copies in ``definition`` so the authoritative values always win.
+    The columns win because the runner updates them and leaves ``definition`` as it
+    was. ``definition`` adds the fields this model has no column for.
+    """
+    return {
+        **_canonical_keys(workflow.definition or {}),
+        **_columns_to_definition(workflow),
+    }
+
+
+def _model_to_response(workflow: UnifiedWorkflow) -> dict[str, Any]:
+    """Return the canonical workflow for a stored row.
+
+    The server-authoritative fields overwrite any stale copies in the stored
+    definition.
 
     Timestamps are surfaced in both camelCase (``createdAt``) and the
     ``modified_at`` casing the canonical TS type declares for last-modified.
     ``created_at`` / ``modified_at`` snake_case aliases are also included for
     consumers that read the legacy shape.
     """
-    # Reconstruct from columns, then overlay the lossless blob (blob wins where
-    # present; columns fill rows whose blob is empty). Copy so we never mutate
-    # the ORM-attached dict.
-    response: dict[str, Any] = _columns_to_definition(workflow)
-    response.update(workflow.definition or {})
+    response = _stored_definition(workflow)
 
     created_at = _iso(workflow.created_at)
     modified_at = _iso(workflow.updated_at)
@@ -272,7 +293,7 @@ class UnifiedWorkflowService:
     ) -> dict[str, Any]:
         """Create a new unified workflow from a canonical (camelCase) payload.
 
-        The full incoming object is stored verbatim in ``definition``; the
+        The full incoming object is stored in ``definition``; the
         typed columns are derived from it via
         :func:`_project_definition_to_columns`. Server-authoritative fields
         (``created_by_user_id``, ``project_id``, optional client-supplied
@@ -280,7 +301,7 @@ class UnifiedWorkflowService:
         """
         # Store the complete canonical object losslessly. Copy so later server
         # field handling never mutates the caller's dict.
-        definition: dict[str, Any] = dict(data)
+        definition = _canonical_keys(data)
         name = self._validate_name(definition)
 
         # Server-authoritative / non-canonical fields are routed to columns and
@@ -328,17 +349,16 @@ class UnifiedWorkflowService:
     ) -> dict[str, Any]:
         """Update a workflow by merging a canonical (camelCase) patch.
 
-        The incoming patch is shallow-merged into the stored ``definition``
-        (incoming top-level keys overwrite). The merged ``definition`` is
-        written back and ALL typed columns are re-derived from it via
-        :func:`_project_definition_to_columns`. Typed columns are never set
-        independently of ``definition`` so the two cannot drift.
+        The incoming patch is shallow-merged into the stored workflow
+        (incoming top-level keys overwrite). The result is written to
+        ``definition``, and ALL typed columns are re-derived from it via
+        :func:`_project_definition_to_columns`.
         """
         workflow = await self.repo.get_by_id(db, workflow_id)
         if not workflow:
             raise ValueError(f"Workflow not found: {workflow_id}")
 
-        patch: dict[str, Any] = dict(data)
+        patch = _canonical_keys(data)
 
         # Pull server-authoritative / non-canonical fields out of the patch.
         project_id_set = "projectId" in patch or "project_id" in patch
@@ -350,7 +370,7 @@ class UnifiedWorkflowService:
         # Shallow-merge the patch into the stored canonical definition. Assign a
         # fresh dict (not in-place mutation) so SQLAlchemy flags the JSONB column
         # dirty and persists the change.
-        merged: dict[str, Any] = dict(workflow.definition or {})
+        merged = _stored_definition(workflow)
         merged.update(patch)
 
         # Validate the post-merge name (a partial update must not erase it).
@@ -481,7 +501,7 @@ class UnifiedWorkflowService:
         if not original:
             raise ValueError(f"Workflow not found: {workflow_id}")
 
-        definition: dict[str, Any] = dict(original.definition or {})
+        definition = _stored_definition(original)
         # New row: drop the cloned id and bump the name.
         definition.pop("id", None)
         new_name = f"{original.name} (copy)"
@@ -530,6 +550,6 @@ class UnifiedWorkflowService:
         The whole exported object is treated as the canonical definition. The
         original id is dropped so a fresh row is created.
         """
-        definition: dict[str, Any] = dict(data)
+        definition = _canonical_keys(data)
         definition.pop("id", None)
         return await self.create_workflow(db, definition, user_id)

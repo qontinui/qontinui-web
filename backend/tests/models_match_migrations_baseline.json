@@ -109,40 +109,6 @@
     "index ix_runner_sessions_user_id btree (user_id): only in the migrations"
   ],
   "coord.devices": [
-    "column accept_remote_attach text: only in the migrations",
-    "column accept_remote_create text: only in the migrations",
-    "column agent_session_id uuid: only in the migrations",
-    "column capture_preview_count bigint: only in the migrations",
-    "column ci_reserved_gib integer: only in the migrations",
-    "column ci_runner_status: type is text in the migrations, character varying in the model",
-    "column claude_code_available boolean: only in the migrations",
-    "column derived_status: type is text in the migrations, character varying in the model",
-    "column health_url: type is text in the migrations, character varying in the model",
-    "column hostname: type is text in the migrations, character varying in the model",
-    "column last_capture_fallback_at timestamp with time zone: only in the migrations",
-    "column last_ip_address: type is text in the migrations, character varying in the model",
-    "column last_user_agent: type is text in the migrations, character varying in the model",
-    "column max_concurrent_ci_jobs integer: only in the migrations",
-    "column membership_autobind text: only in the migrations",
-    "column metadata jsonb: only in the migrations",
-    "column monitor_crop_count bigint: only in the migrations",
-    "column name: type is text in the migrations, character varying in the model",
-    "column os: type is text in the migrations, character varying in the model",
-    "column os_version: type is text in the migrations, character varying in the model",
-    "column reaped_at timestamp with time zone: only in the migrations",
-    "column renderer_memory_bytes bigint: only in the migrations",
-    "column renderer_reload_storming boolean: only in the migrations",
-    "column renderer_reload_total bigint: only in the migrations",
-    "column role: type is text in the migrations, character varying in the model",
-    "column served_commits_behind integer: only in the migrations",
-    "column served_git_sha text: only in the migrations",
-    "column served_git_sha_at timestamp with time zone: only in the migrations",
-    "column served_main_sha text: only in the migrations",
-    "column state: type is text in the migrations, character varying in the model",
-    "column tenant_id: NOT NULL in the migrations, NULL in the model",
-    "column ui_thread jsonb: only in the migrations",
-    "foreign key (agent_session_id) -> coord.agent_sessions.id ON DELETE SET NULL: only in the migrations",
-    "foreign key (tenant_id) -> coord.tenants.tenant_id ON DELETE RESTRICT: only in the migrations",
     "index coord_devices_live_idx btree (device_id) WHERE (reaped_at IS NULL): only in the migrations",
     "index devices_hostname_idx btree (hostname): only in the migrations",
     "index devices_last_heartbeat_idx btree (last_heartbeat): only in the migrations",
@@ -159,18 +125,10 @@
     "index ix_coord_devices_user_id btree (user_id): only in the model"
   ],
   "coord.test_targets": [
-    "column app_id: type is text in the migrations, character varying in the model",
     "index ix_test_targets_app btree (app_id): only in the migrations",
     "index ix_test_targets_tenant btree (tenant_id): only in the migrations"
   ],
-  "devenv.machines": [
-    "foreign key (environment_id) -> devenv.environments.id ON DELETE SET NULL: only in the migrations"
-  ],
-  "overview.pages": [
-    "column search_tsv: NULL in the migrations, NOT NULL in the model"
-  ],
   "project.action_executions": [
-    "column action_type: enum label 'wait': only in the migrations",
     "index ix_action_executions_action_type btree (action_type): only in the migrations",
     "index ix_action_executions_from_state btree (from_state): only in the migrations",
     "index ix_action_executions_parent_id btree (parent_id): only in the migrations",
@@ -221,9 +179,6 @@
     "index ix_project_annotations_screenshot_index btree (screenshot_index): only in the model"
   ],
   "project.app_deploy_state": [
-    "column app_id: type is text in the migrations, character varying(64) in the model",
-    "column deployed_sha: type is text in the migrations, character varying(40) in the model",
-    "column freshness: type is text in the migrations, character varying(16) in the model",
     "index ix_app_deploy_state_app_id btree (app_id): only in the migrations",
     "index ix_app_deploy_state_fresh_hosts btree (device_id) WHERE (freshness = 'fresh'::text): only in the migrations"
   ],
@@ -231,13 +186,9 @@
     "index ix_application_profiles_name btree (name): only in the migrations"
   ],
   "project.apps": [
-    "column app_id: type is text in the migrations, character varying in the model",
-    "column update_strategy: type is text in the migrations, character varying in the model",
     "index idx_apps_last_seen btree (last_seen_at_ms DESC): only in the migrations"
   ],
   "project.automation_input_events": [
-    "column created_at: type is timestamp with time zone in the migrations, timestamp without time zone in the model",
-    "column timestamp: type is timestamp with time zone in the migrations, timestamp without time zone in the model",
     "index ix_automation_input_events_id btree (id): only in the migrations",
     "index ix_automation_input_events_session_id btree (session_id): only in the migrations",
     "index ix_project_automation_input_events_id btree (id): only in the model",
@@ -374,7 +325,6 @@
     "index ix_project_discoveries_user_id btree (user_id): only in the model"
   ],
   "project.domain_knowledge": [
-    "column tags: type is jsonb in the migrations, json in the model",
     "index ix_domain_knowledge_content_embedding ivfflat (content_embedding vector_cosine_ops) WITH (lists='10'): only in the migrations",
     "index ix_domain_knowledge_project_id btree (project_id): only in the migrations",
     "index ix_project_domain_knowledge_project_id btree (project_id): only in the model"
@@ -736,11 +686,6 @@
     "index ix_recording_interactions_recording_id btree (recording_id): only in the migrations"
   ],
   "project.recording_pipeline_runs": [
-    "column command_type: type is text in the migrations, character varying in the model",
-    "column progress_message: type is text in the migrations, character varying in the model",
-    "column progress_pct: type is real in the migrations, double precision in the model",
-    "column progress_stage: type is text in the migrations, character varying in the model",
-    "column status: type is text in the migrations, character varying in the model",
     "index ix_project_recording_pipeline_runs_user_id btree (user_id): only in the model",
     "index ix_recording_pipeline_runs_user_id_created btree (user_id, created_at DESC): only in the migrations"
   ],
@@ -1077,7 +1022,6 @@
     "index ix_project_ui_bridge_exploration_sessions_project_id btree (project_id): only in the model"
   ],
   "project.ui_bridge_state_configs": [
-    "column discovery_result: type is jsonb in the migrations, json in the model",
     "index ix_project_ui_bridge_state_configs_project_id btree (project_id): only in the model",
     "index ix_ui_bridge_state_configs_project_id btree (project_id): only in the migrations"
   ],
@@ -1138,58 +1082,6 @@
     "unique ui_bridge_transitions_transition_id_key (transition_id): only in the migrations"
   ],
   "project.unified_workflows": [
-    "column acceptance_criteria text: only in the migrations",
-    "column agentic_steps: NULL in the migrations, NOT NULL in the model",
-    "column ai_reviewed boolean: only in the migrations",
-    "column approval_gate: NULL in the migrations, NOT NULL in the model",
-    "column auto_include_contexts: NULL in the migrations, NOT NULL in the model",
-    "column category: NULL in the migrations, NOT NULL in the model",
-    "column category: type is text in the migrations, character varying(100) in the model",
-    "column completion_prompts_first boolean: only in the migrations",
-    "column completion_steps: NULL in the migrations, NOT NULL in the model",
-    "column context_ids: NULL in the migrations, NOT NULL in the model",
-    "column cost_annotations text: only in the migrations",
-    "column dependency_graph text: only in the migrations",
-    "column description: NULL in the migrations, NOT NULL in the model",
-    "column description_embedding bytea: only in the migrations",
-    "column disabled_context_ids: NULL in the migrations, NOT NULL in the model",
-    "column enable_sweep: NULL in the migrations, NOT NULL in the model",
-    "column enforce_token_budget boolean: only in the migrations",
-    "column example_status text: only in the migrations",
-    "column flow_control_json text: only in the migrations",
-    "column generated_by_task_run_id: type is text in the migrations, character varying(255) in the model",
-    "column health_check_enabled: NULL in the migrations, NOT NULL in the model",
-    "column health_check_urls: NULL in the migrations, NOT NULL in the model",
-    "column htn_enabled boolean: only in the migrations",
-    "column htn_state_machine_path text: only in the migrations",
-    "column htn_ui_bridge_url text: only in the migrations",
-    "column is_favorite boolean: only in the migrations",
-    "column log_source_selection: NULL in the migrations, NOT NULL in the model",
-    "column log_watch_enabled: NULL in the migrations, NOT NULL in the model",
-    "column max_iterations: NULL in the migrations, NOT NULL in the model",
-    "column max_iterations: type is bigint in the migrations, integer in the model",
-    "column max_sweep_iterations: NULL in the migrations, NOT NULL in the model",
-    "column max_sweep_iterations: type is bigint in the migrations, integer in the model",
-    "column model: type is text in the migrations, character varying(100) in the model",
-    "column name: type is text in the migrations, character varying(255) in the model",
-    "column phase_timeouts_json text: only in the migrations",
-    "column preflight_check_enabled: NULL in the migrations, NOT NULL in the model",
-    "column provider: type is text in the migrations, character varying(100) in the model",
-    "column quality_report text: only in the migrations",
-    "column reflection_mode: NULL in the migrations, NOT NULL in the model",
-    "column rollback_policy text: only in the migrations",
-    "column setup_steps: NULL in the migrations, NOT NULL in the model",
-    "column source_content_hash text: only in the migrations",
-    "column source_file_path text: only in the migrations",
-    "column source_yaml text: only in the migrations",
-    "column stop_on_failure: NULL in the migrations, NOT NULL in the model",
-    "column strict_cwd boolean: only in the migrations",
-    "column sync_pending boolean: only in the migrations",
-    "column tags: NULL in the migrations, NOT NULL in the model",
-    "column timeout_seconds: type is bigint in the migrations, integer in the model",
-    "column tool_tags text: only in the migrations",
-    "column verification_steps: NULL in the migrations, NOT NULL in the model",
-    "column workflow_architecture text: only in the migrations",
     "foreign key (generated_by_task_run_id) -> project.task_runs.id ON DELETE SET NULL: only in the migrations",
     "index idx_uw_category btree (category): only in the migrations",
     "index idx_uw_example_status btree (example_status): only in the migrations",

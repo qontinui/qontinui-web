@@ -29,7 +29,7 @@ from datetime import datetime
 from uuid import UUID
 
 from qontinui_schemas.common import utc_now
-from sqlalchemy import Boolean, DateTime, String, text
+from sqlalchemy import Boolean, DateTime, Text, text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -54,7 +54,7 @@ class TestTarget(Base):
         doc="Runner device designated as a test host.",
     )
     app_id: Mapped[str] = mapped_column(
-        String,
+        Text,
         primary_key=True,
         nullable=False,
         doc="Application ID (app_id from project.apps registry).",

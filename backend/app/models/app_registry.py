@@ -18,7 +18,7 @@ not add that column (the runner derives the upstream ref from the tree's
 default branch), so it is not mapped here.
 """
 
-from sqlalchemy import BigInteger, Boolean, Float, String, Text
+from sqlalchemy import BigInteger, Boolean, Float, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -31,7 +31,7 @@ class App(Base):
     __table_args__ = ({"schema": "project"},)
 
     app_id: Mapped[str] = mapped_column(
-        String,
+        Text,
         primary_key=True,
         nullable=False,
         doc="Slug-style app id (matches the test_targets designation app_id).",
@@ -47,7 +47,7 @@ class App(Base):
 
     # ---- Fleet-fresh P1a config fields -------------------------------------
     update_strategy: Mapped[str] = mapped_column(
-        String,
+        Text,
         nullable=False,
         default="pull_only",
         doc="'pull_only' (keep source current) or 'pull_build' (pull, build, restart).",

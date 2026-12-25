@@ -33,7 +33,6 @@ from sqlalchemy import (
     FetchedValue,
     ForeignKey,
     Integer,
-    String,
     Text,
     text,
 )
@@ -75,20 +74,20 @@ class Device(Base):
     )
 
     name: Mapped[str] = mapped_column(
-        String,
+        Text,
         nullable=False,
         comment="Human-readable device name (absorbed from auth.runners.name).",
     )
 
     hostname: Mapped[str] = mapped_column(
-        String,
+        Text,
         nullable=False,
         index=True,
         comment="Hostname the device is reachable at (not unique).",
     )
 
-    os: Mapped[str | None] = mapped_column(String, nullable=True)
-    os_version: Mapped[str | None] = mapped_column(String, nullable=True)
+    os: Mapped[str | None] = mapped_column(Text, nullable=True)
+    os_version: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     port: Mapped[int | None] = mapped_column(
         Integer,
@@ -120,7 +119,7 @@ class Device(Base):
 
     # ---- Liveness (Row-9 Phase 3 — from coord.machines) -------------------
     state: Mapped[str] = mapped_column(
-        String,
+        Text,
         nullable=False,
         index=True,
         comment="healthy | degraded | partitioned | abandoned",
@@ -130,7 +129,7 @@ class Device(Base):
         nullable=False,
         server_default=text("now()"),
     )
-    health_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    health_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_probe_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -143,7 +142,7 @@ class Device(Base):
 
     # ---- Runner-side derived status (absorbed from auth.runners) -----------
     derived_status: Mapped[str] = mapped_column(
-        String,
+        Text,
         nullable=False,
         server_default=text("'offline'"),
         comment="healthy | unhealthy | offline",
@@ -171,7 +170,7 @@ class Device(Base):
     )
 
     # ---- Capacity (fleet Phase 1 budget columns — from coord.machines) -----
-    role: Mapped[str | None] = mapped_column(String, nullable=True)
+    role: Mapped[str | None] = mapped_column(Text, nullable=True)
     cpu_cores: Mapped[int | None] = mapped_column(Integer, nullable=True)
     memory_gb: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # ``disk_total_gb`` + ``disk_reserved_gb`` are BIGINT in the migration
@@ -199,7 +198,7 @@ class Device(Base):
 
     # ---- CI Runner capability (Phase 4c self-hosted CI runners) -------------
     ci_runner_status: Mapped[str | None] = mapped_column(
-        String,
+        Text,
         nullable=True,
         comment="idle | busy | offline — NULL when the device has no CI runner.",
     )
@@ -281,8 +280,8 @@ class Device(Base):
     paired_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    last_ip_address: Mapped[str | None] = mapped_column(String, nullable=True)
-    last_user_agent: Mapped[str | None] = mapped_column(String, nullable=True)
+    last_ip_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_user_agent: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # ---- Relationships -----------------------------------------------------
     user = relationship("User", back_populates="devices")
