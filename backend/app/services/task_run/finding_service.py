@@ -5,9 +5,11 @@ Handles syncing, querying, updating, and user responses
 for findings detected during task runs.
 """
 
+import json
 from uuid import UUID
 
 import structlog
+from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.task_run import (
@@ -46,7 +48,7 @@ class TaskRunFindingService:
         batch: TaskRunFindingsBatch,
     ) -> list[TaskRunFindingResponse]:
         """
-        Sync a batch of findings (create or update based on signature_hash).
+        Sync a batch of findings (create or update by signature_hash, then by id).
 
         Args:
             db: Database session
@@ -65,6 +67,15 @@ class TaskRunFindingService:
                 existing = await self.finding_repo.get_finding_by_signature(
                     db, task_run_id, finding_data.signature_hash
                 )
+            if existing is None and finding_data.id:
+                existing = await self.finding_repo.get_finding_by_id(
+                    db, finding_data.id
+                )
+                if existing and existing.task_run_id != str(task_run_id):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"Finding {finding_data.id} belongs to another task run",
+                    )
 
             if existing:
                 # Update existing finding
@@ -77,8 +88,8 @@ class TaskRunFindingService:
             else:
                 # Create new finding
                 finding = TaskRunFinding(
-                    id=finding_data.id,
-                    task_run_id=task_run_id,
+                    id=str(finding_data.id) if finding_data.id else None,
+                    task_run_id=str(task_run_id),
                     category=FindingCategory(finding_data.category),
                     severity=FindingSeverity(finding_data.severity),
                     status=FindingStatus(finding_data.status),
@@ -94,7 +105,11 @@ class TaskRunFindingService:
                     detected_in_session=finding_data.detected_in_session,
                     needs_input=finding_data.needs_input,
                     question=finding_data.question,
-                    input_options=finding_data.input_options,
+                    input_options=(
+                        None
+                        if finding_data.input_options is None
+                        else json.dumps(finding_data.input_options)
+                    ),
                 )
                 created = await self.finding_repo.create_finding(db, finding)
                 results.append(model_to_finding_response(created))
@@ -169,7 +184,7 @@ class TaskRunFindingService:
             Updated TaskRunFindingResponse or None if not found
         """
         finding = await self.finding_repo.get_finding_by_id(db, finding_id)
-        if not finding or finding.task_run_id != task_run_id:
+        if not finding or finding.task_run_id != str(task_run_id):
             return None
 
         if update_data.status:
@@ -216,7 +231,7 @@ class TaskRunFindingService:
             Updated TaskRunFindingResponse or None if not found
         """
         finding = await self.finding_repo.get_finding_by_id(db, finding_id)
-        if not finding or finding.task_run_id != task_run_id:
+        if not finding or finding.task_run_id != str(task_run_id):
             return None
 
         finding.user_response = response
