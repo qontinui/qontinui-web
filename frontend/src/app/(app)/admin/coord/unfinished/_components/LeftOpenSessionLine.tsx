@@ -16,13 +16,17 @@ import { clockTime, sinceWhen } from "../_lib/words";
 import { OpenTabLine } from "./OpenTabLine";
 
 function finishFact(
-  { finished, statusSince }: LeftOpenSession,
+  { finished, statusSince, held }: LeftOpenSession,
   now: number
 ): string {
   if (finished === undefined) {
     return "whether it still reads finished is not known";
   }
-  if (!finished) return "finish taken back";
+  if (!finished) {
+    return held?.reasons?.includes("coord_not_finished")
+      ? "not finished as coord reads it"
+      : "finish taken back";
+  }
   const at = clockTime(statusSince, now);
   return at === null ? "finish time not known" : `finished ${at}`;
 }

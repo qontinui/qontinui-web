@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computer, NOW, sessions } from "../__tests__/leftOpen";
+import { firstSentence } from "./firstSentence";
 import type { LeftOpenRead } from "./leftOpenRead";
 import {
   closedWorkState,
@@ -61,6 +62,32 @@ describe("the open tabs without those that were closed from here", () => {
         { computer: { leftOpen: 2 }, sessions: [{ name: "unsent_text 2" }] },
       ],
     });
+  });
+
+  it("leave a pile as coord counted it", () => {
+    const read: LeftOpenRead = {
+      ...OK,
+      computers: [computer("nawa", { leftOpen: 6, overADay: 6 })],
+      sessions: sessions(6, "nawa", ["unsent_text"]),
+    };
+    const state = leftOpenState(
+      { read, readAt: NOW, error: null },
+      new Set(),
+      NOW
+    );
+    const left = withoutClosed(state, ({ name }) => name === "unsent_text 1");
+    if (left.kind !== "read") throw new Error("not read");
+    const [view] = left.computers;
+    expect(view?.computer.leftOpen).toBe(6);
+    expect(view?.sessions).toHaveLength(5);
+    const said = firstSentence({
+      leftOpen: left,
+      closedWork: { kind: "reading" },
+      resuming: "on",
+      ownership: "read",
+      now: NOW,
+    });
+    expect(said.headline).toContain("6 sessions");
   });
 
   it("are as unread as they were", () => {

@@ -53,14 +53,14 @@ export interface Computer {
   lastClosedAt: string | null | undefined;
   closing: Closing | undefined;
   /**
-   * What switched closing off, in its runner's own word; null = closing is not
-   * off, or its runner named nothing.
+   * What switched closing off or paused it, in its runner's own word; null =
+   * neither is the case, or its runner named nothing.
    */
   closingSource: string | null | undefined;
   /** Since when closing is paused or off; null while it is neither. */
   closingSince: string | null | undefined;
   overADay: number | undefined;
-  /** The reason word that holds most of `overADay`; null = none reported. */
+  /** The most common reason word among `overADay`; null = none reported. */
   overADayTopReason: string | null | undefined;
   /** Null = no alarm is open for this computer. */
   alarm: Alarm | null | undefined;

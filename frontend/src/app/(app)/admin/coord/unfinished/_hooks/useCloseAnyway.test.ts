@@ -19,4 +19,13 @@ describe("the order that speaks about a session", () => {
     const moved = { ...TAB, deviceId: "id-of-nilan" };
     expect(attemptFor(closed(TAB), moved)).toBeUndefined();
   });
+
+  it("says on the new computer's line why nothing was closed", () => {
+    const moved = { ...TAB, deviceId: "id-of-nilan" };
+    const state = { kind: "not_closed" as const, text: "Not closed: moved." };
+    const attempts = new Map<string, CloseAttempt>([
+      [TAB.sessionId, { session: TAB, checked: moved, state }],
+    ]);
+    expect(attemptFor(attempts, moved)?.state).toBe(state);
+  });
 });

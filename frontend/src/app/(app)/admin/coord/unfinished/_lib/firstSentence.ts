@@ -143,11 +143,11 @@ function oldPile({ computer, closing, own }: ComputerView, now: number) {
   }
   const { overADayTopReason: word } = computer;
   if (word === undefined) {
-    return `${open} What holds most of them could not be read.`;
+    return `${open} The most common reason could not be read.`;
   }
   if (word === null) return `${open} No reason was reported.`;
   const reason = heldReason(word);
-  return `${open} Most of them are sessions ${reason.counted}. ${whoEnds(reason, own)}`;
+  return `${open} The most common reason: sessions ${reason.counted}. ${whoEnds(reason, own)}`;
 }
 
 /** What only the reader can do about closing on one of their own computers. */

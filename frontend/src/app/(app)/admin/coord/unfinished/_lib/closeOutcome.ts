@@ -144,7 +144,7 @@ export function objectionToClosing(
   if (current.finished === undefined) return unchecked;
   if (current.deviceId !== shown.deviceId) {
     return notClosed(
-      "it is on another computer now. Look again before you close it."
+      `it is no longer on ${shown.hostname}. Look again before you close it.`
     );
   }
   if (!sameStatus(current, shown)) {

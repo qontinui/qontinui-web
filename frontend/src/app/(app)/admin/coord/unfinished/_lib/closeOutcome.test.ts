@@ -184,7 +184,7 @@ describe("looking once more before the order goes out", () => {
       objectionToClosing(fresh({ deviceId: "id-of-nilan" }), TAB)
     ).toMatchObject({
       kind: "not_closed",
-      text: expect.stringContaining("it is on another computer now"),
+      text: expect.stringContaining("it is no longer on "),
     });
   });
 

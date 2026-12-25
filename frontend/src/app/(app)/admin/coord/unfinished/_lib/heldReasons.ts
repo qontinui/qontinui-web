@@ -167,6 +167,8 @@ const SWITCH_IT_ON = {
   endedByForOthers: "Only its owner can switch it on again.",
 };
 
+/** What paused closing: a close that ended something. */
+export const FALSE_CLOSE = "false_close";
 /** What paused closing when it was not a close that ended something. */
 export const MEMORY_UNREADABLE = "memory_unreadable";
 export const NO_MEMORY =
@@ -187,6 +189,9 @@ const STOPPED_BY: Readonly<Record<string, Partial<HeldReason>>> = {
     endedBy: HOURLY_JOB,
     endedByForOthers: undefined,
     counted: "held because the settings file there cannot be read",
+  },
+  [`closing_paused:${FALSE_CLOSE}`]: {
+    says: "Closing is paused: a tab was closed there with work left",
   },
   [`closing_paused:${MEMORY_UNREADABLE}`]: {
     says: `Closing is paused: ${NO_MEMORY}`,
