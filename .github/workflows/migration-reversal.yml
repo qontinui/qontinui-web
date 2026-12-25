@@ -253,29 +253,16 @@ jobs:
           tools: git
           pg-major: '${{ env.PG_MAJOR }}'
 
-      # qontinui (a path-dep) pulls torch — large enough to overflow runner disk.
-      - name: Free disk space
-        id: free_disk
-        if: runner.environment == 'github-hosted'
-        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
-        with:
-          tool-cache: false
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: false
-          swap-storage: false
-
-      # Backend's pyproject.toml has path-deps on sibling repos; actions/checkout
-      # refuses `path:` outside the workspace, so clone them to the parent dir
-      # (mirrors backend-ci.yml).
+      # backend/pyproject.toml path-depends on qontinui-schemas; actions/checkout
+      # refuses `path:` outside the workspace, so clone to the parent dir
+      # (mirrors backend-ci.yml, cloud-control's pin included).
       - name: Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)
         id: siblings
         run: |
           cd "$GITHUB_WORKSPACE/.."
+          rm -rf qontinui-schemas
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
-          git clone --depth 1 https://github.com/jspinak/qontinui.git
-          git clone --depth 1 https://github.com/qontinui/qontinui-cloud-control.git
+          bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
       - name: Set up Python
         id: setup_python
@@ -825,7 +812,6 @@ jobs:
           DECLARE_JOB: reverse
           SETUP_STEPS: |
             Self-hosted: host provisioned|${{ steps.host_provisioned.outcome }}|${{ steps.host_provisioned.conclusion }}
-            Free disk space|${{ steps.free_disk.outcome }}|${{ steps.free_disk.conclusion }}
             Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)|${{ steps.siblings.outcome }}|${{ steps.siblings.conclusion }}
             Set up Python|${{ steps.setup_python.outcome }}|${{ steps.setup_python.conclusion }}
             Install postgresql-client|${{ steps.apt_psql.outcome }}|${{ steps.apt_psql.conclusion }}
@@ -1211,28 +1197,15 @@ jobs:
           fi
           echo "Tree is the pure base $BASE_TIP."
 
-      # qontinui (a path-dep) pulls torch — large enough to overflow runner disk.
-      - name: Free disk space
-        id: free_disk
-        if: runner.environment == 'github-hosted' && env.MRT_DOC_ONLY != '1'
-        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
-        with:
-          tool-cache: false
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: false
-          swap-storage: false
-
       # Same sibling path-deps as `reverse` (mirrors backend-ci.yml).
       - name: Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)
         id: siblings
         if: env.MRT_DOC_ONLY != '1'
         run: |
           cd "$GITHUB_WORKSPACE/.."
+          rm -rf qontinui-schemas
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
-          git clone --depth 1 https://github.com/jspinak/qontinui.git
-          git clone --depth 1 https://github.com/qontinui/qontinui-cloud-control.git
+          bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
       # Resolves the BASE's lock: the tree was switched above.
       - name: Install dependencies
@@ -2407,7 +2380,6 @@ jobs:
           SETUP_STEPS: |
             Self-hosted: host provisioned|${{ steps.host_provisioned.outcome }}|${{ steps.host_provisioned.conclusion }}
             Set up Python|${{ steps.setup_python.outcome }}|${{ steps.setup_python.conclusion }}
-            Free disk space|${{ steps.free_disk.outcome }}|${{ steps.free_disk.conclusion }}
             Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)|${{ steps.siblings.outcome }}|${{ steps.siblings.conclusion }}
             Install postgresql-client|${{ steps.apt_psql.outcome }}|${{ steps.apt_psql.conclusion }}
           VERDICT_STEPS: |

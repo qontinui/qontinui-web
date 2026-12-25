@@ -164,29 +164,15 @@ jobs:
         with:
           tools: git curl python3
 
-      # qontinui (a path-dep) pulls torch from pytorch-cu128; the wheels
-      # overflow the runner's default disk without this.
-      - name: Free disk space
-        id: free_disk
-        if: runner.environment == 'github-hosted'
-        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
-        with:
-          tool-cache: false
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: false
-          swap-storage: false
-
-      # backend/pyproject.toml has path-deps on sibling repos, which
+      # backend/pyproject.toml has a path-dep on qontinui-schemas, which
       # actions/checkout cannot place outside the workspace.
       - name: Checkout sibling repos
         id: siblings
         run: |
           cd "$GITHUB_WORKSPACE/.."
+          rm -rf qontinui-schemas
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
-          git clone --depth 1 https://github.com/jspinak/qontinui.git
-          git clone --depth 1 https://github.com/qontinui/qontinui-cloud-control.git
+          bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
       - name: Set up Python
         id: setup_python
@@ -635,7 +621,6 @@ jobs:
           DECLARE_JOB: Recall eval (report only)
           SETUP_STEPS: |
             Self-hosted: host provisioned|${{ steps.host_provisioned.outcome }}|${{ steps.host_provisioned.conclusion }}
-            Free disk space|${{ steps.free_disk.outcome }}|${{ steps.free_disk.conclusion }}
             Checkout sibling repos|${{ steps.siblings.outcome }}|${{ steps.siblings.conclusion }}
             Set up Python|${{ steps.setup_python.outcome }}|${{ steps.setup_python.conclusion }}
             Install Poetry|${{ steps.poetry_install.outcome }}|${{ steps.poetry_install.conclusion }}

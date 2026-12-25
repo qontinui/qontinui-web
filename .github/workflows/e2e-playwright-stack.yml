@@ -254,7 +254,7 @@ jobs:
           pg-major: 16
 
       # Both backend pyproject.toml and frontend package.json have path
-      # deps on these five sibling repos. Without this clone, `pip
+      # deps on these sibling repos (cloud-control at its pin). Without this clone, `pip
       # install -e .` and `npm ci` fail with ENOENT.
       - name: Clone sibling dependencies
         id: siblings
@@ -264,21 +264,21 @@ jobs:
           set -euo pipefail
           for spec in \
             "qontinui/qontinui-schemas" \
-            "qontinui/qontinui" \
             "qontinui/ui-bridge" \
             "qontinui/qontinui-workflow-ui" \
             "qontinui/qontinui-workflow-utils" \
             "qontinui/qontinui-navigation" \
-            "qontinui/qontinui-cloud-control" \
           ; do
             repo_name="${spec#*/}"
             target="../${repo_name}"
             echo "::group::Cloning ${spec} → ${target}"
+            rm -rf "${target}"
             git clone --depth 1 \
               "https://x-access-token:${GH_TOKEN}@github.com/${spec}.git" \
               "${target}"
             echo "::endgroup::"
           done
+          bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 
       - name: Set up Python
         id: setup_python

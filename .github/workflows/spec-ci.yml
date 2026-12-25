@@ -231,25 +231,16 @@ jobs:
 
       # ── Backend stack (hermetic) ─────────────────────────────────────────
 
-      # backend/pyproject.toml has path deps on ../../qontinui-schemas and
-      # ../../qontinui; qontinui-cloud-control is installed editable. Same
+      # backend/pyproject.toml has a path dep on ../../qontinui-schemas;
+      # qontinui-cloud-control is installed editable, at its pin. Same
       # clone set as e2e-tests.yml's backend-tests job.
       - name: Clone backend Python sibling deps
         id: siblings
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          for spec in \
-            "qontinui/qontinui-schemas" \
-            "qontinui/qontinui" \
-            "qontinui/qontinui-cloud-control" \
-          ; do
-            repo_name="${spec#*/}"
-            git clone --depth 1 \
-              "https://x-access-token:${GH_TOKEN}@github.com/${spec}.git" \
-              "../${repo_name}"
-          done
+          rm -rf ../qontinui-schemas
+          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git ../qontinui-schemas
+          bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 
       - name: Set up Python
         id: setup_python

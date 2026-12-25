@@ -30,6 +30,14 @@ on:
       # most likely to break the image — and the frontend half redeploys on
       # every push regardless, so the two halves would drift silently.
       - 'frontend/cloud-control.pin'
+      # Its copy for the runner's CI lane and its reader:
+      # tests/test_cloud_control_pin.py fails when the copy differs.
+      - '.github/sibling-pins.conf'
+      - '.github/scripts/cloud-control-pin.sh'
+      # Files that test scans and no entry here already covers.
+      - '.qontinui/ci.toml'
+      - '.github/workflows/coord-repair.yml'
+      - '.github/workflows/deploy-web.yml'
       # The frontend interfaces that tests/test_coord_down_envelope_contract.py
       # reads as the contract for the hand-written coord-down fallback
       # envelopes. A frontend-only commit adding a REQUIRED property is exactly
@@ -190,10 +198,10 @@ on:
       - '.github/scripts/harness-diff-guard.sh'
       - '.github/workflows/memory-recall-eval.yml'
   # Nightly run with NO path filter. The "Check OpenAPI snapshot is up to date"
-  # step regenerates the snapshot with the sibling repos installed — notably
-  # qontinui-cloud-control, which is git-cloned + `pip install -e`'d in the test
-  # job but lives OUTSIDE backend/**. A cloud-control (or other sibling) route
-  # change therefore never triggers the path-filtered PR/push runs above, so it
+  # step regenerates the snapshot with the sibling repos installed.
+  # qontinui-cloud-control is pinned, but qontinui-schemas is cloned at its
+  # default branch and lives OUTSIDE backend/**. A schemas change that moves
+  # the snapshot therefore never triggers the path-filtered PR/push runs above, so it
   # would SILENTLY stale the committed openapi-schema.json that coord's
   # external-surface observer reads as the api's declared-route source. The
   # nightly run makes that drift loud (the drift-check fails) instead of silent.
@@ -299,11 +307,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # Backend's pyproject.toml has path-deps on sibling repos
-      # (qontinui-schemas, qontinui). actions/checkout@v5 refuses
-      # `path:` outside the workspace, so clone them via git directly.
-      # qontinui-cloud-control is now AGPL/public — plain clone so the test
-      # harness can side-effect-import it (see backend/tests/conftest.py).
+      # backend/pyproject.toml has one path-dep, qontinui-schemas, and the test
+      # harness side-effect-imports qontinui-cloud-control (see
+      # backend/tests/conftest.py). actions/checkout refuses `path:` outside
+      # the workspace, so both are cloned via git. cloud-control comes at
+      # frontend/cloud-control.pin, the commit that ships. The step's name
+      # still lists the `qontinui` core repo, which nothing reads and which is
+      # no longer cloned: run records and tests key on the name.
       # The `rm -rf` predates this job's move to ubuntu-latest, where the
       # workspace is fresh per run and the clones cannot be stale. It is kept
       # deliberately: it costs nothing on a clean runner and is what makes the
@@ -314,10 +324,9 @@ jobs:
         id: siblings
         run: |
           cd "$GITHUB_WORKSPACE/.."
-          rm -rf qontinui-schemas qontinui qontinui-cloud-control
+          rm -rf qontinui-schemas qontinui-cloud-control
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
-          git clone --depth 1 https://github.com/jspinak/qontinui.git
-          git clone --depth 1 https://github.com/qontinui/qontinui-cloud-control.git
+          bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
       - name: Set up Python
         id: setup_python
@@ -614,35 +623,21 @@ jobs:
           tools: git curl python3
           pg-major: 16
 
-      # qontinui (a path-dep) pulls in torch from pytorch-cu128 — wheels
-      # are large enough to overflow the runner's default disk. Remove
-      # preinstalled SDKs/runtimes that this workflow doesn't use.
-      - name: Free disk space
-        id: free_disk
-        if: runner.environment == 'github-hosted'
-        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
-        with:
-          tool-cache: false
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: false
-          swap-storage: false
-
-      # Backend's pyproject.toml has path-deps on sibling repos
-      # (qontinui-schemas, qontinui). actions/checkout@v5 refuses
-      # `path:` outside the workspace, so clone them via git directly.
-      # qontinui-cloud-control is now AGPL/public — plain clone so the test
-      # harness can side-effect-import it (see backend/tests/conftest.py).
+      # backend/pyproject.toml has one path-dep, qontinui-schemas, and the test
+      # harness side-effect-imports qontinui-cloud-control (see
+      # backend/tests/conftest.py). actions/checkout refuses `path:` outside
+      # the workspace, so both are cloned via git. cloud-control comes at
+      # frontend/cloud-control.pin, the commit that ships. The step's name
+      # still lists the `qontinui` core repo, which nothing reads and which is
+      # no longer cloned: run records and tests key on the name.
       - name: Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)
         id: siblings
         run: |
           cd "$GITHUB_WORKSPACE/.."
           # The self-hosted workspace parent persists between jobs.
-          rm -rf qontinui-schemas qontinui qontinui-cloud-control
+          rm -rf qontinui-schemas qontinui-cloud-control
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
-          git clone --depth 1 https://github.com/jspinak/qontinui.git
-          git clone --depth 1 https://github.com/qontinui/qontinui-cloud-control.git
+          bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
       # The pinned fleet-noun vocabulary (fleet-nouns.pin.toml) for
       # backend/tests/test_fleet_nouns_ratchet.py and the frontend rule's
@@ -1448,7 +1443,6 @@ jobs:
           DECLARE_JOB: Run Tests (shard ${{ matrix.shard }}/10)
           SETUP_STEPS: |
             Self-hosted: host provisioned|${{ steps.host_provisioned.outcome }}|${{ steps.host_provisioned.conclusion }}
-            Free disk space|${{ steps.free_disk.outcome }}|${{ steps.free_disk.conclusion }}
             Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)|${{ steps.siblings.outcome }}|${{ steps.siblings.conclusion }}
             Set up Python|${{ steps.setup_python.outcome }}|${{ steps.setup_python.conclusion }}
             Install Poetry|${{ steps.poetry_install.outcome }}|${{ steps.poetry_install.conclusion }}
@@ -1560,10 +1554,9 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE/.."
           # The self-hosted workspace parent persists between jobs.
-          rm -rf qontinui-schemas qontinui qontinui-cloud-control
+          rm -rf qontinui-schemas qontinui-cloud-control
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
-          git clone --depth 1 https://github.com/jspinak/qontinui.git
-          git clone --depth 1 https://github.com/qontinui/qontinui-cloud-control.git
+          bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
       - name: Set up Python
         id: setup_python
@@ -1912,14 +1905,7 @@ jobs:
         id: cloudcontrol
         working-directory: ${{ github.workspace }}
         run: |
-          PIN_FILE=frontend/cloud-control.pin
-          if [ ! -f "$PIN_FILE" ]; then
-            echo "::error::$PIN_FILE is missing — the composed backend cannot be pinned"; exit 1
-          fi
-          SHA=$(grep -vE '^\s*(#|$)' "$PIN_FILE" | head -n1 | tr -d '[:space:]')
-          if [ -z "$SHA" ]; then
-            echo "::error::$PIN_FILE has no pin line"; exit 1
-          fi
+          SHA="$(bash .github/scripts/cloud-control-pin.sh)"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "qontinui-cloud-control pin = $SHA"
 
