@@ -135,11 +135,11 @@ describe("TwinFidelityHeader", () => {
     const el = header();
     // Each stat is a dt (label) then a dd (value) in DOM order.
     expect(el).toHaveTextContent("observability rate77%");
-    expect(el).toHaveTextContent("blind sub-spaces3");
+    expect(el).toHaveTextContent("blind, of 13 self-checked3");
     expect(el).toHaveTextContent("honesty violations2");
-    expect(el).toHaveTextContent("stale evidence1");
+    expect(el).toHaveTextContent("stale-evidence violations1");
     // Phase 4b serves an unsampled decision class as null, never 0.
-    expect(el).toHaveTextContent("stale at decisionUNKNOWN");
+    expect(el).toHaveTextContent("stale-at-decision violationsUNKNOWN");
     // As of its read, not "now": the number does not grow while the page
     // stays open. And it is coord's own number.
     const age = screen.getByTestId("digital-twin-fidelity-age");
@@ -174,6 +174,120 @@ describe("TwinFidelityHeader", () => {
       "report 3m old as of its read (from its computed_at)"
     );
     expect(age).toHaveAttribute("data-age-source", "computed_at");
+  });
+});
+
+/** A served report with `verdict`'s fields. */
+function serve(verdict: Record<string, unknown>) {
+  state.raw = {
+    data: {
+      subspace: "twin_fidelity",
+      tool: "coord_query_twin_fidelity",
+      verdict: { total: 13, observability_rate: 0.77, ...verdict },
+    },
+    isLoading: false,
+    isError: false,
+    error: null,
+    errorUpdatedAt: 0,
+  } as typeof state.raw;
+}
+
+/** The label of the stat whose label starts with `start`. */
+function statLabel(start: string): string {
+  const found = [...header().querySelectorAll("dt")]
+    .map((dt) => dt.textContent ?? "")
+    .filter((text) => text.startsWith(start));
+  expect(found).toHaveLength(1);
+  return found[0]!;
+}
+
+describe("TwinFidelityHeader names what is behind its counts", () => {
+  it("names the parts behind the honesty violations, in the report's order", () => {
+    serve({
+      honesty_violations: 3,
+      subspaces: [
+        { subspace: "schema", honest: true },
+        { subspace: "merge_train", honest: false },
+        { subspace: "config", honest: false },
+        // coord's decision sample counts there too.
+        { subspace: "decision", honest: false },
+        // Not judged, so no violation, whatever its `honest` says.
+        { subspace: "deps", honest: false, honesty_evaluated: false },
+      ],
+    });
+    render(<TwinFidelityHeader />);
+    expect(statLabel("honesty")).toBe(
+      "honesty violations: merge train, config, decision"
+    );
+  });
+
+  it("names the one violation and no honest part", () => {
+    serve({
+      honesty_violations: 1,
+      subspaces: [
+        { subspace: "config", honest: false },
+        { subspace: "schema", honest: true },
+      ],
+    });
+    render(<TwinFidelityHeader />);
+    expect(statLabel("honesty")).toBe("honesty violations: config");
+    expect(header()).not.toHaveTextContent(/schema/i);
+  });
+
+  it("names none when the report's rows do not add up to its count, or there are no violations", () => {
+    const subspaces = [{ subspace: "config", honest: false }];
+    for (const honesty_violations of [2, 0]) {
+      serve({ honesty_violations, subspaces });
+      const { unmount } = render(<TwinFidelityHeader />);
+      expect(statLabel("honesty")).toBe("honesty violations");
+      unmount();
+    }
+  });
+
+  it("names the parts behind the self-check's blind count to an operator, and only the count while presenting", () => {
+    serve({
+      blind_count: 2,
+      subspaces: [
+        { subspace: "infra", observed: false },
+        { subspace: "schema", observed: true },
+        { subspace: "scheduler_trace", observed: false },
+        // Not said either way, so not named blind.
+        { subspace: "deps" },
+        // coord's decision sample is in no blind count, unobserved or not.
+        { subspace: "decision", observed: false },
+      ],
+    });
+    const { unmount } = render(<TwinFidelityHeader />);
+    expect(statLabel("blind")).toBe(
+      "blind, of 13 self-checked: infra, scheduler trace"
+    );
+    unmount();
+    renderInPresentationMode(<TwinFidelityHeader />);
+    expect(statLabel("blind")).toBe("blind, of 13 self-checked");
+  });
+
+  it("names no blind part when the rows do not add up to the count", () => {
+    serve({
+      blind_count: 2,
+      subspaces: [{ subspace: "infra", observed: false }],
+    });
+    render(<TwinFidelityHeader />);
+    expect(statLabel("blind")).toBe("blind, of 13 self-checked");
+  });
+
+  it("says what the blind count covers when the report gives no total", () => {
+    serve({ total: undefined, blind_count: 3 });
+    render(<TwinFidelityHeader />);
+    expect(statLabel("blind")).toBe("blind in the self-check");
+  });
+
+  it("holds no trend line, which it had nothing to say in", () => {
+    serve({ blind_count: 3 });
+    const { unmount } = render(<TwinFidelityHeader />);
+    expect(header()).not.toHaveTextContent(/trend/i);
+    unmount();
+    renderInPresentationMode(<TwinFidelityHeader />);
+    expect(header()).not.toHaveTextContent(/trend/i);
   });
 });
 

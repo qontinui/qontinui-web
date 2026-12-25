@@ -84,7 +84,12 @@ from pathlib import Path
 #: 740 (from 753), the post-merge follow-up of qontinui-web#2001 (adopts
 #: #2155): ``runs_drift`` moved to ``refusal_error``, and the unmounted
 #: ``rag_export`` route module was deleted.
-BASELINE = 740
+#: 739 (from 740), plan 2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-
+#: multi-bound-device-cannot-scope-its-plans: the missing-``tenant_id`` 401 of
+#: ``GET /devices/me`` moved into ``DeviceTokenContext.tenant_claim`` and is now
+#: built with ``refusal_error``. A conversion. (The malformed-``tenant_id`` 401
+#: the same change adds beside it is typed from the start, so it never counts.)
+BASELINE = 739
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

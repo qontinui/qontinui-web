@@ -114,7 +114,6 @@ export const deferredFeedbackTutorial: Tutorial = {
         "Each card shows the iteration number, risk level badge, confidence percentage, and the question text.",
       targetElement: {
         selector: '[role="tab"][value="decisions"]',
-        highlightType: "spotlight",
         position: "bottom",
         allowInteraction: true,
         scrollIntoView: true,

@@ -29,7 +29,8 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoordPlanRow } from "@/components/admin/coord/planStatus";
@@ -57,6 +58,8 @@ const state = vi.hoisted(() => ({
   duplicates: [] as string[],
   /** Every draft the page handed the (mocked) Ask the Twin panel. */
   askDrafts: [] as string[],
+  /** How often the (mocked) panel took up a request to bring the focus to it. */
+  askFocusRequests: 0,
 }));
 
 vi.mock("./_hooks/useDigitalTwinSubspaces", () => ({
@@ -134,11 +137,27 @@ vi.mock("@qontinui/ui-bridge/react", () => ({
 // Panels no transition drives and no `id` criterion names: coord's catalog,
 // and the runner-only Ask the Twin and UI Bridge panels (Spec CI runs with no
 // connected runner).
-vi.mock("./_components/TwinCatalog", () => ({ TwinCatalog: () => null }));
+vi.mock("./_components/TwinCatalog", () => ({
+  TwinCatalog: () => <div data-testid="catalog-stand-in" />,
+}));
 vi.mock("./_components/AskTheTwin", () => ({
-  AskTheTwin: ({ draft }: { draft?: string | null }) => {
+  AskTheTwin: function AskTheTwinStandIn({
+    draft,
+    focusRequested,
+    onFocusHandled,
+  }: {
+    draft?: string | null;
+    focusRequested?: boolean;
+    onFocusHandled?: () => void;
+  }) {
     if (draft) state.askDrafts.push(draft);
-    return null;
+    // One-shot, as the real panel takes it up.
+    useEffect(() => {
+      if (!focusRequested) return;
+      state.askFocusRequests += 1;
+      onFocusHandled?.();
+    }, [focusRequested, onFocusHandled]);
+    return <div data-testid="ask-stand-in" />;
   },
 }));
 vi.mock("./_components/UiBridgePanel", () => ({ UiBridgePanel: () => null }));
@@ -199,7 +218,7 @@ function registered(id: string): HTMLElement {
   return el;
 }
 
-/** Perform one spec action, then wait for its `waitAfter` element. */
+/** Perform one spec action, then wait for its `waitAfter` element to come or go. */
 async function perform(
   user: ReturnType<typeof userEvent.setup>,
   action: SpecAction
@@ -212,10 +231,16 @@ async function perform(
   } else {
     throw new Error(`this walker does not perform "${action.type}" actions`);
   }
-  const awaited = action.waitAfter?.query?.id;
-  if (action.waitAfter?.type === "element" && awaited) {
-    await waitFor(() => expect(isMounted(awaited), awaited).toBe(true));
+  const wait = action.waitAfter;
+  // An idle wait lets React flush, which `user` already did.
+  if (!wait || wait.type === "idle") return;
+  const awaited = wait.query?.id;
+  if (!awaited || (wait.type !== "element" && wait.type !== "vanish")) {
+    throw new Error(`this walker does not wait for "${wait.type}"`);
   }
+  await waitFor(() =>
+    expect(isMounted(awaited), awaited).toBe(wait.type === "element")
+  );
 }
 
 beforeEach(() => {
@@ -249,7 +274,25 @@ beforeEach(() => {
   state.registry.clear();
   state.duplicates = [];
   state.askDrafts = [];
+  state.askFocusRequests = 0;
 });
+
+/** The page's one scrolling element, which holds the open tab's content. */
+function scrollPane(): HTMLElement {
+  const panes = document.querySelectorAll<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]'
+  );
+  expect(panes).toHaveLength(1);
+  return panes[0]!;
+}
+
+const TAB_IDS = [
+  "digital-twin-tab-twin-map",
+  "digital-twin-tab-completeness",
+  "digital-twin-tab-lifecycle",
+  "digital-twin-tab-delivery",
+  "digital-twin-tab-ui-bridge",
+];
 
 /** The matrix cell ids mounted right now (`digital-twin-cell-<id>`). */
 function mountedMatrixCells(): string[] {
@@ -346,6 +389,104 @@ describe("DigitalTwinPage tabs", () => {
   });
 });
 
+describe("DigitalTwinPage's scrolling pane", () => {
+  it("lays every tab's content out at its own width, so nothing is cut off beside it", async () => {
+    const user = userEvent.setup();
+    render(<DigitalTwinPage />);
+    for (const id of TAB_IDS) {
+      await user.click(registered(id));
+      expect(scrollPane(), id).toHaveClass("[&>div]:!block");
+    }
+  });
+
+  it("opens each tab at its top, however far the last one was scrolled", async () => {
+    const user = userEvent.setup();
+    render(<DigitalTwinPage />);
+    for (const id of [...TAB_IDS.slice(1), TAB_IDS[0]!]) {
+      scrollPane().scrollTop = 400;
+      expect(scrollPane().scrollTop).toBe(400);
+      await user.click(registered(id));
+      expect(scrollPane().scrollTop, id).toBe(0);
+    }
+  });
+
+  it("puts Ask the Twin before the catalogue on the Completeness tab", async () => {
+    const user = userEvent.setup();
+    render(<DigitalTwinPage />);
+    await user.click(registered("digital-twin-tab-completeness"));
+    expect(
+      screen
+        .getByTestId("ask-stand-in")
+        .compareDocumentPosition(screen.getByTestId("catalog-stand-in")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).not.toBe(0);
+  });
+});
+
+describe("DigitalTwinPage's controls beside the tabs", () => {
+  it("are on every tab, outside the scrolling pane and outside the tablist", async () => {
+    const user = userEvent.setup();
+    render(<DigitalTwinPage />);
+    for (const id of TAB_IDS) {
+      await user.click(registered(id));
+      for (const [control, name] of [
+        ["digital-twin-open-index", "All parts"],
+        ["digital-twin-open-ask-the-twin", "Ask the Twin"],
+      ] as const) {
+        const el = registered(control);
+        expect(el, id).toHaveAccessibleName(name);
+        expect(scrollPane().contains(el), id).toBe(false);
+        expect(screen.getByRole("tablist").contains(el), id).toBe(false);
+      }
+    }
+  });
+
+  it("opens the index from the Delivery tab, and one part's reading from it", async () => {
+    const user = userEvent.setup();
+    render(<DigitalTwinPage />);
+    await user.click(registered("digital-twin-tab-delivery"));
+    await user.click(registered("digital-twin-open-index"));
+    await user.click(
+      await waitFor(() => registered("digital-twin-index-scheduler_trace"))
+    );
+    await waitFor(() =>
+      expect(isMounted("digital-twin-index-scheduler_trace")).toBe(false)
+    );
+    expect(
+      within(screen.getByRole("dialog")).getByRole("heading", {
+        name: /scheduler trace/i,
+      })
+    ).toBeInTheDocument();
+    expect(isMounted("digital-twin-delivery-input")).toBe(true);
+    expect(state.duplicates).toEqual([]);
+  });
+
+  it("opens Ask the Twin from every tab, and again from the tab it is on, with no question filled in", async () => {
+    const user = userEvent.setup();
+    render(<DigitalTwinPage />);
+    let presses = 0;
+    for (const id of [...TAB_IDS, "digital-twin-tab-completeness"]) {
+      await user.click(registered(id));
+      await user.click(registered("digital-twin-open-ask-the-twin"));
+      presses += 1;
+      expect(state.askFocusRequests, id).toBe(presses);
+      expect(screen.getByRole("tab", { name: "Completeness" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+    }
+    expect(state.askDrafts).toEqual([]);
+  });
+
+  it("asks for no focus when the Completeness tab is opened by hand", async () => {
+    const user = userEvent.setup();
+    render(<DigitalTwinPage />);
+    await user.click(registered("digital-twin-tab-completeness"));
+    expect(screen.getByTestId("ask-stand-in")).toBeInTheDocument();
+    expect(state.askFocusRequests).toBe(0);
+  });
+});
+
 describe("DigitalTwinPage drawer navigation", () => {
   it("opens Completeness with a question for an Ask-the-Twin row, from the Lifecycle tab", async () => {
     const user = userEvent.setup();
@@ -387,6 +528,10 @@ describe("DigitalTwinPage drawer navigation", () => {
       expect(isMounted("digital-twin-delivery-input")).toBe(true)
     );
     expect(state.askDrafts).toEqual([]);
+    // The pressed button went with the drawer: the focus is on the tab it
+    // opened, also after Radix's timer that hands the focus back.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole("tab", { name: "Delivery" })).toHaveFocus();
   });
 
   it("offers no action for a row this page cannot ask, or a live-probed one", async () => {

@@ -69,7 +69,6 @@ export const tutorials: Tutorial[] = [
           "Projects contain your automation workflows. Click the 'New Project' button to get started.",
         targetElement: {
           selector: "[data-tutorial-id='new-project-btn']",
-          highlightType: "spotlight",
           position: "bottom",
           allowInteraction: true,
         },

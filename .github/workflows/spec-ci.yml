@@ -113,7 +113,11 @@ jobs:
     # job-level timeout ends the job `cancelled` with no report, which
     # is a worse red than the one the re-sample removes. Keep in step with
     # JOB_TIMEOUT_MINUTES in the timeout-explainer step below.
-    timeout-minutes: 70
+    # 70 -> 110: of the 40 latest completed runs on 2026-12-24, four were
+    # cancelled at 70 min mid-crawl with no test failed, the slowest passing
+    # job took 66 min and the slowest build 3215 s (main went red this way:
+    # run 51489450791 attempt 2).
+    timeout-minutes: 110
 
     services:
       postgres:
@@ -353,8 +357,9 @@ jobs:
           # and backend.log was still configuring middleware at 15:33:32), so
           # a 60s wait gave up on a backend that was about to answer, and the
           # job then died later as an unrelated-looking curl exit 7.
+          # 180s -> 420s: on 2026-12-24 slow hosts missed 180s twice.
           python "$GITHUB_WORKSPACE/scripts/ci/wait_for_http.py" \
-            --url http://127.0.0.1:8000/health --deadline-s 180 \
+            --url http://127.0.0.1:8000/health --deadline-s 420 \
             --label backend --pid "$backend_pid" --log backend.log
 
       # Mirror prod ci-bot's privileges: the admin-surface specs (/admin,
@@ -764,7 +769,7 @@ jobs:
           frontend_pid=$!
           echo "FRONTEND_PID=$frontend_pid" >> "$GITHUB_ENV"
           python "$GITHUB_WORKSPACE/scripts/ci/wait_for_http.py" \
-            --url http://localhost:3001/login --deadline-s 60 --expect 200,307 \
+            --url http://localhost:3001/login --deadline-s 240 --expect 200,307 \
             --label frontend --pid "$frontend_pid" --log frontend.log
 
       - name: Run Spec CI
@@ -910,7 +915,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JOB_STATUS: ${{ job.status }}
           # declared at this job's `timeout-minutes`.
-          JOB_TIMEOUT_MINUTES: '70'
+          JOB_TIMEOUT_MINUTES: '110'
           EXTERNAL_CANCEL_NOTE: >-
             this workflow's `concurrency:` block sets `cancel-in-progress` from the expression `github.event_name == 'pull_request' && github.run_attempt == 1`, so whether GitHub auto-supersedes is decided per run and cannot be stated as fixed here - on a first-attempt pull_request run a newer push to the same PR supersedes it (and a reopen supersedes the same-head run it re-does); every other run (push, schedule, dispatch, any re-run) is alone in a per-run group and is never auto-superseded or reaped while pending, so a manual cancel or coord's merge train reaping a merge-candidate/* ref are the remaining external causes
           # `<step name>|<outcome>|<conclusion>` per apt-dependent step in this

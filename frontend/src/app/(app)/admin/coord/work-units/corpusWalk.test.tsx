@@ -131,6 +131,11 @@ beforeEach(() => {
   }
 });
 
+// Walking the 500-row corpus overran the global 20 s bound in two Frontend CI
+// runs on main on 2026-12-23/24, on both CI hosts. A real hang still fails, at
+// 60 s.
+vi.setConfig({ testTimeout: 60_000 });
+
 describe("/admin/coord/work-units — corpus walk", () => {
   it("walks next_cursor to the end, shows the quiet plan, and says ALL are shown", async () => {
     get.mockImplementation(async (url: string) => {
@@ -865,6 +870,10 @@ describe("/admin/coord/work-units — corpus walk", () => {
  */
 describe("/admin/coord/work-units — corpus walk × shepherd control", () => {
   it("sends exclude_slug_prefix on every page of the walk once chosen, and says the totals then differ in kind", async () => {
+    // A short first page: `next_cursor` is what makes this a two-page walk, and
+    // nothing here reads the row count. 500 rows would be rendered twice and
+    // searched on every query.
+    const firstPage = PAGE_ONE.slice(0, 3);
     get.mockImplementation(async (url: string) => {
       if (url.endsWith("/plans/overview")) return OVERVIEW;
       if (url.includes("after_slug=")) {
@@ -876,10 +885,10 @@ describe("/admin/coord/work-units — corpus walk × shepherd control", () => {
       }
       return {
         order: "authored_desc",
-        work_units: PAGE_ONE,
+        work_units: firstPage,
         next_cursor: {
           after_authored_at: "2026-09-10T00:00:00Z",
-          after_slug: PAGE_ONE[LIMIT - 1].slug,
+          after_slug: firstPage[firstPage.length - 1].slug,
         },
       };
     });
