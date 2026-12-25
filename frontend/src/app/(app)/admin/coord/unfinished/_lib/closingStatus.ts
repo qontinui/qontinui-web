@@ -13,6 +13,7 @@ import {
   type StatusPalette,
 } from "@/components/console";
 import {
+  FALSE_CLOSE,
   heldReason,
   MEMORY_UNREADABLE,
   NO_MEMORY,
@@ -174,9 +175,14 @@ function closingKind(
 
 /** Why the runner on `computer` has paused closing. */
 export function whyPaused({ closingSource }: Computer): string {
-  return closingSource === MEMORY_UNREADABLE
-    ? NO_MEMORY
-    : "a tab was closed there with work left";
+  switch (closingSource) {
+    case MEMORY_UNREADABLE:
+      return NO_MEMORY;
+    case FALSE_CLOSE:
+      return "a tab was closed there with work left";
+    default:
+      return "of something its runner has not named";
+  }
 }
 
 /** The sentence behind the badge: why, and who ends it. */

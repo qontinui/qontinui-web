@@ -533,7 +533,11 @@ describe("a computer", () => {
     sentence({ computers: [computer("nawa", over)], mine });
 
   it("on which closing is paused", () => {
-    const { all, level } = only({ closing: "paused", closingSince: at(12, 5) });
+    const { all, level } = only({
+      closing: "paused",
+      closingSource: "false_close",
+      closingSince: at(12, 5),
+    });
     expect(all).toMatch(
       /^Closing is paused on nawa since 12:05, because a tab was closed there with work left\. The hourly job lifts the pause once it has the cause\./
     );
@@ -551,9 +555,26 @@ describe("a computer", () => {
     );
   });
 
+  it("does not name a cause that its runner has not named", () => {
+    for (const closingSource of [null, undefined, "something_new"]) {
+      const { all } = only({
+        closing: "paused",
+        closingSource,
+        closingSince: at(12, 5),
+      });
+      expect(all).toMatch(
+        /^Closing is paused on nawa since 12:05, because of something its runner has not named\. /
+      );
+    }
+  });
+
   it("says so when nobody has lifted the pause for a day", () => {
     expect(
-      only({ closing: "paused", closingSince: at(9, 0, 23) })
+      only({
+        closing: "paused",
+        closingSource: "false_close",
+        closingSince: at(9, 0, 23),
+      })
     ).toMatchObject({
       level: "amber",
       headline:
@@ -732,7 +753,7 @@ describe("a pile that is over a day old", () => {
     expect(pile({ overADayTopReason: "own_unsaved_work" })).toMatchObject({
       level: "amber",
       headline:
-        "6 sessions that finished over a day ago are still open on nawa. Most of them are sessions with work that exists only on that computer. The hourly job ends this.",
+        "6 sessions that finished over a day ago are still open on nawa. The most common reason: sessions with work that exists only on that computer. The hourly job ends this.",
     });
   });
 
@@ -740,7 +761,7 @@ describe("a pile that is over a day old", () => {
     expect(pile({ overADayTopReason: "unsent_text" })).toMatchObject({
       level: "red",
       headline:
-        "6 sessions that finished over a day ago are still open on nawa. Most of them are sessions with unsent text. Only you can end this, in the tab.",
+        "6 sessions that finished over a day ago are still open on nawa. The most common reason: sessions with unsent text. Only you can end this, in the tab.",
     });
     expect(
       sentence({
@@ -790,7 +811,7 @@ describe("a pile that is over a day old", () => {
       "No reason was reported."
     );
     expect(pile({ overADayTopReason: undefined }).headline).toContain(
-      "What holds most of them could not be read."
+      "The most common reason could not be read."
     );
   });
 

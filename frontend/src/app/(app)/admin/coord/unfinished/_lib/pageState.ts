@@ -8,6 +8,7 @@ import type {
   UnfinishedSessionsView,
 } from "@/lib/api/operations/unfinished";
 import type { BackendErrorReading } from "@/lib/errors/backend-error-message";
+import { isPile } from "./closingStatus";
 import { viewComputers } from "./computerView";
 import type {
   ClosedWorkState,
@@ -44,6 +45,8 @@ export function leftOpenState(
 /**
  * The same without the sessions that were closed from here since. Until coord
  * is read again its list still names them, and they ask nothing of anybody.
+ * A pile keeps coord's number: that it is one, and what coord says of it, was
+ * worked out from that number.
  */
 export function withoutClosed(
   state: LeftOpenState,
@@ -55,7 +58,9 @@ export function withoutClosed(
     computers: state.computers.map((view) => {
       const sessions = view.sessions.filter((session) => !isClosed(session));
       const { leftOpen } = view.computer;
-      if (leftOpen === undefined) return { ...view, sessions };
+      if (leftOpen === undefined || isPile(view.computer)) {
+        return { ...view, sessions };
+      }
       const closed = view.sessions.length - sessions.length;
       return {
         ...view,

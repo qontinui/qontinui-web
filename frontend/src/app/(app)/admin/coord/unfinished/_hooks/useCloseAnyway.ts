@@ -30,6 +30,8 @@ export type CloseAttempts = ReadonlyMap<string, CloseAttempt>;
  * The order that speaks about this session as it is listed now. One given
  * before the session worked and finished again says nothing about it, unless
  * that is what the check after the confirmation found: then the line says so.
+ * A tab that was closed on one computer says nothing about the same session on
+ * another. That the check found it there does.
  */
 export function attemptFor(
   attempts: CloseAttempts,
@@ -37,7 +39,12 @@ export function attemptFor(
 ): CloseAttempt | undefined {
   const attempt = attempts.get(session.sessionId);
   if (attempt === undefined) return undefined;
-  if (attempt.session.deviceId !== session.deviceId) return undefined;
+  if (attempt.session.deviceId !== session.deviceId) {
+    const foundThere = attempt.checked?.deviceId === session.deviceId;
+    return foundThere && attempt.state.kind === "not_closed"
+      ? attempt
+      : undefined;
+  }
   const speaks =
     attempt.state.kind === "closing" ||
     sameStatus(attempt.session, session) ||

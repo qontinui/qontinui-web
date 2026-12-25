@@ -299,6 +299,24 @@ describe("12 and 6 left open", () => {
     ]);
   });
 
+  it("does not call a finish that was never taken one that was taken back", async () => {
+    await open(
+      fleetAnswer({
+        computers: [computer("nawa", { leftOpen: 1 })],
+        sessions: [
+          session("nawa", "refused", ["coord_not_finished"], {
+            finished: false,
+          }),
+        ],
+      })
+    );
+    expect(paragraphs(sessionLine("refused"))).toEqual([
+      "refused",
+      "not finished as coord reads it · held since 10:31 · on the page “web”",
+      "Its finish was not taken. The hourly job ends this.",
+    ]);
+  });
+
   it("says when a session's status was not in the answer", async () => {
     await open(
       fleetAnswer({
@@ -400,10 +418,11 @@ describe("closing paused", () => {
           computer("nawa", {
             leftOpen: 2,
             closing: "paused",
+            closingSource: "false_close",
             closingSince: at(12, 5),
           }),
         ],
-        sessions: sessions(2, "nawa", ["closing_paused"]),
+        sessions: sessions(2, "nawa", ["closing_paused:false_close"]),
       })
     );
     expect(sentence()).toContain(
