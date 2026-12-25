@@ -136,6 +136,7 @@ function rowReason(view: CensusRowView): string | undefined {
     // be refreshed), and dropping the qualifier would overstate the verdict.
     parts.push(view.row.reason);
   }
+  if (view.provenanceGap !== null) parts.push(view.provenanceGap);
   if (view.ageSecs === null) parts.push("census age unknown");
   else if (view.stale) parts.push(`census older than ${STALE_HOURS}h`);
   return parts.length > 0 ? parts.join(" · ") : undefined;
