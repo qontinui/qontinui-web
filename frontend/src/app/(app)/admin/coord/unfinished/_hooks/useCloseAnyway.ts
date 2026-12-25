@@ -40,10 +40,10 @@ export function attemptFor(
   const attempt = attempts.get(session.sessionId);
   if (attempt === undefined) return undefined;
   if (attempt.session.deviceId !== session.deviceId) {
-    const foundThere = attempt.checked?.deviceId === session.deviceId;
-    return foundThere && attempt.state.kind === "not_closed"
-      ? attempt
-      : undefined;
+    const { checked, state } = attempt;
+    const foundThere =
+      checked?.deviceId === session.deviceId && sameStatus(checked, session);
+    return foundThere && state.kind === "not_closed" ? attempt : undefined;
   }
   const speaks =
     attempt.state.kind === "closing" ||

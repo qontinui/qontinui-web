@@ -180,8 +180,11 @@ export function whyPaused({ closingSource }: Computer): string {
       return NO_MEMORY;
     case FALSE_CLOSE:
       return "a tab was closed there with work left";
+    case null:
+    case undefined:
+      return "of something that is not known here";
     default:
-      return "of something its runner has not named";
+      return `of “${closingSource}”`;
   }
 }
 

@@ -556,14 +556,18 @@ describe("a computer", () => {
   });
 
   it("does not name a cause that its runner has not named", () => {
-    for (const closingSource of [null, undefined, "something_new"]) {
+    for (const [closingSource, why] of [
+      [null, "something that is not known here"],
+      [undefined, "something that is not known here"],
+      ["something_new", "“something_new”"],
+    ] as const) {
       const { all } = only({
         closing: "paused",
         closingSource,
         closingSince: at(12, 5),
       });
-      expect(all).toMatch(
-        /^Closing is paused on nawa since 12:05, because of something its runner has not named\. /
+      expect(all).toContain(
+        `Closing is paused on nawa since 12:05, because of ${why}. `
       );
     }
   });

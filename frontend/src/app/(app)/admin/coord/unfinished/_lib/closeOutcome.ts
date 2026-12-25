@@ -141,12 +141,12 @@ export function objectionToClosing(
         }
       : unchecked;
   }
-  if (current.finished === undefined) return unchecked;
   if (current.deviceId !== shown.deviceId) {
     return notClosed(
       `it is no longer on ${shown.hostname}. Look again before you close it.`
     );
   }
+  if (current.finished === undefined) return unchecked;
   if (!sameStatus(current, shown)) {
     return notClosed(
       "it has worked again since then. Look again before you close it."
