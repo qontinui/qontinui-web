@@ -54,6 +54,7 @@ from tests._alembic_harness import (
     column_comment,
     column_info,
     comment_body_from_source,
+    constraint_state,
     ephemeral_database,
     load_revision_module,
     recorded_sql,
@@ -342,16 +343,6 @@ def _new_member_old_shape(engine: Engine, subproject: str, word: str) -> None:
         )
 
 
-def _constraint_count(engine: Engine, name: str) -> int:
-    with engine.connect() as conn:
-        return int(
-            conn.execute(
-                text("SELECT count(*) FROM pg_constraint WHERE conname = :c"),
-                {"c": name},
-            ).scalar_one()
-        )
-
-
 def _assert_columns_present(engine: Engine) -> None:
     source = _source()
     for table, column, pg_type in _COLUMNS:
@@ -390,8 +381,16 @@ def test_live_rerun_leaves_one_constraint_of_each_name() -> None:
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
-        assert _constraint_count(engine, "ck_subproject_members_joined_via") == 1
-        assert _constraint_count(engine, "ck_subprojects_title_basis") == 1
+        assert (
+            constraint_state(
+                engine, "subproject_members", "ck_subproject_members_joined_via"
+            )
+            is not None
+        )
+        assert (
+            constraint_state(engine, "subprojects", "ck_subprojects_title_basis")
+            is not None
+        )
         _assert_columns_present(engine)
 
 

@@ -108,6 +108,71 @@ from tests._dsn_redaction import redact_dsn_passwords, redact_report, redacted_u
             "CompletedProcess(args=['...***@h/db'])",
             id="cut before the password ends",
         ),
+        pytest.param(
+            "x...//u:secret@h/db",
+            "x...//u:***@h/db",
+            id="cut before the slashes of a URL",
+        ),
+        pytest.param(
+            "x.../u:secret@h/db",
+            "x.../u:***@h/db",
+            id="cut between the slashes of a URL",
+        ),
+        pytest.param(
+            "x...//u:.secret@h/db",
+            "x...//u:***@h/db",
+            id="cut before the slashes, password starting with a dot",
+        ),
+        pytest.param(
+            "'host=h application_name=x...=pw dbname=db'",
+            "'host=h application_name=x...=*** dbname=db'",
+            id="cut before the equals sign",
+        ),
+        pytest.param(
+            "...word='p w' dbname=db",
+            "...word='***' dbname=db",
+            id="cut inside the key",
+        ),
+        pytest.param(
+            "{'host': 'h...cret', 'port': 1}",
+            "{'host': 'h...***', 'port': 1}",
+            id="cut inside a dict value",
+        ),
+        pytest.param(
+            "'host=h pass...cret dbname=db'",
+            "'host=h pass...*** dbname=db'",
+            id="cut from the key into the value",
+        ),
+        pytest.param(
+            "'host=h pass....cret dbname=db'",
+            "'host=h pass...*** dbname=db'",
+            id="cut before a dot in the value",
+        ),
+        pytest.param(
+            "'host=h pass...s3cret='",
+            "'host=h pass...***'",
+            id="cut into a value that ends in an equals sign",
+        ),
+        pytest.param(
+            "'host=h us...cret dbname=db'",
+            "'host=h us...*** dbname=db'",
+            id="cut from before the key into the value",
+        ),
+        pytest.param(
+            "host=h password...3 cret' dbname=db",
+            "host=h password...*** dbname=db",
+            id="cut into a quoted value with a space",
+        ),
+        pytest.param(
+            "host=h pas...d='s3 cret' dbname=db",
+            "host=h pas...d='***' dbname=db",
+            id="cut inside the key of a quoted value",
+        ),
+        pytest.param(
+            "P(user='u...cret', database='d')",
+            "P(user='u...***', database='d')",
+            id="cut inside an argument",
+        ),
     ],
 )
 def test_redact_dsn_passwords_masks(text: str, expected: str) -> None:
@@ -120,6 +185,9 @@ def test_redact_dsn_passwords_masks(text: str, expected: str) -> None:
     "text",
     [
         pytest.param("no URL here", id="no URL"),
+        pytest.param("text = 'a long...string'", id="a cut string"),
+        pytest.param("...id=5 x", id="another cut key"),
+        pytest.param("see .../docs/a.md, mail a@b.c", id="a cut path"),
         pytest.param("postgresql://h:5432/db", id="no userinfo"),
         pytest.param("postgresql://u@h/db", id="no password"),
         pytest.param("postgresql://u:@h/db", id="empty password"),

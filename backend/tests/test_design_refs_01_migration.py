@@ -33,6 +33,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    constraint_state,
     ephemeral_database,
     run_alembic,
 )
@@ -393,37 +394,12 @@ def test_jobs_02_adds_and_drops_the_claim_token() -> None:
         assert "claim_token" not in _columns(engine)["capture_job"]
 
 
-def _browser_constraints(engine: Engine) -> int:
-    with engine.connect() as conn:
-        return int(
-            conn.execute(
-                text(
-                    "SELECT count(*) FROM pg_constraint "
-                    "WHERE conname = 'ck_capture_job_browser'"
-                )
-            ).scalar_one()
-        )
-
-
 def _alembic_version(engine: Engine) -> str:
     """The revision the database stands at: a refused upgrade must leave it at
     the parent (the failed migration's DDL rolled back with its transaction)."""
     with engine.connect() as conn:
         return str(
             conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        )
-
-
-def _expected_twins(engine: Engine) -> int:
-    """The adopt guard's scratch constraint must never outlive the guard."""
-    with engine.connect() as conn:
-        return int(
-            conn.execute(
-                text(
-                    "SELECT count(*) FROM pg_constraint "
-                    "WHERE conname = 'ck_capture_job_browser_expected'"
-                )
-            ).scalar_one()
         )
 
 
@@ -449,8 +425,21 @@ def test_jobs_01_adopts_pieces_that_already_match() -> None:
             )
 
         run_alembic(cwd, url, "upgrade", _JOBS_REVISION_ID)
-        assert _browser_constraints(engine) == 1
-        assert _expected_twins(engine) == 0
+        assert (
+            constraint_state(
+                engine, "capture_job", "ck_capture_job_browser", schema="design_refs"
+            )
+            is not None
+        )
+        assert (
+            constraint_state(
+                engine,
+                "capture_job",
+                "ck_capture_job_browser_expected",
+                schema="design_refs",
+            )
+            is None
+        )
 
 
 def test_jobs_01_refuses_a_column_it_did_not_define() -> None:

@@ -46,6 +46,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import NamedTuple
 
 import pytest
 from alembic.config import CommandLine, Config
@@ -439,11 +440,15 @@ def index_exists(engine: Engine, index_name: str, schema: str = "coord") -> bool
 # --------------------------------------------------------------------------
 # Catalog readers
 #
-# These four were copied into every migration test that needed them, which is
-# the drift this module's docstring was written about. They live here now.
-# `_column`/`_scalar`/`_column_comment` still exist as private copies in the
-# older suites; new tests use these, and moving the remaining copies is a
-# mechanical follow-up rather than a reason to keep adding new ones.
+# These were copied into every migration test that needed them, which is the
+# drift this module's docstring was written about. They live here now.
+#
+# Three families are still private in the older suites, on purpose: readers that
+# return every constraint or column of a table, catalog queries written inline in
+# a test body, and the `_column`/`_scalar`/`_column_comment` copies. New tests
+# use the readers below.
+# A private reader of ONE named constraint is refused by
+# `test_live_walk_helpers_are_not_copied.py`: use [`constraint_state`].
 # --------------------------------------------------------------------------
 
 
@@ -499,6 +504,57 @@ def column_comment(
             ),
             {"schema": schema, "table": table, "column": column},
         ).scalar_one_or_none()
+
+
+class ConstraintState(NamedTuple):
+    """One constraint as the catalog holds it. See [`constraint_state`]."""
+
+    kind: str
+    """``contype``: ``c`` CHECK, ``f`` foreign key, ``p`` primary key, ``u`` unique."""
+    validated: bool
+    """``convalidated``: False for a constraint added ``NOT VALID``."""
+    definition: str
+    """``pg_get_constraintdef``, with every relation schema-qualified."""
+    columns: tuple[str, ...]
+    """The constrained columns, in key order."""
+    on_delete: str | None
+    """``confdeltype`` of a foreign key (``c`` cascade, ``n`` set null), else None."""
+
+
+def constraint_state(
+    engine: Engine, table: str, name: str, schema: str = "coord"
+) -> ConstraintState | None:
+    """The named constraint on ``schema.table``, or None.
+
+    None both when the table is absent and when it carries no such constraint.
+    The lookup is scoped to the table, because Postgres lets two tables carry
+    constraints of the same name. The search path is pinned so ``definition``
+    does not depend on the connecting role's own path.
+    """
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL search_path = pg_catalog"))
+        row = conn.execute(
+            text(
+                """
+                SELECT c.contype::text, c.convalidated, pg_get_constraintdef(c.oid),
+                       ARRAY(
+                           SELECT a.attname::text
+                             FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
+                             JOIN pg_attribute a
+                               ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+                            ORDER BY k.ord
+                       ),
+                       CASE WHEN c.contype = 'f' THEN c.confdeltype::text END
+                  FROM pg_constraint c
+                 WHERE c.conrelid = to_regclass(:schema || '.' || :table)
+                   AND c.conname = :name
+                """
+            ),
+            {"schema": schema, "table": table, "name": name},
+        ).one_or_none()
+    if row is None:
+        return None
+    return ConstraintState(row[0], row[1], row[2], tuple(row[3]), row[4])
 
 
 # --------------------------------------------------------------------------

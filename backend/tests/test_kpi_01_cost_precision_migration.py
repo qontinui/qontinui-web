@@ -24,9 +24,11 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_exists,
 )
 
 _KPI01 = "kpi_01_phase_token_usage_cost_precision"
@@ -59,20 +61,15 @@ _CHECK_DEFS: dict[str, str] = {
 
 
 def _constraint_def(engine: Engine, name: str, relation: str) -> str | None:
-    with engine.connect() as conn:
-        return conn.execute(
-            text(
-                """
-                SELECT pg_get_constraintdef(oid) FROM pg_constraint
-                 WHERE conname = :name AND conrelid = CAST(:rel AS regclass)
-                """
-            ),
-            {"name": name, "rel": relation},
-        ).scalar_one_or_none()
+    schema, table = relation.split(".")
+    state = constraint_state(engine, table, name, schema=schema)
+    return None if state is None else state.definition
 
 
 def _assert_absent(engine: Engine) -> None:
     """Neither column nor either CHECK exists: the pre-``kpi_01`` shape."""
+    # Every reader below also answers None for a table that is gone.
+    assert table_exists(engine, "project", "phase_token_usage")
     for column in ("cost_microusd", "cost_source"):
         assert column_info(engine, "phase_token_usage", column, "project") is None
     for name in _CHECK_DEFS:

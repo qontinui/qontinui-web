@@ -29,9 +29,35 @@ _URL_PASSWORD = re.compile(r"(://[^\s/?#:]*:)[^\s/?#]+(@)")
 
 # pytest shortens a long repr to `head...tail`. A cut inside a URL leaves half
 # a password with no `@` after it, or half with no `://` before it. The tail it
-# keeps is under 240 characters; the bound also keeps the second scan linear.
+# keeps is under 240 characters; the bound also keeps the second scan linear. A
+# cut inside the `://` leaves one or two of its slashes before the user name.
 _CUT_AFTER_PASSWORD_START = re.compile(r"(://[^\s/?#:]*:)[^\s/?#@]*?(\.\.\.)")
-_CUT_BEFORE_PASSWORD_END = re.compile(r"(\.\.\.)(?!\.)[^\s/?#]{1,240}(@)")
+_CUT_BEFORE_PASSWORD_END = re.compile(
+    r"(\.\.\.(?!\.)(?:/{1,2}[^\s/?#:]*:)?)[^\s/?#]{1,240}(@)"
+)
+# The same cut from inside the word "password" of a keyword DSN or a URL query to
+# somewhere in its value, which leaves only the start of the key. It runs last,
+# and leaves alone a `d='***'` that `_QUOTED_KEY` has already masked.
+_CUT_IN_KEY = re.compile(
+    r"([\s&?](?:password|passwor|passwo|passw|pass|pas|pa|p)\.\.\.)"
+    r"(?!\w{0,8}=\\?['\"]\*\*\*)[^\s&'\"]{1,240}",
+    re.IGNORECASE,
+)
+# The same cut from anywhere before a value's end in a keyword DSN. The libpq key
+# that follows is all that says the tail was a value, so any value is masked.
+_CUT_BEFORE_LIBPQ_KEY = re.compile(
+    r"(\.\.\.)(?!\.)(?!\w{0,8}=\\?['\"]?\*\*\*)[^\n]{1,240}?"
+    r"(?=\s(?:host|hostaddr|port|dbname|user|options|connect_timeout"
+    r"|application_name|client_encoding|sslmode)=)"
+)
+# The same cut inside a quoted value. Only the next key after it says that this
+# was a dict or an argument list, so a plain long string is left alone.
+_CUT_QUOTED_VALUE = re.compile(
+    r"(\.\.\.)(?!\.)[^\s'\"]{1,240}(['\"], (?:['\"]\w{1,40}['\"]:|\w{1,40}=))"
+)
+
+# The key itself, whole or as the end of it that a cut left behind.
+_KEY = r"(?:password|(?<=\.\.\.)(?:assword|ssword|sword|word|ord|rd|d|))"
 
 # A password under its own name, as a failed connection leaves it in a driver's
 # frame: `password='pw'` in a keyword DSN, `password   = 'pw'` from
@@ -40,12 +66,12 @@ _CUT_BEFORE_PASSWORD_END = re.compile(r"(\.\.\.)(?!\.)[^\s/?#]{1,240}(@)")
 # bytes value. The value ends
 # at its own quote, or at the end of the line when pytest cut that quote off.
 _QUOTED_KEY = re.compile(
-    r"(password(?:\\?['\"])?[ \t]{0,40}[=:][ \t]{0,40}[bB]?(\\?['\"]))"
+    rf"({_KEY}(?:\\?['\"])?[ \t]{{0,40}}[=:][ \t]{{0,40}}[bB]?(\\?['\"]))"
     r"(?:(?!\2)(?:\\.|[^\\\n]))+(\2|(?=\n)|$)",
     re.IGNORECASE,
 )
 # `password=pw` in a URL query or a libpq keyword DSN.
-_BARE_KEY = re.compile(r"(password=)(?![bB]?\\?['\"])[^\s&'\"]+", re.IGNORECASE)
+_BARE_KEY = re.compile(rf"({_KEY}=)(?![bB]?\\?['\"])[^\s&'\"]+", re.IGNORECASE)
 
 # A string that is one whole URL, with or without its scheme. Everything from the
 # first `:` of the userinfo to the last `@` is the password, whatever it holds.
@@ -66,6 +92,13 @@ def redact_dsn_passwords(text: str) -> str:
     refuses a test DSN with one. A scheme-less ``user:pw@host/db`` is not matched
     either. [`redacted_url`] masks both.
 
+    Nor is the end of a password when pytest cut away everything before it and
+    nothing after it says what it was: the LAST quoted value of a dict or call,
+    ``{'host': 'h...cret'}``, or the last setting of a keyword DSN (or one that
+    a setting missing from ``_CUT_BEFORE_LIBPQ_KEY`` follows). Nor is a quoted
+    password when the cut falls just before its opening quote, or the end of a URL
+    query's ``password=`` value when another parameter follows it.
+
     Masking errs toward too much: compact text such as
     ``http://localhost:3000","mail":"a@b.c"`` reads as a URL with a password,
     because a real password may hold a quote or a comma.
@@ -73,8 +106,11 @@ def redact_dsn_passwords(text: str) -> str:
     result = _URL_PASSWORD.sub(rf"\1{_MASK}\2", text)
     result = _CUT_AFTER_PASSWORD_START.sub(rf"\1{_MASK}\2", result)
     result = _CUT_BEFORE_PASSWORD_END.sub(rf"\1{_MASK}\2", result)
+    result = _CUT_QUOTED_VALUE.sub(rf"\1{_MASK}\2", result)
     result = _QUOTED_KEY.sub(rf"\1{_MASK}\3", result)
     result = _BARE_KEY.sub(rf"\1{_MASK}", result)
+    result = _CUT_IN_KEY.sub(rf"\1{_MASK}", result)
+    result = _CUT_BEFORE_LIBPQ_KEY.sub(rf"\1{_MASK}", result)
     return text if result == text else result
 
 

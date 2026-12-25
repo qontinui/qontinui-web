@@ -41,6 +41,7 @@ from tests._alembic_harness import (
     admin_url_or_skip,
     backend_root,
     column_info,
+    constraint_state,
     declared_parent_revision_id,
     destructive_words_outside_downgrade,
     ephemeral_database,
@@ -74,17 +75,11 @@ _CHECKS: dict[str, tuple[str | None, str | None, str | None]] = {
 
 
 def _checks(engine) -> dict[str, bool]:
-    """The source CHECKs on ``overview.pages``, each with ``convalidated``."""
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT conname, convalidated FROM pg_constraint "
-                "WHERE conrelid = 'overview.pages'::regclass AND contype = 'c' "
-                "AND conname = ANY(:names)"
-            ),
-            {"names": list(_CHECKS)},
-        ).all()
-    return {str(name): bool(validated) for name, validated in rows}
+    """The source CHECKs on ``overview.pages``, each with ``validated``."""
+    states = {
+        n: constraint_state(engine, "pages", n, schema="overview") for n in _CHECKS
+    }
+    return {n: s.validated for n, s in states.items() if s is not None}
 
 
 def _revision_source() -> str:
