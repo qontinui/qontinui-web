@@ -110,7 +110,10 @@ vi.mock("@/components/operations/useCiStatusStream", () => ({
 
 import CoordCiPage from "./page";
 import { FixedPresentationMode } from "@/components/presentation/PresentationModeProvider";
-import { summary as spendSummary } from "@/app/(app)/overview/_lib/spend-fixtures";
+import {
+  summary as baseSpendSummary,
+  vendor,
+} from "@/app/(app)/overview/_lib/spend-fixtures";
 
 const NOW_ISO = new Date().toISOString();
 const WEB = "qontinui/qontinui-web";
@@ -200,6 +203,21 @@ const CI_ROW: RepoCiRow = {
   pr_checks_observed_at: NOW_ISO,
 };
 
+/** The Costs page's fixture month, with the Actions line GitHub billed. */
+const spendSummary = () =>
+  baseSpendSummary({
+    series: [
+      {
+        key: "Actions Linux",
+        vendor_id: "gh",
+        net_micros: 997_790_000,
+        gross_micros: null,
+        discount_micros: null,
+        source: "connector",
+      },
+    ],
+  });
+
 function route(overview: unknown | Error, spend?: unknown) {
   httpGet.mockImplementation((url: string) => {
     if (spend !== undefined && url.includes("/overview/spend/summary?")) {
@@ -266,6 +284,25 @@ describe("/admin/coord/ci — Actions spend tile", () => {
     );
     expect(url).toMatch(/group_by=sku/);
     expect(url).toMatch(/from=\d{4}-\d{2}-01/);
+  });
+
+  it("shows the Actions share under a zero ceiling that counts every GitHub product", async () => {
+    const zero = vendor({
+      ceiling_micros: 0,
+      ceiling_basis_micros: 1_002_790_000,
+      ceiling_pct: 100,
+      ceiling_product_filter: null,
+    });
+    route(overviewBody([measuredPool()]), {
+      ...spendSummary(),
+      vendors: [zero],
+    });
+    render(<CoordCiPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("ci-actions-spend-stat").textContent).toBe(
+        "Actions spend MTD$997.79 / $0.00"
+      )
+    );
   });
 
   it("a failed spend read is UNKNOWN, never $0, and leaves the health strip alone", async () => {

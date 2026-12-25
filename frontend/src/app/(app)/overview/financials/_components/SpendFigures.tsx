@@ -22,6 +22,7 @@ import {
   monthKey,
   provenanceLine,
   spendOwners,
+  spentText,
   unavailableSentence,
   type OwnerFigure,
   type SpendOwner,
@@ -113,13 +114,11 @@ function CeilingMeter({
   summary: SpendSummary;
 }) {
   const id = `overview.costs.meter.${vendor.id}`;
-  const ceiling = formatMicros(vendor.ceiling_micros, summary.currency);
+  const ceiling = spentText(vendor.ceiling_micros, summary.currency);
   // The server's basis is the rule's own filtered, connector-reported month
   // to date; it is `null` exactly when the percentage is (an unknown month
   // to date). Nothing is substituted for it.
-  const spent = formatMicros(vendor.ceiling_basis_micros, summary.currency, {
-    maximumFractionDigits: 2,
-  });
+  const spent = spentText(vendor.ceiling_basis_micros, summary.currency);
   const pct = vendor.ceiling_pct;
   if (spent === null || pct === null) {
     const mtd = formatMicros(vendor.month_to_date_micros, summary.currency, {

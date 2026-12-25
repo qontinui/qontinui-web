@@ -27,11 +27,17 @@ const line = (over: Partial<SpendSummary["series"][number]> = {}) => ({
   ...over,
 });
 
-const github = (over: Parameters<typeof vendor>[0]) =>
-  summary({ vendors: [vendor(over), workspace] });
+/** GitHub as `over` says, with one Actions line that comes to its basis. */
+const github = (over: Parameters<typeof vendor>[0]) => {
+  const gh = vendor(over);
+  return summary({
+    vendors: [gh, workspace],
+    series: [line({ net_micros: gh.ceiling_basis_micros ?? 0 })],
+  });
+};
 
 describe("deriveActionsBilling", () => {
-  it("shows the filtered basis, not the vendor's whole month to date", () => {
+  it("shows the Actions lines, not the vendor's whole month to date", () => {
     const m = ready(
       github({
         month_to_date_micros: 500_000_000,
@@ -83,9 +89,12 @@ describe("deriveActionsBilling", () => {
       ceiling_micros: 750_000_000,
       ceiling_pct: 60,
     });
-    expect(ready(summary({ vendors: [under], alerts: [alert] })).tone).toBe(
-      "warning"
-    );
+    const near = summary({
+      vendors: [under],
+      alerts: [alert],
+      series: [line({ net_micros: 450_000_000 })],
+    });
+    expect(ready(near).tone).toBe("warning");
   });
 
   it("a zero is a zero only when GitHub reported an Actions line this month", () => {
@@ -131,18 +140,81 @@ describe("deriveActionsBilling", () => {
     });
   });
 
-  it.each<[string, string[] | null | undefined]>([
-    ["counts every product", null],
-    ["counts an empty list", []],
-    ["counts more than Actions", ["actions", "packages"]],
-    ["names a product the connector does not store", ["Actions"]],
-    ["is from a server that does not say", undefined],
-  ])("a ceiling that %s is not an Actions figure", (_name, filter) => {
-    const m = ready(
-      github({ ceiling_product_filter: filter as string[] | null })
+  it("under a zero ceiling, any Actions spend is over and none is not", () => {
+    const zero = { ceiling_micros: 0, ceiling_product_filter: null };
+    const spent = ready(
+      github({ ...zero, ceiling_basis_micros: 4_283, ceiling_pct: 100 })
     );
-    expect(m).toMatchObject({ known: false, amountMicros: null });
-    expect(m.title).toContain("not known to count Actions alone");
+    expect(spent).toMatchObject({
+      known: true,
+      amountMicros: 4_283,
+      limitMicros: 0,
+      tone: "attention",
+    });
+    const none = ready(
+      github({ ...zero, ceiling_basis_micros: 0, ceiling_pct: 0 })
+    );
+    expect(none).toMatchObject({
+      known: true,
+      amountMicros: 0,
+      limitMicros: 0,
+      tone: "default",
+    });
+  });
+
+  it.each([
+    ["every product", null],
+    ["an empty list", []],
+    ["more than Actions", ["actions", "packages"]],
+  ])("a ceiling over %s still shows the Actions share", (_name, filter) => {
+    const gh = vendor({
+      ceiling_micros: 0,
+      ceiling_pct: 100,
+      ceiling_basis_micros: 5_000_000,
+      ceiling_product_filter: filter,
+    });
+    const m = ready(
+      summary({
+        vendors: [gh],
+        series: [line(), line({ key: "Packages storage", net_micros: 5e6 })],
+      })
+    );
+    // GitHub is over its ceiling, and not because of Actions.
+    expect(m).toMatchObject({
+      known: true,
+      amountMicros: 0,
+      limitMicros: 0,
+      tone: "warning",
+    });
+    expect(m.title).toContain("also counts other GitHub products");
+    expect(m.title).toContain("Actions alone is not");
+  });
+
+  it.each<[string, Parameters<typeof vendor>[0]]>([
+    [
+      "is not set",
+      {
+        ceiling_micros: null,
+        ceiling_pct: null,
+        ceiling_product_filter: null,
+      },
+    ],
+    ["leaves Actions out", { ceiling_product_filter: ["packages"] }],
+    [
+      "is from a server that does not say what it counts",
+      { ceiling_product_filter: undefined as unknown as null },
+    ],
+  ])("a ceiling that %s is not shown beside the spend", (_name, over) => {
+    const m = ready(
+      summary({ vendors: [vendor(over)], series: [line({ net_micros: 7e6 })] })
+    );
+    expect(m).toMatchObject({
+      known: true,
+      amountMicros: 7_000_000,
+      limitMicros: null,
+      tone: "default",
+    });
+    expect(m.title).toContain("No monthly ceiling is known to cover it");
   });
 
   it("an answer reaching into another month is UNKNOWN", () => {
@@ -155,7 +227,7 @@ describe("deriveActionsBilling", () => {
     expect(m.title).toContain("do not cover every day");
   });
 
-  it("a zero total beside Actions lines that cost money is UNKNOWN", () => {
+  it("Actions lines that do not come to an Actions-only ceiling's count are UNKNOWN", () => {
     const zero = vendor({ ceiling_basis_micros: 0, ceiling_pct: 0 });
     const m = ready(
       summary({
@@ -164,7 +236,7 @@ describe("deriveActionsBilling", () => {
       })
     );
     expect(m).toMatchObject({ known: false, amountMicros: null });
-    expect(m.title).toContain("did not count");
+    expect(m.title).toContain("do not come to");
   });
 
   it("a charge a credit cancels is a known zero", () => {
@@ -205,16 +277,7 @@ describe("deriveActionsBilling", () => {
     });
   });
 
-  it("no ceiling, no GitHub source, a failed read and no read yet are UNKNOWN", () => {
-    expect(
-      ready(
-        github({
-          ceiling_micros: null,
-          ceiling_basis_micros: null,
-          ceiling_pct: null,
-        })
-      )
-    ).toMatchObject({ amountMicros: null, limitMicros: null });
+  it("no GitHub source, a failed read and no read yet are UNKNOWN", () => {
     expect(ready(summary({ vendors: [workspace] })).title).toContain(
       "no GitHub billing source"
     );
