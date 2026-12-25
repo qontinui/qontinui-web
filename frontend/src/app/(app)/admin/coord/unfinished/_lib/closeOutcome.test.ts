@@ -179,6 +179,15 @@ describe("looking once more before the order goes out", () => {
     });
   });
 
+  it("holds it back when the session has moved to another computer", () => {
+    expect(
+      objectionToClosing(fresh({ deviceId: "id-of-nilan" }), TAB)
+    ).toMatchObject({
+      kind: "not_closed",
+      text: expect.stringContaining("it is on another computer now"),
+    });
+  });
+
   it("holds it back when the session has taken its finish back", () => {
     expect(
       objectionToClosing(

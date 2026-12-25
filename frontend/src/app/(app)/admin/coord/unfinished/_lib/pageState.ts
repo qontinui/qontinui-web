@@ -52,10 +52,20 @@ export function withoutClosed(
   if (state.kind !== "read") return state;
   return {
     ...state,
-    computers: state.computers.map((view) => ({
-      ...view,
-      sessions: view.sessions.filter((session) => !isClosed(session)),
-    })),
+    computers: state.computers.map((view) => {
+      const sessions = view.sessions.filter((session) => !isClosed(session));
+      const { leftOpen } = view.computer;
+      if (leftOpen === undefined) return { ...view, sessions };
+      const closed = view.sessions.length - sessions.length;
+      return {
+        ...view,
+        computer: {
+          ...view.computer,
+          leftOpen: Math.max(0, leftOpen - closed),
+        },
+        sessions,
+      };
+    }),
   };
 }
 
@@ -79,12 +89,15 @@ export function closedWorkState({
 export function resumingState({
   policy,
   error,
+  readbackError,
 }: {
   policy: ResumeUnfinishedView | null;
   error: string | null;
+  /** Set when the setting was changed and its new value could not be read. */
+  readbackError: string | null;
 }): ResumingState {
   // What it was before a read that failed is not what it is now.
-  if (error !== null) return "unknown";
+  if (error !== null || readbackError !== null) return "unknown";
   if (policy === null) return "reading";
   switch (policy.resume_unfinished_enabled) {
     case true:

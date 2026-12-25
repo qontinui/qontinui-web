@@ -262,6 +262,15 @@ describe("a link to one machine's rows", () => {
     expect(screen.queryByTestId("fleet-resource-row")).toBeNull();
   });
 
+  it("lets the table be folded while the machines cannot be read", () => {
+    follow("#memory-nawa");
+    render(strip([]));
+    const title = screen.getByRole("button", { name: /Machine resources/ });
+    const before = title.getAttribute("aria-expanded");
+    fireEvent.click(title);
+    expect(title.getAttribute("aria-expanded")).not.toBe(before);
+  });
+
   it("does nothing on a visit without one", () => {
     window.localStorage.setItem("fleet:resources", "0");
     render(strip());

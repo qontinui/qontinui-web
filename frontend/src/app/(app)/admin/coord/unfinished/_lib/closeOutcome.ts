@@ -142,6 +142,11 @@ export function objectionToClosing(
       : unchecked;
   }
   if (current.finished === undefined) return unchecked;
+  if (current.deviceId !== shown.deviceId) {
+    return notClosed(
+      "it is on another computer now. Look again before you close it."
+    );
+  }
   if (!sameStatus(current, shown)) {
     return notClosed(
       "it has worked again since then. Look again before you close it."
@@ -152,6 +157,7 @@ export function objectionToClosing(
       "what holds it now could not be read. Look again before you close it."
     );
   }
+  // No reason any more means that its hold has ended, and nothing new began.
   // By the sentence, not by the word: two words can stand for the same thing.
   const seen = (shown.held?.reasons ?? []).map((word) => heldReason(word).says);
   const unseen = (current.held?.reasons ?? [])

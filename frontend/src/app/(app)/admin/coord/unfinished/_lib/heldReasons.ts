@@ -74,13 +74,6 @@ const REASONS: Readonly<Record<string, HeldReason>> = {
     counted: "with unsent text",
     endsWithTab: "The unsent text",
   },
-  operator_question_open: {
-    says: "It waits for your answer",
-    endedBy: "Your answer ends it; after a day the hourly job takes it over.",
-    counted: "waiting for your answer",
-    needsPerson: true,
-    endsWithTab: "Its wait for your answer: nothing else would act on it",
-  },
   repeating_schedule: {
     says: "It runs a repeating job",
     endedBy: "The hourly job asks the session whether the job is still wanted.",

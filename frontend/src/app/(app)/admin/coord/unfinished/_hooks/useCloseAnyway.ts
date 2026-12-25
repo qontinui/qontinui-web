@@ -37,6 +37,7 @@ export function attemptFor(
 ): CloseAttempt | undefined {
   const attempt = attempts.get(session.sessionId);
   if (attempt === undefined) return undefined;
+  if (attempt.session.deviceId !== session.deviceId) return undefined;
   const speaks =
     attempt.state.kind === "closing" ||
     sameStatus(attempt.session, session) ||

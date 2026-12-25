@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { session } from "../__tests__/leftOpen";
+import type { LeftOpenSession } from "../_lib/leftOpenRead";
+import { attemptFor, type CloseAttempt } from "./useCloseAnyway";
+
+const TAB = session("nawa", "one", ["unsent_text"]);
+
+function closed(of: LeftOpenSession): Map<string, CloseAttempt> {
+  const state = { kind: "closed" as const, text: "Closed 14:31." };
+  return new Map([[of.sessionId, { session: of, checked: undefined, state }]]);
+}
+
+describe("the order that speaks about a session", () => {
+  it("is the one given for it", () => {
+    expect(attemptFor(closed(TAB), TAB)?.state.kind).toBe("closed");
+  });
+
+  it("is none once the session is on another computer", () => {
+    const moved = { ...TAB, deviceId: "id-of-nilan" };
+    expect(attemptFor(closed(TAB), moved)).toBeUndefined();
+  });
+});
