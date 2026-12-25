@@ -43,10 +43,10 @@ describe("the open tabs", () => {
 });
 
 describe("the open tabs without those that were closed from here", () => {
-  it("still have the number that coord gave", () => {
+  it("are fewer by those, and the ones coord does not list stay counted", () => {
     const read: LeftOpenRead = {
       ...OK,
-      computers: [computer("nawa", { leftOpen: 2 })],
+      computers: [computer("nawa", { leftOpen: 3 })],
       sessions: sessions(2, "nawa", ["unsent_text"]),
     };
     const state = leftOpenState(
@@ -116,18 +116,24 @@ describe("whether they are resumed automatically", () => {
     can_edit: true,
   });
 
+  const resuming = (read: {
+    policy: ReturnType<typeof policy> | null;
+    error: string | null;
+    readbackError?: string;
+  }) => resumingState({ readbackError: null, ...read });
+
   it("is on or off only when it was read", () => {
-    expect(resumingState({ policy: policy(true), error: null })).toBe("on");
-    expect(resumingState({ policy: policy(false), error: null })).toBe("off");
-    expect(resumingState({ policy: policy(null), error: null })).toBe(
-      "unknown"
-    );
-    expect(resumingState({ policy: null, error: "502" })).toBe("unknown");
+    expect(resuming({ policy: policy(true), error: null })).toBe("on");
+    expect(resuming({ policy: policy(false), error: null })).toBe("off");
+    expect(resuming({ policy: policy(null), error: null })).toBe("unknown");
+    expect(resuming({ policy: null, error: "502" })).toBe("unknown");
     // What it was then is not what it is now.
-    expect(resumingState({ policy: policy(true), error: "502" })).toBe(
-      "unknown"
-    );
-    expect(resumingState({ policy: null, error: null })).toBe("reading");
+    expect(resuming({ policy: policy(true), error: "502" })).toBe("unknown");
+    expect(resuming({ policy: null, error: null })).toBe("reading");
+    // A change that coord may or may not have taken.
+    expect(
+      resuming({ policy: policy(false), error: null, readbackError: "504" })
+    ).toBe("unknown");
   });
 });
 

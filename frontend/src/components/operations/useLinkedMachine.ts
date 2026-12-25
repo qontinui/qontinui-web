@@ -51,8 +51,11 @@ export function useLinkedMachine({
   }, [marked]);
 
   return {
-    /** While true the rows have to be on the page, whatever is folded away. */
-    pending,
+    /**
+     * While true the rows have to be on the page, whatever is folded away.
+     * Not before they have been read: a read that never ends would hold it.
+     */
+    pending: pending && allRead,
     /** For the first of a machine's rows. */
     rowRef: (hostname: string | undefined) =>
       isNamed(linked, hostname) ? row : undefined,

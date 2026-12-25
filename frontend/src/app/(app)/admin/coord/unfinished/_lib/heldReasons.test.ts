@@ -25,13 +25,10 @@ const RUNNER_WORDS = [
 const held = (...reasons: string[]) => ({ reasons });
 
 describe("the words the runner reports", () => {
-  it.each([...RUNNER_WORDS, "operator_question_open"])(
-    "%s has a sentence of its own",
-    (word) => {
-      expect(heldReason(word).says).not.toContain(word);
-      expect(reasonsAreKnown(held(word))).toBe(true);
-    }
-  );
+  it.each(RUNNER_WORDS)("%s has a sentence of its own", (word) => {
+    expect(heldReason(word).says).not.toContain(word);
+    expect(reasonsAreKnown(held(word))).toBe(true);
+  });
 
   it("reads as the page writes it", () => {
     expect(heldReason("background_work")).toMatchObject({
@@ -46,14 +43,8 @@ describe("the words the runner reports", () => {
   });
 
   it("asks a person only for what only a person can end", () => {
-    const asking = [...RUNNER_WORDS, "operator_question_open"].filter(
-      (word) => heldReason(word).needsPerson
-    );
-    expect(asking).toEqual([
-      "dialog_open",
-      "unsent_text",
-      "operator_question_open",
-    ]);
+    const asking = RUNNER_WORDS.filter((word) => heldReason(word).needsPerson);
+    expect(asking).toEqual(["dialog_open", "unsent_text"]);
   });
 
   it("names nothing as lost where only a file or a switch holds the tab", () => {
