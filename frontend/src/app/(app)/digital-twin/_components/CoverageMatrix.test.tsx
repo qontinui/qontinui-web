@@ -1253,7 +1253,11 @@ describe("CoverageMatrix's open drawer follows the probe", () => {
     expect(
       within(screen.getByRole("dialog")).getByRole("heading")
     ).toHaveTextContent("schema");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    // Scoped to the drawer: page-wide, this names every button and takes
+    // over a second, which passed the 20 s limit on a throttled CI host.
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Close" })
+    );
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByTestId("digital-twin-cell-memory"));
     expect(
