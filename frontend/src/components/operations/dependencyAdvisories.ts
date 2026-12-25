@@ -22,7 +22,8 @@
  *   `lastKnownOpen`), never dropped and never passed off as this census's.
  * - A `clean` verdict that carries a `reason` is a qualified one (the audit
  *   read an advisory DB it could not refresh): the reason is shown and the row
- *   is raised to `waiting`.
+ *   is raised to `waiting`. So is one that does not say which commit it
+ *   audited or which advisory DB it read ({@link missingProvenance}).
  * - A census older than {@link CENSUS_STALE_AFTER_SECS} is stale: a `clean`
  *   verdict from three days ago is not a statement about today's lockfile or
  *   today's advisory DB, so the row is flagged and raised to `waiting` —
@@ -129,9 +130,10 @@ function parseRow(v: unknown): DependencyCensusRow | null {
   if (typeof v !== "object" || v === null) return null;
   const r = v as Record<string, unknown>;
   if (!isStr(r.repo) || !isStr(r.state)) return null;
-  if (r.advisories !== undefined && !Array.isArray(r.advisories)) return null;
+  // A missing list is not an empty one: reading it as `[]` would say "0 open".
+  if (!Array.isArray(r.advisories)) return null;
   const advisories: DependencyAdvisory[] = [];
-  for (const raw of (r.advisories as unknown[] | undefined) ?? []) {
+  for (const raw of r.advisories as unknown[]) {
     const a = parseAdvisory(raw);
     if (a === null) return null;
     advisories.push(a);
@@ -226,8 +228,13 @@ export interface CensusRowView {
   ageSecs: number | null;
   /** Older than the bound, or undatable. */
   stale: boolean;
-  /** `clean`, but carrying a reason that limits what the verdict covers. */
+  /**
+   * `clean`, but carrying a reason that limits what the verdict covers, or not
+   * saying what it audited ({@link CensusRowView.provenanceGap}).
+   */
   qualified: boolean;
+  /** What a `clean` verdict does not say about itself, in words. */
+  provenanceGap: string | null;
   /** The verdict and the rows disagree, in words; `null` when they agree. */
   contradiction: string | null;
   attention: Attention;
@@ -244,6 +251,14 @@ function countFitsList(count: number, open: DependencyAdvisory[]): boolean {
   return count >= open.length && count <= versions;
 }
 
+/** Which of the audited commit and the advisory DB version a row lacks. */
+function missingProvenance(row: DependencyCensusRow): string | null {
+  const missing: string[] = [];
+  if (row.sha === null) missing.push("audited commit");
+  if (row.db_commit === null) missing.push("advisory DB version");
+  return missing.length > 0 ? `${missing.join(" and ")} not recorded` : null;
+}
+
 const KNOWN_STATES: ReadonlySet<string> = new Set([
   "clean",
   "vulnerable",
@@ -257,7 +272,7 @@ const KNOWN_STATES: ReadonlySet<string> = new Set([
  * is an unmeasured row that still holds open advisories from an earlier
  * census: a failed census resolved none of them. Otherwise an `unknown` or
  * unrecognised state, a stale or undatable census, a contradiction and a
- * `clean` that carries a reason are `waiting` — amber's "we do not know".
+ * `clean` that carries a reason or lacks its provenance are `waiting` — amber's "we do not know".
  * Only a fresh, unqualified `clean` or a fresh `not_applicable` is `none`.
  */
 export function viewCensusRow(
@@ -296,7 +311,9 @@ export function viewCensusRow(
   ) {
     contradiction = `coord counted ${row.advisory_count} open, but listed ${open.length}`;
   }
-  const qualified = state === "clean" && row.reason !== null;
+  const provenanceGap = state === "clean" ? missingProvenance(row) : null;
+  const qualified =
+    state === "clean" && (row.reason !== null || provenanceGap !== null);
   const lastKnownOpen =
     state === "unknown" || state === "unrecognised" ? open.length : 0;
   let attention: Attention = "none";
@@ -321,6 +338,7 @@ export function viewCensusRow(
     ageSecs,
     stale,
     qualified,
+    provenanceGap,
     contradiction,
     attention,
   };
