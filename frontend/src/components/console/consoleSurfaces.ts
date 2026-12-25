@@ -271,6 +271,11 @@ import {
   SERVICE_AUTHOR_GLYPH_KINDS,
   SERVICE_BADGE_CLASS,
 } from "@/app/(app)/admin/coord/computers/_lib/computerStatus";
+import {
+  CLOSING_ATTENTION_BY_KIND,
+  CLOSING_AUTHOR_GLYPH_KINDS,
+  CLOSING_BADGE_CLASS,
+} from "@/app/(app)/admin/coord/unfinished/_lib/closingStatus";
 // The UI Bridge dashboard — plan `2026-10-23-console-presentation-spaces`
 // Phase 6. Four tables in four modules: an action's declared effect, a page
 // health result, an occlusion verdict, and an app's cross-registry presence.
@@ -932,6 +937,16 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     palette: {
       badgeClass: SERVICE_BADGE_CLASS,
       authorGlyphKinds: SERVICE_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
+  // --- sessions left open --------------------------------------------------
+  {
+    surface: "left open — closing on a computer (/admin/coord/unfinished)",
+    module: "app/(app)/admin/coord/unfinished/_lib/closingStatus.ts",
+    attentionByKind: CLOSING_ATTENTION_BY_KIND,
+    palette: {
+      badgeClass: CLOSING_BADGE_CLASS,
+      authorGlyphKinds: CLOSING_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
     },
   },
   // --- the UI Bridge dashboard ---------------------------------------------

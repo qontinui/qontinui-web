@@ -12,6 +12,7 @@ vi.mock("@/services/service-factory", () => ({
 
 const {
   dismissUnfinishedSession,
+  fetchLeftOpenPage,
   fetchResumeUnfinishedPolicy,
   fetchUnfinishedSessions,
   patchResumeUnfinishedPolicy,
@@ -36,6 +37,33 @@ describe("unfinished", () => {
         { method: "GET", idempotent: true },
       ],
     ]);
+  });
+
+  it("a poll can ask for no retries, and stays an idempotent GET", async () => {
+    fetchMock.mockImplementation(async () => new Response("{}"));
+    await fetchUnfinishedSessions({ maxRetries: 0 });
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual({
+      maxRetries: 0,
+      method: "GET",
+      idempotent: true,
+    });
+  });
+
+  it("every page of the left-open read asks for the whole set and the computers", async () => {
+    fetchMock.mockImplementation(async () => new Response('{"sessions":[]}'));
+    const read = { method: "GET", idempotent: true };
+    await expect(fetchLeftOpenPage(null)).resolves.toEqual({ sessions: [] });
+    await fetchLeftOpenPage("next/1", { maxRetries: 0 });
+    const url = `${B}/sessions/fleet?left_open=true&computers=true&include_closed=true&limit=500`;
+    expect(fetchMock.mock.calls).toEqual([
+      [url, read],
+      [`${url}&cursor=next%2F1`, { maxRetries: 0, ...read }],
+    ]);
+  });
+
+  it("a failed left-open read rejects, and is no empty answer", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("down", { status: 502 }));
+    await expect(fetchLeftOpenPage(null)).rejects.toThrow("failed: 502 - down");
   });
 
   it("dismiss and resume are never retried", async () => {
