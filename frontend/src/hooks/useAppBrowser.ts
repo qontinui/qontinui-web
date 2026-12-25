@@ -223,6 +223,8 @@ export function useAppBrowser(
         setConnectionError(
           err instanceof Error ? err.message : "Failed to connect to app"
         );
+        // A refusal can still drop a stored connection on the runner.
+        await refreshConnections();
       } finally {
         setIsConnecting(false);
       }
@@ -256,6 +258,7 @@ export function useAppBrowser(
         setConnectionError(
           err instanceof Error ? err.message : "Failed to switch connection"
         );
+        await refreshConnections();
       }
     },
     [refreshConnections, refreshTargets, runnerApi]

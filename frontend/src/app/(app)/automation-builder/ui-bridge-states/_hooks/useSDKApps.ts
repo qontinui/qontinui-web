@@ -217,6 +217,8 @@ export function useSDKApps(target: RunnerTarget | null) {
         if (noteNeedsLocal(err)) return;
         const msg = err instanceof Error ? err.message : "Connection failed";
         toast.error(msg);
+        // A refusal can still drop a stored connection on the runner.
+        await refreshConnections();
       } finally {
         setIsConnecting(false);
       }
@@ -247,6 +249,7 @@ export function useSDKApps(target: RunnerTarget | null) {
         if (noteNeedsLocal(err)) return;
         const reason = err instanceof Error ? `: ${err.message}` : "";
         toast.error(`Failed to switch active app${reason}`);
+        await refreshConnections();
       }
     },
     [target, refreshConnections, noteNeedsLocal]

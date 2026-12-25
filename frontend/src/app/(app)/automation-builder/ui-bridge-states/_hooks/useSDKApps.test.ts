@@ -112,8 +112,10 @@ describe("useSDKApps when the runner refuses over HTTP 200", () => {
         expect.stringContaining("No connection found")
       );
       expect(toast.success).not.toHaveBeenCalled();
-      // Nothing is re-read after a refusal.
-      expect(loopbackFetch).toHaveBeenCalledTimes(1);
+      // The list is re-read: the runner may have dropped a connection.
+      expect(loopbackFetch.mock.calls.at(-1)![0]).toContain(
+        "/ui-bridge/sdk/connections"
+      );
     }
   );
 });
