@@ -3684,15 +3684,16 @@ def _scaling_ratio(run: Any, small: Any, large: Any) -> float:
         reps *= 2
 
     # The two sizes are timed one after the other, so load that arrives in
-    # between slows only the large one: a linear pattern read 3.52 on a busy CI
-    # host. Measure again before believing a high ratio. A quadratic operation
-    # reads ~4 on every attempt, so it is still caught.
-    ratio = cost(large, reps) / small_cost
+    # between can slow only the large one and make a linear pattern read above
+    # the bound. Load only ever adds time, so time both sizes again and keep
+    # the best of each before believing a high ratio.
+    large_cost = cost(large, reps)
     for _ in range(4):
-        if ratio < 3.0:
+        if large_cost / small_cost < 3.0:
             break
-        ratio = min(ratio, cost(large, reps) / cost(small, reps))
-    return ratio
+        small_cost = min(small_cost, cost(small, reps))
+        large_cost = min(large_cost, cost(large, reps))
+    return large_cost / small_cost
 
 
 class TestRedos:
