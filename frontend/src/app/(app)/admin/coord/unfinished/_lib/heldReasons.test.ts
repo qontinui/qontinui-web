@@ -95,7 +95,7 @@ describe("closing_off:<source>", () => {
   it("names what switched it off", () => {
     expect(heldReason("closing_off:setting").says).toContain("saved setting");
     expect(heldReason("closing_off:machine_switch").says).toContain(
-      "that computer's own switch"
+      "the computer's own switch"
     );
   });
 
@@ -106,15 +106,23 @@ describe("closing_off:<source>", () => {
     expect(whoEnds(broken, false)).toBe("The hourly job ends this.");
   });
 
-  it("shows a source it does not know", () => {
-    expect(heldReason("closing_off:moon").says).toBe(
-      "Closing is off there (moon)"
+  it("says what paused it when it was no close", () => {
+    const paused = heldReason("closing_paused:memory_unreadable");
+    expect(paused.says).toBe(
+      "Closing is paused: the runner's memory of its finished sessions could not be read"
     );
+    expect(whoEnds(paused, true)).toBe(
+      "The hourly job ends this, once it has the cause."
+    );
+  });
+
+  it("shows a source it does not know", () => {
+    expect(heldReason("closing_off:moon").says).toBe("Closing is off (moon)");
   });
 
   it("does not say who switched it off when nothing names it", () => {
     const off = heldReason("closing_off");
-    expect(off.says).toBe("Closing is off there");
+    expect(off.says).toBe("Closing is off");
     expect(whoEnds(off, true)).toBe(
       "Unless you switched it off yourself, the hourly job ends this."
     );

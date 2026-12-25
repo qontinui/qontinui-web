@@ -540,6 +540,17 @@ describe("a computer", () => {
     expect(level).toBe("amber");
   });
 
+  it("on which closing is paused because the runner's memory is gone", () => {
+    const { all } = only({
+      closing: "paused",
+      closingSource: "memory_unreadable",
+      closingSince: at(12, 5),
+    });
+    expect(all).toMatch(
+      /^Closing is paused on nawa since 12:05, because the runner's memory of its finished sessions could not be read\. The hourly job lifts the pause once it has the cause\./
+    );
+  });
+
   it("says so when nobody has lifted the pause for a day", () => {
     expect(
       only({ closing: "paused", closingSince: at(9, 0, 23) })
@@ -721,7 +732,7 @@ describe("a pile that is over a day old", () => {
     expect(pile({ overADayTopReason: "own_unsaved_work" })).toMatchObject({
       level: "amber",
       headline:
-        "6 sessions that finished over a day ago are still open on nawa. What holds most of them: work in its own worktree exists only there. The hourly job ends this.",
+        "6 sessions that finished over a day ago are still open on nawa. Most of them are sessions with work that exists only on that computer. The hourly job ends this.",
     });
   });
 
@@ -729,7 +740,7 @@ describe("a pile that is over a day old", () => {
     expect(pile({ overADayTopReason: "unsent_text" })).toMatchObject({
       level: "red",
       headline:
-        "6 sessions that finished over a day ago are still open on nawa. What holds most of them: there is unsent text in it. Only you can end this, in the tab.",
+        "6 sessions that finished over a day ago are still open on nawa. Most of them are sessions with unsent text. Only you can end this, in the tab.",
     });
     expect(
       sentence({

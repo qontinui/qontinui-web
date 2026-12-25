@@ -12,7 +12,12 @@ import {
   type RowStatus,
   type StatusPalette,
 } from "@/components/console";
-import { heldReason, whoEnds } from "./heldReasons";
+import {
+  heldReason,
+  MEMORY_UNREADABLE,
+  NO_MEMORY,
+  whoEnds,
+} from "./heldReasons";
 import { isSilent, type Computer, type LeftOpenSession } from "./leftOpenRead";
 import { clockTime, isOverADay, sinceWhen } from "./words";
 
@@ -53,7 +58,7 @@ export type ClosingKind =
   | "piled_up"
   /** A pile, and no tab has closed there since they finished. */
   | "stopped"
-  /** Stopped by the runner after a tab was closed with work left. */
+  /** Stopped by the runner: a tab was closed with work left, or its memory is gone. */
   | "paused"
   /** Stopped because the runner cannot read its settings file. */
   | "settings_unreadable"
@@ -167,6 +172,13 @@ function closingKind(
   return finishedAfter > PILE_OVER ? "stopped" : "piled_up";
 }
 
+/** Why the runner on `computer` has paused closing. */
+export function whyPaused({ closingSource }: Computer): string {
+  return closingSource === MEMORY_UNREADABLE
+    ? NO_MEMORY
+    : "a tab was closed there with work left";
+}
+
 /** The sentence behind the badge: why, and who ends it. */
 function closingReason(
   kind: ClosingKind,
@@ -183,7 +195,7 @@ function closingReason(
     case "stopped":
       return "Sessions finish there, and no tab closes any more.";
     case "paused":
-      return `Paused ${since}, because a tab was closed there with work left. The hourly job lifts the pause once it has the cause.`;
+      return `Paused ${since}, because ${whyPaused(computer)}. The hourly job lifts the pause once it has the cause.`;
     case "settings_unreadable":
       return `Stopped ${since}: the settings file there cannot be read. The hourly job ends this.`;
     case "switched_off":

@@ -113,14 +113,14 @@ const REASONS: Readonly<Record<string, HeldReason>> = {
   exit_refused: NO_EXIT,
   exit_stuck: NO_EXIT,
   coord_unreadable: {
-    says: "This computer's runner has lost contact",
+    says: "Its runner has lost contact",
     endedBy: HOURLY_JOB,
     counted: "on a runner that has lost contact",
     needsPerson: false,
     endsWithTab: null,
   },
   closing_paused: {
-    says: "Closing is paused there",
+    says: "Closing is paused",
     endedBy: "The hourly job ends this, once it has the cause.",
     counted: "held because closing is paused",
     needsPerson: false,
@@ -145,7 +145,7 @@ const REASONS: Readonly<Record<string, HeldReason>> = {
   // One switch holds every tab there, so the computer's line asks a person for
   // it, and not every session again.
   closing_off: {
-    says: "Closing is off there",
+    says: "Closing is off",
     endedBy: "Unless you switched it off yourself, the hourly job ends this.",
     endedByForOthers:
       "Unless its owner switched it off, the hourly job ends this.",
@@ -160,21 +160,29 @@ const SWITCH_IT_ON = {
   endedByForOthers: "Only its owner can switch it on again.",
 };
 
-/** `closing_off:<source>`: what switched closing off. */
-const OFF_BY: Readonly<Record<string, Partial<HeldReason>>> = {
-  setting: {
+/** What paused closing when it was not a close that ended something. */
+export const MEMORY_UNREADABLE = "memory_unreadable";
+export const NO_MEMORY =
+  "the runner's memory of its finished sessions could not be read";
+
+/** `<word>:<source>`: what switched closing off, or paused it. */
+const STOPPED_BY: Readonly<Record<string, Partial<HeldReason>>> = {
+  "closing_off:setting": {
     ...SWITCH_IT_ON,
-    says: "Closing is switched off there, in the saved setting",
+    says: "Closing is switched off in the saved setting",
   },
-  machine_switch: {
+  "closing_off:machine_switch": {
     ...SWITCH_IT_ON,
-    says: "Closing is switched off there, by that computer's own switch",
+    says: "Closing is switched off by the computer's own switch",
   },
-  settings_unreadable: {
-    says: "Closing has stopped there: the settings file cannot be read",
+  "closing_off:settings_unreadable": {
+    says: "Closing has stopped: the settings file cannot be read",
     endedBy: HOURLY_JOB,
     endedByForOthers: undefined,
     counted: "held because the settings file there cannot be read",
+  },
+  [`closing_paused:${MEMORY_UNREADABLE}`]: {
+    says: `Closing is paused: ${NO_MEMORY}`,
   },
 };
 
@@ -230,8 +238,8 @@ export function heldReason(word: string): HeldReason {
     };
   }
   if (source === null) return known;
-  if (name === "closing_off" && Object.hasOwn(OFF_BY, source)) {
-    return { ...known, ...OFF_BY[source] };
+  if (Object.hasOwn(STOPPED_BY, word)) {
+    return { ...known, ...STOPPED_BY[word] };
   }
   return { ...known, says: `${known.says} (${source})` };
 }
