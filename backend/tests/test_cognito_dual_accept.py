@@ -23,6 +23,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.models.organization import Organization
@@ -412,6 +413,91 @@ async def test_two_identities_racing_to_link_one_account(
             await asyncio.wait_for(waiting, timeout=30)
         (row,) = await _users_with_email(maker, first["email"])
         assert row.cognito_sub == first["sub"]
+
+
+async def _add_unlinked_user(maker: SessionMaker, email: str) -> User:
+    async with maker() as session:
+        user = User(
+            id=uuid4(),
+            email=email,
+            username=f"local_{uuid4().hex[:8]}",
+            is_active=True,
+            is_verified=True,
+        )
+        session.add(user)
+        await session.commit()
+        return user
+
+
+@pytest.mark.asyncio
+async def test_parallel_requests_of_one_identity_link_an_existing_account(
+    test_engine: AsyncEngine,
+) -> None:
+    """The second request waits for the link, then gets the same account."""
+    claims = _claims()
+    async with _committing_sessions(test_engine, claims["email"]) as maker:
+        account = await _add_unlinked_user(maker, claims["email"])
+
+        async with maker() as linking:
+            linked = await resolve_user_for_cognito_claims(linking, claims)
+            waiting = asyncio.create_task(_request(maker, claims))
+            await _wait_until_blocked_on_a_user_row(maker)
+            await linking.commit()
+
+        waited = await asyncio.wait_for(waiting, timeout=30)
+        assert linked.id == waited.id == account.id
+        (row,) = await _users_with_email(maker, claims["email"])
+        assert row.cognito_sub == claims["sub"]
+
+
+@pytest.mark.asyncio
+async def test_link_that_loses_the_sub_is_undone(
+    test_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The identity got another account between the by-sub read and the link.
+
+    The link hits the unique ``cognito_sub``. The retry returns the account
+    that has it, and the one we tried to link stays unlinked.
+    """
+    claims = _claims()
+    elsewhere = _claims(sub=claims["sub"])
+    async with _committing_sessions(
+        test_engine, claims["email"], elsewhere["email"]
+    ) as maker:
+        await _add_unlinked_user(maker, claims["email"])
+        winner: list[User] = []
+        async with maker() as session:
+            execute = session.execute
+            reads = 0
+
+            async def _execute(*args: Any, **kwargs: Any) -> Any:
+                nonlocal reads
+                reads += 1
+                if reads == 2:
+                    winner.append(await _request(maker, elsewhere))
+                return await execute(*args, **kwargs)
+
+            monkeypatch.setattr(session, "execute", _execute)
+            resolved = await resolve_user_for_cognito_claims(session, claims)
+            await session.commit()
+
+        assert resolved.id == winner[0].id
+        (row,) = await _users_with_email(maker, claims["email"])
+        assert row.cognito_sub is None
+
+
+@pytest.mark.asyncio
+async def test_only_a_unique_violation_is_retried(
+    async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A NOT NULL violation is a defect, not a lost race: it is raised at once."""
+    no_username = AsyncMock(return_value=None)
+    monkeypatch.setattr(cognito_provision, "_derive_unique_username", no_username)
+
+    with pytest.raises(IntegrityError):
+        await resolve_user_for_cognito_claims(async_db_session, _claims())
+
+    assert no_username.await_count == 1
 
 
 @pytest.mark.asyncio

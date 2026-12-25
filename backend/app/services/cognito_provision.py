@@ -50,6 +50,9 @@ logger = structlog.get_logger(__name__)
 # retry settles the ordinary race; the third covers a username collision on top.
 _MAX_PROVISION_ATTEMPTS = 3
 
+# Postgres SQLSTATE ``unique_violation``: the only one a lost race produces.
+_UNIQUE_VIOLATION = "23505"
+
 
 class CognitoClaimError(RuntimeError):
     """Raised when verified Cognito claims cannot be resolved to a user.
@@ -284,7 +287,9 @@ async def resolve_user_for_cognito_claims(
                 session, claims, sub=sub, email=email, email_verified=email_verified
             )
             break
-        except IntegrityError:
+        except IntegrityError as exc:
+            if getattr(exc.orig, "sqlstate", None) != _UNIQUE_VIOLATION:
+                raise
             # A parallel request wrote first. The savepoint has undone only
             # our own write; the next attempt reads the committed row.
             if attempt == _MAX_PROVISION_ATTEMPTS:
