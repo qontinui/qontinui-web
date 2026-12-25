@@ -16,6 +16,7 @@ import {
   othersInPile,
   PILE_OVER,
   repairNote,
+  whyPaused,
   type ClosingKind,
 } from "./closingStatus";
 import {
@@ -87,10 +88,6 @@ const red = (text: string): Statement => ({ level: "red", text });
 const amber = (text: string): Statement => ({ level: "amber", text });
 const calm = (text: string): Statement => ({ level: "calm", text });
 
-function lowerFirst(text: string): string {
-  return text.charAt(0).toLowerCase() + text.slice(1);
-}
-
 function hosts(views: readonly ComputerView[]): string {
   return joinNames(views.map((view) => view.computer.hostname));
 }
@@ -150,7 +147,7 @@ function oldPile({ computer, closing, own }: ComputerView, now: number) {
   }
   if (word === null) return `${open} No reason was reported.`;
   const reason = heldReason(word);
-  return `${open} What holds most of them: ${lowerFirst(reason.says)}. ${whoEnds(reason, own)}`;
+  return `${open} Most of them are sessions ${reason.counted}. ${whoEnds(reason, own)}`;
 }
 
 /** What only the reader can do about closing on one of their own computers. */
@@ -261,7 +258,7 @@ function stoppedOn(view: ComputerView, now: number): (string | null)[] {
         : [];
     case "paused":
       return [
-        `Closing ${long ? "has been" : "is"} paused on ${host} ${since}, because a tab was closed there with work left.`,
+        `Closing ${long ? "has been" : "is"} paused on ${host} ${since}, because ${whyPaused(computer)}.`,
         long
           ? "In a day the hourly job has not lifted the pause."
           : "The hourly job lifts the pause once it has the cause.",
