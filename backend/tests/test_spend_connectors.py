@@ -103,13 +103,26 @@ def _assert_no_secret_in_urls(calls: list[httpx.Request]) -> None:
 
 
 class TestRegistry:
+    async def test_the_registry_holds_exactly_these_eight(self) -> None:
+        """``anthropic_cost_report`` was removed; nothing may bring it back
+        without a migration that admits it."""
+        assert sorted(CONNECTORS) == [
+            "aws_cost_explorer",
+            "cloudflare_billing",
+            "github_billing",
+            "google_play_earnings",
+            "google_workspace_seats",
+            "namecheap_domains",
+            "upstash_billing",
+            "vercel_billing",
+        ]
+
     async def test_every_connector_is_linkable_and_declares_its_lag(self) -> None:
         expected = {
             "github_billing": 24,
             "aws_cost_explorer": 48,
             "vercel_billing": 48,
             "cloudflare_billing": 48,
-            "anthropic_cost_report": 24,
             "google_play_earnings": 24 * 35,
             "google_workspace_seats": 24,
             "upstash_billing": 24,
@@ -150,7 +163,6 @@ class TestRegistry:
             "aws_cost_explorer": {"account_id"},
             "vercel_billing": {"team_id"},
             "cloudflare_billing": {"account_id"},
-            "anthropic_cost_report": set(),
             "google_play_earnings": {"developer_id"},
             "google_workspace_seats": set(),
             "upstash_billing": set(),
@@ -587,75 +599,6 @@ class TestCloudflare:
         assert calls[0].headers["authorization"] == f"Bearer {SENTINEL}"
         _assert_no_secret_in_urls(calls)
         assert pulls[0].raw["account_id"] == "acc1"
-
-
-# ===========================================================================
-# Anthropic
-# ===========================================================================
-
-
-class TestAnthropic:
-    async def test_cents_strings_become_exact_micros(self) -> None:
-        from app.spend.connectors.anthropic_cost_report import normalise
-
-        raw = _load("anthropic_cost_report_documented.json")
-        batch = normalise(raw, _range(date(2026, 10, 1), date(2026, 10, 2)), {})
-        by_ref = {e.source_ref: e for e in batch.entries}
-        inp = by_ref[
-            "anthropic:2026-10-01:wrkspc_01Example:Claude Sonnet Usage - Input Tokens"
-        ]
-        assert inp.amount_micros == 1_234_500  # "123.45" cents = $1.2345
-        assert (
-            by_ref["anthropic:2026-10-01:default:Web Search Usage"].amount_micros
-            == 5_000
-        )
-        assert sum(e.amount_micros for e in batch.entries) == 1_334_500 + 5_000
-        # 10-02 stated no result: a real $0 for that day, and its prefix is
-        # there so a vanished line is dropped.
-        assert "anthropic:2026-10-02:" in batch.extra_ref_prefixes
-
-    async def test_a_missing_daily_bucket_is_refused_and_a_trailing_one_unclaimed(
-        self,
-    ) -> None:
-        from app.spend.connectors.anthropic_cost_report import normalise
-
-        raw = _load("anthropic_cost_report_documented.json")
-        # 10-03 not in the report yet: the run states 10-01..10-02 only.
-        batch = normalise(raw, _range(date(2026, 10, 1), date(2026, 10, 3)), {})
-        assert batch.period_end == date(2026, 10, 2)
-        raw["data"].pop(0)
-        with pytest.raises(NormaliseError, match="2026-10-01"):
-            normalise(raw, _range(date(2026, 10, 1), date(2026, 10, 2)), {})
-
-    async def test_a_currency_it_cannot_scale_is_refused(self) -> None:
-        from app.spend.connectors.anthropic_cost_report import normalise
-
-        raw = _load("anthropic_cost_report_documented.json")
-        raw["data"][0]["results"][0]["currency"] = "JPY"
-        with pytest.raises(NormaliseError, match="JPY"):
-            normalise(raw, _range(date(2026, 10, 1), date(2026, 10, 2)), {})
-
-    async def test_fetch_pages_and_sends_admin_key_and_version(self, mock_http) -> None:
-        from app.spend.connectors.anthropic_cost_report import fetch
-
-        raw = _load("anthropic_cost_report_documented.json")
-        pages = [
-            {"data": raw["data"][:1], "has_more": True, "next_page": "page_2"},
-            {"data": raw["data"][1:], "has_more": False, "next_page": None},
-        ]
-        calls = mock_http(lambda r: httpx.Response(200, json=pages[len(calls) - 1]))
-        pulls = await fetch(_ctx({"api_key": SENTINEL}, date(2026, 10, 2)))
-        assert len(calls) == 2
-        assert calls[0].headers["x-api-key"] == SENTINEL
-        assert calls[0].headers["anthropic-version"] == "2023-06-01"
-        assert calls[0].url.path == "/v1/organizations/cost_report"
-        assert calls[0].url.params.get_list("group_by[]") == [
-            "workspace_id",
-            "description",
-        ]
-        assert calls[1].url.params["page"] == "page_2"
-        _assert_no_secret_in_urls(calls)
-        assert len(pulls[0].raw["data"]) == 2
 
 
 # ===========================================================================

@@ -52,7 +52,6 @@ ConnectorKey = Literal[
     "aws_cost_explorer",
     "vercel_billing",
     "cloudflare_billing",
-    "anthropic_cost_report",
     "google_play_earnings",
     "google_workspace_seats",
     "upstash_billing",

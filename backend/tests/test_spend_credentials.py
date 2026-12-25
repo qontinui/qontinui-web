@@ -544,7 +544,7 @@ class TestServerPull:
         from app.spend.collect import collect_vendor
 
         calls = provider(_github_ok)
-        vendor_id = await _vendor(admin, "Anthropic", "anthropic_cost_report", "ai")
+        vendor_id = await _vendor(admin, "Vercel", "vercel_billing", "cloud")
         github_id = await _vendor(
             admin, "GitHub", "github_billing", "source_hosting", {"org": "o"}
         )
@@ -601,7 +601,7 @@ class TestServerPull:
         from app.spend.credentials import secret_name
 
         await _vendor(admin, "GitHub", "github_billing", "source_hosting", {"org": "o"})
-        await _vendor(admin, "Anthropic", "anthropic_cost_report", "ai")
+        await _vendor(admin, "Vercel", "vercel_billing", "cloud")
         _clock_and_vault.values[secret_name(TENANT_A, "github_billing")] = json.dumps(
             {"token": SENTINEL, "org": "o"}
         )
@@ -634,10 +634,10 @@ class TestServerPull:
         github = await _vendor(
             admin, "GitHub", "github_billing", "source_hosting", {"org": "o"}
         )
-        anthropic = await _vendor(admin, "Anthropic", "anthropic_cost_report", "ai")
+        vercel = await _vendor(admin, "Vercel", "vercel_billing", "cloud")
         cloudflare = await _vendor(admin, "Cloudflare", "cloudflare_billing")
         # GitHub (created first) was pulled an hour ago, Cloudflare two hours
-        # ago, Anthropic never.
+        # ago, Vercel never.
         for vendor_id, connector, age in (
             (github, "github_billing", 1),
             (cloudflare, "cloudflare_billing", 2),
@@ -669,7 +669,7 @@ class TestServerPull:
         await collect.collect_all_tenants(
             session_factory=factory, now=NOW, evaluate=False
         )
-        assert order == [anthropic, cloudflare, github]
+        assert order == [vercel, cloudflare, github]
 
         # Out of budget after the first vendor: the rest are deferred, not lost.
         order.clear()
@@ -677,7 +677,7 @@ class TestServerPull:
         result = await collect.collect_all_tenants(
             session_factory=factory, now=NOW, evaluate=False
         )
-        assert order == [anthropic]
+        assert order == [vercel]
         assert result["deferred"] == 2
 
     async def test_a_pull_still_running_at_the_deadline_is_a_failed_run(
