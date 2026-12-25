@@ -23,7 +23,7 @@ function finishFact(
     return "whether it still reads finished is not known";
   }
   if (!finished) {
-    return held?.reasons?.includes("coord_not_finished")
+    return held?.reasons.includes("coord_not_finished")
       ? "not finished as coord reads it"
       : "finish taken back";
   }

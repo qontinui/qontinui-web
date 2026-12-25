@@ -27,5 +27,7 @@ describe("the order that speaks about a session", () => {
       [TAB.sessionId, { session: TAB, checked: moved, state }],
     ]);
     expect(attemptFor(attempts, moved)?.state).toBe(state);
+    const again = { ...moved, statusSince: "2026-12-24T23:00:00Z" };
+    expect(attemptFor(attempts, again)).toBeUndefined();
   });
 });

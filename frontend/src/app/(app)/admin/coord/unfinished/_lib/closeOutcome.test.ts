@@ -180,12 +180,14 @@ describe("looking once more before the order goes out", () => {
   });
 
   it("holds it back when the session has moved to another computer", () => {
-    expect(
-      objectionToClosing(fresh({ deviceId: "id-of-nilan" }), TAB)
-    ).toMatchObject({
-      kind: "not_closed",
-      text: expect.stringContaining("it is no longer on "),
-    });
+    for (const finished of [true, undefined]) {
+      expect(
+        objectionToClosing(fresh({ deviceId: "id-of-nilan", finished }), TAB)
+      ).toMatchObject({
+        kind: "not_closed",
+        text: expect.stringContaining("it is no longer on "),
+      });
+    }
   });
 
   it("holds it back when the session has taken its finish back", () => {
