@@ -49666,8 +49666,15 @@
             "type": "string"
           },
           "created_by_id": {
-            "title": "Created By Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
           },
           "description": {
             "anyOf": [
@@ -143578,7 +143585,7 @@
     },
     "/api/v1/projects/{project_id}/ui-bridge-discover": {
       "post": {
-        "description": "Discover states from render logs and save to database.\n\nThis endpoint dispatches the discovery work to the user's currently-\nconnected qontinui-runner over the existing ``runner_command_ws``\nWebSocket relay (command ``state_machine.ui_bridge.discover``). The\nrunner runs ``qontinui.discovery.state_discovery.StateDiscoveryService``\nagainst the supplied render-log entries and returns the discovered\nstates + elements; web then persists the result to\n``ui_bridge_state_configs`` + ``ui_bridge_states`` rows and returns\nthe persisted shape.\n\n**Strategies:**\n- ``auto`` (default): fingerprint strategy with ID fallback.\n- ``fingerprint``: enhanced discovery with element fingerprints.\n\n**Runner selection:**\n- If ``?runner_id=<uuid>`` is provided, that runner is used (must\n  belong to the current user).\n- Otherwise the user's most-recently-heartbeat-active connected\n  runner is selected.\n- If no runner is connected, returns 503 with the\n  ``no_runner_connected`` envelope.",
+        "description": "Discover states from render logs and save to database.\n\nThis endpoint dispatches the discovery work to the user's currently-\nconnected qontinui-runner over the existing ``runner_command_ws``\nWebSocket relay (command ``state_machine.ui_bridge.discover``). The\nrunner runs ``qontinui.discovery.state_discovery.StateDiscoveryService``\nagainst the supplied render-log entries and returns the discovered\nstates + elements; web then persists the result to\n``ui_bridge_state_configs`` + ``ui_bridge_config_states`` rows and returns\nthe persisted shape.\n\n**Strategies:**\n- ``auto`` (default): fingerprint strategy with ID fallback.\n- ``fingerprint``: enhanced discovery with element fingerprints.\n\n**Runner selection:**\n- If ``?runner_id=<uuid>`` is provided, that runner is used (must\n  belong to the current user).\n- Otherwise the user's most-recently-heartbeat-active connected\n  runner is selected.\n- If no runner is connected, returns 503 with the\n  ``no_runner_connected`` envelope.",
         "operationId": "api_v1_projects_project_id_ui_bridge_discover_post",
         "parameters": [
           {
@@ -145204,6 +145211,8 @@
             "required": false,
             "schema": {
               "default": 10,
+              "maximum": 100,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }
@@ -145235,6 +145244,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
         "summary": "Get Past Experiences",
         "tags": [
           "recording-pipeline"
@@ -145433,7 +145447,7 @@
     },
     "/api/v1/recordings": {
       "get": {
-        "description": "List recordings with optional filtering.\n\nSupports filtering by project_id and status, with pagination.\n\nReturns:\n    RecordingListResponse with paginated recording list",
+        "description": "List recordings with optional filtering.\n\nSupports filtering by project_id and status, with pagination. Without a\nproject_id, lists those of the projects the user owns or was given access to.\n\nReturns:\n    RecordingListResponse with paginated recording list",
         "operationId": "api_v1_recordings_get",
         "parameters": [
           {
@@ -145474,6 +145488,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "minimum": 0,
               "title": "Skip",
               "type": "integer"
             }
@@ -145484,6 +145499,8 @@
             "required": false,
             "schema": {
               "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }
@@ -145681,6 +145698,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "minimum": 0,
               "title": "Skip",
               "type": "integer"
             }
@@ -145691,6 +145709,8 @@
             "required": false,
             "schema": {
               "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }

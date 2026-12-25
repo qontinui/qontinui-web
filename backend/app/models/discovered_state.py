@@ -62,7 +62,7 @@ class DiscoveredState(Base):
     )
     recording_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True),
-        ForeignKey("project.recordings.id", ondelete="CASCADE"),
+        ForeignKey("project.state_discovery_recordings.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
     )

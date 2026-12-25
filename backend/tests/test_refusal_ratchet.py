@@ -89,7 +89,11 @@ from pathlib import Path
 #: ``GET /devices/me`` moved into ``DeviceTokenContext.tenant_claim`` and is now
 #: built with ``refusal_error``. A conversion. (The malformed-``tenant_id`` 401
 #: the same change adds beside it is typed from the start, so it never counts.)
-BASELINE = 739
+#: 735 (from 739), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 2: six copies of the project and recording 404s in
+#: ``endpoints/recordings.py`` became the two in its access helpers. A
+#: de-duplication, not a conversion.
+BASELINE = 735
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

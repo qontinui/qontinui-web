@@ -16,6 +16,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -209,8 +210,12 @@ class UIBridgeState(Base):
     across multiple render snapshots.
     """
 
-    __tablename__ = "ui_bridge_states"
-    __table_args__ = {"schema": "project"}
+    # Not ``ui_bridge_states``: that table belongs to the runner and has another shape.
+    __tablename__ = "ui_bridge_config_states"
+    __table_args__ = (
+        Index("ix_ui_bridge_config_states_config_id", "config_id"),
+        {"schema": "project"},
+    )
 
     id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
@@ -221,7 +226,6 @@ class UIBridgeState(Base):
         PGUUID(as_uuid=True),
         ForeignKey("project.ui_bridge_state_configs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
 
     # State identifier from discovery (e.g., "state_000")
@@ -275,6 +279,7 @@ class UIBridgeState(Base):
         "UIBridgeStateDomainKnowledge",
         back_populates="state",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
     def __repr__(self) -> str:
@@ -361,7 +366,7 @@ class UIBridgeStateDomainKnowledge(Base):
 
     state_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True),
-        ForeignKey("project.ui_bridge_states.id", ondelete="CASCADE"),
+        ForeignKey("project.ui_bridge_config_states.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
