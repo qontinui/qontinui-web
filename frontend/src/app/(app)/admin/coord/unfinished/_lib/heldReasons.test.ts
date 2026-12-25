@@ -16,6 +16,7 @@ const RUNNER_WORDS = [
   "exit_refused",
   "exit_stuck",
   "coord_unreadable",
+  "coord_not_finished",
   "closing_off",
   "closing_paused",
   "overlord_exempt",
@@ -54,6 +55,7 @@ describe("the words the runner reports", () => {
     expect(nothingLost).toEqual([
       "own_unsaved_work",
       "coord_unreadable",
+      "coord_not_finished",
       "closing_off",
       "closing_paused",
       "overlord_exempt",
