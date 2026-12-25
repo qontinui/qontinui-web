@@ -16,6 +16,7 @@ import {
   unwrapElementResponse,
 } from "@/lib/ui-bridge/link-extractor";
 import { unwrapSpecResponse } from "@/lib/ui-bridge/spec-parser";
+import { explicitRefusalReason } from "@/lib/ui-bridge/action-envelope";
 import { useAppBrowser, type UseAppBrowserReturn } from "@/hooks/useAppBrowser";
 
 // =============================================================================
@@ -324,10 +325,13 @@ export function useInspector(): UseInspectorReturn {
         );
         const duration = Date.now() - startTime;
         const data = await response.json();
+        // The runner refuses some of these over HTTP 200, with `success: false`.
+        const refusal = explicitRefusalReason(data);
         const result: CommandResult<T> = {
-          success: response.ok,
+          success: response.ok && refusal === null,
           data: data as T,
-          error: response.ok ? undefined : `HTTP ${response.status}`,
+          error:
+            refusal ?? (response.ok ? undefined : `HTTP ${response.status}`),
           duration,
         };
         const entry: CommandHistoryEntry = {

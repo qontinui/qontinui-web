@@ -400,7 +400,8 @@ export interface RunnerFetchOptions extends RequestInit {
   keepEnvelope?: boolean;
   /**
    * Throw when the answer says `success: false`. The runner refuses a UI Bridge
-   * navigation or discovery over HTTP 200, often with no `data` to unwrap.
+   * navigation, discovery, connect or switch over HTTP 200, often with no `data`
+   * to unwrap.
    */
   rejectRefusal?: boolean;
 }

@@ -51,13 +51,15 @@ describe("runnerApi.uiBridgeElementAction", () => {
   });
 });
 
-describe("runnerApi navigation and discovery", () => {
+describe("runnerApi navigation, discovery, connect and switch", () => {
   const api = () => createRunnerApi({ kind: "default_local" });
 
   // A refusal with no `data` is handed back whole, so it used to resolve.
   it.each([
     ["navigation", () => api().uiBridgePageNavigate("/settings")],
     ["discovery", () => api().uiBridgeDiscover({})],
+    ["connect", () => api().uiBridgeConnect({ url: "http://localhost:3000" })],
+    ["switch", () => api().uiBridgeSwitch("http://localhost:3000")],
   ])("rejects a refused %s", async (_name, call) => {
     answer({ success: false, error: "no app is connected" });
     await expect(call()).rejects.toThrow("no app is connected");

@@ -1077,12 +1077,14 @@ export function createRunnerApi(target: RunnerTarget) {
       runnerFetch<{ success: boolean }>(target, "/ui-bridge/sdk/connect", {
         method: "POST",
         body: JSON.stringify(config),
+        rejectRefusal: true,
         timeoutMs: 15000,
       }),
     uiBridgeSwitch: (url: string) =>
       runnerFetch<{ success: boolean }>(target, "/ui-bridge/sdk/switch", {
         method: "POST",
         body: JSON.stringify({ url }),
+        rejectRefusal: true,
       }),
     uiBridgeSnapshot: () =>
       runnerFetch<Record<string, unknown>>(target, "/ui-bridge/sdk/snapshot"),

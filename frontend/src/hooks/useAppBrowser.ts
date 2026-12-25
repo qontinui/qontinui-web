@@ -232,6 +232,7 @@ export function useAppBrowser(
 
   const disconnect = useCallback(
     async (url?: string) => {
+      setConnectionError(null);
       try {
         await runnerApi.uiBridgeDisconnect(url);
         await refreshConnections();
@@ -246,6 +247,7 @@ export function useAppBrowser(
 
   const switchTo = useCallback(
     async (url: string) => {
+      setConnectionError(null);
       try {
         await runnerApi.uiBridgeSwitch(url);
         await refreshConnections();
