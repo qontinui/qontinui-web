@@ -54,13 +54,16 @@ TAG = EMBEDDING_MODEL_TAG
 
 
 @pytest.fixture(scope="module")
-def memory_engine() -> Generator[AsyncEngine, None, None]:
+def memory_engine(
+    request: pytest.FixtureRequest,
+) -> Generator[AsyncEngine, None, None]:
     engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool, echo=False)
     try:
         _exec(engine, ["SELECT 1"])
     except Exception as exc:  # pragma: no cover — infra-dependent
         asyncio.run(engine.dispose())
         pytest.skip(f"test PostgreSQL unavailable: {exc}")
+    request.getfixturevalue("test_database_lock")
     try:
         _exec(engine, ["CREATE EXTENSION IF NOT EXISTS vector"])
     except Exception as exc:  # pragma: no cover — infra-dependent

@@ -473,18 +473,17 @@ jobs:
     # change, so the growth is absorbed instead of postponed.
     #
     # Why ACROSS JOBS and not `pytest-xdist -n 6` in one job -- xdist IS already
-    # a dev dependency, so this is a choice, not a missing tool. conftest.py
-    # builds a SESSION-scoped engine (`test_engine`, conftest.py:225-226) that
-    # runs `create_all` at session start (:304) and `drop_all` at session END
-    # (:308) against ONE hardcoded database name (:40-43; only host:port is
-    # overridable, via QONTINUI_TEST_PG). Six xdist workers are six processes
-    # sharing that database, so the first worker to finish drops the tables out
-    # from under the other five. Matrix shards get their OWN service containers,
-    # so inside a shard the suite runs exactly as it always did -- same process
-    # model, same DSN, same create_all/drop_all -- and nothing about test
-    # semantics changes. The cost is ~25% more runner minutes (N*(4.0 setup +
-    # 75/N) = 4N+75, i.e. ~99 min at N=6 against ~79 today) for ~4.5x less wall
-    # time; that trade is the point.
+    # a dev dependency, so this is a choice, not a missing tool. conftest.py's
+    # session-scoped `test_engine` runs `create_all` when a pytest session starts
+    # and `drop_all` when it ends. Each xdist worker is its own session, and all
+    # of them share one database, so the first to finish would drop the tables
+    # out from under the rest. conftest.py's `test_database_lock` refuses that:
+    # one worker takes the database, and any other stops the whole run.
+    # Matrix shards get their OWN service containers, so inside a shard the
+    # suite runs exactly as it always did -- same process model, same DSN, same
+    # create_all/drop_all -- and nothing about test semantics changes. The cost
+    # is ~25% more runner minutes (N*(4.0 setup + 75/N) = 4N+75, i.e. ~99 min at
+    # N=6 against ~79 today) for ~4.5x less wall time; that trade is the point.
     strategy:
       # fail-fast OFF, and it is load-bearing rather than a preference: a
       # sibling shard's failure must never CANCEL the others. A cancelled shard

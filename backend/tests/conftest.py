@@ -7,11 +7,14 @@ import re
 import sys
 import tempfile
 from collections.abc import AsyncGenerator, Generator
+from typing import Any
 from uuid import uuid4
 
+import psycopg2
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
+from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
@@ -40,6 +43,14 @@ os.environ["ENVIRONMENT"] = "development"  # Use development for tests
 #   which rejects libpq-only keywords.
 # - QONTINUI_TEST_PG: host:port only, with the CI credentials and db name
 #   (e.g. the canonical dev stack publishes Postgres on 5433).
+#
+# One database per concurrent pytest session: `test_engine` creates every table
+# at the start of a session and drops them all at its end. `test_database_lock`
+# below holds an advisory lock on the database for as long as a session uses it,
+# and a second session that finds the lock held stops with exit code 4 (2 from
+# `pytest -n`) before touching anything. A session on a branch without that
+# fixture takes no lock, so it can still drop the tables of a session that holds
+# one.
 def _test_pg_dsn_tail() -> str:
     """The DSN with its scheme stripped: `user:pw@host:port/db`."""
     dsn = os.environ.get("QONTINUI_TEST_PG_DSN", "").strip()
@@ -283,12 +294,84 @@ def pytest_make_collect_report(collector):
 # QONTINUI_TEST_PG; see the top of this file).
 TEST_DATABASE_URL = f"postgresql+asyncpg://{_TEST_PG_DSN}"
 
+# The advisory-lock key a pytest session holds on its test database:
+# `int.from_bytes(b"qonttest", "big")`, the convention of MIGRATION_LOCK_KEY in
+# `app/db/migration_lock.py`. Advisory locks are scoped to one database, so
+# sessions on different databases never contend.
+TEST_DATABASE_LOCK_KEY = 8173873295148807028
+
+# A session-level advisory lock on one bigint appears in pg_locks with classid =
+# high 32 bits, objid = low 32 bits and objsubid = 1.
+_LOCK_HOLDER_SQL = """
+    SELECT a.application_name, a.pid, a.backend_start
+      FROM pg_locks l
+      JOIN pg_stat_activity a ON a.pid = l.pid
+     WHERE l.locktype = 'advisory'
+       AND l.granted
+       AND l.objsubid = 1
+       AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+       AND ((l.classid::bigint << 32) | l.objid::bigint) = %s
+     LIMIT 1
+"""
+
+
+def _database_in_use_message(holder: tuple[Any, ...] | None) -> str:
+    """Why this run stopped. Names the database, never its user or password."""
+    url = make_url(f"postgresql://{_TEST_PG_DSN}")
+    database = f"{url.host}:{url.port or 5432}/{url.database}"
+    held_by = (
+        "{}, pid {}, connected since {}".format(*holder)
+        if holder
+        else "holder not visible"
+    )
+    return (
+        f"test database {database} is in use by another pytest session ({held_by}); "
+        "this run stopped before touching it. Give each concurrent run its own "
+        "database: bash qontinui-claude-config/scripts/ephemeral-db.sh start "
+        "pgvector, then export the DSN it prints as QONTINUI_TEST_PG_DSN"
+    )
+
+
+@pytest.fixture(scope="session")
+def test_database_lock(request: pytest.FixtureRequest) -> Generator[Any, None, None]:
+    """Hold the test database for this session, or stop the run.
+
+    Anything that runs DDL on `TEST_DATABASE_URL`, or deletes rows other tests
+    seeded there, must depend on this fixture first. It is not autouse, so a run
+    without database tests still needs no Postgres. It yields the connection that
+    holds the lock: closing it releases the lock, however the session ends.
+
+    Do not request it inside a `try/except Exception`: `pytest.exit` raises an
+    `Exception` subclass, and the handler would turn the refusal into a skip.
+    """
+    connection = psycopg2.connect(
+        f"postgresql://{_TEST_PG_DSN}",
+        application_name=f"qontinui-web-pytest:{os.getpid()}",
+    )
+    try:
+        # Autocommit, so it never sits idle in a transaction for the whole run.
+        connection.autocommit = True
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_try_advisory_lock(%s)", (TEST_DATABASE_LOCK_KEY,))
+            if not cursor.fetchone()[0]:
+                cursor.execute(_LOCK_HOLDER_SQL, (TEST_DATABASE_LOCK_KEY,))
+                message = _database_in_use_message(cursor.fetchone())
+                # For an xdist worker, whose own output is lost: the controller
+                # reads `shouldstop`, stops the run and prints it. Without it,
+                # the worker's unfinished tests crash the controller.
+                request.session.shouldstop = message
+                pytest.exit(message, returncode=pytest.ExitCode.USAGE_ERROR)
+        yield connection
+    finally:
+        connection.close()
+
+
 # Session-scoped engine for reuse across tests
 _test_engine = None
 
 
 @pytest_asyncio.fixture(scope="session")
-async def test_engine():
+async def test_engine(test_database_lock):
     """
     Create a shared async engine for the test session.
     Creates all tables once at start of test session.
@@ -382,7 +465,11 @@ async def test_engine():
 
     yield _test_engine
 
-    # Drop all tables at end of test session
+    # Drop all tables at end of test session, but only while the lock is still
+    # ours. If its connection died, another session may hold the database by now:
+    # this raises, and nothing is dropped.
+    with test_database_lock.cursor() as cursor:
+        cursor.execute("SELECT 1")
     async with _test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 
