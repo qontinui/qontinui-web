@@ -293,6 +293,37 @@ class TestExchangeEndpoint:
         assert args[0] == str(_USER_ID)
         assert args[1] == str(_DEVICE_ID)
 
+    def test_exchange_reaches_coord_on_the_path_it_serves(self) -> None:
+        """The coord client is real and only its transport is faked, so a wrong
+        path fails here as it does in production: coord's 404 comes back as
+        the exchange's."""
+
+        def coord(request: httpx.Request) -> httpx.Response:
+            if (request.method, request.url.path) == (
+                "POST",
+                f"/devices/{_DEVICE_ID}/service-mint",
+            ):
+                return httpx.Response(200, json={"token": "device-jwt-xyz"})
+            return httpx.Response(404, json={"error": "no_such_route"})
+
+        real = httpx.AsyncClient
+        client = TestClient(self._app(self._cred()))
+        with (
+            _patch_enabled(),
+            patch.object(coord_service_account, "_token", "service-jwt"),
+            patch.object(coord_service_account, "_exp", 2**40),
+            patch.object(dmk_crud, "bump_last_used", AsyncMock()),
+            patch.object(
+                httpx,
+                "AsyncClient",
+                lambda **kw: real(transport=httpx.MockTransport(coord), **kw),
+            ),
+        ):
+            resp = client.post(f"{API_PREFIX}/{_DEVICE_ID}/machine-credential/exchange")
+
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["token"] == "device-jwt-xyz"
+
     def test_device_mismatch_returns_403(self) -> None:
         # Credential is for a DIFFERENT device than the path => anti-forgery.
         other_device = uuid4()

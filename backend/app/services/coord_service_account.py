@@ -250,7 +250,7 @@ class CoordServiceAccountClient:
         """Mint a device JWT for ``device_id`` via coord's service-mint.
 
         Rides web's trusted service identity: coord's
-        ``POST /coord/devices/{device_id}/service-mint`` accepts our service
+        ``POST /devices/{device_id}/service-mint`` accepts our service
         bearer and resolves the device's owner/tenant server-side from
         ``coord.devices`` (web never asserts them). Used by the ``dmk_``
         exchange endpoint after web has verified the credential.
@@ -261,7 +261,7 @@ class CoordServiceAccountClient:
         can surface a 503.
         """
         return await self._post(
-            f"/coord/devices/{device_id}/service-mint",
+            f"/devices/{device_id}/service-mint",
             acting_user_id,
             json_body=None,
         )
