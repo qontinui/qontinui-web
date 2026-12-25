@@ -329,9 +329,14 @@ def test_one_row_per_week_class_and_surface(ledger_db: Engine) -> None:
 
 
 @_needs_pg
-def test_a_week_that_does_not_start_on_monday_is_refused(ledger_db: Engine) -> None:
+@pytest.mark.parametrize("week_start", ["2026-12-22", "infinity", "-infinity"])
+def test_a_week_that_does_not_start_on_monday_is_refused(
+    ledger_db: Engine, week_start: str
+) -> None:
+    """An infinite date has no weekday: the bare ISODOW test reads NULL for it,
+    and a CHECK admits NULL."""
     with pytest.raises(IntegrityError) as excinfo:
-        _insert(ledger_db, "tuesday", week_start="2026-12-22")
+        _insert(ledger_db, "not_monday", week_start=week_start)
     assert excinfo.value.orig.diag.constraint_name == _MONDAY_CHECK  # type: ignore[union-attr]
 
 

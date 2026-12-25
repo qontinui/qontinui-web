@@ -143,7 +143,7 @@ def upgrade() -> None:
             CONSTRAINT propagation_lag_ledger_pkey
                 PRIMARY KEY (week_start, surface_class, surface),
             CONSTRAINT propagation_lag_ledger_week_start_monday
-                CHECK (EXTRACT(ISODOW FROM week_start) = 1),
+                CHECK (isfinite(week_start) AND EXTRACT(ISODOW FROM week_start) = 1),
             CONSTRAINT propagation_lag_ledger_gates_registered_nonneg
                 CHECK (gates_registered >= 0),
             CONSTRAINT propagation_lag_ledger_gates_cleared_nonneg
