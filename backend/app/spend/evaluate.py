@@ -617,7 +617,13 @@ async def evaluate_tenant(
                             period_key=day.isoformat(),
                             observed_micros=sum(total),
                             threshold_micros=org_rule.daily_abs_micros,
-                            detail={**org_detail, "day": day.isoformat()},
+                            detail={
+                                **org_detail,
+                                "day": day.isoformat(),
+                                # Providers take at least a day to settle one,
+                                # so neither yesterday nor today is final yet.
+                                "complete": False,
+                            },
                         )
                     )
         if org_rule.monthly_ceiling_micros is not None and org_rule.mtd_thresholds_pct:

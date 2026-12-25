@@ -1145,6 +1145,7 @@ class TestPush:
                     "2026-10-31",
                     4_283,
                     vendor="Vercel",
+                    complete=False,
                     mtd_micros=9_000,
                     ceiling_micros=500 * M,
                 ),
@@ -1157,18 +1158,49 @@ class TestPush:
         }
         assert sent == {
             "GitHub spend in October 2026 was over its $0.00 monthly ceiling": (
-                "GitHub: October 2026 less than $0.01 (over the $0.00 ceiling), "
+                "GitHub: October 2026, as of Oct 31: less than $0.01 "
+                "(over the $0.00 ceiling), "
                 "as reported by GitHub."
             ),
             "AWS spend in October 2026 reached 80% of its monthly ceiling": (
-                "AWS: October 2026 $400 of $500 (80% of the ceiling), "
+                "AWS: October 2026, as of Oct 31: $400 of $500 (80% of the ceiling), "
                 "as reported by AWS."
             ),
             "Vercel daily spend over limit": (
-                "Vercel: less than $0.01 on Oct 31 (over the $0.00 daily limit)\n"
-                "October 2026 less than $0.01 of $500 (Vercel)."
+                "Vercel: less than $0.01 on Oct 31 so far "
+                "(over the $0.00 daily limit)\n"
+                "October 2026, as of Oct 31: less than $0.01 of $500 (Vercel)."
             ),
         }
+
+    async def test_an_org_wide_daily_alert_says_so_far(
+        self, async_db_session, recipient, expo, coord
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(db, None, daily_abs_micros=50 * M)
+        await _complete(db, vendor, D)
+        await _spend(db, vendor, YESTERDAY, 60 * M)
+        await _spend(db, vendor, TODAY, 70 * M)
+        await _evaluate(db)
+        await _deliver(db)
+        [sent] = [c.kwargs for c in expo["send"].await_args_list]
+        assert "$60.00 on Oct 3 so far (over" in sent["body"]
+        assert "$70.00 on Oct 4 so far (over" in sent["body"]
+
+    async def test_an_open_month_alert_names_its_share(
+        self, async_db_session, recipient, expo, coord
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(db, vendor, monthly_ceiling_micros=100 * M, mtd_thresholds_pct=[80])
+        await _complete(db, vendor, D)
+        await _spend(db, vendor, D, 85 * M)
+        await _evaluate(db)
+        await _deliver(db)
+        [sent] = [c.kwargs for c in expo["send"].await_args_list]
+        assert sent["title"] == "GitHub spend at 80% of its monthly ceiling"
+        assert "month to date $85.00 of $100" in sent["body"]
 
     async def test_a_month_alert_unpushed_at_month_end_is_still_pushed(
         self, async_db_session, recipient, expo, coord
@@ -1193,7 +1225,7 @@ class TestPush:
             == "GitHub spend in October 2026 was over its $0.00 monthly ceiling"
         ]
         # It is November: the message names the month it is about.
-        assert "October 2026 $60.00" in sent["body"]
+        assert "October 2026, as of Oct 31: $60.00" in sent["body"]
         assert "month to date" not in sent["body"]
         # Over a zero ceiling is over, whichever threshold said so.
         assert sent["priority"] == "high"

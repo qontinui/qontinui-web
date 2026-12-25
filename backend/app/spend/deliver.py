@@ -87,6 +87,13 @@ def _day_label(raw: str | None) -> str:
     return f"{d:%b} {d.day}"
 
 
+def _read_in(alert: SpendAlert) -> str:
+    """``October 2026, as of Oct 31`` — for a figure sent after its month ended:
+    more of that month's spend can have arrived since it was read."""
+    read = alert.fired_at.astimezone(UTC)
+    return f"{read:%B %Y}, as of {read:%b} {read.day}:"
+
+
 def _past_month(alert: SpendAlert) -> str | None:
     """The month a resolved month alert was about, e.g. ``October 2026``. It can
     be pushed after that month ended, when "month to date" would name the new
@@ -119,7 +126,7 @@ def _line(alert: SpendAlert) -> str:
             f"{money(alert.threshold_micros)} daily limit)"
         )
     if alert.rule == "mtd_threshold":
-        month = _past_month(alert) or "month to date"
+        month = _read_in(alert) if _past_month(alert) else "month to date"
         if d.get("ceiling_micros") == 0:
             return (
                 f"{vendor}: {month} {money(alert.observed_micros)} "
@@ -217,7 +224,7 @@ def _digest_message(alerts: list[SpendAlert], day: date) -> tuple[str, str, str,
             month = (
                 "Month to date"
                 if (read.year, read.month) == (day.year, day.month)
-                else f"{read:%B %Y}"
+                else _read_in(a)
             )
             lines.append(
                 f"{month} {money(d.get('mtd_micros'))} of "
