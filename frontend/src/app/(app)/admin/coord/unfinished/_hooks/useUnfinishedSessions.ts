@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
+import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
 import {
   dismissUnfinishedSession,
   fetchUnfinishedSessions,
@@ -16,12 +18,15 @@ import {
   resumeNotClosedMessage,
 } from "../_lib/unfinished";
 
+const UNFINISHED_POLL_MS = 60_000;
+
 function message(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
 /**
- * The fleet-wide unfinished-sessions read plus the two per-row actions.
+ * The fleet-wide unfinished-sessions read, repeated every minute, plus the two
+ * per-row actions.
  *
  * * `view.state === "unknown"` is surfaced as-is — `sessions` is `null` there
  *   and the page renders UNKNOWN, never "nothing unfinished".
@@ -32,30 +37,24 @@ function message(err: unknown, fallback: string): string {
  */
 export function useUnfinishedSessions() {
   const [view, setView] = useState<UnfinishedSessionsView | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [readAt, setReadAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const generation = useRef(0);
 
-  const load = useCallback(async () => {
-    const mine = ++generation.current;
+  const poll = useCallback(async (isCurrent: () => boolean) => {
     try {
-      setLoading(true);
-      const next = await fetchUnfinishedSessions();
-      if (mine !== generation.current) return;
+      const next = await fetchUnfinishedSessions(COORD_DASHBOARD_POLL_OPTIONS);
+      if (!isCurrent()) return;
       setView(next);
+      setReadAt(Date.now());
       setError(null);
     } catch (err) {
-      if (mine !== generation.current) return;
-      setError(message(err, "Failed to read unfinished sessions"));
-    } finally {
-      if (mine === generation.current) setLoading(false);
+      if (isCurrent()) {
+        setError(message(err, "Failed to read unfinished sessions"));
+      }
     }
   }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const { refresh } = useSingleFlightPoll(poll, UNFINISHED_POLL_MS);
 
   const dismiss = useCallback(
     async (row: UnfinishedSession): Promise<boolean> => {
@@ -63,20 +62,20 @@ export function useUnfinishedSessions() {
       try {
         await dismissUnfinishedSession(row.claude_session_id);
         toast.success("Dismissed — the session is marked finished.");
-        await load();
+        await refresh();
         return true;
       } catch (err) {
         toast.error(
           `Failed to dismiss the session: ${operationsErrorMessage(err)}`
         );
         // A lost/ambiguous answer may still have applied: re-read.
-        await load();
+        await refresh();
         return false;
       } finally {
         setBusyId(null);
       }
     },
-    [load]
+    [refresh]
   );
 
   const resume = useCallback(
@@ -92,21 +91,21 @@ export function useUnfinishedSessions() {
         toast.success(
           "Resume requested — the device will pick it up; this row clears once a child session exists."
         );
-        await load();
+        await refresh();
         return true;
       } catch (err) {
         toast.error(
           resumeNotClosedMessage(err) ??
             `Failed to request the resume: ${operationsErrorMessage(err)}`
         );
-        await load();
+        await refresh();
         return false;
       } finally {
         setBusyId(null);
       }
     },
-    [load]
+    [refresh]
   );
 
-  return { view, loading, error, busyId, reload: load, dismiss, resume };
+  return { view, readAt, error, busyId, refresh, dismiss, resume };
 }
