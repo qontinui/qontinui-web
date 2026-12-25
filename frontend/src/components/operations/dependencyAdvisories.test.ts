@@ -387,6 +387,13 @@ describe("parseDependencyAdvisoriesPayload", () => {
     ).toBeNull();
   });
 
+  it("refuses a row whose advisory list is missing, rather than reading it as empty", () => {
+    const { advisories: _dropped, ...noList } = row();
+    expect(
+      parseDependencyAdvisoriesPayload({ available: true, census: [noList] })
+    ).toBeNull();
+  });
+
   it("reads a blank reason as none given", () => {
     const reasonOf = (reason: unknown) =>
       parseDependencyAdvisoriesPayload({
@@ -417,6 +424,30 @@ describe("parseDependencyAdvisoriesPayload", () => {
         census: [{ repo: "a" }],
       })
     ).toBeNull();
+  });
+});
+
+describe("a clean verdict that does not say what it audited", () => {
+  it.each([
+    [{ sha: null }, "audited commit not recorded"],
+    [{ db_commit: null }, "advisory DB version not recorded"],
+    [
+      { sha: null, db_commit: null },
+      "audited commit and advisory DB version not recorded",
+    ],
+  ])("%j is qualified and amber", (overrides, gap) => {
+    const view = viewCensusRow(row(overrides), NOW, NOW);
+    expect(view.provenanceGap).toBe(gap);
+    expect(view.qualified).toBe(true);
+    expect(view.attention).toBe("waiting");
+  });
+
+  it("a complete clean row, and a row that claims nothing clean, have no gap", () => {
+    expect(viewCensusRow(row(), NOW, NOW).attention).toBe("none");
+    const notApplicable = row({ state: "not_applicable", db_commit: null });
+    const view = viewCensusRow(notApplicable, NOW, NOW);
+    expect(view.provenanceGap).toBeNull();
+    expect(view.attention).toBe("none");
   });
 });
 

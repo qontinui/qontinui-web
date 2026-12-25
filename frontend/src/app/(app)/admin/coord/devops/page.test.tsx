@@ -4256,6 +4256,27 @@ describe("/admin/coord/devops — Rust advisory census", () => {
     ).toHaveTextContent("1 clean with a caveat");
   });
 
+  it("a clean row with no advisory DB version says so, in amber", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [censusRow({ repo: "qontinui/no-db", db_commit: null })],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/no-db"));
+    expect(
+      within(row).getByTestId("dependency-advisories-reason")
+    ).toHaveTextContent("advisory DB version not recorded");
+    expect(censusAttention(row)).toBe("waiting");
+    expect(
+      screen.getByTestId("dependency-advisories-qualified-badge")
+    ).toHaveTextContent("1 clean with a caveat");
+  });
+
   it("a not-applicable row is calm, and does not say its census failed", async () => {
     mockWithCensus({
       status: 200,
