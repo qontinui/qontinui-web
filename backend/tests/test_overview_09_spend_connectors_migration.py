@@ -136,7 +136,9 @@ def test_upgrade_shape_and_a_clean_round_trip(_admin_url: str) -> None:
 
 def test_the_frozen_keep_list_is_todays_allow_list() -> None:
     """The data step keeps, per connector, exactly the keys the store admits
-    now — so a vendor it leaves alone passes the store's re-validation."""
+    now — so a vendor it leaves alone passes the store's re-validation.
+    ``anthropic_cost_report`` was still a connector at that revision;
+    ``overview_11`` removes it."""
     import importlib.util
 
     from app.spend.connectors import CONNECTORS
@@ -147,7 +149,8 @@ def test_the_frozen_keep_list_is_todays_allow_list() -> None:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert {k: set(v) for k, v in module._KEEP.items()} == {
-        key: set(c.config_keys) for key, c in CONNECTORS.items()
+        "anthropic_cost_report": set(),
+        **{key: set(c.config_keys) for key, c in CONNECTORS.items()},
     }
 
 
@@ -173,7 +176,7 @@ def test_upgrade_strips_the_config_keys_no_connector_reads(_admin_url: str) -> N
         "cloudflare_billing": {},
         # Not an object (written behind the store's back): must not abort the
         # upgrade, and is left as it is.
-        "anthropic_cost_report": ["not", "an", "object"],
+        "google_workspace_seats": ["not", "an", "object"],
     }
     with ephemeral_database(_admin_url, "overview_09_strip") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
@@ -219,7 +222,7 @@ def test_upgrade_strips_the_config_keys_no_connector_reads(_admin_url: str) -> N
             # Nothing to drop: untouched, version kept.
             "github_billing": ({"org": "acme"}, 1),
             "cloudflare_billing": ({}, 1),
-            "anthropic_cost_report": (["not", "an", "object"], 1),
+            "google_workspace_seats": (["not", "an", "object"], 1),
         }
         assert stamped == {"aws_cost_explorer", "vercel_billing", "upstash_billing"}
         for connector, (config, _version) in rows.items():
