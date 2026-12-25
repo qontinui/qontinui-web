@@ -25,7 +25,6 @@ interface ProfileFormProps {
   user: User;
   onUpdate: (data: {
     full_name?: string;
-    email?: string;
     company?: string;
     phone?: string;
   }) => Promise<void>;
@@ -65,7 +64,6 @@ export function ProfileForm({ user, onUpdate }: ProfileFormProps) {
     try {
       await onUpdate({
         full_name: data.full_name,
-        email: data.email,
         company: data.company,
         phone: data.phone,
       });
@@ -136,14 +134,15 @@ export function ProfileForm({ user, onUpdate }: ProfileFormProps) {
 
             <div className="space-y-2">
               <Label htmlFor="email" className="text-text-secondary">
-                Email *
+                Email
               </Label>
               <Input
                 id="email"
                 type="email"
                 {...register("email")}
-                disabled={!isEditing}
-                className="bg-surface-canvas border-border-default text-white disabled:opacity-70"
+                disabled
+                className="bg-surface-canvas border-border-default text-text-muted cursor-not-allowed"
+                title="Email cannot be changed: it is the address you sign in with"
               />
               {errors.email && (
                 <p className="text-sm text-red-500">{errors.email.message}</p>

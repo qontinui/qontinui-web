@@ -4,7 +4,6 @@ import { User } from "@/types/auth-types";
 
 export interface ProfileUpdateData {
   full_name?: string;
-  email?: string;
   company?: string;
   phone?: string;
 }
