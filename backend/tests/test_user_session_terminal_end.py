@@ -22,6 +22,7 @@ from starlette.websockets import WebSocketDisconnect, WebSocketState
 from app.api.v1.endpoints import devices_ws, runner_terminal_ws
 from app.services.runner import user_session_end
 from app.services.runner.remote_relay.protocol import INPUT_FORWARD_RELAY_OWNED_KEYS
+from app.services.runner.terminal_relay import TerminalSend
 
 FIXTURE = json.loads(
     (
@@ -68,9 +69,11 @@ class _Manager:
     async def disconnect_mobile_terminal(self, *a: Any) -> None:
         pass
 
-    async def send_terminal(self, runner_id: Any, msg: dict[str, Any]) -> bool:
+    async def try_send_terminal(
+        self, runner_id: Any, msg: dict[str, Any]
+    ) -> TerminalSend:
         self.forwarded.append(msg)
-        return True
+        return TerminalSend.SENT
 
 
 def _patch(
@@ -207,14 +210,14 @@ async def test_terminal_ended_reaches_the_asking_socket_not_the_remote_relay(
         await devices_ws._route_device_message(other, device_id, "u", dm)
         publish.assert_awaited_once_with(device_id, other)
 
-    orig = manager.send_terminal
+    orig = manager.try_send_terminal
 
-    async def _send(runner_id: Any, msg: dict[str, Any]) -> bool:
-        ok = await orig(runner_id, msg)
+    async def _send(runner_id: Any, msg: dict[str, Any]) -> TerminalSend:
+        sent = await orig(runner_id, msg)
         await _answer_mid_flight()
-        return ok
+        return sent
 
-    manager.send_terminal = _send  # type: ignore[method-assign]
+    manager.try_send_terminal = _send  # type: ignore[method-assign]
     await _run(asker, device_id)
     assert {
         "type": "terminal_ended",
@@ -287,17 +290,40 @@ async def test_failed_send_releases_only_the_callers_entry():
 
 
 @pytest.mark.asyncio
-async def test_failed_send_releases_the_entry_end_to_end(monkeypatch):
+@pytest.mark.parametrize(
+    ("why", "code", "message"),
+    [
+        (
+            TerminalSend.NOT_CONNECTED,
+            "runner_not_connected",
+            "Runner is not connected.",
+        ),
+        (
+            TerminalSend.FAILED,
+            "runner_send_failed",
+            "Sending it to the runner failed. It may have been sent all the same.",
+        ),
+    ],
+)
+async def test_failed_send_releases_the_entry_end_to_end(
+    monkeypatch, why, code, message
+):
+    """Only a runner that is not connected proves that nothing was sent."""
     manager = _patch(monkeypatch, owned=True)
 
-    async def _fail(_rid: Any, _msg: dict[str, Any]) -> bool:
-        return False
+    async def _fail(_rid: Any, _msg: dict[str, Any]) -> TerminalSend:
+        return why
 
-    manager.send_terminal = _fail  # type: ignore[method-assign]
+    manager.try_send_terminal = _fail  # type: ignore[method-assign]
     ws = _WS([{"type": "terminal_end", "session_id": "s", "request_id": "r"}])
     await _run(ws)
     assert user_session_end._pending == {}
-    assert ws.sent[-1]["message"] == "Runner is not connected."
+    assert ws.sent[-1] == {
+        "type": "error",
+        "code": code,
+        "message": message,
+        "request_id": "r",
+    }
 
 
 @pytest.mark.asyncio

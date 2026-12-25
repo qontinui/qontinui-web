@@ -43,7 +43,7 @@ from app.services.runner.command_relay import (
     RunnerNotConnectedError,
 )
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
-from app.services.runner.terminal_relay import TerminalRelayService
+from app.services.runner.terminal_relay import TerminalRelayService, TerminalSend
 
 pytestmark = pytest.mark.asyncio
 
@@ -197,6 +197,26 @@ async def test_send_path_still_forwards_over_a_live_socket(send: Any) -> None:
     channel = redis.publish.await_args.args[0]
     assert channel.endswith(f":{RUNNER}"), channel
     assert [e for e in logs if e["event"] == "runner_send_refused_stale_socket"] == []
+
+
+async def test_a_terminal_send_tells_nothing_sent_from_a_send_that_broke_off() -> None:
+    """A failed publish proves nothing about what reached the channel."""
+    message = {"type": "terminal_end", "request_id": "r"}
+    redis = _redis()
+    stale = TerminalRelayService(redis, _registry_with(_dead_socket()))
+    live = TerminalRelayService(redis, _registry_with(_live_socket()))
+
+    sent = await stale.try_send_terminal_to_runner(RUNNER, message)
+    assert sent is TerminalSend.NOT_CONNECTED
+    redis.publish.assert_not_awaited()
+
+    sent = await live.try_send_terminal_to_runner(RUNNER, message)
+    assert sent is TerminalSend.SENT
+
+    redis.publish.side_effect = ConnectionError("cut off")
+    sent = await live.try_send_terminal_to_runner(RUNNER, message)
+    assert sent is TerminalSend.FAILED
+    assert await live.send_terminal_to_runner(RUNNER, message) is False
 
 
 async def test_dispatch_refuses_a_stale_registration_before_subscribing() -> None:
