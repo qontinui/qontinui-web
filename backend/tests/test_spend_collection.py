@@ -1457,6 +1457,83 @@ class TestLedgerArithmetic:
         assert [(r.day, r.net_micros) for r in sept] == [(date(2026, 9, 1), 7_000_000)]
         assert sum(r.net_micros for r in ledger.rows) == 17_000_000
 
+    async def test_amortized_spreads_a_long_period_over_its_months(self) -> None:
+        from types import SimpleNamespace
+
+        from app.spend.ledger import build_ledger
+
+        def rows(cost: Any, entries: list[Any], view: Any) -> list[tuple[date, int]]:
+            ledger = build_ledger(
+                entries,
+                [cost],
+                [SimpleNamespace(id=UUID(int=1), name="Acme")],
+                start=date(2026, 8, 1),
+                end=date(2026, 10, 31),
+                today=date(2026, 10, 3),
+                view=view,
+            )
+            return sorted((r.day, r.net_micros) for r in ledger.rows)
+
+        # Due outside the window: charged shows nothing of it, amortized the
+        # three months it is still paying for.
+        yearly = self._cost(
+            cadence="annual", amount_micros=120_000_000, start_date=date(2026, 1, 2)
+        )
+        assert rows(yearly, [], "charged") == []
+        assert rows(yearly, [], "amortized") == [
+            (date(2026, 8, 2), 10_000_000),
+            (date(2026, 9, 2), 10_000_000),
+            (date(2026, 10, 2), 10_000_000),
+        ]
+        # A recorded bill is what is spread, not the schedule's amount; and
+        # the part due on 10-20 is not spent yet on 10-03.
+        quarterly = self._cost(cadence="quarterly", start_date=date(2026, 8, 20))
+        bill = self._entry(
+            recurring_cost_id=quarterly.id,
+            period_start=date(2026, 8, 20),
+            amount_micros=3_000_000,
+        )
+        assert rows(quarterly, [bill], "amortized") == [
+            (date(2026, 8, 20), 1_000_000),
+            (date(2026, 9, 20), 1_000_000),
+        ]
+        # A monthly cost and a one-time entry read the same in both views.
+        monthly, once = self._cost(), self._entry()
+        assert rows(monthly, [once], "charged") == rows(monthly, [once], "amortized")
+
+    async def test_amortized_parts_always_sum_to_the_amount(self) -> None:
+        from app.spend.ledger import spread
+
+        parts = spread(date(2026, 1, 31), 100_000_001, 12)
+        assert sum(amount for _, amount in parts) == 100_000_001
+        assert [day.month for day, _ in parts] == list(range(1, 13))
+        assert {amount for _, amount in parts} == {8_333_333, 8_333_334}
+
+    async def test_an_awaiting_yearly_bill_is_unknown_in_every_month_it_covers(
+        self,
+    ) -> None:
+        from types import SimpleNamespace
+
+        from app.spend.ledger import build_ledger
+
+        cost = self._cost(
+            cadence="annual", amount_kind="variable", start_date=date(2026, 8, 1)
+        )
+        ledger = build_ledger(
+            [],
+            [cost],
+            [SimpleNamespace(id=UUID(int=1), name="Acme")],
+            start=date(2026, 8, 1),
+            end=date(2026, 10, 31),
+            today=date(2026, 10, 3),
+            view="amortized",
+        )
+        assert ledger.unknown_days(UUID(int=1)) == {
+            date(2026, 8, 1),
+            date(2026, 9, 1),
+            date(2026, 10, 1),
+        }
+
     async def test_attribution_is_exact_ignoring_case(self) -> None:
         ledger = self._ledger(
             [
@@ -1696,6 +1773,179 @@ class TestCurrencyAndCeiling:
         # the 10-03 fetch covers it without completing it yet.
         assert github["newest_complete_day"] == "2026-10-02"
 
+    async def test_a_zero_ceiling_is_a_ceiling(
+        self, async_db_session, api_user, admin
+    ) -> None:
+        """$0 spent is within it, one cent is over it; no ceiling is neither."""
+        vendor = await _vendor(admin)
+        token = await _token(admin)
+        for day in (1, 2, 3):
+            await _fetched_nothing(async_db_session, api_user, token, vendor, day)
+
+        async def github() -> dict[str, Any]:
+            return dict((await _summary(admin))["vendors"][0])
+
+        assert (await github())["ceiling_pct"] is None
+        resp = await admin.post(
+            f"{SPEND}/rules",
+            json={
+                "vendor_id": vendor,
+                "monthly_ceiling_micros": 0,
+                "daily_abs_micros": 0,
+                "mtd_thresholds_pct": [100],
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        rule = resp.json()["item"]
+        assert (rule["monthly_ceiling_micros"], rule["daily_abs_micros"]) == (0, 0)
+        row = await github()
+        assert (row["ceiling_micros"], row["ceiling_basis_micros"]) == (0, 0)
+        assert row["ceiling_pct"] == 0
+
+        cent = dict(
+            _fixture()["usageItems"][0],
+            grossAmount=0.01,
+            discountAmount=0,
+            netAmount=0.01,
+        )
+        resp = await _ingest(
+            async_db_session, api_user, token, vendor, {"usageItems": [cent]}
+        )
+        assert resp.status_code == 201, resp.text
+        row = await github()
+        assert (row["ceiling_micros"], row["ceiling_basis_micros"]) == (0, 10_000)
+        assert row["ceiling_pct"] == 100
+
+        # An existing limit can be lowered to zero, and not below it.
+        for version, value, status in ((1, 5, 200), (2, 0, 200), (3, -1, 422)):
+            resp = await admin.patch(
+                f"{SPEND}/rules/{rule['id']}",
+                json={"monthly_ceiling_micros": value},
+                headers={"If-Match": f'"{version}"'},
+            )
+            assert resp.status_code == status, resp.text
+            if status == 200:
+                assert (await github())["ceiling_micros"] == value
+
+
+class TestOneSourcePerMonth:
+    """What a provider reported for a month and the recurring bill entered for
+    the same month are the same money."""
+
+    async def _aws(self, db: AsyncSession, admin: Any, *days: date) -> str:
+        from app.models.overview import SpendLineItem
+
+        vendor = await _vendor(admin, "AWS", "aws_cost_explorer", "cloud")
+        for day in days:
+            db.add(
+                SpendLineItem(
+                    tenant_id=TENANT_A,
+                    vendor_id=UUID(vendor),
+                    source="connector",
+                    source_ref=f"aws:{day}",
+                    amount_micros=7_000_000,
+                    currency="USD",
+                    period_start=day,
+                    period_end=day,
+                )
+            )
+        await db.flush()
+        return vendor
+
+    async def test_reported_lines_replace_the_entered_recurring_bill(
+        self, async_db_session, admin
+    ) -> None:
+        # Lines in September only; the $40 bill is entered for both months.
+        vendor = await self._aws(async_db_session, admin, date(2026, 9, 5))
+        await _schedule(admin, vendor="AWS", amount_micros=40_000_000)
+        await _ledger(
+            admin,
+            "cost-entries",
+            incurred_on="2026-09-10",
+            description="Support call",
+            vendor="AWS",
+            currency="USD",
+            amount_micros=5_000_000,
+        )
+        summary = await _summary(admin, group_by="month", **LEDGER_WINDOW)
+        assert sorted(
+            (p["key"], p["source"], p["net_micros"]) for p in summary["series"]
+        ) == [
+            ("2026-09", "connector", 7_000_000),
+            # A one-time cost is never the provider's recurring bill.
+            ("2026-09", "manual", 5_000_000),
+            ("2026-10", "recurring", 40_000_000),
+        ]
+        assert {p["vendor_id"] for p in summary["series"]} == {vendor}
+        assert summary["totals"]["net_micros"] == 52_000_000
+
+    async def test_a_yearly_bill_due_in_a_reported_month(
+        self, async_db_session, admin
+    ) -> None:
+        """Charged, the bill stands on its due date and goes whole; amortized,
+        only the reported month's part goes."""
+        await self._aws(async_db_session, admin, date(2026, 8, 5))
+        await _schedule(
+            admin,
+            vendor="AWS",
+            amount_micros=120_000_000,
+            cadence="annual",
+            start_date="2026-08-01",
+        )
+        window = {"from": "2026-08-01", "to": "2026-09-30", "group_by": "month"}
+        for view, expected in (
+            ("charged", [("2026-08", 7_000_000)]),
+            ("amortized", [("2026-08", 7_000_000), ("2026-09", 10_000_000)]),
+        ):
+            summary = await _summary(admin, view=view, **window)
+            assert (
+                sorted((p["key"], p["net_micros"]) for p in summary["series"])
+                == expected
+            )
+
+    async def test_lines_before_a_mid_month_window_still_cover_the_month(
+        self, async_db_session, admin
+    ) -> None:
+        await self._aws(async_db_session, admin, date(2026, 7, 3))
+        await _schedule(
+            admin, vendor="AWS", amount_micros=40_000_000, start_date="2026-07-20"
+        )
+        summary = await _summary(
+            admin, group_by="month", **{"from": "2026-07-15", "to": "2026-07-31"}
+        )
+        assert summary["series"] == []
+
+    async def test_a_bill_awaiting_its_amount_is_not_unknown_once_covered(
+        self, async_db_session, admin
+    ) -> None:
+        await self._aws(async_db_session, admin, date(2026, 9, 5))
+        await _schedule(admin, vendor="AWS", amount_kind="variable", amount_micros=None)
+        (row,) = (await _summary(admin, **LEDGER_WINDOW))["vendors"]
+        assert row["awaiting_amount_days"] == ["2026-10-01"]
+
+
+class TestView:
+    async def test_amortized_spreads_a_yearly_cost_and_is_echoed(self, admin) -> None:
+        await _vendor(admin, "Namecheap", None, "saas")
+        await _schedule(
+            admin,
+            vendor="Namecheap",
+            cadence="annual",
+            amount_micros=120_000_000,
+            start_date="2026-09-01",
+        )
+
+        async def read(**params: Any) -> tuple[str, int, int]:
+            body = await _summary(admin, group_by="month", **LEDGER_WINDOW, **params)
+            (row,) = body["vendors"]
+            return body["view"], row["last_month_micros"], row["month_to_date_micros"]
+
+        assert await read(view="amortized") == ("amortized", 10_000_000, 10_000_000)
+        assert await read(view="charged") == ("charged", 120_000_000, 0)
+        assert await read() == ("charged", 120_000_000, 0)
+        resp = await admin.get(f"{SPEND}/summary", params={"view": "monthly"})
+        assert resp.status_code == 422
+
 
 class TestUncoveredDays:
     async def test_a_hole_between_covered_days_is_listed_and_unknown(
@@ -1817,6 +2067,78 @@ class TestResources:
         assert (
             await admin.post(f"{SPEND}/rules", json={"vendor_id": other})
         ).status_code == 201
+
+    async def test_a_vendor_in_use_cannot_be_deleted(
+        self, async_db_session, api_user, admin
+    ) -> None:
+        from app.models.overview import CostImportRun, SpendAlert, SpendLineItem
+
+        vendor = await _vendor(admin)
+        token = await _token(admin)
+        resp = await _ingest(async_db_session, api_user, token, vendor, _fixture())
+        assert resp.status_code == 201, resp.text
+
+        async def held(model: Any) -> int:
+            return len(
+                (
+                    await async_db_session.execute(
+                        select(model.id).where(model.vendor_id == UUID(vendor))
+                    )
+                ).all()
+            )
+
+        lines = await held(SpendLineItem)
+        assert lines > 0
+        resp = await admin.delete(
+            f"{SPEND}/vendors/{vendor}", headers={"If-Match": '"1"'}
+        )
+        assert resp.status_code == 409, resp.text
+        body = resp.json()
+        assert body["error"] == "vendor_in_use"
+        assert body["used_by"] == ["import runs", "reported charges"]
+        assert (await held(SpendLineItem), await held(CostImportRun)) == (lines, 1)
+
+        # A rule alone is use too; without one the vendor can go.
+        ruled = await _vendor(admin, "Vercel", None, "cloud")
+        resp = await admin.post(
+            f"{SPEND}/rules", json={"vendor_id": ruled, "daily_abs_micros": 1}
+        )
+        rule = resp.json()["item"]["id"]
+        first = await admin.delete(
+            f"{SPEND}/vendors/{ruled}", headers={"If-Match": '"1"'}
+        )
+        assert (first.status_code, first.json()["used_by"]) == (409, ["a spend rule"])
+        resp = await admin.delete(f"{SPEND}/rules/{rule}", headers={"If-Match": '"1"'})
+        assert resp.status_code in (200, 204), resp.text
+
+        # So is an open alert: deleting its row would leave coord's copy open.
+        alert = SpendAlert(
+            tenant_id=TENANT_A,
+            vendor_id=UUID(ruled),
+            vendor_key=ruled,
+            rule="stale",
+            scope_key="org",
+            period_key="2026-10-03",
+            threshold_key=0,
+            detail={},
+            fired_at=datetime(2026, 10, 3, tzinfo=UTC),
+        )
+        async_db_session.add(alert)
+        await async_db_session.flush()
+        gone = f"{SPEND}/vendors/{ruled}"
+        resp = await admin.delete(gone, headers={"If-Match": '"1"'})
+        assert (resp.status_code, resp.json()["used_by"]) == (409, ["an open alert"])
+        # Resolved, but coord has not taken it yet.
+        alert.resolved_at = datetime.now(UTC)
+        for untold in ("pending", "failed", "unsupported", "disabled"):
+            alert.coord_status = untold
+            await async_db_session.flush()
+            resp = await admin.delete(gone, headers={"If-Match": '"1"'})
+            assert resp.status_code == 409, untold
+        alert.coord_status = "sent"
+        await async_db_session.flush()
+        resp = await admin.delete(gone, headers={"If-Match": '"1"'})
+        assert resp.status_code in (200, 204), resp.text
 
     async def test_a_rule_cannot_name_another_tenants_vendor(
         self, admin, admin_b
