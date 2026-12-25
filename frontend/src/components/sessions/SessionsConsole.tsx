@@ -115,6 +115,7 @@ import {
 } from "@/components/console";
 import { Button } from "@/components/ui/button";
 import { listConsolidatedSessions } from "@/lib/api/operations/sessions";
+import { joinNames } from "@/lib/join-names";
 import {
   SESSION_STATUS_PALETTE,
   SESSION_WORK_PALETTE,
@@ -1408,12 +1409,6 @@ function countClass(
   cls: ConsolidatedSessionRow["row_class"]
 ): number {
   return rows.filter((r) => (r.row_class ?? null) === (cls ?? null)).length;
-}
-
-/** `a`, `a and b`, `a, b and c`. */
-function joinNames(names: readonly string[]): string {
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 function toggle(selected: string[], value: string): string[] {

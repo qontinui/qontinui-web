@@ -18,6 +18,7 @@
  */
 
 import { formatMicros } from "@/components/overview/money";
+import { joinNames } from "@/lib/join-names";
 import type { SpendSeriesRow, SpendSummary, SpendVendor } from "./spend-api";
 import { isOwnerUnknown } from "./spendStatus";
 
@@ -271,12 +272,6 @@ export function combineFigure(
     known = (known ?? 0) + value;
   }
   return { knownMicros: known, reported, missing, incomplete };
-}
-
-/** "GitHub", "GitHub and AWS", "GitHub, AWS and Vercel". */
-export function joinNames(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 /**
