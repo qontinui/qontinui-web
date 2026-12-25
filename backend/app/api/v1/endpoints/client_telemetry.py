@@ -153,6 +153,13 @@ VitalRating = Literal["good", "needs-improvement", "poor"]
 #: surface, an origin, a release or a route.
 _CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
+#: An ``@``, or a ``%40`` whose ``%`` was itself encoded any number of times. The
+#: beacon looks for the same in a path (``looksLikeIdentifier`` in ``scrub.ts``).
+#: Decoding the value until nothing changes would find more, such as
+#: ``%25%34%30``, but the route is anonymous, and 16 KiB of a ``%40`` encoded over
+#: and over takes over 8,000 passes.
+_AT_SIGN = re.compile(r"@|%(?:25)*40")
+
 #: A lone surrogate, which JSON's ``\uD800`` escape carries and UTF-8 cannot
 #: encode: the driver would fail to send one, a 500 whose error text quotes
 #: the value. Pydantic refuses one (``string_unicode``) only in a field it
@@ -241,16 +248,17 @@ def request_origin(request: Request) -> str | None:
 class ClientTelemetryEventIn(BaseModel):
     """One beacon event, as the ingest accepts it.
 
-    Every text value is bounded, and one containing ``@`` is refused: an
-    address or an e-mail in a "template" means the client failed to scrub it.
-    So is one containing a control character (U+0000-U+001F or U+007F-U+009F),
-    a line or paragraph separator (U+2028, U+2029) or a lone surrogate
-    (U+D800-U+DFFF). ``route_template`` loses any ``?…`` or ``#…`` before its
-    length is checked. ``request_host`` is a lower-case name of letters, digits,
-    ``.``, ``-`` and ``_``, or an IPv6 address in brackets, with or without a
-    port of at most 65535. A browser can report other characters in a host, and
-    the beacon sends ``_`` for each. ``vital_name`` and ``vital_rating`` are
-    required for a ``web_vital`` and are dropped from any other kind.
+    Every text value is bounded, and one containing ``@`` or ``%40`` is refused,
+    however often that ``%`` was itself encoded: an address or an e-mail in a
+    "template" means the client failed to scrub it. So is one containing a
+    control character (U+0000-U+001F or U+007F-U+009F), a line or paragraph
+    separator (U+2028, U+2029) or a lone surrogate (U+D800-U+DFFF).
+    ``route_template`` loses any ``?…`` or ``#…`` before its length is checked.
+    ``request_host`` is a lower-case name of letters, digits, ``.``, ``-`` and
+    ``_``, or an IPv6 address in brackets, with or without a port of at most
+    65535. A browser can report other characters in a host, and the beacon sends
+    ``_`` for each. ``vital_name`` and ``vital_rating`` are required for a
+    ``web_vital`` and are dropped from any other kind.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -284,8 +292,8 @@ class ClientTelemetryEventIn(BaseModel):
     @classmethod
     def _refuse_unscrubbed_text(cls, value: Any) -> Any:
         if isinstance(value, str):
-            if "@" in value:
-                raise ValueError("must not contain '@'")
+            if _AT_SIGN.search(value):
+                raise ValueError("must not contain '@', encoded or not")
             if _CONTROL_CHARACTER.search(value):
                 raise ValueError("must not contain a control or separator character")
             if _LONE_SURROGATE.search(value):

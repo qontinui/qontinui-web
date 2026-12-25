@@ -115,8 +115,10 @@ function looksLikeIdentifier(decoded: string): boolean {
     )
   )
     return true;
-  // email-ish (contains @)
-  if (decoded.includes("@")) return true;
+  // email-ish: an @, or a %40 whose % was itself encoded any number of times,
+  // since a broken % sequence keeps a segment from being decoded. The ingest
+  // refuses by the same pattern.
+  if (/@|%(?:25)*40/.test(decoded)) return true;
   // long opaque token (>= 24 chars of base64/hex-ish) — likely a token/id
   if (/^[A-Za-z0-9._\-+/=]{24,}$/.test(decoded)) return true;
   return false;
