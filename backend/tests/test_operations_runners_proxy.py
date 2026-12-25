@@ -131,6 +131,40 @@ def _fleet_body() -> dict:
     }
 
 
+def _left_open_body() -> dict:
+    """The fleet answer `/admin/coord/unfinished` reads: rows with ``held`` and
+    the per-computer summary, nulls included."""
+    body = _fleet_body()
+    body["sessions"][0]["sessionStatus"] = "finished"
+    body["sessions"][0]["held"] = {
+        "reasons": ["own_unsaved_work", "a_word_nobody_knows_yet"],
+        "since": "2026-12-24T08:10:00Z",
+    }
+    body["sessions"].append(
+        {**body["sessions"][0], "sessionId": str(uuid4()), "held": None}
+    )
+    body["computers"] = [
+        {
+            "deviceId": DEVICE_ID,
+            "hostname": "spaceship",
+            "heard": "stale",
+            "heardAt": "2026-12-24T09:00:00Z",
+            "leftOpen": 2,
+            "waitingForAnswer": [],
+            "finishedRecently": 0,
+            "otherOrganisations": None,
+            "lastClosedAt": None,
+            "lastReportAt": None,
+            "closing": "not_reported",
+            "closingSince": None,
+            "overADay": 0,
+            "overADayTopReason": None,
+            "alarm": None,
+        }
+    ]
+    return body
+
+
 # ---------------------------------------------------------------------------
 # GET /sessions/fleet
 # ---------------------------------------------------------------------------
@@ -197,6 +231,61 @@ class TestFleetSessions:
             "include_closed": False,
             "cursor": "opaque-token",
         }
+
+    def test_forwards_left_open_and_computers(self, auth_client: TestClient):
+        with _patch_httpx() as MockClient:
+            mock_instance = MagicMock()
+            mock_instance.get = AsyncMock(
+                return_value=_mock_response(200, _left_open_body())
+            )
+            _configure_mock_client(MockClient, mock_instance)
+            auth_client.get(
+                FLEET_SESSIONS_ROUTE,
+                params={"left_open": "true", "computers": "true", "limit": 500},
+            )
+            params = mock_instance.get.call_args.kwargs["params"]
+
+        assert params == {"left_open": True, "computers": True, "limit": 500}
+
+    def test_what_holds_a_tab_and_the_computers_pass_through_untouched(
+        self, auth_client: TestClient
+    ):
+        """A null here means "nobody reported it". Dropping or defaulting one
+        would turn an unread fact into a measured one."""
+        body = _left_open_body()
+        with _patch_httpx() as MockClient:
+            mock_instance = MagicMock()
+            mock_instance.get = AsyncMock(return_value=_mock_response(200, body))
+            _configure_mock_client(MockClient, mock_instance)
+            resp = auth_client.get(
+                FLEET_SESSIONS_ROUTE, params={"left_open": "true", "computers": "true"}
+            )
+
+        assert resp.json()["computers"] == body["computers"]
+        assert [row["held"] for row in resp.json()["sessions"]] == [
+            {
+                "reasons": ["own_unsaved_work", "a_word_nobody_knows_yet"],
+                "since": "2026-12-24T08:10:00Z",
+            },
+            None,
+        ]
+
+    def test_an_older_coords_missing_computers_stays_missing(
+        self, auth_client: TestClient
+    ):
+        """The page tells an older coord by the absent field, so it must not
+        be filled in on the way."""
+        with _patch_httpx() as MockClient:
+            mock_instance = MagicMock()
+            mock_instance.get = AsyncMock(
+                return_value=_mock_response(200, _fleet_body())
+            )
+            _configure_mock_client(MockClient, mock_instance)
+            resp = auth_client.get(
+                FLEET_SESSIONS_ROUTE, params={"left_open": "true", "computers": "true"}
+            )
+
+        assert "computers" not in resp.json()
 
     def test_forwards_the_operator_bearer(self, auth_client: TestClient):
         with _patch_httpx() as MockClient:

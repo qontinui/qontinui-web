@@ -20,6 +20,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.device import Device
 from app.models.user import User
 from app.services.runner import user_session_end
+from app.services.runner.terminal_relay import TerminalSend
 from app.services.runner_websocket_manager import get_runner_websocket_manager
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject
 
@@ -37,6 +38,18 @@ _STAMPED_TYPES = frozenset({"terminal_end", "terminal_close", "terminal_input"})
 CODE_AUTHENTICATION_REQUIRED = "authentication_required"
 CODE_AUTHENTICATION_FAILED = "authentication_failed"
 CODE_RUNNER_NOT_OWNED = "runner_not_owned"
+
+# ``code`` and ``message`` of the error frame for a message that did not reach
+# the runner as far as this end can tell. Only the first says that nothing was
+# sent. After the second the outcome is as unknown as that of a runner which was
+# asked and did not reply (``end_reply_timeout``).
+_NOT_SENT = {
+    TerminalSend.NOT_CONNECTED: ("runner_not_connected", "Runner is not connected."),
+    TerminalSend.FAILED: (
+        "runner_send_failed",
+        "Sending it to the runner failed. It may have been sent all the same.",
+    ),
+}
 
 
 class TerminalMessage(BaseModel):
@@ -180,7 +193,7 @@ async def websocket_runner_terminal_endpoint(
                     # relay does: anything else fails toward the graceful end.
                     msg_to_runner["force"] = message.force is True
                     # Register BEFORE forwarding: the answer can race back on
-                    # the device socket before ``send_terminal`` returns.
+                    # the device socket before the send returns.
                     #
                     # Deliberate: a ``terminal_ended`` arriving AFTER the TTL
                     # expired its entry is no longer claimed here, so it falls
@@ -202,17 +215,20 @@ async def websocket_runner_terminal_endpoint(
                             }
                         )
                         continue
-                sent = await manager.send_terminal(runner_id, msg_to_runner)
-                if not sent and message.type == "terminal_end":
+                sent = await manager.try_send_terminal(runner_id, msg_to_runner)
+                if sent is TerminalSend.SENT:
+                    continue
+                if message.type == "terminal_end":
                     user_session_end.claim(runner_id, message.request_id, websocket)
-                if not sent:
-                    await websocket.send_json(
-                        {
-                            "type": "error",
-                            "message": "Runner is not connected.",
-                            "request_id": message.request_id,
-                        }
-                    )
+                code, text = _NOT_SENT[sent]
+                await websocket.send_json(
+                    {
+                        "type": "error",
+                        "code": code,
+                        "message": text,
+                        "request_id": message.request_id,
+                    }
+                )
             except BENIGN_SEND_EXCEPTIONS:
                 break
             except Exception as e:

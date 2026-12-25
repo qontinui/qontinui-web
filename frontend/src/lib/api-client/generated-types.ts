@@ -18300,6 +18300,11 @@ export interface paths {
          *     scope than it served. The caller must say so rather than present the page
          *     as the device's whole census.
          *
+         *     ``left_open`` and ``computers`` back ``/admin/coord/unfinished``. Coord
+         *     does not refuse a parameter it does not know, so an older coord answers
+         *     ``left_open=true`` with every open session. ``computers`` in the same
+         *     answer is what proves that the filter was applied.
+         *
          *     A failure passes through with coord's status (``_proxy_coord_get`` raises
          *     on ≥400, and a transport failure is a 502/504). It is never degraded to an
          *     empty list here: "coord could not tell us" and "this device runs no
@@ -88016,6 +88021,10 @@ export interface operations {
                 limit?: number | null;
                 /** @description An opaque `nextCursor` from a previous page of the same scope. */
                 cursor?: string | null;
+                /** @description Only sessions that reported finished more than three hours ago and still have their tab open: the set coord's alarm counts. A coord that predates the filter ignores it and serves every open session, so trust it only beside `computers` in the same answer. */
+                left_open?: boolean | null;
+                /** @description Add `computers`, one summary per computer. A coord that predates it leaves the field out. */
+                computers?: boolean | null;
             };
             header?: never;
             path?: never;
