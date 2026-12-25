@@ -1,7 +1,7 @@
 """coord.dependency_census + coord.dependency_advisories — the dependency-advisory store
 
 Revision ID: depcensus_01
-Revises: coord_foldhist_01_dossier_head_history
+Revises: plan_library_tenant_axis_01
 Create Date: 2026-11-04
 
 Phase 3 of plan ``2026-11-02-rust-advisories-have-no-fleet-consumer``.
@@ -65,7 +65,7 @@ comment says so), so a stale ``updated_at`` means coord did not write the row.
 
 ``down_revision`` is the repo's single alembic head on ``origin/main`` at
 authoring time (``scripts/ci/count_alembic_heads.py``: ``HEAD_COUNT=1``,
-``HEAD=coord_foldhist_01_dossier_head_history``, ``3cd6bca32``). coord re-points it at land time if a
+``HEAD=plan_library_tenant_axis_01``, ``c66b54f0b``). coord re-points it at land time if a
 sibling lands first; the companion test reads it at runtime.
 
 ## Two-repo ordering — this schema half lands FIRST
@@ -90,7 +90,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "depcensus_01"
-down_revision: str | Sequence[str] | None = "coord_foldhist_01_dossier_head_history"
+down_revision: str | Sequence[str] | None = "plan_library_tenant_axis_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
