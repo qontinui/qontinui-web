@@ -19,6 +19,7 @@ from app.models.project_assets import ProjectImage
 from app.schemas.project_assets import ProjectImageResponse
 from app.services.object_storage import object_storage
 from app.services.storage_service import StorageService
+from app.utils.png_save import save_png
 
 logger = structlog.get_logger(__name__)
 
@@ -261,7 +262,7 @@ class ProjectImageService:
 
         # Convert to PNG bytes
         output = io.BytesIO()
-        cropped.save(output, format="PNG")
+        save_png(cropped, output)
         cropped_data = output.getvalue()
         output.close()
         img.close()

@@ -20,6 +20,7 @@ from app.models.capture import CaptureScreenshot
 from app.services.object_storage import object_storage
 from app.services.session_repository import SessionRepository
 from app.services.storage_service import StorageService
+from app.utils.png_save import save_png
 
 logger = structlog.get_logger(__name__)
 
@@ -90,7 +91,7 @@ class ScreenshotStorageService:
             thumbnail = image.copy()
             thumbnail.thumbnail((200, 200), Image.Resampling.LANCZOS)
             thumb_buffer = io.BytesIO()
-            thumbnail.save(thumb_buffer, format="PNG")
+            save_png(thumbnail, thumb_buffer)
             thumb_buffer.seek(0)
             thumbnail_url = object_storage.backend.upload_file(
                 thumb_buffer, thumbnail_key, content_type="image/png"
