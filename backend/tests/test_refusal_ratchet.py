@@ -89,7 +89,12 @@ from pathlib import Path
 #: ``GET /devices/me`` moved into ``DeviceTokenContext.tenant_claim`` and is now
 #: built with ``refusal_error``. A conversion. (The malformed-``tenant_id`` 401
 #: the same change adds beside it is typed from the start, so it never counts.)
-BASELINE = 739
+#: 729 (from 739), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 3 (adopts qontinui-web#2738): the bare refusals of the deleted
+#: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``
+#: (1) and ``services/known_issue_service.py`` (4) left with their files. A
+#: deletion, not a conversion.
+BASELINE = 729
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

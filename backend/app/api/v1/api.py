@@ -82,7 +82,6 @@ from app.api.v1.endpoints import (
     integration_testing,
     internal,
     issues,
-    known_issues,
     library,
     memory,
     notifications,
@@ -135,7 +134,6 @@ from app.api.v1.endpoints import (
     spawn_ledger,
     state_discovery,
     state_discovery_results,
-    state_machine_configs,
     task_runs,
     taste,
     template_capture,
@@ -451,8 +449,6 @@ api_router.include_router(
 api_router.include_router(
     template_capture.router, prefix="/template-capture", tags=["template-capture"]
 )
-# State machine builder configs (persisted to PostgreSQL)
-api_router.include_router(state_machine_configs.router, tags=["state-machine-configs"])
 # Finding category configurations (per-user, auto-seeded)
 api_router.include_router(
     finding_categories.router,
@@ -545,10 +541,6 @@ api_router.include_router(library.router, prefix="/library", tags=["library"])
 # Error monitor entries
 api_router.include_router(
     error_monitor.router, prefix="/error-monitor", tags=["error-monitor"]
-)
-# Known issues (verified/discovered issues tracked across executions)
-api_router.include_router(
-    known_issues.router, prefix="/known-issues", tags=["known-issues"]
 )
 # Screenshot proxy (serves verification screenshots from runner's .dev-logs)
 api_router.include_router(
