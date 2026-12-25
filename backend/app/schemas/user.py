@@ -66,11 +66,6 @@ class UserUpdate(schemas.BaseUserUpdate):
     password. The inherited ``password`` field is force-dropped from the
     update dict so the fastapi-users manager never tries to set a
     (now-nonexistent) ``hashed_password`` column.
-
-    ``email`` is dropped from the self-service dict only: Cognito owns the
-    address. A user who could set it could take someone else's before that
-    person's first sign-in, and provisioning would then refuse the real owner
-    (``app.services.cognito_provision``, step 2b). A superuser may still set it.
     """
 
     username: str | None = None
@@ -81,6 +76,11 @@ class UserUpdate(schemas.BaseUserUpdate):
     def create_update_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = super().create_update_dict()
         data.pop("password", None)
+        # Cognito owns the address. A user who could set it could take someone
+        # else's before that person's first sign-in, and provisioning would then
+        # refuse the real owner (``app.services.cognito_provision``, step 2b).
+        # A superuser may still set it. A comment, not the docstring: that is
+        # published in the OpenAPI spec.
         data.pop("email", None)
         return data
 
