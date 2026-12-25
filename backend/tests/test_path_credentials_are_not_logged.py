@@ -27,7 +27,11 @@ from uvicorn.protocols.utils import get_path_with_query_string
 
 from app.config.logging_config import sanitize_event_dict
 from app.core import log_sanitizer
-from app.core.log_sanitizer import REDACTED_VALUE, sanitize_request_target
+from app.core.log_sanitizer import (
+    REDACTED_VALUE,
+    sanitize_request_target,
+    sanitize_url,
+)
 from app.core.sentry_config import _scrub_path_credentials
 from app.middleware import logging_middleware
 
@@ -118,6 +122,21 @@ def test_redacting_a_value_copies_it() -> None:
         "c": None,
     }
     assert value == before
+
+
+def test_a_value_that_cannot_be_shown_does_not_fail_the_log_call() -> None:
+    class Detached:
+        def __repr__(self) -> str:
+            raise RuntimeError("the row is detached")
+
+    event = sanitize_event_dict(None, "info", {"event": "saved", "row": Detached()})
+    assert event == {"event": "saved", "row": "<unprintable Detached>"}
+
+
+def test_a_url_loses_every_segment_after_its_marker() -> None:
+    """The unhandled-exception line logs the whole URL, not a path."""
+    shown = sanitize_url(f"http://api.test{_CODES}/x/{_CODE}/redeem?page=2")
+    assert shown == f"http://api.test{_CODES}/{REDACTED_VALUE}/redeem?page=2"
 
 
 def test_the_log_processor_redacts_every_field() -> None:

@@ -192,7 +192,12 @@ def redact_path_credentials_in(value: Any, marker: str = REDACTED_VALUE) -> Any:
         return tuple(redact_path_credentials_in(item, marker) for item in value)
     if value is None or isinstance(value, int | float):
         return value
-    shown = repr(value)
+    try:
+        shown = repr(value)
+    except Exception:
+        # Logging must not fail the request that logs, and a renderer could not
+        # write this value either.
+        return f"<unprintable {type(value).__name__}>"
     if _names_a_path_credential(shown):
         return redact_path_credentials(shown, marker)
     return value
@@ -491,7 +496,14 @@ def sanitize_url(url: str) -> str:
 
         # Reconstruct URL
         sanitized_url = urlunparse(
-            (parsed.scheme, netloc, parsed.path, parsed.params, query, parsed.fragment)
+            (
+                parsed.scheme,
+                netloc,
+                redact_path(parsed.path),
+                parsed.params,
+                query,
+                parsed.fragment,
+            )
         )
 
         return sanitized_url
