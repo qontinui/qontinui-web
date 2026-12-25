@@ -398,10 +398,9 @@ class TestUsersPutWriter:
     def test_email_match_alone_is_never_enough(self, users_ctx):
         """The match key is the Cognito subject ONLY.
 
-        ``email`` is user-settable (fastapi-users' ``create_update_dict()``
-        does not exclude it) and is not unique in ``coord.operators``, so an
-        email-keyed match would let a user steer a privileged cross-principal
-        disable at a victim by renaming themselves. An entry that matches only
+        Web's ``email`` can differ from the Cognito address and is not unique
+        in ``coord.operators``, so an email-keyed match could aim a privileged
+        cross-principal disable at the wrong person. An entry that matches only
         on email must therefore NOT be disabled.
         """
         payload = _operator_list(sso_subject="somebody-elses-sub")

@@ -425,6 +425,28 @@ async def test_superuser_put_by_id_still_deactivates_through_coord(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.asyncio
+async def test_put_me_cannot_change_the_email(async_db_session, audit_stub):
+    """Cognito owns the address.
+
+    Taking another person's address before their first sign-in would lock them
+    out: provisioning refuses an email that belongs to another identity.
+    """
+    db = async_db_session
+    caller = await _make_user(db)
+    own_email = caller.email
+
+    async with _client(_build_app(db, caller)) as client:
+        resp = await client.put(
+            "/api/v1/users/me",
+            json={"full_name": "New Name", "email": "victim@example.com"},
+        )
+
+    assert resp.status_code == 200, resp.text
+    row = await _reread(db, caller.id)
+    assert (row.full_name, row.email) == ("New Name", own_email)
+
+
 class TestFieldPolicy:
     """Pin the library contract the split now delegates to."""
 
@@ -455,6 +477,16 @@ class TestFieldPolicy:
             "is_superuser": True,
             "is_active": False,
             "is_verified": True,
+        }
+
+    def test_only_a_superuser_may_set_the_email(self):
+        from app.schemas.user import UserUpdate
+
+        update = UserUpdate(email="new@example.com", full_name="X")
+        assert update.create_update_dict() == {"full_name": "X"}
+        assert update.create_update_dict_superuser() == {
+            "email": "new@example.com",
+            "full_name": "X",
         }
 
     def test_both_dicts_drop_password(self):
@@ -600,6 +632,20 @@ class TestFastAPIUsersPatchMe:
         # zero coord traffic on the self-service arm.
         instance.get.assert_not_called()
         instance.post.assert_not_called()
+
+    def test_patch_me_cannot_change_the_email(self):
+        user = _admin_like()
+        applied: dict = {}
+        client = self._client(user, applied)
+
+        resp = client.patch(
+            "/api/v1/auth/users/me",
+            json={"full_name": "Renamed", "email": "victim@example.com"},
+            headers={"Authorization": "Bearer caller-token"},
+        )
+
+        assert resp.status_code == 200, resp.text
+        assert applied == {"full_name": "Renamed"}
 
 
 # ---------------------------------------------------------------------------

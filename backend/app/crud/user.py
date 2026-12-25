@@ -61,7 +61,8 @@ async def update_user_self(
     Field policy is delegated to fastapi-users' ``create_update_dict()``,
     which excludes ``{id, is_superuser, is_active, is_verified,
     oauth_accounts}`` (``fastapi_users/schemas.py``,
-    ``CreateUpdateDictModel``). Delegating keeps this writer's policy
+    ``CreateUpdateDictModel``); ``UserUpdate`` also drops ``password`` and
+    ``email``. Delegating keeps this writer's policy
     identical to the library's own ``PATCH /me`` arm — one definition of
     "self-service field", not two that can drift apart.
 
@@ -70,9 +71,9 @@ async def update_user_self(
     through unless upstream also adds it to the literal. Any privileged
     field this repo adds to ``UserUpdate`` must therefore be excluded
     explicitly in ``UserUpdate.create_update_dict``, exactly as
-    ``password`` already is (Cognito is the sole authenticator; there is
-    no local password column, so a stale client's ``password`` must never
-    reach ``setattr``).
+    ``password`` and ``email`` already are (Cognito is the sole
+    authenticator and owns the address; there is no local password column,
+    so a stale client's ``password`` must never reach ``setattr``).
     """
     return await _persist_update(db, user, user_update.create_update_dict())
 
