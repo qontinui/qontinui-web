@@ -21,7 +21,11 @@ from typing import Any
 
 import structlog
 
-from app.core.log_sanitizer import install_access_log_redaction, sanitize_log_data
+from app.core.log_sanitizer import (
+    install_access_log_redaction,
+    redact_path_credentials_in,
+    sanitize_log_data,
+)
 
 # Development log file location (for Claude Code access)
 DEV_LOG_DIR = Path(__file__).parent.parent.parent / "logs"
@@ -33,7 +37,9 @@ def sanitize_event_dict(logger, method_name, event_dict) -> dict:
     Structlog processor that sanitizes sensitive data from log events.
 
     This processor runs before the final renderer and ensures that
-    sensitive fields like passwords, tokens, and secrets are redacted.
+    sensitive fields like passwords, tokens, and secrets are redacted. A
+    credential carried in a request path is redacted from every value, the
+    message, the traceback and the stack included, whatever its field's name.
 
     Args:
         logger: The logger instance
@@ -43,7 +49,8 @@ def sanitize_event_dict(logger, method_name, event_dict) -> dict:
     Returns:
         dict: Sanitized event dictionary
     """
-    # Extract the event message - don't sanitize it as it's usually safe
+    # The message has no field name to judge it by; the path redaction below
+    # still reads it
     event_message = event_dict.get("event", "")
 
     # Sanitize all other key-value pairs in the event dict
@@ -65,7 +72,8 @@ def sanitize_event_dict(logger, method_name, event_dict) -> dict:
 
             sanitized_dict[key] = sanitize_value(key, value)
 
-    return sanitized_dict
+    redacted: dict = redact_path_credentials_in(sanitized_dict)
+    return redacted
 
 
 def configure_logging(environment: str = "development") -> None:

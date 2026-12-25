@@ -5,13 +5,15 @@ A database error's text is logged (the error handler's ``db_unavailable`` and
 reaches Sentry. A statement can bind a credential: the redeem route looks its
 pair code up by value, so a database failure mid-redeem would print a code that
 is still redeemable. ``hide_parameters`` keeps the bound values out of
-SQLAlchemy's part of that text, and no further: those lines' ``path`` still
-names a redeem's code, which only Sentry's filters scrub, and the driver's own
-message is left as it is.
+SQLAlchemy's part of that text, and no further: it does not touch the driver's
+own message. Those lines' ``path`` is redacted apart from this
+(``test_path_credentials_are_not_logged.py``).
 """
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -73,3 +75,51 @@ def test_a_task_loops_own_engine_hides_bound_values(
     monkeypatch.setattr(session, "async_sessionmaker", lambda *a, **k: None)
     assert session.run_db_task_in_fresh_loop(core) == "ran"
     assert [kwargs.get("hide_parameters") for kwargs in built] == [True]
+
+
+_BACKEND = Path(__file__).resolve().parents[1]
+_ENGINE_MAKERS = {
+    "create_engine",
+    "create_async_engine",
+    "engine_from_config",
+    "async_engine_from_config",
+}
+
+
+def _engine_calls() -> list[tuple[str, ast.Call]]:
+    """Every call that builds an engine under ``backend/``, outside the tests
+    (whose engines bind fixtures) and anything installed there."""
+    calls = []
+    for path in sorted(_BACKEND.rglob("*.py")):
+        where = path.relative_to(_BACKEND)
+        if where.parts[0] in {"tests", "venv", "node_modules"} or any(
+            part.startswith(".") for part in where.parts
+        ):
+            continue
+        source = path.read_text(encoding="utf-8")
+        if not any(maker in source for maker in _ENGINE_MAKERS):
+            continue
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Call):
+                name = getattr(node.func, "attr", getattr(node.func, "id", None))
+                if name in _ENGINE_MAKERS:
+                    calls.append((f"{where.as_posix()}:{node.lineno}", node))
+    return calls
+
+
+def test_every_engine_the_backend_creates_hides_bound_values() -> None:
+    """Alembic's engine and the operator scripts' too: a statement failing there
+    prints its bound values into that run's output."""
+    calls = _engine_calls()
+    files = {where.partition(":")[0] for where, _ in calls}
+    # The scan sees the engines it is about.
+    assert {"alembic/env.py", "app/db/session.py", "check_prod_db.py"} <= files
+
+    def hides(call: ast.Call) -> bool:
+        return any(
+            keyword.arg == "hide_parameters"
+            and ast.unparse(keyword.value) in ("True", "HIDE_PARAMETERS")
+            for keyword in call.keywords
+        )
+
+    assert [where for where, call in calls if not hides(call)] == []

@@ -23,7 +23,11 @@ from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
-from app.core.log_sanitizer import is_unlogged_caller_path
+from app.core.log_sanitizer import (
+    is_unlogged_caller_path,
+    redact_path,
+    redact_path_credentials,
+)
 from app.core.logging_helpers import log_error, log_request
 
 logger = structlog.get_logger(__name__)
@@ -160,6 +164,18 @@ def peer_ip_from(forwarded_for: str | None, client_host: str | None) -> str | No
     return client_host
 
 
+def _velocity_route(request: Request) -> str:
+    """``http.route`` for a velocity entry: the matched route's template
+    (``/pair-codes/{code}/redeem``), so entries aggregate per route and carry no
+    path parameter. Read after the request was routed. A request no route matched
+    has no template, and gets its path without the credential it may carry.
+    """
+    template = getattr(request.scope.get("route"), "path", None)
+    if isinstance(template, str):
+        return template
+    return redact_path(request.url.path)
+
+
 class LoggingMiddleware(BaseHTTPMiddleware):
     """
     Middleware to log all HTTP requests and responses with performance metrics
@@ -262,7 +278,7 @@ class LoggingMiddleware(BaseHTTPMiddleware):
                     "duration_ms": round(duration_ms, 2),
                     "attributes": {
                         "http.method": method,
-                        "http.route": path,
+                        "http.route": _velocity_route(request),
                         "http.status_code": status_code,
                         "request_id": request_id,
                         **traffic_attributes,
@@ -298,13 +314,13 @@ class LoggingMiddleware(BaseHTTPMiddleware):
                     "duration_ms": round(duration_ms, 2),
                     "attributes": {
                         "http.method": method,
-                        "http.route": path,
+                        "http.route": _velocity_route(request),
                         "http.status_code": 500,
                         "request_id": request_id,
                         **traffic_attributes,
                     },
                     "success": False,
-                    "error": f"{type(e).__name__}: {e}",
+                    "error": redact_path_credentials(f"{type(e).__name__}: {e}"),
                 }
             )
 

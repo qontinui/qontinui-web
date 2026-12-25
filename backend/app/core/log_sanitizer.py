@@ -9,6 +9,7 @@ GDPR, PCI-DSS, and HIPAA by ensuring sensitive data is never written to logs.
 """
 
 import logging
+import re
 from typing import Any
 from urllib.parse import unquote_plus
 
@@ -104,6 +105,104 @@ CREDENTIAL_QUERY_PARAMS = {
 }
 
 
+#: The path text that comes straight before a credential, one marker per route
+#: that carries its credential in the request path:
+#:
+#: - the code a runner redeems at ``POST /api/v1/devices/pair-codes/{code}/redeem``
+#:   ("the pair code IS the credential", ``app.api.v1.endpoints.pair_codes``).
+#:   A redeem that fails at coord leaves its code redeemable, and so does a
+#:   refused one.
+#: - the Expo push token a device unregisters at
+#:   ``DELETE /api/v1/devices/push-devices/{push_token}``. This backend sends to
+#:   Expo with no access token (``app.services.push_notifications``), so whoever
+#:   holds a device's token can send that device notifications.
+#:
+#: A new route that takes a credential in its path is added here, once: this one
+#: list filters every log line this backend writes, uvicorn's access line and
+#: every Sentry event (``app.core.sentry_config``).
+_PATH_CREDENTIAL_MARKERS = ("/pair-codes", "/push-devices")
+
+_MARKER = rf"(?:{'|'.join(map(re.escape, _PATH_CREDENTIAL_MARKERS))})/+"
+
+#: A marker and the path segment after it, inside other text, where nothing says
+#: where the path ends. Up to a ``/redeem`` the segment is whatever stands there,
+#: a space or a quote included: a client can send either, and the logs hold the
+#: decoded path. Otherwise it ends where a path written in text does. A malformed
+#: request is filtered too: it is answered 404 or 405, and its code still works.
+_PATH_CREDENTIALS = re.compile(
+    rf"({_MARKER})(?:[\r\n]*[^/\r\n]+(?=/+redeem)|"
+    r"""[ ]*['"]?[^/?#'"\\\s]+)""",
+    re.IGNORECASE,
+)
+
+_PATH_MARKER = re.compile(_MARKER, re.IGNORECASE)
+
+
+def _names_a_path_credential(text: str) -> bool:
+    lowered = text.lower()
+    return any(known in lowered for known in _PATH_CREDENTIAL_MARKERS)
+
+
+def redact_path_credentials(text: str, marker: str = REDACTED_VALUE) -> str:
+    """``text`` with the credential in every path :data:`_PATH_CREDENTIAL_MARKERS`
+    names replaced by ``marker``, wherever in the text the path stands. A string
+    that is a request's path and nothing else goes to :func:`redact_path`."""
+    if not _names_a_path_credential(text):
+        return text
+    return _PATH_CREDENTIALS.sub(lambda match: f"{match.group(1)}{marker}", text)
+
+
+def redact_path(path: str, marker: str = REDACTED_VALUE) -> str:
+    """A request's path with everything after a marker replaced by ``marker``,
+    except a closing ``/redeem``: its end is known, so no character and no extra
+    segment lets part of a credential through."""
+    found = _PATH_MARKER.search(path)
+    if found is None or found.end() == len(path):
+        return path
+    rest = path[found.end() :]
+    kept = len(rest.rstrip("/"))
+    if rest[:kept].lower().endswith("/redeem"):
+        kept = len(rest[: kept - len("/redeem")].rstrip("/"))
+    return f"{path[: found.end()]}{marker}{rest[kept:]}"
+
+
+def redact_path_credentials_in(value: Any, marker: str = REDACTED_VALUE) -> Any:
+    """``value`` with :func:`redact_path_credentials` applied to every string in
+    it, through dicts, lists and tuples, and :func:`redact_path` to a ``path``
+    field. Any other object that names a credential's path becomes its redacted
+    ``repr``, which is what a renderer would write of it.
+
+    Returns a copy and never writes to ``value``: a log event holds the caller's
+    live objects.
+    """
+    if isinstance(value, str):
+        return redact_path_credentials(value, marker)
+    if isinstance(value, dict):
+        return {
+            redact_path_credentials(key, marker) if isinstance(key, str) else key: (
+                redact_path(item, marker)
+                if key == "path" and isinstance(item, str)
+                else redact_path_credentials_in(item, marker)
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [redact_path_credentials_in(item, marker) for item in value]
+    if isinstance(value, tuple):
+        return tuple(redact_path_credentials_in(item, marker) for item in value)
+    if value is None or isinstance(value, int | float):
+        return value
+    try:
+        shown = repr(value)
+    except Exception:
+        # Logging must not fail the request that logs, and a renderer could not
+        # write this value either.
+        return f"<unprintable {type(value).__name__}>"
+    if _names_a_path_credential(shown):
+        return redact_path_credentials(shown, marker)
+    return value
+
+
 def is_credential_query_param(name: str) -> bool:
     """True for a query parameter whose value must never be logged."""
     return name.lower() in CREDENTIAL_QUERY_PARAMS or is_sensitive_field(name)
@@ -118,14 +217,16 @@ def sanitize_query_params(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def sanitize_request_target(target: str) -> str:
-    """A request target (``/path?query``) with credential query values redacted.
+    """A request target (``/path?query``) with the credential in its path
+    (:func:`redact_path`) and credential query values redacted.
 
     Works on the raw, still-encoded string piece by piece, so everything that
     is not a credential is logged byte-for-byte as received.
     """
     path, sep, query = target.partition("?")
+    path = redact_path(path)
     if not sep:
-        return target
+        return path
     pieces = []
     for piece in query.split("&"):
         name, eq, _value = piece.partition("=")
@@ -137,12 +238,13 @@ def sanitize_request_target(target: str) -> str:
 
 
 class AccessLogQueryRedactionFilter(logging.Filter):
-    """Redact credential query params from ``uvicorn.access`` records.
+    """Redact credentials in the path and query of ``uvicorn.access`` records.
 
     uvicorn logs ``'%s - "%s %s HTTP/%s" %d'`` with args
     ``(client_addr, method, full_path, http_version, status_code)``, and
-    ``full_path`` carries the whole query string - a signed URL's
-    ``signature`` / ``X-Amz-Signature`` included. Never drops a record.
+    ``full_path`` carries the whole path - a redeem's pair code included - and
+    the whole query string - a signed URL's ``signature`` / ``X-Amz-Signature``
+    included. Never drops a record.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -214,6 +316,25 @@ class WebSocketLogQueryRedactionFilter(logging.Filter):
         return True
 
 
+class ErrorLogTracebackRedactionFilter(logging.Filter):
+    """Redact path credentials from the tracebacks uvicorn writes.
+
+    An unhandled exception is raised again after the app has answered it, and
+    uvicorn logs it on ``uvicorn.error`` through a handler of its own, which none
+    of this app's log processors sees. Its text can quote the request's path.
+    Never drops a record.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.exc_info and record.exc_info[0] is not None:
+            shown = logging.Formatter().formatException(record.exc_info)
+            redacted = redact_path_credentials(shown)
+            if redacted != shown:
+                # What a standard formatter writes in place of formatting anew.
+                record.exc_text = redacted
+        return True
+
+
 #: Handshake headers whose value is a credential, lower-cased.
 _CREDENTIAL_HANDSHAKE_HEADERS = {
     "authorization",
@@ -234,13 +355,16 @@ def install_access_log_redaction() -> None:
 
     ``uvicorn.access`` carries HTTP request lines: an unlogged caller's record
     is dropped (:class:`AccessLogUnloggedCallerFilter`) and every other one has
-    its credential query params redacted; ``uvicorn.error`` carries the
-    WebSocket handshake lines (see :class:`WebSocketLogQueryRedactionFilter`).
+    the credentials in its path and query redacted; ``uvicorn.error`` carries the
+    WebSocket handshake lines (see :class:`WebSocketLogQueryRedactionFilter`) and
+    the traceback of an unhandled exception
+    (:class:`ErrorLogTracebackRedactionFilter`).
     """
     for name, filter_type in (
         ("uvicorn.access", AccessLogUnloggedCallerFilter),
         ("uvicorn.access", AccessLogQueryRedactionFilter),
         ("uvicorn.error", WebSocketLogQueryRedactionFilter),
+        ("uvicorn.error", ErrorLogTracebackRedactionFilter),
     ):
         target = logging.getLogger(name)
         if not any(isinstance(f, filter_type) for f in target.filters):
@@ -372,7 +496,14 @@ def sanitize_url(url: str) -> str:
 
         # Reconstruct URL
         sanitized_url = urlunparse(
-            (parsed.scheme, netloc, parsed.path, parsed.params, query, parsed.fragment)
+            (
+                parsed.scheme,
+                netloc,
+                redact_path(parsed.path),
+                parsed.params,
+                query,
+                parsed.fragment,
+            )
         )
 
         return sanitized_url
