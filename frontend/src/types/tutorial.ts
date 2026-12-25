@@ -92,11 +92,6 @@ export interface ValidationFeedback {
 }
 
 /**
- * Highlight types for contextual tutorials
- */
-export type HighlightType = "spotlight" | "border" | "pulse" | "arrow";
-
-/**
  * Tooltip position relative to target element
  */
 export type TooltipPosition = "top" | "bottom" | "left" | "right" | "center";
@@ -113,9 +108,6 @@ export type ValidationType = "action" | "state" | "input" | "custom";
 export interface TargetElement {
   /** CSS selector or data-tutorial-id attribute to find the element */
   selector: string;
-
-  /** Type of visual highlighting to apply */
-  highlightType: HighlightType;
 
   /** Position of the tooltip relative to the target */
   position: TooltipPosition;
@@ -161,27 +153,6 @@ export interface StepValidation {
 
   /** Optional flag to allow skipping validation */
   optional?: boolean;
-}
-
-/**
- * Tutorial trigger configuration
- * Defines when and how tutorials should be automatically started
- */
-export interface TutorialTriggers {
-  /** Auto-start on first page load */
-  automatic?: boolean;
-
-  /** Can be manually started from help menu */
-  manual?: boolean;
-
-  /** Contextual triggers based on user actions or page state */
-  contextual?: {
-    /** Event that triggers the tutorial */
-    event: string;
-
-    /** Condition function (stored as string) */
-    condition: string;
-  }[];
 }
 
 /**
@@ -472,9 +443,6 @@ export interface Tutorial {
   /** Optional target page/route for contextual tutorials */
   targetPage?: string;
 
-  /** Optional trigger configuration */
-  triggers?: TutorialTriggers;
-
   /** Optional workflow integration settings */
   workflowIntegration?: WorkflowIntegration;
 
@@ -692,13 +660,6 @@ export function isDifficultyLevel(value: unknown): value is DifficultyLevel {
  */
 export function isTutorialMode(value: unknown): value is TutorialMode {
   return ["overlay", "contextual", "hybrid"].includes(value as string);
-}
-
-/**
- * Type guard to check if a value is a valid HighlightType
- */
-export function isHighlightType(value: unknown): value is HighlightType {
-  return ["spotlight", "border", "pulse", "arrow"].includes(value as string);
 }
 
 /**

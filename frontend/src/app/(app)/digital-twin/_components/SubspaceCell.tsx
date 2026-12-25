@@ -32,6 +32,11 @@ interface SubspaceCellProps {
    * label-based targeting is as unambiguous as the id.
    */
   uiLabel?: string;
+  /**
+   * The description's line limit. Two lines by default; the matrix allows a
+   * third where its cells are narrow.
+   */
+  descriptionClassName?: string;
 }
 
 /**
@@ -52,6 +57,7 @@ export function SubspaceCell({
   onSelect,
   uiId,
   uiLabel,
+  descriptionClassName = "line-clamp-2",
 }: SubspaceCellProps) {
   const style = presentStatus(row);
   const metrics = row.liveProbed ? row.metrics : undefined;
@@ -102,7 +108,9 @@ export function SubspaceCell({
         </span>
       </div>
 
-      <span className="line-clamp-2 text-xs text-muted-foreground">
+      <span
+        className={cn("text-xs text-muted-foreground", descriptionClassName)}
+      >
         {row.description}
       </span>
 

@@ -38,7 +38,7 @@ export default function CommitsPage() {
         </div>
       </header>
 
-      <ScrollArea className="flex-1 min-h-0">
+      <ScrollArea fitWidth className="flex-1 min-h-0">
         <div className="px-6 py-4">
           <CommitLineage />
         </div>

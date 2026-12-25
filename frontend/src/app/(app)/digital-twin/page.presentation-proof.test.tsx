@@ -251,8 +251,10 @@ const TWIN_MAP_CAPTIONS: CaptionKey[] = [
 // take most of the global 20 s bound on a loaded CI shard; two of them timed out
 // on Unit tests (OSS) shard 2/4 and (composed) shard 2/4 on 2026-12-11 (run
 // 48829694498, attempts 1 and 2) with no code change under test. Same remedy as
-// the spawns presentation test (73a3c560): a real hang still fails, at 60 s.
-vi.setConfig({ testTimeout: 60_000 });
+// the spawns presentation test (73a3c560): a real hang still fails.
+// 60 s was not enough either: on 2026-12-24 the walks took 60.5 to 63.1 s on
+// both CI hosts, on main (915580d9c) and on a PR that does not touch this page.
+vi.setConfig({ testTimeout: 120_000 });
 
 beforeEach(() => {
   state.probe = answered(stubBody("**/api/v1/digital-twin/subspaces"));
@@ -322,6 +324,21 @@ async function expectProbeViewsUnknown(
       .getByTestId("digital-twin-coord-unreachable")
       .compareDocumentPosition(intro) & Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy();
+}
+
+/**
+ * Queries over the open sub-space drawer, once every button on the screen is
+ * known to be inside it. The drawer is modal, so the page behind it is hidden
+ * from assistive technology and a by-role query never returns it. A page-wide
+ * by-NAME query still computes the accessible name of each of the ~75 buttons
+ * back there before dropping them (over a second each on one CPU).
+ */
+function withinDrawer() {
+  const drawer = screen.getByRole("dialog");
+  for (const button of screen.getAllByRole("button")) {
+    expect(drawer).toContainElement(button);
+  }
+  return within(drawer);
 }
 
 /** The ids of the process twin's rows `keep` admits, sorted. */
@@ -462,11 +479,32 @@ describe("/digital-twin in presentation mode", () => {
         .querySelector("[data-provenance]")
     ).toHaveTextContent("source: coord's live twin probe");
 
+    // The index of all parts is navigation and stays live; the control that
+    // leads to Ask the Twin is not offered.
+    expect(screen.queryByTestId("digital-twin-open-ask-the-twin")).toBeNull();
+    await user.click(screen.getByTestId("digital-twin-open-index"));
+    await screen.findByTestId("digital-twin-index-scheduler_trace");
+    expectPresentationSafe(view);
+    await user.click(screen.getByTestId("digital-twin-index-scheduler_trace"));
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("digital-twin-index-scheduler_trace")
+      ).toBeNull()
+    );
+    expect(
+      within(screen.getByRole("dialog")).getByRole("heading", {
+        name: /scheduler trace/i,
+      })
+    ).toBeInTheDocument();
+    expectPresentationSafe(view);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
     // A row Ask the Twin can answer: the drawer's ask is held back too.
     await user.click(screen.getByTestId("digital-twin-cell-gates"));
     await screen.findByRole("dialog");
     expect(
-      screen.queryByRole("button", { name: /ask the twin about this/i })
+      withinDrawer().queryByRole("button", { name: /ask the twin about this/i })
     ).toBeNull();
     expectPresentationSafe(view);
     await user.keyboard("{Escape}");
@@ -477,7 +515,7 @@ describe("/digital-twin in presentation mode", () => {
     await user.click(screen.getByTestId("digital-twin-cell-delivery"));
     await screen.findByRole("dialog");
     expect(
-      screen.getByRole("button", { name: /open the delivery tab/i })
+      withinDrawer().getByRole("button", { name: /open the delivery tab/i })
     ).toBeEnabled();
     expectPresentationSafe(view);
     await user.keyboard("{Escape}");
@@ -487,7 +525,9 @@ describe("/digital-twin in presentation mode", () => {
     // toggle does not.
     await user.click(screen.getByTestId("digital-twin-cell-schema"));
     await screen.findByTestId("digital-twin-drawer-summary");
-    expect(screen.queryByRole("button", { name: /raw data/i })).toBeNull();
+    expect(
+      withinDrawer().queryByRole("button", { name: /raw data/i })
+    ).toBeNull();
     expectPresentationSafe(view);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

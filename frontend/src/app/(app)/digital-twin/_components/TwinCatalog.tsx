@@ -100,16 +100,19 @@ export function TwinCatalog() {
         </div>
       ) : (
         <div className="rounded-lg border border-border">
-          <Table>
+          {/* Fixed layout: the widths below add up to 100 %, so the seven
+              columns fit the page body at every supported width, and what is
+              longer than its column wraps inside it. */}
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[12rem]">Surface</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead className="w-[14rem]">Query tool</TableHead>
-                <TableHead className="w-[10rem]">Params</TableHead>
-                <TableHead className="w-[7rem]">Kind</TableHead>
-                <TableHead className="w-[6rem]">Declared</TableHead>
-                <TableHead className="w-[6rem]">Observed</TableHead>
+                <TableHead className="w-[18%] px-2">Surface</TableHead>
+                <TableHead className="w-[23%] px-2">Description</TableHead>
+                <TableHead className="w-[16%] px-2">Query tool</TableHead>
+                <TableHead className="w-[12%] px-2">Params</TableHead>
+                <TableHead className="w-[12%] px-2">Kind</TableHead>
+                <TableHead className="w-[8%] px-2">Declared</TableHead>
+                <TableHead className="w-[11%] px-2">Self-check</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -118,21 +121,27 @@ export function TwinCatalog() {
                   key={entry.id}
                   data-testid={`catalog-row-${entry.id}`}
                 >
-                  <TableCell className="font-medium">{entry.id}</TableCell>
-                  <TableCell className="text-muted-foreground">
+                  <TableCell className="px-2 font-medium wrap-anywhere">
+                    {entry.id}
+                  </TableCell>
+                  <TableCell className="px-2 wrap-anywhere text-muted-foreground">
                     {entry.description}
                   </TableCell>
-                  <TableCell>
-                    <code className="text-xs">{entry.query_tool}</code>
+                  <TableCell className="px-2">
+                    <code className="text-xs wrap-anywhere">
+                      {entry.query_tool}
+                    </code>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="px-2">
                     {!entry.params || entry.params.length === 0 ? (
                       <span className="text-xs text-muted-foreground">—</span>
                     ) : (
-                      <code className="text-xs">{entry.params.join(", ")}</code>
+                      <code className="text-xs wrap-anywhere">
+                        {entry.params.join(", ")}
+                      </code>
                     )}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="px-2">
                     {entry.kind === null ? (
                       <span className="text-xs text-muted-foreground">—</span>
                     ) : (
@@ -145,7 +154,7 @@ export function TwinCatalog() {
                       </Badge>
                     )}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="px-2">
                     <Badge
                       variant={
                         entry.declared_status === "live"
@@ -156,7 +165,10 @@ export function TwinCatalog() {
                       {entry.declared_status}
                     </Badge>
                   </TableCell>
-                  <TableCell data-testid={`catalog-observed-${entry.id}`}>
+                  <TableCell
+                    className="px-2"
+                    data-testid={`catalog-observed-${entry.id}`}
+                  >
                     <ObservedBadge observed={entry.observed} />
                   </TableCell>
                 </TableRow>

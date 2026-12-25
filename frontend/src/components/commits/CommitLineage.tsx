@@ -291,19 +291,21 @@ export function CommitLineage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Commit</TableHead>
-                  <TableHead>Repo</TableHead>
-                  <TableHead>Branch</TableHead>
-                  <TableHead>PR</TableHead>
-                  <TableHead>Session</TableHead>
-                  <TableHead>Source</TableHead>
-                  <TableHead>When</TableHead>
+                  <TableHead className="px-2">Commit</TableHead>
+                  <TableHead className="px-2">Repo</TableHead>
+                  <TableHead className="px-2">Branch</TableHead>
+                  <TableHead className="px-2">PR</TableHead>
+                  {/* A floor: a name may break anywhere, so without one this
+                      column would shrink to a few characters a line. */}
+                  <TableHead className="min-w-50 px-2">Session</TableHead>
+                  <TableHead className="px-2">Source</TableHead>
+                  <TableHead className="px-2">When</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((r) => (
                   <TableRow key={r.commit_sha}>
-                    <TableCell className="font-mono">
+                    <TableCell className="px-2 font-mono">
                       <a
                         href={commitUrl(r.repo, r.commit_sha)}
                         target="_blank"
@@ -314,27 +316,27 @@ export function CommitLineage() {
                         <ExternalLink className="h-3 w-3" />
                       </a>
                     </TableCell>
-                    <TableCell className="font-mono text-xs">
+                    <TableCell className="px-2 font-mono text-xs">
                       {r.repo}
                     </TableCell>
-                    <TableCell className="font-mono text-xs">
+                    <TableCell className="px-2 font-mono text-xs">
                       {r.branch ?? "—"}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="px-2">
                       {r.pr_number != null ? `#${r.pr_number}` : "—"}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="px-2">
                       <CommitSessionChip
                         sessionId={r.agent_session_id}
                         sessionName={r.session_name}
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="px-2">
                       <Badge variant="outline" className="font-normal">
                         {r.source}
                       </Badge>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-xs">
+                    <TableCell className="px-2 text-xs">
                       {formatTs(r.recorded_at)}
                     </TableCell>
                   </TableRow>
