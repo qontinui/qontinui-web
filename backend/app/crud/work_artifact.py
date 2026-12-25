@@ -25,11 +25,12 @@ an accepted POST used to drop a corrected ``status`` on the floor whenever the
 body was already stored). When the digest differs, the head row is updated and
 a snapshot is appended in the SAME transaction.
 
-``intent_refs`` alone is written only when the caller ASSERTED it: ``None``
-means "this write says nothing about citations" and keeps the stored list, on
-both arms; ``[]`` clears it. No scanner derives that field, so an absent key
-there says nothing. Every other metadata field stays full-replace, omitted or
-not.
+Of the metadata listed above, ``intent_refs`` alone is written only when the
+caller ASSERTED it: ``None`` means "this write says nothing about citations"
+and keeps the stored list, on both arms; ``[]`` clears it. No scanner derives
+that field, so an absent key there says nothing. The rest of that list stays
+full-replace, omitted or not. Tenancy is not in it: that comes from the
+credential, and :func:`_settle_tenant` decides what a write may move.
 
 Terminal-status contract
 ------------------------
@@ -1312,9 +1313,9 @@ def _assign_head_metadata(
     value, not the session's dirty state, and does not commit for nothing.
     ``captured_by`` is among them on purpose: it records the door that last
     ASSERTED this metadata, which is exactly what a metadata-only write is.
-    The one exception is ``intent_refs``: ``None`` means not asserted, so the
-    stored list is kept, is not a move, and may have been asserted by an
-    earlier door than the one ``captured_by`` names.
+    The one exception among them is ``intent_refs``: ``None`` means not
+    asserted, so the stored list is kept, is not a move, and may have been
+    asserted by an earlier door than the one ``captured_by`` names.
 
     The ONE choke point both upsert arms pass through, which is why the
     cross-tenant detection hangs off it (:func:`_settle_tenant`) rather than
