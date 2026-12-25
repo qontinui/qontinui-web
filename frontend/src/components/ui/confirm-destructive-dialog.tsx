@@ -98,6 +98,21 @@ export function ConfirmDestructiveDialog({
   testId = "confirm-destructive-dialog",
 }: ConfirmDestructiveDialogProps) {
   const [typed, setTyped] = React.useState("");
+  const opener = React.useRef<Element | null>(null);
+
+  // A dialog without a trigger has nothing to give the focus back to when it
+  // closes, and would drop it at the top of the page. The control that opened
+  // it still has the focus here: Radix moves it in a later effect.
+  React.useLayoutEffect(() => {
+    if (open) opener.current = document.activeElement;
+  }, [open]);
+
+  const returnFocus = (event: Event) => {
+    event.preventDefault();
+    if (opener.current instanceof HTMLElement && opener.current.isConnected) {
+      opener.current.focus();
+    }
+  };
 
   // Reset on every open so a previous session's typing never pre-satisfies
   // the gate — the whole point is a fresh, deliberate keystroke.
@@ -110,7 +125,7 @@ export function ConfirmDestructiveDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent data-testid={testId}>
+      <AlertDialogContent data-testid={testId} onCloseAutoFocus={returnFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription asChild>

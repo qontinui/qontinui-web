@@ -22,8 +22,9 @@
  * through — the two layers are tested where each can be.
  */
 
+import { useState } from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("sonner", () => ({
@@ -159,6 +160,33 @@ describe("ConfirmDestructiveDialog", () => {
       />
     );
     expect(confirmButton()).toBeDisabled();
+  });
+
+  it("gives the focus back to the control that opened it", async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Delete…</button>
+          <ConfirmDestructiveDialog
+            open={open}
+            onOpenChange={setOpen}
+            title="t"
+            description="d"
+            onConfirm={vi.fn()}
+          />
+        </>
+      );
+    }
+    render(<Page />);
+    const opener = screen.getByRole("button", { name: "Delete…" });
+    await user.click(opener);
+    expect(screen.getByRole("alertdialog")).toContainElement(
+      document.activeElement as HTMLElement
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 
   it("renders the scoped override slot above the phrase field", () => {
