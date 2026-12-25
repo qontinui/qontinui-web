@@ -20534,7 +20534,8 @@ export interface paths {
         /**
          * Read Summary
          * @description Per-vendor freshness and figures, the unattributed Costs-ledger
-         *     bucket, the series, totals and alerts.
+         *     bucket, the series, totals and alerts. ``view=amortized`` spreads a
+         *     recurring cost longer than a month over the months it covers.
          */
         get: operations["api_v1_overview_spend_summary_get"];
         put?: never;
@@ -56104,6 +56105,11 @@ export interface components {
             unattributed: components["schemas"]["UnattributedSummary"] | null;
             /** Vendors */
             vendors: components["schemas"]["VendorSummary"][];
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "charged" | "amortized";
         };
         /** StakeholderReportRead */
         StakeholderReportRead: {
@@ -93218,6 +93224,7 @@ export interface operations {
                 to?: string | null;
                 vendor?: string | null;
                 group_by?: "day" | "month" | "scope" | "sku";
+                view?: "charged" | "amortized";
             };
             header?: never;
             path?: never;

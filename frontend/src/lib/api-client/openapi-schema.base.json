@@ -63488,7 +63488,7 @@
           "daily_abs_micros": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -63513,7 +63513,7 @@
           "monthly_ceiling_micros": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -63766,7 +63766,7 @@
           "daily_abs_micros": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -63791,7 +63791,7 @@
           "monthly_ceiling_micros": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -63989,10 +63989,19 @@
             },
             "title": "Vendors",
             "type": "array"
+          },
+          "view": {
+            "enum": [
+              "charged",
+              "amortized"
+            ],
+            "title": "View",
+            "type": "string"
           }
         },
         "required": [
           "currency",
+          "view",
           "from",
           "to",
           "generated_at",
@@ -132573,7 +132582,7 @@
     },
     "/api/v1/overview/spend/summary": {
       "get": {
-        "description": "Per-vendor freshness and figures, the unattributed Costs-ledger\nbucket, the series, totals and alerts.",
+        "description": "Per-vendor freshness and figures, the unattributed Costs-ledger\nbucket, the series, totals and alerts. ``view=amortized`` spreads a\nrecurring cost longer than a month over the months it covers.",
         "operationId": "api_v1_overview_spend_summary_get",
         "parameters": [
           {
@@ -132640,6 +132649,20 @@
                 "sku"
               ],
               "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "charged",
+              "enum": [
+                "charged",
+                "amortized"
+              ],
+              "title": "View",
               "type": "string"
             }
           }

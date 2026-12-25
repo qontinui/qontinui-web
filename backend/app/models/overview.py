@@ -1609,11 +1609,11 @@ class SpendRule(_AuditMixin, Base):
     __tablename__ = "spend_rules"
     __table_args__ = (
         CheckConstraint(
-            "monthly_ceiling_micros IS NULL OR monthly_ceiling_micros > 0",
+            "monthly_ceiling_micros IS NULL OR monthly_ceiling_micros >= 0",
             name="ck_overview_spend_rules_ceiling",
         ),
         CheckConstraint(
-            "daily_abs_micros IS NULL OR daily_abs_micros > 0",
+            "daily_abs_micros IS NULL OR daily_abs_micros >= 0",
             name="ck_overview_spend_rules_daily_abs",
         ),
         CheckConstraint(
