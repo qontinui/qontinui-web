@@ -208,8 +208,9 @@ def test_upgrade_is_shaped_for_the_migration_classifier() -> None:
 
 
 #: The destructive tokens coord's alembic re-point refuses outside
-#: ``downgrade()`` (clause E6), as ``test_overview_05_page_sources_migration.py``
-#: copies them from qontinui-coord ``crates/coord/src/alembic_repoint_plan.rs``.
+#: ``downgrade()`` (clause E6), copied from qontinui-coord
+#: ``crates/coord/src/alembic_repoint_plan.rs``. Not ``_e6_mirror``'s shared scan:
+#: that one is stricter and refuses this revision's ``ON DELETE CASCADE``.
 _E6_DESTRUCTIVE_TOKENS = re.compile(
     r"\.drop_"
     r"|\bdrop_(?:table|column|index|constraint|schema)\("

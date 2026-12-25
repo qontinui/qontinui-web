@@ -13,8 +13,8 @@ chain is WELL-FORMED instead.
 Without a database (always runs): chain wiring, the two closed vocabularies
 exactly as §3 states them, coord-qualified idempotent DDL, removals only in
 ``downgrade()``, no destructive token anywhere coord's re-point planner scans
-(its clause E6 — the refusal that stranded qontinui-web#1828 — read by the
-shared harness's pinned scan, stricter than E6), and the column-drop guard
+(its clause E6 — the refusal that stranded qontinui-web#1828 — read by
+``_e6_mirror``'s pinned scan, stricter than E6), and the column-drop guard
 reading the upgrade as dropping nothing.
 
 With a database (``QONTINUI_TEST_PG=host:port`` or ``QONTINUI_TEST_PG_DSN``;
@@ -41,7 +41,6 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     declared_parent_revision_id,
-    destructive_words_outside_downgrade,
     ephemeral_database,
     index_exists,
     load_revision_module,
@@ -50,6 +49,7 @@ from tests._alembic_harness import (
     statement_shape,
     table_exists,
 )
+from tests._e6_mirror import destructive_words_outside_downgrade
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -205,20 +205,9 @@ def test_ddl_is_coord_qualified_idempotent_and_removes_only_in_downgrade() -> No
 
 
 def test_nothing_outside_downgrade_trips_coords_repoint_e6() -> None:
-    """The shared harness scan, pinned per E6 token form by
-    ``test_alembic_harness_revision_scans.py``. Its one named exception is a
-    module with an f-string quoting inside a replacement field, so this
-    revision carries no f-string (nor, on Python 3.14+, t-string) at all."""
-    tree = ast.parse(_revision_source(), filename=str(_revision_path()))
-    template_kinds = tuple(
-        kind
-        for kind in (ast.JoinedStr, getattr(ast, "TemplateStr", None))
-        if kind is not None
-    )
-    assert not any(isinstance(node, template_kinds) for node in ast.walk(tree)), (
-        "an f-string or t-string can make E6 read prose this scan skips; "
-        "see the harness"
-    )
+    """coord's alembic re-point (E6) refuses a destructive token outside
+    ``downgrade()``. Read by the shared mirror, which
+    ``test_alembic_harness_revision_scans.py`` pins per token form."""
     assert destructive_words_outside_downgrade(_revision_source()) == []
 
 

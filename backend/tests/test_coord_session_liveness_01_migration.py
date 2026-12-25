@@ -23,10 +23,9 @@ default and two CHECKs. What is pinned:
    is a ``COMMIT;``/``BEGIN;`` pair;
 4. nothing outside ``downgrade()`` carries a destructive token, so coord's
    alembic re-point (its E6 clause) can still move this revision -- read over
-   E6's own region with a stricter rule (``_alembic_harness``
+   E6's own region with a stricter rule (``_e6_mirror``
    ``destructive_words_outside_downgrade``, pinned in
-   ``test_alembic_harness_revision_scans.py``), on a module E6 can lex (it has
-   no f-string, the scan's one named exception);
+   ``test_alembic_harness_revision_scans.py``);
 5. no literal carries a ``:word`` bind parameter;
 6. ``downgrade()`` removes exactly what ``upgrade()`` added, one table at a
    time: an ``autocommit_block`` COMMITs the ``coord.session_handles`` group
@@ -76,7 +75,6 @@ from tests._alembic_harness import (
     comment_body_from_source,
     constraint_state,
     declared_parent_revision_id,
-    destructive_words_outside_downgrade,
     ephemeral_database,
     load_revision_module,
     offline_framing,
@@ -85,6 +83,7 @@ from tests._alembic_harness import (
     statement_shape,
     upgrade_execute_calls,
 )
+from tests._e6_mirror import destructive_words_outside_downgrade
 
 _REVISION_ID = "coord_session_liveness_01"
 _REVISION_FILENAME = f"{_REVISION_ID}.py"
@@ -462,7 +461,7 @@ def test_nothing_outside_downgrade_carries_a_destructive_token() -> None:
     passed included, comment bodies too; docstrings and ``#`` comments are prose
     (docstrings only while the module names no ``__doc__`` or other reader).
 
-    The harness scan reads E6's own region: everything but the ``downgrade()``
+    The shared scan reads E6's own region: everything but the ``downgrade()``
     body as E6 bounds it, from the ``def`` line to the first column-0 line that
     is neither blank nor a comment, so a flush-left line inside a
     ``downgrade()`` string ends the skip there as it does in E6. Over that region
@@ -473,16 +472,7 @@ def test_nothing_outside_downgrade_carries_a_destructive_token() -> None:
     edit cannot slip a token in by spelling it inside a comment body).
     ``test_alembic_harness_revision_scans.py`` pins the region against E6's
     column-0 rule and the rule against one example of every form E6 lists.
-
-    The scan's one named exception is a module E6 cannot lex -- on source Python
-    accepts, one with an f-string quoting inside a replacement field -- where
-    E6 also reads docstrings and ``#`` comments. This revision carries no
-    f-string at all, and the first assertion keeps it that way.
     """
-    tree = ast.parse(_revision_source(), filename=str(_revision_path()))
-    assert not any(isinstance(node, ast.JoinedStr) for node in ast.walk(tree)), (
-        "an f-string can make E6 read prose this scan skips; see the harness"
-    )
     assert destructive_words_outside_downgrade(_revision_source()) == []
 
 
