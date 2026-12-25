@@ -150,7 +150,7 @@ class NotificationService(CollaborationNotifications):
                 "type": notification_type.value,
                 "title": title,
                 "message": message,
-                "project_id": project_id,
+                "project_id": str(project_id) if project_id else None,
                 "resource_type": resource_type,
                 "resource_id": resource_id,
                 "actor_id": str(actor_id) if actor_id else None,

@@ -33403,8 +33403,11 @@ export interface components {
              * @default view
              */
             permission_level: string;
-            /** Project Id */
-            project_id: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** User Id */
             user_id?: string | null;
             /**
@@ -46314,7 +46317,7 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             /** Project Id */
-            project_id?: number | null;
+            project_id?: string | null;
             /**
              * Project Name
              * @description Project name if applicable

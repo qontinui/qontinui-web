@@ -6,6 +6,7 @@ Includes:
 - NotificationPreferences: User preferences for notification delivery
 """
 
+import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 
@@ -161,9 +162,16 @@ class NotificationPreferences(Base):
     )
 
     @classmethod
-    def create_default(cls, user_id):
+    def create_default(cls, user_id: uuid.UUID) -> "NotificationPreferences":
         """Create default notification preferences for a user."""
-        return cls(user_id=user_id)
+        # Column defaults apply only when a row is saved, and these preferences
+        # are also used unsaved, where a missing flag would read as "off".
+        flags = {
+            column.name: column.default.arg
+            for column in cls.__table__.columns
+            if isinstance(column.type, Boolean)
+        }
+        return cls(user_id=user_id, **flags)
 
     def should_send_email(self, notification_type: NotificationType) -> bool:
         """Check if email should be sent for a notification type."""

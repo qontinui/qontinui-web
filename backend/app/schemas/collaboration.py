@@ -8,7 +8,7 @@ Includes schemas for:
 - Locks, comments, and activity logs
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -218,6 +218,18 @@ class ProjectShareRequest(ProjectShareBase):
     )
     expires_at: datetime | None = Field(None, description="Optional expiration date")
 
+    @field_validator("expires_at")
+    @classmethod
+    def validate_expires_at(cls, v: datetime | None) -> datetime | None:
+        """Refuse a date in the past, which would share nothing."""
+        if v is None:
+            return v
+        if v.tzinfo is None:
+            v = v.replace(tzinfo=UTC)
+        if v <= datetime.now(UTC):
+            raise ValueError("Expiration date must be in the future")
+        return v
+
     @field_validator("permission_level")
     @classmethod
     def validate_permission_level(cls, v: str) -> str:
@@ -232,7 +244,7 @@ class CollaboratorResponse(ProjectShareBase, BaseORMSchema):
     """Schema for project collaborator response."""
 
     id: UUID
-    project_id: int
+    project_id: UUID
     user_id: UUID | None = None
     organization_id: UUID | None = None
     created_by: UUID | None = None
