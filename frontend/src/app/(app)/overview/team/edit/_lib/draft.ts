@@ -20,11 +20,9 @@
  * carried verbatim. Adding a field to the wire shape means adding it here too.
  *
  * A phase's PROGRESS — actual dates and the gate's outcome — is not the
- * plan's and is deliberately absent: the Timeline records it through the
- * `phase_progress` resource under its own version, a content write refuses
- * it, and a phase whose code a Save keeps keeps its progress on the server.
- * So no Save here can put back an outcome somebody recorded since the editor
- * loaded, and recording one never makes this page's Save a conflict.
+ * plan's and is deliberately absent: the Timeline derives it from coord, and a
+ * content write refuses it. A phase whose code a Save keeps also keeps any
+ * progress stored on the server before then.
  */
 
 import type {

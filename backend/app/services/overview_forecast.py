@@ -8,6 +8,8 @@ current phase's actual/forecast end*) and Phase 4 of
 Pure, like :mod:`app.services.overview_rollup`: loaded rows in, a dict out, and
 the only clock is the injected ``today``. Nothing here is stored.
 
+No route calls this today; it is kept for when coord carries a calendar.
+
 The model, stated so a reader can check a number by hand
 =========================================================
 

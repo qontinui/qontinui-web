@@ -43,7 +43,6 @@ export type EstimateStatus =
   | "for_decision"
   | "approved"
   | "superseded";
-export type GateStatus = "pending" | "passed" | "failed" | "waived";
 export type TaskStatus = "planned" | "in_progress" | "done";
 export type CostLineKind = "build_non_labour" | "run_annual";
 
@@ -123,11 +122,6 @@ export interface PhaseRead {
   planned_end: string | null;
   stated_working_weeks: string | null;
   gate_criteria: string;
-  actual_start: string | null;
-  actual_end: string | null;
-  gate_status: GateStatus;
-  gate_decided_at: string | null;
-  gate_notes: string;
   tasks: PhaseTaskRead[];
 }
 
@@ -203,9 +197,6 @@ export interface RollupPhase {
   sort_order: number;
   planned_start: string | null;
   planned_end: string | null;
-  actual_start: string | null;
-  actual_end: string | null;
-  gate_status: GateStatus;
   gate_criteria: string;
   calendar_weeks: string | null;
   working_days: string | null;
@@ -327,8 +318,7 @@ export interface TaskWrite {
  * editor's draft (`team/edit/_lib/draft.ts`).
  *
  * A phase's progress (actual dates, the gate's outcome) is NOT here: it is
- * written through the `phase_progress` resource (`timeline-api.ts`), and a
- * content write naming it is refused.
+ * derived, never typed in, and a content write naming it is refused.
  */
 export interface PhaseWrite {
   code: string;

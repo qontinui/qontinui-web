@@ -36,6 +36,7 @@ The contract, uniformly
 # No ``from __future__ import annotations`` here: the per-resource handlers
 # annotate their bodies with a LOCAL variable (the spec's write model), and
 # FastAPI resolves string annotations against module globals, where it is not.
+from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -64,7 +65,6 @@ from app.overview.permissions import (
     require_read,
     resolve_overview_access,
 )
-from app.overview.phase_progress import router as timeline_routes
 from app.overview.registry import REGISTRY
 from app.overview.reports import router as reports_routes
 from app.overview.reports import withhold_logged_text
@@ -342,6 +342,12 @@ def _mount(spec: ResourceSpec) -> None:  # noqa: C901 — one closure per verb
     def ctx(access: OverviewAccess, db: AsyncSession, request: Request) -> StoreContext:
         return StoreContext(access=access, db=db, request=request)
 
+    def guard(db: AsyncSession) -> AbstractAsyncContextManager[None]:
+        # A resource that owns no table (coord's intent documents) has no rows
+        # to undo, and a savepoint would hold a pooled connection idle through
+        # its store's calls to coord.
+        return contract_http.refusable(db) if spec.tables else nullcontext()
+
     if "list" in spec.operations:
 
         async def list_records(
@@ -425,7 +431,8 @@ def _mount(spec: ResourceSpec) -> None:  # noqa: C901 — one closure per verb
                     return await _replay(prior.record_id, context, store, response)
             adopted = False
             try:
-                created = await store.create(context, payload)
+                async with guard(db):
+                    created = await store.create(context, payload)
             except StoreRefused as exc:
                 # A keyed create refused as a duplicate may be refusing its OWN
                 # earlier attempt, whose answer (and so its change-log row) was
@@ -447,7 +454,10 @@ def _mount(spec: ResourceSpec) -> None:  # noqa: C901 — one closure per verb
                     )
 
                 try:
-                    existing = await adopt(context, payload, created_through_overview)
+                    async with guard(db):
+                        existing = await adopt(
+                            context, payload, created_through_overview
+                        )
                 except StoreRefused as adopt_exc:
                     return _refused(adopt_exc)
                 if existing is None:
@@ -546,9 +556,10 @@ def _mount(spec: ResourceSpec) -> None:  # noqa: C901 — one closure per verb
             expected = parse_if_match(if_match)
             context = ctx(access, db, request)
             try:
-                before, after = await store.update(
-                    context, record_id, payload, expected
-                )
+                async with guard(db):
+                    before, after = await store.update(
+                        context, record_id, payload, expected
+                    )
             except RecordNotFound as exc:
                 raise _not_found() from exc
             except StaleVersion as exc:
@@ -596,7 +607,8 @@ def _mount(spec: ResourceSpec) -> None:  # noqa: C901 — one closure per verb
             expected = parse_if_match(if_match)
             context = ctx(access, db, request)
             try:
-                before = await store.delete(context, record_id, expected)
+                async with guard(db):
+                    before = await store.delete(context, record_id, expected)
             except RecordNotFound as exc:
                 raise _not_found() from exc
             except StaleVersion as exc:
@@ -637,11 +649,10 @@ for _spec in REGISTRY.values():
         _mount(_spec)
 
 # The routes beyond the generic contract, on the same prefix: the estimate's
-# rollup and forecast; page versions, revert and backlinks; a report's view,
+# rollup; page versions, revert and backlinks; a report's view,
 # versions and revert; file upload and download.
 router.include_router(estimates_routes)
 router.include_router(costs_routes)
-router.include_router(timeline_routes)
 router.include_router(schedule_routes)
 router.include_router(objectives_routes)
 router.include_router(pages_routes)

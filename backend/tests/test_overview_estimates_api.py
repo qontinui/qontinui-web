@@ -1953,8 +1953,8 @@ class TestContentReplace:
         This pins the contract at the boundary the editor crosses: send
         everything, get everything back. `draft.test.ts` pins the other half,
         that the editor's draft actually carries them. A phase's PROGRESS is
-        not among them — it is written through ``phase_progress`` and survives
-        a content write by other means (``tests/test_overview_timeline.py``).
+        not among them — it is derived, and a content write naming it is
+        refused (``tests/test_overview_timeline.py``).
         """
         estimate = await _create_estimate(admin_a, name="Full fidelity")
         content = {

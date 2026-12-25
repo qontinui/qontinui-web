@@ -233,10 +233,10 @@ STORES: Final[dict[str, Store]] = {
         states=("pending", "labelled"),
         terminal=("pending", "labelled"),
     ),
-    # An overview record (a page, an estimate, a milestone, a file, a phase's
-    # progress). Nothing automatic moves either state: a live record rests
-    # until somebody edits it, and a deleted one is gone from its table, with
-    # its last full read shape kept in ``overview.change_log.before``.
+    # An overview record (a page, an estimate, a file). Nothing automatic
+    # moves either state: a live record rests until somebody edits it, and a
+    # deleted one is gone from its table, with its last full read shape kept
+    # in ``overview.change_log.before``.
     "overview_records": Store(
         states=("live", "deleted"),
         terminal=("live", "deleted"),
@@ -968,25 +968,13 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         deletion=Gap(
             tracked_by=EVIDENCE_POSTURE_PLAN,
             what=(
-                "a wrongly deleted estimate's recorded progress and ids. The "
-                "change log keeps the whole graph, so a re-create restores the "
-                "plan, but its phases get new ids: the phase_progress recorded "
-                "against the old ones and the milestones it detached do not "
-                "come back"
+                "a wrongly deleted estimate's ids, and what earlier typed "
+                "progress left stored against its phases. The change log keeps "
+                "the plan's whole graph, so a re-create restores the plan, but "
+                "its phases get new ids: the old rows' progress columns go "
+                "with them, in no log, and a stored milestone that named one "
+                "stays untied"
             ),
-        ),
-    ),
-    **_overview_record_rows(
-        f"{_OVERVIEW}/milestones",
-        create=("kind", "status"),
-        update=("kind", "status"),
-        deletion=None,
-    ),
-    ("PATCH", f"{_OVERVIEW}/phase-progress/{{record_id}}"): Evidence(
-        closed_fields=("gate_status",),
-        store="overview_records",
-        correction=Verb(
-            verb=f"PATCH {_OVERVIEW}/phase-progress/{{record_id}}", admits=("live",)
         ),
     ),
     ("POST", f"{_OVERVIEW}/files"): Evidence(
