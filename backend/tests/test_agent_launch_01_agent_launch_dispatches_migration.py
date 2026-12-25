@@ -11,7 +11,7 @@ statement one static ``coord.``-qualified literal with the only DROPs in
 ``downgrade()``; table, comments and index in ONE transaction.
 
 Against a real Postgres (skipped when none is reachable; a skip proves
-nothing, set ``DATABASE_URL``): the declared columns, keys, CHECKs and partial
+nothing, set ``QONTINUI_TEST_PG_DSN``): the declared columns, keys, CHECKs and partial
 index; the payload CHECK refuses a ``jwt`` / ``jwt_exp`` top-level key (even
 with a JSON null value) and a non-object payload while accepting a nested
 ``jwt``; a reason without ``refused_at``, an empty kind/source and a negative
@@ -109,7 +109,7 @@ _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),
     reason=(
         "Postgres not reachable at the conftest URL. CI provisions a postgres "
-        "service; locally, bring one up or set DATABASE_URL."
+        "service; locally, bring one up or set QONTINUI_TEST_PG_DSN."
     ),
 )
 

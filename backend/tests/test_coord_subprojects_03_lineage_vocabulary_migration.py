@@ -26,7 +26,7 @@ Source-level (never skip):
   ``RAISE`` placeholder).
 
 Live (skip without a reachable Postgres; a skip proves nothing — set
-``DATABASE_URL`` to an admin URL of a test Postgres):
+``QONTINUI_TEST_PG_DSN`` to an admin URL of a test Postgres):
 
 * after upgrade both columns exist, nullable, no default, carrying the
   revision's COMMENT; the CHECKs admit every word and refuse an unknown one;

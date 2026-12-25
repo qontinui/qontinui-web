@@ -37,7 +37,7 @@ and this column inherits that write path.
 
 Substrate comes from ``_alembic_harness`` (shared with the other migration
 tests): an ephemeral DB inside the test Postgres, skipped when none is
-reachable. Locally that means pointing ``DATABASE_URL`` at a reachable
+reachable. Locally that means pointing ``QONTINUI_TEST_PG_DSN`` at a throwaway
 instance; CI provisions one at the default ``localhost:5432``.
 """
 
@@ -137,7 +137,7 @@ def _columns(engine: Engine) -> set[str]:
         "contract below is what keeps the ADD catalog-only on a ledger ~110 "
         "worker loops upsert into, and the TIMESTAMPTZ assertion is what keeps "
         "every in-flight duration in one clock domain. CI provisions a postgres "
-        "service; locally, bring one up or point DATABASE_URL at a reachable "
+        "service; locally, bring one up or point QONTINUI_TEST_PG_DSN at a throwaway "
         "instance."
     ),
 )

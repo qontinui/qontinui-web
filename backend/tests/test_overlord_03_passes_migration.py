@@ -273,7 +273,7 @@ def _rows_of(engine: Engine, pass_id: uuid.UUID) -> int:
     not can_connect(admin_database_url()),
     reason=(
         "Postgres not reachable at the conftest URL. CI provisions a "
-        "postgres service; locally, point DATABASE_URL at a dev Postgres "
+        "postgres service; locally, point QONTINUI_TEST_PG_DSN at a throwaway Postgres "
         "before running this test."
     ),
 )

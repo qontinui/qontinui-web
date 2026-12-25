@@ -20,7 +20,7 @@ UNIQUE ``uq_test_coverage_map_map_test``) to coord's live
 6. **Up -> down -> up** removes exactly what upgrade added, and re-applies.
 
 Substrate comes from ``_alembic_harness``; a skip proves nothing -- point
-``DATABASE_URL`` (which ``_alembic_harness.admin_database_url`` reads) at a live
+``QONTINUI_TEST_PG_DSN`` (which ``conftest.py`` builds ``DATABASE_URL`` from) at a throwaway
 pgvector instance.
 """
 
