@@ -1,7 +1,7 @@
 """coord.propagation_lag_ledger — what an hour of landed-not-live lag cost, per ISO week and surface
 
 Revision ID: propagation_lag_ledger_01_create
-Revises: coord_foldhist_01_dossier_head_history
+Revises: plan_library_tenant_axis_01
 Create Date: 2026-12-24
 
 Phase 2 of plan
@@ -109,7 +109,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "propagation_lag_ledger_01_create"
-down_revision: str | Sequence[str] | None = "coord_foldhist_01_dossier_head_history"
+down_revision: str | Sequence[str] | None = "plan_library_tenant_axis_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
