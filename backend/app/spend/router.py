@@ -62,6 +62,7 @@ from app.spend import credentials
 from app.spend.collect import secret_arm_recorded
 from app.spend.connectors import CONNECTORS, CredentialRejected, IngestQuery
 from app.spend.ingest import ingest_payload
+from app.spend.ledger import SpendView
 from app.spend.summary import (
     GroupBy,
     RenewalsRead,
@@ -112,11 +113,13 @@ async def read_summary(
     to: date | None = Query(default=None),
     vendor: UUID | None = Query(default=None),
     group_by: GroupBy = Query(default="day"),
+    view: SpendView = Query(default="charged"),
     access: OverviewAccess = Depends(get_overview_access),
     db: AsyncSession = Depends(get_async_db),
 ) -> SpendSummary:
     """Per-vendor freshness and figures, the unattributed Costs-ledger
-    bucket, the series, totals and alerts."""
+    bucket, the series, totals and alerts. ``view=amortized`` spreads a
+    recurring cost longer than a month over the months it covers."""
     now = _now()
     end = to or now.date()
     start = from_ or (end - timedelta(days=59))
@@ -129,6 +132,7 @@ async def read_summary(
         vendor_id=vendor,
         group_by=group_by,
         now=now,
+        view=view,
     )
     return summary
 
