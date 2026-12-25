@@ -190,7 +190,7 @@ jobs:
         # graph up->down->up on pg16. The pgvector-bundled image rather than
         # stock postgres:16 is required because the squashed initial schema
         # creates `vector` columns (see backend-ci.yml for the full rationale).
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         env:
           POSTGRES_USER: test_user
           POSTGRES_PASSWORD: test_password

@@ -39,9 +39,9 @@
 # announces why." A reviewer comparing this file against the workflows must be
 # able to tell a deliberate gap from an oversight.
 #
-# 1. backend-ci.yml's `test` job — THE POSTGRES/REDIS SUITE.
+# 1. backend-ci.yml's `test` job — THE POSTGRES/VALKEY SUITE.
 #    "Run tests with coverage" needs the job's `services:` block: a
-#    pgvector/pgvector:pg16 container and a redis:7-alpine container.
+#    pgvector/pgvector:pg16 container and a Valkey container (Redis protocol).
 #
 #    This lane CAN provide both. A `[[services]]` entry names one entry of the
 #    executor's CLOSED service registry — `postgres`, `postgres-pgvector` or

@@ -126,7 +126,7 @@ jobs:
         # its migration hard-requires pgvector. On stock postgres:16 the
         # harness SKIPS wholesale, which would post a report claiming
         # nothing rather than reporting health.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         env:
           POSTGRES_USER: qontinui_user
           POSTGRES_PASSWORD: qontinui_dev_password

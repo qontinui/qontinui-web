@@ -6,6 +6,9 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-ci.yml'
+      # Read by tests/test_compose_images_pinned.py: every image in them is
+      # pinned by digest. A glob, so adding or deleting one needs no edit here.
+      - 'docker-compose*.yml'
       # Read by tests/test_vercel_deploys_main_only.py: Vercel reads
       # frontend/vercel.json, the Root Directory's file, for
       # git.deploymentEnabled, and the repo-root copy only when that file is absent.
@@ -150,6 +153,7 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-ci.yml'
+      - 'docker-compose*.yml'
       # Read by tests/test_vercel_deploys_main_only.py: Vercel reads
       # frontend/vercel.json, the Root Directory's file, for
       # git.deploymentEnabled, and the repo-root copy only when that file is absent.
@@ -547,7 +551,7 @@ jobs:
         #   asyncpg.exceptions.UndefinedObjectError: type "vector" does not exist
         # for any model that has a pgvector.sqlalchemy.Vector column (see
         # alembic/versions/05a366f58455_initial_schema_squashed.py:13,26).
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         # Credentials must match backend/tests/conftest.py, which hardcodes
         # postgresql://qontinui_user:qontinui_dev_password@localhost:5432/qontinui_test
         # for both DATABASE_URL and TEST_DATABASE_URL. Mismatched values
@@ -575,7 +579,7 @@ jobs:
           - 5432:5432
 
       redis:
-        image: redis:7-alpine
+        image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66 # released: 2026-12-05 pinned: 2026-12-24
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s
