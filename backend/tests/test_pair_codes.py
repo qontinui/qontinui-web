@@ -35,6 +35,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import pair_code_crud
+from app.db.driver_errors import UNIQUE_VIOLATION, sqlstate
 from app.models.pair_code import PairCode
 
 _FIXTURE_TENANT_ID = UUID("11111111-2222-3333-4444-555555555555")
@@ -121,9 +122,9 @@ async def test_a_mint_that_keeps_colliding_names_no_code(
 ) -> None:
     """Giving up after every attempt collided names the sqlstate, never a code.
 
-    A collision's own text names the code it collided with, which is another
-    row's: PostgreSQL's DETAIL reads ``Key (code)=(<code>) already exists.``,
-    and asyncpg appends it to the error's message.
+    PostgreSQL's own text of a collision names the code it collided with, which
+    is another row's (``Key (code)=(<code>) already exists.``); the engine
+    withholds that text, and the refusal quotes none of it either way.
     """
     existing = await pair_code_crud.mint_pair_code(
         async_db_session,
@@ -135,7 +136,7 @@ async def test_a_mint_that_keeps_colliding_names_no_code(
     # database as an INSERT instead of failing in the session's flush.
     async_db_session.expunge(existing)
 
-    # The premise: the driver's own text of a collision names the code.
+    # The premise: this row is a real collision, and its error names no code.
     now = datetime.now(UTC)
     with pytest.raises(IntegrityError) as collided:
         async with async_db_session.begin_nested():
@@ -149,7 +150,8 @@ async def test_a_mint_that_keeps_colliding_names_no_code(
                 )
             )
             await async_db_session.flush()
-    assert code in str(collided.value.orig)
+    assert sqlstate(collided.value) == UNIQUE_VIOLATION
+    assert code not in str(collided.value.orig)
 
     attempts: list[str] = []
 

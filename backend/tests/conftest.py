@@ -295,12 +295,16 @@ async def test_engine():
     """
     global _test_engine
     from app.db.base import Base
+    from app.db.driver_errors import install_driver_error_scrub
 
     _test_engine = create_async_engine(
         TEST_DATABASE_URL,
         poolclass=NullPool,
         echo=False,
     )
+    # As the app's engines are, so that every suite reads a violation the way
+    # the app does: its text is withheld.
+    install_driver_error_scrub(_test_engine)
 
     # The models live in several named Postgres schemas (auth, project,
     # coord, web, devenv, ...). The test DB is created from template0 and has

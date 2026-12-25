@@ -39,6 +39,7 @@ from sqlalchemy import ColumnElement, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.driver_errors import sqlstate
 from app.models.pair_code import PairCode
 
 logger = structlog.get_logger(__name__)
@@ -160,14 +161,14 @@ async def mint_pair_code(
         )
         return row
 
-    # Never the violation's text: the driver appends PostgreSQL's DETAIL, and a
-    # collision's reads "Key (code)=(<code>) already exists." -- another row's
-    # code, which this error would carry into the error log and to Sentry.
-    # ``hide_parameters`` hides bound values, not the driver's own message.
-    sqlstate = getattr(getattr(last_exc, "orig", None), "sqlstate", None)
+    # Never the violation's text: PostgreSQL's DETAIL for a collision reads
+    # "Key (code)=(<code>) already exists." -- another row's code. The app's
+    # engines withhold it (``app.db.driver_errors``), and an engine built
+    # without that scrub would not.
+    state = sqlstate(last_exc) if last_exc is not None else None
     raise RuntimeError(
         f"failed to mint pair code after {MAX_MINT_RETRIES} attempts "
-        f"(the last IntegrityError's sqlstate: {sqlstate})"
+        f"(the last IntegrityError's sqlstate: {state})"
     ) from None
 
 

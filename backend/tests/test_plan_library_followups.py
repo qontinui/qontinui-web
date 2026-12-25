@@ -52,6 +52,7 @@ from sqlalchemy.ext.asyncio import (
 
 from app.crud import work_artifact as crud
 from app.crud import work_artifact_followup_identity as identity_crud
+from app.db.driver_errors import violated_constraint
 from app.models.work_artifact import (
     SPAWNED_FOLLOWUP_RELATION,
     WORK_ARTIFACT_RELATIONS,
@@ -2743,7 +2744,7 @@ class TestFollowupIdentityUnderRaces:
         with pytest.raises(IntegrityError) as excinfo:
             await identity_crud.claim_followup(db, UUID(ghost), owner.id)
         assert (
-            identity_crud._violated_constraint(excinfo.value)
+            violated_constraint(excinfo.value)
             == "uq_work_artifact_edges_owned_followup"
         )
         assert await crud.get_edge(db, owned.id, org_id=None) is not None
@@ -2780,9 +2781,7 @@ class TestFollowupIdentityUnderRaces:
 
         with pytest.raises(IntegrityError) as excinfo:
             await identity_crud.claim_followup(db, edge_id, uuid4())
-        assert identity_crud._violated_constraint(excinfo.value) == (
-            "work_artifact_edges_to_id_fkey"
-        )
+        assert violated_constraint(excinfo.value) == ("work_artifact_edges_to_id_fkey")
         assert len(calls) == 1, "a foreign-key violation is not a twin to look for"
         assert await crud.get_edge(db, edge_id, org_id=None) is not None
 
@@ -2845,9 +2844,7 @@ class TestFollowupIdentityUnderRaces:
                 note=None,
                 created_by="test",
             )
-        assert identity_crud._violated_constraint(excinfo.value) == (
-            "work_artifact_edges_to_id_fkey"
-        )
+        assert violated_constraint(excinfo.value) == ("work_artifact_edges_to_id_fkey")
         # The source this test seeded survived the refused write.
         assert await crud.get_artifact(db, source.id, org_id=None) is not None
 
@@ -2874,7 +2871,7 @@ class TestFollowupIdentityUnderRaces:
                     ),
                     {"s": source.id, "p": peer.id},
                 )
-        assert identity_crud._violated_constraint(excinfo.value) == (
+        assert violated_constraint(excinfo.value) == (
             "uq_work_artifact_edges_from_to_relation_non_followup"
         )
 

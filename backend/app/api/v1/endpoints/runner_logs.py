@@ -15,6 +15,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.deps import get_current_active_user_async
+from app.db.driver_errors import describe_driver_error
 from app.db.runner_db import get_runner_pool
 from app.models.runner_process_log import (
     RunnerProcessLogSearchHit,
@@ -25,6 +26,9 @@ from app.models.user import User
 
 logger = structlog.get_logger(__name__)
 router = APIRouter()
+
+# Each 503 below is raised ``from None``: Sentry reports a 5xx with the exception
+# it was raised in, whose text these routes withhold.
 
 
 def _row_to_session(row) -> RunnerProcessSession:
@@ -88,8 +92,10 @@ async def list_runner_process_sessions(
                     limit,
                 )
     except Exception as e:
-        logger.error("runner_logs_list_sessions_failed", error=str(e))
-        raise HTTPException(status_code=503, detail=f"Runner DB unavailable: {e}")
+        logger.error("runner_logs_list_sessions_failed", error=describe_driver_error(e))
+        raise HTTPException(
+            status_code=503, detail=f"Runner DB unavailable: {describe_driver_error(e)}"
+        ) from None
     return [_row_to_session(r) for r in rows]
 
 
@@ -121,9 +127,13 @@ async def get_runner_process_session_output(
             )
     except Exception as e:
         logger.error(
-            "runner_logs_get_output_failed", error=str(e), session_id=session_id
+            "runner_logs_get_output_failed",
+            error=describe_driver_error(e),
+            session_id=session_id,
         )
-        raise HTTPException(status_code=503, detail=f"Runner DB unavailable: {e}")
+        raise HTTPException(
+            status_code=503, detail=f"Runner DB unavailable: {describe_driver_error(e)}"
+        ) from None
     return [_row_to_line(r) for r in rows]
 
 
@@ -177,8 +187,10 @@ async def search_runner_process_logs(
                     limit,
                 )
     except Exception as e:
-        logger.error("runner_logs_search_failed", error=str(e))
-        raise HTTPException(status_code=503, detail=f"Runner DB unavailable: {e}")
+        logger.error("runner_logs_search_failed", error=describe_driver_error(e))
+        raise HTTPException(
+            status_code=503, detail=f"Runner DB unavailable: {describe_driver_error(e)}"
+        ) from None
     return [
         RunnerProcessLogSearchHit(
             id=int(r["id"]),
