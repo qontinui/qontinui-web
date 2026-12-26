@@ -47,9 +47,9 @@ def test_pins_groups_and_the_directory_source() -> None:
             "typing-extensions==4.16.0",
         ],
         "groups": {
-            "pillow": ["main"],
-            "virtualenv": ["dev"],
-            "typing-extensions": ["main", "dev"],
+            "pillow==13.0.0": ["main"],
+            "virtualenv==21.3.3": ["dev"],
+            "typing-extensions==4.16.0": ["main", "dev"],
         },
         "skipped": ["qontinui-schemas (directory ../../qontinui-schemas)"],
     }
@@ -66,9 +66,9 @@ def test_pins_groups_and_the_directory_source() -> None:
             id="no-groups",
         ),
         pytest.param(
-            _package("a.b") + _package("A-B", "2.0.0"),
-            "a-b at more than one version",
-            id="two-versions",
+            _package("a.b") + _package("A-B"),
+            "holds a-b==1.0.0 twice",
+            id="same-pin-twice",
         ),
         pytest.param(
             _package("a") + '[package.source]\ntype = "git"\nurl = "https://x"\n',
@@ -85,6 +85,17 @@ def test_a_lock_it_cannot_state_is_refused_with_nothing_printed(
     assert result.returncode == 1
     assert why in result.stderr
     assert result.stdout == ""
+
+
+def test_two_versions_of_a_package_are_two_pins_with_their_own_groups() -> None:
+    result = _run(_package("a", "1.0.0", '["dev"]') + _package("a", "2.0.0"))
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "pins": ["a==1.0.0", "a==2.0.0"],
+        "groups": {"a==1.0.0": ["dev"], "a==2.0.0": ["main"]},
+        "skipped": [],
+    }
 
 
 def test_every_package_of_the_backend_lock_is_pinned_or_skipped() -> None:

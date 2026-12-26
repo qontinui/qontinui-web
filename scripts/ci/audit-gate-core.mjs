@@ -41,6 +41,7 @@ export const GHSA_RE = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/i;
  *   workflowFile     the workflow that runs it, named when an event is refused
  *   tool, auditName  the audit tool, and one run of it, as a sentence names them
  *   dateSource       where its advisories' dates are read
+ *   unreadableNote   what an advisory whose date could not be read is, as the warning says it
  *   readsWaivedDates whether the dates of a waived advisory are read too
  *   waiversFile      its waivers, repo-relative
  *   idField, idRe, idHelp    a waiver's advisory id: its key, its form, and that form in words
@@ -54,13 +55,14 @@ export const NPM_GATE = Object.freeze({
   tool: "npm",
   auditName: "npm audit",
   dateSource: "api.github.com",
+  unreadableNote: "this is a date read failure, not an extra advisory",
   readsWaivedDates: false,
   waiversFile: "frontend/npm-audit-waivers.json",
   idField: "ghsa",
   idRe: GHSA_RE,
   idHelp: "a GHSA id (GHSA-xxxx-xxxx-xxxx)",
   // An npm name, or exactly `monaco-editor/<npm name>` for a package bundled in Monaco.
-  nameRe: /^(?:monaco-editor\/)?(?:@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/i,
+  nameRe: /^(?:monaco-editor\/)?(?:@[A-Za-z0-9~][\w.~-]*\/)?[A-Za-z0-9~][\w.~-]*$/,
   nameHelp: "the npm package name the advisory is against, or monaco-editor/<npm name> for one bundled in Monaco",
   remedyText: "move the package to a patched version (a direct bump, a scoped npm update, or an overrides entry for a transitive), or drop it.",
 });
@@ -557,7 +559,7 @@ function unreadableDatesWarning(unreadableDates, gate) {
   const more = unreadableDates.length > 5 ? `; +${unreadableDates.length - 5} more` : "";
   const msg =
     `could not read the date of ${unreadableDates.length} advisory(ies) from ${gate.dateSource} (${shown.join("; ")}${more}). ` +
-    'Each counts as past its grace and is marked "date unreadable"; this is a date read failure, not an extra advisory.';
+    `Each counts as past its grace and is marked "date unreadable"; ${gate.unreadableNote}.`;
   return { line: `${gate.label}: WARNING — ${msg}`, annotation: `::warning title=${gate.annotationTitle}::${msg}` };
 }
 
@@ -713,18 +715,23 @@ export function advisoryFacts(body) {
 /**
  * GET a JSON object from `url`, tried twice, and return `pick(body)`; a string
  * from `pick` is the reason the body does not answer. Returns { unreadable:
- * "<why>" } when neither attempt answers. A RunOutOfTime (the run budget spent
+ * "<why>" } when neither attempt answers, with `answered: true` when the last
+ * one was answered but holds no such record (a 404, or a body `pick` refused),
+ * which a re-run does not change. A RunOutOfTime (the run budget spent
  * before a request or a pause) is thrown on. Never prints a header: the token
  * is in `headers`.
  */
 export async function readTwice(url, { fetch, headers, pause = () => {}, timeoutMs = DATE_TIMEOUT_MS }, pick) {
   let why = "not tried";
+  let answered = false;
   for (let attempt = 1; attempt <= 2; attempt++) {
     if (attempt > 1) await pause();
+    answered = false;
     try {
       const res = await fetch(url, { headers, signal: timeoutSignal(timeoutMs) });
       if (!res.ok) {
         why = httpFailure(res);
+        answered = res.status === 404;
         // Drain the body so the connection is released; its text is not printed.
         await res.text?.().catch(() => "");
         continue;
@@ -733,12 +740,13 @@ export async function readTwice(url, { fetch, headers, pause = () => {}, timeout
       const picked = isObject(body) ? pick(body) : "the answer is not a JSON object";
       if (typeof picked !== "string") return picked;
       why = picked;
+      answered = true;
     } catch (e) {
       if (e instanceof RunOutOfTime) throw e;
       why = failedRequest(e, timeoutMs);
     }
   }
-  return { unreadable: why };
+  return answered ? { unreadable: why, answered } : { unreadable: why };
 }
 
 /** Read one advisory's facts (advisoryFacts) from GitHub's global advisory API, or { unreadable: "<why>" }. */
@@ -751,7 +759,7 @@ export function readAdvisory(ghsa, io) {
 /** readAdvisory's dates alone: { created, published, reviewed, updated } or { unreadable: "<why>" }. */
 export async function readAdvisoryDate(ghsa, io) {
   const facts = await readAdvisory(ghsa, io);
-  if (facts.unreadable !== undefined) return facts;
+  if (facts.unreadable !== undefined) return { unreadable: facts.unreadable };
   const { created, published, reviewed, updated } = facts;
   return { created, published, reviewed, updated };
 }

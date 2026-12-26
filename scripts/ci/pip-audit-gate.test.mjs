@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
+import { NPM_GATE } from "./audit-gate-core.mjs";
 import { AUDIT_ATTEMPTS, BACKEND_LOCK, CONTROL, LIST_MAX, PIP_GATE, ROOT_LOCK, auditLists, main } from "./pip-audit-gate.mjs";
 
 const HEAD = "a".repeat(40);
@@ -29,14 +30,17 @@ const CONTROL_VULN = { id: "PYSEC-2019-217", aliases: ["CVE-2019-10906", CONTROL
  * Run the gate's CLI over a fake repository and fake services.
  *   head, base   { path: text } at each revision; `base` null is a schedule run
  *   vulns        { "name==version": pip-audit vuln[] }
- *   github       { GHSA: advisory body }; osv { id: OSV body }
+ *   github       { GHSA: advisory body }, all in GitHub's list; `down` is a
+ *                service that refuses. unlisted: those read one by one only
+ *   osv          { id: OSV body }
  *   audit        replaces pip-audit's answer: (pins, report) => spawn result
  *   event        the GITHUB_EVENT_NAME, in Actions
  */
-async function run({ head = {}, base = null, waivers = [], vulns = {}, github = {}, osv = {}, audit, event, now = NOW }) {
+async function run({ head = {}, base = null, waivers = [], vulns = {}, github = {}, unlisted = {}, osv = {}, audit, event, now = NOW }) {
   const out = [];
   const asked = [];
   const urls = [];
+  const commands = [];
   const files = { [HEAD]: { [PIP_GATE.waiversFile]: JSON.stringify(waivers), ...head }, [BASE]: base ?? {} };
   const known = { [CONTROL.pin]: [CONTROL_VULN], ...vulns };
   const answer = (stdout, status = 0) => ({ status, stdout, stderr: "", signal: null });
@@ -48,9 +52,10 @@ async function run({ head = {}, base = null, waivers = [], vulns = {}, github = 
     async fetch(url) {
       urls.push(url);
       const json = (body, status = 200) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => body, text: async () => "" });
-      if (url.startsWith("https://api.github.com/advisories?")) return github === "down" ? json({}, 503) : json([]);
+      if (url.startsWith("https://api.github.com/advisories?")) return github === "down" ? json({}, 503) : json(Object.values(github));
       const id = url.split("/").at(-1);
-      const body = url.startsWith("https://api.osv.dev/") ? osv[id] : github[id];
+      const body = url.startsWith("https://api.osv.dev/") ? osv[id] : unlisted[id];
+      if (body === "down") return json({}, 503);
       return body ? json(body) : json({}, 404);
     },
     spawn(cmd, args, opts) {
@@ -65,6 +70,7 @@ async function run({ head = {}, base = null, waivers = [], vulns = {}, github = 
       for (const name of ["GITHUB_TOKEN", "PIP_AUDIT_FORMAT"]) assert.equal(opts.env[name], undefined);
       const pins = readFileSync(args[args.indexOf("-r") + 1], "utf8").trim().split("\n");
       asked.push(pins);
+      commands.push(args);
       const report = {
         dependencies: pins.map((pin) => {
           const [name, version] = pin.split("==");
@@ -77,7 +83,7 @@ async function run({ head = {}, base = null, waivers = [], vulns = {}, github = 
   };
   const argv = event ? [] : ["--now", now, ...(base === null ? ["--no-base"] : ["--base", "base"])];
   const code = await main(argv, deps);
-  return { code, out: out.join(""), asked, urls };
+  return { code, out: out.join(""), asked, urls, commands };
 }
 const { spawnSync: PASSTHROUGH } = await import("node:child_process");
 
@@ -124,11 +130,46 @@ describe("the absolute arm", () => {
     assert.match(r.out, /0 high\/critical judged, 1 moderate\/low\/info not judged/);
   });
 
-  it("judges an advisory whose severity and dates cannot be read, as past its grace", async () => {
-    const r = await run({ ...PILLOW, github: "down" });
+  it("judges a severity GitHub does not rate, and an advisory GitHub does not have, as past its grace", async () => {
+    const unrated = await run({ ...PILLOW, github: { [HIGH]: advisory(HIGH, null) } });
+    assert.equal(unrated.code, 4);
+    const absent = await run({ ...PILLOW, github: {} });
+    assert.equal(absent.code, 4);
+    assert.match(absent.out, /past grace, no waiver  date unreadable/);
+    assert.match(absent.out, /GHSA-2222-3333-4444: HTTP 404\).*it is judged because neither service rates it/);
+    assert.equal((await run({ ...PILLOW, github: {}, waivers: [waiver()] })).code, 0);
+  });
+
+  it("reads an advisory the list leaves out on its own, and takes its severity from there", async () => {
+    for (const [severity, code] of [["high", 4], ["low", 0]]) {
+      const r = await run({ ...PILLOW, github: {}, unlisted: { [HIGH]: advisory(HIGH, severity) } });
+      assert.equal(r.code, code, r.out);
+      assert.equal(r.urls.length, 2);
+      assert.equal(r.urls[1], `https://api.github.com/advisories/${HIGH}`);
+    }
+  });
+
+  it("reads on its own an advisory the list holds only as withdrawn", async () => {
+    const r = await run({ ...PILLOW, github: { [HIGH]: { ...advisory(HIGH, "low"), withdrawn_at: OLD } }, unlisted: { [HIGH]: advisory(HIGH) } });
     assert.equal(r.code, 4);
-    assert.match(r.out, /GitHub's advisory list could not be read \(HTTP 503\)/);
-    assert.match(r.out, /past grace, no waiver  date unreadable/);
+  });
+
+  it("judges each GHSA a record names", async () => {
+    const two = { ...PILLOW, vulns: { "pillow==12.0.0": [{ id: "PYSEC-2026-1", aliases: [HIGH, OTHER], fix_versions: [] }] }, github: { [HIGH]: advisory(HIGH, "low"), [OTHER]: advisory(OTHER) } };
+    const r = await run(two);
+    assert.equal(r.code, 4);
+    assert.match(r.out, new RegExp(`high +${OTHER}  pillow  past grace, no waiver`));
+  });
+
+  it("judges a package the lock holds at two versions once, in the wider of their scopes", async () => {
+    const vuln = PILLOW.vulns["pillow==12.0.0"];
+    const two = { ...PILLOW, head: { [BACKEND_LOCK]: lock(["pillow", "11.0.0", ["dev"]], ["pillow", "12.0.0"]) }, vulns: { "pillow==11.0.0": vuln, "pillow==12.0.0": vuln } };
+    const r = await run({ ...two, waivers: [waiver({ scope: "dev" })] });
+    assert.equal(r.code, 4);
+    assert.match(r.out, /failing: 1\n/);
+    assert.match(r.out, /at backend\/poetry\.lock pillow 11\.0\.0, backend\/poetry\.lock pillow 12\.0\.0/);
+    assert.match(r.urls[0], /affects=pillow%4011\.0\.0%2Cpillow%4012\.0\.0&/);
+    assert.equal((await run({ ...two, waivers: [waiver()] })).code, 0);
   });
 
   it("judges an advisory with no GHSA, dated by OSV, and a waiver covers it by its OSV id", async () => {
@@ -144,6 +185,7 @@ describe("the absolute arm", () => {
     const both = await run({ ...dev, head: { [BACKEND_LOCK]: lock(["pillow", "12.0.0", ["main", "dev"]]) } });
     assert.equal(both.code, 4);
     assert.match(both.out, /its waiver was judged in dev scope, and at HEAD it reaches scope prod/);
+    assert.equal((await run({ ...dev, head: { [BACKEND_LOCK]: lock(["pillow", "12.0.0", ["dev", "main"]]) } })).code, 4);
     assert.equal((await run({ ...dev, head: { [BACKEND_LOCK]: lock(["pillow", "12.0.0", ["dev"]]) } })).code, 0);
   });
 
@@ -215,6 +257,22 @@ describe("an audit that did not answer", () => {
     await noVerdict({ audit: (_, report) => ({ status: 0, stdout: JSON.stringify({ dependencies: report.dependencies.slice(1) }), stderr: "" }) }, /could not audit: pip-audit answered 1 packages of the 2 asked \(missing pillow==12\.0\.0\)/);
   });
 
+  it("has no verdict when the report answers for a package it was not asked about", async () => {
+    await noVerdict(
+      { audit: (_, report) => ({ status: 0, stdout: JSON.stringify({ dependencies: [...report.dependencies, { name: "extra", version: "1", vulns: [] }] }), stderr: "" }) },
+      /could not audit: pip-audit answered 3 packages of the 2 asked/,
+    );
+  });
+
+  it("has no verdict when GitHub's list, or an advisory it leaves out, cannot be read", async () => {
+    const list = await noVerdict({ github: "down" }, /could not audit: GitHub's advisory list, which gives each advisory's severity, could not be read: HTTP 503/);
+    assert.equal(list.urls.length, 2); // the list, twice, and no request per advisory
+    const r = await run({ ...PILLOW, github: {}, unlisted: { [HIGH]: "down" } });
+    assert.equal(r.code, 1);
+    assert.match(r.out, /could not audit: the severity and dates of 1 advisory\(ies\) could not be read from api\.github\.com or api\.osv\.dev \(GHSA-2222-3333-4444: HTTP 503\)/);
+    assert.doesNotMatch(r.out, /past grace|PASS/);
+  });
+
   it("has no verdict when pip-audit skipped a package", async () => {
     await noVerdict({ audit: (pins) => ({ status: 0, stdout: JSON.stringify({ dependencies: pins.map((p) => ({ name: p.split("==")[0], skip_reason: "not on PyPI" })) }), stderr: "" }) }, /could not audit: pip-audit skipped pillow: not on PyPI/);
   });
@@ -263,11 +321,23 @@ describe("the run", () => {
     }
   });
 
+  it("asks OSV, for the pins of the list alone, and installs nothing", async () => {
+    const [args] = (await run(PILLOW)).commands;
+    assert.deepEqual(args.slice(0, 6), ["-I", "-X", "utf8", "-m", "pip_audit", "-r"]);
+    assert.deepEqual(args.slice(7, 13), ["--no-deps", "--disable-pip", "--vulnerability-service", "osv", "--format", "json"]);
+  });
+
   it("reads GitHub's advisories in one list request when it holds them all", async () => {
     const gate = await run(PILLOW);
-    assert.equal(gate.urls.length, 2); // the fixture's list is empty, so the one advisory is read on its own
+    assert.equal(gate.code, 4);
+    assert.equal(gate.urls.length, 1);
     assert.match(gate.urls[0], /advisories\?ecosystem=pip&affects=pillow%4012\.0\.0&/);
   });
+});
+
+it("the npm gate's waiver names keep the bundled prefix in its one spelling", () => {
+  for (const name of ["monaco-editor/dompurify", "monaco-editor/JSONStream", "@babel/core", "JSONStream"]) assert.match(name, NPM_GATE.nameRe);
+  for (const name of ["Monaco-Editor/dompurify", "a/b", ""]) assert.doesNotMatch(name, NPM_GATE.nameRe);
 });
 
 it("the committed waivers are valid in form, and each names a plan", () => {

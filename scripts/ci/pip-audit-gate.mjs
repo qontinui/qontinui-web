@@ -19,13 +19,13 @@
  * advisory and when it fails, so its exit code is not the verdict; the report
  * is, and it must answer every pin that was asked, at that version. Anything
  * else is `could not audit: <reason>`, exit 1, with no advisory listed. OSV is
- * asked once per package, and pip-audit gives up at the first query that fails
- * (measured: two of three runs over 131 packages, on a desktop that lost one
- * connection in each), so the pins go in lists of at most LIST_MAX, each tried
- * AUDIT_ATTEMPTS times. Each distinct pin is audited once per run,
- * whichever locks and revisions hold it, so an advisory published while the
- * gate runs is not taken for one the change introduces. One list never holds a
- * package at two versions, which pip-audit refuses.
+ * asked once per package, and pip-audit gives up at the first query that fails,
+ * so the pins go in lists of at most LIST_MAX, each tried AUDIT_ATTEMPTS times.
+ * Each distinct pin is audited once per run, whichever locks and revisions hold
+ * it, so an advisory published while the gate runs is not taken for one the
+ * change introduces. One list never holds a package at two versions, which
+ * pip-audit refuses. Not detected: pip-audit reads only the first page of OSV's
+ * answer for a package, so advisories on a second page would be missing.
  *
  * The control. CONTROL is a pin with a known advisory, audited in every run. A
  * run no arm failed whose answer lacks it has no verdict: OSV answering every
@@ -43,8 +43,11 @@
  * advisories that affect the vulnerable pins, in one list request, then a read
  * of its own for each GHSA that list did not hold (GITHUB_TOKEN's 1,000 REST
  * requests an hour are shared by every workflow of the repository). An advisory
- * with no GHSA takes its dates from OSV and has severity `unknown`. An unknown
- * severity is judged, and an unreadable date counts as past its grace.
+ * with no GHSA takes its dates from OSV and has severity `unknown`. A read that
+ * gets no answer (an outage, a spent rate limit) leaves the run with no verdict:
+ * judging every advisory whose severity is merely unread would name low ones as
+ * failures. One GitHub or OSV answered without rating or dating is judged:
+ * severity `unknown`, and an unreadable date counts as past its grace.
  *
  * Scope. `dev` when the lock's groups for the package are exactly ["dev"], else
  * `prod`. A waiver judged in `dev` does not cover `prod`.
@@ -84,6 +87,7 @@ import {
   diffArm,
   escapeAnnotation,
   exitForError,
+  failedRequest,
   gitReadFile,
   gitResolveRev,
   githubHeaders,
@@ -118,6 +122,7 @@ export const PIP_GATE = Object.freeze({
   tool: "pip-audit",
   auditName: "pip-audit",
   dateSource: "api.github.com or api.osv.dev",
+  unreadableNote: "it is judged because neither service rates it",
   readsWaivedDates: true,
   waiversFile: "backend/pip-audit-waivers.json",
   idField: "id",
@@ -240,18 +245,30 @@ export function advisoriesOf(locks, answers) {
       for (const vuln of answers.get(pin)) {
         for (const advisoryId of advisoryIds(vuln)) {
           const key = `${lock}\u0000${name}\u0000${advisoryId}`;
-          if (out.has(key)) continue;
+          const scope = groups[pin].length === 1 && groups[pin][0] === "dev" ? "dev" : "prod";
+          const known = out.get(key);
+          if (known?.ranges.includes(version)) continue;
           const fixed = Array.isArray(vuln.fix_versions) && vuln.fix_versions.length ? `fixed in ${vuln.fix_versions.join(", ")}` : "no fixed version listed";
+          const vulnerable = `${version} (${fixed})`;
+          const node = `${lock} ${name} ${version}`;
+          if (known) {
+            // The lock holds the package at two versions, and both have it.
+            known.vulnerable += `, ${vulnerable}`;
+            known.ranges.push(version);
+            known.nodes.push(node);
+            if (scope === "prod") known.scope = scope;
+            continue;
+          }
           out.set(key, {
             key,
             module: name,
             advisoryId,
             severity: "unknown",
             title: "",
-            vulnerable: `${version} (${fixed})`,
+            vulnerable,
             ranges: [version],
-            nodes: [`${lock} ${name} ${version}`],
-            scope: groups[name].length === 1 && groups[name][0] === "dev" ? "dev" : "prod",
+            nodes: [node],
+            scope,
             dateState: "not read",
             created: null,
             updated: null,
@@ -264,27 +281,28 @@ export function advisoriesOf(locks, answers) {
 }
 
 /**
- * Set every advisory's severity, title and dates. Returns the judged ones whose
- * dates could not be read, each with why.
+ * Set every advisory's severity, title and dates. Returns the ones a service
+ * answered for without a readable date, each with why; throws AuditUnreadable
+ * when a read got no answer.
  */
-async function readFacts(advisories, { readAffecting, readOne }, log) {
-  const affects = [...new Set(advisories.filter((a) => GHSA_RE.test(a.advisoryId)).map((a) => `${a.module}@${a.ranges[0]}`))].sort();
+async function readFacts(advisories, { readAffecting, readOne }) {
+  const affects = [...new Set(advisories.filter((a) => GHSA_RE.test(a.advisoryId)).flatMap((a) => a.ranges.map((v) => `${a.module}@${v}`)))].sort();
   const facts = new Map();
-  try {
-    for (let i = 0; i < affects.length; i += AFFECTS_PER_REQUEST) {
-      for (const body of await readAffecting(affects.slice(i, i + AFFECTS_PER_REQUEST))) {
-        const read = advisoryFacts(body);
-        if (typeof read !== "string") facts.set(canonicalGhsa(body.ghsa_id), read);
-      }
+  for (let i = 0; i < affects.length; i += AFFECTS_PER_REQUEST) {
+    for (const body of await readAffecting(affects.slice(i, i + AFFECTS_PER_REQUEST))) {
+      const read = advisoryFacts(body);
+      if (typeof read !== "string") facts.set(canonicalGhsa(body.ghsa_id), read);
     }
-  } catch (e) {
-    if (e instanceof RunOutOfTime) throw e;
-    log(`${PIP_GATE.label}: GitHub's advisory list could not be read (${printable(e.message, 200)}); reading each advisory on its own.`);
   }
   const rest = await readAdvisoryDates(
     advisories.map((a) => a.advisoryId).filter((id) => !facts.has(id)),
     readOne,
   );
+  const unanswered = [...rest].filter(([, f]) => f.unreadable !== undefined && !f.answered);
+  if (unanswered.length) {
+    const [id, { unreadable: why }] = unanswered[0];
+    throw new AuditUnreadable(`the severity and dates of ${unanswered.length} advisory(ies) could not be read from ${PIP_GATE.dateSource} (${id}: ${printable(why, 200)})`);
+  }
   const unreadable = [];
   for (const a of advisories) {
     const f = facts.get(a.advisoryId) ?? rest.get(a.advisoryId);
@@ -300,7 +318,7 @@ async function readFacts(advisories, { readAffecting, readOne }, log) {
 
 /** The no-verdict answer for an AuditUnreadable. */
 function couldNotAudit(e) {
-  const remedy = e.repeats ? "a re-run meets the same refusal, so fix what it names first" : "re-run the job, and if api.osv.dev is down, wait for it";
+  const remedy = e.repeats ? "a re-run meets the same refusal, so fix what it names first" : "re-run the job, and if api.osv.dev or api.github.com is down or refuses for its rate limit, wait for it";
   return `could not audit: ${e.message} (UNKNOWN; ${remedy})`;
 }
 
@@ -311,7 +329,8 @@ function couldNotAudit(e) {
  *   lockPins(text)        -> { pins, groups, skipped }; throws AuditUnreadable
  *   audit(pins)           -> { stdout, stderr?, error? }
  *   readAffecting(names)  -> Promise<GitHub advisory[]>  for `name@version` strings
- *   readOne(id)           -> Promise<advisoryFacts | {unreadable}>
+ *                            throws AuditUnreadable
+ *   readOne(id)           -> Promise<advisoryFacts | {unreadable, answered?}>
  *   now, log(line), pause()
  * `base` null runs the absolute arm only, saying `noBaseWhy`.
  */
@@ -368,7 +387,7 @@ export async function runGate({ base, head, noBaseWhy = "", resolveRev, readFile
 
     const headAdvisories = advisoriesOf(headLocks, answers);
     const baseAdvisories = baseLocks && advisoriesOf(baseLocks, answers);
-    const unreadable = await readFacts([...headAdvisories.values(), ...(baseAdvisories?.values() ?? [])], { readAffecting, readOne }, log);
+    const unreadable = await readFacts([...headAdvisories.values(), ...(baseAdvisories?.values() ?? [])], { readAffecting, readOne });
     const diff = baseAdvisories && diffArm(baseAdvisories, headAdvisories);
     const absolute = absoluteArm(headAdvisories, waivers, now);
     const audited = [...headLocks].map(([lock, { pins: p, skipped }]) => `${lock} ${p.length} packages${skipped.length ? `, not audited: ${skipped.join(", ")}` : ""}`).join("; ");
@@ -412,6 +431,21 @@ function osvFacts(body) {
   };
 }
 
+/** GitHub's advisories against `affects`, tried twice; throws AuditUnreadable. */
+async function readAffectingTwice(affects, io) {
+  let why = "";
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    if (attempt > 1) await io.pause();
+    try {
+      return await affectingPages("pip", affects, io);
+    } catch (e) {
+      if (e instanceof RunOutOfTime) throw e;
+      why = e instanceof AuditUnreadable ? e.message : failedRequest(e, io.timeoutMs);
+    }
+  }
+  throw new AuditUnreadable(`GitHub's advisory list, which gives each advisory's severity, could not be read: ${why}`);
+}
+
 /** runGate's real I/O, over the core's primitives(). */
 export function realDeps(log, { spawn, sleep, env, fetch }) {
   const childEnv = Object.fromEntries(Object.entries(env).filter(([k]) => !STRIPPED_ENV_RE.test(k)));
@@ -440,7 +474,7 @@ export function realDeps(log, { spawn, sleep, env, fetch }) {
         rmSync(dir, { recursive: true, force: true });
       }
     },
-    readAffecting: (affects) => affectingPages("pip", affects, github),
+    readAffecting: (affects) => readAffectingTwice(affects, github),
     readOne: (id) => (GHSA_RE.test(id) ? readAdvisory(id, github) : readTwice(`${OSV_API}${id}`, { ...github, headers: { "User-Agent": PIP_GATE.label } }, osvFacts)),
     log,
     pause: () => sleep(AUDIT_RETRY_DELAY_MS),

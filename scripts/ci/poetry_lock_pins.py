@@ -7,7 +7,7 @@ pip-audit has no reader for poetry.lock, so scripts/ci/pip-audit-gate.mjs reads
 each lock through this. It prints one JSON object:
 
     {"pins":    ["certifi==2026.11.20", ...],
-     "groups":  {"certifi": ["main"], ...},
+     "groups":  {"certifi==2026.11.20": ["main"], ...},
      "skipped": ["qontinui-schemas (directory ../../qontinui-schemas)", ...]}
 
 Names are PEP 503-normalized, so `Pillow` and `pillow` are one package. Every
@@ -16,8 +16,10 @@ directory is this organisation's own code, which no advisory database lists. A
 package from any other source than an index (git, url, file) has a version no
 index vouches for, so it is refused rather than audited under a guess.
 
-`groups` is the lock's own per-package list (poetry 2.x writes it). A package
-without one is refused: whether production installs it would be unknown.
+`groups` is the lock's own per-package list (poetry 2.x writes it), by pin: a
+lock may hold a package at several versions, each behind its own markers. A
+package without groups is refused: whether production installs it would be
+unknown.
 
 Standard library only. Exit 0, or non-zero with the reason on stderr and
 nothing on stdout.
@@ -58,15 +60,13 @@ def lock_pins(text: str) -> dict[str, Any]:
             continue
         if kind != "legacy":  # `legacy` is poetry's word for a named index
             raise ValueError(f"{name} comes from a {kind} source, not an index")
-        if name in groups:
-            raise ValueError(
-                f"the lock holds {name} at more than one version, "
-                "which pip-audit does not read in one list"
-            )
         if not package.get("groups"):
             raise ValueError(f"the lock gives no groups for {name}")
-        groups[name] = list(package["groups"])
-        pins.append(f"{name}=={package['version']}")
+        pin = f"{name}=={package['version']}"
+        if pin in groups:
+            raise ValueError(f"the lock holds {pin} twice")
+        groups[pin] = list(package["groups"])
+        pins.append(pin)
     return {"pins": pins, "groups": groups, "skipped": skipped}
 
 
