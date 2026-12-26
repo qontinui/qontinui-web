@@ -105,7 +105,7 @@ function MachineKeyLine({
     title = absoluteTime(overview.machine_key.revoked_at);
   } else if (isMachineKeyExpired(overview, now)) {
     state = "expired";
-    text = `expired ${relativeTime(overview.machine_key.expires_at, { now })} — this runner cannot renew itself once its current token lapses; authenticate it again`;
+    text = `expired ${relativeTime(overview.machine_key.expires_at, { now })} — this runner cannot renew itself once its current token lapses; authenticate it again if that happens`;
     title = absoluteTime(overview.machine_key.expires_at);
   } else {
     state = "held";
@@ -172,7 +172,8 @@ export function DeviceCredentialPanel({
     !isCredentialRevoked(overview) &&
     !isPendingLive(unredeemed, now) &&
     !showPending &&
-    offerAuthenticate;
+    overviewState === "ok" &&
+    credential.kind !== "live";
 
   const handleAuthenticate = async () => {
     setAuthorizing(true);
@@ -261,13 +262,21 @@ export function DeviceCredentialPanel({
           title={`Authorization lapses ${absoluteTime(pending.expires_at)}`}
         >
           <Clock className="w-3.5 h-3.5 shrink-0" />
-          Authorization pending — any revocation on this runner is lifted now;
-          it collects its new credential at its next check-in (≤5 min). Not yet
-          confirmed —{" "}
-          {credential.kind === "live"
-            ? "the machine key above changes once the runner has it."
-            : "the badge turns live once the runner reports it."}{" "}
-          Authorization lapses {untilLabel(pending.expires_at, now)}.
+          {credential.kind === "live" ? (
+            <>
+              Authorization recorded — any revocation on this runner is lifted
+              now. The runner uses it only if its current credential stops
+              working before the authorization lapses{" "}
+              {untilLabel(pending.expires_at, now)}.
+            </>
+          ) : (
+            <>
+              Authorization pending — any revocation on this runner is lifted
+              now; it collects its new credential at its next check-in (≤5 min).
+              Not yet confirmed — the badge turns live once the runner reports
+              it. Authorization lapses {untilLabel(pending.expires_at, now)}.
+            </>
+          )}
         </p>
       )}
 

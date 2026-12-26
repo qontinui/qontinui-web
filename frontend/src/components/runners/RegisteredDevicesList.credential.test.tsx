@@ -492,7 +492,7 @@ describe("RegisteredDevicesList credential panel", () => {
       expect(key).toHaveAttribute("data-machine-key-state", "expired")
     );
     expect(key).toHaveTextContent(
-      /Machine key: expired .+ — this runner cannot renew itself once its current token lapses; authenticate it again/
+      /Machine key: expired .+ — this runner cannot renew itself once its current token lapses; authenticate it again if that happens/
     );
     expect(key).not.toHaveTextContent(/renews automatically|expires expired/);
 
@@ -507,7 +507,9 @@ describe("RegisteredDevicesList credential panel", () => {
     );
     expect(
       await within(panel).findByTestId("device-authenticate-pending")
-    ).toHaveTextContent("the machine key above changes once the runner has it");
+    ).toHaveTextContent(
+      /Authorization recorded .+ uses it only if its current credential stops working before the authorization lapses in (29|30)m/
+    );
   });
 
   it("drops a used authorization once the overview reports the new key", async () => {

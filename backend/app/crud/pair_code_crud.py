@@ -309,7 +309,7 @@ async def pending_for_devices(
 
     Delivered-but-unredeemed codes are included: the authorization is still
     pending until the runner redeems it or it expires. An expired one is
-    included too, until the sweep deletes it, so the overview can say the
+    included too, for :data:`SWEEP_RETENTION`, so the overview can say the
     authorization lapsed; ``expires_at`` tells the two apart. Only the newest
     code counts: an older one was cancelled when it was superseded.
     """
@@ -322,10 +322,13 @@ async def pending_for_devices(
         .order_by(PairCode.bound_device_id, PairCode.created_at.desc())
     )
     rows = (await db.execute(stmt)).scalars().all()
+    oldest = datetime.now(UTC) - SWEEP_RETENTION
     return {
         row.bound_device_id: row
         for row in rows
-        if row.bound_device_id is not None and row.redeemed_at is None
+        if row.bound_device_id is not None
+        and row.redeemed_at is None
+        and row.expires_at > oldest
     }
 
 
