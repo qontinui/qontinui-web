@@ -3684,6 +3684,30 @@ describe("a green, current PR that coord holds", () => {
     }
   });
 
+  it("with no check running, a token about the checks shows", () => {
+    const unstable = { merge_state_status: "UNSTABLE", ci_conclusion: null };
+    expect(
+      statusOf(pr({ ...unstable, merge_status: "required-checks-missing" }))
+        .attention
+    ).toBe("author");
+    expect(statusOf(pr({ ...unstable, merge_status: "ci-failed" })).label).toBe(
+      "Checks failing"
+    );
+  });
+
+  it("a named failure shows while GitHub still recomputes the merge state", () => {
+    expect(
+      statusOf(
+        pr({
+          merge_state_status: "UNKNOWN",
+          merge_status: "ci-failed",
+          failing_contexts: ["security"],
+          pending_contexts: ["build"],
+        })
+      ).reason
+    ).toBe("failing: security — push a fix");
+  });
+
   it("a blocked stack waits for its parent, but a failing check still shows", () => {
     const stacked = {
       merge_status: "base-not-default",
@@ -3773,7 +3797,7 @@ describe("attempts the train passes over", () => {
     expect(derivePipelineHealth(rows, NOW).conflicted).toBe(1);
   });
 
-  it.each(["conflicting-head", "draft", "stack-blocked"])(
+  it.each(["conflicting-head", "draft", "stack-blocked", "new-reason"])(
     "a green member of a bundle parked for %s is not Ready and is not blamed",
     (park_reason) => {
       const coordRepo = "qontinui/qontinui-coord";
@@ -3799,6 +3823,8 @@ describe("attempts the train passes over", () => {
           attention: "waiting",
         });
       }
+      // The bundle's row carries the conflict; no member is counted for it.
+      expect(derivePipelineHealth(rows, NOW).conflicted).toBe(0);
     }
   );
 
