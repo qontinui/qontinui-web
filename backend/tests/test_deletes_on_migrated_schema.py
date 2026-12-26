@@ -974,10 +974,21 @@ async def test_a_failed_lock_check_updates_nothing(
     assert name == project.name
 
 
-def test_the_project_delete_declares_its_refusals() -> None:
-    operation = app.openapi()["paths"]["/api/v1/projects/{project_id}"]["delete"]
+@pytest.mark.parametrize(
+    ("path", "method", "refusals"),
+    [
+        ("/api/v1/projects/{project_id}", "delete", {"409", "423"}),
+        ("/api/v1/projects/{project_id}", "put", {"409", "423"}),
+        ("/api/v1/users/{user_id}", "delete", {"409"}),
+    ],
+    ids=["project-delete", "project-update", "user-delete"],
+)
+def test_a_route_declares_the_refusals_it_answers(
+    path: str, method: str, refusals: set[str]
+) -> None:
+    operation = app.openapi()["paths"][path][method]
 
-    assert {"409", "423"} <= set(operation["responses"])
+    assert refusals <= set(operation["responses"])
 
 
 @pytest.mark.asyncio

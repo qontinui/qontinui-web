@@ -287,7 +287,39 @@ async def update_user_by_id(
     return user
 
 
-@router.delete("/{user_id}")
+@router.delete(
+    "/{user_id}",
+    responses={
+        409: {
+            "description": (
+                "Rows in another table still depend on the user; nothing was removed"
+            ),
+            "content": {
+                "application/json": {
+                    "example": {
+                        "error": "CONFLICT",
+                        "message": (
+                            "User was not deleted: rows in organizations "
+                            "still depend on it. Nothing was removed."
+                        ),
+                        "refusal": {
+                            "code": "conflict",
+                            "detail": (
+                                "User was not deleted: rows in organizations "
+                                "still depend on it. Nothing was removed."
+                            ),
+                            "discriminator": "delete_blocked_by_dependents",
+                            "glossary_terms": [],
+                            "next_action": {"kind": "fix_request"},
+                            "observed_at": "2026-01-01T12:00:00+00:00",
+                            "source": "web_backend",
+                        },
+                    }
+                }
+            },
+        },
+    },
+)
 async def delete_user_by_id(
     *,
     db: AsyncSession = Depends(get_async_db),

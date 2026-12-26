@@ -93480,6 +93480,29 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Project is locked by another user; nothing was changed */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "RESOURCE_LOCKED",
+                     *       "lock_info": {
+                     *         "expires_at": "2026-01-01T12:00:00+00:00",
+                     *         "lock_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                     *         "locked_by": "user@example.com",
+                     *         "locked_by_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                     *         "resource_id": "550e8400-e29b-41d4-a716-446655440000",
+                     *         "resource_type": "project"
+                     *       },
+                     *       "message": "Project is currently locked by another user"
+                     *     }
+                     */
+                    "application/json": unknown;
+                };
+            };
         };
     };
     api_v1_projects_project_id_delete: {
@@ -93584,7 +93607,7 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Project is locked by another user; nothing was removed */
+            /** @description Project is locked by another user; nothing was changed */
             423: {
                 headers: {
                     [name: string]: unknown;
@@ -103891,6 +103914,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Rows in another table still depend on the user; nothing was removed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "CONFLICT",
+                     *       "message": "User was not deleted: rows in organizations still depend on it. Nothing was removed.",
+                     *       "refusal": {
+                     *         "code": "conflict",
+                     *         "detail": "User was not deleted: rows in organizations still depend on it. Nothing was removed.",
+                     *         "discriminator": "delete_blocked_by_dependents",
+                     *         "glossary_terms": [],
+                     *         "next_action": {
+                     *           "kind": "fix_request"
+                     *         },
+                     *         "observed_at": "2026-01-01T12:00:00+00:00",
+                     *         "source": "web_backend"
+                     *       }
+                     *     }
+                     */
                     "application/json": unknown;
                 };
             };
