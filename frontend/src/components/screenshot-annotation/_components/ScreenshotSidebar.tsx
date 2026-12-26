@@ -250,9 +250,11 @@ const ScreenshotSidebar: React.FC<ScreenshotSidebarProps> = ({
                           <Badge
                             key={stateId}
                             variant="outline"
-                            className="text-xs border-brand-primary text-brand-primary"
+                            className="max-w-full text-xs border-brand-primary text-brand-primary"
                           >
-                            {state.name}
+                            <span className="min-w-0 truncate">
+                              {state.name}
+                            </span>
                           </Badge>
                         ) : null;
                       })}
