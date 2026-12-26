@@ -121,6 +121,49 @@ def test_a_second_run_is_a_no_op(root: Path) -> None:
     assert _tree(root) == before
 
 
+def test_a_finished_split_that_lost_code_is_refused_not_a_no_op(root: Path) -> None:
+    apply(plan_split(WHOLE))
+    base = root / "toysplit/mod/base.py"
+    intact = base.read_text(encoding="utf-8")
+    base.write_text("", encoding="utf-8")
+    with pytest.raises(SplitRefused, match="no longer defines"):
+        plan_split(WHOLE)
+    base.write_text("LIMIT = (", encoding="utf-8")
+    with pytest.raises(SplitRefused, match="does not parse"):
+        plan_split(WHOLE)
+    base.write_text(intact, encoding="utf-8")
+    (root / "toysplit/mod/__init__.py").write_text("", encoding="utf-8")
+    with pytest.raises(SplitRefused, match="no longer defines"):
+        plan_split(WHOLE)
+
+
+def test_a_damaged_partial_split_is_refused(root: Path) -> None:
+    apply(plan_split(PARTIAL))
+    (root / "toysplit/base.py").write_text("LIMIT = 3\n", encoding="utf-8")
+    with pytest.raises(SplitRefused, match="no longer defines .*low"):
+        plan_split(PARTIAL)
+
+
+def test_a_target_in_a_new_package_gets_its_init(root: Path) -> None:
+    (root / "toysplit/__init__.py").unlink()  # a namespace package stays one
+    spec = replace(
+        PARTIAL, targets=(Target("toysplit.new.base", ("LIMIT", "low"), "Base."),)
+    )
+    apply(plan_split(spec))
+    assert (root / "toysplit/new/__init__.py").read_bytes() == b""
+    assert not (root / "toysplit/__init__.py").exists()
+    assert importlib.import_module(PKG).high([1, 2]) == "[1,x"
+    assert plan_split(spec) == {}
+
+
+def test_a_comment_above_an_attached_docstring_is_kept(root: Path) -> None:
+    source = SOURCE.replace("LIMIT = 3\n", 'LIMIT = 3\n# Kept.\n"""Doc."""\n')
+    (root / "toysplit/mod.py").write_bytes(source.encode())
+    apply(plan_split(WHOLE))
+    base = (root / "toysplit/mod/base.py").read_text(encoding="utf-8")
+    assert 'LIMIT = 3\n# Kept.\n"""Doc."""' in base
+
+
 def test_a_partial_split_leaves_the_rest_importing_what_moved(root: Path) -> None:
     apply(plan_split(PARTIAL))
     source = (root / "toysplit/mod.py").read_text(encoding="utf-8")
@@ -132,7 +175,26 @@ def test_a_partial_split_leaves_the_rest_importing_what_moved(root: Path) -> Non
     assert plan_split(PARTIAL) == {}
 
 
-def test_a_rewrite_must_match_exactly_once(root: Path) -> None:
+def test_a_prepare_edit_runs_before_the_cut(root: Path) -> None:
+    """The seam a function split needs: the new name exists only once edited."""
+    spec = replace(
+        PARTIAL,
+        prepare=(
+            ("    return low(value) +", "    return mid(value) +"),
+            (
+                "def high(",
+                "def mid(value: Any) -> str:\n    return low(value)\n\n\ndef high(",
+            ),
+        ),
+        targets=(Target("toysplit.base", ("LIMIT", "low", "mid"), "Base."),),
+    )
+    apply(plan_split(spec))
+    assert "def mid" in (root / "toysplit/base.py").read_text(encoding="utf-8")
+    assert importlib.import_module(PKG).high([1, 2]) == "[1,x"
+    assert plan_split(spec) == {}
+
+
+def test_a_rewrite_edits_the_moved_statement(root: Path) -> None:
     spec = replace(WHOLE, rewrites={"high": (("low(value)", "mod.low(value)"),)})
     extra = replace(spec, extra_imports={"mod": f"from toysplit import {'mod'}"})
     apply(plan_split(extra))
@@ -148,6 +210,12 @@ def test_a_rewrite_must_match_exactly_once(root: Path) -> None:
             replace(WHOLE, rewrites={"high": (("absent(", "x("),)}),
             "rewrite matches 0x",
         ),
+        (
+            replace(WHOLE, rewrites={"low": (("value", "v"),)}),
+            "rewrite matches 2x",
+        ),
+        (replace(PARTIAL, prepare=(("absent(", "x("),)), "prepare edit matches 0x"),
+        (replace(PARTIAL, prepare=(("value", "v"),)), "prepare edit matches [2-9]x"),
         (
             replace(PARTIAL, targets=(Target("toysplit.base", ("gone",), "B."),)),
             "not defined",
@@ -179,6 +247,51 @@ def test_a_refusal_writes_nothing(root: Path, spec: SplitSpec, reason: str) -> N
     with pytest.raises(SplitRefused, match=reason):
         plan_split(spec)
     assert _tree(root) == before
+
+
+@pytest.mark.parametrize("spec", [WHOLE, PARTIAL], ids=["whole", "partial"])
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        (
+            "    logger.info",
+            "    global LIMIT\n    LIMIT = 4\n    logger.info",
+            "'global'",
+        ),
+        ("# Why low", "REG = {}\nREG[LIMIT] = 1\n# Why low", "unsupported top-level"),
+        ("LIMIT = 3\n", "LIMIT = 3\r\n", "carriage return"),
+        ("import re\n", "# Why re.\nimport re\n", "inside the source's import block"),
+        ("import re\n", "import re  # noqa: F401\n", "inside the source's import"),
+        (
+            "import re\n",
+            "import re\nimport os.path\nimport os\n",
+            "two imports bind os",
+        ),
+    ],
+)
+def test_a_source_that_cannot_move_intact_is_refused(
+    root: Path, spec: SplitSpec, old: str, new: str, reason: str
+) -> None:
+    (root / "toysplit/mod.py").write_bytes(SOURCE.replace(old, new, 1).encode())
+    before = _tree(root)
+    with pytest.raises(SplitRefused, match=reason):
+        plan_split(spec)
+    assert _tree(root) == before
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        ("logger = ", "# Why.\nlogger = ", "above the logger"),
+        ("from __future__", "# Top.\nfrom __future__", "import block"),
+    ],
+)
+def test_a_whole_split_refuses_a_comment_it_would_drop(
+    root: Path, old: str, new: str, reason: str
+) -> None:
+    (root / "toysplit/mod.py").write_bytes(SOURCE.replace(old, new, 1).encode())
+    with pytest.raises(SplitRefused, match=reason):
+        plan_split(WHOLE)
 
 
 def test_a_failed_write_restores_every_file(
