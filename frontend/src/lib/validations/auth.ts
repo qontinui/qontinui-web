@@ -145,25 +145,6 @@ export const resetPasswordSchema = z
 export type ResetPasswordFormData = z.infer<typeof resetPasswordSchema>;
 
 /**
- * Profile update schema
- */
-export const updateProfileSchema = z.object({
-  firstName: z
-    .string()
-    .min(2, "First name must be at least 2 characters")
-    .max(50, "First name must be less than 50 characters")
-    .optional(),
-  lastName: z
-    .string()
-    .min(2, "Last name must be at least 2 characters")
-    .max(50, "Last name must be less than 50 characters")
-    .optional(),
-  email: z.string().email("Invalid email address").optional(),
-});
-
-export type UpdateProfileFormData = z.infer<typeof updateProfileSchema>;
-
-/**
  * Change password schema (for authenticated users)
  */
 export const changePasswordSchema = z
