@@ -93,7 +93,10 @@ function isFinished(
 ): boolean {
   const { pr } = row;
   if (!pr || isMergedPr(pr) || pr.pr_state !== "open") return false;
-  if (skipped.has(prKey(pr.repo, pr.branch))) return false;
+  const key = prKey(pr.repo, pr.branch);
+  const carried = inTrain.has(key);
+  // It can stand in a skipped bundle and have a live attempt of its own.
+  if (skipped.has(key) && !carried) return false;
   if (
     pr.merge_status === "conflicts" ||
     pr.mergeable === false ||
@@ -102,11 +105,7 @@ function isFinished(
   ) {
     return false;
   }
-  return (
-    inTrain.has(prKey(pr.repo, pr.branch)) ||
-    standsInQueue(pr) ||
-    hasGreenChecks(pr)
-  );
+  return carried || standsInQueue(pr) || hasGreenChecks(pr);
 }
 
 /** Epoch ms of the newest landing on each repository's main, `null` = unknown. */

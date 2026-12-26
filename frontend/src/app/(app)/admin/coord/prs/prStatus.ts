@@ -53,6 +53,7 @@
  *   reason — coord parks the PR and waits for a human; nothing times out.
  */
 
+import type { HealthStripLevel } from "@/components/console";
 import type { RowStatus, StatusPalette } from "@/components/console/statusRow";
 import {
   AUTHOR_RED,
@@ -259,6 +260,8 @@ export function derivePrsHealthCounts(
     unknown: 0,
   };
   for (const p of prs) {
+    // Landed: nothing about it is waiting or unknown.
+    if (p.merge_status === "merged") continue;
     const status = derivePrStatus(p);
     if (status.attention === "author") counts.author += 1;
     else if (
@@ -274,6 +277,13 @@ export function derivePrsHealthCounts(
     }
   }
   return counts;
+}
+
+/** The strip's colour. Green only when no row waits on anything. */
+export function prsHealthLevel(counts: PrsHealthCounts): HealthStripLevel {
+  const { author, waiting, held, freshenUnknown, unknown } = counts;
+  if (author > 0) return "red";
+  return waiting + held + freshenUnknown + unknown > 0 ? "amber" : "green";
 }
 
 /** The strip's headline. "Nothing needs you" only when nothing is UNKNOWN. */
@@ -297,6 +307,9 @@ export function prsHealthHeadline(
       .filter(Boolean)
       .join(" · ");
   if (waiting > 0) return `Nothing needs you — ${waiting} waiting on the train`;
-  if (total > 0) return "Every open PR is moving on its own";
+  if (total > 0)
+    return tab === "merged"
+      ? "Nothing here needs you"
+      : "Every open PR is moving on its own";
   return tab === "merged" ? "No PRs merged in the last 24h" : "No open PRs";
 }

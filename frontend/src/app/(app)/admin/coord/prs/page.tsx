@@ -49,7 +49,11 @@ import {
   type HealthBadge,
   type HealthStripLevel,
 } from "@/components/console";
-import { derivePrsHealthCounts, prsHealthHeadline } from "./prStatus";
+import {
+  derivePrsHealthCounts,
+  prsHealthHeadline,
+  prsHealthLevel,
+} from "./prStatus";
 
 // Auto-refresh cadence — matches the gates dashboard.
 const AUTO_REFRESH_MS = 45_000;
@@ -215,14 +219,9 @@ export default function CoordPrsPage() {
   } | null => {
     if (!data) return null;
     const counts = derivePrsHealthCounts(data.prs);
-    const { author, waiting, held, freshenUnknown } = counts;
+    const { author, waiting, held, freshenUnknown, unknown } = counts;
     const total = data.prs.length;
-    const level: HealthStripLevel =
-      author > 0
-        ? "red"
-        : waiting + held + freshenUnknown > 0
-          ? "amber"
-          : "green";
+    const level = prsHealthLevel(counts);
     const headline = prsHealthHeadline(counts, total, tab);
     return {
       level,
@@ -251,14 +250,20 @@ export default function CoordPrsPage() {
           label: `held ${held}`,
           tone: held > 0 ? "waiting" : "muted",
           title:
-            "Held by a merge rule, by a finished merge attempt, or by the change it is stacked on. The train is not working on these.",
+            "Held by a merge rule, a finished merge attempt, a specialist review, a CI runner failure, or the change it is stacked on. The train is not working on these.",
         },
         {
           key: "waiting",
           label: `waiting ${waiting}`,
           tone: "muted",
           title:
-            "Waiting on the merge train, a dispatched specialist review, or a state we cannot read yet.",
+            "Behind base or red on a stale base, and coord said it will update the branch.",
+        },
+        {
+          key: "unknown",
+          label: `status UNKNOWN ${unknown}`,
+          tone: unknown > 0 ? "waiting" : "muted",
+          title: "Coord has no verdict, or sent one this page does not know.",
         },
       ],
     };
