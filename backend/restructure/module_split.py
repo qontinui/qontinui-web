@@ -9,7 +9,7 @@ so a replay job can run it without the poetry environment, and it never runs
 
 What :func:`plan_split` does for one spec:
 
-1. Parses the source and cuts every statement named in ``moves``, with its
+1. Parses the source and cuts every statement a target lists, with its
    decorators and the comment block above it, into its target module, in the
    original order. A name that is not listed stays in the source; with
    ``whole=True`` an unlisted name is a refusal instead, and the source file is
@@ -20,8 +20,10 @@ What :func:`plan_split` does for one spec:
    name. Imports the remaining source no longer needs are dropped.
 3. Refuses, writing nothing, when a listed name is missing, a name resolves
    nowhere, the targets would import each other in a cycle, a target would have
-   to import from the source, a rewrite does not match exactly once, or a target
-   file already exists while the source still defines a moved name.
+   to import from the source, a rewrite does not match exactly once, two imports
+   bind one name, a function rebinds moved state with ``global``, a comment would
+   be lost, a target file already exists while the source still defines a moved
+   name, or a finished split has a target that no longer defines what it was given.
 
 Known limit: free-name analysis is static (see ``ops_split``). The test suite,
 mypy and the byte-identical OpenAPI snapshot are what prove a real move.
@@ -30,9 +32,11 @@ mypy and the byte-identical OpenAPI snapshot are what prove a real move.
 from __future__ import annotations
 
 import ast
+import io
 import os
 import re
 import sys
+import tokenize
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -127,7 +131,11 @@ def _bound(node: ast.stmt) -> tuple[str, ...]:
     if isinstance(node, ast.Assign | ast.AnnAssign):
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         return tuple(
-            n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)
+            n.id
+            for t in targets
+            for n in ast.walk(t)
+            # ``REG[KEY] = x`` reads both names and binds neither.
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
         )
     return ()
 
@@ -176,7 +184,7 @@ def _parse(
             # Kept attached to the statement above it (a constant's docstring).
             if _is_docstring(node) and statements:
                 last = statements.pop()
-                code = last.code + "\n" + "\n".join(lines[start - 1 : end])
+                code = last.code + "\n" + "\n".join(lines[before:end])
                 statements.append(
                     _Statement(
                         last.names,
@@ -234,13 +242,20 @@ _Alias = tuple[str, str | None, str | None]  # module, member, asname
 
 def _import_table(imports: list[ast.stmt]) -> dict[str, _Alias]:
     table: dict[str, _Alias] = {}
+
+    def bind(name: str, alias: _Alias) -> None:
+        # ``import a.b`` and ``import a.c`` both bind ``a``: one entry cannot
+        # say which submodule the moved code needs.
+        if table.setdefault(name, alias) != alias:
+            raise SplitRefused(f"two imports bind {name}: {table[name]} and {alias}")
+
     for node in imports:
         if isinstance(node, ast.Import):
             for a in node.names:
-                table[a.asname or a.name.split(".")[0]] = (a.name, None, a.asname)
+                bind(a.asname or a.name.split(".")[0], (a.name, None, a.asname))
         elif isinstance(node, ast.ImportFrom) and node.module != "__future__":
             for a in node.names:
-                table[a.asname or a.name] = (node.module or "", a.name, a.asname)
+                bind(a.asname or a.name, (node.module or "", a.name, a.asname))
     return table
 
 
@@ -324,6 +339,74 @@ def _render_body(statements: list[_Statement], code: Mapping[int, str]) -> str:
     return out
 
 
+def _refuse_damaged(spec: SplitSpec, target_paths: Mapping[str, Path]) -> None:
+    """Refuse a finished split whose files lost names: a no-op must mean intact."""
+    wanted = {target_paths[t.module]: set(t.names) for t in spec.targets}
+    if spec.whole:
+        wanted[module_path(spec.source, package=True)] = {
+            n for t in spec.targets for n in t.names
+        }
+    for path, names in wanted.items():
+        try:
+            body = ast.parse(path.read_text(encoding="utf-8")).body
+        except SyntaxError as exc:
+            raise SplitRefused(f"{path} does not parse: {exc}") from exc
+        have = {n for node in body for n in _bound(node)}
+        have |= {
+            a.asname or a.name
+            for node in body
+            if isinstance(node, ast.ImportFrom)
+            for a in node.names
+        }
+        if names - have:
+            raise SplitRefused(f"{path} no longer defines {sorted(names - have)}")
+
+
+def _refuse_lost_comments(
+    source: str, statements: list[_Statement], *, whole: bool
+) -> None:
+    """The import block is re-rendered, so a comment inside it would vanish."""
+    body = ast.parse(source).body
+    imports = [n for n in body if isinstance(n, ast.Import | ast.ImportFrom)]
+    if not imports:
+        return
+    first, last = imports[0].lineno, imports[-1].end_lineno or imports[-1].lineno
+    if whole:  # nothing above the imports is kept either, bar the docstring
+        first = (body[0].end_lineno or 1) + 1 if _is_docstring(body[0]) else 1
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT and first <= token.start[0] <= last:
+            raise SplitRefused(
+                "a comment sits inside the source's import block: "
+                f"line {token.start[0]}"
+            )
+    if whole and any(st.comment for st in statements if st.names == ("logger",)):
+        raise SplitRefused("a comment above the logger has no destination")
+
+
+def _refuse_split_state(statements: list[_Statement], home: Mapping[str, str]) -> None:
+    """``global X`` across a move: every importer of X keeps its old binding."""
+    moved = [st.node for st in statements if set(st.names) & set(home)]
+    state = ops_split.global_rebinds([st.node for st in statements]) & set(home)
+    state |= ops_split.global_rebinds(moved)
+    if state:
+        raise SplitRefused(f"'global' rebinds state this move splits: {sorted(state)}")
+
+
+def _missing_packages(target_paths: Mapping[str, Path]) -> dict[Path, str | None]:
+    """An empty ``__init__.py`` for each directory the split creates.
+
+    An existing directory without one (``app``) is a namespace package on purpose.
+    """
+    made: dict[Path, str | None] = {}
+    for path in target_paths.values():
+        for folder in path.parents:
+            if folder == BACKEND_DIR:
+                break
+            if not folder.exists():
+                made[folder / "__init__.py"] = ""
+    return made
+
+
 def plan_split(spec: SplitSpec) -> dict[Path, str | None]:
     """New contents per path (``None`` deletes it); empty when already applied."""
     source_path = module_path(spec.source)
@@ -332,8 +415,10 @@ def plan_split(spec: SplitSpec) -> dict[Path, str | None]:
         missing = [str(p) for p in target_paths.values() if not p.exists()]
         if missing or not module_path(spec.source, package=True).exists():
             raise SplitRefused(f"source is gone but targets are missing: {missing}")
+        _refuse_damaged(spec, target_paths)
         return {}
-    source = source_path.read_text(encoding="utf-8")
+    # Bytes: ``read_text`` would translate the line endings checked for below.
+    source = source_path.read_bytes().decode("utf-8")
     if "\r" in source:
         raise SplitRefused("source holds a carriage return")
     imports, statements, banners = _parse(source, lift_banners=spec.whole)
@@ -346,6 +431,7 @@ def plan_split(spec: SplitSpec) -> dict[Path, str | None]:
             home[name] = target.module
     present = defined & set(home)
     if not present and all(p.exists() for p in target_paths.values()):
+        _refuse_damaged(spec, target_paths)
         return {}
     if spec.prepare:
         original = source
@@ -364,6 +450,8 @@ def plan_split(spec: SplitSpec) -> dict[Path, str | None]:
     existing = [str(p) for p in target_paths.values() if p.exists()]
     if existing:
         raise SplitRefused(f"target already exists: {existing}")
+    _refuse_lost_comments(source, statements, whole=spec.whole)
+    _refuse_split_state(statements, home)
     # A module logger is per-module state-free plumbing: every module that uses
     # it gets its own, so it is never listed.
     logger = [st for st in statements if st.names == ("logger",)]
@@ -411,7 +499,7 @@ def plan_split(spec: SplitSpec) -> dict[Path, str | None]:
             aliases |= {table[n] for n in free_names(logger[0].code) if n in table}
         return aliases, "logger" in free
 
-    writes: dict[Path, str | None] = {}
+    writes = _missing_packages(target_paths)
     used_banners: set[str] = set()
     for target in spec.targets:
         own = [st for st in statements if set(st.names) & set(target.names)]
@@ -478,9 +566,7 @@ def _render_remaining(
         if isinstance(n, ast.Import | ast.ImportFrom)
         and not (isinstance(n, ast.ImportFrom) and n.module == "__future__")
     ]
-    first, last = real[0].lineno, real[-1].end_lineno or real[-1].lineno
-    if any(line.lstrip().startswith("#") for line in lines[first - 1 : last]):
-        raise SplitRefused("a comment sits inside the source's import block")
+    first = real[0].lineno
     out = "\n".join(lines[: first - 1]) + "\n" + render_imports(aliases)
     previous: _Statement | None = None
     for st in kept:
