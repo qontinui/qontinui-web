@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { retryQuery } from "@/lib/providers/query-retry";
 
 /** A provider faked to render its children and nothing else. */
 const passThrough = vi.hoisted(
@@ -162,7 +163,11 @@ function push(message: unknown) {
 
 async function renderInLayout(page: ReactNode) {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: retryQuery } } })
+      }
+    >
       <AppLayout>{page}</AppLayout>
     </QueryClientProvider>
   );

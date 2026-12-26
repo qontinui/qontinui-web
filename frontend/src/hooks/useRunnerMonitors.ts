@@ -48,12 +48,6 @@ function runnerRefetchInterval(
       : runnerPollInterval(target, requestedMs);
 }
 
-/** Never retry a RUNNER_NEEDS_LOCAL refusal: it cannot change by asking again. */
-function retryUnlessNeedsLocal(maxRetries: number) {
-  return (failureCount: number, error: unknown): boolean =>
-    !isRunnerNeedsLocalError(error) && failureCount < maxRetries;
-}
-
 /**
  * Query keys for runner monitor queries
  */
@@ -106,8 +100,6 @@ export function useRunnerMonitors(options?: {
     enabled,
     refetchInterval: runnerRefetchInterval(target, refetchInterval),
     staleTime,
-    retry: retryUnlessNeedsLocal(1), // Only retry once - runner might be offline
-    retryDelay: 1000,
     // Never throw errors to the UI - always use fallback data
     throwOnError: false,
   });
