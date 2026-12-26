@@ -516,6 +516,12 @@ async def _job_saved_session_lists_cleanup() -> Any:
     return await cleanup_expired_saved_session_lists()
 
 
+async def _job_pair_code_sweep() -> Any:
+    from app.jobs.pair_code_sweep import run_pair_code_sweep
+
+    return await run_pair_code_sweep()
+
+
 async def _job_render_log_retention() -> Any:
     from app.jobs.render_log_retention import run_render_log_retention
 
@@ -757,6 +763,17 @@ def install_default_tasks(service: SchedulerService) -> None:
         ScheduledTask(
             name="saved_session_lists_cleanup",
             coro=_job_saved_session_lists_cleanup,
+            interval_seconds=3600.0,
+            run_at_boot=True,
+        )
+    )
+
+    # Pair codes that expired unredeemed. Hourly + at boot like the other
+    # cleanups; the sweep itself keeps each one a day past its expiry.
+    service.register(
+        ScheduledTask(
+            name="pair_code_sweep",
+            coro=_job_pair_code_sweep,
             interval_seconds=3600.0,
             run_at_boot=True,
         )
