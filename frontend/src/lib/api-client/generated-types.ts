@@ -6660,8 +6660,12 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Unregister Push Device
-         * @description Deactivate a push device (e.g., on logout).
+         * Unregister Push Device By Path
+         * @deprecated
+         * @description Deactivate a push device by a token in the path.
+         *
+         *     Deprecated: the token reaches every log that records a URL. Use
+         *     ``POST /unregister-push``. Kept for app builds that predate it.
          */
         delete: operations["api_v1_devices_push_devices_push_token_delete"];
         options?: never;
@@ -6709,6 +6713,29 @@ export interface paths {
          *     devices are candidates is decided by coord from the forwarded bearer.
          */
         post: operations["api_v1_devices_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/unregister-push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unregister Push Device
+         * @description Deactivate a push notification token of the authenticated user.
+         *
+         *     Mobile clients call this on logout. The token travels in the body, so no
+         *     proxy or access log records it. An unknown token answers 200 too.
+         */
+        post: operations["api_v1_devices_unregister_push_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -49416,6 +49443,11 @@ export interface components {
          * @description Schema for registering a push device token.
          */
         PushDeviceRegister: {
+            /**
+             * Client Build
+             * @description Build number of the calling app (Android versionCode)
+             */
+            client_build?: number | null;
             /** Device Name */
             device_name?: string | null;
             /**
@@ -49447,6 +49479,14 @@ export interface components {
             updated_at: string;
             /** User Id */
             user_id: string;
+        };
+        /**
+         * PushDeviceUnregister
+         * @description Schema for deactivating a push device token.
+         */
+        PushDeviceUnregister: {
+            /** Push Token */
+            push_token: string;
         };
         /**
          * QontinuiSettings
@@ -73465,6 +73505,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeviceResolveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_devices_unregister_push_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushDeviceUnregister"];
+            };
+        };
+        responses: {
+            /** @description Push device deactivated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "Not authenticated"
+                     *     }
+                     */
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

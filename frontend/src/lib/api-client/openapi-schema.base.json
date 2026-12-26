@@ -46523,6 +46523,20 @@
       "PushDeviceRegister": {
         "description": "Schema for registering a push device token.",
         "properties": {
+          "client_build": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Build number of the calling app (Android versionCode)",
+            "title": "Client Build"
+          },
           "device_name": {
             "anyOf": [
               {
@@ -46606,6 +46620,21 @@
           "updated_at"
         ],
         "title": "PushDeviceResponse",
+        "type": "object"
+      },
+      "PushDeviceUnregister": {
+        "description": "Schema for deactivating a push device token.",
+        "properties": {
+          "push_token": {
+            "maxLength": 255,
+            "title": "Push Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "push_token"
+        ],
+        "title": "PushDeviceUnregister",
         "type": "object"
       },
       "QontinuiSettings": {
@@ -96652,7 +96681,8 @@
     },
     "/api/v1/devices/push-devices/{push_token}": {
       "delete": {
-        "description": "Deactivate a push device (e.g., on logout).",
+        "deprecated": true,
+        "description": "Deactivate a push device by a token in the path.\n\nDeprecated: the token reaches every log that records a URL. Use\n``POST /unregister-push``. Kept for app builds that predate it.",
         "operationId": "api_v1_devices_push_devices_push_token_delete",
         "parameters": [
           {
@@ -96670,7 +96700,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "title": "Response Unregister Push Device Api V1 Devices Push Devices  Push Token  Delete"
+                  "title": "Response Unregister Push Device By Path Api V1 Devices Push Devices  Push Token  Delete"
                 }
               }
             },
@@ -96702,7 +96732,7 @@
             "CookieOrBearerScheme": []
           }
         ],
-        "summary": "Unregister Push Device",
+        "summary": "Unregister Push Device By Path",
         "tags": [
           "push-devices"
         ]
@@ -96809,6 +96839,63 @@
         "summary": "Resolve which of the caller's devices should run a piece of work",
         "tags": [
           "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/unregister-push": {
+      "post": {
+        "description": "Deactivate a push notification token of the authenticated user.\n\nMobile clients call this on logout. The token travels in the body, so no\nproxy or access log records it. An unknown token answers 200 too.",
+        "operationId": "api_v1_devices_unregister_push_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushDeviceUnregister"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Unregister Push Device Api V1 Devices Unregister Push Post"
+                }
+              }
+            },
+            "description": "Push device deactivated"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Not authenticated"
+                }
+              }
+            },
+            "description": "Not authenticated"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Unregister Push Device",
+        "tags": [
+          "push-devices"
         ]
       }
     },

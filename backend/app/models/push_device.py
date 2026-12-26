@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String, text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -37,6 +37,9 @@ class PushDevice(Base):
     push_token = Column(String(255), nullable=False, unique=True, index=True)
     platform = Column(String(50), nullable=False, default="expo")
     device_name = Column(String(255), nullable=True)
+    # Android versionCode of the build that last registered the token. NULL: that
+    # build sent none, so it still unregisters by the token in the URL.
+    client_build = Column(Integer, nullable=True)
     is_active = Column(
         Boolean, default=True, server_default=text("true"), nullable=False, index=True
     )
