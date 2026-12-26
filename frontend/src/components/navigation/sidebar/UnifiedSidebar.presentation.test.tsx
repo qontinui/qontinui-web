@@ -175,7 +175,6 @@ vi.mock("./_hooks/use-sidebar-navigation", () => ({
     visibleNavItems: NAV,
     isRouteActive: () => false,
     handleNavigation: vi.fn(),
-    handleDocs: vi.fn(),
   }),
 }));
 vi.mock("./_hooks/use-sidebar-projects", () => ({

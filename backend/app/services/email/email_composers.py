@@ -1,8 +1,13 @@
 """Email composer classes - handle specific email types."""
 
+from collections.abc import Sequence
+from datetime import UTC
+from typing import Any
+
 import structlog
 
 from app.core.config import settings
+from app.models.project_proposal import ProjectProposal
 from app.models.user import User
 from app.services.email.display_names import safe_display_name
 from app.services.email.email_template_service import EmailTemplateService
@@ -196,6 +201,88 @@ class MemberAddedNoticeComposer(BaseEmailComposer):
             subject=_MEMBER_ADDED_SUBJECT,
             text_body=text_body,
             html_body=html_body,
+        )
+
+
+class ProjectProposalNoticeComposer(BaseEmailComposer):
+    """Tells the team that a visitor sent in a project proposal.
+
+    It goes to the team's own address and never to the one the visitor typed:
+    nobody has shown that address to be theirs, so writing to it would let
+    anyone use the product to mail strangers.
+
+    What the visitor typed is in the body only, where the HTML template
+    escapes it. The subject is fixed text and the reference, so no character
+    of theirs reaches a mail header.
+    """
+
+    async def send(self, proposal: ProjectProposal) -> bool:
+        """
+        Send the notice about one stored proposal.
+
+        Args:
+            proposal: The stored proposal
+
+        Returns:
+            True if the email was handed to a transport successfully. The
+            transport reports a failure by returning False, not by raising.
+        """
+        return await self._send(
+            "project_proposal",
+            f"New project proposal {proposal.reference}",
+            self._context(proposal),
+        )
+
+    async def send_waiting(
+        self, proposals: Sequence[ProjectProposal], waiting: int
+    ) -> bool:
+        """
+        Send one notice about several stored proposals.
+
+        Args:
+            proposals: The proposals this email holds
+            waiting: How many the team was not mailed yet, these included
+
+        Returns:
+            As :meth:`send`.
+        """
+        noun = "proposal" if waiting == 1 else "proposals"
+        return await self._send(
+            "project_proposals_waiting",
+            f"{waiting} project {noun} waiting",
+            {
+                "waiting": waiting,
+                "proposals": [self._context(proposal) for proposal in proposals],
+            },
+        )
+
+    @staticmethod
+    def _context(proposal: ProjectProposal) -> dict[str, Any]:
+        received_at = proposal.received_at.astimezone(UTC)
+        return {
+            "reference": proposal.reference,
+            "received_at": received_at.strftime("%Y-%m-%d %H:%M UTC"),
+            "name": proposal.name,
+            "email": proposal.email,
+            "company": proposal.company,
+            "proposal": proposal.proposal,
+        }
+
+    async def _send(self, template: str, subject: str, context: dict[str, Any]) -> bool:
+        # Same reason as in MemberAddedNoticeComposer: without its template the
+        # email would go out blank and count as delivered.
+        if not self.template_service.template_exists(template):
+            logger.error(
+                "project_proposal_notice_template_missing",
+                template_dir=str(self.template_service.template_dir),
+            )
+            return False
+
+        return await self.transport_service.send_email(
+            to_email=settings.PROJECT_PROPOSAL_EMAIL,
+            subject=subject,
+            text_body=self.template_service.render_text_template(template, context),
+            html_body=self.template_service.render_template(template, context),
         )
 
 
