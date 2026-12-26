@@ -104,7 +104,11 @@ from pathlib import Path
 #: one in ``services/unified_workflow_service.py``, and three new 422s came in
 #: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,
 #: not a conversion.
-BASELINE = 725
+#: The latest fall, plan ``web-pages-name-the-real-cause``: six bare answers
+#: of the runner proxy in ``device_bridge_ws.py`` (a bad device header, a bad
+#: port or path, a timeout, an undecodable or oversized reply, an unreachable
+#: co-located runner) now carry a ``refusal``. A conversion.
+BASELINE = 719
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

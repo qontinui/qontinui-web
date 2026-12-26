@@ -343,9 +343,10 @@ CORS_EXPOSE_HEADERS: list[str] = list(
             # public page went down, including on a coord failure where the body
             # is coord's error; unpublished, a browser could never see it.
             "X-Build-Record-Retracted",
-            # Set by `http_exception_handler` on every refusal this backend
-            # raised itself, so a client can tell the web's own 502 from a
-            # coord 502 passed through with the same envelope.
+            # Says who decided an error answer: `web` from the exception
+            # handlers and the runner proxy's own answers, `runner` on a
+            # runner's error that the proxy passes on. A client can so tell the
+            # web's own 502 from one passed through with the same envelope.
             REFUSAL_ORIGIN_HEADER,
             # Set by `GatewayStatusMiddleware` on the 500 that stands for a 502
             # or 504. The site's HTTP client restores the status from it.

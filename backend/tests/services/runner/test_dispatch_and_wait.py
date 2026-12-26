@@ -21,11 +21,15 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import RedisError
 
 from app.services.runner.command_relay import (
     CommandRelayService,
     RunnerCommandTimeoutError,
+    RunnerDispatchBusError,
     RunnerNotConnectedError,
+    RunnerResponseLostError,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -253,3 +257,83 @@ async def test_dispatch_and_wait_skips_subscribe_messages_and_parse_errors() -> 
     )
 
     assert result == response
+
+
+# ---------------------------------------------------------------------------
+# A Redis failure says whether the request can have been sent
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fails_at", "may_have_been_sent", "cause"),
+    [
+        ("subscribe", False, RedisConnectionError("Too many connections")),
+        ("subscribe", False, OSError("connection reset")),
+        ("publish", True, RedisConnectionError("Too many connections")),
+        ("publish", True, OSError("connection reset")),
+        # A connection lost here is a lost response: the next test.
+        ("get_message", True, RedisError("unexpected reply")),
+        ("get_message", True, OSError("connection reset")),
+    ],
+)
+async def test_a_redis_failure_says_whether_the_request_can_have_been_sent(
+    fails_at: str, may_have_been_sent: bool, cause: Exception
+) -> None:
+    """Up to and including the subscribe nothing was sent; from the publish on
+    nobody knows. The original error stays as the cause."""
+    relay, pubsub, publish = _make_relay(is_connected=True)
+    failing = AsyncMock(side_effect=cause)
+    if fails_at == "publish":
+        publish.side_effect = cause
+    else:
+        setattr(pubsub, fails_at, failing)
+
+    with pytest.raises(RunnerDispatchBusError) as exc_info:
+        await relay.dispatch_and_wait(
+            "55555555-5555-5555-5555-555555555555",
+            {"command": "x"},
+            request_id="rid-bus",
+            timeout_s=1.0,
+        )
+
+    assert exc_info.value.may_have_been_sent is may_have_been_sent
+    assert exc_info.value.__cause__ is cause
+    assert str(cause) in str(exc_info.value)
+    # The callers that only know Redis errors still see one.
+    assert isinstance(exc_info.value, RedisError)
+    if fails_at == "subscribe":
+        publish.assert_not_awaited()
+    assert pubsub.closed is True
+
+
+async def test_a_connection_lost_during_the_wait_is_a_lost_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    relay, pubsub, publish = _make_relay(is_connected=True)
+    cause = RedisConnectionError("Connection closed by server.")
+    monkeypatch.setattr(pubsub, "get_message", AsyncMock(side_effect=cause))
+
+    with pytest.raises(RunnerResponseLostError) as exc_info:
+        await relay.dispatch_and_wait(
+            "55555555-5555-5555-5555-555555555555",
+            {"command": "x"},
+            request_id="rid-lost",
+            timeout_s=1.0,
+        )
+
+    assert exc_info.value.__cause__ is cause
+    publish.assert_awaited_once()
+    assert pubsub.closed is True
+
+
+async def test_a_payload_that_cannot_be_serialised_is_not_a_redis_failure() -> None:
+    relay, _pubsub, publish = _make_relay(is_connected=True)
+
+    with pytest.raises(TypeError):
+        await relay.dispatch_and_wait(
+            "66666666-6666-6666-6666-666666666666",
+            {"command": object()},
+            request_id="rid-defect",
+            timeout_s=1.0,
+        )
+    publish.assert_not_awaited()
