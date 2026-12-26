@@ -10,7 +10,7 @@
 
 /**
  * Tutorial display modes
- * - overlay: Full-screen modal with sidebar navigation (original mode)
+ * - overlay: The store's default mode; no component renders it today
  * - contextual: Embedded in-page tutorial with tooltips and spotlights
  * - hybrid: Combination of both modes, switching as needed
  */
