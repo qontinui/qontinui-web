@@ -116,6 +116,28 @@ export function mergeStatusWords(token: string): string {
   return PR_WORDS_BY_MERGE_STATUS[token] ?? token.replace(/-/g, " ");
 }
 
+export const CHECKS_ABANDONED_WORDS = "Checks were abandoned";
+
+/** How coord's `blocking_summary` for `ci-abandoned` begins. */
+const CI_ABANDONED_SUMMARY = "GitHub abandoned CI on this head";
+
+/**
+ * A check of the head will never finish. Coord files it under
+ * `predicate-blocked`, but no rule holds the PR and the move is known: a push
+ * or a re-run. While coord's verdict is stale it withholds the code, and only
+ * its sentence says so.
+ */
+export function checksAbandoned(pr: {
+  merge_status?: string | null;
+  block_reason_code?: string | null;
+  blocking_summary?: string | null;
+}): boolean {
+  if (pr.merge_status !== "predicate-blocked") return false;
+  return pr.block_reason_code
+    ? pr.block_reason_code === "ci-abandoned"
+    : !!pr.blocking_summary?.startsWith(CI_ABANDONED_SUMMARY);
+}
+
 /**
  * The tokens an open parent explains. The others name something the author has
  * to do whether or not the PR is stacked, so they keep their own words.
@@ -129,11 +151,14 @@ const EXPLAINED_BY_OPEN_PARENT: ReadonlySet<string> = new Set([
 /** A healthy stack: nothing is wrong with the PR, its parent lands first. */
 export function waitsForParent(pr: {
   merge_status?: string | null;
+  block_reason_code?: string | null;
+  blocking_summary?: string | null;
   rebase_block?: string | null;
 }): boolean {
   return (
     pr.rebase_block === "stacked_on_open_parent" &&
-    EXPLAINED_BY_OPEN_PARENT.has(pr.merge_status ?? "")
+    EXPLAINED_BY_OPEN_PARENT.has(pr.merge_status ?? "") &&
+    !checksAbandoned(pr)
   );
 }
 
@@ -160,8 +185,12 @@ export function readMergeStatus(pr: {
   merge_status?: string | null;
   proposal_status?: string | null;
   rebase_block?: string | null;
+  block_reason_code?: string | null;
+  blocking_summary?: string | null;
 }): { words: string; attention: Attention } {
   const token = pr.merge_status || "unknown";
+  if (checksAbandoned(pr))
+    return { words: CHECKS_ABANDONED_WORDS, attention: "author" };
   if (waitsForParent(pr)) return { words: STACKED_WORDS, attention: "waiting" };
   if (standsInQueue(pr))
     return { words: IN_THE_QUEUE_WORDS, attention: "none" };
