@@ -39,18 +39,25 @@ export interface CaptureOptions {
  * Attach both captures to a page. Call it on EVERY page the harness drives (the
  * shared authed page and each unauth page), before the first navigation.
  *
+ * Returns the attributor's request lookup, so another listener on the same page
+ * can stamp a response with the document that issued it.
+ *
  * Both captures share one attributor, so they agree on which document the page
  * holds. Its premise is that a main-frame `framenavigated` reaches Node after
  * its navigation's `request` and before any `request` or `console` event of the
  * document it commits; issuing-order-probe.ts checks that in Chromium on every Spec CI run.
  */
-export function attachCapture(page: Page, opts: CaptureOptions): void {
+export function attachCapture(
+  page: Page,
+  opts: CaptureOptions
+): (request: PwRequest) => AttributionCtx {
   const attributor = createRequestAttributor<PwRequest>(opts.getCtx);
   page.on("framenavigated", (frame) => {
     if (frame.parentFrame() === null) attributor.documentCommitted();
   });
   attachConsoleCapture(page, attributor, opts.consoleSink);
   attachResponseCapture(page, opts.baseOrigin, attributor, opts.serverSink);
+  return (request) => attributor.ctxFor(request);
 }
 
 /** Whether a request asks for the page's own next document. */

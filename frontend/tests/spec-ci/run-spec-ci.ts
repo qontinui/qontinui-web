@@ -49,13 +49,13 @@ import {
   type AttributionCtx,
 } from "./capture-attribution";
 import { attachCapture, type CaptureOptions } from "./capture-listeners";
+import { confirmGatewayPersistence } from "./gateway-reprobe";
 import {
   compileExpectedConsoleErrors,
   type ConsoleErrorEntry,
 } from "./console-policy";
 import {
   compileExpectedServerErrors,
-  REPROBE_HEADER,
   type ServerErrorEntry,
 } from "./server-error-policy";
 import { reportServerErrorsToCoord } from "./report-server-errors-to-coord";
@@ -84,7 +84,6 @@ import {
   classifyNavError,
   foldResample,
   healthGateMessage,
-  isGatewayClass,
   routeFindings,
   runResamplePass,
   stallRun,
@@ -140,71 +139,6 @@ function readExpectedServerErrors(doc: Record<string, unknown>): RegExp[] {
   const meta = (doc as { metadata?: { expectedServerErrors?: unknown } })
     .metadata;
   return compileExpectedServerErrors(meta?.expectedServerErrors);
-}
-
-// ---------------------------------------------------------------------------
-// Gateway-class re-probe (502/503/504 transient-vs-persistent confirmation)
-//
-// The response capture (capture-listeners.ts) records any same-origin status
-// >= 500 (per `isSameOriginServerError`). In practice the localhost:3001 →
-// `api.qontinui.io` proxy intermittently returns 502/503/504 when the upstream
-// blips for sub-second windows — global background calls (e.g.
-// `/api/v1/operations/tenants`, fleet-devices) catch one and red the whole
-// run while the page itself rendered perfectly (full_match). That's an
-// upstream-availability artifact, not the backend-failure signal the invariant
-// exists to surface.
-//
-// Distinguish the two by re-probing each captured GET gateway-class entry
-// ONCE: a real persistent outage re-probes to >= 500 (kept, gates); a
-// transient blip re-probes to < 500 (dropped). App 500/501/505+ pass through
-// unchanged — a single app 500 is the exact signal we want to catch.
-// Non-GET 5xx pass through too (re-probing a mutating verb is unsafe).
-// Re-probe failures / page-evaluate errors keep the entry (ambiguous —
-// default to "don't hide a possibly real failure").
-//
-// The re-probe runs via `page.evaluate(fetch, {credentials:'include'})` so it
-// inherits the page's cookies / auth, matching the original failing request.
-// ---------------------------------------------------------------------------
-
-async function confirmGatewayPersistence(
-  page: Page,
-  entries: ServerErrorEntry[]
-): Promise<{ kept: ServerErrorEntry[]; dropped: ServerErrorEntry[] }> {
-  const kept: ServerErrorEntry[] = [];
-  const dropped: ServerErrorEntry[] = [];
-  for (const e of entries) {
-    if (!isGatewayClass(e)) {
-      kept.push(e);
-      continue;
-    }
-    let reprobed: number;
-    try {
-      reprobed = await page.evaluate(
-        async ({ url, header }) => {
-          try {
-            const r = await fetch(url, {
-              credentials: "include",
-              cache: "no-store",
-              headers: { [header]: "1" },
-            });
-            return r.status;
-          } catch {
-            return 0;
-          }
-        },
-        { url: e.url, header: REPROBE_HEADER }
-      );
-    } catch {
-      kept.push(e);
-      continue;
-    }
-    if (reprobed >= 100 && reprobed < 500) {
-      dropped.push(e);
-    } else {
-      kept.push(e);
-    }
-  }
-  return { kept, dropped };
 }
 
 // ---------------------------------------------------------------------------
@@ -1824,7 +1758,13 @@ async function main(): Promise<number> {
   // the localhost proxy origin; only 5xx responses from THAT origin gate.
   const criticalConsole: ConsoleErrorEntry[] = [];
   const serverErrors: ServerErrorEntry[] = [];
-  const captureCtx: AttributionCtx = { specId: null, transitionId: null };
+  // Until the first spec takes it, the context names the `/operations` warm-up
+  // below, so what that page issues is not reported as anonymous. It takes no
+  // window, so its findings gate with whichever spec or route reads them.
+  const captureCtx: AttributionCtx = {
+    specId: "warm-up:/operations",
+    transitionId: "warm-up",
+  };
   const baseOrigin = new URL(args.baseUrl).origin;
   const capture: CaptureOptions = {
     baseOrigin,
@@ -1832,7 +1772,7 @@ async function main(): Promise<number> {
     consoleSink: criticalConsole,
     serverSink: serverErrors,
   };
-  attachCapture(page, capture);
+  const issuedCtx = attachCapture(page, capture);
   // One cursor and one owner registry per sink, for the whole run. Gateway-class
   // 5xx are re-probed before they are judged. That re-probe is the only await
   // between reading a window and judging it; a response landing during it falls
@@ -1851,9 +1791,9 @@ async function main(): Promise<number> {
     }
   );
   // Phase 0 flake-diagnostics: observes the FULL response stream (gate-irrelevant)
-  // on the same pages, reusing the gate's `captureCtx` for spec attribution.
+  // on the same pages, attributing each response as the gate does.
   const diag = new DiagnosticsCollector(baseOrigin);
-  diag.attach(page, () => captureCtx);
+  diag.attach(page, issuedCtx);
 
   // Confirm the browser app session took. The same-origin `api-auth` login
   // above sets the session cookie on localhost (via the /api proxy), so a
@@ -1907,8 +1847,7 @@ async function main(): Promise<number> {
     const unauthPage = await unauthContext.newPage();
     // Same sinks + context marker as the shared authed page, so unauth specs
     // are covered by the run-level invariants.
-    attachCapture(unauthPage, capture);
-    diag.attach(unauthPage, () => captureCtx);
+    diag.attach(unauthPage, attachCapture(unauthPage, capture));
     try {
       return await evaluateSpec(
         unauthPage,
