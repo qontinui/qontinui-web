@@ -2,11 +2,12 @@
 Pytest configuration and shared fixtures for integration tests.
 """
 
+import asyncio
 import os
 import re
 import sys
 import tempfile
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Generator, Sequence
 from typing import Any
 from uuid import uuid4
 
@@ -14,12 +15,12 @@ import psycopg2
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
-from sqlalchemy import make_url
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy import make_url, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
-from tests._dsn_redaction import redact_report
+from tests._dsn_redaction import redact_dsn_passwords, redact_report, redacted_url
 from tests._expire_dead_tmp_locks import expire_dead_tmp_locks, keep_session_dir
 
 # Set test environment
@@ -364,6 +365,64 @@ def test_database_lock(request: pytest.FixtureRequest) -> Generator[Any, None, N
         yield connection
     finally:
         connection.close()
+
+
+def _run_sql(engine: AsyncEngine, statements: Sequence[str]) -> None:
+    async def _go() -> None:
+        async with engine.begin() as connection:
+            for statement in statements:
+                await connection.execute(text(statement))
+
+    asyncio.run(_go())
+
+
+def _require_sql(engine: AsyncEngine, statement: str, missing: str) -> None:
+    """Run ``statement``; when it fails, skip, or fail where CI promises it works."""
+    try:
+        _run_sql(engine, [statement])
+        return
+    except Exception as error:  # noqa: BLE001 -- any failure means "not usable"
+        cause = redact_dsn_passwords(f"{type(error).__name__}: {error}")
+    # Imported here because the harness imports alembic, which most runs never need.
+    from tests._alembic_harness import ci_promises_a_database
+
+    # Outside the handler, so the report does not chain the driver's traceback.
+    reason = f"{missing} at {redacted_url(TEST_DATABASE_URL)}: {cause}"
+    if ci_promises_a_database():
+        pytest.fail(
+            f"{reason}\nGITHUB_ACTIONS is set, and every workflow that runs these "
+            "tests provisions a pgvector Postgres, so this is a broken CI database, "
+            "not a reason to skip.",
+            pytrace=False,
+        )
+    pytest.skip(f"{reason}; set QONTINUI_TEST_PG_DSN or QONTINUI_TEST_PG")
+
+
+def pgvector_test_engine(
+    request: pytest.FixtureRequest, *setup: Sequence[str]
+) -> Generator[AsyncEngine, None, None]:
+    """An engine on `TEST_DATABASE_URL` with pgvector, after running ``setup``.
+
+    For a module-scoped fixture: ``yield from pgvector_test_engine(request, SQL)``.
+    Without a usable database it skips locally and FAILS in CI, where a skip would
+    leave the module's contracts unchecked behind a green run.
+
+    NullPool, because each `asyncio.run` has its own event loop and an asyncpg
+    connection cannot cross loops.
+    """
+    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool, echo=False)
+    try:
+        _require_sql(engine, "SELECT 1", "test PostgreSQL unavailable")
+        # Before any DDL, and outside any handler: see `test_database_lock`.
+        request.getfixturevalue("test_database_lock")
+        _require_sql(
+            engine, "CREATE EXTENSION IF NOT EXISTS vector", "pgvector unavailable"
+        )
+        for statements in setup:
+            _run_sql(engine, statements)
+        yield engine
+    finally:
+        asyncio.run(engine.dispose())
 
 
 # Session-scoped engine for reuse across tests
