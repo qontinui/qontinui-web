@@ -431,7 +431,9 @@ def test_a_web_refusal_carries_the_origin_header_through_cors(real_app_client):
     response = real_app_client.get(
         _REFUSAL_PROBE_PATH, headers={"Origin": _ALLOWED_ORIGIN}
     )
-    assert response.status_code == 502
+    # A browser gets a 502 as a 500 that names it (GatewayStatusMiddleware).
+    assert response.status_code == 500
+    assert response.headers["X-Qontinui-Status"] == "502"
     assert response.headers[REFUSAL_ORIGIN_HEADER_LITERAL] == "web"
     assert response.json()["refusal"]["discriminator"] == "coord_unreachable"
     exposed = {

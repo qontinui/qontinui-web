@@ -1,8 +1,8 @@
 """No copy of a database driver's error carries a bound value.
 
 A driver quotes what it was given, and its text is copied down the exception
-chain into ``request_failed``'s line and traceback, uvicorn's own record and
-Sentry's event. The app's engines replace that text (``app.db.driver_errors``),
+chain into ``unhandled_exception``'s line and traceback, into Sentry's event,
+and into uvicorn's own record of an exception the app lets out. The app's engines replace that text (``app.db.driver_errors``),
 and code that must tell one failure from another reads the SQLSTATE or the
 constraint's name instead. Plan
 ``2026-12-19-credentials-in-request-paths-and-bound-values-reach-qontinui-webs-own-logs``,
@@ -36,6 +36,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.core import sentry_config
 from app.db import session as db_session
 from app.db.driver_errors import (
     UNIQUE_VIOLATION,
@@ -112,7 +113,8 @@ async def _written(
     engine: AsyncEngine, statement: str, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[DBAPIError, dict[str, str]]:
     """The error a request running ``statement`` fails with, and what the
-    failure writes: the backend's log, uvicorn's record and Sentry's event."""
+    failure writes: the answer, the backend's log, Sentry's event, and the
+    record uvicorn would write had the error left the app."""
     import sentry_sdk
 
     from app.api.deps import get_async_db, get_current_active_user_async
@@ -136,18 +138,29 @@ async def _written(
     monkeypatch.setitem(
         app.dependency_overrides, get_current_active_user_async, lambda: None
     )
+    reported: list[Exception] = []
     root.addHandler(handler)
     try:
+        monkeypatch.setattr(
+            sentry_config,
+            "capture_exception",
+            lambda exc, **extra: reported.append(exc),
+        )
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
-            with pytest.raises(DBAPIError) as raised:
-                await client.delete("/api/v1/devices/push-devices/ExponentPushToken[x]")
+            response = await client.delete(
+                "/api/v1/devices/push-devices/ExponentPushToken[x]"
+            )
     finally:
         root.removeHandler(handler)
-    error = raised.value
+    assert response.status_code == 500
+    # The app answers the failure itself; the error is the one it reported.
+    (error,) = reported
+    assert isinstance(error, DBAPIError)
 
-    # What uvicorn writes for an exception the app let out.
+    # What uvicorn writes for an exception the app lets out, which one raised
+    # after the response has started still is.
     record = logging.LogRecord(
         "uvicorn.error",
         logging.ERROR,
@@ -164,6 +177,7 @@ async def _written(
     client_.close()
     (event,) = kept
     return error, {
+        "answer": response.text,
         "log": log.getvalue(),
         "uvicorn.error": logging.Formatter().format(record),
         "sentry": json.dumps([v["value"] for v in event["exception"]["values"]]),
@@ -177,7 +191,8 @@ async def test_a_failure_writes_no_bound_value(
 ) -> None:
     statement, state, driver_text = _FAILURES[failure]
 
-    # The instrument: without the scrub each of the three carries the value.
+    # The instrument: without the scrub each of them carries the value, the
+    # answer because the suite runs as development, where a 500 has its detail.
     raw = _engine(scrubbed=False)
     _, leaked = await _written(raw, statement, monkeypatch)
     for where, written in leaked.items():
@@ -185,7 +200,7 @@ async def test_a_failure_writes_no_bound_value(
         assert driver_text in written, where
 
     error, written_by = await _written(_engine(scrubbed=True), statement, monkeypatch)
-    assert "request_failed" in written_by["log"]
+    assert "unhandled_exception" in written_by["log"]
     for where, written in written_by.items():
         assert _BOUND not in written, where
         assert driver_text not in written, where

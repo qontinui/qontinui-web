@@ -15,7 +15,6 @@ import httpx
 import pytest
 import structlog
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
 
 from app.api.deps import get_async_db, get_current_active_user_async
 from app.db.session import async_engine
@@ -37,6 +36,8 @@ async def test_a_value_the_driver_refuses_is_not_logged(
             )
         yield None
 
+    # A pooled connection belongs to the event loop of the test that opened it.
+    await async_engine.dispose(close=False)
     monkeypatch.setitem(app.dependency_overrides, get_async_db, db)
     monkeypatch.setitem(
         app.dependency_overrides, get_current_active_user_async, lambda: None
@@ -51,17 +52,28 @@ async def test_a_value_the_driver_refuses_is_not_logged(
             if isinstance(h.formatter, structlog.stdlib.ProcessorFormatter)
         )
     )
+    events: list[str] = []
+
+    def note_event(record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, dict):
+            events.append(record.msg["event"])
+        return True
+
+    handler.addFilter(note_event)
     root.addHandler(handler)
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
-            with pytest.raises(DBAPIError):
-                await client.delete("/api/v1/devices/push-devices/ExponentPushToken[x]")
+            response = await client.delete(
+                "/api/v1/devices/push-devices/ExponentPushToken[x]"
+            )
     finally:
         root.removeHandler(handler)
         await async_engine.dispose()
-    assert "request_failed" in log.getvalue()
+    assert response.status_code == 500
+    assert _BOUND not in response.text
+    assert events.count("unhandled_exception") == 1
     # The failure is the driver refusing the value, and not one before it.
     assert "DataError" in log.getvalue()
     assert _BOUND not in log.getvalue()

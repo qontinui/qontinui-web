@@ -57,6 +57,10 @@ from app.middleware.error_handler import (
     http_exception_handler,
     validation_exception_handler,
 )
+from app.middleware.gateway_status import (
+    GATEWAY_STATUS_HEADER,
+    GatewayStatusMiddleware,
+)
 from app.middleware.logging_middleware import LoggingMiddleware
 from app.middleware.metrics_middleware import DbPoolSamplerMiddleware
 from app.middleware.rate_limit import (
@@ -66,6 +70,7 @@ from app.middleware.rate_limit import (
 )
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.middleware.unhandled_exception import UnhandledExceptionMiddleware
 from app.middleware.upstream_refusal import RouteScopeMiddleware
 from app.overview import files as overview_files
 from app.overview.router import (
@@ -99,7 +104,9 @@ app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # typ
 # handlers, never an ``Exception`` catch-all: typed handlers run inside
 # ExceptionMiddleware (inside CORSMiddleware) so the 503 carries CORS headers;
 # a catch-all runs in ServerErrorMiddleware (outside CORS) and browsers
-# misreport the failure as a CORS error (2026-07-21 prod incident).
+# misreport the failure as a CORS error (2026-07-21 prod incident). Every other
+# exception is answered inside CORS too, by UnhandledExceptionMiddleware below,
+# but as a 500, which does not say "retry shortly".
 app.add_exception_handler(SQLAlchemyTimeoutError, db_timeout_exception_handler)  # type: ignore
 app.add_exception_handler(OperationalError, db_operational_exception_handler)  # type: ignore
 # asyncpg reality (review HIGH-2): the async request path surfaces DB-down as
@@ -107,15 +114,17 @@ app.add_exception_handler(OperationalError, db_operational_exception_handler)  #
 # (statement-time drop) — OperationalError only covers the sync engine.
 app.add_exception_handler(InterfaceError, db_operational_exception_handler)  # type: ignore
 app.add_exception_handler(ConnectionRefusedError, db_operational_exception_handler)  # type: ignore
-if settings.ENVIRONMENT == "development":
-    app.add_exception_handler(Exception, general_exception_handler)
+# The backstop, for an exception raised outside UnhandledExceptionMiddleware. It
+# runs in ServerErrorMiddleware, so its answer carries no CORS header.
+app.add_exception_handler(Exception, general_exception_handler)
 
 # Upload body caps, before anything parses the body (the multipart parser
 # would otherwise spool an unbounded body to disk ahead of authentication).
 #
 # Registered FIRST, so it is the INNERMOST user middleware — the one nearest
-# the routes. Every layer outside it (trusted-host, query timing, logging,
-# pool sampler, request-id, security headers, gzip, CORS) passes the body stream
+# the routes. Every layer outside it (unhandled-exception, trusted-host, query
+# timing, logging, pool sampler, request-id, security headers, gzip,
+# gateway-status, CORS) passes the body stream
 # through without reading it, so the cap still runs before anything parses the
 # body. And every one of them wraps it: the request-id layer adds X-Request-ID
 # to its 413 and binds the id its log line carries, and the logging layer
@@ -157,6 +166,13 @@ app.add_middleware(
         ),
     },
 )
+
+# Answers an exception no handler names, with the request id and inside CORS.
+# Next to the innermost layer, so every layer that logs, measures or adds a
+# header sees an ordinary 500 and not an exception passing through. Outside
+# BodyLimitMiddleware, so a failure in that one is answered too, and, like every
+# user middleware, outside ExceptionMiddleware, so a typed handler answers first.
+app.add_middleware(UnhandledExceptionMiddleware)
 
 # Add rate limiting. The 429 handler is registered whatever RATE_LIMIT_ENABLED
 # says: `user_limiter` has no `enabled=` and limits regardless, and every 429
@@ -249,13 +265,18 @@ logger.info("security_headers_middleware_enabled", environment=settings.ENVIRONM
 # cold resolve, compression carries the body fetch that follows it.
 #
 # Added INSIDE CORSMiddleware (which is added after this, so it stays
-# outermost), and outside everything else, so it compresses the final body.
+# outermost), and outside everything that writes a body, so it compresses the
+# final one (GatewayStatusMiddleware, outside it, rewrites only the start).
 # Streaming is safe: Starlette's GZipMiddleware excludes `text/event-stream`
 # outright (`DEFAULT_EXCLUDED_CONTENT_TYPES`, verified in the pinned 1.3.1),
 # passes non-HTTP scopes straight through, and never double-encodes a response
 # that already carries a `Content-Encoding`.
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 logger.info("gzip_middleware_enabled", minimum_size=1024, compresslevel=6)
+
+# Sends a browser a 502 or 504 as a 500 with X-Qontinui-Status. Outside the
+# logging layer, so the access log keeps the real status; inside CORS.
+app.add_middleware(GatewayStatusMiddleware)
 
 # Response headers a browser client is allowed to READ.
 #
@@ -326,6 +347,9 @@ CORS_EXPOSE_HEADERS: list[str] = list(
             # raised itself, so a client can tell the web's own 502 from a
             # coord 502 passed through with the same envelope.
             REFUSAL_ORIGIN_HEADER,
+            # Set by `GatewayStatusMiddleware` on the 500 that stands for a 502
+            # or 504. The site's HTTP client restores the status from it.
+            GATEWAY_STATUS_HEADER,
         ]
     )
 )

@@ -279,8 +279,27 @@ async def db_operational_exception_handler(
     )
 
 
-async def general_exception_handler(request: Request, exc: Exception):
-    """Handle unexpected exceptions with standardized format.
+def internal_server_error_content(request: Request, exc: Exception) -> dict[str, Any]:
+    """The body of a 500 for an exception no handler names.
+
+    Only development sees the exception's text and traceback. The setting is
+    read per call, so no environment can keep the detail from import time.
+    """
+    content: dict[str, Any] = {
+        "error": ErrorCode.INTERNAL_SERVER_ERROR.value,
+        "message": "An unexpected error occurred",
+        "path": str(request.url),
+        "timestamp": time.time(),
+        "request_id": getattr(request.state, "request_id", None),
+    }
+    if settings.ENVIRONMENT == "development":
+        content["message"] = str(exc)
+        content["traceback"] = "".join(traceback.format_exception(exc))
+    return content
+
+
+def log_unhandled_exception(request: Request, exc: Exception) -> None:
+    """Log ``exc`` with its traceback and the sanitized request.
 
     On a path whose caller this backend never logs (``is_unlogged_caller_path``,
     the client-telemetry ingest) the headers are omitted, since they carry
@@ -294,47 +313,31 @@ async def general_exception_handler(request: Request, exc: Exception):
         sanitize_url,
     )
 
-    # Sanitize request details before logging
     caller_unlogged = is_unlogged_caller_path(request.url.path)
-    sanitized_headers = (
-        None if caller_unlogged else sanitize_headers(dict(request.headers))
-    )
-    sanitized_url = (
-        request.url.path if caller_unlogged else sanitize_url(str(request.url))
-    )
-
-    # Log the full traceback with sanitized request details
     logger.exception(
         "unhandled_exception",
         error=str(exc),
         error_type=type(exc).__name__,
         method=request.method,
-        url=sanitized_url,
-        headers=sanitized_headers,
+        url=request.url.path if caller_unlogged else sanitize_url(str(request.url)),
+        headers=None if caller_unlogged else sanitize_headers(dict(request.headers)),
+        request_id=getattr(request.state, "request_id", None),
+        exc_info=exc,
     )
 
-    # In development, return detailed error
-    if settings.ENVIRONMENT == "development":
-        return JSONResponse(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={
-                "error": ErrorCode.INTERNAL_SERVER_ERROR.value,
-                "message": str(exc),
-                "traceback": traceback.format_exc(),
-                "timestamp": time.time(),
-                "path": str(request.url),
-            },
-        )
 
-    # In production, return generic error
+async def general_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Log an exception no handler names and answer it with the 500 envelope.
+
+    ``UnhandledExceptionMiddleware`` calls it inside the middleware stack and
+    makes the Sentry report; registered on the app, it is the backstop for what
+    fails outside that layer, where the SDK's own hooks still see the exception.
+    """
+    log_unhandled_exception(request, exc)
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={
-            "error": ErrorCode.INTERNAL_SERVER_ERROR.value,
-            "message": "An unexpected error occurred",
-            "timestamp": time.time(),
-            "path": str(request.url),
-        },
+        content=internal_server_error_content(request, exc),
+        headers={REFUSAL_ORIGIN_HEADER: REFUSAL_ORIGIN_WEB},
     )
 
 

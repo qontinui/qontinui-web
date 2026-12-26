@@ -1585,9 +1585,8 @@ def test_an_ingest_errors_envelope_sends_no_trace_its_caller_chose(
 
 
 @pytest.mark.asyncio
-async def test_the_development_catch_all_logs_the_ingests_path_alone() -> None:
-    """The catch-all handler, registered in development, logs a request's
-    sanitized URL and headers. On the ingest it logs neither the headers, which
+async def test_the_catch_all_logs_the_ingests_path_alone() -> None:
+    """The catch-all handler logs a request's sanitized URL and headers. On the ingest it logs neither the headers, which
     carry the caller's address, nor the host and query of the URL, which are
     text the caller chose: the path alone. Another route's line keeps both.
 
@@ -1624,7 +1623,7 @@ async def test_the_development_catch_all_logs_the_ingests_path_alone() -> None:
     ingest, control = [line for line in logs if line["event"] == "unhandled_exception"]
     assert ingest["url"] == INGEST
     assert ingest["headers"] is None
-    assert _leaks(ingest) == []
+    assert _leaks({**ingest, "exc_info": repr(ingest["exc_info"])}) == []
     assert _HOST_TEXT in control["url"]
     assert _BODY in control["url"]
     assert control["headers"] is not None
