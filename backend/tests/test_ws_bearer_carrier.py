@@ -399,7 +399,7 @@ def test_a_cookie_only_handshake_to_an_operations_route_is_refused(
     assert ws_auth_metrics.ws_auth_carrier_counts() == {(route, "none"): 1}
 
 
-_COLLAB_ROUTE = "/api/v1/ws/projects/{project_id}/collaboration"
+_ANNOTATIONS_ROUTE = "/api/v1/ws/annotations/{annotation_set_id}"
 
 
 class _NoUsers:
@@ -422,8 +422,8 @@ class _NoUsers:
 
 
 @pytest.fixture
-def collab_client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, list[str]]:
-    from app.api.v1.endpoints import collaboration_ws
+def annotations_client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, list[str]]:
+    from app.api.v1.endpoints import annotations_ws
     from app.websockets import base
     from app.websockets.rate_limiter import RateLimiter
 
@@ -439,42 +439,42 @@ def collab_client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, list[str
         RateLimiter, "check_connection_rate_limit", classmethod(lambda *a, **k: True)
     )
     app = FastAPI()
-    app.include_router(collaboration_ws.router, prefix="/api/v1")
+    app.include_router(annotations_ws.router, prefix="/api/v1")
     return TestClient(app), seen
 
 
-def _open_collab(client: TestClient, **kwargs: Any) -> tuple[dict[str, Any], int]:
-    with client.websocket_connect(
-        "/api/v1/ws/projects/p-1/collaboration", **kwargs
-    ) as ws:
+def _open_annotations(client: TestClient, **kwargs: Any) -> tuple[dict[str, Any], int]:
+    with client.websocket_connect("/api/v1/ws/annotations/set-1", **kwargs) as ws:
         frame = ws.receive_json()
         with pytest.raises(WebSocketDisconnect) as closed:
             ws.receive_json()
     return frame, closed.value.code
 
 
-def test_collaboration_route_with_no_bearer_gets_an_error_frame_and_1008(
-    collab_client: tuple[TestClient, list[str]],
+def test_annotations_route_with_no_bearer_gets_an_error_frame_and_1008(
+    annotations_client: tuple[TestClient, list[str]],
 ) -> None:
-    client, seen = collab_client
-    frame, code = _open_collab(client)
+    client, seen = annotations_client
+    frame, code = _open_annotations(client)
     assert frame["type"] == "error"
     assert "Authentication required" in frame["message"]
     assert code == 1008
     assert seen == []
-    assert ws_auth_metrics.ws_auth_carrier_counts() == {(_COLLAB_ROUTE, "none"): 1}
+    assert ws_auth_metrics.ws_auth_carrier_counts() == {(_ANNOTATIONS_ROUTE, "none"): 1}
 
 
-def test_collaboration_route_authenticates_a_cookie_only_handshake(
-    collab_client: tuple[TestClient, list[str]],
+def test_annotations_route_authenticates_a_cookie_only_handshake(
+    annotations_client: tuple[TestClient, list[str]],
 ) -> None:
     """Base let the cookie through behind an empty ``?token=``; it still does."""
-    client, seen = collab_client
-    frame, code = _open_collab(client, headers={"Cookie": "access_token=c-tok"})
+    client, seen = annotations_client
+    frame, code = _open_annotations(client, headers={"Cookie": "access_token=c-tok"})
     assert seen == ["c-tok"]
     assert frame["type"] == "error" and frame["message"] == "User not found"
     assert code == 1008
-    assert ws_auth_metrics.ws_auth_carrier_counts() == {(_COLLAB_ROUTE, "cookie"): 1}
+    assert ws_auth_metrics.ws_auth_carrier_counts() == {
+        (_ANNOTATIONS_ROUTE, "cookie"): 1
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -539,8 +539,10 @@ def _calls_with_the_socket(fn: ast.AsyncFunctionDef) -> set[str]:
 def test_every_websocket_route_resolves_its_bearer_through_the_resolver() -> None:
     routes = _websocket_route_functions()
     # Non-vacuity floor. 15 until the writer-less testing store and its
-    # ``testing_ws.py`` route were deleted (verification-stores plan, Phase 3).
-    assert len(routes) >= 14
+    # ``testing_ws.py`` route were deleted (verification-stores plan, Phase 3);
+    # 14 until ``collaboration_ws.py`` was (plan
+    # ``2026-12-23-remove-the-unreachable-realtime-project-collaboration-layer``).
+    assert len(routes) >= 13
     for path, fn in routes:
         source = ast.unparse(fn)
         assert "websocket.accept()" not in source, (

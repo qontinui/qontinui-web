@@ -76,7 +76,7 @@ The schema is logically organized into 8 domains with clear boundaries:
 │ COLLABORATION (5 tables)                                    │
 │ ├─ project_locks (concurrent editing)                       │
 │ ├─ project_comments (threaded discussions)                  │
-│ ├─ activity_logs (real-time feed)                           │
+│ ├─ activity_logs (activity feed)                            │
 │ ├─ conflict_logs (merge conflicts)                          │
 │ └─ notifications                                            │
 ├─────────────────────────────────────────────────────────────┤

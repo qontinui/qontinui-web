@@ -129,20 +129,20 @@ class PermissionService:
 
 ### Frontend Permission Hooks
 
-Components read the current user's access to the open project from `usePermissions()`, which must be rendered inside a `PermissionsProvider`:
+Components read the current user's access to a project from `useProjectPermissions(project)`:
 
 ```typescript
-import { usePermissions } from '@/contexts/collaboration/PermissionsContext';
+import { useProjectPermissions } from '@/hooks/useProjectPermissions';
 
-export function EditButton() {
-  const { canEdit, hasPermission } = usePermissions();
+export function EditButton({ project }) {
+  const { canEdit, canAdmin } = useProjectPermissions(project);
 
   if (!canEdit) return null;
-  return <button disabled={!hasPermission('admin')}>Edit settings</button>;
+  return <button disabled={!canAdmin}>Edit settings</button>;
 }
 ```
 
-The provider derives `canView`, `canComment`, `canEdit` and `canAdmin` from the project's access level with `hasPermission(required, level)` from `@/lib/permissions` (hierarchy `none < view < comment < edit < admin < owner`).
+The hook derives `canView`, `canComment`, `canEdit` and `canAdmin` from the project's access level with `hasPermission(required, level)` from `@/lib/permissions` (hierarchy `none < view < comment < edit < admin < owner`).
 
 ## Inherited Permissions
 

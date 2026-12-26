@@ -1,4 +1,4 @@
-"""Collaboration services for real-time project collaboration."""
+"""Collaboration services for project collaboration."""
 
 from app.services.collaboration.activity_service import (
     ActivityService,
