@@ -218,6 +218,10 @@ api_router.include_router(
     state_discovery.router, prefix="/state-discovery", tags=["state-discovery"]
 )
 api_router.include_router(videos.router, prefix="/videos", tags=["videos"])
+# Push device registration (mobile push notification tokens). Must stay ahead of
+# devices.router: its ``GET /devices/{device_id}`` also matches
+# ``/devices/push-devices``, and answers 422 because that is not a UUID.
+api_router.include_router(push_devices.router, prefix="/devices", tags=["push-devices"])
 # Unified devices registry — Phase 5 of plan
 # ``D:/qontinui-root/plans/2026-05-18-unified-devices-registry.md`` retired
 # ``/api/v1/runners/*`` (rename, no deprecation alias) in favour of
@@ -562,8 +566,6 @@ api_router.include_router(events.router, prefix="/events", tags=["events"])
 api_router.include_router(
     phase_results.router, prefix="/phase-results", tags=["phase-results"]
 )
-# Push device registration (mobile push notification tokens)
-api_router.include_router(push_devices.router, prefix="/devices", tags=["push-devices"])
 # Clipboard sync relay (cross-device clipboard sharing)
 api_router.include_router(clipboard.router, prefix="/clipboard", tags=["clipboard"])
 # Client telemetry: the browser beacon's same-origin ingest and coord's window

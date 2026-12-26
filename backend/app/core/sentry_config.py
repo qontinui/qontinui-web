@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import unquote_plus
 
 import structlog
+from starlette.exceptions import HTTPException
 
 from app.core.log_sanitizer import (
     REDACTED_VALUE,
@@ -158,27 +159,13 @@ def before_send_filter(event: "Event", hint: "Hint") -> "Event | None":
         if isinstance(url, str) and url.endswith("/health"):
             return None
 
-    # Don't send 404 errors (client-side issues)
-    exception_data = event.get("exception")
-    if exception_data and isinstance(exception_data, dict):
-        values = exception_data.get("values", [])
-        if isinstance(values, list):
-            for exception in values:
-                if isinstance(exception, dict) and "404" in str(
-                    exception.get("value", "")
-                ):
-                    return None
-
-    # Don't send rate limit errors (expected behavior)
-    if exception_data and isinstance(exception_data, dict):
-        values = exception_data.get("values", [])
-        if isinstance(values, list):
-            for exception in values:
-                if (
-                    isinstance(exception, dict)
-                    and "rate limit" in str(exception.get("value", "")).lower()
-                ):
-                    return None
+    # Don't send this backend's own 404 and 429 answers (client-side issues and
+    # expected rate limiting). The captured exception's status decides, never
+    # its text: an unrelated error may well name a row or port containing 404.
+    exc_info = hint.get("exc_info")
+    captured = exc_info[1] if exc_info else None
+    if isinstance(captured, HTTPException) and captured.status_code in (404, 429):
+        return None
 
     return event
 

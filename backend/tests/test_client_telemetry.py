@@ -39,7 +39,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -55,6 +55,9 @@ from alembic.operations import Operations
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
+from limits import parse
+from slowapi.errors import RateLimitExceeded
+from slowapi.wrappers import Limit
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -1298,6 +1301,85 @@ def test_a_route_errors_event_carries_no_credential_from_its_frames(
     assert "window read failed" in configured_event
     assert _SENTRY_BEARER not in configured_event
     assert _SENTRY_COOKIE not in configured_event
+
+
+def _upstream_404() -> httpx.HTTPStatusError:
+    request = httpx.Request("GET", "https://upstream.invalid/thing")
+    return httpx.HTTPStatusError(
+        "Client error '404 Not Found'",
+        request=request,
+        response=httpx.Response(404, request=request),
+    )
+
+
+def _error_caused_by_a_404() -> RuntimeError:
+    # The SDK reports an HTTPException by its detail, so the detail names 404.
+    error = RuntimeError("cleanup failed")
+    error.__cause__ = HTTPException(404, detail="no row 404")
+    return error
+
+
+def _rate_limit_exceeded() -> RateLimitExceeded:
+    return RateLimitExceeded(
+        Limit(
+            limit=parse("1/minute"),
+            key_func=lambda: "key",
+            scope=None,
+            per_method=False,
+            methods=None,
+            error_message=None,
+            exempt_when=None,
+            cost=1,
+            override_defaults=False,
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("make_error", "is_sent"),
+    [
+        pytest.param(
+            lambda: RuntimeError("no connection to port 54404"), True, id="text-404"
+        ),
+        pytest.param(
+            lambda: RuntimeError("the rate limit table is locked"),
+            True,
+            id="text-rate-limit",
+        ),
+        pytest.param(_error_caused_by_a_404, True, id="caused-by-a-404"),
+        pytest.param(_upstream_404, True, id="upstream-404"),
+        pytest.param(
+            lambda: HTTPException(500, detail="row 404 is corrupt"),
+            True,
+            id="http-500-naming-404",
+        ),
+        pytest.param(lambda: HTTPException(404), False, id="http-404"),
+        pytest.param(_rate_limit_exceeded, False, id="rate-limit-exceeded"),
+    ],
+)
+def test_sentry_drops_our_own_404_and_429_by_status_and_nothing_by_text(
+    monkeypatch: pytest.MonkeyPatch,
+    make_error: Callable[[], Exception],
+    is_sent: bool,
+) -> None:
+    """Through the real SDK, so the hint is the one it builds."""
+    from sentry_sdk.utils import event_from_exception
+
+    client, kept = _sentry_client(_configured_sentry_options(monkeypatch))
+    try:
+        raise make_error()
+    except Exception as exc:
+        event, hint = event_from_exception(exc, client_options=client.options)
+        client.capture_event(event, hint=hint)
+    client.close()
+
+    assert len(kept) == int(is_sent)
+
+
+@pytest.mark.parametrize("hint", [{}, {"exc_info": None}, {"exc_info": (None,) * 3}])
+def test_an_event_without_a_captured_exception_is_sent(hint: dict[str, Any]) -> None:
+    event: Any = {"exception": {"values": [{"value": "404 rate limit"}]}}
+    assert sentry_config.before_send_filter(event, hint) is event
 
 
 @pytest.mark.asyncio
