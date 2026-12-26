@@ -147,8 +147,9 @@ async def update_user_me(
     # SELF-SERVICE: gated on ``get_current_active_user_async`` — any
     # authenticated user. ``update_user_self`` applies fastapi-users'
     # ``create_update_dict()``, which drops ``is_superuser`` / ``is_active`` /
-    # ``is_verified``, and ``UserUpdate`` drops ``email``. It previously shared the permissive helper with the
-    # superuser writer below, which let any caller self-promote via
+    # ``is_verified``, and ``UserUpdate`` drops ``email`` and ``username``. It
+    # previously shared the permissive helper with the superuser writer below,
+    # which let any caller self-promote via
     # ``PUT /api/v1/users/me {"is_superuser": true}``. Plan:
     # 2026-07-29-web-put-users-me-self-privilege-escalation.
     user = await update_user_self(db, current_user, user_update)
