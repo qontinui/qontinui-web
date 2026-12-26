@@ -1,9 +1,9 @@
 /**
  * Recover the HTTP status from an `httpClient` rejection.
  *
- * `httpClient` throws a plain `Error` rather than a typed one, so the status
- * is only available as text: `GET <url> failed: <status> - <body>`
- * (`services/http-client.ts`, one line per verb). Every coord console surface
+ * `httpClient` throws an `HttpError` (`lib/errors/http-error.ts`), and other
+ * clients throw a plain `Error` with the same text, so the status is read from
+ * what both have: `GET <url> failed: <status> - <body>`. Every coord console surface
  * that needs to tell "the server ANSWERED something specific" from "the read
  * never landed" has to recover it from there.
  *

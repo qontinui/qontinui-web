@@ -11,6 +11,7 @@ vi.mock("@/services/service-factory", () => ({
 }));
 
 import { PLATFORM_ADMIN_REFUSAL } from "@/lib/api/fleet";
+import { HttpError } from "@/lib/errors/http-error";
 import {
   fetchDriftEntry,
   fetchDriftReport,
@@ -85,13 +86,27 @@ describe("isDriftNotFound", () => {
 });
 
 describe("retryDriftRead", () => {
-  it.each([401, 403, 404, 422])("does not ask again after a %i", (status) => {
-    expect(retryDriftRead(0, rejection(status, "{}"))).toBe(false);
+  const answered = (status: number, alreadyRepeated: boolean) =>
+    new HttpError("GET /api/v1/runs/r/drift", "{}", {
+      status,
+      requestId: null,
+      answeredBy: null,
+      alreadyRepeated,
+    });
+
+  it.each([401, 403, 404, 408, 422, 429])(
+    "does not ask again after a %i",
+    (status) => {
+      expect(retryDriftRead(0, answered(status, false))).toBe(false);
+    }
+  );
+
+  it("does not ask again after a 5xx the HTTP client already repeated", () => {
+    expect(retryDriftRead(0, answered(503, true))).toBe(false);
   });
 
-  it("asks again after a 5xx or a transport failure, up to three times", () => {
-    expect(retryDriftRead(2, rejection(503, "{}"))).toBe(true);
+  it("asks again after a transport failure, up to three times", () => {
     expect(retryDriftRead(2, new TypeError("Failed to fetch"))).toBe(true);
-    expect(retryDriftRead(3, rejection(503, "{}"))).toBe(false);
+    expect(retryDriftRead(3, new TypeError("Failed to fetch"))).toBe(false);
   });
 });

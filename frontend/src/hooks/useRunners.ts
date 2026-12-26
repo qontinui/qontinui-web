@@ -33,8 +33,6 @@ export function useRegisteredDevices() {
     refetchInterval: (query) =>
       query.state.error ? false : REGISTERED_REFETCH_MS,
     refetchIntervalInBackground: false,
-    retry: 1,
-    retryDelay: 1000,
   });
 }
 
@@ -45,8 +43,6 @@ export function useRunnerSessions(filters: DeviceConnectionFilters = {}) {
   return useQuery<DeviceConnectionHistory, Error>({
     queryKey: runnerKeys.sessions(filters),
     queryFn: () => runnerService.getSessionHistory(filters),
-    retry: 1,
-    retryDelay: 1000,
   });
 }
 
