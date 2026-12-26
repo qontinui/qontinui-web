@@ -14,7 +14,7 @@ so a vendor is pulled at most twice a day (``min_pull_interval_hours=12``).
   on the pulls after its lag has passed.
 
 **Two arms.** The *task-role* arm reads the hosting account's own bill with the
-web task role, and serves ONLY the tenant named by
+web service's own AWS identity, and serves ONLY the tenant named by
 ``SPEND_AWS_TASK_ROLE_TENANT_ID`` (policy ``aws-account-is-per-tenant``) —
 :mod:`app.spend.credentials` enforces the pin. Every other tenant links a
 cross-account role ARN plus ExternalId, and the pull ``sts:AssumeRole``s it.
@@ -53,9 +53,9 @@ BACKFILL_DAYS = 90
 TRAILING_DAYS = 3
 #: Cost Explorer's complete day is day - 2.
 LAG_HOURS = 48
-#: The role NAME must start ``qontinui-spend-``: the web task role's
+#: The role NAME must start ``qontinui-spend-``: the web IAM user's
 #: ``sts:AssumeRole`` grant is scoped to that name (qontinui-stack
-#: ``task_cost_explorer``), so no other role in any account is assumable.
+#: ``web_spend``), so no other role in any account is assumable.
 ROLE_PREFIX = "qontinui-spend-"
 _ROLE_ARN = re.compile(r"^arn:aws:iam::(\d{12}):role/qontinui-spend-[\w+=,.@-]{1,48}$")
 _ACCOUNT = re.compile(r"^\d{12}$")
@@ -392,9 +392,11 @@ SPEC = ConnectorSpec(
     credential_help=(
         "In YOUR AWS account, create an IAM role named qontinui-spend-<anything> "
         'whose only permission is ce:GetCostAndUsage (Resource "*"), trusting '
-        "the qontinui web task role with the External ID shown here (qontinui "
+        "the qontinui web IAM user user/service/qontinui-prod-web with the "
+        "External ID shown here (qontinui "
         "issues it for your project; it cannot be chosen). Link its ARN. The "
-        "hosting tenant needs no link: it is read with the web task role."
+        "hosting tenant needs no link: it is read with qontinui's own "
+        "identity."
     ),
     validate=validate,
     fetch=fetch,
