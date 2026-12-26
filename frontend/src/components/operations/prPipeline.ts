@@ -1051,6 +1051,19 @@ function heldStatus(pr: PrRow): UnifiedStatus {
   };
 }
 
+function checksFailingStatus(pr: PrRow): UnifiedStatus {
+  const failing = pr.failing_contexts ?? [];
+  return {
+    kind: "checks-failing",
+    label: "Checks failing",
+    reason:
+      failing.length > 0
+        ? `failing: ${formatContextNames(failing)} — push a fix`
+        : "branch CI reports a failing check — push a fix",
+    attention: "author",
+  };
+}
+
 /** Tokens about the checks themselves: while checks run, those say it better. */
 const CHECK_TOKENS: ReadonlySet<string> = new Set([
   "ci-failed",
@@ -1271,6 +1284,8 @@ function statusFromGitHub(
       };
     }
     // GitHub blocks a PR whose base is another PR's branch for its base alone.
+    // Any other hold of coord's stays unnamed here: GitHub reports an unmet
+    // requirement of its own, and that one is the author's.
     if (waitsForParent(pr)) return heldStatus(pr);
     return {
       kind: "requirements",
@@ -1287,19 +1302,10 @@ function statusFromGitHub(
     (pr.ci_lifecycle === "complete" && pr.ci_conclusion === "failure")
   ) {
     if (unstableHasFailure(pr)) {
-      const failing = pr.failing_contexts ?? [];
-      return {
-        kind: "checks-failing",
-        label: "Checks failing",
-        reason:
-          failing.length > 0
-            ? `failing: ${formatContextNames(failing)} — push a fix`
-            : "branch CI reports a failing check — push a fix",
-        attention: "author",
-      };
+      return checksFailingStatus(pr);
     }
     // Optional checks do not hold a PR back; what coord names does.
-    const hold = coordHold(pr, true);
+    const hold = coordHold(pr, hasPendingChecks(pr));
     if (hold) return hold;
     // No named failure and no aggregate failure — the non-required checks
     // are merely still running. This branch also covers the old-coord
@@ -1326,16 +1332,7 @@ function statusFromGitHub(
     const aggregateFailure =
       pr.ci_lifecycle !== "pending" && pr.ci_conclusion === "failure";
     if ((pr.failing_contexts?.length ?? 0) > 0 || aggregateFailure) {
-      const failing = pr.failing_contexts ?? [];
-      return {
-        kind: "checks-failing",
-        label: "Checks failing",
-        reason:
-          failing.length > 0
-            ? `failing: ${formatContextNames(failing)} — push a fix`
-            : "branch CI reports a failing check — push a fix",
-        attention: "author",
-      };
+      return checksFailingStatus(pr);
     }
     if (hasPendingChecks(pr)) {
       const hold = coordHold(pr, true);
@@ -1361,6 +1358,7 @@ function statusFromGitHub(
       attention: "none",
     };
   }
+  if (pr.failing_contexts?.length) return checksFailingStatus(pr);
   const hold = coordHold(pr, hasPendingChecks(pr));
   if (hold) return hold;
   return {
@@ -1678,7 +1676,7 @@ function statusOfPrRow(
   // over. A change the train skips is not ready, whatever GitHub still says.
   if (github.kind !== "ready") return github;
   if (active && isSkippedAttempt(active)) return statusFromProposal(active);
-  if (bundle && (isSkippedAttempt(bundle) || stackWaitWords(bundle))) {
+  if (bundle?.status === "queued" && !isInLine(bundle)) {
     // Coord does not say which change of the bundle is the cause, so the
     // bundle's own row carries it and this one only waits.
     return {
@@ -2322,8 +2320,9 @@ export function derivePipelineHealth(
   for (const r of rows) {
     const conflicted =
       (r.activeProposal !== null && r.activeProposal.status === "conflict") ||
-      // An attempt the train skips for its conflict: status `queued`.
-      r.status.kind === "conflict" ||
+      // An attempt the train skips for its conflict: status `queued`. Not for a
+      // bundle: only the member in conflict counts, and that one has its own row.
+      (r.members === null && r.status.kind === "conflict") ||
       GITHUB_CONFLICT_KINDS.has(r.status.kind);
     if (!conflicted) continue;
     if (r.members) {
