@@ -15,9 +15,10 @@
  *   `GET /devices/credential-overview`. When that read failed or has no row
  *   for this device the key is UNKNOWN, not "none".
  * - **Authenticate** (any runner not `live`, or any device carrying the
- *   device-scoped deny) lifts that deny immediately and records an
+ *   device-scoped deny or an expired key) lifts that deny immediately and records an
  *   authorization the runner picks up on its next refresher tick. The 202 proves only that the
- *   authorization was recorded, so the panel says *pending*, never success;
+ *   authorization was recorded, so the panel says *pending* (or *recorded*, for
+ *   a runner whose credential still works), never success;
  *   success is the posture badge turning `live` once the runner reports it.
  * - **Revoke** (any device whose deny is not set, key or no key) sets the
  *   device-scoped deny and withdraws any machine key, behind a confirmation.
@@ -142,10 +143,11 @@ export function DeviceCredentialPanel({
   onChanged,
 }: DeviceCredentialPanelProps) {
   const [authorizing, setAuthorizing] = useState(false);
-  // The click's own record, with the overview row it was made against.
+  // The click's own record, with the state it was made against.
   const [authorized, setAuthorized] = useState<{
     expires_at: string;
-    against: DeviceCredentialOverviewRow | undefined;
+    overview: DeviceCredentialOverviewRow | undefined;
+    kind: DevicePosture["credential"]["kind"];
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
@@ -157,13 +159,18 @@ export function DeviceCredentialPanel({
   // An expired key says "authenticate it again", so the button must be there
   // even while the runner's current token still reads `live`.
   const offerAuthenticate = canAuthenticate(credential, overview) || keyExpired;
-  // The click's record only bridges the gap until the overview changes; from
-  // then on the server's says whether the authorization is still waiting.
+  // The click's record only bridges the gap until the overview or the posture
+  // changes; from then on the server's says whether the authorization is still waiting.
   const pending =
-    authorized && authorized.against === overview
+    authorized &&
+    authorized.overview === overview &&
+    authorized.kind === credential.kind
       ? authorized
       : (overview?.pending_redeem ?? null);
   const showPending = isPendingLive(pending, now);
+  // The runner asks for a new credential only when its own cannot be used.
+  const stillWorks =
+    credential.kind === "live" || credential.kind === "expiring";
   // Only the server knows whether an authorization was used before it expired.
   // A revoke cancels it by expiring it, and the revoked line says that.
   const unredeemed = overview?.pending_redeem ?? null;
@@ -180,7 +187,11 @@ export function DeviceCredentialPanel({
     setActionError(null);
     try {
       const res = await authorizeDeviceRedeem(deviceId);
-      setAuthorized({ expires_at: res.expires_at, against: overview });
+      setAuthorized({
+        expires_at: res.expires_at,
+        overview,
+        kind: credential.kind,
+      });
       onChanged?.();
     } catch (err) {
       setActionError(
@@ -262,7 +273,7 @@ export function DeviceCredentialPanel({
           title={`Authorization lapses ${absoluteTime(pending.expires_at)}`}
         >
           <Clock className="w-3.5 h-3.5 shrink-0" />
-          {credential.kind === "live" ? (
+          {stillWorks ? (
             <>
               Authorization recorded — any revocation on this runner is lifted
               now. The runner uses it only if its current credential stops
