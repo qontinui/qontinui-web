@@ -86,7 +86,7 @@ async def _upsert(
         source_repo=source_repo,
         work_unit_slug=work_unit_slug,
         repos=repos or [],
-        intent_refs=intent_refs or [],
+        intent_refs=intent_refs,
         authored_at=None,
         captured_by="agent",
         change_description=change_description,
@@ -1575,6 +1575,128 @@ class TestHttpSurface:
         assert [i["id"] for i in moved_to_b.json()["items"]] == [artifact_id]
         left_a = await client.get(API_PREFIX, params={"intent_ref": "success_metric/a"})
         assert left_a.json()["total"] == 0
+
+    async def _create_cited(self, client: httpx.AsyncClient) -> tuple[dict, str]:
+        """Create a row citing ``success_metric/a``; return the same payload
+        WITHOUT the ``intent_refs`` key, and the row's id."""
+        payload = _payload(kind="diagnostic", body="stable body")
+        assert "intent_refs" not in payload
+        created = await client.post(
+            API_PREFIX, json={**payload, "intent_refs": ["success_metric/a"]}
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["artifact"]["intent_refs"] == ["success_metric/a"]
+        return payload, created.json()["artifact"]["id"]
+
+    async def _stored_and_filtered(
+        self, client: httpx.AsyncClient, artifact_id: str
+    ) -> tuple[list[str], list[str]]:
+        """The row's stored list, and the ids the ``intent_ref`` filter serves."""
+        detail = await client.get(f"{API_PREFIX}/{artifact_id}")
+        assert detail.status_code == 200, detail.text
+        listed = await client.get(API_PREFIX, params={"intent_ref": "success_metric/a"})
+        assert listed.status_code == 200, listed.text
+        return detail.json()["intent_refs"], [i["id"] for i in listed.json()["items"]]
+
+    async def test_an_upsert_without_intent_refs_keeps_the_stored_list(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """An absent key says nothing about citations, so it clears none.
+
+        The runner's scanner and its loopback write door never send the key;
+        every re-push of theirs used to empty a list another door had set.
+        """
+        payload, artifact_id = await self._create_cited(client)
+
+        again = await client.post(API_PREFIX, json=payload)
+        assert again.status_code == 200, again.text
+        assert again.json()["changed"] is False
+
+        stored, filtered = await self._stored_and_filtered(client, artifact_id)
+        assert stored == ["success_metric/a"]
+        assert filtered == [artifact_id]
+
+    async def test_a_new_version_without_intent_refs_keeps_the_stored_list(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """The same rule on the arm that appends a version."""
+        payload, artifact_id = await self._create_cited(client)
+
+        revised = await client.post(API_PREFIX, json={**payload, "body": "new body"})
+        assert revised.status_code == 200, revised.text
+        assert revised.json()["changed"] is True
+        assert revised.json()["artifact"]["current_version"] == 2
+
+        stored, filtered = await self._stored_and_filtered(client, artifact_id)
+        assert stored == ["success_metric/a"]
+        assert filtered == [artifact_id]
+
+    async def test_a_scanner_status_correction_keeps_the_stored_list(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """What a runner scan posts: a heuristic ``kind`` guess that disagrees
+        with the locked row, a moved ``status`` and no ``intent_refs``. The
+        status lands; the locked kind and the list stay."""
+        payload, artifact_id = await self._create_cited(client)
+
+        rescanned = await client.post(
+            API_PREFIX,
+            json={
+                **payload,
+                "kind": "plan",
+                "kind_is_heuristic": True,
+                "captured_by": "runner_scan",
+                "status": "shipped",
+            },
+        )
+        assert rescanned.status_code == 200, rescanned.text
+        assert rescanned.json()["changed"] is True
+        artifact = rescanned.json()["artifact"]
+        assert artifact["id"] == artifact_id
+        assert artifact["kind"] == "diagnostic"
+        assert artifact["status"] == "shipped"
+        assert artifact["current_version"] == 1
+
+        stored, filtered = await self._stored_and_filtered(client, artifact_id)
+        assert stored == ["success_metric/a"]
+        assert filtered == [artifact_id]
+
+    async def test_an_explicit_empty_intent_refs_clears_the_list(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        payload, artifact_id = await self._create_cited(client)
+
+        cleared = await client.post(API_PREFIX, json={**payload, "intent_refs": []})
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["changed"] is True
+
+        stored, filtered = await self._stored_and_filtered(client, artifact_id)
+        assert stored == []
+        assert filtered == []
+
+    async def test_a_null_intent_refs_is_refused_and_writes_nothing(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        payload, artifact_id = await self._create_cited(client)
+
+        refused = await client.post(API_PREFIX, json={**payload, "intent_refs": None})
+        assert refused.status_code == 422, refused.text
+
+        stored, filtered = await self._stored_and_filtered(client, artifact_id)
+        assert stored == ["success_metric/a"]
+        assert filtered == [artifact_id]
+
+    async def test_a_first_write_without_intent_refs_starts_empty(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        payload = _payload(kind="diagnostic", body="uncited")
+        assert "intent_refs" not in payload
+        created = await client.post(API_PREFIX, json=payload)
+        assert created.status_code == 201, created.text
+
+        detail = await client.get(f"{API_PREFIX}/{created.json()['artifact']['id']}")
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["intent_refs"] == []
 
     async def test_list_filters_over_http(self, client: httpx.AsyncClient) -> None:
         await client.post(

@@ -875,6 +875,35 @@ async def test_attributing_an_unchanged_row_does_not_report_it_as_edited(
     assert tuple(stored) == (TENANT_A, "declared", before, 1)
 
 
+async def test_attributing_an_unchanged_row_keeps_the_citations_it_omits(
+    async_db_session: AsyncSession,
+) -> None:
+    """A same-body push that only adds a tenant keeps ``intent_refs``.
+
+    This write takes the row lock and re-reads the row before it settles the
+    tenant, so it is a separate path from an ordinary unchanged re-post.
+    """
+    refs = ["success_metric/fleet-throughput"]
+    org, slug = uuid4(), _slug("heal-cited")
+    await _upsert(
+        async_db_session, org_id=org, slug=slug, body="# same", intent_refs=refs
+    )
+
+    healed, created, changed = await _upsert(
+        async_db_session,
+        org_id=org,
+        slug=slug,
+        body="# same",
+        tenant_id=TENANT_A,
+        tenant_source="declared",
+    )
+
+    assert (created, changed) == (False, False)
+    await async_db_session.refresh(healed)
+    assert (healed.tenant_id, healed.tenant_source) == (TENANT_A, "declared")
+    assert healed.intent_refs == refs
+
+
 async def test_two_tenants_with_byte_identical_copies_are_contested(
     async_db_session: AsyncSession,
 ) -> None:
