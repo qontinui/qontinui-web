@@ -380,15 +380,20 @@ class TestRefusalOrigin:
         assert REFUSAL_ORIGIN_HEADER in CORS_EXPOSE_HEADERS
 
     def test_the_header_name_is_the_literal_the_frontend_reads(self):
-        """Pinned to the same literal ``coordVerification.test.ts`` pins
-        ``REFUSAL_ORIGIN_HEADER`` to: renaming one side alone fails a test."""
-        from app.core.refusal import REFUSAL_ORIGIN_HEADER, REFUSAL_ORIGIN_WEB
+        """Pinned to the same literals ``response-headers.test.ts`` pins them
+        to: renaming one side alone fails a test."""
+        from app.core.refusal import (
+            REFUSAL_ORIGIN_HEADER,
+            REFUSAL_ORIGIN_RUNNER,
+            REFUSAL_ORIGIN_WEB,
+        )
 
         assert REFUSAL_ORIGIN_HEADER == REFUSAL_ORIGIN_HEADER_LITERAL
         assert REFUSAL_ORIGIN_WEB == "web"
+        assert REFUSAL_ORIGIN_RUNNER == "runner"
 
 
-#: The wire name both sides agree on (see ``coordVerification.test.ts``).
+#: The wire name both sides agree on (see ``response-headers.test.ts``).
 REFUSAL_ORIGIN_HEADER_LITERAL = "X-Qontinui-Refusal-Origin"
 _ALLOWED_ORIGIN = "http://localhost:3000"
 _REFUSAL_PROBE_PATH = "/_test/refusal-origin-probe"

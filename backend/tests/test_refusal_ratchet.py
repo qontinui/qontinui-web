@@ -99,7 +99,11 @@ from pathlib import Path
 #: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four
 #: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the
 #: ``services/task_run`` modules 3). A de-duplication, not a conversion.
-BASELINE = 726
+#: The latest fall, plan ``web-pages-name-the-real-cause``: six bare answers
+#: of the runner proxy in ``device_bridge_ws.py`` (a bad device header, a bad
+#: port or path, a timeout, an undecodable or oversized reply, an unreachable
+#: co-located runner) now carry a ``refusal``. A conversion.
+BASELINE = 720
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
