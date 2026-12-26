@@ -15,8 +15,13 @@ import type { PrRow } from "./mergeTypes";
 import { standsInQueue } from "./prMergeStatus";
 import { isSkippedAttempt } from "./trainAttempt";
 import { clockTime } from "./utils";
-import { MERGED_LOOKBACK_HOURS } from "./useMergePipelineData";
+import {
+  MERGED_LOOKBACK_HOURS,
+  MERGED_POLL_INTERVAL_MS,
+} from "./useMergePipelineData";
 
+/** Three missed polls: main may have moved since, so an age would be a guess. */
+const LANDED_STALE_MS = 3 * MERGED_POLL_INTERVAL_MS;
 /** How many repositories the line names. */
 const NAMED_REPOS = 3;
 const DEFAULT_BRANCHES: ReadonlySet<string> = new Set(["main", "master"]);
@@ -26,8 +31,10 @@ export interface MergeTrainLineInput {
   /** Epoch ms of the last good PR read, `null` before the first. */
   prsReadAt: number | null;
   /** The landed PRs of the last {@link MERGED_LOOKBACK_HOURS} hours, or `null`
-   *  when they have not loaded or their last read failed. */
+   *  when they have not loaded. */
   landed: readonly PrRow[] | null;
+  /** Epoch ms of the last good read of `landed`: only some tabs read it. */
+  landedReadAt: number | null;
   now?: number;
 }
 
@@ -54,6 +61,16 @@ function branchesInTrain(rows: readonly PipelineRow[]): Set<string> {
   return keys;
 }
 
+/** Branches in an attempt the train skips, multi-repo groups included. */
+function branchesSkipped(rows: readonly PipelineRow[]): Set<string> {
+  const keys = new Set<string>();
+  for (const { activeProposal } of rows) {
+    if (!activeProposal || !isSkippedAttempt(activeProposal)) continue;
+    for (const r of activeProposal.repos) keys.add(prKey(r.repo, r.branch));
+  }
+  return keys;
+}
+
 /** An attempt that ended in a conflict is on record but carries nothing. */
 const isWorking = (status: string): boolean =>
   proposalIsActive(status) &&
@@ -69,11 +86,20 @@ function hasGreenChecks(pr: PrRow): boolean {
   );
 }
 
-function isFinished(row: PipelineRow, inTrain: ReadonlySet<string>): boolean {
+function isFinished(
+  row: PipelineRow,
+  inTrain: ReadonlySet<string>,
+  skipped: ReadonlySet<string>
+): boolean {
   const { pr } = row;
   if (!pr || isMergedPr(pr) || pr.pr_state !== "open") return false;
-  if (row.activeProposal && isSkippedAttempt(row.activeProposal)) return false;
-  if (pr.merge_status === "conflicts" || pr.merge_state_status === "DIRTY") {
+  if (skipped.has(prKey(pr.repo, pr.branch))) return false;
+  if (
+    pr.merge_status === "conflicts" ||
+    pr.mergeable === false ||
+    pr.merge_state_status === "DIRTY" ||
+    pr.merge_state_status === "DRAFT"
+  ) {
     return false;
   }
   return (
@@ -107,17 +133,19 @@ export function mergeTrainLine({
   rows,
   prsReadAt,
   landed,
+  landedReadAt,
   now = Date.now(),
 }: MergeTrainLineInput): string {
   if (prsReadAt === null) return "Merge train: not read yet";
   const read = `read ${clockTime(prsReadAt)}`;
 
   const inTrain = branchesInTrain(rows);
+  const skipped = branchesSkipped(rows);
   const perRepo = new Map<string, number>();
   let finished = 0;
   let oldest = Infinity;
   for (const row of rows) {
-    if (!row.pr || !isFinished(row, inTrain)) continue;
+    if (!row.pr || !isFinished(row, inTrain, skipped)) continue;
     finished += 1;
     perRepo.set(row.repo, (perRepo.get(row.repo) ?? 0) + 1);
     const opened = row.pr.opened_at ? Date.parse(row.pr.opened_at) : NaN;
@@ -132,7 +160,12 @@ export function mergeTrainLine({
     `not in main` +
     (oldest === Infinity ? "" : `, oldest opened ${age(now - oldest)} ago`);
 
-  if (landed === null) return `${changes}. Main last moved: not read · ${read}`;
+  if (landed === null || landedReadAt === null) {
+    return `${changes}. Main last moved: not read · ${read}`;
+  }
+  if (now - landedReadAt > LANDED_STALE_MS) {
+    return `${changes}. Main last moved: not read since ${clockTime(landedReadAt)} · ${read}`;
+  }
   const moves = lastMoves(landed);
   const repos = [...perRepo]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
