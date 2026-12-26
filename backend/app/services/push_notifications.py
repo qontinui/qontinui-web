@@ -17,6 +17,7 @@ import structlog
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log_sanitizer import REDACTED_VALUE
 from app.models.push_device import PushDevice
 from app.models.workflow_event import WorkflowEvent, is_telemetry
 
@@ -158,6 +159,19 @@ def _add_error(result: PushResult, message: str) -> None:
         result.errors.append(message)
 
 
+def _without_tokens(text: str, tokens: list[str]) -> str:
+    """``text`` with every push token of ``tokens`` replaced.
+
+    Expo's error messages can quote the token, and whoever holds one can send
+    that device notifications, so an answer to a send is kept or logged only
+    through this. Call it before cutting ``text`` short: a cut token no longer
+    matches.
+    """
+    for token in sorted(filter(None, tokens), key=len, reverse=True):
+        text = text.replace(token, REDACTED_VALUE)
+    return text
+
+
 async def deactivate_push_tokens(db: AsyncSession, tokens: list[str]) -> int:
     """Set ``is_active = False`` on every still-active row for ``tokens``, in
     the caller's transaction (no commit) — Expo said the device is no longer
@@ -195,7 +209,10 @@ async def _send_chunk(
 
     ``tickets_out`` — when given, one :class:`PushTicket` per token is
     appended to it, in token order, whatever happened (a refused chunk is an
-    ``error`` ticket for each of its tokens)."""
+    ``error`` ticket for each of its tokens).
+
+    Text from Expo or the transport is kept only without its push tokens
+    (:func:`_without_tokens`)."""
 
     def refuse_all(error: str, message: str) -> None:
         if tickets_out is not None:
@@ -216,22 +233,22 @@ async def _send_chunk(
     except Exception as e:
         result.failed += len(tokens)
         refuse_all("transport", type(e).__name__)
-        _add_error(result, f"expo request failed: {type(e).__name__}: {e}")
+        reason = _without_tokens(str(e), tokens)
+        _add_error(result, f"expo request failed: {type(e).__name__}: {reason}")
         logger.warning(
-            "push_notification_send_failed", error=str(e), token_count=len(tokens)
+            "push_notification_send_failed", error=reason, token_count=len(tokens)
         )
         return
 
     if response.status_code != 200:
         result.failed += len(tokens)
-        refuse_all(f"http_{response.status_code}", response.text[:200])
-        _add_error(
-            result, f"expo answered HTTP {response.status_code}: {response.text[:200]}"
-        )
+        answer = _without_tokens(response.text, tokens)
+        refuse_all(f"http_{response.status_code}", answer[:200])
+        _add_error(result, f"expo answered HTTP {response.status_code}: {answer[:200]}")
         logger.warning(
             "push_notification_api_error",
             status=response.status_code,
-            body=response.text[:500],
+            body=answer[:500],
         )
         return
 
@@ -249,11 +266,15 @@ async def _send_chunk(
         reported = False
         for err in request_errors:
             if isinstance(err, dict):
-                _add_error(result, str(err.get("message") or err.get("code")))
+                request_error = str(err.get("message") or err.get("code"))
+                _add_error(result, _without_tokens(request_error, tokens))
                 reported = True
         if not reported:
             _add_error(result, "expo answered 200 without a ticket list")
-        logger.warning("push_notification_no_tickets", body=response.text[:500])
+        logger.warning(
+            "push_notification_no_tickets",
+            body=_without_tokens(response.text, tokens)[:500],
+        )
         return
 
     for index, token in enumerate(tokens):
@@ -280,19 +301,17 @@ async def _send_chunk(
             continue
         details = ticket.get("details")
         error_code = details.get("error") if isinstance(details, dict) else None
+        message = _without_tokens(str(ticket.get("message") or ""), tokens)
         if tickets_out is not None:
-            message = ticket.get("message")
             tickets_out.append(
                 PushTicket(
                     token=token,
                     status="error",
                     error=str(error_code) if error_code else "error",
-                    message=str(message) if message else None,
+                    message=message or None,
                 )
             )
-        _add_error(
-            result, str(ticket.get("message") or error_code or "expo ticket error")
-        )
+        _add_error(result, message or str(error_code or "expo ticket error"))
         if error_code == DEVICE_NOT_REGISTERED:
             dead_tokens.append(token)
 
