@@ -154,9 +154,9 @@ describe("labels", () => {
           eta: { queue_position: 4, queue_depth: 15 },
         })
       )
-    ).toBe("#4 of 15 in queue");
+    ).toBe("#4 of 15 in the merge train");
     expect(queueLabel(step({ action: "land_in_train", eta: null }))).toBe(
-      "queue position unknown"
+      "place in the merge train unknown"
     );
   });
 
@@ -174,7 +174,7 @@ describe("labels", () => {
     expect(etaLabel(landing("2026-12-21T14:00:00Z"), now)).toBe("due now");
     expect(etaLabel(landing("not a time"), now)).toBeNull();
     expect(queueLabel(landing("2026-12-21T15:40:00Z"), now)).toBe(
-      "#2 of 5 in queue · lands in ~40m"
+      "#2 of 5 in the merge train · lands in ~40m"
     );
   });
 

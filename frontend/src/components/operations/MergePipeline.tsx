@@ -127,6 +127,8 @@ import {
 import { useTrainHealth } from "./useTrainHealth";
 import { usePrCheckDetails } from "./usePrCheckDetails";
 import { buildRepoTrainRows, buildTrainSummary } from "./trainActivity";
+import { mergeTrainLine } from "./mergeTrainLine";
+import { standsInQueue } from "./prMergeStatus";
 import { redactSecrets } from "./mergeTypes";
 import type { BlastRadiusBlock, MergeEconomics, NextStep } from "./mergeTypes";
 import { NextStepCell, NextStepDetail } from "./NextStepView";
@@ -296,7 +298,12 @@ function PipelineHealthStrip({
   // Before the first good read these are counts of rows nobody has fetched:
   // a dash, not a 0 that would read as an idle pipeline.
   const badges: HealthBadge[] = [
-    { key: "queue", label: `queue ${loaded ? health.queueDepth : "–"}` },
+    {
+      key: "queue",
+      label: `merge train: ${loaded ? health.queueDepth : "–"} attempt${
+        loaded && health.queueDepth === 1 ? "" : "s"
+      }`,
+    },
     { key: "in-flight", label: `in flight ${loaded ? health.inFlight : "–"}` },
   ];
   if (health.needsAttention > 0) {
@@ -712,7 +719,9 @@ function RowDetail({
               nothing on this surface can join a reservation to a row. Saying
               "this PR is waiting on a migration slot" would be fabricating the
               join. */}
-          {(row.status.kind === "queued" || row.status.kind === "blocked") && (
+          {((row.status.kind === "queued" &&
+            !(row.pr && standsInQueue(row.pr))) ||
+            row.status.kind === "blocked") && (
             <p
               className="text-[11px] text-muted-foreground m-0"
               data-testid="pipeline-migration-queue-link"
@@ -956,6 +965,7 @@ export function MergePipeline() {
     mergedError,
     prsError,
     prsLoaded,
+    prsReadAt,
     mergedCount,
     economicsByRepo,
     suggestions,
@@ -1116,6 +1126,17 @@ export function MergePipeline() {
         gateTotalEvals={gateTotalEvals}
         onShowAttention={() => setFilter("attention")}
       />
+
+      <p
+        className="m-0 text-xs text-muted-foreground"
+        data-testid="merge-train-line"
+      >
+        {mergeTrainLine({
+          rows,
+          prsReadAt: loaded ? prsReadAt : null,
+          landed: mergedError === null ? mergedPrs : null,
+        })}
+      </p>
 
       {/* tabs + search (R6). The `–`-not-`0` rule lives in `<FilterTabs>`:
           pass `null` for a count nobody has fetched and the primitive renders

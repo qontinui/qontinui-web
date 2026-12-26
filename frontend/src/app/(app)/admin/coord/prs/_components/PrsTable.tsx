@@ -180,7 +180,7 @@ type MergeStateMeta = { tone: BadgeTone; label?: string; hint: string };
 const STATIC_MERGE_STATE_META = {
   CLEAN: {
     tone: "success",
-    hint: "Mergeable and all required checks pass — ready to merge.",
+    hint: "Mergeable and all required checks pass.",
   },
   // UNSTABLE deliberately absent: it has TWO honest meanings and is derived
   // per-row by `unstableMeta` below (failed non-required check vs checks

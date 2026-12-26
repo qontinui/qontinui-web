@@ -301,11 +301,11 @@ export function admissionStallKnobGate(
   return {
     key: "knob:auto_fix_admission_stall",
     title: presenting
-      ? "A responder for a stalled merge queue"
-      : "Responder knob for a stalled merge queue",
+      ? "A responder for a stalled merge train"
+      : "Responder knob for a stalled merge train",
     where: presenting
-      ? "A project setting: whether a stalled merge queue gets a responder."
-      : "Merge settings, for the whole project only: respond to a stalled merge queue.",
+      ? "A project setting: whether a stalled merge train gets a responder."
+      : "Merge settings, for the whole project only: respond to a stalled merge train.",
     whereDetail: presenting
       ? undefined
       : "rulebook_overrides → auto_fix_admission_stall (tenant only; no repository tier).",
@@ -314,8 +314,8 @@ export function admissionStallKnobGate(
       kind: "enforce",
       text: "enforce",
       title: presenting
-        ? "While it is off, a stalled merge queue gets no responder."
-        : "Coord checks it before it consults the stalled-train responder at all (gate 3): with it off, a stalled merge queue gets no responder.",
+        ? "While it is off, a stalled merge train gets no responder."
+        : "Coord checks it before it consults the stalled-train responder at all (gate 3): with it off, a stalled merge train gets no responder.",
     },
     effective,
     verdict: onOffVerdict(effective),
