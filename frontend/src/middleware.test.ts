@@ -23,9 +23,9 @@ const SOCIAL_CARD_ROUTES = [
 describe("middleware — anonymous requests", () => {
   // One plain test, not `it.each`, so it can be named exactly: it is the
   // arming test for the card routes' public-route entry.
-  it("lets an anonymous link-preview crawler fetch every social card", () => {
+  it("lets an anonymous link-preview crawler fetch every social card", async () => {
     for (const path of SOCIAL_CARD_ROUTES) {
-      const res = anonymous(path);
+      const res = await anonymous(path);
 
       expect({ path, redirect: res.headers.get("location") }).toEqual({
         path,
@@ -38,14 +38,14 @@ describe("middleware — anonymous requests", () => {
     }
   });
 
-  it("still sends an anonymous request for a protected route to /login", () => {
-    const res = anonymous("/build/workflows");
+  it("still sends an anonymous request for a protected route to /login", async () => {
+    const res = await anonymous("/build/workflows");
 
     expect(res.status).toBe(307);
     expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/login");
   });
 
-  it("keeps a lookalike of a card route gated", () => {
+  it("keeps a lookalike of a card route gated", async () => {
     // `-xg4ifa` is the suffix an `(app)` group card would be served at;
     // `opengraph-image2` is a numbered card no tree serves.
     for (const path of [
@@ -53,7 +53,7 @@ describe("middleware — anonymous requests", () => {
       "/opengraph-image-xg4ifa",
       "/twitter-image9-zzzzzz",
     ]) {
-      const res = anonymous(path);
+      const res = await anonymous(path);
 
       expect({ path, status: res.status }).toEqual({ path, status: 307 });
       expect(new URL(res.headers.get("location") ?? "").pathname).toBe(
@@ -69,16 +69,16 @@ describe("middleware — a qontinui-studio preview load", () => {
   // page must keep them on every path the middleware takes.
   const PREVIEW = "/runs/active?studio_batch=b-20261019&studio_attempt=2";
 
-  it("passes an authenticated preview through with its query intact", () => {
+  it("passes an authenticated preview through with its query intact", async () => {
     const req = new NextRequest(`https://qontinui.io${PREVIEW}`);
     req.cookies.set("access_token", "x");
-    const res = middleware(req);
+    const res = await middleware(req);
     expect(res.headers.get("location")).toBeNull();
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 
-  it("carries both params through the login bounce", () => {
-    const res = anonymous(PREVIEW);
+  it("carries both params through the login bounce", async () => {
+    const res = await anonymous(PREVIEW);
     const next = new URL(res.headers.get("location") ?? "").searchParams.get(
       "next"
     );
@@ -93,7 +93,7 @@ describe("middleware — image-slot files", () => {
   // not fall back to the next source.
   const EXTENSIONS = FORMATS.map(([, , extension]) => extension);
 
-  it("covers every format the slot reader serves", () => {
+  it("covers every format the slot reader serves", async () => {
     expect([...EXTENSIONS].sort()).toEqual([
       "avif",
       "jpg",
@@ -105,8 +105,8 @@ describe("middleware — image-slot files", () => {
 
   it.each(EXTENSIONS)(
     "lets an anonymous request for a .%s slot file through",
-    (ext) => {
-      const res = anonymous(
+    async (ext) => {
+      const res = await anonymous(
         `/image-slots/runs.active.idle.${ext}?sha=${"a".repeat(64)}`
       );
       expect(res.headers.get("location")).toBeNull();
@@ -116,7 +116,7 @@ describe("middleware — image-slot files", () => {
 
   it.each(EXTENSIONS)(
     "keeps .%s files out of the middleware altogether",
-    (ext) => {
+    async (ext) => {
       const matcher = new RegExp(`^${config.matcher[0]}$`);
       expect(matcher.test(`/image-slots/x.${ext}`)).toBe(false);
       expect(matcher.test("/runs/active")).toBe(true);
@@ -125,8 +125,8 @@ describe("middleware — image-slot files", () => {
 });
 
 describe("middleware — the login bounce's next", () => {
-  it("never emits a next that begins with more than one slash", () => {
-    const res = anonymous("//elsewhere.example/build/workflows?x=1");
+  it("never emits a next that begins with more than one slash", async () => {
+    const res = await anonymous("//elsewhere.example/build/workflows?x=1");
     const next = new URL(res.headers.get("location") ?? "").searchParams.get(
       "next"
     );
@@ -140,8 +140,8 @@ describe("middleware — a pairing link opened while signed out", () => {
   // the query included, so the callback can come back from the sign-in bounce
   // spelled `localhost`. Whatever Next does to the query, the page must still
   // be able to redirect to the runner's 127.0.0.1 address after sign-in.
-  it("still yields the runner's 127.0.0.1 callback after the login bounce", () => {
-    const res = anonymous(
+  it("still yields the runner's 127.0.0.1 callback after the login bounce", async () => {
+    const res = await anonymous(
       "/connect-runner?callback=http%3A%2F%2F127.0.0.1%3A9876%2Fauth%2Frunner-token-callback"
     );
     expect(res.status).toBe(307);

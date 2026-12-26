@@ -9,6 +9,8 @@ import hashlib
 
 from fastapi import Request
 
+from app.middleware.rate_limit import peer_address
+
 
 class DeviceFingerprintService:
     """
@@ -29,14 +31,8 @@ class DeviceFingerprintService:
         Returns:
             Dictionary containing device information
         """
-        # Get IP address (handle proxy headers)
-        ip_address = (
-            request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-            or request.headers.get("X-Real-IP", "")
-            or request.client.host
-            if request.client
-            else "unknown"
-        )
+        # The address the rate limiter derives: never one the caller chose.
+        ip_address = peer_address(request)
 
         # Get User-Agent
         user_agent = request.headers.get("User-Agent", "unknown")

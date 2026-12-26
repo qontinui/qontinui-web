@@ -284,6 +284,12 @@ class Settings(BaseSettings):
         ),
     )
 
+    # Shared with the frontend host (same variable name there). Unset, or
+    # shorter than 32 characters, the signed visitor-address header is ignored
+    # and proxied requests are keyed on the frontend host's address. See
+    # app.middleware.frontend_proxy.
+    FRONTEND_PROXY_SIGNING_KEY: str | None = Field(default=None)
+
     # Redis (for task queue) - Optional, will fall back to synchronous operations
     # Default is False for production since we don't have Redis in AWS yet
     REDIS_ENABLED: bool = Field(
