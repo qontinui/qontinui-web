@@ -237,7 +237,7 @@ export function ValidationResultsDialog({
                           className="bg-surface-canvas/50 rounded-lg p-3 border border-border-subtle"
                         >
                           <div className="flex items-center justify-between mb-2">
-                            <span className="text-sm font-medium text-white">
+                            <span className="min-w-0 text-sm font-medium text-white">
                               {workflow.workflowName}
                             </span>
                             <Button
@@ -264,7 +264,7 @@ export function ValidationResultsDialog({
                                     className="text-xs text-red-400/80 flex items-start gap-1"
                                   >
                                     <XCircle className="w-3 h-3 mt-0.5 flex-shrink-0" />
-                                    <span className="flex-1">
+                                    <span className="min-w-0 flex-1">
                                       {error.message}
                                     </span>
                                     <span className="text-text-muted text-[10px]">
@@ -286,7 +286,7 @@ export function ValidationResultsDialog({
                                     className="text-xs text-yellow-400/80 flex items-start gap-1"
                                   >
                                     <AlertTriangle className="w-3 h-3 mt-0.5 flex-shrink-0" />
-                                    <span className="flex-1">
+                                    <span className="min-w-0 flex-1">
                                       {warning.message}
                                     </span>
                                     <span className="text-text-muted text-[10px]">

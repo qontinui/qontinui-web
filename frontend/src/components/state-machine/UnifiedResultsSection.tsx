@@ -311,7 +311,7 @@ function ResultCard({
       onClick={onSelect}
     >
       <CardHeader className="pb-2">
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
             <CardTitle className="text-sm font-medium truncate">
               {result.name}

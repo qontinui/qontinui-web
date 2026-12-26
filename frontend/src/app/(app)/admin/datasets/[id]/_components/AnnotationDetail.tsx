@@ -160,7 +160,7 @@ export function AnnotationDetail({
                     }}
                   >
                     <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         <Checkbox
                           checked={selectedAnnotationIds.has(ann.id)}
                           onCheckedChange={() =>
@@ -168,7 +168,7 @@ export function AnnotationDetail({
                           }
                           onClick={(e) => e.stopPropagation()}
                         />
-                        <div className="flex-1">
+                        <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
                             <div
                               className="w-3 h-3 rounded-full"
@@ -179,7 +179,7 @@ export function AnnotationDetail({
                             <span
                               data-content-role="label"
                               data-content-label="annotation category"
-                              className="font-medium text-sm"
+                              className="min-w-0 font-medium text-sm"
                             >
                               {ann.category_name}
                             </span>

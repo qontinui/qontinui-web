@@ -235,7 +235,7 @@ function TreeNode({
           ) : (
             <Folder className="w-4 h-4 text-blue-500 flex-shrink-0" />
           )}
-          <span className="text-sm font-medium text-text-secondary dark:text-text-secondary">
+          <span className="min-w-0 text-sm font-medium text-text-secondary dark:text-text-secondary">
             {node.name}
           </span>
           {node.children && (
