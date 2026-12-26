@@ -41,8 +41,6 @@ export function ProfileForm({ user, onUpdate }: ProfileFormProps) {
   } = useForm<UpdateProfileFormData>({
     resolver: zodResolver(updateProfileFormSchema),
     defaultValues: {
-      email: user.email || "",
-      username: user.username || "",
       full_name: user.full_name || "",
       company: user.company || "",
       phone: user.phone || "",
@@ -52,8 +50,6 @@ export function ProfileForm({ user, onUpdate }: ProfileFormProps) {
   // Reset form when user data changes
   useEffect(() => {
     reset({
-      email: user.email || "",
-      username: user.username || "",
       full_name: user.full_name || "",
       company: user.company || "",
       phone: user.phone || "",
@@ -125,7 +121,7 @@ export function ProfileForm({ user, onUpdate }: ProfileFormProps) {
               </Label>
               <Input
                 id="username"
-                {...register("username")}
+                value={user.username || ""}
                 disabled
                 className="bg-surface-canvas border-border-default text-text-muted cursor-not-allowed"
                 title="Username cannot be changed"
@@ -139,14 +135,11 @@ export function ProfileForm({ user, onUpdate }: ProfileFormProps) {
               <Input
                 id="email"
                 type="email"
-                {...register("email")}
+                value={user.email || ""}
                 disabled
                 className="bg-surface-canvas border-border-default text-text-muted cursor-not-allowed"
                 title="Email cannot be changed: it is the address you sign in with"
               />
-              {errors.email && (
-                <p className="text-sm text-red-500">{errors.email.message}</p>
-              )}
             </div>
 
             <div className="space-y-2">

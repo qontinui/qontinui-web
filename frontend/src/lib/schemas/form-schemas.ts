@@ -139,18 +139,6 @@ export type UpdateProjectFormData = z.infer<typeof updateProjectFormSchema>;
 // ============================================================================
 
 export const updateProfileFormSchema = z.object({
-  email: z
-    .string()
-    .min(1, "Email is required")
-    .email("Please enter a valid email address"),
-  username: z
-    .string()
-    .min(3, "Username must be at least 3 characters")
-    .max(50, "Username must be less than 50 characters")
-    .regex(
-      /^[a-zA-Z0-9_-]+$/,
-      "Username can only contain letters, numbers, underscores, and hyphens"
-    ),
   full_name: z
     .string()
     .max(255, "Full name must be less than 255 characters")
