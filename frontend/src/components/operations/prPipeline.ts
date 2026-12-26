@@ -21,12 +21,18 @@ import {
   parseNextStep,
   type NextStepActorKind,
 } from "./nextStepStatus";
+import { blockReasonWords } from "./blockReasonWords";
 import {
   freshenStateOf,
+  IN_THE_QUEUE_WORDS,
   isFreshenPromiseToken,
-  PR_ATTENTION_BY_MERGE_STATUS,
   readBehindFreshen,
+  readMergeStatus,
+  standsInQueue,
+  STACKED_WORDS,
+  waitsForParent,
 } from "./prMergeStatus";
+import { isInLine, isSkippedAttempt, stackWaitWords } from "./trainAttempt";
 import type {
   FreshenState,
   MergeEconomics,
@@ -98,6 +104,13 @@ export type UnifiedStatusKind =
   // observed activity the hold has demonstrably not cleared — re-escalated to
   // red for an author look.
   | "behind-held-stale"
+  // Green and current, but coord names a block (its `merge_status` is a hold
+  // token), or its train waits for a stacked change. Split by who acts, like
+  // the `behind-held-*` kinds. `held-author` has no time limit, because it
+  // already asks the author; `held-waiting` expires into `held-stale`.
+  | "held-author"
+  | "held-waiting"
+  | "held-stale"
   // A `blocked` whose premise expired. "lands after the other PR" holds only
   // while the overlapping PR is actually moving; past the dwell cap the
   // overlap has demonstrably not cleared and the waiting promise is dead —
@@ -185,8 +198,12 @@ export type DwellEvidence = "measured" | "unknown";
  * |                  | or that clears without the author    |              |
  * | behind-held-none | BEHIND, held only by running CI      | no           |
  * | behind-held-stale| held-waiting so long the hold expired| YES          |
+ * | held-author      | current, held by an author-owned block| YES         |
+ * | held-waiting     | current, held by a block nobody owns | no — waits   |
+ * |                  | or that clears without the author    | (dwell-capped)|
+ * | held-stale       | held-waiting so long the hold expired| YES          |
  *
- * The three `behind-held-*` grades are not chosen here: they are
+ * The `behind-held-*` and `held-*` grades are not chosen here: they are
  * `PR_ATTENTION_BY_MERGE_STATUS[merge_status]` (./prMergeStatus.ts),
  * mapped onto the kind whose name carries that grade, so the two pages
  * cannot grade the same hold differently and this table stays a pure
@@ -218,6 +235,9 @@ export const ATTENTION_BY_KIND: Record<UnifiedStatusKind, Attention> = {
   "behind-held-waiting": "waiting",
   "behind-held-none": "none",
   "behind-held-stale": "author",
+  "held-author": "author",
+  "held-waiting": "waiting",
+  "held-stale": "author",
 };
 
 /**
@@ -272,12 +292,7 @@ export interface UnifiedStatus {
 function statusFromProposal(p: ProposalDetail): UnifiedStatus {
   switch (p.status) {
     case "queued":
-      return {
-        kind: "queued",
-        label: "Queued",
-        reason: "in line for merge processing",
-        attention: "none",
-      };
+      return statusFromQueuedProposal(p);
     case "dry-rebasing":
       return {
         kind: "rebasing",
@@ -340,6 +355,54 @@ function statusFromProposal(p: ProposalDetail): UnifiedStatus {
         attention: "none",
       };
   }
+}
+
+/**
+ * A `queued` attempt, by why the train passes over it. The two skipped forms
+ * are reached only by a row without a PR of its own (a multi-repo group, a
+ * proposal nobody opened a PR for): a PR row shows GitHub's answer instead.
+ */
+function statusFromQueuedProposal(p: ProposalDetail): UnifiedStatus {
+  if (isSkippedAttempt(p)) {
+    return p.park_reason === "draft"
+      ? {
+          kind: "draft",
+          label: "Draft",
+          reason: "the merge train skips it while a change in it is a draft",
+          attention: "none",
+        }
+      : {
+          kind: "conflict",
+          label: "Conflict",
+          reason: "the merge train skips it until its conflict is resolved",
+          attention: "author",
+        };
+  }
+  const stack = stackWaitWords(p);
+  if (stack) {
+    return {
+      kind: "held-waiting",
+      label: stack,
+      reason: "the merge train takes it once that change has landed",
+      attention: "waiting",
+    };
+  }
+  if (!isInLine(p)) {
+    // A reason this build does not know. It has no place in line that we
+    // could vouch for, so it is not promised one.
+    return {
+      kind: "held-waiting",
+      label: "Held by the merge train",
+      reason: `coord names the reason "${redactSecrets(p.park_reason)}"`,
+      attention: "waiting",
+    };
+  }
+  return {
+    kind: "queued",
+    label: "In line for the merge train",
+    reason: "waiting for its turn",
+    attention: "none",
+  };
 }
 
 /**
@@ -680,6 +743,7 @@ export const STALE_ESCALATION: Partial<
   blocked: "blocked-stale",
   "conflict-deferred": "conflict-stranded",
   "behind-held-waiting": "behind-held-stale",
+  "held-waiting": "held-stale",
 };
 
 /**
@@ -692,7 +756,8 @@ export type EscalatableKind =
   | "behind-freshening"
   | "blocked"
   | "conflict-deferred"
-  | "behind-held-waiting";
+  | "behind-held-waiting"
+  | "held-waiting";
 
 function isEscalatable(kind: UnifiedStatusKind): kind is EscalatableKind {
   return STALE_ESCALATION[kind] !== undefined;
@@ -821,6 +886,15 @@ export function escalateStaleWaiting(
           `another block — the hold has not cleared; needs an author look`,
         attention: "author",
       };
+    case "held-stale":
+      return {
+        kind: target,
+        label: "Held (stalled)",
+        reason:
+          `no observed activity for ${dur} while held (${status.label}) — ` +
+          `the hold has not cleared; needs an author look`,
+        attention: "author",
+      };
     case "conflict-stranded":
       return {
         kind: target,
@@ -919,28 +993,48 @@ const BEHIND_HELD_KIND_BY_ATTENTION: Record<Attention, UnifiedStatusKind> = {
  * D2 step 1).
  *
  * Attention is NOT decided here: it is the audited per-token grade both PR
- * pages share, `PR_ATTENTION_BY_MERGE_STATUS[token]`, falling to that table's
- * `unknown` row (the ignorance floor) for a token this build does not know.
+ * pages share, read by `readMergeStatus`, which falls to that table's
+ * `unknown` row (the ignorance floor) for a token this build does not know and
+ * turns a healthy stack amber.
  * The grade then picks the kind (`BEHIND_HELD_KIND_BY_ATTENTION`), so
  * `ATTENTION_BY_KIND[kind] === attention` holds by construction and the
  * kind-keyed badge palette paints the hold in that grade's colour family.
  */
 function behindHeldStatus(pr: PrRow, token: string): UnifiedStatus {
-  const known = Object.prototype.hasOwnProperty.call(
-    PR_ATTENTION_BY_MERGE_STATUS,
-    token
-  );
-  const attention =
-    PR_ATTENTION_BY_MERGE_STATUS[
-      (known ? token : "unknown") as keyof typeof PR_ATTENTION_BY_MERGE_STATUS
-    ];
+  const { attention } = readMergeStatus(pr);
   // Redacted like every other coord-authored sentence this module renders.
   const block = redactSecrets(pr.blocking_summary?.trim() ?? "") || token;
   return {
     kind: BEHIND_HELD_KIND_BY_ATTENTION[attention],
-    label: "Behind main — held",
+    label: waitsForParent(pr) ? STACKED_WORDS : "Behind main — held",
     reason: `behind ${pr.base_branch} — coord updates it only once this clears: ${block}`,
     attention,
+  };
+}
+
+/**
+ * A PR that is current and green while coord names a block: the words and
+ * colour both PR pages share, the merge rule in words, and how long nothing
+ * has happened on it.
+ */
+function heldStatus(pr: PrRow): UnifiedStatus {
+  const { words, attention } = readMergeStatus(pr);
+  const rule = blockReasonWords(pr.block_reason_code);
+  const summary = redactSecrets(pr.blocking_summary?.trim() ?? "");
+  const idleMs = lastActivityForMs(pr);
+  return {
+    kind: attention === "author" ? "held-author" : "held-waiting",
+    label: words.charAt(0).toUpperCase() + words.slice(1),
+    reason: [
+      rule,
+      idleMs === null
+        ? "last activity not reported"
+        : `last activity ${formatDurationShort(idleMs)} ago`,
+      summary && summary !== pr.block_reason_code && `coord: ${summary}`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    attention: attention === "author" ? "author" : "waiting",
   };
 }
 
@@ -963,11 +1057,13 @@ function behindFreshenStatus(pr: PrRow): UnifiedStatus {
 }
 
 /**
- * Status for a PR with NO active merge attempt — GitHub's view decides.
+ * Status for a PR with NO merge attempt that counts — GitHub's view decides.
  * Precedence (report §C/§7): merged (terminal, and it outranks the stale
- * pr_state a fast-forward land leaves behind) > draft > behind-main >
+ * pr_state a fast-forward land leaves behind) > draft > in the queue >
+ * behind-main >
  * hard-unmergeable > BLOCKED (itself split by cause: review demanded /
- * checks failed / checks still running) > failing checks > clean.
+ * checks failed / checks still running) > failing checks > held by coord >
+ * clean.
  *
  * `economics` (optional; default `{}`) drives CI-duration-aware conflict
  * severity — see the DIRTY branch below.
@@ -995,6 +1091,14 @@ function statusFromGitHub(
       kind: "draft",
       label: "Draft",
       reason: "parked by the author — not in the pipeline until marked ready",
+      attention: "none",
+    };
+  }
+  if (standsInQueue(pr)) {
+    return {
+      kind: "queued",
+      label: IN_THE_QUEUE_WORDS,
+      reason: "it lands with the next run that passes",
       attention: "none",
     };
   }
@@ -1052,7 +1156,7 @@ function statusFromGitHub(
         label: "Not mergeable",
         reason:
           longCi && nearFront
-            ? "conflict — blocks now (near front of land queue)"
+            ? "conflict — blocks now (near the front of the merge train)"
             : "conflict — blocks now",
         attention: "author",
       };
@@ -1072,8 +1176,8 @@ function statusFromGitHub(
         : CI_WAIT_RED_MS;
     const queuePart =
       econ?.queue_depth != null
-        ? `${econ.queue_depth} in queue`
-        : "deep in queue";
+        ? `${econ.queue_depth} in the merge train`
+        : "far back in the merge train";
     return {
       kind: "conflict-deferred",
       label: "Conflict (resolve at merge)",
@@ -1199,6 +1303,22 @@ function statusFromGitHub(
             : "checks still running — no action needed",
         attention: "none",
       };
+    }
+    // GitHub sees nothing wrong, but coord does. `ci-pending` is left out: the
+    // checks GitHub knows of have all passed, so coord's view only lags.
+    if (pr.merge_status === "ci-failed") {
+      return {
+        kind: "checks-failing",
+        label: "Checks failing",
+        reason: "coord sees a failing check — push a fix",
+        attention: "author",
+      };
+    }
+    if (
+      isBehindHoldToken(pr.merge_status) &&
+      pr.merge_status !== "ci-pending"
+    ) {
+      return heldStatus(pr);
     }
     return {
       kind: "ready",
@@ -1329,6 +1449,24 @@ const TERMINAL: ReadonlySet<ProposalStatus> = new Set(["merged", "cancelled"]);
 export function proposalIsActive(status: string | null | undefined): boolean {
   if (!status) return false;
   return !TERMINAL.has(status as ProposalStatus);
+}
+
+/**
+ * The attempt that says where the row stands with the merge train, or `null`:
+ * a skipped attempt does not, and neither does any attempt of a PR that stands
+ * in the queue before main. `PipelineRow.activeProposal` keeps the raw one.
+ */
+function countingAttempt(
+  active: ProposalDetail | null,
+  pr: PrRow | null
+): ProposalDetail | null {
+  if (active === null || isSkippedAttempt(active)) return null;
+  return pr !== null && standsInQueue(pr) ? null : active;
+}
+
+/** {@link countingAttempt} for a built row. */
+export function trainAttemptOf(row: PipelineRow): ProposalDetail | null {
+  return countingAttempt(row.activeProposal, row.pr);
 }
 
 /**
@@ -1487,6 +1625,22 @@ function earliestCreatedAt(attempts: ProposalDetail[]): string | null {
   return best;
 }
 
+/** One PR row's status: its counting attempt's, else GitHub's answer. */
+function statusOfPrRow(
+  pr: PrRow,
+  active: ProposalDetail | null,
+  counting: ProposalDetail | null,
+  economicsByRepo: Record<string, MergeEconomics>
+): UnifiedStatus {
+  if (counting && !isMergedPr(pr)) return statusFromProposal(counting);
+  const github = statusFromGitHub(pr, economicsByRepo);
+  // GitHub can lag behind the conflict (or draft) the train already tripped
+  // over. A change the train skips is not ready, whatever GitHub still says.
+  return github.kind === "ready" && active && isSkippedAttempt(active)
+    ? statusFromProposal(active)
+    : github;
+}
+
 export function buildPipelineRows(
   prs: PrRow[],
   proposals: ProposalDetail[],
@@ -1527,10 +1681,9 @@ export function buildPipelineRows(
     // unfinished work — and, once the merged tab's count came from coord, as a
     // landing the tab claimed but did not show. `statusFromGitHub` already
     // encodes "merged wins"; this just stops the proposal from pre-empting it.
+    const counting = countingAttempt(active, pr);
     const status = escalateIfStale(
-      active && !isMergedPr(pr)
-        ? statusFromProposal(active)
-        : statusFromGitHub(pr, economicsByRepo),
+      statusOfPrRow(pr, active, counting, economicsByRepo),
       pr.repo,
       pr,
       economicsByRepo
@@ -1606,7 +1759,10 @@ export function buildPipelineRows(
 
   // --- queue positions -------------------------------------------------------
   const queued = rows
-    .filter((r) => r.activeProposal?.status === "queued")
+    .filter((r) => {
+      const attempt = trainAttemptOf(r);
+      return attempt !== null && isInLine(attempt);
+    })
     .sort(
       (a, b) =>
         new Date(a.activeProposal!.created_at).getTime() -
@@ -1654,8 +1810,11 @@ const KIND_RANK: Record<UnifiedStatusKind, number> = {
   "behind-freshen-refused": 0,
   "behind-held-author": 0,
   "behind-held-stale": 0,
+  "held-author": 0,
+  "held-stale": 0,
   blocked: 1,
   "behind-held-waiting": 1,
+  "held-waiting": 1,
   // Coord said it is on it: the waiting band, not the author-blocked one.
   "behind-freshening": 1,
   // De-escalated conflict: "soon, not now" — sorts with the waiting-on-others
@@ -1695,12 +1854,12 @@ const NEXT_STEP_ACTOR_RANK: Readonly<Record<NextStepActorKind, number>> = {
  * coord's server-side next step for a row (plan
  * `2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack`, D1), or
  * `null` — absent (an older coord), malformed, a multi-repo group (no single
- * PR to read it from), or a LANDED row, whose "Merged" status coord's step
- * must not overwrite. `null` means the page's own derivation stands.
+ * PR to read it from), a LANDED row, whose "Merged" status coord's step
+ * must not overwrite, or a PR in the queue, where the step is the train's. `null` means the page's own derivation stands.
  */
 export function rowNextStep(row: PipelineRow): NextStep | null {
   if (row.members !== null || row.pr === null) return null;
-  if (row.status.kind === "merged") return null;
+  if (row.status.kind === "merged" || standsInQueue(row.pr)) return null;
   return parseNextStep(row.pr.next_step);
 }
 
@@ -1832,7 +1991,7 @@ export function matchesFilter(row: PipelineRow, f: PipelineFilter): boolean {
       // state, keying this arm on the proposal alone would file the same row
       // under both "Merged" and "In flight".
       if (row.status.kind === "merged") return false;
-      const s = row.activeProposal?.status;
+      const s = trainAttemptOf(row)?.status;
       return s !== undefined && !TERMINAL.has(s);
     }
     case "merged":
@@ -1873,7 +2032,7 @@ export interface PipelineHealth {
   headline: string;
   /** The signals behind the verdict, plain language, comma-joined. */
   detail: string;
-  /** Active (non-terminal) proposals. */
+  /** Active (non-terminal) merge attempts, without the ones the train skips. */
   queueDepth: number;
   /** Proposals past the queue: rebasing / awaiting CI / landing. */
   inFlight: number;
@@ -1973,8 +2132,8 @@ export function behindBucketOf(pr: PrRow): BehindBucket | null {
  * D4's count, one per PR. Only PR rows carry a `pr`; a multi-repo group's own
  * row has none, and each of its members has a row of its own.
  *
- * A row with an active proposal is rendered from that proposal
- * (`statusFromProposal`, the same predicate `buildPipelineRows` uses), not
+ * A row whose merge attempt counts is rendered from that attempt
+ * (`trainAttemptOf`, the same predicate `buildPipelineRows` uses), not
  * from GitHub's BEHIND, so it is not counted: the train holds it, and a
  * bucket here would contradict what its row says.
  */
@@ -1984,7 +2143,8 @@ export function deriveBehindCounts(rows: PipelineRow[]): BehindCounts {
   ) as BehindCounts;
   for (const row of rows) {
     if (!row.pr) continue;
-    if (row.activeProposal && !isMergedPr(row.pr)) continue;
+    if (trainAttemptOf(row) && !isMergedPr(row.pr)) continue;
+    if (standsInQueue(row.pr)) continue;
     const bucket = behindBucketOf(row.pr);
     if (bucket) counts[bucket] += 1;
   }
@@ -2041,12 +2201,18 @@ export const REQUEUE_CHURN_THRESHOLD = 3;
  * a full worst-case p90 runtime, amber at half); else the fleet-wide fallback
  * constants. A long-CI repo therefore no longer trips "stuck" at the global 2h
  * when its candidate runs are legitimately that long.
+ *
+ * A suggestion whose arm is `unknown` is no measurement, only a number coord
+ * had to fill in, so the page keeps its own constants.
  */
 function ciWaitThresholds(
   repo: string,
   economics: Record<string, MergeEconomics> | undefined
 ): { amberMs: number; redMs: number } {
   const econ = economicsFor(repo, economics);
+  if (econ?.suggested_stuck_threshold_arm === "unknown") {
+    return { amberMs: CI_WAIT_AMBER_MS, redMs: CI_WAIT_RED_MS };
+  }
   if (econ?.suggested_stuck_threshold_secs != null) {
     const redMs = econ.suggested_stuck_threshold_secs * 1000;
     return { amberMs: redMs / 2, redMs };
@@ -2064,7 +2230,7 @@ export function derivePipelineHealth(
   economicsByRepo: Record<string, MergeEconomics> = {}
 ): PipelineHealth {
   const active = rows
-    .map((r) => r.activeProposal)
+    .map(trainAttemptOf)
     .filter((p): p is ProposalDetail => p !== null && !TERMINAL.has(p.status));
 
   // Conflicts come from BOTH sides, for the same reason `lastMergedAt` does.
@@ -2180,7 +2346,8 @@ export function derivePipelineHealth(
     (r) =>
       r.status.kind === "needs-rebase-stale" ||
       r.status.kind === "blocked-stale" ||
-      r.status.kind === "behind-held-stale"
+      r.status.kind === "behind-held-stale" ||
+      r.status.kind === "held-stale"
   ).length;
   if (staleWaits > 0)
     authorReasons.push(
@@ -2225,7 +2392,7 @@ export function derivePipelineHealth(
     );
   else if (active.length > 0 && newestActivityAgoMs > STALL_AMBER_MS)
     amberReasons.push(
-      `queue quiet for ${formatDurationShort(newestActivityAgoMs)}`
+      `merge train quiet for ${formatDurationShort(newestActivityAgoMs)}`
     );
   if (churning) amberReasons.push("repeated requeues (leader churn)");
 

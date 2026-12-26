@@ -178,6 +178,10 @@ export const STATUS_BADGE_CLASS: Record<UnifiedStatusKind, string> = {
   "behind-held-waiting": UNKNOWN_AMBER,
   "behind-held-none": CI_YELLOW,
   "behind-held-stale": AUTHOR_RED,
+  // The same three grades on a branch that is current.
+  "held-author": AUTHOR_RED,
+  "held-waiting": UNKNOWN_AMBER,
+  "held-stale": AUTHOR_RED,
   // --- in flight / terminal, nobody is blocked → never red or amber ---------
   "awaiting-ci": CI_YELLOW,
   "checks-pending": CI_YELLOW,
@@ -212,6 +216,8 @@ export const AUTHOR_GLYPH_KINDS: ReadonlySet<UnifiedStatusKind> = new Set([
   "requirements",
   "behind-held-author",
   "behind-held-stale",
+  "held-author",
+  "held-stale",
   "behind-freshen-refused",
 ]);
 
