@@ -20,7 +20,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within, waitFor } from "@testing-library/react";
+import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { RegisteredDevice } from "@/types/runner";
@@ -747,4 +747,61 @@ describe("RegisteredDevicesList credential panel", () => {
       ).toBeNull();
     }
   );
+
+  it("keeps reading the overview after a read fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+      overviewMock.mockRejectedValueOnce(new Error("overview down"));
+      overviewMock.mockRejectedValueOnce(new Error("overview down"));
+      overviewMock.mockResolvedValue({ devices: [overviewRow(DEVICE_A)] });
+
+      renderList();
+      const panel = await panelFor(DEVICE_A);
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      const key = within(panel).getByTestId("device-machine-key");
+      expect(key).toHaveAttribute("data-machine-key-state", "unknown");
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(key).toHaveAttribute("data-machine-key-state", "none");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops saying revoked once authorized, even if the refresh fails", async () => {
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValueOnce({
+      devices: [
+        overviewRow(DEVICE_A, {
+          credential_revoked_at: "2026-09-29T00:00:00Z",
+        }),
+      ],
+    });
+    overviewMock.mockRejectedValue(new Error("overview down"));
+    authorizeMock.mockResolvedValue({
+      device_id: DEVICE_A,
+      expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    await within(panel).findByTestId("device-credential-revoked");
+    expect(within(panel).queryByTestId("device-revoke-button")).toBeNull();
+
+    await userEvent.click(
+      within(panel).getByTestId("device-authenticate-button")
+    );
+    await within(panel).findByTestId("device-authenticate-pending");
+    await waitFor(() =>
+      expect(within(panel).getByTestId("device-machine-key")).toHaveAttribute(
+        "data-machine-key-state",
+        "unknown"
+      )
+    );
+    expect(within(panel).queryByTestId("device-credential-revoked")).toBeNull();
+    expect(
+      within(panel).getByTestId("device-revoke-button")
+    ).toBeInTheDocument();
+  });
 });

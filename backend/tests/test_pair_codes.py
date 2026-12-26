@@ -266,12 +266,28 @@ async def test_sweep_expired_unredeemed(
         issued_by_user_id=test_user.id,
     )
     ancient.expires_at = datetime.now(UTC) - timedelta(hours=25)
+    just_lapsed = await pair_code_crud.mint_pair_code(
+        async_db_session,
+        tenant_id=_FIXTURE_TENANT_ID,
+        issued_by_user_id=test_user.id,
+    )
+    just_lapsed.expires_at = datetime.now(UTC) - timedelta(hours=23)
+    redeemed = await pair_code_crud.mint_pair_code(
+        async_db_session,
+        tenant_id=_FIXTURE_TENANT_ID,
+        issued_by_user_id=test_user.id,
+    )
+    redeemed.expires_at = datetime.now(UTC) - timedelta(hours=25)
+    redeemed.redeemed_at = datetime.now(UTC) - timedelta(hours=26)
     await async_db_session.flush()
+    ancient_code = ancient.code
+    kept = [fresh.code, just_lapsed.code, redeemed.code]
 
     deleted = await pair_code_crud.sweep_expired_unredeemed(async_db_session)
     assert deleted >= 1
-    survivor = await pair_code_crud.find_by_code(async_db_session, fresh.code)
-    assert survivor is not None
+    assert await pair_code_crud.find_by_code(async_db_session, ancient_code) is None
+    for code in kept:
+        assert await pair_code_crud.find_by_code(async_db_session, code) is not None
 
 
 @pytest.mark.asyncio
