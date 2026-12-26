@@ -76,11 +76,11 @@ export function TimelineTab({ transitions, onImageSelect }: TimelineTabProps) {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="font-medium text-sm">
+                        <span className="min-w-0 font-medium text-sm">
                           {transition.from_state}
                         </span>
                         <span className="text-muted-foreground">&rarr;</span>
-                        <span className="font-medium text-sm">
+                        <span className="min-w-0 font-medium text-sm">
                           {transition.to_state}
                         </span>
                       </div>
@@ -124,7 +124,7 @@ export function TimelineTab({ transitions, onImageSelect }: TimelineTabProps) {
                   {isExpanded && (
                     <div className="px-4 pb-4 space-y-3 border-t border-border">
                       <div className="grid grid-cols-2 gap-4 pt-3">
-                        <div>
+                        <div className="min-w-0">
                           <div className="text-xs text-muted-foreground mb-1">
                             From State
                           </div>
@@ -132,7 +132,7 @@ export function TimelineTab({ transitions, onImageSelect }: TimelineTabProps) {
                             {transition.from_state}
                           </div>
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="text-xs text-muted-foreground mb-1">
                             To State
                           </div>
@@ -140,7 +140,7 @@ export function TimelineTab({ transitions, onImageSelect }: TimelineTabProps) {
                             {transition.to_state}
                           </div>
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="text-xs text-muted-foreground mb-1">
                             Action Type
                           </div>
@@ -148,7 +148,7 @@ export function TimelineTab({ transitions, onImageSelect }: TimelineTabProps) {
                             {transition.action_type}
                           </div>
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="text-xs text-muted-foreground mb-1">
                             Duration
                           </div>
