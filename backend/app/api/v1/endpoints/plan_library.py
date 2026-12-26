@@ -775,11 +775,12 @@ async def reconcile_plan_status(
     and ``total`` counts the stems from this page's start.
 
     **Cost.** Coord's list is walked at most once per
-    :data:`_RECONCILE_UNITS_TTL_S` per caller identity, and
+    :data:`~app.services.plan_library.coord_probe._RECONCILE_UNITS_TTL_S` per caller identity, and
     ``work_unit_population_age_s`` states how old the walk behind this answer
     is. Axis C is always read live. Full rows are built for the page only; the
-    facets tally the rest (:func:`_tally_off_page`). Every response carries its
-    per-stage timing in a ``Server-Timing`` header, and the same numbers go to
+    facets tally the rest
+    (:func:`~app.services.plan_library.reconciliation._tally_off_page`). Every
+    response carries its per-stage timing in a ``Server-Timing`` header, and the same numbers go to
     the ``plan_library.reconciliation_timing`` log event. The document read and
     the coord walk run together, so those two stages overlap.
     """
