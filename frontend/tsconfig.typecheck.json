@@ -49,10 +49,20 @@
 // over the kinds of case is checked nowhere else (vitest does not type-check).
 // `files` entries are compiled whatever `exclude` says. The matrix census test
 // holds this entry in place.
+//
+// `jsx` is `preserve` here and `react-jsx` in tsconfig.json. Next.js 16
+// requires `react-jsx` there and rewrites any other value on every dev and
+// build run. Under `react-jsx`, JSX no longer counts as a use of `React`, so
+// `noUnusedLocals` would flag every `import React` that only JSX uses: about
+// 400 files. With `preserve`, `npm run type-check` checks what it checked on
+// Next.js 15. Phase 9 of plan
+// 2026-12-07-qontinui-web-moves-to-next-16-before-next-15-security-support-ends
+// deletes this override together with those imports.
 {
   "extends": "./tsconfig.json",
   "files": ["src/test/subspaceDetailMatrixCases.tsx"],
   "compilerOptions": {
+    "jsx": "preserve",
     "paths": {
       "@/*": ["./src/*"],
       "@cloud/*": [

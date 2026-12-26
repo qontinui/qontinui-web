@@ -61,7 +61,7 @@ describe("questions palette agrees with QUESTION_ATTENTION_BY_KIND (R3)", () => 
     // That enumeration, `ALL_QUESTION_KINDS`, is itself pinned TOTAL — but in
     // `questionStatus.ts`, not here, and the placement is load-bearing. This
     // repo type-checks no test file: `tsconfig.json` `exclude` lists
-    // `**/*.test.ts`, `tsconfig.typecheck.json` overrides only `paths`, and
+    // `**/*.test.ts`, `tsconfig.typecheck.json` does not change that list, and
     // `npm run type-check` is the only typecheck CI runs. vitest transforms
     // with esbuild and does not typecheck either. A type-level pin written in
     // THIS file would therefore fail nothing, anywhere — the hazard it is
