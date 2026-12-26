@@ -130,7 +130,7 @@ describe("isRetiredCitation", () => {
     // card reading the per-item flag alone still showed the amber badge the
     // retirement rendering exists to remove.
     expect(
-      isRetiredCitation(open("qontinui-claude-config", 257), components),
+      isRetiredCitation(open("qontinui-claude-config", 257), components)
     ).toBe(true);
   });
 
@@ -140,19 +140,19 @@ describe("isRetiredCitation", () => {
 
   it("does not retire a blocking citation", () => {
     expect(isRetiredCitation(open("qontinui-coord", 500), components)).toBe(
-      false,
+      false
     );
   });
 
   it("never retires a merged citation", () => {
     expect(isRetiredCitation(merged("qontinui-coord", 249), components)).toBe(
-      false,
+      false
     );
   });
 
   it("does not match a same-repo citation with a different number", () => {
     expect(
-      isRetiredCitation(open("qontinui-claude-config", 258), components),
+      isRetiredCitation(open("qontinui-claude-config", 258), components)
     ).toBe(false);
   });
 
@@ -167,7 +167,7 @@ describe("isRetiredCitation", () => {
     };
     expect(isRetiredCitation(numberless, components)).toBe(false);
     expect(
-      isRetiredCitation({ ...numberless, terminal_unlanded: true }, components),
+      isRetiredCitation({ ...numberless, terminal_unlanded: true }, components)
     ).toBe(true);
   });
 });

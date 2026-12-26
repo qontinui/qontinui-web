@@ -103,7 +103,7 @@ function KeyContent() {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pr-6">
           <DialogDescription>{STATUS_KEY.subtitle}</DialogDescription>
           <Provenance
-            source={words.sources.probe}
+            source={words.sources.statuses}
             asOf={silence ? silence.asOf : probe.asOf}
             persistent={silence !== null || probe.asOf !== null}
           />

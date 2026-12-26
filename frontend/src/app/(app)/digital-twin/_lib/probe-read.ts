@@ -19,7 +19,7 @@
  * An answer in which coord refused EVERY reading ({@link ProbeRead}
  * `restricted`) is an answer, not silence, so {@link probeUnread} does not
  * cover it. But no observer was read in it either, so its live-probed rows
- * resolve `unknown` as well, naming that ({@link RESTRICTED_REASON}). Each of
+ * resolve `unknown` as well, naming that (`probe.restricted`). Each of
  * their cells says `restricted`, and a refused row's own meaning — a
  * Qontinui-internal or admin-only sub-space, the others unaffected
  * (`status-presentation.ts`) — is false of an answer that refused them all.
@@ -69,7 +69,7 @@ export interface ProbeRead {
    * (`resolveSubspaces`). While the probe holds no reading, every
    * live-probed row is `unknown`, with the reason; so is every one while
    * coord refuses every reading (`restricted`), with
-   * {@link RESTRICTED_REASON}.
+   * `probe.restricted`.
    */
   readonly rows: readonly ResolvedSubspace[];
   /** The probe failed and no earlier answer is held. */
@@ -130,15 +130,6 @@ export interface ProbeSilence {
   /** Epoch ms of that attempt, or `null` when its time is unknown. */
   readonly asOf: number | null;
 }
-
-/**
- * Why a twin's live readings are missing when coord refused every one of
- * them (`restricted`): the reason its probe figures give (`twin-aspects.ts`),
- * its live-probed parts carry ({@link probeReadOf}), and the views' access
- * notice gives while presenting (`TwinAccessRestricted`). True whatever made
- * coord refuse them all.
- */
-export const RESTRICTED_REASON = operatorWords.probe.restricted;
 
 /**
  * Why a probe answer flagged `degraded` holds no reading, or `null` when the
@@ -222,7 +213,7 @@ const at = (ms: number): number | null => (ms > 0 ? ms : null);
  * The probe query, joined with coord's catalog, as the views read it. While
  * the probe holds no reading ({@link probeUnread}) its rows carry that, so no
  * view can draw a status or a count from a stand-in cell. While coord refuses
- * every reading, its rows carry {@link RESTRICTED_REASON}, so no part claims
+ * every reading, its rows carry `probe.restricted`, so no part claims
  * the reason a refusal of that part alone would have.
  */
 export function probeReadOf(

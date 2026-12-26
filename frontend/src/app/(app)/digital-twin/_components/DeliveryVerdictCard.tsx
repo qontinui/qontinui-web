@@ -28,7 +28,7 @@ import { isRetiredCitation } from "../_lib/delivery-citations";
 import { RETAINED_LEAD } from "../_lib/drawer-reading";
 import { failureTail } from "../_lib/failure-text";
 import { presentedPlanStatus } from "../_lib/twin-plans";
-import { summarizeVerdict } from "../_lib/verdict-formatter";
+import { summarizeVerdict, syncRead } from "../_lib/verdict-formatter";
 import {
   formatRatio,
   formatReadingAge,
@@ -86,6 +86,7 @@ const BADGE_STYLE: Readonly<Record<DeliveryOutcome, string>> = {
   disagreement: "bg-red-500/15 text-red-600 dark:text-red-400",
   diverged: "bg-red-500/15 text-red-600 dark:text-red-400",
   unknown: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
+  "not-on-record": "bg-sky-500/15 text-sky-600 dark:text-sky-400",
   unclassified: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400",
 };
 
@@ -166,7 +167,8 @@ function PrRow({ pr, retired }: { pr: DeliveryPr; retired: boolean }) {
   // A repository name may be a client's: it renders, and keeps its outbound
   // link (whose URL names it), only when the lens can clear it.
   const repoShown =
-    !presenting || redactionVerdict({ text: pr.repo, repo: pr.repo }, scope).show;
+    !presenting ||
+    redactionVerdict({ text: pr.repo, repo: pr.repo }, scope).show;
   const dotClass = merged
     ? "bg-emerald-500"
     : retired
@@ -221,7 +223,7 @@ function PrRow({ pr, retired }: { pr: DeliveryPr; retired: boolean }) {
 }
 
 function EnvRow({ env }: { env: DeliveryEnv }) {
-  const inSync = env.in_sync === true;
+  const synced = syncRead(env.in_sync, env.drift_class, env.deployed_sha);
   const redact = useRedactor();
   const words = useTwinWords();
   // A deploy target may be named for a client, so — like a cited PR's
@@ -233,7 +235,7 @@ function EnvRow({ env }: { env: DeliveryEnv }) {
         repo: env.repo,
         descriptor: {
           kind: words.delivery.targetKind,
-          status: words.delivery.targetState(env.in_sync),
+          status: words.delivery.targetState(synced),
         },
       })
     : null;
@@ -241,7 +243,7 @@ function EnvRow({ env }: { env: DeliveryEnv }) {
     <li className="flex items-center justify-between gap-2 py-1 text-sm">
       <span className="flex min-w-0 items-center gap-2">
         <span
-          className={`size-2 shrink-0 rounded-full ${inSync ? "bg-emerald-500" : "bg-amber-500"}`}
+          className={`size-2 shrink-0 rounded-full ${synced === true ? "bg-emerald-500" : "bg-amber-500"}`}
         />
         <span
           className="truncate font-mono text-xs"
@@ -252,7 +254,7 @@ function EnvRow({ env }: { env: DeliveryEnv }) {
         </span>
       </span>
       <span className="shrink-0 text-xs text-muted-foreground">
-        {words.delivery.targetClass(env.drift_class, env.in_sync)}
+        {words.delivery.targetClass(env.drift_class, synced)}
         {env.observed_age_seconds !== null
           ? ` · ${formatStalenessWhenRead(env.observed_age_seconds, words)}`
           : ""}
@@ -363,8 +365,7 @@ export function DeliveryVerdictCard() {
 
       {isLoading && (
         <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-3.5 animate-spin" />{" "}
-          {words.delivery.loading}
+          <Loader2 className="size-3.5 animate-spin" /> {words.delivery.loading}
         </p>
       )}
 
@@ -404,8 +405,11 @@ export function DeliveryVerdictCard() {
                 {subclass}
               </span>
             )}
+            {/* Where nothing was read, an age would date no data. */}
             <span className="ml-auto text-xs text-muted-foreground">
-              {formatStalenessWhenRead(verdict.staleness_seconds, words)}
+              {presenting && verdict.coverage === 0
+                ? null
+                : formatStalenessWhenRead(verdict.staleness_seconds, words)}
             </span>
             <Provenance
               source={words.sources.delivery}
@@ -464,12 +468,21 @@ export function DeliveryVerdictCard() {
               }
             />
             <Fact label="Coverage" value={formatRatio(verdict.coverage)} />
-            <Fact label={labels.credibility} value={formatRatio(verdict.credibility)} />
+            <Fact
+              label={labels.credibility}
+              value={words.reading.trustFact(
+                formatRatio(verdict.credibility),
+                verdict.coverage
+              )}
+            />
             <Fact
               label={labels.age}
-              value={formatReadingAge(
-                readingAge(verdict.staleness_seconds, "verdict_wrapper"),
-                words
+              value={words.reading.ageFact(
+                formatReadingAge(
+                  readingAge(verdict.staleness_seconds, "verdict_wrapper"),
+                  words
+                ),
+                verdict.coverage
               )}
             />
             {/* "Data source", not "Source": beside the provenance chip,

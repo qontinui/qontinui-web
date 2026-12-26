@@ -45,6 +45,20 @@ export interface SummaryOptions {
   readonly opening?: string | null;
 }
 
+/**
+ * Whether a target runs what was declared, or `null` where nobody could read
+ * it. coord sends such a target as `in_sync: false`, either with the class
+ * `unknown` or, for a website, with another class and no `deployed_sha`.
+ */
+export function syncRead(
+  inSync: boolean | null,
+  driftClass: string | null | undefined,
+  deployedSha?: unknown
+): boolean | null {
+  const unread = inSync === false && deployedSha === null;
+  return unread || driftClass === "unknown" ? null : inSync;
+}
+
 /** One short instance-specific clause when the components shape is known. */
 function instanceClause(
   verdict: DriftVerdict,
@@ -60,7 +74,10 @@ function instanceClause(
       const target = comp.target ?? comp.surface;
       const inSync = comp.in_sync;
       if (target !== undefined && typeof inSync === "boolean") {
-        return words.verdict.release(String(target), inSync);
+        return words.verdict.release(
+          String(target),
+          syncRead(inSync, verdict.drift_class, comp.deployed_sha)
+        );
       }
       return null;
     }
@@ -100,9 +117,10 @@ function instanceClause(
       const delivered = comp.all_merged;
       if (counts.total === 0) {
         // An empty list beside an error was not read: that is not "none".
-        if (comp.error && words.delivery.citationsUnread !== null) {
-          return words.delivery.citationsUnread;
-        }
+        const unread = comp.error
+          ? words.delivery.citationsUnread(String(comp.error))
+          : null;
+        if (unread !== null) return unread;
         return status !== null
           ? `${statusLabel} “${status}”; ${words.delivery.noneCitedClause}.`
           : words.delivery.noneCited(anchorKind);
@@ -167,6 +185,7 @@ function trustSentence(
 ): string {
   return words.verdict.trust({
     coverage: ratioOrNull(verdict.coverage),
+    nothingRead: verdict.coverage === 0,
     credibility: ratioOrNull(verdict.credibility),
     age: age === null ? null : formatReadingAge(age, words),
     // An envelope door's age dates its worst bucket, not the whole answer.
@@ -192,6 +211,21 @@ function fact(
   return [{ label, value, ...(unknownReason ? { unknownReason } : {}) }];
 }
 
+/** The classes that claim nothing is wrong. */
+const CLEAN_CLASSES = new Set(["none", "ok", "in_sync"]);
+
+/**
+ * What a verdict says of its part. A clean class over a coverage of 0 found
+ * nothing wrong because it read nothing (coord's config answer starts from
+ * empty lists), so it is unknown. An unhappy class stands: it was found.
+ */
+function verdictState(verdict: DriftVerdict, words: TwinWords): string {
+  return ratioOf(verdict.coverage) === 0 &&
+    CLEAN_CLASSES.has(verdict.drift_class ?? "")
+    ? words.verdict.nothingRead
+    : words.verdict.drift(verdict.drift_class, verdict.drift_subclass);
+}
+
 export function summarizeVerdict(
   subspaceId: string,
   verdict: DriftVerdict,
@@ -204,7 +238,7 @@ export function summarizeVerdict(
 
   const sentences = [
     options.opening ??
-      words.verdict.headline(name, words.verdict.drift(verdict.drift_class)),
+      words.verdict.headline(name, verdictState(verdict, words)),
     trustSentence(verdict, age, options.doorShape, words),
   ];
   const extra = instanceClause(verdict, options, words);
@@ -214,12 +248,23 @@ export function summarizeVerdict(
   const facts = [
     ...fact(labels.drift, verdict.drift_class ?? "—"),
     ...fact("Coverage", formatRatio(verdict.coverage)),
-    ...fact(labels.credibility, formatRatio(verdict.credibility)),
+    ...fact(
+      labels.credibility,
+      words.reading.trustFact(
+        formatRatio(verdict.credibility),
+        verdict.coverage
+      )
+    ),
     ...fact(
       labels.age,
-      datesWorstBucket(age, options.doorShape)
-        ? words.reading.bucketAgeFact(ageText)
-        : ageText,
+      age === null
+        ? ageText
+        : words.reading.ageFact(
+            datesWorstBucket(age, options.doorShape)
+              ? words.reading.bucketAgeFact(ageText)
+              : ageText,
+            verdict.coverage
+          ),
       age === null ? words.reading.ageUnserved : undefined
     ),
     ...fact(labels.source, verdict.provenance ?? UNKNOWN_SOURCE),

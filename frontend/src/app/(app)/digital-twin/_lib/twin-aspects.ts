@@ -16,7 +16,7 @@
  * A twin with no live-probed part has no probe figure at all: its observed,
  * coverage and staleness are UNKNOWN because nothing in it is probed live,
  * whatever the probe holds — an answer, a refusal of every reading, or no
- * reading at all ({@link NOT_PROBED_REASON}), as the Lifecycle view says of a
+ * reading at all (`figures.notProbed`), as the Lifecycle view says of a
  * stage nothing probes. Which parts are live-probed is coord's catalog's to
  * say; with that catalog unread, the manifest's `snapshot` rows and the rows
  * the probe's answer has a cell for stand in for it (`resolve.ts`), so the
@@ -171,9 +171,6 @@ export const FIDELITY_KEYS: readonly FidelityKey[] = [
   "honesty",
 ];
 
-/** Where a figure comes from, in the reader's words (the provenance source). */
-export const FIDELITY_SOURCE = operatorWords.sources;
-
 /**
  * The aspects whose Observed, Coverage and Staleness figures the live probe's
  * answer decides, in display order. Only the twins read from the probe can
@@ -183,7 +180,7 @@ export const FIDELITY_SOURCE = operatorWords.sources;
  * coord's catalog's to say while the page holds it (`declared`):
  * - Under the catalog: the twins with a part it declares. A twin with none
  *   shows its figures as UNKNOWN because nothing in it is probed live
- *   ({@link NOT_PROBED_REASON}), which the catalog says and no probe answer
+ *   (`figures.notProbed`), which the catalog says and no probe answer
  *   does, so it is not one.
  * - With the catalog unread: every twin. The manifest's `snapshot` rows and
  *   the rows the answer has a cell for are then the live-probed ones, so the
@@ -243,15 +240,6 @@ export type FidelityFigure =
       readonly state: "loading";
       readonly source: string;
     };
-
-/**
- * The reason a twin with no live-probed part has no probe figure: there is
- * nothing in it to read live, whatever coord answers or refuses.
- */
-export const NOT_PROBED_REASON = operatorWords.figures.notProbed;
-
-/** The reason the self-check is missing for a workspace coord does not show it to (a 403). */
-export const SELF_CHECK_INTERNAL_REASON = operatorWords.selfCheck.internal;
 
 /** The twin-fidelity report query, with its timestamps. */
 export interface ReportRead extends FidelityQueryState {
@@ -586,8 +574,6 @@ export interface AppTwinRead {
   /** The state graph of the runner's own interface (`apps/qontinui-runner/spec/graph`). */
   readonly graph: RelayRead<SpecGraphResponse>;
 }
-
-export const NO_RUNNER_REASON = operatorWords.figures.noRunner;
 
 const at = (ms: number): number | null => (ms > 0 ? ms : null);
 

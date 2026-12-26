@@ -306,7 +306,7 @@ export const PRESENTED_PARTS: Readonly<Record<string, PartWords>> = {
   arch: {
     name: "Architecture layers",
     sentence:
-      "Which layer each piece of code belongs to, as judged by a model. Advice only.",
+      "Which layer each piece of code belongs to, as judged by an AI model. Advice only.",
   },
   layering: {
     name: "Layer violations",
@@ -315,7 +315,7 @@ export const PRESENTED_PARTS: Readonly<Record<string, PartWords>> = {
   domain: {
     name: "Business areas",
     sentence:
-      "Which business area each piece of code serves, as judged by a model. Advice only.",
+      "Which business area each piece of code serves, as judged by an AI model. Advice only.",
   },
   test: {
     name: "Test history",

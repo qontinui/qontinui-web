@@ -76,16 +76,14 @@ vi.mock("@qontinui/ui-bridge/react", () => ({
 }));
 
 import { manifest } from "../_lib/resolve";
-import {
-  COUNT_FILLS,
-  RESTRICTED_COUNT_MEANING,
-} from "../_lib/status-presentation";
+import { COUNT_FILLS } from "../_lib/status-presentation";
 import {
   MANIFEST_SNAPSHOT_IDS,
   catalogDeclaring,
   outboundEnvelope,
 } from "../_lib/test-catalog";
 import { CoverageMatrix } from "./CoverageMatrix";
+import { operatorWords } from "../_lib/words/operator";
 
 const SNAPSHOT_IDS = manifest.subspaces
   .filter((s) => s.query_kind === "snapshot")
@@ -317,8 +315,7 @@ describe("CoverageMatrix names what its live count leaves out", () => {
   });
 
   describe("how many sub-spaces have no live probe", () => {
-    const NOT_LIVE =
-      /sub-spaces have no live probe here|parts are not read live here/;
+    const NOT_LIVE = /parts are not read live here/;
     const present = () =>
       renderInPresentationMode(<CoverageMatrix />, {
         uiBridge: {
@@ -331,7 +328,7 @@ describe("CoverageMatrix names what its live count leaves out", () => {
     it("is said beside the count while presenting", () => {
       present();
       expect(live()).toHaveTextContent(
-        "read live and answering, in this workspace; 52 of 70 parts are not read live here"
+        "parts asked live gave a reading; 52 of 70 parts are not read live here"
       );
     });
 
@@ -413,7 +410,7 @@ describe("CoverageMatrix per-cell access", () => {
     // A counted refusal carries the refusal's meaning.
     expect(screen.getByTestId("digital-twin-gauge-notes")).toHaveAttribute(
       "title",
-      RESTRICTED_COUNT_MEANING
+      operatorWords.matrix.restrictedMeaning
     );
     // The operator's other cells stay live beside it.
     expect(screen.getByTestId("digital-twin-cell-memory")).toHaveTextContent(
@@ -981,7 +978,7 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
         reason:
           "Coord's live probe could not be made: coord's catalog of live probes could not be read.",
         plain:
-          "The live reading could not be made: its list of live readings could not be fetched",
+          "The live reading could not be made: the list of live readings could not be fetched",
       },
     ];
 

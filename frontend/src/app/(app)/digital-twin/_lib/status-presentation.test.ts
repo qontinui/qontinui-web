@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { UNKNOWN_AMBER } from "@/components/console/statusRow";
 import { manifest } from "./resolve";
 import {
-  RESTRICTED_COUNT_MEANING,
   STATUS_STYLES,
   formatAgeWhenRead,
   formatRatio,
@@ -13,6 +12,7 @@ import {
   presentStatus,
   readingAge,
 } from "./status-presentation";
+import { operatorWords } from "./words/operator";
 
 describe("presentStatus", () => {
   it("sends a row to Ask the Twin only when Ask the Twin can call its tool", () => {
@@ -320,7 +320,9 @@ describe("STATUS_STYLES.restricted", () => {
   });
 
   it("gives the gauge's restricted count a plural tooltip", () => {
-    expect(RESTRICTED_COUNT_MEANING).toContain("these sub-spaces");
+    expect(operatorWords.matrix.restrictedMeaning).toContain(
+      "these sub-spaces"
+    );
   });
 });
 

@@ -302,7 +302,7 @@ function TwinCounts({
         <p className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground">
           <UnknownBadge />
           <span>
-            {words.lifecycle.liveCount} · {claims}
+            {words.lifecycle.liveCountUnknown} · {claims}
           </span>
         </p>
         <p className="text-[11px] text-muted-foreground">

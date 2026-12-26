@@ -579,10 +579,6 @@ describe("a part's drawer while presenting holds no internal word", () => {
     "in_place",
     "active_negation",
     "benign_add",
-    "stale",
-    "rolled_back",
-    "degraded",
-    "unavailable",
     "unknown",
     "a_class_added_later",
     undefined,
@@ -696,6 +692,24 @@ describe("a failure while presenting is told in no internal word", () => {
     arrange();
     present();
     await readProbeViews(where);
+  });
+
+  it("calls a catalogue that was never read unread, not empty", () => {
+    state.catalog = unmade();
+    present();
+    openTab("Completeness");
+    expect(document.body).toHaveTextContent(
+      "The list has not been read, and no reading is under way."
+    );
+    expect(document.body).not.toHaveTextContent("No part was reported");
+  });
+
+  it("dates every part's status, saying which were not read", () => {
+    present();
+    fireEvent.click(screen.getByTestId("digital-twin-open-index"));
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "source: the coordination service's live reading and, for the parts it does not read, this page's own list"
+    );
   });
 
   it.each([1, 2])(
@@ -874,7 +888,7 @@ describe("a delivery lookup while presenting holds no internal word", () => {
     repo: "qontinui/qontinui-coord",
     in_sync,
     lag_seconds: null,
-    drift_class: "deploy:lag_behind",
+    drift_class: "pending",
     deployed_sha: null,
     observed_age_seconds: 90,
   });

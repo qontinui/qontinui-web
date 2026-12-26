@@ -272,7 +272,7 @@ const graded = (
 const FOUND_FULL =
   "found this observer answering with full coverage for this tenant.";
 const FOUND_BLIND =
-  "found this observer answering but observing nothing here: disabled, unconfigured, or unable to read its source.";
+  "found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read its source.";
 /**
  * What a reading's envelope says of its age: the age its door served, or
  * UNKNOWN on the ignorance floor, with why, where none was served.
@@ -287,13 +287,14 @@ const UNSERVED: Freshness = {
 };
 
 const PLAIN_LIVE = {
-  label: "Live",
-  finding: "Read live, and the reading covered all of this part.",
+  label: "Read in full",
+  finding:
+    "It gave a reading, and the reading covered all, or nearly all, of this part.",
 };
 const PLAIN_BLIND = {
-  label: "No data seen",
+  label: "No clear reading",
   finding:
-    "This part was asked, but gave no data. It may be switched off, not set up, or unable to read its source.",
+    "This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read its source.",
 };
 const PLAIN_UNSERVED: Freshness = {
   unknown: "The reading came without its age.",
@@ -315,8 +316,9 @@ const PARTIAL = graded(
   "found this observer answering, but with some dimensions unconfigured (coverage below 100%).",
   verdictMetrics(0.6),
   {
-    label: "Live, incomplete",
-    finding: "Read live, but the reading did not cover all of this part.",
+    label: "Read in part",
+    finding:
+      "It gave a reading, but the reading did not cover all of this part.",
   }
 );
 /** The backend's partial for an answer that carried no coverage to grade. */
@@ -327,8 +329,9 @@ const PARTIAL_UNGRADED = graded(
   "found this observer answering, with no coverage in its answer to grade.",
   verdictMetrics(null),
   {
-    label: "Live, incomplete",
-    finding: "Read live, but the reading did not say how much it covered.",
+    label: "Read in part",
+    finding:
+      "It gave a reading, but the reading did not say how much it covered.",
   }
 );
 const BLIND = graded(
@@ -391,7 +394,7 @@ const OUTBOUND_BLIND = graded(
   {
     ...PLAIN_BLIND,
     envelopeProse:
-      "Outside services: unknown, it could not be read for this workspace. The reading covered 0% of it, with a trust rating of 95%; the reading came without its age, so its age is UNKNOWN.",
+      "Outside services: unknown, this reading does not settle it. The reading covered 0% of it, so it has no trust rating; the reading came without its age, so its age is UNKNOWN.",
     envelopeFreshness: PLAIN_UNSERVED,
   },
   {
@@ -408,9 +411,9 @@ const SERVED: Answer = {
   cell: (id) => ({ id, status: "served", door_shape: "report" }),
   notAReading: false,
   plain: {
-    label: "Live, ungraded",
+    label: "Read, not scored",
     finding:
-      "Answered live with a report this page does not score. It says neither that the part is healthy nor that it is broken.",
+      "It answered with a report this page does not score. It says neither that the part is healthy nor that it is broken.",
   },
 };
 const RESTRICTED: Answer = {
@@ -666,7 +669,7 @@ function probeArms(door: Door): ProbeArm[] {
       reason:
         "Coord's live probe could not be made: coord's catalog of live probes could not be read",
       plainReason:
-        "The live reading could not be made: its list of live readings could not be fetched",
+        "The live reading could not be made: the list of live readings could not be fetched",
       statusAge: FAIL_AGE,
       online: null,
       arrange: (_id, now) =>
@@ -1123,7 +1126,7 @@ function ownSilence(
         : "This drawer's own read of the observer is in flight…";
     case "empty":
       return presenting
-        ? "This panel's own reading came back empty."
+        ? "This panel's own reading came back in a form this page cannot sum up."
         : `This drawer's own read of the observer answered with no ${noun}.`;
   }
 }
@@ -1170,11 +1173,16 @@ function expectedSummary(cell: Cell): SummaryExpectation | null {
       : cell.shape === "verdict_wrapper"
         ? "verdict"
         : "verdict or report";
+  // Only an answer of the probe's, current or kept, makes the Status a reading.
+  const { answer } = cell.probe;
+  const statusWasRead = answer !== undefined && answer.status !== "error";
   // Named as the drawer's own read, never left to guess beside the Status.
   const failure: [string, string] = [
     "digital-twin-drawer-read-error",
     presenting
-      ? "This panel's own reading failed (the service reported an error). The status below comes from another reading."
+      ? `The details for this panel could not be loaded (the service reported an error).${
+          statusWasRead ? " The status below was read separately." : ""
+        }`
       : `This drawer's own read of the live ${noun} failed: GET /api/v1/digital-twin/subspace/${cell.door}/raw failed: 502 - upstream.`,
   ];
   const kind = ownReading(cell);
@@ -1415,9 +1423,9 @@ const CLAIMS = [
     meaning:
       "Built — a coord tool answers it; ask it in Ask the Twin (Completeness tab). Not probed on this page.",
     plain: {
-      label: "Built, not read",
+      label: "Not asked here",
       meaning:
-        "Built to answer when an operator or an agent asks. This page did not ask, so its state now is not known here.",
+        "Listed as answering when an operator or an agent asks. This page did not ask, so its state is not known here.",
     },
   },
   {
@@ -1425,8 +1433,9 @@ const CLAIMS = [
     label: "Not built",
     meaning: "Enumerated in the taxonomy but no observer exists yet.",
     plain: {
-      label: "Not built",
-      meaning: "Known to be missing. Nothing has been built for it yet.",
+      label: "Not watched yet",
+      meaning:
+        "The twin cannot read this part yet. This says nothing about the part itself.",
     },
   },
 ] as const;

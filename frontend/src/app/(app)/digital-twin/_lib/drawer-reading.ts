@@ -36,6 +36,7 @@ import { failureTail, statusSuffix } from "./failure-text";
 import type { ProbeAttempt } from "./probe-read";
 import { probeAnswered } from "./resolve";
 import type {
+  CellStatus,
   DoorShape,
   DriftVerdict,
   RawVerdictResponse,
@@ -181,15 +182,6 @@ export function ownReadAnswered(own: OwnRead): boolean {
   return own.kind === "answered" && own.reading !== null;
 }
 
-/** Who read a reading, as its Provenance chip names the source. */
-export const DRAWER_READ_SOURCE = operatorWords.sources.drawer;
-
-/** The envelope heading of a reading the latest read returned. */
-export const LIVE_ENVELOPE_HEADING = operatorWords.drawer.liveEnvelope;
-
-/** The envelope heading of a reading kept after the latest read failed. */
-export const RETAINED_ENVELOPE_HEADING = operatorWords.drawer.retainedEnvelope;
-
 /** What introduces a retained reading, after the failure that left it so. */
 export const RETAINED_LEAD = "As last read, before that failure:";
 
@@ -286,6 +278,15 @@ function reportReading(
   };
 }
 
+/** The statuses that rest on an answer the probe gave, current or kept. */
+const PROBE_ANSWERS: ReadonlySet<CellStatus> = new Set<CellStatus>([
+  "implemented",
+  "partial",
+  "served",
+  "blind",
+  "restricted",
+]);
+
 /** The Summary of a row the drawer reads itself. */
 function ownReadSummary(
   row: ResolvedSubspace,
@@ -304,7 +305,11 @@ function ownReadSummary(
   const failure = (error: unknown): DrawerLine => ({
     kind: "read-error",
     // The message quotes the upstream body: the operator's alone.
-    text: words.drawer.ownFailed(noun, failureTail(error, presenting)),
+    text: words.drawer.ownFailed(
+      noun,
+      failureTail(error, presenting),
+      PROBE_ANSWERS.has(row.cellStatus)
+    ),
   });
   switch (own.kind) {
     case "unmade":

@@ -69,6 +69,7 @@ export type DeliveryOutcome =
   | "disagreement"
   | "diverged"
   | "unknown"
+  | "not-on-record"
   | "unclassified";
 
 /** A line with an optional code-styled list in the middle. */
@@ -124,10 +125,14 @@ export interface TwinWords {
     /** An age that dates one bucket of the answer, not all of it. */
     bucketAge(ageWhenRead: string): string;
     bucketAgeFact(age: string): string;
+    /** An age beside a coverage of 0 would date no data. */
+    ageFact(age: string, coverage: number | null | undefined): string;
     readonly bucketAgeTitle: string;
     coverage(ratio: string): string;
     readonly coverageTitle: string;
-    trust(ratio: string): string;
+    /** A rating of a reading that covered nothing would vouch for no data. */
+    trust(ratio: string, coverage: number | null | undefined): string;
+    trustFact(ratio: string, coverage: number | null | undefined): string;
     readonly trustTitle: string;
   };
 
@@ -150,6 +155,8 @@ export interface TwinWords {
   /** Who made a reading: every "source: …" chip. */
   readonly sources: {
     readonly probe: string;
+    /** Every part's status: the probe's, or the manifest's claim. */
+    readonly statuses: string;
     readonly selfCheck: string;
     readonly appRegistry: string;
     readonly appModels: string;
@@ -202,6 +209,8 @@ export interface TwinWords {
     readonly segments: Readonly<Record<SegmentKey, string>>;
     /** The live count's label, at a stage and on a twin's card. */
     readonly liveCount: string;
+    /** What follows the UNKNOWN badge on a twin's card. */
+    readonly liveCountUnknown: string;
     readonly probing: string;
     twinLive(live: number, graded: number): string;
     readonly twinNoneProbed: string;
@@ -294,8 +303,11 @@ export interface TwinWords {
     readonly report: string;
     /** Follows `report` where the report itself is shown below it. */
     readonly reportBelow: string;
-    /** `noun` is what the door answers with. */
-    ownFailed(noun: string, tail: string): string;
+    /**
+     * `noun` is what the door answers with; `statusRead` is whether the Status
+     * below holds an answer of the probe's.
+     */
+    ownFailed(noun: string, tail: string, statusRead: boolean): string;
     ownUnanswered(online: boolean): string;
     readonly ownInFlight: string;
     ownEmpty(noun: string): string;
@@ -306,18 +318,24 @@ export interface TwinWords {
 
   /** A verdict in sentences and facts. */
   readonly verdict: {
-    drift(driftClass: string | undefined): string;
+    /** `subclass` names the cause where the class is a general one. */
+    drift(driftClass: string | undefined, subclass?: string | null): string;
+    /** The headline's state for a clean class over a coverage of 0. */
+    readonly nothingRead: string;
     headline(name: string, drift: string): string;
     /** `null` is a figure the verdict did not carry. */
     trust(input: {
       readonly coverage: string | null;
+      /** The coverage is exactly 0: there is no data to rate. */
+      readonly nothingRead: boolean;
       readonly credibility: string | null;
       readonly age: string | null;
       /** The age is that of one bucket. */
       readonly bucket: boolean;
       readonly provenance: string;
     }): string;
-    release(target: string, inSync: boolean): string;
+    /** `inSync` is `null` where the target could not be read. */
+    release(target: string, inSync: boolean | null): string;
     schemaHead(head: string): string | null;
     ecosystems(names: string): string | null;
     /** `null` where the fact is a code this reader is not shown. */
@@ -347,7 +365,7 @@ export interface TwinWords {
     cited(count: number): string;
     noneCited(kind: DeliveryAnchorKind): string;
     /** Said for "none cited" when coord could not read the citations. */
-    readonly citationsUnread: string | null;
+    citationsUnread(error: string): string | null;
     readonly noneCitedClause: string;
     unmerged(count: number): string;
     readonly mixed: string;
@@ -374,6 +392,8 @@ export interface TwinWords {
     failed(tail: string): string;
     /** `error` is coord's own text. */
     unavailable(error: string): string;
+    /** Neither read, failed nor in flight: this browser is offline. */
+    readonly unread: string;
     readonly empty: string;
     /** The line under the heading; `parts` counts distinct parts. */
     intro(parts: number): string;

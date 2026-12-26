@@ -35,7 +35,9 @@ export function deliveryOutcome(
     case "divergent":
       return "diverged";
     case "unknown":
-      return "unknown";
+      return verdict.drift_subclass === "delivery:plan_not_registered"
+        ? "not-on-record"
+        : "unknown";
     default:
       return "unclassified";
   }

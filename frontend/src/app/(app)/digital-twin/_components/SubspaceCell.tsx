@@ -147,9 +147,13 @@ export function SubspaceCell({
             {words.reading.coverage(formatRatio(metrics.coverage))}
           </span>
           <span title={words.reading.trustTitle}>
-            {words.reading.trust(formatRatio(metrics.credibility))}
+            {words.reading.trust(
+              formatRatio(metrics.credibility),
+              metrics.coverage
+            )}
           </span>
-          {age === null ? (
+          {/* Beside "nothing read", an age would date no data. */}
+          {presenting && metrics.coverage === 0 ? null : age === null ? (
             <span
               title={words.reading.ageTitle}
               data-testid={`${id}-age`}

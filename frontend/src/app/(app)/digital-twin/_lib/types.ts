@@ -251,7 +251,7 @@ export interface ResolvedSubspace extends SubspaceManifestEntry {
   /**
    * Why an `unknown` row has no reading (`probeUnread`'s reason: "coord's
    * live probe could not be made: coord could not be reached"; or, while
-   * coord refuses every reading, `probe-read.ts` `RESTRICTED_REASON`);
+   * coord refuses every reading, the vocabulary's `probe.restricted`);
    * absent on every other status.
    */
   unknownReason?: string;

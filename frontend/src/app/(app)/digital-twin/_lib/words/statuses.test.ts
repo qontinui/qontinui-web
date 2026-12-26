@@ -16,39 +16,45 @@ import { presentedWords } from "./presented";
 import { STATUS_KEY_GROUPS } from "./status-key";
 
 const TABLE: Readonly<Record<CellStatus, readonly [string, string]>> = {
-  implemented: ["Live", "Read live, and the reading covered all of this part."],
+  implemented: [
+    "Read in full",
+    "It gave a reading, and the reading covered all, or nearly all, of this part.",
+  ],
   partial: [
-    "Live, incomplete",
-    "Read live, but the reading did not cover all of this part, or did not say how much it covered.",
+    "Read in part",
+    "It gave a reading, but the reading did not cover all of this part, or did not say how much it covered.",
   ],
   served: [
-    "Live, ungraded",
-    "Answered live with a report this page does not score. It says neither that the part is healthy nor that it is broken.",
+    "Read, not scored",
+    "It answered with a report this page does not score. It says neither that the part is healthy nor that it is broken.",
   ],
   blind: [
-    "No data seen",
-    "This part was asked, but gave no data. It may be switched off, not set up, or unable to read its source.",
+    "No clear reading",
+    "This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read its source.",
   ],
   error: [
     "Read failed",
-    "The live reading failed, or came back without this part. The failure is shown instead of a made-up result.",
+    "The live reading failed, or came back without this part.",
   ],
   "not-served": [
-    "No live reading",
+    "Reading missing",
     "This page expects a live reading here, but the coordination service does not offer one. Nothing was read.",
   ],
   interactive: [
-    "Built, not read",
-    "Built to answer when an operator or an agent asks. This page did not ask, so its state now is not known here.",
+    "Not asked here",
+    "Listed as answering when an operator or an agent asks. This page did not ask, so its state is not known here.",
   ],
   unprobed: [
-    "Built, unchecked",
-    "Listed as built by this page's own list. Nothing here checks that live.",
+    "Listed, not read",
+    "This page's own list says the twin can read it. Nothing here checks that live.",
   ],
-  planned: ["Planned", "Planned, not built yet."],
+  planned: [
+    "Watch planned",
+    "The twin cannot read this part yet, and there is a plan for it. This says nothing about the part itself.",
+  ],
   "not-built": [
-    "Not built",
-    "Known to be missing. Nothing has been built for it yet.",
+    "Not watched yet",
+    "The twin cannot read this part yet. This says nothing about the part itself.",
   ],
   restricted: [
     "Not shared",
@@ -102,9 +108,12 @@ describe("the status words while presenting", () => {
 describe("the status key's headings", () => {
   it("are these four, in this order", () => {
     expect(STATUS_KEY_GROUPS).toEqual([
-      { heading: "Read live", statuses: ["implemented", "partial", "served"] },
       {
-        heading: "Should answer, but gives no reading",
+        heading: "Gave a reading",
+        statuses: ["implemented", "partial", "served"],
+      },
+      {
+        heading: "Should answer, but gives no clear reading",
         statuses: ["blind", "error", "not-served"],
       },
       {
@@ -117,7 +126,7 @@ describe("the status key's headings", () => {
           "unknown",
         ],
       },
-      { heading: "Not built yet", statuses: ["planned", "not-built"] },
+      { heading: "Cannot be read yet", statuses: ["planned", "not-built"] },
     ]);
   });
 

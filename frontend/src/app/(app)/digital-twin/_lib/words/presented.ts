@@ -4,8 +4,9 @@
  * codes, no tool names, and no word that sounds healthier than its reading. A
  * part that was not read says so in the status word itself.
  *
- * "Read live" means a reading was made; the expectation is always "meant to be
- * read live". coord is "the coordination service", as on the other lens pages.
+ * No status says "live": coord may answer from its last stored observation, so
+ * a word can say only that a reading was given. "Meant to be read live" is the
+ * expectation. coord is "the coordination service", as on the other lens pages.
  *
  * `page.presented-words.test.tsx` renders the page with these and fails on any
  * internal term, whichever component it came from.
@@ -43,21 +44,22 @@ const inWords = (tail: string): string =>
   );
 
 const AGE_UNSERVED = "the reading came without its age";
-const COVERED = "Read live, and the reading covered all of this part.";
+const COVERED =
+  "It gave a reading, and the reading covered all, or nearly all, of this part.";
 const SEES_NOTHING =
-  "This part was asked, but gave no data. It may be switched off, not set up, or unable to read its source.";
+  "This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read its source.";
 const UNGRADED =
-  "Answered live with a report this page does not score. It says neither that the part is healthy nor that it is broken.";
+  "It answered with a report this page does not score. It says neither that the part is healthy nor that it is broken.";
 const NOT_SHARED =
   "This reading is not shared with this workspace. The other parts are unaffected.";
 
 /** One word for every door: this page asked none of them. */
 const NOT_ASKED: StatusWords = {
-  label: "Built, not read",
+  label: "Not asked here",
   meaning:
-    "Built to answer when an operator or an agent asks. This page did not ask, so its state now is not known here.",
+    "Listed as answering when an operator or an agent asks. This page did not ask, so its state is not known here.",
 };
-const ANSWERS_WHEN_ASKED = "Answers when an operator or an agent asks";
+const ANSWERS_WHEN_ASKED = "Not asked";
 
 const READ_ERROR_CAUSE: Readonly<Record<string, string>> = {
   coord_timeout: "the reading timed out",
@@ -92,6 +94,40 @@ const SURFACE: Readonly<Record<string, string>> = {
   github_releases: "Installer",
 };
 
+/**
+ * The conditions coord files under a class that says less, or something else:
+ * stopped background jobs are sent as a conflict with what was declared, and
+ * late ones as a change still to come. A sub-class without an entry reads its
+ * class's phrase, so each of those must hold for every cause.
+ */
+const DRIFT_CAUSE: Readonly<Record<string, string>> = {
+  "infra_health:unavailable": "down, or about to be",
+  "infra_health:degraded": "below its target, but still working",
+  "client:error_budget_breach": "showing more errors than its limit allows",
+  "client:novel_error_class": "showing a new kind of error",
+  "client:cors_storm": "showing many refused requests",
+  "client:wrong_api_host": "sending requests to the wrong address",
+  "client:auth_callback_regression": "having trouble signing people in",
+  "schema:missing_object": "missing something that was declared",
+  "schema:predicted_head_fork":
+    "at risk, changes under way may contradict each other",
+  "schema:predicted_head_fork_managed":
+    "at risk, changes under way overlap, and the system is set to resolve it",
+  "workers:stale": "late, some background jobs have not run on time",
+  "workers:dead": "stopped, some background jobs no longer run",
+  "workers:no_leader_tick": "stopped, nothing is running some background jobs",
+  "workers:error_streak": "running, but with repeated errors",
+  "webhook_pulse:gap": "silent, expected events have stopped arriving",
+  "webhook_pulse:no_pulse_row": "not heard from yet",
+  "memory:stale": "in step, but nothing new has been written lately",
+  "memory:embedding_gap": "catching up, some entries are not fully indexed yet",
+  "memory:quota_pressure": "close to its storage limit",
+  "dependency:lock_stale":
+    "behind, its recorded versions are out of date or missing",
+  "dependency:installed_outside_declared":
+    "holding an installed version outside the declared range",
+};
+
 export const presentedWords: TwinWords = {
   parts: {
     name: (id) => presentedPart(id).name,
@@ -99,39 +135,43 @@ export const presentedWords: TwinWords = {
     // The names carry their own capitals.
     nameClassName: "",
     indexCount: (count) =>
-      `All ${count} parts this page lists, by name, with their status.`,
+      `All ${count} parts, and whether the twin can read each one.`,
   },
 
   status: {
     words: {
-      implemented: { label: "Live", meaning: COVERED },
+      implemented: { label: "Read in full", meaning: COVERED },
       partial: {
-        label: "Live, incomplete",
+        label: "Read in part",
         meaning:
-          "Read live, but the reading did not cover all of this part, or did not say how much it covered.",
+          "It gave a reading, but the reading did not cover all of this part, or did not say how much it covered.",
       },
-      served: { label: "Live, ungraded", meaning: UNGRADED },
-      blind: { label: "No data seen", meaning: SEES_NOTHING },
+      served: { label: "Read, not scored", meaning: UNGRADED },
+      blind: { label: "No clear reading", meaning: SEES_NOTHING },
       error: {
         label: "Read failed",
-        meaning:
-          "The live reading failed, or came back without this part. The failure is shown instead of a made-up result.",
+        meaning: "The live reading failed, or came back without this part.",
       },
       "not-served": {
-        label: "No live reading",
+        label: "Reading missing",
         meaning:
           "This page expects a live reading here, but the coordination service does not offer one. Nothing was read.",
       },
       interactive: NOT_ASKED,
       unprobed: {
-        label: "Built, unchecked",
+        label: "Listed, not read",
         meaning:
-          "Listed as built by this page's own list. Nothing here checks that live.",
+          "This page's own list says the twin can read it. Nothing here checks that live.",
       },
-      planned: { label: "Planned", meaning: "Planned, not built yet." },
+      planned: {
+        label: "Watch planned",
+        meaning:
+          "The twin cannot read this part yet, and there is a plan for it. This says nothing about the part itself.",
+      },
       "not-built": {
-        label: "Not built",
-        meaning: "Known to be missing. Nothing has been built for it yet.",
+        label: "Not watched yet",
+        meaning:
+          "The twin cannot read this part yet. This says nothing about the part itself.",
       },
       restricted: { label: "Not shared", meaning: NOT_SHARED },
       probing: {
@@ -163,8 +203,8 @@ export const presentedWords: TwinWords = {
     },
     partialFinding: (gradesCoverage) =>
       gradesCoverage
-        ? "Read live, but the reading did not cover all of this part."
-        : "Read live, but the reading did not say how much it covered.",
+        ? "It gave a reading, but the reading did not cover all of this part."
+        : "It gave a reading, but the reading did not say how much it covered.",
     errorFinding: (token) => {
       if (token === undefined) {
         return "The live reading came back without this part.";
@@ -195,13 +235,17 @@ export const presentedWords: TwinWords = {
     ageTitle: "How old the reading was when this page read it.",
     bucketAge: (ageWhenRead) => `one group in it was ${ageWhenRead}`,
     bucketAgeFact: (text) => `${text} (one group in it)`,
+    ageFact: (text, coverage) => (coverage === 0 ? "—" : text),
     bucketAgeTitle:
       "The age of the group of readings its result comes from. Other groups may be older.",
     coverage: (ratio) =>
       ratio === "—" ? "coverage not stated" : `covers ${ratio}`,
     coverageTitle: "How much of this part the reading covered.",
-    trust: (ratio) =>
-      ratio === "—" ? "no trust rating" : `trust rating ${ratio}`,
+    trust: (ratio, coverage) =>
+      coverage === 0 || ratio === "—"
+        ? "no trust rating"
+        : `trust rating ${ratio}`,
+    trustFact: (ratio, coverage) => (coverage === 0 ? "none" : ratio),
     trustTitle:
       "How far this reading can be relied on, as the coordination service rates it.",
   },
@@ -216,7 +260,7 @@ export const presentedWords: TwinWords = {
       `the live reading could not be made${cause ? `: ${cause}` : ""}`,
     notMadeCause: {
       coord_unavailable: "the coordination service could not be reached",
-      catalog_unavailable: "its list of live readings could not be fetched",
+      catalog_unavailable: "the list of live readings could not be fetched",
     },
     unanswered: (online) =>
       online
@@ -233,6 +277,8 @@ export const presentedWords: TwinWords = {
 
   sources: {
     probe: "the coordination service's live reading",
+    statuses:
+      "the coordination service's live reading and, for the parts it does not read, this page's own list",
     selfCheck: "the coordination service's self-check of the twin",
     appRegistry: "the list of apps agents can operate",
     appModels: "the agent program's model of its own interface",
@@ -245,14 +291,15 @@ export const presentedWords: TwinWords = {
     title: "What the twin found when it checked itself",
     age,
     reportAge: (text) => `report ${text} when read`,
-    observability: "of the parts this check covers could be read",
+    // Each stands alone: a screen reader says it before its figure.
+    observability: "Parts this check could read",
     blind: (total) =>
       total === null
-        ? "parts this check covers could not be read"
-        : `of the ${total} parts this check covers could not be read`,
-    honesty: "claims stronger than their evidence",
-    staleEvidence: "of those, claims resting on out-of-date readings",
-    staleAtDecision: "decisions made on out-of-date readings",
+        ? "Parts it could not read"
+        : `Parts it could not read, of ${total}`,
+    honesty: "Parts whose claims go beyond their evidence",
+    staleEvidence: "Parts stating old readings as certain",
+    staleAtDecision: "Decisions made on out-of-date readings",
     // The report judges coord's sample of decisions as one more row.
     rowName: (id) =>
       id === "decision" ? "recorded decisions" : presentedPart(id).name,
@@ -271,17 +318,17 @@ export const presentedWords: TwinWords = {
   },
 
   matrix: {
-    countsLabel: "Parts answering now and parts listed as built",
-    live: "read live and answering, in this workspace",
+    countsLabel: "Parts that gave a reading and parts listed as readable",
+    live: "parts asked live gave a reading",
     notReadLive: (count, total) =>
       `; ${count} of ${total} parts are not read live here`,
-    built: "parts listed as built (this page's own list, not checked live)",
+    built: "parts listed as readable (this page's own list, not checked live)",
     outsideCount: (served, restricted) =>
-      `Also read live, outside that count: ${served} ungraded · ${restricted} not shared`,
+      `Outside that count: ${served} read, not scored · ${restricted} not shared`,
     restrictedMeaning:
       "Not shared: these readings are not shared with this workspace.",
     probing: "reading…",
-    notResponding: "Not answering:",
+    notResponding: "No clear reading:",
     unlisted: (ids) => ({
       before:
         ids.length === 1
@@ -295,30 +342,30 @@ export const presentedWords: TwinWords = {
 
   lifecycle: {
     intro:
-      'Three linked twins follow every stage, from intent to what was learned. Only the "answering live" counts come from a live reading. The "listed as built" counts are this page\'s own list, not checked live.',
+      'Three of the four twins, stage by stage, from intent to what was learned. The "listed" and "cannot be read yet" counts are this page\'s own list, not checked live. The others come from a live reading.',
     segments: {
-      live: "read live, answering",
-      served: "read live, ungraded",
+      live: "gave a reading",
+      served: "read, not scored",
       restricted: "not shared",
       pending: "reading…",
       unknown: "meant to be read live, no reading (UNKNOWN)",
-      silent: "meant to be read live, not answering",
-      claim: "listed as built",
-      unbuilt: "planned / not built",
+      silent: "meant to be read live, no clear reading",
+      claim: "listed, not read live",
+      unbuilt: "cannot be read yet",
     },
-    liveCount: "answering live",
+    liveCount: "gave a reading",
+    liveCountUnknown: "how many gave a reading",
     probing: "reading…",
     twinLive: (live, graded) =>
-      `${live} of the ${graded} meant to be read live and scored are answering`,
+      `${live} of the ${graded} meant to be read live and scored gave a reading`,
     twinNoneProbed: "nothing meant to be read live",
-    twinServed: (count) => `${count} ungraded`,
+    twinServed: (count) => `${count} read, not scored`,
     twinRestricted: "none shared",
     claims: (built, unbuilt) =>
-      `${built} listed as built · ${unbuilt} planned / not built`,
+      `${built} listed, not read live · ${unbuilt} cannot be read yet`,
     stageNoneProbed:
       "Nothing at this stage is meant to be read live. Every status here comes from this page's own list.",
-    stageNoneAnswering:
-      "No part meant to be read live at this stage is answering.",
+    stageNoneAnswering: "No scored part at this stage gave a clear reading.",
     stageRestricted:
       "No live reading at this stage is shared with this workspace.",
     touchpointHeading: "Where a person steps in:",
@@ -352,7 +399,7 @@ export const presentedWords: TwinWords = {
 
   figures: {
     labels: {
-      observed: "Answering now",
+      observed: "Gave a reading",
       coverage: "Coverage",
       staleness: "Oldest reading",
       honesty: "Claims beyond the evidence",
@@ -389,8 +436,7 @@ export const presentedWords: TwinWords = {
     probeFed: (twins) =>
       `the first three figures of ${twins}, and the statuses of the parts meant to be read live below`,
     notProbed: "nothing in this twin is meant to be read live yet",
-    noneAnswering:
-      "no part of this twin that is meant to be read live is answering",
+    noneAnswering: "no scored part of this twin gave a clear reading",
     noCoverage: "the parts that answered did not say how much they covered",
     onlyReports:
       "this twin's parts answered with reports this page does not score",
@@ -454,14 +500,15 @@ export const presentedWords: TwinWords = {
     report: "This part answered with a report this page does not score.",
     // The report itself is the operator's alone.
     reportBelow: "",
-    ownFailed: (_noun, tail) =>
-      `This panel's own reading failed${inWords(tail)}. The status below comes from another reading.`,
+    ownFailed: (_noun, tail, statusRead) =>
+      `The details for this panel could not be loaded${inWords(tail)}.${statusRead ? " The status below was read separately." : ""}`,
     ownUnanswered: (online) =>
       online
         ? "This panel's own reading has not arrived, and none is under way."
         : "This panel's own reading has not been made: this browser is offline.",
     ownInFlight: "This panel's own reading is being made…",
-    ownEmpty: () => "This panel's own reading came back empty.",
+    ownEmpty: () =>
+      "This panel's own reading came back in a form this page cannot sum up.",
     probeFailed: (httpSuffix) =>
       `The latest live reading failed${inWords(httpSuffix)}.`,
     noEnvelope: (held) =>
@@ -473,7 +520,9 @@ export const presentedWords: TwinWords = {
 
   verdict: {
     // Each follows "{Name}: ", so none holds a colon of its own.
-    drift: (driftClass) => {
+    drift: (driftClass, subclass) => {
+      const cause = DRIFT_CAUSE[subclass ?? ""];
+      if (cause !== undefined) return cause;
       switch (driftClass) {
         case "none":
         case "ok":
@@ -481,16 +530,23 @@ export const presentedWords: TwinWords = {
           return "in step, what is there matches what was declared";
         case "pending":
         case "in_flight":
-          return "a change is under way";
+          return "not yet as declared";
         case "divergent":
           return "in conflict, the records of it contradict each other";
         case "in_place":
         case "in_place_change":
-          return "changed directly, not through its declared source";
+          return "different from what was declared";
         case "active_negation":
-          return "at risk, applying what was declared would remove settings in use";
+          return "in conflict with what was declared";
         case "benign_add":
           return "something extra is there, and it conflicts with nothing";
+        // The settings' own classes.
+        case "missing-env":
+          return "missing a setting it needs";
+        case "orphaned-env":
+          return "holding a setting nothing uses";
+        case "missing-secret-grant":
+          return "without access to a secret it needs";
         // The outside services' allowance of requests.
         case "nominal":
           return "within its limit";
@@ -500,40 +556,38 @@ export const presentedWords: TwinWords = {
           return "paused for now, an outside service asked it to slow down";
         case "exhausted":
           return "its limit is used up, or almost";
-        case "stale":
-          return "behind, an older version is running";
-        case "rolled_back":
-          return "moved back from the declared version";
-        case "degraded":
-          return "below its target, but still working";
-        case "unavailable":
-          return "down, something it needs is gone";
         case "unknown":
-          return "unknown, it could not be read for this workspace";
+          return "unknown, this reading does not settle it";
         default:
           return "in a state this page has no plain words for yet";
       }
     },
+    nothingRead: "unknown, this reading does not settle it",
     headline: (name, drift) => `${name}: ${drift}.`,
-    trust: ({ coverage, credibility, age: readAge, bucket }) => {
+    trust: ({ coverage, nothingRead, credibility, age: readAge, bucket }) => {
       const covered =
         coverage === null
           ? "did not say how much it covered"
           : `covered ${coverage} of it`;
-      const trusted =
-        credibility === null
+      const trusted = nothingRead
+        ? "so it has no trust rating"
+        : credibility === null
           ? "came without a trust rating"
           : `with a trust rating of ${credibility}`;
       const reading = `The reading ${covered}, ${trusted}`;
       if (readAge === null) {
         return `${reading}; ${AGE_UNSERVED}, so its age is UNKNOWN.`;
       }
+      // An age would date no data.
+      if (nothingRead) return `${reading}.`;
       return `${reading}, and ${bucket ? "one group in it was" : "was"} ${readAge} when read.`;
     },
-    release: (_target, inSync) =>
-      inSync
+    release: (_target, inSync) => {
+      if (inSync === null) return "Which version is running is not known.";
+      return inSync
         ? "The declared version is running."
-        : "The declared version is not running.",
+        : "The declared version is not running.";
+    },
     schemaHead: () => null,
     ecosystems: () => null,
     facts: {
@@ -548,7 +602,7 @@ export const presentedWords: TwinWords = {
   delivery: {
     heading: "Has it landed?",
     intro:
-      "Enter the recorded name of a piece of work, written with hyphens and no spaces, to see whether it landed: its status, each pull request made for it, and where it is running. An agent gets the same answer, with its age.",
+      "Enter the recorded name of a piece of work, written with hyphens and no spaces, to see whether it landed: its status, each pull request made for it, and where it is running. An agent can ask for the same answer.",
     loading: "Looking it up…",
     failed: (tail) => `The delivery record could not be read${inWords(tail)}.`,
     badge: (outcome) => {
@@ -568,6 +622,8 @@ export const presentedWords: TwinWords = {
           return "Records disagree";
         case "unknown":
           return "Unknown";
+        case "not-on-record":
+          return "Not on record";
         case "unclassified":
           return "Not classified";
       }
@@ -579,7 +635,7 @@ export const presentedWords: TwinWords = {
         case "landed":
           return "It has landed.";
         case "not-landed":
-          return "Not everything has landed, and the record does not claim it has.";
+          return "This work does not count as landed, and the record does not claim it does.";
         case "landed-not-recorded":
           return "The changes have landed; the record does not say so yet.";
         case "in-flight":
@@ -589,6 +645,8 @@ export const presentedWords: TwinWords = {
           return "The record says it shipped, but its pull requests do not show that.";
         case "unknown":
           return "Whether it landed is not known.";
+        case "not-on-record":
+          return "No piece of work is on record under that name.";
         case "unclassified":
           return "The record is in a state this page has no plain words for yet.";
       }
@@ -599,7 +657,10 @@ export const presentedWords: TwinWords = {
     registered: "On record",
     cited: (count) => plural(count, "pull request"),
     noneCited: () => "No pull request found.",
-    citationsUnread: "The pull requests could not be read.",
+    citationsUnread: (error) =>
+      error === "unparseable_slug"
+        ? "That is not a recorded name. Names are written with hyphens and no spaces."
+        : "The pull requests could not be read.",
     noneCitedClause: "no pull request found",
     unmerged: (count) => `${count} not merged yet`,
     mixed: "some merged and some not",
@@ -634,11 +695,12 @@ export const presentedWords: TwinWords = {
     failed: (tail) => `The list could not be read${inWords(tail)}.`,
     unavailable: () =>
       "The coordination service is unavailable, so the list cannot be read right now.",
+    unread: "The list has not been read, and no reading is under way.",
     empty: "No part was reported as one an agent can ask.",
     intro: (parts) =>
       `An agent can ask ${parts} of these parts for a reading itself. Operators see the list of tools here.`,
   },
 
   uiBridgeWithheld:
-    "Operators inspect the interface models behind the UI Bridge app twin here. The app names, page names and live window pictures it shows are not shown in presentation mode; the Twin map carries the app twin's summary.",
+    "Operators inspect the interface models behind the UI Bridge app twin here. That view shows live windows of apps, so it is kept off a shared screen. The Twin map has the twin's summary.",
 };

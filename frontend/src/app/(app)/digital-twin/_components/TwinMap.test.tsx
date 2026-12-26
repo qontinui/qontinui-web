@@ -1240,8 +1240,8 @@ describe("TwinMap — the secrets broker: a report door, moved by the plan it na
   it("presenting: the same reading, with its plan's title withheld and unlinked", async () => {
     const view = presentTwinMap();
     const plan = await openBroker({
-      row: /^Secrets handling Live, ungraded · 1 plan$/,
-      meaning: "Answered live with a report this page does not score.",
+      row: /^Secrets handling Read, not scored · 1 plan$/,
+      meaning: "It answered with a report this page does not score.",
       heading: "Plans moving Secrets handling",
     });
     // coord names the plan's repository without an owner, so the lens

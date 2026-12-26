@@ -11,7 +11,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
-import { cn } from "@/lib/utils";
 import { Loader2, Sparkles, XIcon } from "lucide-react";
 import {
   LensLink,
@@ -237,7 +236,7 @@ export function SubspaceDetail({
               data-testid="digital-twin-drawer-status-dot"
               className={`size-2.5 rounded-full ${style.dot}`}
             />
-            <span className={cn(words.parts.nameClassName)}>
+            <span className={words.parts.nameClassName}>
               {words.parts.name(row.id)}
             </span>
             <OperatorOnly>

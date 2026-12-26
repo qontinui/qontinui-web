@@ -79,7 +79,7 @@ export const operatorWords: TwinWords = {
       blind: {
         label: "Blind",
         meaning:
-          "Observer answered but observed nothing here: disabled, unconfigured, or unable to read its source.",
+          "Observer answered but could not determine the state: disabled, unconfigured, out of date, or unable to read its source.",
       },
       served: {
         label: "Served",
@@ -158,7 +158,7 @@ export const operatorWords: TwinWords = {
       implemented:
         "found this observer answering with full coverage for this tenant",
       blind:
-        "found this observer answering but observing nothing here: disabled, unconfigured, or unable to read its source",
+        "found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read its source",
       served:
         "was answered with coord's own report rather than a verdict — served, not graded: neither healthy nor broken",
       restricted:
@@ -200,11 +200,13 @@ export const operatorWords: TwinWords = {
     ageTitle: "staleness when read",
     bucketAge: (ageWhenRead) => `${WORST_BUCKET} ${ageWhenRead}`,
     bucketAgeFact: (age) => `${age} (${WORST_BUCKET})`,
+    ageFact: (text) => text,
     bucketAgeTitle:
       "staleness when read of the worst bucket, the one its drift class comes from",
     coverage: (ratio) => `cov ${ratio}`,
     coverageTitle: "coverage",
     trust: (ratio) => `cred ${ratio}`,
+    trustFact: (ratio) => ratio,
     trustTitle: "credibility",
   },
 
@@ -234,6 +236,7 @@ export const operatorWords: TwinWords = {
 
   sources: {
     probe: "coord's live twin probe",
+    statuses: "coord's live twin probe",
     selfCheck: "coord's twin self-check",
     appRegistry: "the runner's app registry",
     appModels: "the runner's interface models",
@@ -307,6 +310,7 @@ export const operatorWords: TwinWords = {
       unbuilt: "planned / not built",
     },
     liveCount: "live-probed",
+    liveCountUnknown: "live-probed",
     probing: "probing…",
     twinLive: (live, graded) => `${live}/${graded} live-probed`,
     twinNoneProbed: "no live probe",
@@ -514,6 +518,7 @@ export const operatorWords: TwinWords = {
           return driftClass ? `classified “${driftClass}”` : "unclassified";
       }
     },
+    nothingRead: "unknown — the reading covered none of it",
     headline: (name, drift) => `${name} is ${drift}.`,
     trust: ({ coverage, credibility, age, bucket, provenance }) => {
       const trust = `Coverage ${coverage ?? "—"}, credibility ${credibility ?? "—"}`;
@@ -524,7 +529,9 @@ export const operatorWords: TwinWords = {
       return `${trust}; ${whose} was ${age} when read, from ${provenance}.`;
     },
     release: (target, inSync) =>
-      `${target} is ${inSync ? "serving the declared artifact" : "NOT serving the declared artifact"}.`,
+      inSync === null
+        ? `Whether ${target} is serving the declared artifact is unknown.`
+        : `${target} is ${inSync ? "serving the declared artifact" : "NOT serving the declared artifact"}.`,
     schemaHead: (head) => `Stamped alembic head: ${head}.`,
     ecosystems: (names) => `Ecosystems observed: ${names}.`,
     facts: {
@@ -560,13 +567,27 @@ export const operatorWords: TwinWords = {
         case "diverged":
           return "Diverged";
         case "unknown":
+        case "not-on-record":
           return "Unknown";
         case "unclassified":
           return raw ?? "—";
       }
     },
-    // The general sentence names the drift class, which the operator reads.
-    sentence: () => null,
+    // The general sentence names the drift class, which the operator reads;
+    // these are the outcomes a class of `none` would call "in sync".
+    sentence: (outcome) => {
+      switch (outcome) {
+        case "closed":
+          return "This work was superseded or dropped.";
+        case "not-landed":
+          return "This work has not landed, and its status does not claim it has.";
+        case "unknown":
+        case "not-on-record":
+          return "Whether this work landed is unknown.";
+        default:
+          return null;
+      }
+    },
     subclass: (raw) => raw,
     // Generic over plan and work unit: coord says which one it anchored to.
     anchor: (kind) => {
@@ -593,8 +614,7 @@ export const operatorWords: TwinWords = {
     cited: (count) => `${count} cited PR${count === 1 ? "" : "s"}`,
     noneCited: (kind) =>
       `No cited PRs found for this ${kind === "work_unit" ? "work unit" : "plan"}.`,
-    // The sub-class beside it names the cause.
-    citationsUnread: null,
+    citationsUnread: (error) => `The cited PRs could not be read (${error}).`,
     noneCitedClause: "no cited PRs found",
     unmerged: (count) => `${count} still unmerged`,
     mixed: "merge state mixed",
@@ -624,6 +644,7 @@ export const operatorWords: TwinWords = {
     failed: (tail) => `Couldn't load the catalog${tail}.`,
     unavailable: (error) =>
       `Coord is unavailable — catalog can't be read right now (${error}).`,
+    unread: "The catalog has not been read, and no read is in flight.",
     empty: "No queryable surfaces reported.",
     intro: () =>
       "The authoritative index of the fleet-wide twin observers an agent (or the decision-delegation meta-answer) can query. Served by coord.",
