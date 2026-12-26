@@ -124,6 +124,23 @@ if (typeof Element !== "undefined") {
   }
 }
 
+// Keep cancelAnimationFrame callable after a file's jsdom is torn down. Teardown
+// closes the window (dropping pending frames) and deletes the globals it copied
+// from it, but Redux Toolkit's autoBatch enhancer, which recharts uses, leaves a
+// 100 ms Node timer that then calls a bare cancelAnimationFrame. When the worker
+// is still alive by then, that ReferenceError fails the shard with every test
+// passing. The no-op sits on globalThis's prototype, so jsdom's own function
+// wins while a test runs and only a late caller reaches this one. The timer then
+// goes on to notify any subscriber still attached; cleanup() above has already
+// unmounted the rendered ones. src/test/lateAnimationFrameCancel.test.ts pins it.
+if (typeof window !== "undefined") {
+  Object.defineProperty(
+    Object.getPrototypeOf(globalThis),
+    "cancelAnimationFrame",
+    { configurable: true, writable: true, value: () => {} }
+  );
+}
+
 // Suppress console errors in tests (optional - can be removed if you want to see them)
 // global.console.error = vi.fn();
 // global.console.warn = vi.fn();
