@@ -661,7 +661,14 @@ export class ConfigExporter {
           stateRegions.push({
             id: region.id,
             name: region.name,
-            bounds: region.bounds,
+            // The region editor stores the rectangle in the top-level fields;
+            // `bounds` is an optional alternative.
+            bounds: region.bounds ?? {
+              x: region.x,
+              y: region.y,
+              width: region.width,
+              height: region.height,
+            },
             isSearchRegion: region.isSearchRegion,
             referenceImageId: region.referenceImageId,
             position: region.position,
