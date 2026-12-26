@@ -304,6 +304,18 @@ _SQL_UPDATE = re.compile(
     r"\bSET\b[^;]{0,600}?\bcreated_at\b",
     re.IGNORECASE | re.DOTALL,
 )
+#: The same for the projections walk, which keys on ``first_seen_at``. Its
+#: upsert's conflict arm is a ``set_=`` mapping, never one of these names.
+_FIRST_SEEN_UPDATE = re.compile(
+    r"UPDATE\s+(?:agent\.)?work_artifact_projection_builds\b[^;]{0,600}?"
+    r"\bSET\b[^;]{0,600}?\bfirst_seen_at\b"
+    r"|(?-i:update\(\s*WorkArtifactProjectionBuild\s*\))[^#]{0,600}?"
+    r"\bfirst_seen_at\s*[=:]"
+    r"|set_=\{[^}]{0,600}?[\"']first_seen_at[\"']"
+    r"|set_=dict\([^)]{0,600}?\bfirst_seen_at\s*="
+    r"|\.first_seen_at\s*=(?!=)",
+    re.IGNORECASE | re.DOTALL,
+)
 #: A SQLAlchemy ``update(WorkArtifact…)`` whose values name ``created_at``.
 _ORM_UPDATE = re.compile(
     r"update\(\s*WorkArtifact(?:Edge)?\s*\)[^#]{0,600}?\bcreated_at\s*[=:]",
@@ -331,6 +343,24 @@ class TestTheSortKeyIsImmutable:
         assert _ATTR_WRITE.search("row.created_at = moment")
         assert _ATTR_WRITE.search('("created_at", metadata.created_at)')
         assert not _SQL_UPDATE.search("UPDATE agent.work_artifacts SET status = 'x'")
+        for write in (
+            "UPDATE agent.work_artifact_projection_builds SET first_seen_at = now()",
+            "update(WorkArtifactProjectionBuild).values(first_seen_at=now)",
+            'on_conflict_do_update(set_={"first_seen_at": now})',
+            "on_conflict_do_update(set_=dict(first_seen_at=now))",
+            "build.first_seen_at = now",
+        ):
+            assert _FIRST_SEEN_UPDATE.search(write), write
+        assert not _FIRST_SEEN_UPDATE.search('set_={"last_seen_at": now}')
+
+    def test_nothing_updates_a_walked_first_seen_at(self) -> None:
+        hits = [
+            f"{path.relative_to(BACKEND).as_posix()}: {m.group(0)[:80]!r}"
+            for path in _sources()
+            if "projection" in (text := path.read_text(encoding="utf-8")).lower()
+            for m in _FIRST_SEEN_UPDATE.finditer(text)
+        ]
+        assert not hits, hits
 
     def test_nothing_updates_a_walked_created_at(self) -> None:
         hits: list[str] = []

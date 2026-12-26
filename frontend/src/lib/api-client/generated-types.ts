@@ -20641,6 +20641,12 @@ export interface paths {
          *     ``unknown`` (:func:`~app.crud.work_artifact._settle_tenant`). Absence of
          *     evidence is not evidence of absence, so an unattributed re-scan cannot
          *     blank a recorded tenant — nor clear a contested flag.
+         *
+         *     ``projections`` records what each named producer build derived from this
+         *     body, in the same transaction, on an unchanged body too. It is provenance
+         *     beside the artifact: it never sets a head field, and it moves neither
+         *     ``changed`` nor the ``X-Artifact-Unchanged`` header. The writing device is
+         *     the verified token's. Read it back with ``GET /plan-library/projections``.
          */
         post: operations["api_v1_plan_library_post"];
         delete?: never;
@@ -21259,6 +21265,38 @@ export interface paths {
          *     ``source`` is ``default``. Idempotent; 409 for the NULL bucket, as ``PUT``.
          */
         delete: operations["api_v1_plan_library_model_routing_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plan-library/projections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What each producer build derived from each artifact body
+         * @description The caller's organization's provenance rows, oldest first.
+         *
+         *     One item per (projection, producer build, writer). Same credentials as the
+         *     plan-library list. A keyset walk on the immutable first-seen time, so rows
+         *     that arrive during a walk are appended to it. The time is stamped before
+         *     the push commits, so a push in flight as the cursor passes can be missed
+         *     by this walk; the next walk returns it. A page of very large projections
+         *     ends before ``limit`` rows; follow ``next_cursor`` as usual.
+         *
+         *     ``clean_only`` narrows the CANDIDATES for evidence. Any session on a device
+         *     can post with that device's token, so a row is evidence only once re-running
+         *     the named producer at ``git_sha`` on the stored body gives the same
+         *     ``projection_sha256``.
+         */
+        get: operations["api_v1_plan_library_projections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -52944,6 +52982,11 @@ export interface components {
          * @description The stored row after a report.
          */
         ScanRootReportResponse: {
+            /**
+             * Accepts Projections
+             * @constant
+             */
+            accepts_projections: true;
             /** Applied */
             applied: boolean;
             /** Created */
@@ -61373,6 +61416,168 @@ export interface components {
             truncated: boolean | null;
         };
         /**
+         * WorkArtifactProjectionIn
+         * @description What one producer derived from the pushed body, and which build it was.
+         *
+         *     There is no writer field: the device is the verified token's, and an extra
+         *     key here is a 422 like everywhere else on this surface.
+         */
+        WorkArtifactProjectionIn: {
+            /**
+             * Git Dirty
+             * @enum {string}
+             */
+            git_dirty: "true" | "false" | "unknown";
+            /** Git Sha */
+            git_sha: string;
+            /** Producer */
+            producer: string;
+            /** Producer Src Hash */
+            producer_src_hash: string;
+            /** Projection */
+            projection: {
+                [key: string]: unknown;
+            };
+            /** Rust Src Hash */
+            rust_src_hash: string;
+        };
+        /**
+         * WorkArtifactProjectionListResponse
+         * @description A page of provenance rows, oldest first.
+         *
+         *     ``total`` is null while rows remain: the walk probes for a next page rather
+         *     than counting a store that is never pruned.
+         */
+        WorkArtifactProjectionListResponse: {
+            /**
+             * Available
+             * @description `false` ONLY when the store is unprovisioned: an empty page with
+             *     `available: false` is UNKNOWN, not "nothing matched".
+             */
+            available: boolean;
+            /** @description Which kind of bound produced `total` / `truncated`. */
+            bound_kind: components["schemas"]["BoundKind"];
+            /**
+             * Count
+             * @description Rows in this page (the legacy spelling of `shown`).
+             */
+            count: number;
+            /**
+             * Enumerate Via
+             * @description For a relevance-RANKED read, which can never hand out a cursor: the
+             *     door that enumerates the same corpus by an immutable sort key (plan
+             *     `2026-09-05-every-bounded-read-is-a-page-that-reads-as-a-corpus` D8), so
+             *     a `truncated: true, next_cursor: null` answer still says how to reach
+             *     the rest. `null` on a keyset walk, whose `next_cursor` is the way on.
+             */
+            enumerate_via: string | null;
+            /** @description A FILTER the surface narrowed before the read ran, or `null`. */
+            filter_narrowed: components["schemas"]["FilterNarrowing"] | null;
+            /** Fresh Scan Root Devices */
+            fresh_scan_root_devices: number;
+            /** Items */
+            items: components["schemas"]["WorkArtifactProjectionRow"][];
+            /**
+             * Limit
+             * @description The cap actually applied to this page.
+             */
+            limit: number;
+            /**
+             * Next Cursor
+             * @description The opaque token for the next page — pass it back verbatim as
+             *     `cursor`. `null` iff `truncated` is not `true`, OR the read is a
+             *     RANKING that cannot be paged — then `truncated` may be `true` with
+             *     `next_cursor: null`, and `enumerate_via` names the door that walks the
+             *     corpus by an immutable key.
+             */
+            next_cursor: string | null;
+            /**
+             * Ordering
+             * @default first_seen_first
+             * @constant
+             */
+            ordering: "first_seen_first";
+            /**
+             * Shown
+             * @description Rows in this page.
+             */
+            shown: number;
+            /**
+             * Total
+             * @description The exact match count from this page's start position — a number only
+             *     when `bound_kind` is `exact`, else `null`.
+             */
+            total: number | null;
+            /**
+             * Truncated
+             * @description Whether matching rows exist beyond this page; `null` when
+             *     `bound_kind` is `unknown`.
+             */
+            truncated: boolean | null;
+        };
+        /**
+         * WorkArtifactProjectionRow
+         * @description One (projection, producer build, writer) — the unit of provenance.
+         */
+        WorkArtifactProjectionRow: {
+            /**
+             * Artifact Id
+             * Format: uuid
+             */
+            artifact_id: string;
+            /** Content Sha256 */
+            content_sha256: string;
+            /** First Seen At */
+            first_seen_at: string;
+            /**
+             * Git Dirty
+             * @enum {string}
+             */
+            git_dirty: "true" | "false" | "unknown";
+            /** Git Sha */
+            git_sha: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Last Seen At */
+            last_seen_at: string;
+            /** Producer */
+            producer: string;
+            /** Producer Src Hash */
+            producer_src_hash: string;
+            /** Projection */
+            projection: {
+                [key: string]: unknown;
+            };
+            /** Projection First Seen At */
+            projection_first_seen_at: string;
+            /**
+             * Projection Id
+             * Format: uuid
+             */
+            projection_id: string;
+            /** Projection Last Seen At */
+            projection_last_seen_at: string;
+            /** Projection Sha256 */
+            projection_sha256: string;
+            /** Push Count */
+            push_count: number;
+            /** Rust Src Hash */
+            rust_src_hash: string;
+            /** Slug */
+            slug: string;
+            /** Source Repo */
+            source_repo: string | null;
+            /** Writer Device Id */
+            writer_device_id: string | null;
+            /** Writer Is Scan Root */
+            writer_is_scan_root: boolean;
+        };
+        /**
          * WorkArtifactSummary
          * @description List-row shape — everything except the (potentially huge) body.
          */
@@ -61474,6 +61679,8 @@ export interface components {
              * @default false
              */
             kind_is_heuristic: boolean;
+            /** Projections */
+            projections?: components["schemas"]["WorkArtifactProjectionIn"][];
             /** Repos */
             repos?: string[];
             /** Slug */
@@ -92826,6 +93033,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelRoutingResponse"];
+                };
+            };
+        };
+    };
+    api_v1_plan_library_projections_get: {
+        parameters: {
+            query?: {
+                /** @description Exact artifact kind */
+                kind?: string | null;
+                /** @description Exact producer name */
+                producer?: string | null;
+                /** @description Exact build sha, as the producer's build stamped it */
+                git_sha?: string | null;
+                /** @description Only rows whose build is clean (git_dirty exactly false, git_sha not unknown) AND whose writer is a device with a non-stale, non-superseded scan-root reading for the artifact's source_repo. The second half is judged NOW: when a device stops reporting, its rows leave this view and stay in the unfiltered one. */
+                clean_only?: boolean;
+                /** @description The previous page's `next_cursor`, verbatim; omit for the first page. A token is bound to the filters it was minted under: replayed under other filters (or garbled) it is a 400 `cursor_malformed` naming `cursor`, never a silently different page. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkArtifactProjectionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
