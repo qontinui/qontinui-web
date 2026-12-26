@@ -100,11 +100,10 @@ BACKEND_CI = WORKFLOWS / "backend-ci.yml"
 BASH = shutil.which("bash")
 
 requires_bash_and_git = pytest.mark.skipif(
-    BASH is None or GIT is None,
+    BASH is None or GIT is None or os.name == "nt",
     reason=(
-        "the declarer is bash and reads git objects; one of them is missing "
-        "here, so the execution arms cannot run (they always run on the ubuntu "
-        "CI runner)"
+        "the declarer is a bash script for the Linux CI runners: bash or git "
+        "is missing here, or this is Windows"
     ),
 )
 

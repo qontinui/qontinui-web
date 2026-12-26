@@ -52,6 +52,7 @@ import importlib.util
 import io
 import itertools
 import json
+import os
 import re
 import shlex
 import shutil
@@ -239,10 +240,21 @@ RUN_TESTS_HARNESS = (
     r"|^scripts/ci/"
 )
 BASH = shutil.which("bash")
+#: For a test that is decided before the guard's first git call: only its PR
+#: repository needs git, so it runs on Windows too.
+requires_git_for_setup = pytest.mark.skipif(
+    GIT is None, reason="git builds this test's PR repository; it is missing here"
+)
 requires_git = pytest.mark.skipif(
-    GIT is None,
-    reason="the harness-diff guard reads git objects; git is missing here (it "
-    "is always present on the ubuntu CI runner)",
+    GIT is None or os.name == "nt",
+    reason="the harness-diff guard runs git under GNU timeout: git is missing "
+    "here, or this is Windows, where `timeout` is another program (CI runs "
+    "these tests on Linux)",
+)
+requires_bash_and_git = pytest.mark.skipif(
+    BASH is None or GIT is None or os.name == "nt",
+    reason="the per-job declarer is a bash script for the Linux CI runners: bash "
+    "or git is missing here, or this is Windows",
 )
 
 
@@ -381,6 +393,7 @@ def _assert_declined(outcome) -> str:
 # --- the declaration ----------------------------------------------------------
 
 
+@requires_git
 def test_every_failed_shard_declared_titles_the_aggregate(github):
     fake = github(_with_conclusions(s1="failure", s3="failure"))
     jobs = fake.jobs
@@ -409,6 +422,7 @@ def test_the_reads_are_the_attempt_listing_and_coords_annotation_page(github):
     assert all(t <= 20 for t in fake.timeouts), fake.timeouts
 
 
+@requires_git
 def test_an_annotation_that_lags_is_re_read(github):
     fake = github(_with_conclusions(s4="failure"))
     shard4 = _shard(fake.jobs, 4)["id"]
@@ -419,6 +433,7 @@ def test_an_annotation_that_lags_is_re_read(github):
     assert sleeps.calls == [10, 10]
 
 
+@requires_git
 def test_a_member_noun_names_a_non_shard_member(github):
     jobs = [
         {
@@ -507,6 +522,7 @@ def test_the_recorded_2144_setup_death_is_not_declared_without_a_shard_title(git
     )
 
 
+@requires_git
 def test_the_recorded_2144_setup_death_declares_once_its_shard_titled_it(github):
     """The same real run, with the title Phase 2's declarer writes on shard 1."""
     jobs = _recorded_2144(1)
@@ -600,6 +616,7 @@ def test_a_title_that_is_not_the_members_own_does_not_declare_it(github, title):
     assert sleeps.calls == [10, 10, 10]
 
 
+@requires_git
 def test_the_members_exact_own_title_declares_it_beside_foreign_ones(github):
     fake = github(_with_conclusions(s1="failure"))
     fake.declare(
@@ -899,6 +916,7 @@ def test_a_malformed_input_withholds(github, overrides, expected):
     assert expected in _assert_withheld(_decide(_env(**overrides)))
 
 
+@requires_git
 @pytest.mark.parametrize(
     "job",
     [
@@ -918,6 +936,7 @@ def test_a_declare_job_carrying_a_reserved_phrase_is_withheld(github, job):
     ) in message
 
 
+@requires_git
 def test_no_title_it_writes_carries_a_reserved_phrase(github):
     fake = github(_with_conclusions(s1="failure"))
     fake.declare(_shard(fake.jobs, 1)["id"], _shard_title(1))
@@ -1040,7 +1059,7 @@ def test_moving_a_harness_file_out_of_the_harness_reads_true(github, tmp_path, h
     assert "('scripts/ci/shard_headroom.py')" in reason, _defang(reason)
 
 
-@requires_git
+@requires_git_for_setup
 def test_off_pull_request_the_guard_is_unknown(github, clean_pr):
     _declared_failure(github)
     outcome = _decide(_pr_env(clean_pr, GITHUB_EVENT_NAME="push"))
@@ -1048,12 +1067,16 @@ def test_off_pull_request_the_guard_is_unknown(github, clean_pr):
     assert reason.startswith("the event is 'push', not pull_request"), _defang(reason)
 
 
-@requires_git
+@requires_git_for_setup
 @pytest.mark.parametrize(
     ("sha_of", "expected"),
     [
-        ("head", "has 1 parent(s), not the two of a pull_request merge commit"),
-        ("absent", "is not readable in this checkout"),
+        pytest.param(
+            "head",
+            "has 1 parent(s), not the two of a pull_request merge commit",
+            marks=requires_git,
+        ),
+        pytest.param("absent", "is not readable in this checkout", marks=requires_git),
         ("ref-name", "GITHUB_SHA ('HEAD') is not a commit id"),
     ],
     ids=["one-parent", "absent", "ref-name"],
@@ -1080,7 +1103,7 @@ def test_a_parent_line_in_the_commit_message_is_not_a_parent(github, tmp_path, h
     assert _parse(_line(_decide(_pr_env(repo))))[1] == RUN_TESTS_TITLE
 
 
-@requires_git
+@requires_git_for_setup
 @pytest.mark.parametrize(
     ("overrides", "expected"),
     [
@@ -1187,7 +1210,7 @@ def test_the_runs_deadline_lowers_the_fetch_bound(github, tmp_path, clean_pr):
     assert "(git fetch exited 124; 124 or 137 is the 3s bound)" in reason
 
 
-@requires_git
+@requires_git_for_setup
 def test_no_time_left_for_the_guard_withholds(github, clean_pr):
     fake = _declared_failure(github)
     now = [0.0]
@@ -1212,7 +1235,7 @@ def test_a_failed_diff_is_unknown(github, tmp_path, clean_pr):
     ) in reason, _defang(reason)
 
 
-@requires_git
+@requires_git_for_setup
 def test_the_guard_is_read_only_after_every_member_rule_held(github):
     """Rule 5 is last: an undeclared member declines before any git call."""
     fake = github(_with_conclusions(s1="failure"))
@@ -1255,9 +1278,7 @@ def _per_job_reading(env: dict[str, str]) -> str:
     return found.group(1)
 
 
-@pytest.mark.skipif(
-    BASH is None or GIT is None, reason="the per-job declarer is bash over git"
-)
+@requires_bash_and_git
 def test_a_members_own_title_survives_the_runners_unescaping(github):
     """Rule 4's equality holds across the title's escaping round trip.
 
@@ -1304,9 +1325,7 @@ def _aggregate_reading(outcome) -> str:
     return found.group(1)
 
 
-@pytest.mark.skipif(
-    BASH is None or GIT is None, reason="the per-job declarer is bash over git"
-)
+@requires_bash_and_git
 @pytest.mark.parametrize(
     ("scenario", "reading"),
     [
