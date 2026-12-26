@@ -567,7 +567,7 @@ describe("the /admin/coord/prs health headline", () => {
     const counts = derivePrsHealthCounts([unknownRow, waitingRow]);
     const headline = prsHealthHeadline(counts, 2, "open");
     expect(headline).toBe(
-      "1 PR whose coord update is UNKNOWN · 1 waiting on the train"
+      "1 PR whose coord update is UNKNOWN · 1 waiting for a branch update"
     );
     expect(headline).not.toMatch(/Nothing needs you/);
   });
@@ -579,7 +579,7 @@ describe("the /admin/coord/prs health headline", () => {
         2,
         "open"
       )
-    ).toBe("Nothing needs you — 2 waiting on the train");
+    ).toBe("Nothing needs you — 2 waiting for a branch update");
   });
 
   it("counts held PRs apart from the ones the train is working on", () => {
@@ -602,7 +602,7 @@ describe("the /admin/coord/prs health headline", () => {
       unknown: 0,
     });
     expect(prsHealthHeadline(counts, 5, "open")).toBe(
-      "4 PRs held back · 1 waiting on the train"
+      "4 PRs held back · 1 waiting for a branch update"
     );
   });
 
@@ -616,7 +616,7 @@ describe("the /admin/coord/prs health headline", () => {
     expect(counts).toMatchObject({ unknown: 3, waiting: 1 });
     expect(prsHealthLevel({ ...counts, waiting: 0 })).toBe("amber");
     expect(prsHealthHeadline(counts, 4, "open")).toBe(
-      "3 PRs whose status is UNKNOWN · 1 waiting on the train"
+      "3 PRs whose status is UNKNOWN · 1 waiting for a branch update"
     );
   });
 
