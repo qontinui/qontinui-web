@@ -80,7 +80,7 @@ def can_connect(admin_url: str) -> bool:
         return False
 
 
-def _ci_promises_a_database() -> bool:
+def ci_promises_a_database() -> bool:
     """True where a Postgres is GUARANTEED, so an unreachable one is a defect.
 
     ``GITHUB_ACTIONS`` rather than the broader ``CI``: the promise is made by
@@ -111,7 +111,7 @@ def admin_url_or_skip(*, fail_in_ci: bool = False) -> str:
     if can_connect(url):
         return url
     shown = redacted_url(url)
-    if fail_in_ci and _ci_promises_a_database():
+    if fail_in_ci and ci_promises_a_database():
         pytest.fail(
             f"no reachable Postgres at {shown}, but GITHUB_ACTIONS is set. "
             "backend-ci.yml provisions one as a `services: postgres` container "
