@@ -215,10 +215,11 @@ function locateElements(body: SnapshotResponse): unknown[] | null {
  * tests/e2e/style-gate/normalize.ts):
  *   1. `normalizeBboxes` — map the SDK's `{x,y,width,height}` to the Rust
  *      `ElementRect` `{x,y,w,h}`, unrounded: signed origin (true negatives
- *      preserved), extent floored at 0 (the one geometry transform).
- *   2. `applyHierarchy` — stamp the `parent_id` and `clip` measured in the page
- *      so vision-core's no_clipping compares each child with the edges it is
- *      really painted through. Throws when nothing was measured.
+ *      preserved), extent floored at 0.
+ *   2. `applyHierarchy` — stamp the `parent_id` and `clip` measured in the page,
+ *      and replace the box with the one measured with them, so vision-core's
+ *      no_clipping compares each child with the edges it is really painted
+ *      through. Throws when nothing was measured.
  *   3. `enrichElements` — derive the
  *      analyzer's visual/interactivity fields (`interactable`, `fg_color`,
  *      `bg_color`, `font_size_px`, `font_family`, `line_height_px`, `text`,
