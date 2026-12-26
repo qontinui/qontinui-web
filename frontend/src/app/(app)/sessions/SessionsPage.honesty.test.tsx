@@ -98,10 +98,10 @@ describe("SessionsPage — the population's entry point", () => {
     }
   });
 
-  it("mounts the console inside a fitWidth page ScrollArea", () => {
+  it("mounts the console inside the page's ScrollArea, laid out at its width", () => {
     // Belt-and-braces beside the console's own container root: the page
-    // body's ScrollArea passes `fitWidth`, so Radix's `display: table` wrapper
-    // cannot grow to the widest child of ANYTHING in this scroll area.
+    // body's ScrollArea lays its content out at its own width, so Radix's
+    // `display: table` wrapper cannot grow to the widest child in it.
     listConsolidatedSessions.mockImplementation(() => new Promise(() => {}));
     render(<SessionsPage />);
 

@@ -50,11 +50,7 @@ function stateBadgeClass(state: string): string {
   }
 }
 
-export function SessionArtifactRow({
-  item,
-}: {
-  item: SessionArtifactSummary;
-}) {
+export function SessionArtifactRow({ item }: { item: SessionArtifactSummary }) {
   const name = displayName(item);
   const nameSource = displayNameSource(item);
 
@@ -75,7 +71,10 @@ export function SessionArtifactRow({
         <CardContent className="space-y-2">
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <Bot className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <Bot
+                className="size-4 shrink-0 text-muted-foreground"
+                aria-hidden
+              />
               <span
                 className="truncate font-medium"
                 title={name}
@@ -109,7 +108,7 @@ export function SessionArtifactRow({
                 {item.account_label ?? "(account not recorded)"}
               </span>
             </span>
-            <span className="inline-flex items-center gap-1">
+            <span className="inline-flex min-w-0 items-center gap-1">
               <GitBranch className="size-3 shrink-0" aria-hidden />
               <span className="truncate font-mono">
                 {item.repo ?? "(no repo)"}

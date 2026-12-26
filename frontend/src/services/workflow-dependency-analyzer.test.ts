@@ -511,6 +511,15 @@ describe("WorkflowDependencyAnalyzer", () => {
       expect(graph1.timestamp).toBe(graph2.timestamp);
     });
 
+    it("gives another list of workflows a graph of its own", () => {
+      const other = [testWorkflows[0]!];
+      analyzer.buildDependencyGraph(testWorkflows);
+
+      const graph = analyzer.buildDependencyGraph(other);
+
+      expect([...graph.nodes.keys()]).toEqual(["workflow-a"]);
+    });
+
     it("should rebuild graph when cache disabled", () => {
       vi.useFakeTimers({ now: 0 });
       try {

@@ -41,11 +41,11 @@ export function TableOfContents({
   if (items.length === 0) return null;
 
   return (
-    <div className="w-48 border-r bg-muted/20">
+    <div className="flex w-48 flex-col border-r bg-muted/20">
       <div className="p-3 border-b">
         <h3 className="font-semibold text-sm">Contents</h3>
       </div>
-      <ScrollArea className="h-full">
+      <ScrollArea className="flex-1">
         <div className="p-2 space-y-1">
           {items.map((item, idx) => (
             <button
