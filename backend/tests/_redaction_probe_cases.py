@@ -10,12 +10,15 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+import warnings
+from collections.abc import Callable
 
 import asyncpg
 import psycopg2
 import pytest
 
 _DSN = os.environ["QONTINUI_REDACTION_PROBE_DSN"]
+_PASSWORD = _DSN.split(":")[2].split("@")[0]
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -28,6 +31,7 @@ def test_a_failure_shows_the_url() -> None:
     url = _DSN
     completed = subprocess.CompletedProcess(args=["alembic", url], returncode=0)
     print(f"connecting to {url}")
+    print(f"only the end of it: ...{_PASSWORD[-10:]}")
     assert url == "another value", completed
 
 
@@ -48,3 +52,26 @@ def test_a_skip_reason_shows_the_url() -> None:
 
 def test_an_xfail_reason_shows_the_url() -> None:
     pytest.xfail(f"no Postgres at {_DSN}")
+
+
+@pytest.mark.parametrize("case", [pytest.param(1, id=_PASSWORD)])
+def test_an_id_shows_the_password(case: int) -> None:
+    assert case == 2
+
+
+def test_a_subtest_shows_the_url(subtests: pytest.Subtests) -> None:
+    # pytest adds the message, arguments and output after the report hooks ran.
+    with subtests.test(f"message {_DSN}", url=_DSN):
+        print(f"printed in a subtest: {_DSN}")
+        assert not _DSN
+
+
+def test_properties_show_the_url(
+    record_property: Callable[[str, object], None],
+) -> None:
+    record_property("text", _DSN)
+    record_property("list", [_DSN])
+
+
+def test_a_warning_shows_the_url() -> None:
+    warnings.warn(f"warned about {_DSN}", stacklevel=1)

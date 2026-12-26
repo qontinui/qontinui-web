@@ -2,20 +2,29 @@
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import quote
 from xml.etree import ElementTree
 
 import pytest
 from sqlalchemy.engine import make_url
 
-from tests import _alembic_harness
+from tests import _alembic_harness, _dsn_redaction
 from tests._alembic_harness import admin_url_or_skip, backend_root, run_alembic
-from tests._dsn_redaction import redact_dsn_passwords, redact_report, redacted_url
+from tests._dsn_redaction import (
+    redact_dsn_passwords,
+    redact_known_password,
+    redact_report,
+    redacted_url,
+    register_known_password,
+)
 
 # ---------------------------------------------------------------------------
 # The redactor.
@@ -125,7 +134,7 @@ from tests._dsn_redaction import redact_dsn_passwords, redact_report, redacted_u
         ),
         pytest.param(
             "'host=h application_name=x...=pw dbname=db'",
-            "'host=h application_name=x...=*** dbname=db'",
+            "'host=h application_name=x...*** dbname=db'",
             id="cut before the equals sign",
         ),
         pytest.param(
@@ -173,6 +182,39 @@ from tests._dsn_redaction import redact_dsn_passwords, redact_report, redacted_u
             "P(user='u...***', database='d')",
             id="cut inside an argument",
         ),
+        pytest.param(
+            "password=...'pa cret' dbname=d",
+            "password=*** dbname=d",
+            id="cut before the opening quote",
+        ),
+        pytest.param(
+            "h...cret target_session_attrs=any",
+            "h...*** target_session_attrs=any",
+            id="cut before target_session_attrs",
+        ),
+        pytest.param(
+            "h...cret keepalives_idle=5",
+            "h...*** keepalives_idle=5",
+            id="cut before keepalives_idle",
+        ),
+        pytest.param(
+            "h...cret passfile=f", "h...*** passfile=f", id="cut before passfile"
+        ),
+        pytest.param(
+            "h...cret sslrootcert=f",
+            "h...*** sslrootcert=f",
+            id="cut before sslrootcert",
+        ),
+        pytest.param(
+            "h...cret&sslmode=require",
+            "h...***&sslmode=require",
+            id="cut inside a query value",
+        ),
+        pytest.param(
+            "h...cret==&sslmode=require",
+            "h...***&sslmode=require",
+            id="cut inside a query value that ends in equals signs",
+        ),
     ],
 )
 def test_redact_dsn_passwords_masks(text: str, expected: str) -> None:
@@ -188,6 +230,7 @@ def test_redact_dsn_passwords_masks(text: str, expected: str) -> None:
         pytest.param("text = 'a long...string'", id="a cut string"),
         pytest.param("...id=5 x", id="another cut key"),
         pytest.param("see .../docs/a.md, mail a@b.c", id="a cut path"),
+        pytest.param("...slmode=require&port=1", id="a cut query key"),
         pytest.param("postgresql://h:5432/db", id="no userinfo"),
         pytest.param("postgresql://u@h/db", id="no password"),
         pytest.param("postgresql://u:@h/db", id="empty password"),
@@ -207,6 +250,99 @@ def test_redaction_is_linear_on_long_captured_output() -> None:
     for text in texts:
         started = time.process_time()
         assert redact_dsn_passwords(text) is text
+        assert time.process_time() - started < 20
+
+
+@pytest.fixture
+def known_password() -> Iterator[None]:
+    """Lets a test register a password, then restores the one conftest did."""
+    registered = _dsn_redaction._known_password
+    _dsn_redaction._known_password = None
+    yield
+    _dsn_redaction._known_password = registered
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param("it is s3/cr'et%Zq9 here", "it is *** here", id="decoded"),
+        pytest.param("s3%2Fcr'et%25Zq9", "***", id="as in the URL"),
+        pytest.param("s3%2Fcr%27et%25Zq9", "***", id="fully encoded"),
+        pytest.param("{'host': 'h...t%Zq9'}", "{'host': 'h...***'}", id="last value"),
+        pytest.param("x...t%25Zq9", "x...***", id="end of the encoded form"),
+        pytest.param("x...%Zq9", "x...***", id="shortest end"),
+        pytest.param("at s3/cr'...x", "at ***...x", id="start"),
+        pytest.param("at s3/c...x", "at ***...x", id="shortest start"),
+        pytest.param("s3/cr'e...et%Zq9", "***...***", id="both sides of a cut"),
+    ],
+)
+@pytest.mark.usefixtures("known_password")
+def test_a_registered_password_is_masked_without_its_surroundings(
+    text: str, expected: str
+) -> None:
+    assert redact_dsn_passwords(text) != expected
+    register_known_password("postgresql://probe:s3%2Fcr'et%25Zq9@h/probe_db")
+    assert redact_dsn_passwords(text) == expected
+    assert redact_dsn_passwords(expected) is expected
+    assert redact_known_password(text) == expected
+
+
+@pytest.mark.usefixtures("known_password")
+def test_a_registered_password_is_masked_as_repr_and_json_escape_it() -> None:
+    password = "ab\\cd\"ef'gh"
+    register_known_password(f"postgresql://probe:{quote(password)}@h/probe_db")
+    for text in (repr(password), json.dumps(password)):
+        assert redact_dsn_passwords(text) == f"{text[0]}***{text[0]}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("a ...word b", id="end of the word password"),
+        pytest.param("a ...password b", id="the word password"),
+        pytest.param("D:/work/qontinui...", id="start of the user"),
+        pytest.param("qontinui_...", id="longer start of the user"),
+        pytest.param("a ...ord b", id="three characters"),
+        pytest.param("a _password b", id="an end with no cut before it"),
+        pytest.param("a qontinui_dev b", id="a start with no cut after it"),
+    ],
+)
+@pytest.mark.usefixtures("known_password")
+def test_ordinary_text_survives_the_ci_password(text: str) -> None:
+    register_known_password("postgresql://qontinui_user:qontinui_dev_password@h/db")
+    assert redact_dsn_passwords(text) is text
+
+
+@pytest.mark.parametrize(
+    ("url", "text"),
+    [
+        pytest.param("a://u:sevench@h/db", "sevench", id="seven characters"),
+        pytest.param("a://postgres:postgres@h/db", "postgres...", id="the user"),
+        pytest.param("a://u:db.example@db.example/x", "db.example", id="the host"),
+        pytest.param("a://u:warehouse@h/warehouse", "warehouse", id="the database"),
+        pytest.param("a://u:password@h/db", "a password b", id="the word password"),
+        pytest.param("a://u@h/db", "u h db", id="no password"),
+    ],
+)
+@pytest.mark.usefixtures("known_password")
+def test_an_ordinary_password_is_not_registered(url: str, text: str) -> None:
+    register_known_password(url)
+    assert redact_dsn_passwords(text) is text
+
+
+@pytest.mark.usefixtures("known_password")
+def test_a_url_that_cannot_be_parsed_is_not_quoted() -> None:
+    with pytest.raises(ValueError, match="cannot be parsed") as caught:
+        register_known_password("postgresql://u:unquotable\u2100@h/db")
+    assert "unquotable" not in str(caught.value)
+
+
+@pytest.mark.usefixtures("known_password")
+def test_registered_password_masking_is_linear() -> None:
+    register_known_password("postgresql://probe:aaaaaaaaaaaaaaaaaaaaaaab@h/probe_db")
+    for text in ("..." * 300_000, "aaa" * 300_000, "...a" * 250_000):
+        started = time.process_time()
+        assert redact_known_password(text) is text
         assert time.process_time() - started < 20
 
 
@@ -356,13 +492,31 @@ def test_redact_report_masks_sections_and_xfail_reasons() -> None:
     assert report.wasxfail == f"reason: {_MASKED}"
 
 
+def test_redact_report_accepts_an_xfail_without_a_reason() -> None:
+    # `xfail(reason=None)`. An error here would stop the whole session.
+    report = _report()
+    report.wasxfail = None  # type: ignore[assignment]
+    redact_report(report)
+    assert report.wasxfail is None
+
+
+def test_a_subtest_message_need_not_be_text(subtests: pytest.Subtests) -> None:
+    # conftest's hooks handle this very report.
+    with subtests.test(5):  # type: ignore[arg-type]
+        pass
+
+
 def test_redact_report_withholds_a_failure_it_cannot_render() -> None:
     class Unrenderable:
         def __str__(self) -> str:
             raise RuntimeError(_LEAK)
 
     report = _report(longrepr=Unrenderable())
+    report.user_properties = [("x", Unrenderable())]
     redact_report(report)
+    assert report.user_properties == [
+        ("x", "<property withheld: it could not be shown>")
+    ]
     assert str(report.longrepr).startswith("<failure report withheld")
 
 
@@ -379,18 +533,22 @@ def test_conftest_registers_the_report_hooks(
     }
 
 
-def test_reports_never_carry_a_dsn_password_end_to_end(tmp_path: Path) -> None:
-    password = secrets.token_hex(12)
-    junit = tmp_path / "junit.xml"
+def _run_probe(
+    target: str, password: str, junit: Path, workers: list[str]
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """Run probe cases against ``password``. Returns the run and its junit XML."""
+    dsn = f"postgresql://probe:{password}@127.0.0.1:1/db"
     env = {
         **os.environ,
-        "QONTINUI_REDACTION_PROBE_DSN": f"postgresql://probe:{password}@127.0.0.1:1/db",
+        "QONTINUI_REDACTION_PROBE_DSN": dsn,
+        # The one that conftest.py registers.
+        "QONTINUI_TEST_PG_DSN": dsn,
         "PYTHONIOENCODING": "utf-8",
         "COLUMNS": "200",
     }
     env.pop("PYTEST_ADDOPTS", None)
     run = subprocess.run(
-        [sys.executable, "-m", "pytest", "tests/_redaction_probe_cases.py"]
+        [sys.executable, "-m", "pytest", target, *workers]
         + ["--junitxml", str(junit), "-p", "no:cacheprovider", "--no-cov"],
         cwd=backend_root(),
         env=env,
@@ -399,8 +557,38 @@ def test_reports_never_carry_a_dsn_password_end_to_end(tmp_path: Path) -> None:
         errors="replace",
         timeout=600,
     )
-    report = junit.read_text(encoding="utf-8") if junit.exists() else ""
-    assert report, f"the probe wrote no junit report: {run.stderr[-2000:]}"
+    return run, junit.read_text(encoding="utf-8") if junit.exists() else ""
+
+
+def _assert_no_leak(
+    run: subprocess.CompletedProcess[str], report: str, password: str
+) -> None:
+    # Counts, so that a failure here does not print the password.
+    leaks = {
+        f"{name}, {part}": text.count(secret)
+        for name, text in (
+            ("stdout", run.stdout),
+            ("stderr", run.stderr),
+            ("junit", report),
+        )
+        for part, secret in (("whole", password), ("end", password[-10:]))
+    }
+    assert leaks == dict.fromkeys(leaks, 0)
+
+
+@pytest.mark.parametrize(
+    "workers", [pytest.param([], id="one process"), pytest.param(["-n", "2"], id="-n2")]
+)
+def test_reports_never_carry_a_dsn_password_end_to_end(
+    tmp_path: Path, workers: list[str]
+) -> None:
+    password = secrets.token_hex(12)
+    run, report = _run_probe(
+        "tests/_redaction_probe_cases.py", password, tmp_path / "junit.xml", workers
+    )
+    if not report:
+        pytest.fail(f"the probe wrote no junit report, exit {run.returncode}")
+    _assert_no_leak(run, report, password)
 
     # Every case ran and was rendered, so an absent password was masked.
     outcomes = [
@@ -408,26 +596,55 @@ def test_reports_never_carry_a_dsn_password_end_to_end(tmp_path: Path) -> None:
         for case in ElementTree.fromstring(report).iter("testcase")
         for child in case
     ]
-    assert sorted(outcomes) == [
-        ("failure", ""),
-        ("failure", ""),
-        ("failure", ""),
-        ("skipped", "pytest.skip"),
-        ("skipped", "pytest.xfail"),
-    ]
+    # Two of them are one failed subtest and the test that holds it.
+    assert outcomes.count(("failure", "")) == 6
+    assert outcomes.count(("skipped", "pytest.skip")) == 1
+    assert outcomes.count(("skipped", "pytest.xfail")) == 1
     for rendered in (
         "connecting to postgresql://probe:***@",  # captured stdout
+        "only the end of it: ...***",  # nothing but the registered password shows it
         "url        = 'postgresql://probe:***@",  # --showlocals
         "CompletedProcess(args=['alembic', 'postgresql://probe:***@",
         "'password': '***'",  # a driver's connect arguments
         "password   = '***'",  # a `password` local
         "no Postgres at postgresql://probe:***@",  # -ra summary
         "psycopg2_connection - psycopg2.OperationalError",  # one-line reasons survive
+        "test_an_id_shows_the_password[***]",
+        "[message postgresql://probe:***@",  # a subtest's message
+        "url='postgresql://probe:***@",  # a subtest's argument
+        "printed in a subtest: postgresql://probe:***@",
+        "UserWarning: warned about postgresql://probe:***@",
     ):
         assert rendered in run.stdout
-    leaks = {
-        "stdout": run.stdout.count(password),
-        "stderr": run.stderr.count(password),
-        "junit": report.count(password),
+    properties = {
+        prop.get("name"): prop.get("value", "")
+        for prop in ElementTree.fromstring(report).iter("property")
     }
-    assert leaks == {"stdout": 0, "stderr": 0, "junit": 0}
+    assert properties["text"].startswith("postgresql://probe:***@")
+    assert properties["list"].startswith("['postgresql://probe:***@")
+
+
+@pytest.mark.parametrize(
+    ("case", "workers", "rendered"),
+    [
+        # Not under xdist, whose controller reports a crashed worker instead.
+        ("test_exit", [], "exiting: postgresql://probe:***@"),
+        ("test_stop", [], "stopping: postgresql://probe:***@"),
+        ("test_stop", ["-n", "2"], "stopping: postgresql://probe:***@"),
+        ("test_fail", [], "failing: postgresql://probe:***@"),
+        ("test_internal_error", [], "hook failed: postgresql://probe:***@"),
+        ("test_internal_error", ["-n", "2"], "hook failed: postgresql://probe:***@"),
+    ],
+)
+def test_an_aborted_run_never_prints_a_dsn_password(
+    tmp_path: Path, workers: list[str], case: str, rendered: str
+) -> None:
+    password = secrets.token_hex(12)
+    run, report = _run_probe(
+        f"tests/_redaction_probe_aborts.py::{case}",
+        password,
+        tmp_path / "junit.xml",
+        workers,
+    )
+    _assert_no_leak(run, report, password)
+    assert rendered in run.stdout + run.stderr

@@ -19,7 +19,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
-from tests._dsn_redaction import redact_report
+from tests._dsn_redaction import (
+    redact_dsn_passwords,
+    redact_exception_message,
+    redact_exception_repr,
+    redact_item_id,
+    redact_report,
+    redact_warning,
+    register_known_password,
+)
 from tests._expire_dead_tmp_locks import expire_dead_tmp_locks, keep_session_dir
 
 # Set test environment
@@ -67,12 +75,13 @@ def _test_pg_dsn_tail() -> str:
                 "QONTINUI_TEST_PG_DSN must not carry a query string: the same "
                 "DSN feeds the asyncpg engine, which rejects libpq keywords"
             )
-        if re.search(r"[/#\s]", tail.rpartition("@")[0]):
+        if re.search(r"[/#\s\[\]]", tail.rpartition("@")[0]):
             # SQLAlchemy accepts these, but no one can tell where such a password
             # ends once the URL is inside other text, so reports would print it.
+            # A bracket stops `urlsplit` from reading the URL at all.
             raise RuntimeError(
-                "QONTINUI_TEST_PG_DSN has an unencoded '/', '#' or space in its "
-                "user or password; percent-encode it"
+                "QONTINUI_TEST_PG_DSN has an unencoded '/', '#', '[', ']' or "
+                "space in its user or password; percent-encode it"
             )
         return tail
     # Blank means unset here too, as for the DSN above: a set-but-empty value
@@ -84,6 +93,7 @@ def _test_pg_dsn_tail() -> str:
 _TEST_PG_DSN = _test_pg_dsn_tail()
 
 os.environ["DATABASE_URL"] = f"postgresql://{_TEST_PG_DSN}"
+register_known_password(os.environ["DATABASE_URL"])
 os.environ["SECRET_KEY"] = "test-secret-key-for-testing-only-minimum-32-chars-required"
 os.environ["ACCESS_SECRET_KEY"] = (
     "test-access-secret-key-minimum-32-characters-required"
@@ -254,10 +264,17 @@ def pytest_collection_modifyitems(config, items):
         if "test_large" in item.name or "test_many" in item.name:
             item.add_marker(pytest.mark.slow)
 
+        # Masked, not refused: xdist loses the message of an error raised here,
+        # and prints the id.
+        redact_item_id(item)
+
 
 @pytest.hookimpl(tryfirst=True)  # before pytest deletes the session's directory
 def pytest_sessionfinish(session: pytest.Session) -> None:
     """Let pytest's exit-time cleanup delete the temp trees of killed sessions."""
+    # The terminal prints this after every hook here has run.
+    if isinstance(session.shouldfail, str):
+        session.shouldfail = redact_dsn_passwords(session.shouldfail)
     try:
         keep_session_dir(session.config)
         expire_dead_tmp_locks(session.config)
@@ -269,9 +286,22 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 # ===== REPORT REDACTION =====
 #
 # The test database's URL carries its password, and `--showlocals` prints any
-# local that holds it. These two hooks mask it in every report. `tryfirst` makes
-# them the outermost wrappers, so they run after pytest's own have filled in the
-# report, and before an xdist worker serializes it.
+# local that holds it. The first two hooks mask it in every report. `tryfirst`
+# makes them the outermost wrappers, so they run after pytest's own have filled in
+# the report, and before an xdist worker serializes it. The others cover what
+# pytest prints outside those reports; there `tryfirst` runs them before the
+# plugin that prints. `pytest_collection_modifyitems` above masks test ids.
+#
+# Some outputs are NOT masked. The ones we know of:
+# - `-s`, which sends a test's own prints straight to the terminal. No hook sees
+#   them, and rewriting `sys.stdout` would break the live output it is for.
+# - `pytest.exit` before the session starts, whose message pytest writes to stderr
+#   before it calls any hook. `test_reasons_never_interpolate_a_database_url.py`
+#   refuses a URL in that call.
+# - A `pytest.UsageError` raised while pytest starts.
+# - `log_cli`, `--setup-show` and `--full-trace`, which no CI job turns on and
+#   which print outside these hooks.
+# - `record_testsuite_property`, which goes straight into the junit XML.
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
@@ -286,6 +316,28 @@ def pytest_make_collect_report(collector):
     report = yield
     redact_report(report)
     return report
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_logreport(report):
+    """Mask a subtest's report, which pytest builds after the hooks above."""
+    redact_report(report)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_warning_recorded(warning_message):
+    redact_warning(warning_message)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_keyboard_interrupt(excinfo):
+    """Mask the message of `pytest.exit`, and of a run stopped by `shouldstop`."""
+    redact_exception_message(excinfo.value)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_internalerror(excrepr):
+    redact_exception_repr(excrepr)
 
 
 # ===== ASYNC DATABASE FIXTURES =====
