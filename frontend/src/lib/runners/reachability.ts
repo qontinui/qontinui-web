@@ -3,8 +3,9 @@ import type { Runner } from "@qontinui/shared-types";
 /**
  * The one definition of a reachable ("Online") runner.
  *
- * Every surface that says a runner is online reads it from here, so a badge, a
- * count and a filter over the same row cannot disagree. `wsConnected` needs no
+ * The `/runners` page and the realtime connections read it from here, so a
+ * badge, a count and a filter over the same row cannot disagree. A surface that
+ * sends work to a runner needs a live socket and keeps its own, stricter rule. `wsConnected` needs no
  * arm of its own: the backend derives `healthy` from it.
  */
 const REACHABLE_STATUSES = [

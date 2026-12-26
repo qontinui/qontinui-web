@@ -569,6 +569,81 @@ describe("RegisteredDevicesList credential panel", () => {
     ).toBeNull();
   });
 
+  it.each([
+    ["live", null],
+    ["absent", "2026-09-29T00:00:00Z"],
+  ])(
+    "does not mention a lapsed authorization on a %s runner revoked at %s",
+    async (postureKind, revokedAt) => {
+      statusRows = new Map([
+        [
+          "box-a",
+          statusRow(
+            DEVICE_A,
+            "box-a",
+            { ok: postureKind === "live", posture: postureKind },
+            new Date().toISOString()
+          ),
+        ],
+      ]);
+      getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+      overviewMock.mockResolvedValue({
+        devices: [
+          overviewRow(DEVICE_A, {
+            credential_revoked_at: revokedAt,
+            pending_redeem: {
+              expires_at: new Date(Date.now() - 20 * 60_000).toISOString(),
+            },
+          }),
+        ],
+      });
+
+      renderList();
+      const panel = await panelFor(DEVICE_A);
+      await waitFor(() =>
+        expect(within(panel).getByTestId("device-machine-key")).toHaveAttribute(
+          "data-machine-key-state",
+          "none"
+        )
+      );
+      expect(postureOf(panel)).toHaveAttribute(
+        "data-posture-kind",
+        postureKind
+      );
+      expect(within(panel).queryByText(/Authorization lapsed/)).toBeNull();
+    }
+  );
+
+  it("says an authorization is recorded, not on its way, while the credential is expiring", async () => {
+    statusRows = new Map([
+      [
+        "box-a",
+        statusRow(
+          DEVICE_A,
+          "box-a",
+          { ok: true, posture: "expiring" },
+          new Date().toISOString()
+        ),
+      ],
+    ]);
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({
+      devices: [
+        overviewRow(DEVICE_A, {
+          pending_redeem: {
+            expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
+          },
+        }),
+      ],
+    });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    expect(
+      await within(panel).findByTestId("device-authenticate-pending")
+    ).toHaveTextContent(/^Authorization recorded/);
+  });
+
   it("never calls an authorization lapsed when the server has none unredeemed", async () => {
     getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
     overviewMock.mockResolvedValue({ devices: [overviewRow(DEVICE_A)] });
