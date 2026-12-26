@@ -118,10 +118,15 @@ async def safe_close(
     disambiguator — pass it wherever the pre-conversion ``websocket.close``
     carried one. ``safe_close`` also works pre-``accept()`` (the
     ``REDIS_ENABLED`` short-circuits close a CONNECTING socket, which uvicorn
-    turns into a handshake rejection) — the same tolerant semantics apply.
+    turns into a handshake rejection) — the same tolerant semantics apply. A
+    reason over the 123-byte close-frame limit is cut to fit.
     """
     if websocket.application_state == WebSocketState.DISCONNECTED:
         return
+    # RFC 6455 caps the close-frame reason at 123 UTF-8 bytes; Starlette/uvicorn
+    # pass it through unchecked and the client then gets no close frame at all.
+    if reason is not None and len(reason.encode("utf-8")) > 123:
+        reason = reason.encode("utf-8")[:120].decode("utf-8", errors="ignore") + "..."
     try:
         await websocket.close(code=code, reason=reason)
     except (WebSocketDisconnect, RuntimeError) as exc:
@@ -144,18 +149,18 @@ async def reject(
     tolerant, so a client that vanished mid-handshake is handled cleanly and the
     caller can simply ``return`` afterwards.
 
-    ``reason`` defaults to ``message`` (truncated to the 123-byte close-frame
-    limit) so the close frame carries the same diagnostic as the advisory error
-    frame — the error frame races the client's close and can be dropped, while
-    the close frame is the part the client reliably observes. Pass an explicit
-    ``reason`` only when the close-frame text should differ from the error
-    payload.
+    ``reason`` defaults to ``message`` (cut to the close-frame limit by
+    :func:`safe_close`) so the close frame carries the same diagnostic as the
+    advisory error frame — the error frame races the client's close and can be
+    dropped, while the close frame is the part the client reliably observes.
+    Pass an explicit ``reason`` only when the close-frame text should differ
+    from the error payload.
 
     ``error_code`` is a typed machine-readable cause (e.g.
     ``runner_not_owned``). It is repeated as ``code`` in the error frame AND
     prefixed onto the close reason as ``"<error_code>: <text>"``, because the
     error frame can be dropped while the close frame is what the client
-    reliably observes. The prefix is applied before the 123-byte truncation,
+    reliably observes. The prefix is applied before the 123-byte cut,
     so the code always survives it.
 
     Sites whose error payload is NOT the standard ``{"type": "error",
@@ -170,10 +175,4 @@ async def reject(
     close_reason = reason if reason is not None else message
     if error_code is not None:
         close_reason = f"{error_code}: {close_reason}"
-    # RFC 6455 caps the close-frame reason at 123 UTF-8 bytes; Starlette/uvicorn
-    # pass it through unchecked, so truncate defensively.
-    if len(close_reason.encode("utf-8")) > 123:
-        close_reason = (
-            close_reason.encode("utf-8")[:120].decode("utf-8", errors="ignore") + "..."
-        )
     await safe_close(websocket, code, reason=close_reason)
