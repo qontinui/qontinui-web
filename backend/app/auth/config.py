@@ -174,6 +174,7 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
 
         # Cast user_db to SQLAlchemyUserDatabase to access session attribute
         user_db = cast(SQLAlchemyUserDatabase, self.user_db)
+        user_id = str(user.id)
         personal_org = await organization_service.create_personal_organization(
             db=user_db.session,
             user=user,
@@ -182,14 +183,18 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         if personal_org:
             logger.info(
                 "user_registration_complete_with_org",
-                user_id=str(user.id),
+                user_id=user_id,
                 org_id=str(personal_org.id),
             )
         else:
             logger.warning(
                 "user_registration_complete_without_org",
-                user_id=str(user.id),
+                user_id=user_id,
             )
+            # ``create`` committed the user before this hook, so only the
+            # organization is missing. The rollback expired ``user``: reload it
+            # for the caller, which reads it outside any await.
+            await user_db.session.refresh(user)
 
     async def update(
         self,
@@ -283,8 +288,10 @@ class CognitoJWTStrategy(JWTStrategy):
 
         Returns the ``User`` on success, or ``None`` (the fastapi-users
         signal for "invalid token" → 401). Provisioning uses the
-        request-scoped session that ``user_manager`` already holds, so a
-        newly-provisioned/linked user commits with the request.
+        request-scoped session that ``user_manager`` already holds: a linked
+        user commits with the request, and a new user is committed here,
+        together with its personal organization. When that fails, the helper's
+        503 passes through.
         """
         if token is None:
             logger.warning("jwt_read_token_none")
