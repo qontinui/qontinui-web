@@ -907,12 +907,11 @@ RERENDERS: dict[str, tuple[str, bool, tuple[str, ...]]] = {
         False,
         ("resp.status_code",),
     ),
-    "app/api/v1/endpoints/device_bridge_ws.py:_runner_proxy_relay": (
-        "runner_relay.InvalidRequest carries the relay's own literal 400/413 "
-        "(an unsafe path, an oversized body); no frame reached the runner, so "
-        "never an upstream 429",
-        False,
-        ("outcome.status_code",),
+    "app/api/v1/endpoints/device_bridge_ws.py:_device_lookup_refusal": (
+        "types the HTTPException the coord device client already built, for a "
+        "device lookup coord did not answer or refused",
+        True,
+        ("exc.status_code",),
     ),
 }
 

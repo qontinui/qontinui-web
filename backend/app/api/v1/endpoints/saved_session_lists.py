@@ -35,6 +35,8 @@ never read as the runner's answer. The runner's answers map as follows:
 * 409 ``egress_off``: 409 ``runner_egress_off``;
 * any other non-2xx: 502 ``runner_error``;
 * no answer in time: 504 ``runner_relay_timeout``;
+* Redis failed under the relay, so no answer came: 502
+  ``relay_bus_unavailable``;
 * a body that is not a valid ``TerminalLayout`` or is not decodable, holds a
   NUL character or an unpaired surrogate (which Postgres cannot store), or
   nests deeper than :data:`MAX_LAYOUT_DEPTH`: 502 ``runner_layout_invalid``;
@@ -172,7 +174,12 @@ def utc_now() -> datetime:
                 "request (relay_request_rejected)."
             )
         },
-        502: {"description": "The runner answered an error or an invalid layout."},
+        502: {
+            "description": (
+                "The runner answered an error or an invalid layout, or the cloud "
+                "relay failed (relay_bus_unavailable)."
+            )
+        },
         503: {"description": "The device's runner is not connected to the relay."},
         504: {"description": "The runner did not answer in time."},
     },
@@ -249,7 +256,9 @@ def _device_refusal(
         user_id=user_id,
         request_id=request_id,
     )
-    return runner_relay.relay_refusal_response(outcome, request_id=request_id)
+    return runner_relay.relay_refusal_response(
+        outcome, request_id=request_id, method="GET"
+    )
 
 
 def _claude_session_ids(layout: TerminalLayout) -> list[str]:
@@ -327,6 +336,17 @@ def _relay_failure_refusal(
             NextActionKind.retry_later,
             "the runner did not answer the relayed terminal-layout read in time",
             discriminator="runner_relay_timeout",
+            glossary_terms=[GlossaryTerm.runner],
+            metadata=metadata,
+        )
+    if isinstance(outcome, runner_relay.BusFailed):
+        return refusal_error(
+            502,
+            RefusalCode.upstream_unavailable,
+            NextActionKind.retry_later,
+            "the cloud relay failed before the runner answered the terminal-layout "
+            "read",
+            discriminator="relay_bus_unavailable",
             glossary_terms=[GlossaryTerm.runner],
             metadata=metadata,
         )
