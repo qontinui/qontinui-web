@@ -58,6 +58,8 @@ test.describe("style-gate clip measurement", () => {
     const { elements } = (await page.evaluate(() =>
       window.__uiBridgeInjected!.execute("getControlSnapshot", {})
     )) as { elements: Array<Record<string, unknown>> };
+    // The page moves between the snapshot and the measurement.
+    await page.locator("#list").evaluate((list) => (list.scrollTop = 40));
     const hierarchy = await measureElementHierarchy(page);
     normalizeBboxes(elements);
     expect(applyHierarchy(elements, hierarchy)).toEqual([]);
@@ -68,10 +70,12 @@ test.describe("style-gate clip measurement", () => {
       return found[0]!;
     };
 
-    // Below the fold of a scrolled list: only the edges it scrolls from.
+    // Below the fold of a list scrolled by 40: only the edges it scrolls from,
+    // which move with its content (a row scrolled past can be scrolled back).
+    // The box is the one measured with the clip, after the scroll.
     const last = row("Row 12");
-    expect((last.bbox as { y: number }).y).toBeGreaterThan(136);
-    expect(last.clip).toMatchObject({ left: 23, top: 33 });
+    expect(last.bbox).toEqual({ x: 23, y: 33 + 11 * 40 - 40, w: 90, h: 40 });
+    expect(last.clip).toMatchObject({ left: 23, top: 33 - 40 });
     expect(last.clip).not.toHaveProperty("bottom");
     expect(last.clip).not.toHaveProperty("right");
 
@@ -90,12 +94,9 @@ test.describe("style-gate clip measurement", () => {
 
   test("measures the elements the app registers itself", async ({ page }) => {
     await page.goto("/");
-    await expect
-      .poll(async () => {
-        const facts = await measureElementHierarchy(page).catch(() => ({}));
-        return Object.keys(facts).length;
-      })
-      .toBeGreaterThan(0);
+    await expect(async () => {
+      expect(await measureElementHierarchy(page)).not.toEqual({});
+    }).toPass({ timeout: 20_000 });
     expect(await leftoverStamps(page)).toBe(0);
   });
 });

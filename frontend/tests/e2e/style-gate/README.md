@@ -72,7 +72,8 @@ write (see `normalize.ts` + `normalizeSnapshotForAnalyzer` in the spec):
   `clip` comes from the UI Bridge SDK's own script, the measurement the in-tab
   `no_clipping` reads: an ancestor that cuts content off sends its padding edges,
   a scroll container only the edge it scrolls from, so a row below the fold
-  passes. `{}` means "measured, nothing clips it". A capture where nothing could
+  passes. `{}` means "measured, nothing clips it". The box is measured in the
+  same pass and replaces the snapshot's, so the two describe one moment. A capture where nothing could
   be measured **fails**. The script comes from `@qontinui/ui-bridge-clip`, an
   exact-pinned dev-only alias of `@qontinui/ui-bridge`; drop it once the app's
   own range covers 0.92.0.

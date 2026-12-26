@@ -51,6 +51,8 @@ export function measureElementHierarchy(page: Page): Promise<ElementHierarchy> {
  *     (through an open shadow root to its host), or null. Unregistered
  *     wrappers are skipped, so the edge names something the snapshot can hold.
  *   - `clip`: the SDK's measurement, verbatim.
+ *   - `bbox`: the box at that same moment. The snapshot's own is older, and
+ *     the page may have scrolled or shifted since.
  *
  * An id with no node to measure gets no entry: one whose node has left the
  * document, and one drawn inside another element's node (`geometry`), whose
@@ -117,7 +119,9 @@ export function collectElementHierarchy(): ElementHierarchy {
           at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
         parentId = at ? (idsOf.get(at)?.[0] ?? null) : null;
       }
-      for (const id of ids) out[id] = { parent_id: parentId, clip };
+      const r = node.getBoundingClientRect();
+      const bbox = { x: r.left, y: r.top, w: r.width, h: r.height };
+      for (const id of ids) out[id] = { parent_id: parentId, clip, bbox };
     }
     return out;
   } finally {

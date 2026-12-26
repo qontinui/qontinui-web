@@ -27,6 +27,9 @@ const measure = vi.fn((attribute: string) =>
   )
 );
 
+/** jsdom lays nothing out. */
+const bbox = { x: 0, y: 0, w: 0, h: 0 };
+
 let registry: UIBridgeRegistry;
 
 /** Mount `html` and register each element under its DOM id. */
@@ -59,8 +62,8 @@ describe("collectElementHierarchy", () => {
       '<div id="root"><section><button id="child"></button></section></div>'
     );
     expect(collectElementHierarchy()).toEqual({
-      root: { parent_id: null, clip: { left: 0 } },
-      child: { parent_id: "root", clip: { left: 1 } },
+      root: { parent_id: null, clip: { left: 0 }, bbox },
+      child: { parent_id: "root", clip: { left: 1 }, bbox },
     });
   });
 
@@ -81,7 +84,7 @@ describe("collectElementHierarchy", () => {
     mount('<div id="root"><button id="a"></button></div>');
     registry.registerElement("alias", document.getElementById("a")!);
     const facts = collectElementHierarchy();
-    expect(facts.alias).toEqual({ parent_id: "root", clip: { left: 1 } });
+    expect(facts.alias).toEqual({ parent_id: "root", clip: { left: 1 }, bbox });
     expect(facts.a).toEqual(facts.alias);
   });
 
@@ -96,6 +99,7 @@ describe("collectElementHierarchy", () => {
     expect(collectElementHierarchy().inner).toEqual({
       parent_id: "host",
       clip: {},
+      bbox,
     });
   });
 
@@ -112,7 +116,7 @@ describe("collectElementHierarchy", () => {
       ...registry.getAllElements(),
     ]);
     expect(collectElementHierarchy()).toEqual({
-      canvas: { parent_id: null, clip: { left: 0 } },
+      canvas: { parent_id: null, clip: { left: 0 }, bbox },
     });
   });
 

@@ -976,11 +976,13 @@ export interface ElementClip {
 /**
  * Per-element containment facts, keyed by registry id (the snapshot's `id`).
  * `parent_id` is the nearest REGISTERED ancestor (null when none); `clip` is
- * the SDK's measurement. Collected in the page by `./element-clip`.
+ * the SDK's measurement, and `bbox` the box measured with it. Collected in the
+ * page by `./element-clip`.
  */
 export interface ElementHierarchyFacts {
   parent_id: string | null;
   clip: ElementClip;
+  bbox: { x: number; y: number; w: number; h: number };
 }
 
 export type ElementHierarchy = Record<string, ElementHierarchyFacts>;
@@ -989,7 +991,8 @@ export type ElementHierarchy = Record<string, ElementHierarchyFacts>;
  * Stamp `parent_id` / `clip` onto each element whose `id` was measured, and
  * return the ids of elements that have a `bbox` but were not. Those are left
  * untouched, which vision-core reads as "not measured" and does not compare.
- * `parent_id` is OMITTED when the element has no registered ancestor, or one
+ * An element that has a `bbox` gets the one measured with its clip, so the two
+ * describe the same moment. `parent_id` is OMITTED when the element has no registered ancestor, or one
  * that names no element in this snapshot: a dangling edge cannot be compared.
  *
  * Throws on a `parent_id` without a `clip`, which vision-core would bound by
@@ -1022,6 +1025,7 @@ export function applyHierarchy(
       );
     }
     rec.clip = facts.clip;
+    if (rec.bbox) rec.bbox = facts.bbox;
     measured += 1;
     if (typeof facts.parent_id === "string" && ids.has(facts.parent_id)) {
       rec.parent_id = facts.parent_id;

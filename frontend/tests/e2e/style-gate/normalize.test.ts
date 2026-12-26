@@ -1500,12 +1500,14 @@ describe("r2: media kinds come from own table entries only", () => {
 });
 
 describe("applyHierarchy", () => {
+  const bbox = { x: 1, y: 2, w: 3, h: 4 };
+
   it("stamps parent_id and the measured clip, and no clips_children", () => {
     const els: Record<string, unknown>[] = [{ id: "root" }, { id: "child" }];
     const clip = { top: -12.5, left: 8, by_x: "'root'", by_y: "'root'" };
     applyHierarchy(els, {
-      root: { parent_id: null, clip: {} },
-      child: { parent_id: "root", clip },
+      root: { parent_id: null, clip: {}, bbox },
+      child: { parent_id: "root", clip, bbox },
     });
     expect(els).toEqual([
       { id: "root", clip: {} },
@@ -1513,16 +1515,26 @@ describe("applyHierarchy", () => {
     ]);
   });
 
+  it("replaces a box with the one measured with the clip", () => {
+    const els: Record<string, unknown>[] = [
+      { id: "a", bbox: { x: 1, y: 90, w: 3, h: 4 } },
+    ];
+    applyHierarchy(els, { a: { parent_id: null, clip: { top: 0 }, bbox } });
+    expect(els).toEqual([{ id: "a", clip: { top: 0 }, bbox }]);
+  });
+
   it("omits a parent_id that names no element in the snapshot", () => {
     const els: Record<string, unknown>[] = [{ id: "child" }];
-    applyHierarchy(els, { child: { parent_id: "gone", clip: {} } });
+    applyHierarchy(els, { child: { parent_id: "gone", clip: {}, bbox } });
     expect(els).toEqual([{ id: "child", clip: {} }]);
   });
 
   it("leaves an unmeasured element untouched and reports it when it has a box", () => {
     const boxed = { id: "boxed", bbox: { x: 0, y: 0, w: 1, h: 1 } };
     const els: unknown[] = [{ id: "a" }, { ...boxed }, { id: "unboxed" }, null];
-    const unmeasured = applyHierarchy(els, { a: { parent_id: null, clip: {} } });
+    const unmeasured = applyHierarchy(els, {
+      a: { parent_id: null, clip: {}, bbox },
+    });
     expect(unmeasured).toEqual(["boxed"]);
     expect(els.slice(1)).toEqual([boxed, { id: "unboxed" }, null]);
   });
@@ -1530,7 +1542,7 @@ describe("applyHierarchy", () => {
   it("does not read a prototype key as a measurement", () => {
     const els: unknown[] = [{ id: "a" }, { id: "toString", bbox: {} }];
     expect(
-      applyHierarchy(els, { a: { parent_id: null, clip: {} } })
+      applyHierarchy(els, { a: { parent_id: null, clip: {}, bbox } })
     ).toEqual(["toString"]);
   });
 
@@ -1543,7 +1555,9 @@ describe("applyHierarchy", () => {
 
   it("throws when no element was measured", () => {
     expect(() =>
-      applyHierarchy([{ id: "x" }], { other: { parent_id: null, clip: {} } })
+      applyHierarchy([{ id: "x" }], {
+        other: { parent_id: null, clip: {}, bbox },
+      })
     ).toThrow(/none of the snapshot's 1 element\(s\) received a clip/);
   });
 });
