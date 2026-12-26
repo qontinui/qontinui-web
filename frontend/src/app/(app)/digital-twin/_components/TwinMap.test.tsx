@@ -617,7 +617,8 @@ describe("TwinMap in presentation mode — a failed read says its HTTP status, n
       errorUpdatedAt: READ_AT,
     };
     const view = presentTwinMap();
-    const said = "the list of work could not be read (HTTP 502)";
+    const said =
+      "the list of work could not be read (the service reported an error)";
     expect(screen.getByTestId("digital-twin-plans-unknown")).toHaveTextContent(
       `The plans could not be read: ${said}`
     );
@@ -670,7 +671,7 @@ describe("TwinMap in presentation mode — a failed read says its HTTP status, n
     };
     const view = presentTwinMap();
     expect(screen.getByTestId("digital-twin-plans-stale")).toHaveTextContent(
-      "The last refresh failed (the list of work could not be read (HTTP 503)); these are the plans from the read before it."
+      "The last refresh failed (the list of work could not be read (the service reported an error)); these are the plans from the read before it."
     );
     expectPresentationSafe(view, { forbidden: FORBIDDEN });
   });
@@ -708,7 +709,7 @@ describe("TwinMap — a probe answer kept after its latest read failed", () => {
     operator:
       "Coord's live probe's latest read failed (HTTP 502), so the Observed, Coverage and Staleness figures of the environment twin and the process twin, and the statuses of the live-probed parts below, are its last answer, not a current reading.",
     presenting:
-      "The latest live reading failed (HTTP 502), so the first three figures of the environment twin and the process twin, and the statuses of the parts meant to be read live below, are from the last answer, not a current reading.",
+      "The latest live reading failed (the service reported an error), so the first three figures of the environment twin and the process twin, and the statuses of the parts meant to be read live below, are from the last answer, not a current reading.",
   } as const;
 
   /** The probe holds `data`, read at READ_AT; its refetch a minute later failed. */
@@ -918,7 +919,7 @@ describe("TwinMap — a probe answer kept after its latest read failed", () => {
     },
     presenting: {
       notice: (names: string) =>
-        `The latest live reading failed (HTTP 502), so the first three figures of ${names}, and the statuses of the parts meant to be read live below, are from the last answer, not a current reading.`,
+        `The latest live reading failed (the service reported an error), so the first three figures of ${names}, and the statuses of the parts meant to be read live below, are from the last answer, not a current reading.`,
       unprobed: "nothing in this twin is meant to be read live",
       refused:
         "the coordination service does not share the twin's live readings with this workspace",
@@ -1082,13 +1083,13 @@ describe("TwinMap — the UI Bridge app twin's figures are the runner's latest a
   const REGISTRY_FAILED = {
     operator: "the runner's app registry could not be read (HTTP 503)",
     presenting:
-      "the list of apps agents can operate could not be read (HTTP 503)",
+      "the list of apps agents can operate could not be read (the service reported an error)",
   } as const;
   const MODEL_FAILED = {
     operator:
       "the runner's model of its own interface could not be read (HTTP 503)",
     presenting:
-      "the agent program's model of its own interface could not be read (HTTP 503)",
+      "the agent program's model of its own interface could not be read (the service reported an error)",
   } as const;
   type Figure =
     | { value: string }

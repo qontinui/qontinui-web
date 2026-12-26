@@ -100,11 +100,14 @@ describe("the catalogue's Part column", () => {
 });
 
 describe("the catalogue while presenting", () => {
-  it("counts the parts it covers, not its rows, and shows no table", () => {
+  it("counts this page's parts that answer, not its rows, and shows no table", () => {
+    // Neither a part the page does not list nor a tool nobody serves counts.
+    state.entries.push({ ...entry("ci", "ci_overview"), kind: null });
+    expect(manifest.subspaces.map((s) => s.id)).toContain("ci_overview");
     const view = renderInPresentationMode(<TwinCatalog />);
     expect(screen.queryByRole("table")).toBeNull();
     expect(document.body).toHaveTextContent(
-      "An agent can ask 3 of these parts for a reading itself. Operators see the list of tools here."
+      "An agent can ask 2 of these parts for a reading itself. Operators see the list of tools here."
     );
     expectPresentationSafe(view);
   });

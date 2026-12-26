@@ -26,8 +26,8 @@ const TABLE: Readonly<Record<CellStatus, readonly [string, string]>> = {
     "Answered live with a report this page does not score. It says neither that the part is healthy nor that it is broken.",
   ],
   blind: [
-    "Sees nothing",
-    "It answered, but it sees nothing here now. It may be switched off, not set up, or unable to read its source.",
+    "No data seen",
+    "This part was asked, but gave no data. It may be switched off, not set up, or unable to read its source.",
   ],
   error: [
     "Read failed",
@@ -38,7 +38,7 @@ const TABLE: Readonly<Record<CellStatus, readonly [string, string]>> = {
     "This page expects a live reading here, but the coordination service does not offer one. Nothing was read.",
   ],
   interactive: [
-    "Built, not asked",
+    "Built, not read",
     "Built to answer when an operator or an agent asks. This page did not ask, so its state now is not known here.",
   ],
   unprobed: [

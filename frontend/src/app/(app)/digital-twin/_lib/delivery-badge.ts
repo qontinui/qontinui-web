@@ -23,7 +23,8 @@ export function deliveryOutcome(
       if (verdict.drift_subclass === "delivery:terminal_status") {
         return "closed";
       }
-      return components?.all_merged === true ? "landed" : "not-landed";
+      if (typeof components?.all_merged !== "boolean") return "unknown";
+      return components.all_merged ? "landed" : "not-landed";
     case "pending":
     case "in_flight":
       return verdict.drift_subclass === "delivery:merged_but_unstamped"

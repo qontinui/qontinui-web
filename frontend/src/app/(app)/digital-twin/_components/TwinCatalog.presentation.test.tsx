@@ -57,10 +57,10 @@ describe("TwinCatalog — a failed read", () => {
     expect(screen.getByTestId("twin-catalog-error")).toHaveTextContent(HOST);
   });
 
-  it("says only its HTTP status in presentation mode", () => {
+  it("says only the cause its HTTP status gives in presentation mode", () => {
     const view = renderInPresentationMode(<TwinCatalog />);
     expect(screen.getByTestId("twin-catalog-error")).toHaveTextContent(
-      /^The list could not be read \(HTTP 502\)\.$/
+      /^The list could not be read \(the service reported an error\)\.$/
     );
     expectPresentationSafe(view, { forbidden: FORBIDDEN });
   });

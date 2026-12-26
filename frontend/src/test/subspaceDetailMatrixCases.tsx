@@ -291,9 +291,9 @@ const PLAIN_LIVE = {
   finding: "Read live, and the reading covered all of this part.",
 };
 const PLAIN_BLIND = {
-  label: "Sees nothing",
+  label: "No data seen",
   finding:
-    "It answered, but it sees nothing here now. It may be switched off, not set up, or unable to read its source.",
+    "This part was asked, but gave no data. It may be switched off, not set up, or unable to read its source.",
 };
 const PLAIN_UNSERVED: Freshness = {
   unknown: "The reading came without its age.",
@@ -356,7 +356,7 @@ const OUTBOUND_IMPLEMENTED = graded(
   {
     ...PLAIN_LIVE,
     envelopeProse:
-      "Outside services: in a state this page has no plain words for yet. The reading covered 100% of it, with a trust rating of 95%, and one group in it was 12 s old when read.",
+      "Outside services: its limit is used up, or almost. The reading covered 100% of it, with a trust rating of 95%, and one group in it was 12 s old when read.",
     envelopeFreshness: { reported: "12 s old (one group in it)" },
   },
   {
@@ -374,7 +374,7 @@ const OUTBOUND_IMPLEMENTED_UNDATED = graded(
   {
     ...PLAIN_LIVE,
     envelopeProse:
-      "Outside services: in a state this page has no plain words for yet. The reading covered 100% of it, with a trust rating of 95%; the reading came without its age, so its age is UNKNOWN.",
+      "Outside services: its limit is used up, or almost. The reading covered 100% of it, with a trust rating of 95%; the reading came without its age, so its age is UNKNOWN.",
     envelopeFreshness: PLAIN_UNSERVED,
   },
   {
@@ -634,7 +634,8 @@ function probeArms(door: Door): ProbeArm[] {
       name: "failed with nothing held",
       kind: "unknown",
       reason: "Coord's live probe could not be read (HTTP 502)",
-      plainReason: "The live reading could not be fetched (HTTP 502)",
+      plainReason:
+        "The live reading could not be fetched (the service reported an error)",
       statusAge: FAIL_AGE,
       online: null,
       arrange: (_id, now) =>
@@ -979,7 +980,7 @@ function expectedStatus(cell: Cell): { label: string; meaning: string } {
       let finding: string;
       if (presenting) {
         finding = held
-          ? `The latest live reading failed (HTTP 502), so this is the last answer, not a current status. ${answer.plain.finding}`
+          ? `The latest live reading failed (the service reported an error), so this is the last answer, not a current status. ${answer.plain.finding}`
           : answer.plain.finding;
       } else {
         finding = held
@@ -1138,7 +1139,7 @@ function expectedSummary(cell: Cell): SummaryExpectation | null {
           [
             "digital-twin-drawer-probe-held",
             presenting
-              ? "The latest live reading failed (HTTP 502)."
+              ? "The latest live reading failed (the service reported an error)."
               : "Coord's live probe's latest read failed (HTTP 502).",
           ],
         ]
@@ -1173,7 +1174,7 @@ function expectedSummary(cell: Cell): SummaryExpectation | null {
   const failure: [string, string] = [
     "digital-twin-drawer-read-error",
     presenting
-      ? "This panel's own reading failed (HTTP 502)."
+      ? "This panel's own reading failed (the service reported an error). The status below comes from another reading."
       : `This drawer's own read of the live ${noun} failed: GET /api/v1/digital-twin/subspace/${cell.door}/raw failed: 502 - upstream.`,
   ];
   const kind = ownReading(cell);
@@ -1414,7 +1415,7 @@ const CLAIMS = [
     meaning:
       "Built — a coord tool answers it; ask it in Ask the Twin (Completeness tab). Not probed on this page.",
     plain: {
-      label: "Built, not asked",
+      label: "Built, not read",
       meaning:
         "Built to answer when an operator or an agent asks. This page did not ask, so its state now is not known here.",
     },
