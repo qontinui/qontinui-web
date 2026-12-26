@@ -88,8 +88,8 @@ export function TestCaseDetails({
                 <h3 className="font-semibold mb-2">Tags</h3>
                 <div className="flex flex-wrap gap-2">
                   {testCase.config.tags.map((tag) => (
-                    <Badge key={tag} variant="secondary">
-                      {tag}
+                    <Badge key={tag} variant="secondary" className="max-w-full">
+                      <span className="min-w-0 truncate">{tag}</span>
                     </Badge>
                   ))}
                 </div>
