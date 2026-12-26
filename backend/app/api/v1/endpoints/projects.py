@@ -337,6 +337,27 @@ async def _refuse_if_locked_by_another_user(
     )
 
 
+_LOCKED_RESPONSE: dict[str, Any] = {
+    "description": "Project is locked by another user; nothing was changed",
+    "content": {
+        "application/json": {
+            "example": {
+                "error": "RESOURCE_LOCKED",
+                "message": "Project is currently locked by another user",
+                "lock_info": {
+                    "lock_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "locked_by": "user@example.com",
+                    "locked_by_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                    "expires_at": "2026-01-01T12:00:00+00:00",
+                    "resource_type": "project",
+                    "resource_id": "550e8400-e29b-41d4-a716-446655440000",
+                },
+            }
+        }
+    },
+}
+
+
 @router.put(
     "/{project_id}",
     response_model=Project,
@@ -355,6 +376,7 @@ async def _refuse_if_locked_by_another_user(
                 }
             },
         },
+        423: _LOCKED_RESPONSE,
     },
 )
 async def update_existing_project(
@@ -527,25 +549,7 @@ def _is_project_key(key: object, project_id: UUID) -> bool:
                 }
             },
         },
-        423: {
-            "description": "Project is locked by another user; nothing was removed",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": "RESOURCE_LOCKED",
-                        "message": "Project is currently locked by another user",
-                        "lock_info": {
-                            "lock_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-                            "locked_by": "user@example.com",
-                            "locked_by_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-                            "expires_at": "2026-01-01T12:00:00+00:00",
-                            "resource_type": "project",
-                            "resource_id": "550e8400-e29b-41d4-a716-446655440000",
-                        },
-                    }
-                }
-            },
-        },
+        423: _LOCKED_RESPONSE,
     },
 )
 async def delete_existing_project(

@@ -1,5 +1,6 @@
 import { HttpClient } from "./http-client";
 import { ApiConfig } from "./api-config";
+import { backendErrorMessage } from "@/lib/errors/backend-error-message";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("ProjectService");
@@ -82,7 +83,9 @@ export class ProjectService {
       }
     );
     if (!response.ok) {
-      throw new Error("Failed to update project");
+      throw new Error(
+        `Failed to update project: ${await backendErrorMessage(response)}`
+      );
     }
     return response.json();
   }
@@ -95,7 +98,9 @@ export class ProjectService {
       }
     );
     if (!response.ok) {
-      throw new Error("Failed to delete project");
+      throw new Error(
+        `Failed to delete project: ${await backendErrorMessage(response)}`
+      );
     }
   }
 
