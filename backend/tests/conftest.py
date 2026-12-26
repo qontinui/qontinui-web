@@ -27,6 +27,24 @@ os.environ["TESTING"] = "1"
 os.environ["ENVIRONMENT"] = "development"  # Use development for tests
 
 
+def _isolate_from_the_shell() -> None:
+    """Drop the coord and runner-database addresses this shell exports.
+
+    A runner session exports the production coord URL. Settings read it, so a
+    test that missed a mock could reach production. Runs before anything imports
+    ``app``: settings load once, at import. The whole prefix goes, so a new
+    ``COORD_*`` setting is covered too; an opt-in live test needs a variable
+    name outside it.
+    """
+    for name in list(os.environ):
+        if name.startswith("COORD_") or name == "RUNNER_DATABASE_URL":
+            del os.environ[name]
+    os.environ["COORD_URL"] = "http://localhost:9870"
+
+
+_isolate_from_the_shell()
+
+
 # Set required configuration for tests - use PostgreSQL test database.
 #
 # Two overrides, so a dev box can run the DB-backed suite without editing this

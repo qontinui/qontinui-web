@@ -905,7 +905,12 @@ class Settings(BaseSettings):
     class Config:
         """Pydantic configuration for Settings class."""
 
-        env_file = ".env"
+        # TESTING=1 skips a developer's .env, which can name production
+        # services. pytest gets its values from tests/conftest.py. A backend
+        # that Playwright starts (frontend/tests/e2e/global-setup.ts) sets
+        # TESTING=1 too, so anything it needs beyond that file's list, such as
+        # COGNITO_ISSUER, must be exported in the shell.
+        env_file = None if os.getenv("TESTING") == "1" else ".env"
         case_sensitive = True
         extra = "ignore"  # Ignore extra env vars like PYTHONPATH set by EB
 
