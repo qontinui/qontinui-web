@@ -41,6 +41,10 @@ async def test_a_value_the_driver_refuses_is_not_logged(
     monkeypatch.setitem(
         app.dependency_overrides, get_current_active_user_async, lambda: None
     )
+    # An earlier test on another event loop may have left a connection in the
+    # app's pool, and it cannot be used here. Drop the pool without closing it:
+    # closing would need the loop it was opened on.
+    await async_engine.dispose(close=False)
     root = logging.getLogger()
     log = io.StringIO()
     handler = logging.StreamHandler(log)
