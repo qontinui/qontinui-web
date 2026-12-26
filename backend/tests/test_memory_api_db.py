@@ -5,9 +5,8 @@ uses (``qontinui_test``, see ``tests/conftest.py``). Requires the
 pgvector extension — the ``coord.memory_records`` substrate is
 vector-typed by design (its migration hard-requires pgvector >= 0.5.0).
 When Postgres is unreachable or pgvector is unavailable, this module
-SKIPS (same graceful-degrade posture as conftest's vector-table
-handling); the pure-logic suites (rrf/redaction/auth/validation) still
-run everywhere.
+skips locally and FAILS in CI (``conftest.pgvector_test_engine``); the
+pure-logic suites (rrf/redaction/auth/validation) still run everywhere.
 
 The schema is created directly from test DDL mirroring the
 ``coord_memory_records`` migration (minus the FK to ``coord.tenants``,
@@ -49,9 +48,7 @@ from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
-from sqlalchemy.pool import NullPool
 
 from app.api.deps import get_async_db
 from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant, router
@@ -62,7 +59,7 @@ from app.schemas.memory import (
 )
 from app.services import memory_store as store
 from app.services.memory_vectors import EMBEDDING_DIM, EMBEDDING_MODEL_TAG
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import pgvector_test_engine
 
 # ---------------------------------------------------------------------------
 # Deterministic stub embedder standing in for the CLIENT's model — hashed
@@ -425,22 +422,7 @@ def _scalar(engine: AsyncEngine, sql: str, **params: Any) -> Any:
 def memory_engine(
     request: pytest.FixtureRequest,
 ) -> Generator[AsyncEngine, None, None]:
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool, echo=False)
-    try:
-        _exec(engine, ["SELECT 1"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"test PostgreSQL unavailable: {exc}")
-    request.getfixturevalue("test_database_lock")
-    try:
-        _exec(engine, ["CREATE EXTENSION IF NOT EXISTS vector"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"pgvector unavailable in test PostgreSQL: {exc}")
-
-    _exec(engine, _SETUP_SQL)
-    yield engine
-    asyncio.run(engine.dispose())
+    yield from pgvector_test_engine(request, _SETUP_SQL)
 
 
 @pytest.fixture()

@@ -2,9 +2,9 @@
 
 Same pgvector-fixture posture as ``tests/test_memory_api_db.py`` (whose
 DDL + client-side vector helper this reuses): runs against the shared
-test PostgreSQL, SKIPS gracefully when Postgres or pgvector is
-unavailable. The store never embeds and never calls an LLM — both are the
-runner's to pay for (``2026-07-13-runner-paid-embedding``), so there is no
+test PostgreSQL, skipping locally and failing in CI when Postgres or
+pgvector is unavailable. The store never embeds and never calls an LLM — both
+are the runner's to pay for (``2026-07-13-runner-paid-embedding``), so there is no
 embedder to stub here.
 
 Covers ``memory_store``'s job-queue DAL, across both kinds:
@@ -38,13 +38,11 @@ from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
-from sqlalchemy.pool import NullPool
 
 from app.services import memory_store as store
 from app.services.memory_vectors import EMBEDDING_MODEL_TAG
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import pgvector_test_engine
 from tests.test_memory_api_db import _SETUP_SQL, _client_vector, _exec, _scalar
 
 NOW = datetime(2026, 7, 10, 12, 0, 0, tzinfo=UTC)
@@ -57,22 +55,7 @@ TAG = EMBEDDING_MODEL_TAG
 def memory_engine(
     request: pytest.FixtureRequest,
 ) -> Generator[AsyncEngine, None, None]:
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool, echo=False)
-    try:
-        _exec(engine, ["SELECT 1"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"test PostgreSQL unavailable: {exc}")
-    request.getfixturevalue("test_database_lock")
-    try:
-        _exec(engine, ["CREATE EXTENSION IF NOT EXISTS vector"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"pgvector unavailable in test PostgreSQL: {exc}")
-
-    _exec(engine, _SETUP_SQL)
-    yield engine
-    asyncio.run(engine.dispose())
+    yield from pgvector_test_engine(request, _SETUP_SQL)
 
 
 @pytest.fixture()

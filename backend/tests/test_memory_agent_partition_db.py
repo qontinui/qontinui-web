@@ -29,8 +29,9 @@ and ``tenant`` rows are unchanged for every principal.
 Device A is the shared ``MemoryClient``'s fixture device; device B is a second
 device principal in the same tenant (its FK provenance degrades through
 ``_write_degrading_dangling_provenance``, which is expected). Every route
-assertion runs through the real router; SKIPS when the test PostgreSQL (or
-pgvector) is unreachable, the same posture as ``test_memory_api_db``.
+assertion runs through the real router; without the test PostgreSQL (or
+pgvector) it skips locally and fails in CI, the same posture as
+``test_memory_api_db``.
 """
 
 from __future__ import annotations
@@ -44,8 +45,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
-from sqlalchemy.pool import NullPool
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.api.v1.endpoints.memory import (
     MemoryPrincipal,
@@ -56,7 +56,7 @@ from app.api.v1.endpoints.memory import (
 from app.core.refusal import NextActionKind, RefusalCode, RefusalHTTPException
 from app.jobs.memory_lifecycle import reindex_once
 from app.services import memory_store as store
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import pgvector_test_engine
 from tests.test_memory_api_db import (
     _FIXTURE_DEVICE_ID,
     _FIXTURE_USER_ID,
@@ -103,21 +103,7 @@ _B_TITLE = "the device B agent title"
 def memory_engine(
     request: pytest.FixtureRequest,
 ) -> Generator[AsyncEngine, None, None]:
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool, echo=False)
-    try:
-        _exec(engine, ["SELECT 1"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"test PostgreSQL unavailable: {exc}")
-    request.getfixturevalue("test_database_lock")
-    try:
-        _exec(engine, ["CREATE EXTENSION IF NOT EXISTS vector"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"pgvector unavailable in test PostgreSQL: {exc}")
-    _exec(engine, _SETUP_SQL)
-    yield engine
-    asyncio.run(engine.dispose())
+    yield from pgvector_test_engine(request, _SETUP_SQL)
 
 
 @pytest.fixture()
