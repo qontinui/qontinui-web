@@ -154,12 +154,12 @@ const ProjectScreenshotSelector: React.FC<ProjectScreenshotSelectorProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-4xl max-h-[80vh]">
+      <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Select Project Screenshots</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           {/* Search and Controls */}
           <div className="flex items-center gap-4">
             <div className="flex-1 relative">
