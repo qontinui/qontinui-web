@@ -34,17 +34,18 @@ variant's serde signature in `assertions/mod.rs`:
 
 | assertion             | serde fields (mod.rs)                                   | page-wide? | seeded |
 |-----------------------|--------------------------------------------------------|-----------|--------|
-| `no_clipping`         | `region: Option<Region>` — `#[serde(default)]` (l.80-83)| **yes** — omit `region` → checks every parent/child pair in the snapshot | **YES** |
+| `no_clipping`         | `region: Option<Region>` — `#[serde(default)]` (l.80-83)| **yes** — omit `region` → checks every element that carries a `clip` | **YES** |
 | `no_overlap`          | `elements: [String; 2]` (REQUIRED) (l.28-32)           | no — needs two specific element ids | omitted |
 | `contrast_meets_wcag` | `element: String` (REQUIRED) + `level` default AA (l.93-97) | no — needs a specific element id | omitted |
 | `text_fits_container` | `element: String` (REQUIRED) (l.42)                    | no — needs a specific element id | omitted |
 
 Only **`no_clipping`** has no required element-reference field: its sole field
 `region` is `Option<Region>` with `#[serde(default)]`, and the evaluator
-(`eval_no_clipping`, mod.rs:822) iterates the **whole snapshot**, flagging any
-child whose bbox extends past its positioned parent. With `region` omitted the
-check is page-wide. The bin's own unit test deserializes the exact bare object
-we ship (`{"type":"no_clipping"}`, vision_audit.rs:704-707), proving it parses.
+(`eval_no_clipping`, `assertions/clipping.rs`) iterates the **whole snapshot**,
+flagging any element whose bbox extends past its `clip`, the edges the capture
+measured it to be painted through. It is UNKNOWN when no element carries one.
+With `region` omitted the check is page-wide. The bin's own unit test
+deserializes the exact bare object we ship (`{"type":"no_clipping"}`, vision_audit.rs:704-707), proving it parses.
 
 The other three each carry a REQUIRED `element` / `elements` field that must name
 an id present in the captured snapshot. We cannot run the authenticated capture

@@ -6,7 +6,7 @@
  *      the route's `settleMs`),
  *   2. captures a UI-Bridge element snapshot via a same-origin request to
  *      the relay proxy (`GET /api/ui-bridge/control/snapshot`), normalizes
- *      each element's bbox to the analyzer's `Region` shape, and writes the
+ *      each element's bbox to the analyzer's `ElementRect` shape, and writes the
  *      result to `.artifacts/snapshots/<id>.json`,
  *   3. captures a deterministic PNG screenshot to `.artifacts/frames/<id>.png`.
  *
@@ -15,7 +15,7 @@
  * runner-native envelope `{ elements: [...] }` — one of the shapes the bin's
  * `parse_snapshot` accepts (`{elements:[...]}` / `{data:{elements:[...]}}` /
  * `{data:[...]}`) — but the SDK emits each bbox as `{x,y,width,height}` floats
- * whereas the Rust `Region` requires `{x,y,w,h}` u32. So the snapshot is NOT
+ * whereas the Rust `ElementRect` requires `{x,y,w,h}`. So the snapshot is NOT
  * byte-identical runner-native: a single bbox-normalization adapter
  * (`normalizeSnapshotForAnalyzer`) maps that one field before writing; every
  * other field passes through (the Rust `Element` has no `deny_unknown_fields`
@@ -77,11 +77,11 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
   applyHierarchy,
-  collectElementHierarchy,
   enrichElements,
   normalizeBboxes,
   type ElementHierarchy,
 } from "./normalize";
+import { installClipMeasurer, measureElementHierarchy } from "./element-clip";
 import {
   parseRoutesManifest,
   partitionRoutesByCapturePath,
@@ -211,34 +211,44 @@ function locateElements(body: SnapshotResponse): unknown[] | null {
 
 /**
  * Normalize a parsed snapshot body for the analyzer and return the
- * re-serialized JSON ready to write. Two transforms, in order:
- *   1. `normalizeBboxes` (tests/e2e/style-gate/normalize.ts) — map the SDK's
- *      `{x,y,width,height}` floats to the Rust `Region` `{x,y,w,h}`: signed
- *      i32 origin (true negatives preserved), unsigned u32 extent (the one
- *      geometry transform).
- *   0. `applyHierarchy` (only when `hierarchy` is supplied) — stamp the in-page
- *      measured `parent_id` / `clips_children` so vision-core's no_clipping can
- *      compare a child against the nearest ancestor that actually clips.
- *   2. `enrichElements` (tests/e2e/style-gate/normalize.ts) — derive the
+ * re-serialized JSON ready to write. Three transforms, in order (all in
+ * tests/e2e/style-gate/normalize.ts):
+ *   1. `normalizeBboxes` — map the SDK's `{x,y,width,height}` to the Rust
+ *      `ElementRect` `{x,y,w,h}`, unrounded: signed origin (true negatives
+ *      preserved), extent floored at 0 (the one geometry transform).
+ *   2. `applyHierarchy` — stamp the `parent_id` and `clip` measured in the page
+ *      so vision-core's no_clipping compares each child with the edges it is
+ *      really painted through. Throws when nothing was measured.
+ *   3. `enrichElements` — derive the
  *      analyzer's visual/interactivity fields (`interactable`, `fg_color`,
  *      `bg_color`, `font_size_px`, `font_family`, `line_height_px`, `text`,
  *      `role`) from the SDK's `state.computedStyles` / actions / category, so
  *      the color, typography, and element-coverage analyzers have the inputs
  *      they need. Absent fields are OMITTED (the Rust `Element` defaults apply).
  *
- * When no element array is found (shouldn't happen — the caller's element-count
- * guard fires first), the original raw text is returned unchanged so we never
- * silently drop a snapshot we couldn't parse.
+ * Throws when no element array is found (shouldn't happen — the caller's
+ * element-count guard fires first): a snapshot nothing was stamped on would
+ * read as a page with nothing to check.
  */
 function normalizeSnapshotForAnalyzer(
-  raw: string,
+  route: StyleGateRoute,
   body: SnapshotResponse,
-  hierarchy?: ElementHierarchy
+  hierarchy: ElementHierarchy
 ): string {
   const elements = locateElements(body);
-  if (!elements) return raw;
+  if (!elements) {
+    throw new Error(
+      `[style-gate] Route "${route.id}": the snapshot holds no element array.`
+    );
+  }
   normalizeBboxes(elements);
-  if (hierarchy) applyHierarchy(elements, hierarchy);
+  const unmeasured = applyHierarchy(elements, hierarchy);
+  if (unmeasured.length > 0) {
+    console.warn(
+      `[style-gate] ${route.id}: ${unmeasured.length} element(s) with a box ` +
+        `have no measured clip and are not compared: ${unmeasured.join(", ")}`
+    );
+  }
   enrichElements(elements);
   return JSON.stringify(body);
 }
@@ -525,7 +535,6 @@ async function assertNotLoginSurface(
 /** Outcome of a relay-attach poll: the last response seen + whether attached. */
 interface RelayPollResult {
   attached: boolean;
-  raw: string;
   body: SnapshotResponse;
   status: number;
 }
@@ -561,7 +570,7 @@ async function fetchSnapshotOnce(page: Page): Promise<RelayPollResult> {
   const notConnected =
     result.status === 503 || parsed.code === "NO_BROWSER_CONNECTED";
   const attached = !notConnected && result.status >= 200 && result.status < 300;
-  return { attached, raw: result.text, body: parsed, status: result.status };
+  return { attached, body: parsed, status: result.status };
 }
 
 /**
@@ -584,7 +593,6 @@ async function pollRelayUntilAttached(
   const deadline = Date.now() + budgetMs;
   let last: RelayPollResult = {
     attached: false,
-    raw: "",
     body: {},
     status: -1,
   };
@@ -660,7 +668,7 @@ async function finalizeSnapshotAfterAttach(
   route: StyleGateRoute,
   attached: RelayPollResult,
   sidebarTimeoutMs = 8_000
-): Promise<{ raw: string; body: SnapshotResponse }> {
+): Promise<SnapshotResponse> {
   await waitForAppShellSidebar(page, sidebarTimeoutMs);
   const sidebarPresent =
     (await page
@@ -682,10 +690,7 @@ async function finalizeSnapshotAfterAttach(
   // the moment between the sidebar wait and this re-fetch). A plain status
   // check would wrongly accept that disconnected/empty body as final.
   const refreshed = await fetchSnapshotOnce(page);
-  if (refreshed.attached) {
-    return { raw: refreshed.raw, body: refreshed.body };
-  }
-  return { raw: attached.raw, body: attached.body };
+  return refreshed.attached ? refreshed.body : attached.body;
 }
 
 /**
@@ -718,7 +723,7 @@ async function finalizeSnapshotAfterAttach(
 async function captureSnapshot(
   page: Page,
   route: StyleGateRoute
-): Promise<{ raw: string; body: SnapshotResponse }> {
+): Promise<SnapshotResponse> {
   // First attempt: give the relay poll the bulk of the budget.
   let last = await pollRelayUntilAttached(page, 32_000);
   if (last.attached) {
@@ -931,6 +936,7 @@ async function seedAuthAndConsentInitScript(page: Page): Promise<void> {
 
 test.beforeEach(async ({ page }) => {
   await seedAuthAndConsentInitScript(page);
+  await installClipMeasurer(page);
 });
 
 // One test per authed route. (Gate 1, the env gate, is the CI environment's
@@ -955,7 +961,7 @@ for (const route of AUTHED_ROUTES) {
     await assertNotLoginSurface(page, route);
 
     // Snapshot first (fail loudly if the relay never attached), then frame.
-    const { raw, body } = await captureSnapshot(page, route);
+    const body = await captureSnapshot(page, route);
 
     const elementCount = countElements(body);
     expect(
@@ -981,12 +987,15 @@ for (const route of AUTHED_ROUTES) {
         `the real ratio to vision-audit in style-gate.yml.`
     ).toBe(1);
 
-    // Normalize bbox before writing: map the SDK's `{x,y,width,height}` floats
-    // to the Rust analyzer's `{x,y,w,h}` u32 Region (the ONLY shape transform
-    // required — see `normalizeSnapshotForAnalyzer`). All other fields pass
+    // Measure what holds and clips each element, then normalize for the
+    // analyzer (see `normalizeSnapshotForAnalyzer`). All other fields pass
     // through unchanged (the Rust `Element` has no `deny_unknown_fields`).
-    const hierarchy = await page.evaluate(collectElementHierarchy);
-    const snapshotToWrite = normalizeSnapshotForAnalyzer(raw, body, hierarchy);
+    const hierarchy = await measureElementHierarchy(page);
+    const snapshotToWrite = normalizeSnapshotForAnalyzer(
+      route,
+      body,
+      hierarchy
+    );
     writeFileSync(
       join(SNAPSHOTS_DIR, `${route.id}.json`),
       snapshotToWrite,
@@ -1229,7 +1238,7 @@ async function waitForInjectedRuntime(
 async function captureInjectedSnapshot(
   page: Page,
   route: StyleGateRoute
-): Promise<{ raw: string; body: SnapshotResponse }> {
+): Promise<SnapshotResponse> {
   const snapshot = await page.evaluate(
     () =>
       window.__uiBridgeInjected!.execute(
@@ -1244,11 +1253,7 @@ async function captureInjectedSnapshot(
         `instead of a snapshot object.`
     );
   }
-  const body = snapshot as SnapshotResponse;
-  // `raw` exists only as the "couldn't locate elements" passthrough inside
-  // `normalizeSnapshotForAnalyzer`; re-serializing the evaluated object is the
-  // faithful equivalent of the relay lane's response text.
-  return { raw: JSON.stringify(body), body };
+  return snapshot as SnapshotResponse;
 }
 
 /**
@@ -1316,6 +1321,7 @@ for (const route of PUBLIC_ROUTES) {
     const context = await browser.newContext({ viewport: VIEWPORT });
     try {
       await installInjectedRuntime(context, bundlePath);
+      await installClipMeasurer(context);
       const page = await context.newPage();
 
       await page.goto(route.path, { waitUntil: "domcontentloaded" });
@@ -1327,7 +1333,7 @@ for (const route of PUBLIC_ROUTES) {
         .catch(() => undefined);
 
       const state = await waitForInjectedRuntime(page, route);
-      const { raw, body } = await captureInjectedSnapshot(page, route);
+      const body = await captureInjectedSnapshot(page, route);
 
       const elementCount = countElements(body);
       recordInjectedDiagnostics(route, page.url(), state, elementCount);
@@ -1358,10 +1364,10 @@ for (const route of PUBLIC_ROUTES) {
 
       // IDENTICAL normalization to the relay lane — same functions, same order.
       // The analyzer must not be able to tell which lane produced a snapshot.
-      const hierarchy = await page.evaluate(collectElementHierarchy);
+      const hierarchy = await measureElementHierarchy(page);
       writeFileSync(
         join(SNAPSHOTS_DIR, `${route.id}.json`),
-        normalizeSnapshotForAnalyzer(raw, body, hierarchy),
+        normalizeSnapshotForAnalyzer(route, body, hierarchy),
         "utf8"
       );
 

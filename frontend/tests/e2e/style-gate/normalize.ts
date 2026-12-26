@@ -22,7 +22,8 @@
  * `visibility_reason` / `occluded_pct` rule in `enrichElement` /
  * `project_visibility_detail`, the media-row text rule, the absence of any
  * `z_index` projection, and the bbox origin/extent sign rules in
- * `normalizeBboxes` / `project_element`.
+ * `normalizeBboxes` / `project_element` (which still rounds its boxes: it
+ * sends no `clip` for them to be compared with).
  *
  * SOURCE shape (per element from `/control/snapshot`, see
  * ui-bridge/packages/ui-bridge/src/server/handlers.ts `materializeElements`):
@@ -46,7 +47,11 @@
  *
  * TARGET `Element` fields we populate (every one is optional/defaulted on the
  * Rust side except `id`; absent fields are OMITTED, never guessed):
- *   bbox          { x, y, w, h } u32   (handled by `normalizeBboxes`)
+ *   bbox          { x, y, w, h } f64   (handled by `normalizeBboxes`)
+ *   parent_id     string               (nearest registered ancestor; see
+ *                                       `applyHierarchy`)
+ *   clip          ElementClip          (the edges it is painted through, as
+ *                                       the SDK measured them)
  *   text          string               (PAINTED text / textContent — never
  *                                       a media element's alt)
  *   role          string               (ARIA role)
@@ -953,94 +958,82 @@ export function enrichElements(elements: unknown[]): void {
 }
 
 /**
- * Per-element containment facts, keyed by the element's `data-ui-id`.
- * `parent_id` is the `data-ui-id` of the nearest REGISTERED ancestor (null when
- * none); `clips_children` is whether THIS element clips its descendants.
+ * vision-core's `ElementClip` (qontinui-schemas
+ * rust-vision-core/src/element_clip.rs): the edges past which an element is
+ * cut off, in unrounded CSS pixels of the viewport. An absent edge is an open
+ * side, so `{}` says "measured, and nothing clips it". `by_x` / `by_y` name
+ * what clips, for a failure's detail only.
+ */
+export interface ElementClip {
+  left?: number;
+  top?: number;
+  right?: number;
+  bottom?: number;
+  by_x?: string;
+  by_y?: string;
+}
+
+/**
+ * Per-element containment facts, keyed by registry id (the snapshot's `id`).
+ * `parent_id` is the nearest REGISTERED ancestor (null when none); `clip` is
+ * the SDK's measurement. Collected in the page by `./element-clip`.
  */
 export interface ElementHierarchyFacts {
   parent_id: string | null;
-  clips_children: boolean;
+  clip: ElementClip;
 }
 
 export type ElementHierarchy = Record<string, ElementHierarchyFacts>;
 
 /**
- * Measure the registered-element hierarchy IN THE PAGE. Self-contained by
- * construction (it references only DOM globals, no imports or module state):
- * the spec hands it to `page.evaluate`, which serializes the function body.
+ * Stamp `parent_id` / `clip` onto each element whose `id` was measured, and
+ * return the ids of elements that have a `bbox` but were not. Those are left
+ * untouched, which vision-core reads as "not measured" and does not compare.
+ * `parent_id` is OMITTED when the element has no registered ancestor, or one
+ * that names no element in this snapshot: a dangling edge cannot be compared.
  *
- * For every node carrying `data-ui-id`:
- *   - `parent_id` — the `data-ui-id` of its nearest ancestor that also carries
- *     one, or null when there is none. Unregistered wrappers are skipped, so
- *     the edge matches what the snapshot can name.
- *   - `clips_children` — whether the node clips: computed `overflow-x` or
- *     `overflow-y` is hidden / clip / scroll / auto, or computed `contain`
- *     includes `paint` (or `strict` / `content`, which imply it).
- *
- * The first node wins when an id is duplicated.
- */
-export function collectElementHierarchy(): ElementHierarchy {
-  const out: ElementHierarchy = {};
-  const clipping = ["hidden", "clip", "scroll", "auto"];
-  const nodes = Array.from(document.querySelectorAll("[data-ui-id]"));
-  for (const node of nodes) {
-    const id = node.getAttribute("data-ui-id");
-    if (!id || Object.prototype.hasOwnProperty.call(out, id)) continue;
-    let parentId: string | null = null;
-    for (let p = node.parentElement; p; p = p.parentElement) {
-      const pid = p.getAttribute("data-ui-id");
-      if (pid) {
-        parentId = pid;
-        break;
-      }
-    }
-    const cs = window.getComputedStyle(node);
-    const contain = cs.getPropertyValue("contain");
-    // Longhands are always expanded in a real browser; the `overflow`
-    // shorthand tokens are read too so a DOM that does not expand it still
-    // answers correctly.
-    const overflow = [
-      cs.getPropertyValue("overflow-x"),
-      cs.getPropertyValue("overflow-y"),
-      ...cs.getPropertyValue("overflow").split(/\s+/),
-    ];
-    const clips =
-      overflow.some((v) => clipping.includes(v.trim())) ||
-      /\b(paint|strict|content)\b/.test(contain);
-    out[id] = { parent_id: parentId, clips_children: clips };
-  }
-  return out;
-}
-
-/**
- * Stamp `parent_id` / `clips_children` onto each element whose `id` appears in
- * the measured hierarchy. Elements with no entry are left untouched (absent =
- * unmeasured, which is what vision-core's no_clipping expects). `parent_id` is
- * OMITTED when the element has no registered ancestor; `clips_children` is
- * always emitted for a measured element. A parent that names no element in
- * this snapshot is dropped as well — a dangling edge cannot be compared.
+ * Throws on a `parent_id` without a `clip`, which vision-core would bound by
+ * the parent's border box, and when no element was measured at all: that
+ * snapshot reads UNKNOWN on every page, so it is a failed capture.
  */
 export function applyHierarchy(
   elements: unknown[],
   hierarchy: ElementHierarchy
-): void {
-  const ids = new Set<string>();
-  for (const el of elements) {
-    const rec = asRecord(el);
-    if (rec && typeof rec.id === "string") ids.add(rec.id);
-  }
-  for (const el of elements) {
-    const rec = asRecord(el);
-    if (!rec || typeof rec.id !== "string") continue;
-    if (!Object.prototype.hasOwnProperty.call(hierarchy, rec.id)) continue;
-    const facts = hierarchy[rec.id];
+): string[] {
+  const records = elements
+    .map(asRecord)
+    .filter((rec) => rec !== null && typeof rec.id === "string") as Array<
+    Record<string, unknown> & { id: string }
+  >;
+  const ids = new Set(records.map((rec) => rec.id));
+  const unmeasured: string[] = [];
+  let measured = 0;
+  for (const rec of records) {
+    const facts = Object.prototype.hasOwnProperty.call(hierarchy, rec.id)
+      ? hierarchy[rec.id]
+      : undefined;
+    if (!facts) {
+      if (rec.bbox) unmeasured.push(rec.id);
+      continue;
+    }
+    if (!asRecord(facts.clip)) {
+      throw new Error(
+        `[style-gate] element "${rec.id}" was given a parent_id but no clip`
+      );
+    }
+    rec.clip = facts.clip;
+    measured += 1;
     if (typeof facts.parent_id === "string" && ids.has(facts.parent_id)) {
       rec.parent_id = facts.parent_id;
     }
-    if (typeof facts.clips_children === "boolean") {
-      rec.clips_children = facts.clips_children;
-    }
   }
+  if (measured === 0) {
+    throw new Error(
+      `[style-gate] none of the snapshot's ${records.length} element(s) ` +
+        `received a clip, so no_clipping could not check anything`
+    );
+  }
+  return unmeasured;
 }
 
 /**
@@ -1051,9 +1044,9 @@ export function applyHierarchy(
  *   - The web UI-Bridge SDK emits each element's bbox as
  *     `{ x, y, width, height }` with FLOAT values
  *     (`ui-bridge/packages/ui-bridge/src/control/types.ts:454`).
- *   - The Rust analyzer's `Region`
- *     (`qontinui-schemas/rust-vision-core/src/frame.rs`) requires exactly
- *     `{ x, y, w, h }` — no serde aliases, no rename. A verbatim bbox
+ *   - The Rust analyzer's `ElementRect`
+ *     (`qontinui-schemas/rust-vision-core/src/element_snapshot.rs`) requires
+ *     exactly `{ x, y, w, h }` — no serde aliases, no rename. A verbatim bbox
  *     therefore fails deserialization with `missing field 'w'`.
  *   - The Rust `Element`
  *     (`qontinui-schemas/rust-vision-core/src/element_snapshot.rs`) has NO
@@ -1063,14 +1056,18 @@ export function applyHierarchy(
  *     that must be transformed — nothing else is touched.
  *
  * Transform: for each element that HAS a bbox (bbox is optional — bbox-less
- * elements are left untouched, matching `Region`'s `Option`), replace
- * `{ x, y, width, height }` (floats) with `{ x, y, w, h }` (rounded ints).
+ * elements are left untouched, matching the Rust `Option`), replace
+ * `{ x, y, width, height }` with `{ x, y, w, h }`, UNROUNDED. The analyzer
+ * snaps each EDGE to the pixel grid itself, as it does a `clip`'s edges.
+ * Rounding origin and size here, apart from each other, moved the far edge: a
+ * box at left 10.5, width 100.5 ends at 111, and rounded apart it ended at 112,
+ * one pixel past a clip it was flush with.
  * A malformed/partial bbox (missing any of x/y/width/height, or a non-finite
- * value) is DROPPED rather than written as NaN — `bbox: Option<Region>` accepts
- * absence, and a NaN/partial Region would crash the analyzer's deserialize.
+ * value) is DROPPED rather than written as NaN: `bbox` is optional on the Rust
+ * side, and a NaN/partial one would fail the analyzer's deserialize.
  * Every other field is left exactly as-is.
  *
- * SIGNS: `Region`'s ORIGIN (`x`/`y`) is `i32` — SIGNED — and the true
+ * SIGNS: the ORIGIN (`x`/`y`) is SIGNED and the true
  * coordinate is emitted verbatim. `getBoundingClientRect()` legitimately
  * returns NEGATIVE x/y for elements scrolled or positioned off the top/left of
  * the viewport (a sticky header mid-scroll, an off-canvas drawer, a
@@ -1078,9 +1075,8 @@ export function applyHierarchy(
  * the analyzer needs: clamping it to 0 used to report every off-screen element
  * as sitting flush against the viewport edge, fabricating overlaps against
  * whatever really lives at the origin and hiding genuine off-screen placement.
- * The EXTENT (`w`/`h`) is `u32` — UNSIGNED — because a negative width or
- * height is meaningless; the `Math.max(0, …)` on those two is a real
- * domain guard and stays.
+ * The EXTENT (`w`/`h`) is a size, and the analyzer refuses a negative one; the
+ * `Math.max(0, …)` on those two is a real domain guard and stays.
  *
  * Mutates the elements in place (the caller re-serializes the same body).
  */
@@ -1093,7 +1089,7 @@ export function normalizeBboxes(elements: unknown[]): void {
     const bbox = record.bbox;
     if (!bbox || typeof bbox !== "object") {
       // Present but not an object -> malformed; drop so it can't crash the
-      // analyzer (an Option<Region> tolerates absence).
+      // analyzer (it tolerates absence).
       delete record.bbox;
       continue;
     }
@@ -1116,11 +1112,11 @@ export function normalizeBboxes(elements: unknown[]): void {
 
     record.bbox = {
       // Signed origin — emit the TRUE coordinate, negatives included.
-      x: Math.round(x as number),
-      y: Math.round(y as number),
+      x: x as number,
+      y: y as number,
       // Unsigned extent — a negative w/h is meaningless, so floor at 0.
-      w: Math.max(0, Math.round(width as number)),
-      h: Math.max(0, Math.round(height as number)),
+      w: Math.max(0, width as number),
+      h: Math.max(0, height as number),
     };
   }
 }
