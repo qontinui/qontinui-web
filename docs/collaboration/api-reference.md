@@ -302,69 +302,6 @@ GET /activity?project_id=123&limit=20&offset=0
 GET /activity/export?project_id=123&format=csv
 ```
 
-## WebSocket API
-
-### Connection
-
-```
-ws://localhost:8000/api/v1/ws/projects/{project_id}/collaboration
-```
-
-Authenticate with the access token in a header, never in the URL, because
-proxies log URLs. A browser sends it as a WebSocket subprotocol:
-
-```ts
-new WebSocket(url, ["qontinui.bearer", accessToken]);
-```
-
-Other clients send `Authorization: Bearer <access_token>`.
-
-### Message Types
-
-#### Presence Events
-
-**Join:**
-```json
-{
-  "type": "presence:join",
-  "project_id": 123
-}
-```
-
-**Update:**
-```json
-{
-  "type": "presence:update",
-  "project_id": 123,
-  "status": "editing",
-  "resource_id": "uuid"
-}
-```
-
-#### Lock Events
-
-**Acquired:**
-```json
-{
-  "type": "lock:acquired",
-  "lock": {...},
-  "project_id": 123
-}
-```
-
-#### Resource Updates
-
-**Updated:**
-```json
-{
-  "type": "resource:updated",
-  "project_id": 123,
-  "resource_type": "workflow",
-  "resource_id": "uuid",
-  "changes": {...}
-}
-```
-
 ## Error Codes
 
 | Code | Message | Description |
@@ -382,7 +319,6 @@ Other clients send `Authorization: Bearer <access_token>`.
 ## Rate Limits
 
 - **Default**: 100 requests per minute per user
-- **WebSocket**: 1000 messages per minute per connection
 
 ## Pagination
 

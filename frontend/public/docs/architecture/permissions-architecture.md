@@ -375,9 +375,7 @@ sequenceDiagram
     participant Frontend
     participant API
     participant DB
-    participant WebSocket
     participant AuditLog
-    actor Collaborator
 
     Owner->>Frontend: Open "Share Project" dialog
     Frontend->>API: GET /api/v1/users/search?q={email}
@@ -401,9 +399,6 @@ sequenceDiagram
     API->>DB: COMMIT
     API->>AuditLog: Log permission_granted<br/>(project_id, user_id, level, expires_at)
 
-    API->>WebSocket: Broadcast notification to user_id<br/>{type: "project_shared", project_id, permission}
-    WebSocket-->>Collaborator: Real-time notification
-
     API-->>Frontend: 200 OK + ACL data
     Frontend->>Frontend: Update collaborators list<br/>(optimistic update)
     Frontend-->>Owner: Success message
@@ -417,7 +412,6 @@ sequenceDiagram
     participant Frontend
     participant API
     participant DB
-    participant WebSocket
     participant AuditLog
 
     Owner->>Frontend: Open "Share with Organization"
@@ -441,10 +435,6 @@ sequenceDiagram
 
     API->>DB: COMMIT
     API->>AuditLog: Log permission_granted<br/>(project_id, organization_id, level)
-
-    loop For each org member
-        API->>WebSocket: Broadcast notification<br/>{type: "project_shared_org", project_id}
-    end
 
     API-->>Frontend: 200 OK + ACL data
     Frontend-->>Owner: Success message
@@ -481,7 +471,6 @@ sequenceDiagram
     participant Frontend
     participant API
     participant DB
-    participant WebSocket
     participant Cache as Redis Cache
 
     User->>Frontend: Open project for editing
@@ -505,8 +494,6 @@ sequenceDiagram
 
         API->>DB: COMMIT
         API->>Cache: SET lock:{project_id} = user_id<br/>EX 1800 (30 min)
-
-        API->>WebSocket: Broadcast to all project viewers<br/>{type: "project_locked", user_id}
 
         API-->>Frontend: 201 Created + lock data
         Frontend->>Frontend: Enable editing mode
@@ -567,11 +554,9 @@ flowchart TD
     BeginTx --> DeleteDB[DELETE FROM project_locks<br/>WHERE project_id = ? AND user_id = ?]
     DeleteDB --> Commit[COMMIT]
     Commit --> DeleteCache[Redis: DEL lock:{project_id}]
-    DeleteCache --> Broadcast[WebSocket: Broadcast<br/>{type: "project_unlocked"}]
-    Broadcast --> Success[200 OK]
+    DeleteCache --> Success[200 OK]
 
     Success --> UpdateFrontend[Frontend: Remove lock banner]
-    UpdateFrontend --> NotifyOthers[Notify other viewers:<br/>"Project now available"]
 
     style Success fill:#4CAF50,color:#fff
     style Error fill:#F44336,color:#fff
@@ -609,11 +594,6 @@ graph TB
         Cache[(Redis<br/>Lock Cache<br/>Permission Cache)]
     end
 
-    subgraph "Real-time Layer"
-        WS[WebSocket Manager]
-        RedisPubSub[(Redis Pub/Sub)]
-    end
-
     UI --> Hooks
     Hooks --> Services
     Services --> OrgEP
@@ -640,15 +620,10 @@ graph TB
     CollabSvc --> AuditSvc
     AuditSvc --> DB
 
-    CollabEP --> WS
-    WS --> RedisPubSub
-    RedisPubSub --> WS
-    WS --> Services
 
     style UI fill:#4A90E2,color:#fff
     style DB fill:#2ECC71,color:#fff
     style Cache fill:#E74C3C,color:#fff
-    style WS fill:#F39C12,color:#fff
 ```
 
 ## API Endpoints Summary
@@ -711,8 +686,7 @@ graph TB
 ### 1. Permission Checks at Multiple Layers
 
 **Frontend (UX Layer):**
-- Components render conditionally on the `canView` / `canComment` / `canEdit` / `canAdmin` booleans from `usePermissions()` (`@/contexts/collaboration`, inside a `PermissionsProvider`)
-- Hook-based checks (`useProjectPermissions`)
+- Components render conditionally on the `canView` / `canComment` / `canEdit` / `canAdmin` booleans from `useProjectPermissions(project)` (`@/hooks/useProjectPermissions`)
 - Optimistic permission caching
 
 **API Middleware (Enforcement Layer):**
@@ -731,7 +705,6 @@ graph TB
 - Extension mechanism (before expiration)
 - Automatic expiration cleanup
 - Redis cache for fast lock checks
-- WebSocket notifications for lock state changes
 
 ### 3. Time-Based Access Control
 
@@ -777,22 +750,6 @@ graph TB
 - CASCADE DELETE for referential integrity
 - NOT NULL constraints on critical fields
 
-### 6. Real-Time Collaboration
-
-**WebSocket Events:**
-- `project_shared` - User/org gains access
-- `project_unshared` - Access revoked
-- `permission_updated` - Permission level changed
-- `project_locked` - Editing locked by user
-- `project_unlocked` - Editing unlocked
-- `comment_added` - New comment posted
-- `activity_logged` - New activity event
-
-**Redis Pub/Sub for Horizontal Scaling:**
-- Broadcasts to all WebSocket instances
-- Ensures all connected users receive updates
-- No single point of failure
-
 ## Frontend Architecture
 
 ### Key Components
@@ -807,7 +764,7 @@ graph TB
 **Project Sharing:**
 - `ShareProjectDialog` - Modal for sharing
 - `PermissionBadge` - Visual permission indicator
-- Conditional rendering by permission: gate JSX on the `usePermissions()` booleans (`canEdit`, `canComment`, `canAdmin`), or resolve a level with `getPermissionLevel(project, user)` (returns `"owner"` when `project.owner_id` matches the user) and test it with `hasPermission(required, level)` from `@/lib/permissions` (hierarchy `none < view < comment < edit < admin < owner`)
+- Conditional rendering by permission: gate JSX on the `useProjectPermissions(project)` booleans (`canEdit`, `canComment`, `canAdmin`), or resolve a level with `getPermissionLevel(project, user)` (returns `"owner"` when `project.owner_id` matches the user) and test it with `hasPermission(required, level)` from `@/lib/permissions` (hierarchy `none < view < comment < edit < admin < owner`)
 
 **Invitation Flow:**
 - `/invitations/accept` - Accept invitation page
@@ -881,18 +838,6 @@ graph TB
    - Rollback on error
    - Background revalidation
 
-### WebSocket Optimization
-
-1. **Room-Based Broadcasting:**
-   - Users join project-specific rooms
-   - Only receive updates for projects they're viewing
-   - Reduces unnecessary messages
-
-2. **Redis Pub/Sub:**
-   - Horizontal scaling across multiple API instances
-   - Message deduplication
-   - Automatic reconnection
-
 ## Migration Notes
 
 ### From Personal Projects to Organizations
@@ -962,11 +907,10 @@ If migrating from a simple owner/collaborator model:
 
 ## Conclusion
 
-Qontinui's permission system provides enterprise-grade access control with hierarchical organizations, fine-grained permissions, real-time collaboration, and comprehensive audit logging. The three-tier architecture (Organization → Team → Project) enables flexible team structures while maintaining security and performance.
+Qontinui's permission system provides enterprise-grade access control with hierarchical organizations, fine-grained permissions, and comprehensive audit logging. The three-tier architecture (Organization → Team → Project) enables flexible team structures while maintaining security and performance.
 
 **Key Strengths:**
 - Hierarchical RBAC with two separate permission levels
-- Real-time WebSocket notifications
 - Resource locking for conflict-free editing
 - Comprehensive audit logging
 - Optimized single-query permission resolution
@@ -978,7 +922,6 @@ Qontinui's permission system provides enterprise-grade access control with hiera
 **Scalability:**
 - Supports 1000+ organizations
 - Supports 10,000+ projects per organization
-- Horizontal scaling via Redis Pub/Sub
 - Database optimized with composite indexes
 
 For detailed security analysis and prioritized recommendations, see **`permissions-architecture-analysis.md`**.

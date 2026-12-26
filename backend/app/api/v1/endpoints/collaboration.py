@@ -1,5 +1,5 @@
 """
-Collaboration API endpoints for real-time project collaboration.
+Collaboration API endpoints for project collaboration.
 
 Provides endpoints for:
 - Project sharing and access control
