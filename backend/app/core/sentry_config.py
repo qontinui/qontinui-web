@@ -446,7 +446,7 @@ def _frame_names_unlogged_caller(frame: dict[str, Any]) -> bool:
     :func:`configure_sentry` sends none, so as shipped a frame is judged by its
     module alone, and an error raised before the ingest's handler runs has no
     frame that names it. Its captures inside the request's scope, the SDK's
-    own and the request-id middleware's ``request_failed`` line, carry the
+    own and the ``unhandled_exception`` line and report, carry the
     request block, which the URL arm cuts down. Only uvicorn's re-log,
     outside that scope, carries no request block and no locals."""
     if frame.get("module") == UNLOGGED_CALLER_MODULE:
@@ -612,7 +612,7 @@ def capture_exception(exception: Exception, **extra_context: Any) -> None:
     try:
         import sentry_sdk
 
-        with sentry_sdk.push_scope() as scope:
+        with sentry_sdk.new_scope() as scope:
             for key, value in extra_context.items():
                 scope.set_extra(key, value)
             sentry_sdk.capture_exception(exception)
@@ -641,7 +641,7 @@ def capture_message(
     try:
         import sentry_sdk
 
-        with sentry_sdk.push_scope() as scope:
+        with sentry_sdk.new_scope() as scope:
             for key, value in extra_context.items():
                 scope.set_extra(key, value)
             sentry_sdk.capture_message(message, level=level)
