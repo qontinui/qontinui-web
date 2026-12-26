@@ -12,6 +12,7 @@ public, at a filename that must be a UUID; traversal is refused everywhere.
 from __future__ import annotations
 
 import io
+import os
 import time
 import uuid
 from pathlib import Path
@@ -327,7 +328,12 @@ def test_head_with_a_bad_signature_is_refused(
     "key",
     [
         "dir with space/file name.png",
-        "q/a#b?c=d&e.png",
+        pytest.param(
+            "q/a#b?c=d&e.png",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="a Windows file name cannot hold '?'"
+            ),
+        ),
         "pct/100%done.png",
         "uni/caf\u00e9-\u6587\u4ef6.png",
         "plus/a+b.png",
