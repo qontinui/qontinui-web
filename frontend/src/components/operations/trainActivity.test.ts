@@ -2516,6 +2516,24 @@ describe("holds, stacks and the queue before main", () => {
     expect(row.reasons.map((r) => r.code)).toEqual(["conflicts"]);
   });
 
+  it("names abandoned checks instead of a merge rule", () => {
+    const row = buildRepoTrainRows(
+      [],
+      [
+        pr({
+          merge_status: "predicate-blocked",
+          block_reason_code: "ci-abandoned",
+        }),
+      ],
+      null,
+      NOW
+    )[0]!;
+    expect(row.reasons).toMatchObject([
+      { code: "ci-abandoned", severity: "blocking", label: "Checks abandoned" },
+    ]);
+    expect(row.reasons[0]!.detail).toContain("push a commit");
+  });
+
   it("a skipped bundle blames no repository, and a live attempt outranks it", () => {
     const ready = pr({ merge_status: "ready" });
     const leg = proposal({}).repos[0]!;
