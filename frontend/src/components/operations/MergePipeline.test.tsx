@@ -31,6 +31,7 @@ const hookData: { current: MergePipelineData } = {
     prs: [],
     mergedPrs: null,
     mergedError: null,
+    mergedReadAt: null,
     prsError: null,
     prsLoaded: true,
     mergedCount: null,
@@ -59,6 +60,7 @@ vi.mock("./useMergePipelineData", () => ({
     return hookData.current;
   },
   MERGED_LOOKBACK_HOURS: 48,
+  MERGED_POLL_INTERVAL_MS: 60_000,
 }));
 const MERGED_LOOKBACK_HOURS = 48;
 
@@ -173,6 +175,7 @@ describe("MergePipeline", () => {
       prs: [],
       mergedPrs: null,
       mergedError: null,
+      mergedReadAt: null,
       prsError: null,
       prsLoaded: true,
       prsReadAt: Date.now(),
@@ -413,14 +416,15 @@ describe("MergePipeline", () => {
     );
     unmount();
 
-    // A failed landed read keeps old rows; they no longer say when main moved.
+    // Landed rows of a read that is hours old (its tab was left, or the reads
+    // since then failed) no longer say when main moved.
     hookData.current.mergedPrs = [];
-    hookData.current.mergedError = "HTTP 504";
-    const failed = render(<MergePipeline />);
+    hookData.current.mergedReadAt = readAt;
+    const old = render(<MergePipeline />);
     expect(screen.getByTestId("merge-train-line")).toHaveTextContent(
-      "Main last moved: not read"
+      "Main last moved: not read since 14:52"
     );
-    failed.unmount();
+    old.unmount();
 
     hookData.current.prsLoaded = false;
     render(<MergePipeline />);
