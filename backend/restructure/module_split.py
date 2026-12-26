@@ -372,7 +372,7 @@ def _refuse_lost_comments(
         return
     first, last = imports[0].lineno, imports[-1].end_lineno or imports[-1].lineno
     if whole:  # nothing above the imports is kept either, bar the docstring
-        first = (body[0].end_lineno or 1) + 1 if _is_docstring(body[0]) else 1
+        first = 1
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type == tokenize.COMMENT and first <= token.start[0] <= last:
             raise SplitRefused(
@@ -402,7 +402,10 @@ def _missing_packages(target_paths: Mapping[str, Path]) -> dict[Path, str | None
         for folder in path.parents:
             if folder == BACKEND_DIR:
                 break
-            if not folder.exists():
+            # A leftover ``__pycache__`` does not make a directory a package.
+            if not folder.exists() or {p.name for p in folder.iterdir()} <= {
+                "__pycache__"
+            }:
                 made[folder / "__init__.py"] = ""
     return made
 
@@ -432,6 +435,9 @@ def plan_split(spec: SplitSpec) -> dict[Path, str | None]:
     present = defined & set(home)
     if not present and all(p.exists() for p in target_paths.values()):
         _refuse_damaged(spec, target_paths)
+        read = free_names("\n\n".join(st.code for st in statements)) & set(home)
+        if not statements or read - set(_import_table(imports)):
+            raise SplitRefused(f"{source_path} lost code or an import of a moved name")
         return {}
     if spec.prepare:
         original = source
@@ -447,6 +453,9 @@ def plan_split(spec: SplitSpec) -> dict[Path, str | None]:
         original = source
     if set(home) - defined:
         raise SplitRefused(f"not defined in the source: {sorted(set(home) - defined)}")
+    for st in statements:
+        if len({home.get(n) for n in st.names}) > 1:
+            raise SplitRefused(f"one statement binds names that part: {st.names}")
     existing = [str(p) for p in target_paths.values() if p.exists()]
     if existing:
         raise SplitRefused(f"target already exists: {existing}")
