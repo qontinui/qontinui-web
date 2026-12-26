@@ -26,6 +26,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+import structlog.testing
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
@@ -353,6 +354,82 @@ class TestDeactivationFailure:
         assert any("deactivation failed" in e for e in body["errors"])
         assert session.rollbacks == 1
         assert session.commits == 0
+
+
+def _raise_naming(token: str) -> httpx.Response:
+    raise httpx.ConnectError(f"no route for {token}")
+
+
+class TestNoTokenLeavesInAnErrorText:
+    """Expo quotes the push token in its error messages, and whoever holds one
+    can send that device notifications."""
+
+    TOKEN = "ExponentPushToken[xxSecretDeviceTokenxxx]"
+
+    #: One per place Expo's (or the transport's) text is kept.
+    ANSWERS = {
+        "ticket": lambda token: httpx.Response(
+            200,
+            json={
+                "data": [
+                    {
+                        "status": "error",
+                        "message": f'"{token}" is not a registered recipient',
+                        "details": {"error": "DeviceNotRegistered"},
+                    }
+                ]
+            },
+        ),
+        "http_error": lambda token: httpx.Response(400, text=f"bad token {token}"),
+        # The token straddles each cut (200 and 500 characters).
+        "http_error_cut_at_200": lambda token: httpx.Response(
+            400, text="x" * 170 + token
+        ),
+        "http_error_cut_at_500": lambda token: httpx.Response(
+            400, text="x" * 470 + token
+        ),
+        "request_error": lambda token: httpx.Response(
+            200, json={"errors": [{"message": f"{token} is in another project"}]}
+        ),
+        "no_ticket_list": lambda token: httpx.Response(200, json={"echo": token}),
+        "transport": _raise_naming,
+    }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("answer", ANSWERS)
+    async def test_neither_the_log_nor_the_result_holds_it(self, expo, answer):
+        expo["handler"] = lambda _req: self.ANSWERS[answer](self.TOKEN)
+
+        with structlog.testing.capture_logs() as logs:
+            result = await push_notifications.send_push_notifications_with_result(
+                [self.TOKEN], "t", "b"
+            )
+            tickets = await push_notifications.send_push_tickets([self.TOKEN], "t", "b")
+
+        assert result.failed == 1
+        assert result.errors
+        assert any(line["log_level"] == "warning" for line in logs)
+        kept = repr((logs, result.errors, [t.message for t in tickets]))
+        assert "ExponentPushToken" not in kept
+        # The caller still gets the token it must deactivate.
+        assert [t.token for t in tickets] == [self.TOKEN]
+
+    @pytest.mark.asyncio
+    async def test_the_rest_of_the_message_is_kept(self, expo):
+        expo["handler"] = lambda _req: self.ANSWERS["ticket"](self.TOKEN)
+        result = await push_notifications.send_push_notifications_with_result(
+            [self.TOKEN], "t", "b"
+        )
+        assert result.errors == ['"***REDACTED***" is not a registered recipient']
+
+    @pytest.mark.asyncio
+    async def test_a_token_that_starts_another_does_not_uncover_it(self, expo):
+        longer = self.TOKEN + "-tail"
+        expo["handler"] = lambda _req: httpx.Response(400, text=f"bad {longer}")
+        result = await push_notifications.send_push_notifications_with_result(
+            [self.TOKEN, longer], "t", "b"
+        )
+        assert result.errors == ["expo answered HTTP 400: bad ***REDACTED***"]
 
 
 class TestSenderDirect:
