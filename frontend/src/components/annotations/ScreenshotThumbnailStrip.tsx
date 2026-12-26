@@ -16,7 +16,7 @@ import { Plus, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThumbnailCard } from "./ThumbnailCard";
 import { cn } from "@/lib/utils";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 import type { BoundingBox } from "@/components/common/ImageCanvas";
 
@@ -119,7 +119,6 @@ export function ScreenshotThumbnailStrip({
               />
             ))}
           </div>
-          <ScrollBar orientation="horizontal" />
         </ScrollArea>
 
         {/* Right Scroll Button */}
