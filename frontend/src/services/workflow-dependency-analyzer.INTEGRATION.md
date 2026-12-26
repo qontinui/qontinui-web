@@ -580,7 +580,6 @@ analyzer.exportGraphML(workflows: Workflow[]): string
 
 // Cache
 analyzer.invalidateCache(): void
-analyzer.isCacheValid(): boolean
 ```
 
 ## Next Steps

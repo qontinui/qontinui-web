@@ -11,8 +11,7 @@ const SHORTENED = '[class*="truncate"], [class*="line-clamp"]';
 /**
  * A scrolling pane. Its content is laid out at the pane's width: a text marked
  * `truncate` ends in "…", other text wraps, and what cannot get narrower (a wide
- * table, a strip of pictures) can be scrolled to sideways. So nothing in the pane
- * is out of reach.
+ * table, a strip of pictures) can be scrolled to sideways.
  *
  * Radix wraps the children in a `display: table` div that grows to its widest
  * child, which pushed the end of every row out of the pane. `[&>div]:!block`
