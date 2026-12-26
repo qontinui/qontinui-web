@@ -1,7 +1,7 @@
 """coord.dependency_census + coord.dependency_advisories — the dependency-advisory store
 
 Revision ID: depcensus_01
-Revises: plan_library_tenant_axis_01
+Revises: mem_temp_01
 Create Date: 2026-11-04
 
 Phase 3 of plan ``2026-11-02-rust-advisories-have-no-fleet-consumer``.
@@ -90,7 +90,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "depcensus_01"
-down_revision: str | Sequence[str] | None = "plan_library_tenant_axis_01"
+down_revision: str | Sequence[str] | None = "mem_temp_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
