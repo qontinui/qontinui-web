@@ -2749,6 +2749,56 @@
         "title": "AnalysisSettingsSchema",
         "type": "object"
       },
+      "AnalyticsSummary": {
+        "description": "What the user created in a period, and what they have in total.",
+        "properties": {
+          "images_uploaded": {
+            "description": "Images uploaded in the period",
+            "title": "Images Uploaded",
+            "type": "integer"
+          },
+          "period_days": {
+            "title": "Period Days",
+            "type": "integer"
+          },
+          "period_end": {
+            "format": "date-time",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date-time",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "projects_created": {
+            "description": "Projects created in the period",
+            "title": "Projects Created",
+            "type": "integer"
+          },
+          "total_projects": {
+            "description": "Total number of projects owned",
+            "title": "Total Projects",
+            "type": "integer"
+          },
+          "total_storage_bytes": {
+            "description": "Total storage used, in bytes",
+            "title": "Total Storage Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period_days",
+          "period_start",
+          "period_end",
+          "projects_created",
+          "images_uploaded",
+          "total_projects",
+          "total_storage_bytes"
+        ],
+        "title": "AnalyticsSummary",
+        "type": "object"
+      },
       "AnchoredTo": {
         "description": "One proactive-recall clause: ``{repo, path_glob}`` (Phase 5).\n\n``path_glob`` matches an anchor's ``path`` with ``*`` / ``?`` /\n``[...]`` glob syntax. ``repo`` is exact \u2014 it is what the GIN\ncontainment index narrows on before the glob is applied.",
         "properties": {
@@ -72290,6 +72340,27 @@
         "title": "UploadVerify",
         "type": "object"
       },
+      "UsageSummary": {
+        "description": "What the user currently has.",
+        "properties": {
+          "projects_count": {
+            "description": "Total number of projects owned",
+            "title": "Projects Count",
+            "type": "integer"
+          },
+          "storage_used": {
+            "description": "Total storage used, in bytes",
+            "title": "Storage Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projects_count",
+          "storage_used"
+        ],
+        "title": "UsageSummary",
+        "type": "object"
+      },
       "UserPreferences": {
         "additionalProperties": true,
         "description": "User preferences stored as JSON.",
@@ -82101,72 +82172,9 @@
         ]
       }
     },
-    "/api/v1/analytics/metrics": {
-      "get": {
-        "description": "Get detailed metrics for the current user\n\nQuery params:\n    - metric_type: Filter by metric type (api_call, project_created, etc.)\n    - days: Number of days to look back (default 7)\n\nReturns:\n    List of metrics with timestamps and values",
-        "operationId": "api_v1_analytics_metrics_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "metric_type",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Metric Type"
-            }
-          },
-          {
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "default": 7,
-              "title": "Days",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get User Metrics",
-        "tags": [
-          "analytics"
-        ]
-      }
-    },
     "/api/v1/analytics/summary": {
       "get": {
-        "description": "Get a comprehensive analytics summary for the current user\n\nQuery params:\n    - days: Number of days to look back (default 30)\n\nReturns:\n    Summary of all metrics including API calls, projects, states, images, etc.",
+        "description": "Get what the current user created over a period, plus their totals\n\nQuery params:\n    - days: Number of days to look back (1 to 3650, default 30)",
         "operationId": "api_v1_analytics_summary_get",
         "parameters": [
           {
@@ -82175,6 +82183,8 @@
             "required": false,
             "schema": {
               "default": 30,
+              "maximum": 3650,
+              "minimum": 1,
               "title": "Days",
               "type": "integer"
             }
@@ -82184,7 +82194,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsSummary"
+                }
               }
             },
             "description": "Successful Response"
@@ -82213,13 +82225,15 @@
     },
     "/api/v1/analytics/usage": {
       "get": {
-        "description": "Get current user's usage analytics\n\nReturns:\n    - api_calls_today: Number of API calls made today\n    - projects_count: Total number of projects\n    - storage_used: Total storage used in bytes\n    - last_active: Timestamp of last activity",
+        "description": "Get the current user's project count and storage used.",
         "operationId": "api_v1_analytics_usage_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/UsageSummary"
+                }
               }
             },
             "description": "Successful Response"

@@ -163,23 +163,6 @@ Dynamic imports reduce initial bundle size by loading components only when neede
 - Only loads the active tab's components
 - Reduces admin bundle size significantly
 
-#### 3. Analytics Page
-
-**File**: `/frontend/src/app/(app)/analytics/page.tsx`
-
-**Dynamically Loaded Components** (4 components):
-
-- MetricCard (with skeleton loader)
-- UsageChart (chart visualization)
-- StorageBreakdown (chart visualization)
-- ActivityTimeline
-
-**Benefits**:
-
-- Chart libraries (recharts) load only when needed
-- Skeleton loaders provide instant visual feedback
-- Reduces main bundle by heavy charting dependencies
-
 ### Dynamic Import Pattern
 
 ```typescript

@@ -1518,33 +1518,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/analytics/metrics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get User Metrics
-         * @description Get detailed metrics for the current user
-         *
-         *     Query params:
-         *         - metric_type: Filter by metric type (api_call, project_created, etc.)
-         *         - days: Number of days to look back (default 7)
-         *
-         *     Returns:
-         *         List of metrics with timestamps and values
-         */
-        get: operations["api_v1_analytics_metrics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/analytics/summary": {
         parameters: {
             query?: never;
@@ -1554,13 +1527,10 @@ export interface paths {
         };
         /**
          * Get Analytics Summary
-         * @description Get a comprehensive analytics summary for the current user
+         * @description Get what the current user created over a period, plus their totals
          *
          *     Query params:
-         *         - days: Number of days to look back (default 30)
-         *
-         *     Returns:
-         *         Summary of all metrics including API calls, projects, states, images, etc.
+         *         - days: Number of days to look back (1 to 3650, default 30)
          */
         get: operations["api_v1_analytics_summary_get"];
         put?: never;
@@ -1580,13 +1550,7 @@ export interface paths {
         };
         /**
          * Get Usage Analytics
-         * @description Get current user's usage analytics
-         *
-         *     Returns:
-         *         - api_calls_today: Number of API calls made today
-         *         - projects_count: Total number of projects
-         *         - storage_used: Total storage used in bytes
-         *         - last_active: Timestamp of last activity
+         * @description Get the current user's project count and storage used.
          */
         get: operations["api_v1_analytics_usage_get"];
         put?: never;
@@ -29502,6 +29466,44 @@ export interface components {
             max_contour_area?: number | null;
             /** Min Contour Area */
             min_contour_area?: number | null;
+        };
+        /**
+         * AnalyticsSummary
+         * @description What the user created in a period, and what they have in total.
+         */
+        AnalyticsSummary: {
+            /**
+             * Images Uploaded
+             * @description Images uploaded in the period
+             */
+            images_uploaded: number;
+            /** Period Days */
+            period_days: number;
+            /**
+             * Period End
+             * Format: date-time
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date-time
+             */
+            period_start: string;
+            /**
+             * Projects Created
+             * @description Projects created in the period
+             */
+            projects_created: number;
+            /**
+             * Total Projects
+             * @description Total number of projects owned
+             */
+            total_projects: number;
+            /**
+             * Total Storage Bytes
+             * @description Total storage used, in bytes
+             */
+            total_storage_bytes: number;
         };
         /**
          * AnchoredTo
@@ -59874,6 +59876,22 @@ export interface components {
             key: string;
         };
         /**
+         * UsageSummary
+         * @description What the user currently has.
+         */
+        UsageSummary: {
+            /**
+             * Projects Count
+             * @description Total number of projects owned
+             */
+            projects_count: number;
+            /**
+             * Storage Used
+             * @description Total storage used, in bytes
+             */
+            storage_used: number;
+        };
+        /**
          * UserPreferences
          * @description User preferences stored as JSON.
          */
@@ -64699,38 +64717,6 @@ export interface operations {
             };
         };
     };
-    api_v1_analytics_metrics_get: {
-        parameters: {
-            query?: {
-                metric_type?: string | null;
-                days?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_analytics_summary_get: {
         parameters: {
             query?: {
@@ -64748,7 +64734,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AnalyticsSummary"];
                 };
             };
             /** @description Validation Error */
@@ -64777,7 +64763,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["UsageSummary"];
                 };
             };
         };

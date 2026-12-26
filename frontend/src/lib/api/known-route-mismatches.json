@@ -182,20 +182,6 @@
     "kind": "no-path"
   },
   {
-    "file": "services/analytics-service.ts",
-    "method": "GET",
-    "path": "/api/v1/analytics/activity",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/analytics-service.ts",
-    "method": "GET",
-    "path": "/api/v1/analytics/storage-breakdown",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
     "file": "services/capture-service.ts",
     "method": "DELETE",
     "path": "/api/v1/capture/sessions/{param}",

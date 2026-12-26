@@ -317,9 +317,8 @@ User Upload → API Validation → S3 Upload → Presigned URL Generated
 **Page:** `/analytics`
 
 **Features:**
-- Storage breakdown by project
-- Screenshot count metrics
-- Usage analytics
+- Total number of projects
+- Total storage used
 
 ## Component Reference
 
