@@ -1,8 +1,8 @@
 """A browser gets a 502 or 504 as a 500 that names the real status.
 
 Cloudflare documents that it replaces an origin's 502 and 504 with a page of its
-own, CORS headers included. ``GatewayStatusMiddleware`` sends those two as 500
-with ``X-Qontinui-Status``, so a browser can read the status and the message. Plan
+own. ``GatewayStatusMiddleware`` sends those two as 500 with
+``X-Qontinui-Status``, so a browser can read the status and the message. Plan
 ``2026-12-24-web-pages-name-the-real-cause``, D3.
 """
 
