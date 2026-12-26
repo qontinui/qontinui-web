@@ -34,8 +34,13 @@ class OrganizationService:
             user: User to create personal organization for
 
         Returns:
-            Organization object (newly created or existing), or None if creation failed
+            Organization object (newly created or existing), or None if creation
+            failed. The session is then rolled back, which also removes a user
+            that was flushed but not committed. If only the reload after the
+            commit failed, the rows exist and a later call returns them.
         """
+        # Read before the ``try``: a failed flush expires ``user``.
+        user_id = str(user.id)
         try:
             # Check if user already has a personal organization
             result = await db.execute(
@@ -103,7 +108,7 @@ class OrganizationService:
         except Exception as e:
             logger.error(
                 "personal_org_creation_failed",
-                user_id=str(user.id),
+                user_id=user_id,
                 error=str(e),
                 error_type=type(e).__name__,
             )

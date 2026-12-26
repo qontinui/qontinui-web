@@ -49,9 +49,9 @@ async def verify_cognito_token_and_resolve_user(
     2. Resolve the verified claims to a local :class:`User`, provisioning
        or linking on first login (:mod:`app.services.cognito_provision`).
 
-    The supplied ``session`` is used for provisioning, so a freshly
-    created/linked user is flushed on it and commits with the caller's
-    unit of work.
+    The supplied ``session`` is used for provisioning. A linked user is
+    flushed on it and commits with the caller's unit of work; a new user is
+    committed here, together with its personal organization.
 
     Args:
         token: The raw Cognito access (or id) token from the request.
@@ -64,6 +64,10 @@ async def verify_cognito_token_and_resolve_user(
         CognitoAuthError: Cognito is not configured, the JWKS is
             unreachable, the token is invalid, or the verified claims
             cannot be resolved to a user.
+        HTTPException: 503 with ``Retry-After``: the token is valid but the
+            new account could not be set up. HTTP callers let it through
+            rather than answer 401. The WebSocket routes do not tell it apart:
+            they close on any failure here as a failed authentication.
     """
     from app.services.cognito_jwks import (
         CognitoJWKSUnavailableError,
