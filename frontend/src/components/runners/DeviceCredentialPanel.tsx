@@ -142,8 +142,10 @@ export function DeviceCredentialPanel({
   onChanged,
 }: DeviceCredentialPanelProps) {
   const [authorizing, setAuthorizing] = useState(false);
-  const [localPending, setLocalPending] = useState<{
+  // The click's own record, with the overview row it was made against.
+  const [authorized, setAuthorized] = useState<{
     expires_at: string;
+    against: DeviceCredentialOverviewRow | undefined;
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
@@ -155,12 +157,13 @@ export function DeviceCredentialPanel({
   // An expired key says "authenticate it again", so the button must be there
   // even while the runner's current token still reads `live`.
   const offerAuthenticate = canAuthenticate(credential, overview) || keyExpired;
-  // The click's own record only bridges the gap until the overview re-reads.
-  // Once the runner reads `live` it has served its purpose; keeping it would
-  // call a used authorization pending if the runner later goes offline.
-  if (localPending && credential.kind === "live") setLocalPending(null);
-  const pending = localPending ?? overview?.pending_redeem ?? null;
-  const showPending = isPendingLive(pending, now) && credential.kind !== "live";
+  // The click's record only bridges the gap until the overview changes; from
+  // then on the server's says whether the authorization is still waiting.
+  const pending =
+    authorized && authorized.against === overview
+      ? authorized
+      : (overview?.pending_redeem ?? null);
+  const showPending = isPendingLive(pending, now);
   // Only the server knows whether an authorization was used before it expired.
   // A revoke cancels it by expiring it, and the revoked line says that.
   const unredeemed = overview?.pending_redeem ?? null;
@@ -169,14 +172,14 @@ export function DeviceCredentialPanel({
     !isCredentialRevoked(overview) &&
     !isPendingLive(unredeemed, now) &&
     !showPending &&
-    credential.kind !== "live";
+    offerAuthenticate;
 
   const handleAuthenticate = async () => {
     setAuthorizing(true);
     setActionError(null);
     try {
       const res = await authorizeDeviceRedeem(deviceId);
-      setLocalPending({ expires_at: res.expires_at });
+      setAuthorized({ expires_at: res.expires_at, against: overview });
       onChanged?.();
     } catch (err) {
       setActionError(
@@ -192,7 +195,7 @@ export function DeviceCredentialPanel({
     setActionError(null);
     try {
       await revokeDeviceMachineCredential(deviceId);
-      setLocalPending(null);
+      setAuthorized(null);
       setConfirmRevoke(false);
       onChanged?.();
     } catch (err) {
@@ -260,7 +263,10 @@ export function DeviceCredentialPanel({
           <Clock className="w-3.5 h-3.5 shrink-0" />
           Authorization pending — any revocation on this runner is lifted now;
           it collects its new credential at its next check-in (≤5 min). Not yet
-          confirmed — the badge turns live once the runner reports it.
+          confirmed —{" "}
+          {credential.kind === "live"
+            ? "the machine key above changes once the runner has it."
+            : "the badge turns live once the runner reports it."}{" "}
           Authorization lapses {untilLabel(pending.expires_at, now)}.
         </p>
       )}

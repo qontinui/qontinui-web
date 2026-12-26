@@ -495,9 +495,54 @@ describe("RegisteredDevicesList credential panel", () => {
       /Machine key: expired .+ — this runner cannot renew itself once its current token lapses; authenticate it again/
     );
     expect(key).not.toHaveTextContent(/renews automatically|expires expired/);
-    expect(
+
+    // The runner still reads live, so the click needs an answer of its own.
+    const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+    authorizeMock.mockResolvedValue({
+      device_id: DEVICE_A,
+      expires_at: expiresAt,
+    });
+    await userEvent.click(
       within(panel).getByTestId("device-authenticate-button")
-    ).toBeInTheDocument();
+    );
+    expect(
+      await within(panel).findByTestId("device-authenticate-pending")
+    ).toHaveTextContent("the machine key above changes once the runner has it");
+  });
+
+  it("drops a used authorization once the overview reports the new key", async () => {
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValueOnce({ devices: [overviewRow(DEVICE_A)] });
+    overviewMock.mockResolvedValue({
+      devices: [
+        overviewRow(DEVICE_A, {
+          machine_key: {
+            present: true,
+            expires_at: new Date(Date.now() + 50 * 86_400_000).toISOString(),
+            revoked_at: null,
+          },
+        }),
+      ],
+    });
+    authorizeMock.mockResolvedValue({
+      device_id: DEVICE_A,
+      expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    await userEvent.click(
+      within(panel).getByTestId("device-authenticate-button")
+    );
+    await waitFor(() =>
+      expect(within(panel).getByTestId("device-machine-key")).toHaveAttribute(
+        "data-machine-key-state",
+        "held"
+      )
+    );
+    expect(
+      within(panel).queryByTestId("device-authenticate-pending")
+    ).toBeNull();
   });
 
   it("says a past authorization lapsed, not that it is pending", async () => {

@@ -36,8 +36,11 @@ function toRegisteredDevice(row: DeviceRow): RegisteredDevice {
  */
 function parseConnectionHistory(body: unknown): DeviceConnectionHistory {
   const { connections, total } = (body ?? {}) as Record<string, unknown>;
+  const rowsAreObjects =
+    Array.isArray(connections) &&
+    connections.every((row) => typeof row === "object" && row !== null);
   const missing = [
-    ...(Array.isArray(connections) ? [] : ["connections"]),
+    ...(rowsAreObjects ? [] : ["connections"]),
     ...(typeof total === "number" ? [] : ["total"]),
   ];
   if (missing.length > 0) {
