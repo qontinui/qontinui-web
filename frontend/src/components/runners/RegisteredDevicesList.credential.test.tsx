@@ -660,4 +660,91 @@ describe("RegisteredDevicesList credential panel", () => {
     await waitFor(() => expect(overviewMock).toHaveBeenCalledTimes(2));
     expect(within(panel).queryByText(/Authorization lapsed/)).toBeNull();
   });
+
+  it("drops the click's record when the posture changes before the overview does", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const list = () => (
+      <QueryClientProvider client={client}>
+        <RegisteredDevicesList showOnlyOnline={false} />
+      </QueryClientProvider>
+    );
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({ devices: [overviewRow(DEVICE_A)] });
+    authorizeMock.mockResolvedValue({
+      device_id: DEVICE_A,
+      expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    });
+
+    const view = render(list());
+    const panel = await panelFor(DEVICE_A);
+    await userEvent.click(
+      within(panel).getByTestId("device-authenticate-button")
+    );
+    await within(panel).findByTestId("device-authenticate-pending");
+
+    statusRows = new Map([
+      [
+        "box-a",
+        statusRow(
+          DEVICE_A,
+          "box-a",
+          { ok: true, posture: "live" },
+          new Date().toISOString()
+        ),
+      ],
+    ]);
+    view.rerender(list());
+
+    const after = await panelFor(DEVICE_A);
+    expect(postureOf(after)).toHaveAttribute("data-posture-kind", "live");
+    expect(
+      within(after).queryByTestId("device-authenticate-pending")
+    ).toBeNull();
+  });
+
+  it.each([
+    ["pending", 20],
+    ["lapsed", -20],
+  ])(
+    "stops calling an authorization %s once the overview cannot be read",
+    async (word, minutes) => {
+      getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+      overviewMock.mockResolvedValueOnce({
+        devices: [
+          overviewRow(DEVICE_A, {
+            pending_redeem: {
+              expires_at: new Date(Date.now() + minutes * 60_000).toISOString(),
+            },
+          }),
+        ],
+      });
+      overviewMock.mockRejectedValue(new Error("overview down"));
+      revokeMock.mockResolvedValue({
+        device_id: DEVICE_A,
+        revoked_at: new Date().toISOString(),
+      });
+
+      renderList();
+      const panel = await panelFor(DEVICE_A);
+      await within(panel).findByTestId(`device-authenticate-${word}`);
+
+      // A revoke refreshes the overview, and that read fails.
+      await userEvent.click(within(panel).getByTestId("device-revoke-button"));
+      await userEvent.click(
+        await screen.findByTestId("device-revoke-dialog-confirm")
+      );
+
+      await waitFor(() =>
+        expect(within(panel).getByTestId("device-machine-key")).toHaveAttribute(
+          "data-machine-key-state",
+          "unknown"
+        )
+      );
+      expect(
+        within(panel).queryByTestId(`device-authenticate-${word}`)
+      ).toBeNull();
+    }
+  );
 });

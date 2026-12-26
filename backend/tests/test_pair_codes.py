@@ -274,6 +274,45 @@ async def test_sweep_expired_unredeemed(
     assert survivor is not None
 
 
+@pytest.mark.asyncio
+async def test_the_sweep_job_commits_what_it_deletes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scheduled job runs the sweep in a session it commits itself."""
+    from app.jobs import pair_code_sweep
+
+    calls: list[str] = []
+    db = MagicMock()
+
+    async def _commit() -> None:
+        calls.append("commit")
+
+    async def _sweep(session: MagicMock) -> int:
+        assert session is db
+        calls.append("sweep")
+        return 3
+
+    db.commit = _commit
+    session_cm = MagicMock()
+    session_cm.__aenter__ = AsyncMock(return_value=db)
+    session_cm.__aexit__ = AsyncMock(return_value=False)
+    monkeypatch.setattr(pair_code_sweep, "AsyncSessionLocal", lambda: session_cm)
+    monkeypatch.setattr(pair_code_sweep, "sweep_expired_unredeemed", _sweep)
+
+    assert await pair_code_sweep.run_pair_code_sweep() == {"deleted": 3}
+    assert calls == ["sweep", "commit"]
+
+
+def test_the_sweep_is_scheduled_hourly_and_at_boot() -> None:
+    from app.core import scheduler as scheduler_mod
+
+    task = scheduler_mod.scheduler._tasks["pair_code_sweep"]  # noqa: SLF001
+    assert task.coro is scheduler_mod._job_pair_code_sweep  # noqa: SLF001
+    assert task.interval_seconds == 3600.0
+    assert task.cron is None
+    assert task.run_at_boot is True
+
+
 # ---------------------------------------------------------------------------
 # HTTP endpoint tests — use httpx.AsyncClient so the request handler
 # runs in the SAME asyncio loop as the async DB session.

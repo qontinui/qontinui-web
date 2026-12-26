@@ -161,25 +161,27 @@ export function DeviceCredentialPanel({
   const offerAuthenticate = canAuthenticate(credential, overview) || keyExpired;
   // The click's record only bridges the gap until the overview or the posture
   // changes; from then on the server's says whether the authorization is still waiting.
+  // A failed read leaves the last overview in place, and its authorization may
+  // have been spent since, so it says nothing about what is still waiting.
+  const unredeemed =
+    overviewState === "ok" ? (overview?.pending_redeem ?? null) : null;
   const pending =
     authorized &&
     authorized.overview === overview &&
     authorized.kind === credential.kind
       ? authorized
-      : (overview?.pending_redeem ?? null);
+      : unredeemed;
   const showPending = isPendingLive(pending, now);
   // The runner asks for a new credential only when its own cannot be used.
   const stillWorks =
     credential.kind === "live" || credential.kind === "expiring";
   // Only the server knows whether an authorization was used before it expired.
   // A revoke cancels it by expiring it, and the revoked line says that.
-  const unredeemed = overview?.pending_redeem ?? null;
   const showLapsed =
     unredeemed !== null &&
     !isCredentialRevoked(overview) &&
     !isPendingLive(unredeemed, now) &&
     !showPending &&
-    overviewState === "ok" &&
     credential.kind !== "live";
 
   const handleAuthenticate = async () => {
