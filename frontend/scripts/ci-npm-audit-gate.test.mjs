@@ -3006,7 +3006,7 @@ describe("the script as the workflow runs it — `node scripts/ci-npm-audit-gate
   // own entry check, main()'s argv, the real git reads and the exit status are
   // all the production ones. The script is a copy committed at the fixture's
   // own frontend/scripts/, as the workflow's checkout holds it, so the run also
-  // shows it needs nothing beside it. Its I/O stays local: a throwaway git
+  // shows it needs nothing but the shared core, copied to its own place. Its I/O stays local: a throwaway git
   // repository holds the judged tree, and a stand-in `npm` first on PATH prints
   // a canned report. The report's one advisory is moderate, so no date is read
   // and api.github.com is never asked.
@@ -3036,6 +3036,8 @@ describe("the script as the workflow runs it — `node scripts/ci-npm-audit-gate
         const invalid = { ghsa: G.a, package: "left-pad", scope: "dev", reason: "fixture", expires: "never", plan: "2026-12-07-fixture-plan", phase: 1 };
         writeFileSync(join(repo, WAIVERS_FILE), JSON.stringify([invalid]));
         writeFileSync(join(repo, "frontend", "scripts", "ci-npm-audit-gate.mjs"), readFileSync(script));
+        mkdirSync(join(repo, "scripts", "ci"), { recursive: true });
+        writeFileSync(join(repo, "scripts", "ci", "audit-gate-core.mjs"), readFileSync(join(dirname(script), "..", "..", "scripts", "ci", "audit-gate-core.mjs")));
         const globalConfig = join(root, "empty-gitconfig");
         writeFileSync(globalConfig, "");
 

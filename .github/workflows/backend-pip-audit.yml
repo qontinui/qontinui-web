@@ -1,0 +1,121 @@
+name: Backend pip audit
+
+# Two checks on the Python packages this repository locks. Plan
+# 2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes,
+# Phase 2.
+#
+# `pip audit gate`: a high or critical advisory in backend/poetry.lock, or in
+# the root poetry.lock while it exists, fails when a change introduces it, or
+# when its grace has ended and no unexpired waiver in
+# backend/pip-audit-waivers.json names the plan and phase that fix it. The
+# logic is scripts/ci/pip-audit-gate.mjs, whose header states it; an audit that
+# could not run is red (`could not audit`), never green.
+#
+# `requirements.txt matches the lock`: backend/requirements.txt, which some CI
+# jobs install, is an export of backend/poetry.lock, which production installs.
+# The two had drifted apart by 13 packages before this check.
+#
+# ITS OWN WORKFLOW with NO `paths:` filter, for the reasons
+# frontend-npm-audit.yml gives: coord holds a PR on any red check, required or
+# not, and an advisory ages, and a waiver expires, on a tree nobody touched.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '41 6 * * *' # 06:41 UTC daily, after the npm audit's 06:23
+
+# Least privilege for GITHUB_TOKEN (zizmor excessive-permissions). A job
+# that needs more declares its own `permissions:`.
+permissions:
+  contents: read
+
+# PR-scoped supersession, as in frontend-npm-audit.yml, which says why the group
+# is one expression: a first-attempt pull_request run cancels the older run of
+# its PR, and every other run has a group of its own.
+concurrency:
+  group: ${{ (github.event_name == 'pull_request' && github.run_attempt == 1) && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}-{2}', github.workflow, github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+
+jobs:
+  pip-audit-gate:
+    name: pip audit gate
+    # Above the gate's own 20-minute run budget (RUN_BUDGET_MS in
+    # audit-gate-core.mjs), so a slow run ends red by itself: a job killed here
+    # concludes `cancelled`, which coord's main baseline does not read as red.
+    # No run of this job has been measured yet: re-size it from measured runs.
+    timeout-minutes: 30
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_PIP_AUDIT || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          # Depth 1 is enough: the gate fetches the history its BASE needs.
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      # A venv of the job's own: on a self-hosted runner setup-python's
+      # interpreter outlives the job.
+      - name: Install pip-audit
+        run: |
+          python -m venv --clear "$RUNNER_TEMP/pip-audit"
+          "$RUNNER_TEMP/pip-audit/bin/python" -m pip install --require-hashes --no-deps -r scripts/ci/pip-audit-requirements.txt
+          echo "$RUNNER_TEMP/pip-audit/bin" >> "$GITHUB_PATH"
+
+      # First, so a gate broken by the change it runs on is not trusted with it.
+      - name: Test the gate
+        run: node --test scripts/ci/*.test.mjs
+
+      - name: pip audit gate
+        env:
+          # Reads advisories from api.github.com (read-only, public data).
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        # Exit 0 passes; every other code fails the step. Never `|| true`.
+        run: node scripts/ci/pip-audit-gate.mjs
+
+  requirements-match-lock:
+    name: requirements.txt matches the lock
+    timeout-minutes: 10
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_PIP_AUDIT || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install poetry and its export plugin
+        run: |
+          python -m venv --clear "$RUNNER_TEMP/poetry-export"
+          "$RUNNER_TEMP/poetry-export/bin/python" -m pip install --require-hashes --no-deps -r scripts/ci/poetry-export-requirements.txt
+          echo "$RUNNER_TEMP/poetry-export/bin" >> "$GITHUB_PATH"
+
+      - name: Compare backend/requirements.txt with an export of the lock
+        run: |
+          scripts/ci/export-backend-requirements.sh > "$RUNNER_TEMP/requirements.txt"
+          if ! diff -u backend/requirements.txt "$RUNNER_TEMP/requirements.txt"; then
+            echo "::error file=backend/requirements.txt::backend/requirements.txt is not an export of backend/poetry.lock. Run scripts/ci/export-backend-requirements.sh > /tmp/requirements.txt, then move that file over backend/requirements.txt; do not edit it by hand."
+            exit 1
+          fi
