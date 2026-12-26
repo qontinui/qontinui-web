@@ -31,7 +31,7 @@ def model_to_verification_result_response(
     """Map a TaskRunVerificationResult model to a VerificationResultResponse."""
     return VerificationResultResponse(
         id=model.id,
-        task_run_id=model.task_run_id,
+        task_run_id=UUID(model.task_run_id),
         iteration=model.iteration,
         all_passed=model.all_passed,
         total_steps=model.total_steps,

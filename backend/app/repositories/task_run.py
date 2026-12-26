@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import Row, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -32,9 +32,31 @@ from app.models.task_run import (
 
 logger = structlog.get_logger(__name__)
 
+# Most severe first. The column is text, so it does not sort by severity itself.
+_SEVERITY_RANK = {
+    severity.value: rank
+    for rank, severity in enumerate(
+        (
+            FindingSeverity.critical,
+            FindingSeverity.high,
+            FindingSeverity.medium,
+            FindingSeverity.low,
+            FindingSeverity.info,
+        )
+    )
+}
+
 
 class TaskRunRepository:
     """Repository for task run database operations."""
+
+    @staticmethod
+    async def get_task_run_owner(
+        db: AsyncSession, task_run_id: UUID
+    ) -> Row[tuple[UUID | None]] | None:
+        """The run's ``created_by_user_id`` alone, or None if there is no such run."""
+        query = select(TaskRun.created_by_user_id).where(TaskRun.id == str(task_run_id))
+        return (await db.execute(query)).one_or_none()
 
     @staticmethod
     async def list_task_runs(
@@ -118,7 +140,7 @@ class TaskRunRepository:
         Returns:
             TaskRun or None if not found
         """
-        query = select(TaskRun).where(TaskRun.id == task_run_id)
+        query = select(TaskRun).where(TaskRun.id == str(task_run_id))
         result = await db.execute(query)
         return result.scalar_one_or_none()
 
@@ -141,7 +163,7 @@ class TaskRunRepository:
         """
         query = (
             select(TaskRun)
-            .where(TaskRun.id == task_run_id)
+            .where(TaskRun.id == str(task_run_id))
             .options(
                 selectinload(TaskRun.sessions),
                 selectinload(TaskRun.findings),
@@ -258,7 +280,7 @@ class TaskRunSessionRepository:
         """
         query = (
             select(TaskRunSession)
-            .where(TaskRunSession.task_run_id == task_run_id)
+            .where(TaskRunSession.task_run_id == str(task_run_id))
             .order_by(TaskRunSession.session_number)
         )
         result = await db.execute(query)
@@ -282,7 +304,7 @@ class TaskRunSessionRepository:
             TaskRunSession or None if not found
         """
         query = select(TaskRunSession).where(
-            TaskRunSession.task_run_id == task_run_id,
+            TaskRunSession.task_run_id == str(task_run_id),
             TaskRunSession.session_number == session_number,
         )
         result = await db.execute(query)
@@ -367,7 +389,9 @@ class TaskRunFindingRepository:
         Returns:
             List of TaskRunFinding
         """
-        query = select(TaskRunFinding).where(TaskRunFinding.task_run_id == task_run_id)
+        query = select(TaskRunFinding).where(
+            TaskRunFinding.task_run_id == str(task_run_id)
+        )
 
         if category:
             query = query.where(TaskRunFinding.category == category)
@@ -377,7 +401,9 @@ class TaskRunFindingRepository:
             query = query.where(TaskRunFinding.status == status)
 
         query = query.order_by(
-            TaskRunFinding.severity.desc(),
+            case(
+                _SEVERITY_RANK, value=TaskRunFinding.severity, else_=len(_SEVERITY_RANK)
+            ),
             TaskRunFinding.detected_at.desc(),
         )
 
@@ -399,7 +425,7 @@ class TaskRunFindingRepository:
         Returns:
             TaskRunFinding or None if not found
         """
-        query = select(TaskRunFinding).where(TaskRunFinding.id == finding_id)
+        query = select(TaskRunFinding).where(TaskRunFinding.id == str(finding_id))
         result = await db.execute(query)
         return result.scalar_one_or_none()
 
@@ -421,7 +447,7 @@ class TaskRunFindingRepository:
             TaskRunFinding or None if not found
         """
         query = select(TaskRunFinding).where(
-            TaskRunFinding.task_run_id == task_run_id,
+            TaskRunFinding.task_run_id == str(task_run_id),
             TaskRunFinding.signature_hash == signature_hash,
         )
         result = await db.execute(query)
@@ -591,7 +617,7 @@ class TaskRunAutomationRepository:
         """
         query = (
             select(TaskRunAutomation)
-            .where(TaskRunAutomation.task_run_id == task_run_id)
+            .where(TaskRunAutomation.task_run_id == str(task_run_id))
             .order_by(TaskRunAutomation.iteration_number)
         )
         result = await db.execute(query)
@@ -663,7 +689,7 @@ class DeferredQuestionRepository:
     ) -> list[DeferredQuestion]:
         """Get deferred questions for a task run with optional status filter."""
         query = select(DeferredQuestion).where(
-            DeferredQuestion.task_run_id == task_run_id
+            DeferredQuestion.task_run_id == str(task_run_id)
         )
         if status_filter:
             query = query.where(DeferredQuestion.status == status_filter)
@@ -711,7 +737,7 @@ class DeferredQuestionRepository:
     @staticmethod
     async def get_question_by_id(
         db: AsyncSession,
-        question_id: UUID,
+        question_id: str,
     ) -> DeferredQuestion | None:
         """Get a deferred question by ID."""
         query = select(DeferredQuestion).where(DeferredQuestion.id == question_id)

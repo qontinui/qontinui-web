@@ -64,8 +64,8 @@ class ErrorMonitorEntry(Base):
         index=True,
     )
 
-    task_run_id: Mapped[UUID | None] = mapped_column(
-        PGUUID(as_uuid=True),
+    task_run_id: Mapped[str | None] = mapped_column(
+        Text,
         ForeignKey("project.task_runs.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
