@@ -432,3 +432,12 @@ export function summarizeClearanceProvenance(
   }
   return parts.join(" ");
 }
+
+/** `14:52`, in the reader's own time. */
+export function clockTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+}
