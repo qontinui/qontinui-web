@@ -90,6 +90,7 @@ frontend/scripts/*
 !frontend/scripts/verify-unit-shards.test.mjs
 # The dependency security floor the unit tests hold the lock to (Next.js, sharp).
 !frontend/scripts/security-floor.test.mjs
+!frontend/scripts/next-bundler-flag.test.mjs
 # The npm audit gate (.github/workflows/frontend-npm-audit.yml) and its tests.
 !frontend/scripts/ci-npm-audit-gate.mjs
 !frontend/scripts/ci-npm-audit-gate.test.mjs

@@ -332,10 +332,7 @@ export function CreateOrganizationDialogSlot(
   );
   if (!Slot || !props.open) return null;
   return (
-    // The fallback must be a truthy node — ErrorBoundary tests
-    // `if (this.props.fallback)`, so `null` would fall through to its
-    // full-page error card. An empty fragment renders nothing.
-    <ErrorBoundary fallback={<></>}>
+    <ErrorBoundary fallback={null}>
       <Slot {...props} />
     </ErrorBoundary>
   );

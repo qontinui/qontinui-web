@@ -9,10 +9,10 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "predev": "node scripts/copy-monaco.mjs",
-    "dev": "next dev --port 3001 --hostname 0.0.0.0",
+    "dev": "next dev --webpack --port 3001 --hostname 0.0.0.0",
     "dev:fresh": "npm run clean && npm run dev",
     "clean": "npx rimraf .next node_modules/.cache",
-    "build": "node scripts/copy-monaco.mjs && node scripts/inject-build-id.mjs pre && next build && node scripts/inject-build-id.mjs post",
+    "build": "node scripts/copy-monaco.mjs && node scripts/inject-build-id.mjs pre && next build --webpack && node scripts/inject-build-id.mjs post",
     "start": "next start",
     "lint": "eslint src --max-warnings 0 --cache --cache-location .next/cache/eslint/ && npm run lint:config",
     "lint:config": "eslint next.config.mjs config scripts",
@@ -26,7 +26,7 @@
     "cloud:status": "node scripts/cloud-control-overlay.mjs status",
     "format": "prettier --write \"src/**/*.{ts,tsx,js,jsx,json,css,md}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,js,jsx,json,css,md}\"",
-    "analyze": "node scripts/copy-monaco.mjs && node scripts/inject-build-id.mjs pre && npx cross-env ANALYZE=true next build && node scripts/inject-build-id.mjs post",
+    "analyze": "node scripts/copy-monaco.mjs && node scripts/inject-build-id.mjs pre && npx cross-env ANALYZE=true next build --webpack && node scripts/inject-build-id.mjs post",
     "generate-api-types": "tsx scripts/generate-api-types.ts",
     "generate-api-types:local": "tsx scripts/generate-api-types.ts --local",
     "image-slots:generate": "tsx scripts/generate-image-slots.mjs",
@@ -50,7 +50,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@hookform/resolvers": "^5.9.2",
     "@monaco-editor/react": "^4.7.0",
-    "@next/third-parties": "^15.5.12",
+    "@next/third-parties": "^16.5.3",
     "@qontinui/design-tokens": "^1.0.0",
     "@qontinui/navigation": "^0.3.1",
     "@qontinui/shared-types": "^3.1.0",
@@ -98,7 +98,7 @@
     "lucide-react": "^0.562.0",
     "mermaid": "^11.16.1",
     "monaco-editor": "^0.55.1",
-    "next": "^15.5.29",
+    "next": "^16.5.3",
     "next-themes": "^0.4.6",
     "pg": "^8.20.0",
     "qrcode.react": "^4.2.0",
@@ -118,7 +118,7 @@
     "zustand": "^4.5.0"
   },
   "devDependencies": {
-    "@next/bundle-analyzer": "^15.5.12",
+    "@next/bundle-analyzer": "^16.5.3",
     "@playwright/test": "^1.48.0",
     "@qontinui/ui-bridge-headless": "^0.8.1",
     "@qontinui/ui-bridge-wrapper": "^0.14.0",
@@ -135,7 +135,7 @@
     "@vitest/coverage-v8": "^4.1.12",
     "ajv": "^8.20.0",
     "eslint": "^9",
-    "eslint-config-next": "16.5.1",
+    "eslint-config-next": "16.5.3",
     "husky": "^9.1.7",
     "jsdom": "^27.2.0",
     "lint-staged": "^15.5.2",
@@ -165,9 +165,6 @@
     }
   },
   "overrides": {
-    "next": {
-      "postcss": "^8.5.10"
-    },
     "monaco-editor": {
       "dompurify": "^3.5.0"
     },

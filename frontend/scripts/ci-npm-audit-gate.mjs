@@ -39,7 +39,7 @@
  *       an unchanged tree, while a deadline still lands on existing debt,
  *       which a diff-only gate would never fail on (no audit gated the
  *       frontend lock before this one; frontend/scripts/security-floor.test.mjs
- *       holds only next and sharp to version floors).
+ *       holds only next, sharp and next's postcss to version floors).
  *       An advisory that a valid waiver names but does not cover (the waiver
  *       was judged in dev scope, and at HEAD the advisory's scope is not
  *       exactly dev) fails at once, inside its grace or not, with the state

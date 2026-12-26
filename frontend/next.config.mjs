@@ -94,6 +94,9 @@ const hideDevOverlays = process.env.NEXT_PUBLIC_HIDE_DEV_OVERLAYS === '1';
 const nextConfig = {
   output: 'standalone',
   ...(hideDevOverlays ? { devIndicators: false } : {}),
+  // `next dev` refuses hot reload and error-overlay requests from a page opened
+  // at any host but localhost and those named here.
+  allowedDevOrigins: ['127.0.0.1'],
   // Inlined into the client bundle, and it wins over the same name in the
   // build's environment: a page is told the path exactly when this build's
   // rewrite below has somewhere to send it.
@@ -349,11 +352,12 @@ const nextConfig = {
       // docs/composed-cloud-build.md.
     ]
   },
-  eslint: {
-    // Warning: This allows production builds to successfully complete even if
-    // your project has ESLint errors.
-    ignoreDuringBuilds: true,
-  },
+  // `next dev` would otherwise write an untracked AGENTS.md here, leaving every
+  // checkout that runs it dirty. A `next build` that an agent runs would fail
+  // once, with an upgrade prompt, when this Next version has a known advisory.
+  // Upgrades of this app go through a plan and the npm audit gate.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   typescript: {
     // Warning: This allows production builds to successfully complete even if
     // your project has type errors.
