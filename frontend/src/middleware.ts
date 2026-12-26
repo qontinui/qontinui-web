@@ -73,8 +73,8 @@ export async function middleware(request: NextRequest) {
 // Skip static assets, image optimization, and Next.js internals.
 export const config = {
   matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|sw.js|sitemap.xml|robots.txt|.*\\.(?:png|jpg|jpeg|gif|svg|webp|avif|ico|json|js|css|map|woff|woff2|ttf|otf)$).*)",
     // Every API path, whatever its extension, so each proxied one is signed.
     "/api/:path*",
-    "/((?!_next/static|_next/image|favicon.ico|sw.js|sitemap.xml|robots.txt|.*\\.(?:png|jpg|jpeg|gif|svg|webp|avif|ico|json|js|css|map|woff|woff2|ttf|otf)$).*)",
   ],
 };
