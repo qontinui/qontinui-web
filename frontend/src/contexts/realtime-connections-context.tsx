@@ -27,7 +27,9 @@ interface RealtimeConnectionsContextValue {
    * Runners that are reachable right now, as `isReachable()` defines it.
    * Backed by `GET /api/v1/devices` (status filter) plus the
    * `/runners/status` WebSocket push channel, whose `initial_state` carries
-   * EVERY paired runner and is filtered here.
+   * EVERY paired runner and is filtered here. A runner whose socket closes
+   * leaves at once, since no work can be relayed to it; the next load brings
+   * it back while its heartbeat still reads as reachable.
    */
   runners: Runner[];
   isConnected: boolean;

@@ -20,7 +20,7 @@ import { useRealtimeConnections } from "@/hooks/useRealtimeConnections";
 import { isReachable } from "@/lib/runners/reachability";
 
 /**
- * Re-read the device list when the realtime channel reports a runner coming,
+ * Re-read the device list when the realtime channel reports a reachable runner coming,
  * going or renamed, rather than at the next poll. The push is only the trigger: the page
  * still renders one snapshot.
  */
