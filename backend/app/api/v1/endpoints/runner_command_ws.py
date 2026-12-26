@@ -21,6 +21,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.device import Device
 from app.models.user import User
 from app.services.runner_websocket_manager import get_runner_websocket_manager
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject
 
 router = APIRouter()
@@ -64,6 +65,15 @@ async def websocket_runner_command_endpoint(
         try:
             user = await get_current_user_from_ws(auth_token)
         except Exception as e:
+            if failure := classify_ws_auth_failure(e):
+                logger.error("runner_command_ws_auth_failed", **failure.log_fields)
+                await reject(
+                    websocket,
+                    failure.message,
+                    failure.code,
+                    reason=failure.reason,
+                )
+                return
             logger.error("runner_command_ws_auth_failed", error=str(e))
             await reject(websocket, "Authentication failed")
             return
