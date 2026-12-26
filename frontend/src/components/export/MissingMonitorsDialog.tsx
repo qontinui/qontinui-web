@@ -294,7 +294,7 @@ export function MissingMonitorsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
+        <div className="min-w-0 space-y-4 py-4">
           {/* Monitor Selection */}
           <div className="bg-surface-canvas rounded-lg p-4 space-y-2">
             <p className="text-sm font-medium">Assign Monitors</p>
