@@ -304,6 +304,39 @@ async def read_project(
     return project
 
 
+async def _refuse_if_locked_by_another_user(
+    db: AsyncSession, project_id: UUID, user_id: UUID, log_event: str
+) -> None:
+    """Answer 423 while another user holds an unexpired lock on the project.
+
+    Call it after the access check: the 423 names the lock holder.
+    """
+    can_modify, lock = await check_resource_lock(
+        db=db,
+        user_id=user_id,
+        project_id=project_id,
+        resource_type="project",
+        resource_id=str(project_id),
+    )
+    if can_modify or lock is None:
+        return
+
+    lock_info = await get_lock_info(lock, db)
+    logger.warning(
+        log_event,
+        project_id=project_id,
+        user_id=user_id,
+        lock_holder=lock_info.get("locked_by_id"),
+    )
+    raise HTTPException(
+        status_code=status.HTTP_423_LOCKED,
+        detail={
+            "message": "Project is currently locked by another user",
+            "lock_info": lock_info,
+        },
+    )
+
+
 @router.put(
     "/{project_id}",
     response_model=Project,
@@ -370,30 +403,9 @@ async def update_existing_project(
 
         # Check if project is locked by another user
         logger.debug("update_project_checking_lock")
-        can_modify, lock = await check_resource_lock(
-            db=db,
-            user_id=current_user.id,
-            project_id=project_id,
-            resource_type="project",
-            resource_id=str(project_id),
+        await _refuse_if_locked_by_another_user(
+            db, project_id, current_user.id, "project_update_blocked_by_lock"
         )
-
-        if not can_modify and lock:
-            # Project is locked by another user
-            lock_info = await get_lock_info(lock, db)
-            logger.warning(
-                "project_update_blocked_by_lock",
-                project_id=project_id,
-                user_id=current_user.id,
-                lock_holder=lock_info.get("locked_by_id"),
-            )
-            raise HTTPException(
-                status_code=status.HTTP_423_LOCKED,
-                detail={
-                    "message": "Project is currently locked by another user",
-                    "lock_info": lock_info,
-                },
-            )
 
         logger.debug("update_project_calling_update")
         try:
@@ -486,6 +498,54 @@ def _is_project_key(key: object, project_id: UUID) -> bool:
                 "application/json": {"example": {"detail": "Project not found"}}
             },
         },
+        409: {
+            "description": (
+                "Rows in another table still depend on the project; nothing was removed"
+            ),
+            "content": {
+                "application/json": {
+                    "example": {
+                        "error": "CONFLICT",
+                        "message": (
+                            "Project was not deleted: rows in ai_prompt_templates "
+                            "still depend on it. Nothing was removed."
+                        ),
+                        "refusal": {
+                            "code": "conflict",
+                            "detail": (
+                                "Project was not deleted: rows in "
+                                "ai_prompt_templates still depend on it. "
+                                "Nothing was removed."
+                            ),
+                            "discriminator": "delete_blocked_by_dependents",
+                            "glossary_terms": [],
+                            "next_action": {"kind": "fix_request"},
+                            "observed_at": "2026-01-01T12:00:00+00:00",
+                            "source": "web_backend",
+                        },
+                    }
+                }
+            },
+        },
+        423: {
+            "description": "Project is locked by another user; nothing was removed",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "error": "RESOURCE_LOCKED",
+                        "message": "Project is currently locked by another user",
+                        "lock_info": {
+                            "lock_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                            "locked_by": "user@example.com",
+                            "locked_by_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                            "expires_at": "2026-01-01T12:00:00+00:00",
+                            "resource_type": "project",
+                            "resource_id": "550e8400-e29b-41d4-a716-446655440000",
+                        },
+                    }
+                }
+            },
+        },
     },
 )
 async def delete_existing_project(
@@ -498,6 +558,7 @@ async def delete_existing_project(
     Delete a project.
 
     Requires admin permission on the project (typically only owner has this).
+    A project locked by another user is not deleted.
     """
     project = await get_project(db, project_id=project_id)
     if not project:
@@ -523,9 +584,13 @@ async def delete_existing_project(
         if isinstance(image, dict) and _is_project_key(image.get("s3_key"), project_id)
     ]
 
+    user_id = current_user.id
+    await _refuse_if_locked_by_another_user(
+        db, project_id, user_id, "project_delete_blocked_by_lock"
+    )
+
     # The row goes first: a refused delete must not leave a project whose images
     # are already gone.
-    user_id = current_user.id
     try:
         success = await delete_project(db, project_id=project_id)
     except IntegrityError as e:
