@@ -894,7 +894,7 @@ class TestTheRouteReadsTheStems:
         the assertion on the empty block would catch it even if the two
         monkeypatched refusals were somehow satisfied.
         """
-        from app.api.v1.endpoints import plan_library as page
+        from app.services.plan_library import corpus_health as page
 
         live = datetime.now(UTC)
         stems = _stems("01-a", "02-b")
