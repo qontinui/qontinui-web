@@ -29,16 +29,16 @@ MIN_KEY_LENGTH = 32
 WARNING_INTERVAL_SECONDS = 60
 
 logger = structlog.get_logger(__name__)
-_last_warning = float("-inf")
+# One slot per reason, so junk from a caller cannot hide a key or clock fault.
+_last_warning: dict[str, float] = {}
 
 
 def _warn_ignored(reason: str) -> None:
     """A wrong key setup must be visible; a caller sending junk must not be
     able to flood the log. Never logs the key or the header."""
-    global _last_warning
     now = time.monotonic()
-    if now - _last_warning >= WARNING_INTERVAL_SECONDS:
-        _last_warning = now
+    if now - _last_warning.get(reason, float("-inf")) >= WARNING_INTERVAL_SECONDS:
+        _last_warning[reason] = now
         logger.warning("frontend_client_address_ignored", reason=reason)
 
 

@@ -32,6 +32,7 @@ describe("withClientAddress", () => {
   it.each([
     ["no key is configured", "", "1"],
     ["the host is not Vercel", KEY, ""],
+    ["the key is too short for the backend", "short", "1"],
   ])("drops a caller's header when %s", async (_, key, vercel) => {
     vi.stubEnv("FRONTEND_PROXY_SIGNING_KEY", key);
     vi.stubEnv("VERCEL", vercel);

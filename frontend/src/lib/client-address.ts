@@ -10,6 +10,8 @@
 
 export const CLIENT_ADDRESS_HEADER = "x-qontinui-client-address";
 
+let warnedShortKey = false;
+
 /**
  * The request headers to forward. An inbound client-address header is always
  * dropped; a signed one is added only on Vercel with a key configured.
@@ -20,8 +22,16 @@ export async function withClientAddress(inbound: Headers): Promise<Headers> {
 
   const key = process.env.FRONTEND_PROXY_SIGNING_KEY;
   // Elsewhere the two headers below are whatever the caller sent.
-  // The backend refuses a shorter key.
-  if (!key || key.length < 32 || process.env.VERCEL !== "1") return headers;
+  // Outside Vercel the two headers read below are whatever the caller sent.
+  if (!key || process.env.VERCEL !== "1") return headers;
+  // The backend refuses a shorter key, and sees no header to complain about.
+  if (key.length < 32) {
+    if (!warnedShortKey) {
+      warnedShortKey = true;
+      console.warn("FRONTEND_PROXY_SIGNING_KEY is shorter than 32 characters");
+    }
+    return headers;
+  }
 
   const address = (
     inbound.get("x-real-ip") ?? inbound.get("x-forwarded-for")?.split(",")[0]
