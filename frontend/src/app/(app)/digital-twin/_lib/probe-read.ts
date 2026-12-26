@@ -39,6 +39,8 @@ import type {
   SubspacesProbeResponse,
   TwinCatalogResponse,
 } from "./types";
+import { operatorWords } from "./words/operator";
+import type { TwinWords } from "./words/types";
 
 /** The fields of the probe query (react-query's result) a read is built from. */
 export interface ProbeQuery {
@@ -56,7 +58,11 @@ export interface ProbeQuery {
   readonly online: boolean;
 }
 
-/** The probe as the views read it. */
+/**
+ * The probe as the views read it. Its reasons are worded for the reader
+ * {@link probeReadOf} was given the words of, so every consumer prints them as
+ * they are.
+ */
 export interface ProbeRead {
   /**
    * Every manifest row joined with coord's catalog and the probe
@@ -132,14 +138,7 @@ export interface ProbeSilence {
  * notice gives while presenting (`TwinAccessRestricted`). True whatever made
  * coord refuse them all.
  */
-export const RESTRICTED_REASON =
-  "coord does not share the twin's live readings with this workspace";
-
-/** What each token of the backend's degraded probe answer means, in words. */
-const DEGRADED_CAUSE: Readonly<Record<string, string>> = {
-  coord_unavailable: "coord could not be reached",
-  catalog_unavailable: "coord's catalog of live probes could not be read",
-};
+export const RESTRICTED_REASON = operatorWords.probe.restricted;
 
 /**
  * Why a probe answer flagged `degraded` holds no reading, or `null` when the
@@ -155,15 +154,16 @@ const DEGRADED_CAUSE: Readonly<Record<string, string>> = {
  * read), or a token this page does not know, names no cause.
  */
 export function probeDegradedReason(
-  data: Pick<SubspacesProbeResponse, "degraded" | "subspaces"> | undefined
+  data: Pick<SubspacesProbeResponse, "degraded" | "subspaces"> | undefined,
+  words: TwinWords = operatorWords
 ): string | null {
   if (data?.degraded !== true) return null;
   const cause = data.subspaces
-    .map((cell) => (cell.error ? DEGRADED_CAUSE[cell.error] : undefined))
-    .find((words) => words !== undefined);
-  return cause
-    ? `coord's live probe could not be made: ${cause}`
-    : "coord's live probe could not be made";
+    .map((cell) =>
+      cell.error ? words.probe.notMadeCause[cell.error] : undefined
+    )
+    .find((text) => text !== undefined);
+  return words.probe.notMade(cause);
 }
 
 /**
@@ -178,12 +178,11 @@ export function probeDegradedReason(
  * is the one cause this page can see, so it is named only when it holds.
  */
 export function probeUnansweredReason(
-  query: Pick<ProbeQuery, "data" | "isError" | "isLoading" | "online">
+  query: Pick<ProbeQuery, "data" | "isError" | "isLoading" | "online">,
+  words: TwinWords = operatorWords
 ): string | null {
   if (query.data || query.isError || query.isLoading) return null;
-  return query.online
-    ? "coord's live probe has not answered, and no read of it is in flight"
-    : "coord's live probe has not answered: this browser is offline";
+  return words.probe.unanswered(query.online);
 }
 
 /**
@@ -198,11 +197,12 @@ export function probeUnread(
   probe: Pick<
     ProbeRead,
     "failed" | "error" | "degraded" | "unanswered" | "asOf" | "failedAt"
-  >
+  >,
+  words: TwinWords = operatorWords
 ): ProbeSilence | null {
   if (probe.failed) {
     return {
-      reason: `coord's live probe could not be read${statusSuffix(probe.error)}`,
+      reason: words.probe.unread(statusSuffix(probe.error)),
       asOf: probe.failedAt,
     };
   }
@@ -227,20 +227,21 @@ const at = (ms: number): number | null => (ms > 0 ? ms : null);
  */
 export function probeReadOf(
   query: ProbeQuery,
-  catalog?: TwinCatalogResponse
+  catalog?: TwinCatalogResponse,
+  words: TwinWords = operatorWords
 ): ProbeRead {
   const read = {
     failed: query.isError && !query.data,
     refreshFailed: query.isError && !!query.data,
     error: query.error,
-    degraded: probeDegradedReason(query.data),
-    unanswered: probeUnansweredReason(query),
+    degraded: probeDegradedReason(query.data, words),
+    unanswered: probeUnansweredReason(query, words),
     restricted: allProbesRestricted(query.data),
     declared: declaredProbes(catalog) !== null,
     asOf: at(query.dataUpdatedAt),
     failedAt: at(query.errorUpdatedAt),
   };
-  const silence = probeUnread(read);
+  const silence = probeUnread(read, words);
   return {
     ...read,
     rows: resolveSubspaces(
@@ -249,7 +250,7 @@ export function probeReadOf(
       catalog,
       // Either way no observer was read, so no live row has a status of its
       // own: the probe holds no reading, or coord refused every one.
-      silence?.reason ?? (read.restricted ? RESTRICTED_REASON : null)
+      silence?.reason ?? (read.restricted ? words.probe.restricted : null)
     ),
   };
 }

@@ -11,6 +11,7 @@
  */
 
 import { createContext, useContext } from "react";
+import { partName } from "./twin-aspects";
 import type { ResolvedSubspace } from "./types";
 
 /** The Explorer's tabs, by their `TabsTrigger` value. */
@@ -45,7 +46,7 @@ export function useTwinNavigation(): TwinNavigation | null {
 export function askTheTwinQuestion(
   row: Pick<ResolvedSubspace, "id" | "symbol" | "coord_query_tool">
 ): string {
-  const name = row.id.replace(/_/g, " ");
+  const name = partName(row.id);
   const tool = row.coord_query_tool ? ` Use ${row.coord_query_tool}.` : "";
   return (
     `What does the ${name} sub-space (${row.symbol}) observe right now?${tool}` +
