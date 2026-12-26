@@ -56,7 +56,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "coord_ci_endings_01"
-_PARENT_REVISION_ID = "plan_library_tenant_axis_01"
+_PARENT_REVISION_ID = "mem_temp_01"
 _REVISION_FILENAME = "coord_ci_endings_01_run_endings_and_declared_limits.py"
 _ENDINGS = "ci_run_endings"
 _LIMITS = "ci_declared_limits"

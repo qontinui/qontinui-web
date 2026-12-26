@@ -78,7 +78,7 @@ three coupled edits: ``down_revision``, the ``Revises:`` line below, and
 ``tests/test_coord_ci_endings_01_run_endings_and_declared_limits_migration.py``.
 
 Revision ID: coord_ci_endings_01
-Revises: plan_library_tenant_axis_01
+Revises: mem_temp_01
 Create Date: 2026-12-26
 """
 
@@ -90,7 +90,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_ci_endings_01"
-down_revision: str | None = "plan_library_tenant_axis_01"
+down_revision: str | None = "mem_temp_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
