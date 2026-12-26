@@ -2,3 +2,4 @@
 # time	event	batch	stem	from	to	review_id	banner	tip	extra
 2026-12-26T01:29:06Z	open	1						36497a1965785983b8cc5835c2e23ad63690c487	base=main
 2026-12-26T01:29:12Z	acquire	1	2026-12-25-the-merge-pages-show-the-queue-before-main					36497a1965785983b8cc5835c2e23ad63690c487	session=e3e37d2a-cf58-4382-9103-f67322264bc8 worktree=/data/qontinui/agent-worktrees/01a2aff6-b803-7833-8ec4-cb527cae24ff/qontinui-web
+2026-12-26T02:34:24Z	release	1	2026-12-25-the-merge-pages-show-the-queue-before-main	36497a1965785983b8cc5835c2e23ad63690c487	c9b046e1db08c4fcc66ad8d17e1fcfc91b3dd5e9	review-arm:e3e37d2a-cf58-4382-9103-f67322264bc8@c9b046e1db08c4fcc66ad8d17e1fcfc91b3dd5e9	test-verify: verdict=VERIFIED repo=qontinui-web runner=vitest tests_ran=3473 skipped=0 runner_exit=0 min_tests=none	c9b046e1db08c4fcc66ad8d17e1fcfc91b3dd5e9	commits=6
