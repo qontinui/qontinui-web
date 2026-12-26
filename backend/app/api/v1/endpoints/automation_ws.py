@@ -20,6 +20,7 @@ from app.db.session import AsyncSessionLocal
 from app.middleware.rate_limit import peer_ip
 from app.models.automation_session import AutomationSession
 from app.services.websocket_manager import get_websocket_manager
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.rate_limiter import RateLimiter
 from app.websockets.safe_send import (
     BENIGN_SEND_EXCEPTIONS,
@@ -135,6 +136,15 @@ async def websocket_monitor_endpoint(
         try:
             user = await get_current_user_from_ws(auth_token)
         except Exception as e:
+            if failure := classify_ws_auth_failure(e):
+                logger.error("automation_monitor_ws_auth_failed", **failure.log_fields)
+                await reject(
+                    websocket,
+                    failure.message,
+                    failure.code,
+                    reason=failure.reason,
+                )
+                return
             logger.error("automation_monitor_ws_auth_failed", error=str(e))
             await reject(websocket, "Authentication failed")
             return

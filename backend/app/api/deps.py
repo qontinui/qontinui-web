@@ -250,10 +250,13 @@ async def get_current_user_from_ws(
 
     Raises:
         HTTPException: 401 if the token is missing/invalid or the resolved
-            user is inactive; 503 if a new user's account could not be set up.
+            user is inactive; 503 if the token could not be checked or a new
+            user's account could not be set up. Socket routes turn either into
+            a close with :func:`app.websockets.auth_failure.classify_ws_auth_failure`.
     """
     from app.auth.cognito_user import (
         CognitoAuthError,
+        CognitoAuthUnavailableError,
         verify_cognito_token_and_resolve_user,
     )
     from app.db.session import AsyncSessionLocal
@@ -274,6 +277,16 @@ async def get_current_user_from_ws(
     async with AsyncSessionLocal() as db:
         try:
             user = await verify_cognito_token_and_resolve_user(token, db)
+        except CognitoAuthUnavailableError as exc:
+            # A warning: the raise site and the route log this at ERROR.
+            logger.warning("ws_cognito_auth_unavailable", error=str(exc))
+            raise refusal_error(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                RefusalCode.upstream_unavailable,
+                NextActionKind.retry_later,
+                "Authentication temporarily unavailable",
+                discriminator="cognito_sign_in_unavailable",
+            ) from exc
         except CognitoAuthError as exc:
             logger.warning("ws_cognito_auth_failed", error=str(exc))
             raise HTTPException(
