@@ -7,6 +7,7 @@ import { RunnerOfflineState } from "@/components/runner/RunnerOfflineState";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
+import { SettingsLoadAlert } from "../_components/SettingsLoadAlert";
 import { useAiSettings } from "./_hooks/useAiSettings";
 import { ProviderSelector } from "./_components/ProviderSelector";
 import { ClaudeCliSettings } from "./_components/ClaudeCliSettings";
@@ -139,15 +140,7 @@ export default function AiSettingsPage() {
       <TestConnection testing={testing} onTest={handleTestConnection} />
 
       <div className="flex items-center justify-end gap-3">
-        {!loaded && (
-          <span className="text-sm text-destructive" role="alert">
-            Settings failed to load{loadError ? ` (${loadError})` : ""} — Save
-            is disabled.{" "}
-            <button type="button" className="underline" onClick={retryLoad}>
-              Retry
-            </button>
-          </span>
-        )}
+        {!loaded && <SettingsLoadAlert error={loadError} onRetry={retryLoad} />}
         <Button onClick={handleSave} disabled={saving || !loaded || loading}>
           {saving && <Loader2 className="size-4 animate-spin" />}
           {saving ? "Saving..." : "Save Settings"}
