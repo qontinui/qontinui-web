@@ -9,7 +9,7 @@ Includes schemas for:
 """
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import EmailStr, Field, field_validator
@@ -165,6 +165,12 @@ class InvitationCreate(InvitationBase):
     rows — legacy roles must still serialize.
     """
 
+    @field_validator("email")
+    @classmethod
+    def _normalize_email(cls, v: str) -> str:
+        """One spelling per address, so a re-invite finds the row it renews."""
+        return v.strip().lower()
+
     @field_validator("role")
     @classmethod
     def _validate_role(cls, v: str) -> str:
@@ -189,11 +195,36 @@ class InvitationResponse(InvitationBase, BaseORMSchema):
     inviter_email: str | None = Field(None, description="Email of inviter")
     organization_name: str | None = Field(None, description="Organization name")
 
+    email_sent: bool | None = Field(
+        None,
+        description=(
+            "Whether the invitation email was handed to the mail service. "
+            "Null on a response that sent no email."
+        ),
+    )
+
 
 class InvitationAccept(BaseSchema):
-    """Schema for accepting an invitation."""
+    """An invitation token, as the preview, accept and decline routes take it.
+
+    It travels in the body because it is a credential: a URL is written to
+    access logs and browser history.
+    """
 
     token: str = Field(..., description="Invitation token from email")
+
+
+class InvitationPreviewResponse(InvitationResponse):
+    """What the invited person sees before answering an invitation."""
+
+    status: Literal["pending", "accepted", "expired"]
+    organization: OrganizationResponse
+
+
+class InvitationAcceptResponse(TeamMemberResponse):
+    """The new membership, and the organization it is in."""
+
+    organization: OrganizationResponse
 
 
 # ============================================================================

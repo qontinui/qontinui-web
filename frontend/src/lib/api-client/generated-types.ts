@@ -19388,6 +19388,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/invitations/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Invitation
+         * @description Decline an invitation, expired or not. Its row is deleted.
+         */
+        post: operations["api_v1_organizations_invitations_decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/invitations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Invitation
+         * @description Show the invited person their invitation, whatever state it is in.
+         */
+        post: operations["api_v1_organizations_invitations_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{organization_id}": {
         parameters: {
             query?: never;
@@ -19435,6 +19475,26 @@ export interface paths {
          */
         post: operations["api_v1_organizations_organization_id_invitations_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organization_id}/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel Invitation
+         * @description Cancel an invitation nobody has accepted. Requires admin role.
+         */
+        delete: operations["api_v1_organizations_organization_id_invitations_invitation_id_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -42781,7 +42841,10 @@ export interface components {
         };
         /**
          * InvitationAccept
-         * @description Schema for accepting an invitation.
+         * @description An invitation token, as the preview, accept and decline routes take it.
+         *
+         *     It travels in the body because it is a credential: a URL is written to
+         *     access logs and browser history.
          */
         InvitationAccept: {
             /**
@@ -42789,6 +42852,63 @@ export interface components {
              * @description Invitation token from email
              */
             token: string;
+        };
+        /**
+         * InvitationAcceptResponse
+         * @description The new membership, and the organization it is in.
+         */
+        InvitationAcceptResponse: {
+            /**
+             * Avatar Url
+             * @description Member avatar URL
+             */
+            avatar_url?: string | null;
+            /**
+             * Email
+             * @description Member email
+             */
+            email?: string | null;
+            /**
+             * Full Name
+             * @description Member full name
+             */
+            full_name?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Invited By */
+            invited_by?: string | null;
+            /** Joined At */
+            joined_at: string;
+            /** Last Active At */
+            last_active_at?: string | null;
+            organization: components["schemas"]["OrganizationResponse"];
+            /**
+             * Organization Id
+             * Format: uuid
+             */
+            organization_id: string;
+            /** Permissions */
+            permissions?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Role
+             * @description Member role: owner, admin, member, viewer, helper
+             */
+            role: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /**
+             * Username
+             * @description Member username
+             */
+            username?: string | null;
         };
         /**
          * InvitationCreate
@@ -42813,6 +42933,80 @@ export interface components {
             role: string;
         };
         /**
+         * InvitationPreviewResponse
+         * @description What the invited person sees before answering an invitation.
+         */
+        InvitationPreviewResponse: {
+            /** Accepted At */
+            accepted_at?: string | null;
+            /** Created At */
+            created_at: string;
+            /**
+             * Email
+             * Format: email
+             * @description Email address to invite
+             */
+            email: string;
+            /**
+             * Email Sent
+             * @description Whether the invitation email was handed to the mail service. Null on a response that sent no email.
+             */
+            email_sent?: boolean | null;
+            /** Expires At */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Invited By */
+            invited_by?: string | null;
+            /**
+             * Inviter Email
+             * @description Email of inviter
+             */
+            inviter_email?: string | null;
+            /**
+             * Inviter Username
+             * @description Username of inviter
+             */
+            inviter_username?: string | null;
+            /**
+             * Is Accepted
+             * @description Whether invitation was accepted
+             */
+            is_accepted: boolean;
+            /**
+             * Is Expired
+             * @description Whether invitation has expired
+             */
+            is_expired: boolean;
+            organization: components["schemas"]["OrganizationResponse"];
+            /**
+             * Organization Id
+             * Format: uuid
+             */
+            organization_id: string;
+            /**
+             * Organization Name
+             * @description Organization name
+             */
+            organization_name?: string | null;
+            /**
+             * Role
+             * @description Role to assign: admin, member, viewer, helper
+             * @default member
+             */
+            role: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "expired";
+            /** Token */
+            token: string;
+        };
+        /**
          * InvitationResponse
          * @description Schema for invitation response.
          */
@@ -42827,6 +43021,11 @@ export interface components {
              * @description Email address to invite
              */
             email: string;
+            /**
+             * Email Sent
+             * @description Whether the invitation email was handed to the mail service. Null on a response that sent no email.
+             */
+            email_sent?: boolean | null;
             /** Expires At */
             expires_at: string;
             /**
@@ -89328,6 +89527,70 @@ export interface operations {
             };
         };
     };
+    api_v1_organizations_invitations_decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationAccept"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_organizations_invitations_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationAccept"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_organizations_organization_id_get: {
         parameters: {
             query?: never;
@@ -89480,6 +89743,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InvitationResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_organizations_organization_id_invitations_invitation_id_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

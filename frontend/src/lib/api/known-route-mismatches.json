@@ -70,48 +70,6 @@
     "kind": "verb"
   },
   {
-    "file": "lib/api/organizations.ts",
-    "method": "DELETE",
-    "path": "/api/v1/organizations/{param}/invitations/{param}",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "lib/api/organizations.ts",
-    "method": "GET",
-    "path": "/api/v1/organizations/invitations/{param}",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "lib/api/organizations.ts",
-    "method": "POST",
-    "path": "/api/v1/organizations/invitations/{param}/accept",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "lib/api/organizations.ts",
-    "method": "POST",
-    "path": "/api/v1/organizations/invitations/{param}/decline",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "lib/api/organizations.ts",
-    "method": "POST",
-    "path": "/api/v1/organizations/{param}/invitations/{param}/resend",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "lib/api/organizations.ts",
-    "method": "POST",
-    "path": "/api/v1/organizations/{param}/members/invite",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
     "file": "lib/api/runners.ts",
     "method": "GET",
     "path": "/api/v1/devices/sessions",
