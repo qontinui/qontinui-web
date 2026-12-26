@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Boxes } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -15,6 +15,7 @@ import { OperatorOnly, usePresentationMode } from "@/components/presentation";
 import { useTwinCatalog } from "../_hooks/useTwinCatalog";
 import { useTwinWords } from "../_hooks/useTwinWords";
 import { failureTail } from "../_lib/failure-text";
+import { partName } from "../_lib/twin-aspects";
 import type { TwinCatalogEntry } from "../_lib/types";
 
 /**
@@ -42,7 +43,10 @@ function ObservedBadge({
 }
 
 /**
- * Every observer an agent can query, one row each. Fixed layout: the widths
+ * Every observer an agent can query, one row each, named by the part it
+ * answers for: `migration` is the part every other list calls Schema. coord's
+ * own id stands beneath, as agents use it, and as two rows can answer for one
+ * part. Fixed layout: the widths
  * below add up to 100 %, so the seven columns fit the page body at every
  * supported width, and what is longer than its column wraps inside it.
  */
@@ -51,7 +55,7 @@ function CatalogTable({ entries }: { entries: readonly TwinCatalogEntry[] }) {
     <Table className="table-fixed">
       <TableHeader>
         <TableRow>
-          <TableHead className="w-[18%] px-2">Surface</TableHead>
+          <TableHead className="w-[18%] px-2">Part</TableHead>
           <TableHead className="w-[23%] px-2">Description</TableHead>
           <TableHead className="w-[16%] px-2">Query tool</TableHead>
           <TableHead className="w-[12%] px-2">Params</TableHead>
@@ -63,8 +67,13 @@ function CatalogTable({ entries }: { entries: readonly TwinCatalogEntry[] }) {
       <TableBody>
         {entries.map((entry) => (
           <TableRow key={entry.id} data-testid={`catalog-row-${entry.id}`}>
-            <TableCell className="px-2 font-medium wrap-anywhere">
-              {entry.id}
+            <TableCell className="px-2 wrap-anywhere">
+              <div className="font-medium capitalize">
+                {partName(entry.subspace)}
+              </div>
+              <div className="font-mono text-xs text-muted-foreground">
+                {entry.id}
+              </div>
             </TableCell>
             <TableCell className="px-2 wrap-anywhere text-muted-foreground">
               {entry.description}
@@ -131,6 +140,16 @@ function CatalogNotice({
   );
 }
 
+interface TwinCatalogProps {
+  /**
+   * A one-shot request to bring the catalogue into view and put the focus on
+   * its heading, from the link in "All parts". `onFocusHandled` fires once it
+   * is taken up.
+   */
+  focusRequested?: boolean;
+  onFocusHandled?: () => void;
+}
+
 /**
  * Queryable surface — coord's authoritative catalog of the `coord_query_*` twin
  * observers. This is the single source of truth for *which* surfaces are
@@ -147,7 +166,10 @@ function CatalogNotice({
  * presenting, the section says what the catalogue is and how many parts it
  * covers, or why it could not be read.
  */
-export function TwinCatalog() {
+export function TwinCatalog({
+  focusRequested = false,
+  onFocusHandled,
+}: TwinCatalogProps) {
   const { data, isLoading, isError, error } = useTwinCatalog();
   const { presenting } = usePresentationMode();
   const { catalog: words } = useTwinWords();
@@ -157,11 +179,27 @@ export function TwinCatalog() {
   // Parts, not rows: one part can answer through several tools.
   const parts = new Set(entries.map((entry) => entry.subspace)).size;
 
+  // The heading is there in every state, so a request made before the list has
+  // arrived is taken up too.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!focusRequested) return;
+    headingRef.current?.scrollIntoView({ block: "start" });
+    headingRef.current?.focus({ preventScroll: true });
+    onFocusHandled?.();
+  }, [focusRequested, onFocusHandled]);
+
   return (
     <section className="space-y-3">
       <div className="flex items-center gap-2">
         <Boxes className="size-4 text-muted-foreground" aria-hidden />
-        <h2 className="text-sm font-semibold">{words.heading}</h2>
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="rounded-sm text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          {words.heading}
+        </h2>
         {data && (
           <OperatorOnly>
             <span className="text-xs text-muted-foreground">

@@ -4,7 +4,11 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { List } from "lucide-react";
 import { useUIElement } from "@qontinui/ui-bridge/react";
-import { NAVIGATION_ONLY_PROPS, Provenance } from "@/components/presentation";
+import {
+  NAVIGATION_ONLY_PROPS,
+  OperatorOnly,
+  Provenance,
+} from "@/components/presentation";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,6 +22,7 @@ import { useProbeRead } from "../_hooks/useProbeRead";
 import { useTwinWords } from "../_hooks/useTwinWords";
 import { probeUnread } from "../_lib/probe-read";
 import { presentStatus } from "../_lib/status-presentation";
+import { useTwinNavigation } from "../_lib/twin-navigation";
 import type { ResolvedSubspace } from "../_lib/types";
 import { SubspaceDetail } from "./SubspaceDetail";
 import { SubspaceNameStatus } from "./SubspaceNameStatus";
@@ -63,10 +68,42 @@ function IndexEntry({
 }
 
 /**
+ * Leads to the query catalogue, the last thing on the Completeness tab. For
+ * the operator: the catalogue's table is a list of tools, not shown while
+ * presenting.
+ */
+function OpenCatalogueLink({ onClick }: { onClick: () => void }) {
+  const { ref } = useUIElement({
+    id: "digital-twin-index-open-catalogue",
+    label: "Open the query catalogue (on the Completeness tab)",
+    type: "button",
+  });
+  return (
+    <Button
+      ref={ref}
+      data-testid="digital-twin-index-open-catalogue"
+      variant="link"
+      size="sm"
+      className="h-auto p-0"
+      onClick={onClick}
+    >
+      Open the query catalogue
+    </Button>
+  );
+}
+
+/**
  * The open index's content. It is mounted only while the index is open, so
  * the probe is read then and not on a tab that shows nothing of it.
  */
-function IndexContent({ onSelect }: { onSelect: (id: string) => void }) {
+function IndexContent({
+  onSelect,
+  onOpenCatalogue,
+}: {
+  onSelect: (id: string) => void;
+  /** `null` where no page offers a way to the catalogue. */
+  onOpenCatalogue: (() => void) | null;
+}) {
   const probe = useProbeRead();
   const { rows } = probe;
   const words = useTwinWords();
@@ -96,6 +133,11 @@ function IndexContent({ onSelect }: { onSelect: (id: string) => void }) {
             asOf={silence ? silence.asOf : probe.asOf}
             persistent={silence !== null || probe.asOf !== null}
           />
+          {onOpenCatalogue !== null && (
+            <OperatorOnly>
+              <OpenCatalogueLink onClick={onOpenCatalogue} />
+            </OperatorOnly>
+          )}
         </div>
       </DialogHeader>
       <SubspaceIndexNotice probe={probe} />
@@ -142,12 +184,16 @@ function IndexedPart({
  *
  * One dialog at a time: a press on an entry closes the index and opens that
  * part's reading in the drawer the matrix uses. Closing either gives the
- * focus back to this control, since the pressed entry is gone by then.
+ * focus back to this control, since the pressed entry is gone by then. The
+ * operator's link to the query catalogue closes the index as well, and leaves
+ * the focus where it leads.
  */
 export function SubspaceIndex() {
   const [view, setView] = useState<IndexView>(CLOSED);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  // Set when the index closes for a part, whose drawer then has the focus.
+  const navigation = useTwinNavigation();
+  // Set when the index closes for a part, whose drawer then has the focus, or
+  // for the catalogue, whose heading then has it.
   const pickedRef = useRef(false);
   const { ref: registerTrigger } = useUIElement({
     id: "digital-twin-open-index",
@@ -195,6 +241,14 @@ export function SubspaceIndex() {
               pickedRef.current = true;
               setView({ kind: "part", id });
             }}
+            onOpenCatalogue={
+              navigation &&
+              (() => {
+                pickedRef.current = true;
+                setView(CLOSED);
+                navigation.openCatalogue();
+              })
+            }
           />
         </DialogContent>
       </Dialog>
