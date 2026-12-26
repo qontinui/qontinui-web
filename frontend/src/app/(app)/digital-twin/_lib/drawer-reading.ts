@@ -35,7 +35,6 @@
 import { failureTail, statusSuffix } from "./failure-text";
 import type { ProbeAttempt } from "./probe-read";
 import { probeAnswered } from "./resolve";
-import { FIDELITY_SOURCE } from "./twin-aspects";
 import type {
   DoorShape,
   DriftVerdict,
@@ -43,6 +42,8 @@ import type {
   ResolvedSubspace,
 } from "./types";
 import { summarizeVerdict, type VerdictSummary } from "./verdict-formatter";
+import { operatorWords } from "./words/operator";
+import type { TwinWords } from "./words/types";
 
 /** The fields of the drawer's raw read (react-query's result) it classifies. */
 export interface OwnReadQuery {
@@ -181,13 +182,13 @@ export function ownReadAnswered(own: OwnRead): boolean {
 }
 
 /** Who read a reading, as its Provenance chip names the source. */
-export const DRAWER_READ_SOURCE = "this drawer's own read of coord";
+export const DRAWER_READ_SOURCE = operatorWords.sources.drawer;
 
 /** The envelope heading of a reading the latest read returned. */
-export const LIVE_ENVELOPE_HEADING = "Live credibility envelope";
+export const LIVE_ENVELOPE_HEADING = operatorWords.drawer.liveEnvelope;
 
 /** The envelope heading of a reading kept after the latest read failed. */
-export const RETAINED_ENVELOPE_HEADING = "Credibility envelope, as last read";
+export const RETAINED_ENVELOPE_HEADING = operatorWords.drawer.retainedEnvelope;
 
 /** What introduces a retained reading, after the failure that left it so. */
 export const RETAINED_LEAD = "As last read, before that failure:";
@@ -235,7 +236,13 @@ export interface DrawerSummaryInput {
   readonly row: ResolvedSubspace;
   readonly probe: Pick<ProbeAttempt, "refreshFailed" | "error" | "asOf">;
   readonly own: OwnRead;
+  /**
+   * Presentation mode: a failure says its HTTP status alone, never the
+   * upstream text its message quotes, and the raw report is not shown.
+   */
   readonly presenting: boolean;
+  /** Whose words it is said in; the operator's by default. */
+  readonly words?: TwinWords;
 }
 
 /**
@@ -247,16 +254,17 @@ function verdictReading(
   subspaceId: string,
   verdict: DriftVerdict,
   doorShape: DoorShape,
-  read: Pick<DrawerReading, "retained" | "source" | "asOf">
+  read: Pick<DrawerReading, "retained" | "source" | "asOf">,
+  words: TwinWords
 ): DrawerReading {
-  const summary = summarizeVerdict(subspaceId, verdict, { doorShape });
+  const summary = summarizeVerdict(subspaceId, verdict, { doorShape }, words);
   return {
     ...read,
     prose: summary.prose,
     envelope: {
       heading: read.retained
-        ? RETAINED_ENVELOPE_HEADING
-        : LIVE_ENVELOPE_HEADING,
+        ? words.drawer.retainedEnvelope
+        : words.drawer.liveEnvelope,
       facts: summary.facts,
     },
   };
@@ -268,11 +276,12 @@ function verdictReading(
  */
 function reportReading(
   presenting: boolean,
-  read: Pick<DrawerReading, "retained" | "source" | "asOf">
+  read: Pick<DrawerReading, "retained" | "source" | "asOf">,
+  words: TwinWords
 ): DrawerReading {
   return {
     ...read,
-    prose: `coord answers this sub-space with its own report, not a verdict — served, not graded.${presenting ? "" : " The raw data below is the report."}`,
+    prose: `${words.drawer.report}${presenting ? "" : words.drawer.reportBelow}`,
     envelope: null,
   };
 }
@@ -281,7 +290,8 @@ function reportReading(
 function ownReadSummary(
   row: ResolvedSubspace,
   own: Exclude<OwnRead, { kind: "none" }>,
-  presenting: boolean
+  presenting: boolean,
+  words: TwinWords
 ): DrawerSummary {
   // What the door answers with, as far as the page knows: with its shape
   // unknown, a failure names neither guess.
@@ -293,10 +303,8 @@ function ownReadSummary(
         : "verdict or report";
   const failure = (error: unknown): DrawerLine => ({
     kind: "read-error",
-    // Named as the drawer's own read, so beside the probe's Status it is
-    // never left to guess which read failed. The message quotes the
-    // upstream body: the operator's alone.
-    text: `This drawer's own read of the live ${noun} failed${failureTail(error, presenting)}.`,
+    // The message quotes the upstream body: the operator's alone.
+    text: words.drawer.ownFailed(noun, failureTail(error, presenting)),
   });
   switch (own.kind) {
     case "unmade":
@@ -304,9 +312,7 @@ function ownReadSummary(
         lines: [
           {
             kind: "read-unmade",
-            text: own.online
-              ? "This drawer's own read of the observer has not answered, and none is in flight."
-              : "This drawer's own read of the observer has not been made: this browser is offline.",
+            text: words.drawer.ownUnanswered(own.online),
           },
         ],
         reading: null,
@@ -316,7 +322,7 @@ function ownReadSummary(
         lines: [
           {
             kind: "read-in-flight",
-            text: "This drawer's own read of the observer is in flight…",
+            text: words.drawer.ownInFlight,
           },
         ],
         reading: null,
@@ -337,7 +343,7 @@ function ownReadSummary(
               lines: [
                 {
                   kind: "read-empty",
-                  text: `This drawer's own read of the observer answered with no ${noun}.`,
+                  text: words.drawer.ownEmpty(noun),
                 },
               ],
               reading: null,
@@ -345,7 +351,7 @@ function ownReadSummary(
       }
       const read = {
         retained,
-        source: DRAWER_READ_SOURCE,
+        source: words.sources.drawer,
         asOf: own.readAt,
       };
       return {
@@ -354,10 +360,16 @@ function ownReadSummary(
           : lead,
         reading:
           reading.kind === "report"
-            ? reportReading(presenting, read)
+            ? reportReading(presenting, read, words)
             : // The drawer reads coord's twin door, whose verdict is a
               // DriftVerdict: a staleness it omits means a live answer.
-              verdictReading(row.id, reading.value, "verdict_wrapper", read),
+              verdictReading(
+                row.id,
+                reading.value,
+                "verdict_wrapper",
+                read,
+                words
+              ),
       };
     }
   }
@@ -389,14 +401,15 @@ function envelopeVerdictOf(row: ResolvedSubspace): DriftVerdict | null {
  */
 function envelopeDoorSummary(
   row: ResolvedSubspace,
-  probe: DrawerSummaryInput["probe"]
+  probe: DrawerSummaryInput["probe"],
+  words: TwinWords
 ): DrawerSummary {
   const held = probe.refreshFailed;
   const lines: DrawerLine[] = held
     ? [
         {
           kind: "probe-held",
-          text: `Coord's live probe's latest read failed${statusSuffix(probe.error)}.`,
+          text: words.drawer.probeFailed(statusSuffix(probe.error)),
         },
       ]
     : [];
@@ -407,9 +420,7 @@ function envelopeDoorSummary(
         ...lines,
         {
           kind: "no-envelope",
-          text: held
-            ? "Its last answer carried no credibility envelope."
-            : "The probe returned no credibility envelope.",
+          text: words.drawer.noEnvelope(held),
         },
       ],
       reading: null,
@@ -419,11 +430,13 @@ function envelopeDoorSummary(
     lines: held
       ? [...lines, { kind: "read-retained", text: RETAINED_LEAD }]
       : lines,
-    reading: verdictReading(row.id, verdict, "envelope", {
-      retained: held,
-      source: FIDELITY_SOURCE.probe,
-      asOf: probe.asOf,
-    }),
+    reading: verdictReading(
+      row.id,
+      verdict,
+      "envelope",
+      { retained: held, source: words.sources.probe, asOf: probe.asOf },
+      words
+    ),
   };
 }
 
@@ -438,10 +451,11 @@ export function drawerSummary({
   probe,
   own,
   presenting,
+  words = operatorWords,
 }: DrawerSummaryInput): DrawerSummary | null {
-  if (own.kind !== "none") return ownReadSummary(row, own, presenting);
+  if (own.kind !== "none") return ownReadSummary(row, own, presenting, words);
   if (row.doorShape === "envelope" && probeAnswered(row)) {
-    return envelopeDoorSummary(row, probe);
+    return envelopeDoorSummary(row, probe, words);
   }
   return null;
 }

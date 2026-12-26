@@ -39,6 +39,8 @@ import type { WalkOutcome } from "@/app/(app)/admin/coord/work-units/planWalk";
 import { operationsErrorReading } from "@/lib/api/operations/base";
 import { failureStatus } from "./failure-text";
 import type { SubspaceManifestEntry } from "./types";
+import { operatorWords } from "./words/operator";
+import type { TwinWords } from "./words/types";
 
 /** coord's spelling rule for an `area` an area filter can match. */
 const KEBAB_CASE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -286,16 +288,19 @@ export function planProgress(
  * word it does not recognise verbatim — right for the operator, who must see
  * what coord holds, but free text an outsider must not be shown: a tenant can
  * write anything there (`waiting-on-<client>`). So a recognised status keeps
- * its word; an unrecognised one says its progress class instead ("Status
+ * its word, or the plain one `words` has for it; an unrecognised one says its progress class instead ("Status
  * unknown", or "Shipped or closed" for a terminal spelling such as `landed`);
  * and the free-text phase (`current_phase`, the badge's reason) is dropped.
  * The tone — the badge's colour — stays the console's own reading.
  */
 export function presentedPlanStatus(
-  unit: Pick<CoordPlanRow, "status">
+  unit: Pick<CoordPlanRow, "status">,
+  words: TwinWords = operatorWords
 ): RowStatus<PlanStatusTone> {
   const status = derivePlanStatus({ status: unit.status });
-  if (describePlanStatus(unit.status).recognised) return status;
+  if (describePlanStatus(unit.status).recognised) {
+    return { ...status, label: words.plans.badge(status.label) };
+  }
   const word = PLAN_PROGRESS_LABEL[planProgress(unit)];
   return { ...status, label: word.charAt(0).toUpperCase() + word.slice(1) };
 }
@@ -389,57 +394,62 @@ export interface PlanReadMode {
 }
 
 /** Why the work-unit read failed, worded for the mode. */
-function failureReason(error: unknown, { presenting }: PlanReadMode): string {
+function failureReason(
+  error: unknown,
+  { presenting }: PlanReadMode,
+  words: TwinWords
+): string {
   if (!presenting) return operationsErrorReading(error).sentence;
-  const status = failureStatus(error);
-  return status === null
-    ? "coord's work-unit list gave no readable answer"
-    : `coord's work-unit list answered HTTP ${status}`;
+  return words.plans.failed(failureStatus(error));
 }
 
 type PartialWalk = Extract<WalkOutcome, { kind: "partial" }>;
 
-function partialReason(outcome: PartialWalk, mode: PlanReadMode): string {
+function partialReason(
+  outcome: PartialWalk,
+  mode: PlanReadMode,
+  words: TwinWords
+): string {
   const pages = `${outcome.pages} page${outcome.pages === 1 ? "" : "s"}`;
   switch (outcome.reason) {
     case "error":
       // The failing read's sentence is the operator's alone (see PlanReadMode).
-      return `coord's work-unit list stopped answering after ${pages}${outcome.error && !mode.presenting ? `: ${outcome.error}` : ""}`;
+      return `${words.plans.stoppedAnswering(pages)}${outcome.error && !mode.presenting ? `: ${outcome.error}` : ""}`;
     case "page_cap":
-      return `the read stopped at its ${pages} bound before the end of coord's list`;
+      return words.plans.pageCap(pages);
     case "stalled":
-      return "coord repeated a page of its work-unit list, so the read stopped early";
+      return words.plans.stalled;
   }
 }
 
 /** Why a walk outcome is not the whole list, or `null` when it is. */
 export function incompleteReason(
   outcome: WalkOutcome,
-  mode: PlanReadMode
+  mode: PlanReadMode,
+  words: TwinWords = operatorWords
 ): string | null {
   switch (outcome.kind) {
     case "complete":
       return null;
     case "partial":
-      return partialReason(outcome, mode);
+      return partialReason(outcome, mode, words);
     case "single_page":
       // A page short of the cap held everything the filter matched.
-      return outcome.truncated
-        ? "coord answered one full page and cannot be walked further, so later units were not read"
-        : null;
+      return outcome.truncated ? words.plans.onePage : null;
   }
 }
 
 export function planReadOf(
   query: WorkUnitQueryState,
-  mode: PlanReadMode
+  mode: PlanReadMode,
+  words: TwinWords = operatorWords
 ): TwinPlanRead {
   const { data } = query;
   if (!data) {
     if (query.isError) {
       return {
         kind: "error",
-        reason: failureReason(query.error, mode),
+        reason: failureReason(query.error, mode, words),
         at: query.errorUpdatedAt > 0 ? query.errorUpdatedAt : null,
       };
     }
@@ -449,18 +459,19 @@ export function planReadOf(
     // read that is not being made, and never resolve.
     return {
       kind: "error",
-      reason:
-        "no read of coord's work-unit list has answered, and none is in flight",
+      reason: words.plans.unread,
       at: null,
     };
   }
-  const incomplete = incompleteReason(data, mode);
+  const incomplete = incompleteReason(data, mode, words);
   return {
     kind: "ready",
     index: indexWorkUnits(data.rows, incomplete === null),
     units: data.rows.length,
     incomplete,
-    refreshError: query.isError ? failureReason(query.error, mode) : null,
+    refreshError: query.isError
+      ? failureReason(query.error, mode, words)
+      : null,
     asOf: query.dataUpdatedAt > 0 ? query.dataUpdatedAt : null,
   };
 }

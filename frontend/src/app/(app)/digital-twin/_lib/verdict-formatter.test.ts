@@ -311,3 +311,24 @@ describe("summarizeVerdict — a staleness is the verdict's age when it was read
     expect(facts.map((f) => f.label)).not.toContain("Freshness");
   });
 });
+
+describe("summarizeVerdict — a credibility served as text", () => {
+  const config = (credibility: string): DriftVerdict => ({
+    drift_class: "ok",
+    coverage: 0.9,
+    credibility,
+    provenance: "config_observer_composed",
+  });
+
+  it("rates the reading the same in the sentence and the fact", () => {
+    const { prose, facts } = summarizeVerdict("config", config("0.9"));
+    expect(prose).toContain("credibility 90%");
+    expect(facts.map((f) => f.value)).toContain("90%");
+  });
+
+  it.each(["n/a", ""])("shows no rating for %j, never NaN or 0", (text) => {
+    const { prose, facts } = summarizeVerdict("config", config(text));
+    expect(prose).toContain("credibility —");
+    expect(JSON.stringify(facts)).not.toMatch(/NaN|"0%"/);
+  });
+});

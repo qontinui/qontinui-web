@@ -272,7 +272,8 @@ export interface DriftVerdict {
   coverage?: number | null;
   staleness_seconds?: number | null;
   provenance?: string | null;
-  credibility?: number | null;
+  /** A number, or that number as text (coord's config answer). */
+  credibility?: number | string | null;
   carve_out?: string[];
   components?: Record<string, unknown>;
   [key: string]: unknown;
