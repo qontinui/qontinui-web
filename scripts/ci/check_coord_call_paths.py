@@ -76,8 +76,9 @@ sends: let the caller pick the sender, or pass the method on to one request.
 
 A helper that returns a path must end every way out in ``return`` or ``raise``, or
 its ``None`` counts; so does that of ``TABLE.get(key)``. An ``if`` around the use,
-or before it an ``assert``, an ``if`` that leaves or an ``if`` that sets another
-value, rules it out by testing the result, not the key.
+or before it an ``assert``, an ``if`` without ``else`` that leaves or an ``if``
+that sets another value, rules it out by testing the result, not the key, for
+truthiness, ``is None`` or ``is not None``.
 
 One unquoted placeholder may stand for several route parameters (``owner/name``),
 so a path that forgot one is accepted; the lock's ``coord route`` column shows
