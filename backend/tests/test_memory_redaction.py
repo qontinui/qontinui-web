@@ -795,6 +795,25 @@ def test_an_escaped_opener_may_be_closed_by_a_bare_quote() -> None:
         "passwd: Authentication token manipulation error",
         '{"token":"A unit of text the model reads"}',
         '{"api_key":"Paste the key from your account page"}',
+        "pwd: `/d/work/app` and then",
+        "**PWD:** `C:/x/y`",
+        "PWD: `$HOME/app1`",
+        "pwd = os.getcwd()  # keep",
+        "const pwd = process.cwd();",
+        "passphrase = getpass.getpass()",
+        "pwd: qontinui-web/backend then run",
+        "pwd: confirms the directory",
+        '{"pwd":"qontinui-web/backend"}',
+        "pwd=/home/app was wrong; cwd=/srv/x",
+        'ROUTE_REGISTRATION_TOKEN = "/coord/fleet/ci-runner/registration-token"',
+        '{"token": "2026-08-20-runner-residual-coord-plans-surface"}',
+        '{"token": "/plan-stem"}',
+        '{"secret":"qontinui/prod/db"}',
+        '{"password":"{{ db_password }}"}',
+        "https://h/x?key=an-ordinary-name-of-words",
+        "https://an-ordinary-name-of-words@h/x",
+        "Bearer authentication-middleware-name",
+        "ASIAAAAAAAAAAAAAAAAAAAAAAAA",
     ],
 )
 def test_a_name_or_a_label_is_not_a_secret(text: str) -> None:
@@ -858,6 +877,43 @@ def test_a_closed_quote_before_a_key_opens_no_string() -> None:
 def test_a_password_beside_a_describing_word_is_hidden() -> None:
     result = redact_text(f'{{"password":"a1{secrets.token_hex(6)} required"}}')
     assert result.text == f'{{"password":"{_KEYED}"}}'
+
+
+def test_a_quoted_value_after_a_longer_name_needs_no_digit() -> None:
+    value = secrets.token_hex(12).translate(str.maketrans("0123456789", "ghijklmnop"))
+    assert redact_text(f'auth_token = "{value}"').text == f'auth_token = "{_KEYED}"'
+
+
+@pytest.mark.parametrize("key", ["db_password = ", '"password": '])
+def test_a_password_of_plain_words_is_hidden(key: str) -> None:
+    assert redact_text(f'{key}"correct-horse-battery"').text == f'{key}"{_KEYED}"'
+
+
+def test_a_token_with_dashes_is_hidden() -> None:
+    token = "-".join(f"a1{secrets.token_hex(3)}" for _ in range(4))
+    assert redact_text(f'{{"token": "{token}"}}').text == f'{{"token": "{_KEYED}"}}'
+
+
+def test_a_quote_on_an_earlier_line_opens_no_string() -> None:
+    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    assert (
+        redact_text(f'say "x\ntoken={first}","{last}').text == f'say "x\ntoken={_KEYED}'
+    )
+
+
+def test_a_quoted_keyed_value_runs_past_its_inner_json() -> None:
+    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    assert last not in redact_text(f'"a password="{first}","{last}"').text
+
+
+def test_a_connection_value_is_searched_again_on_a_later_line() -> None:
+    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    text = f"S=d;Pwd={{x\nS=d;Pwd={{{first} ;{last}}}}}"
+    assert last not in redact_text(text).text
+
+
+def test_a_lone_passphrase_of_words_is_hidden() -> None:
+    assert redact_text("passphrase: correct-horse").text == f"passphrase: {_KEYED}"
 
 
 def test_a_short_part_before_a_closer_makes_a_value_run_on() -> None:

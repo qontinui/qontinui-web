@@ -73,8 +73,9 @@ normally changes nothing. It can still hide a little more, mostly where two mark
 
 Every sweep runs in linear time. A record may hold 32 KiB and a request 100
 records, so a pattern that rescans the text from each candidate start lets
-one request hold a worker for a long time. A whole batch still takes over a
-second, so async callers use :func:`redact_texts_off_loop`.
+one request hold a worker for a long time. A whole batch still takes a second
+or two, and ten or more when its text is made of repeated keys, so async
+callers use :func:`redact_texts_off_loop`.
 """
 
 from __future__ import annotations
@@ -296,6 +297,16 @@ _DESCRIPTION = re.compile(
 _PWD_NAME = re.compile(r"pwd\Z", re.IGNORECASE)
 _PLAIN_PATH = re.compile(r"(?:~|[A-Za-z]:)?(?:[\\/][\w. -]*+)++")
 _PATH_OR_VARIABLE = re.compile(r"[$/~<(\\]|[A-Za-z]:[\\/]")
+# Words without a digit, which after `pwd` are a relative path or prose.
+_WORDS = re.compile(r"[A-Za-z_.\\/-]+")
+_RELATIVE_PATH = re.compile(r"[A-Za-z_.-]+(?:[\\/][A-Za-z_.-]*)+")
+# `os.getcwd()`: code that reads a value, not the value.
+_CALL = re.compile(r"[A-Za-z_]+(?:\.[A-Za-z_]+)*\([^\s()]*\)")
+# What Markdown and code put around a value.
+_WRAPPING = "`*,;"
+# A name in lower case, such as a plan's file name or a route. Each part is
+# letters or digits only, which the parts of a random token are not.
+_SLUG = re.compile(r"[~/]?(?:[a-z]+|\d+)(?:[-_./]+(?:[a-z]+|\d+))++/?")
 _LONG_WORD = re.compile(r"[A-Za-z0-9]{6,}")
 _LETTER = re.compile(r"[A-Za-z]")
 _DIGIT = re.compile(r"\d")
@@ -316,12 +327,12 @@ _ENV_NAME = re.compile(
 # `auth_token = <value>`: code reads the same way, so a bare value needs a
 # digit, and neither may be a call or an index.
 _PREFIXED_NAME = re.compile(
-    r"(?<=[A-Za-z0-9][_-])" + _SECRET_NAME + r"\b\s*[:=]\s*"
+    r"(?<=[A-Za-z0-9][_-])(?P<name>" + _SECRET_NAME + r")\b\s*[:=]\s*"
     r"(?P<opener>[\"']?)(?P<value>[^\s\"'`;|&(){}<>\[\]$,]{8,}+)",
     re.IGNORECASE,
 )
 _LONE_PASSWORD = re.compile(
-    r"(?<![\w.$;-])(?:pwd|passwd|passphrase)\s*[:=]\s*"
+    r"(?<![\w.$;-])(?P<name>pwd|passwd|passphrase)\s*[:=]\s*"
     r"(?P<opener>[\"']?)(?P<value>\S)",
     re.IGNORECASE,
 )
@@ -592,7 +603,7 @@ def _connection_values(
         limit = closer(key.start(), plain, end)
         if start < limit < end and not _ANY_QUOTE.search(text, plain, limit):
             end = limit
-        elif quoted_end is None and end > start:
+        elif quoted_end is None and not _PLAIN_PATH.fullmatch(text, start, end):
             spaced = _CONN_SPACED_REST.match(text, end)
             if spaced is not None:
                 end = spaced.end()
@@ -611,10 +622,8 @@ def _keyed_values(text: str) -> _Values:
         end = run_end(start)
         if end - start < _KEYED_MIN_VALUE:
             continue
-        if text[start] not in "\"'":
-            end = _value_limit(text, closer, key.start(), start, end)
-        yield start, end
-        pos = end
+        pos = _value_limit(text, closer, key.start(), start, end)
+        yield start, pos
 
 
 def _is_mixed(value: str) -> bool:
@@ -642,7 +651,20 @@ def _is_description(value: str) -> bool:
 
 
 def _is_working_directory(name: str, value: str) -> bool:
-    return bool(_PWD_NAME.search(name) and _PLAIN_PATH.fullmatch(value))
+    return bool(
+        _PWD_NAME.search(name)
+        and (_PLAIN_PATH.fullmatch(value) or _RELATIVE_PATH.fullmatch(value))
+    )
+
+
+def _is_lone_text(name: str, value: str) -> bool:
+    """Whether what follows a lone password key is a path, code or a word."""
+    value = value.strip(_WRAPPING)
+    return bool(
+        _PATH_OR_VARIABLE.match(value)
+        or _CALL.fullmatch(value)
+        or (_PWD_NAME.search(name) and _WORDS.fullmatch(value))
+    )
 
 
 def _string_end(text: str, value: int, opener: str, line_end: int) -> int:
@@ -674,7 +696,7 @@ def _quoted_key_values(text: str) -> _Values:
             if _is_description(value) or _is_working_directory(key["name"], value):
                 continue
             shortest = 1
-        elif _is_prose(value):
+        elif _is_prose(value) or _SLUG.fullmatch(value):
             continue
         else:
             shortest = _KEYED_MIN_VALUE
@@ -696,7 +718,11 @@ def _is_prefixed_value(match: re.Match[str]) -> bool:
     # scan to that value's end again.
     if match.string.startswith(("(", "["), match.end()):
         return False
-    return bool(match["opener"]) or _is_mixed(match["value"])
+    if not match["opener"]:
+        return _is_mixed(match["value"])
+    return bool(
+        _PASSWORD_NAME.search(match["name"]) or not _SLUG.fullmatch(match["value"])
+    )
 
 
 def _assigned_values(
@@ -733,12 +759,14 @@ def _lone_passwords(text: str) -> _Values:
         end = run_end(start)
         if (
             match.start("opener") in connected
-            or _PATH_OR_VARIABLE.match(text, start)
             or closer(match.start(), start, end) - start < _KEYED_MIN_VALUE
         ):
             continue
         pos = _value_limit(text, closer, match.start(), start, end)
-        if not _PLACEHOLDER.fullmatch(text, start, pos):
+        if not (
+            _PLACEHOLDER.fullmatch(text, start, pos)
+            or _is_lone_text(match["name"], text[start:pos])
+        ):
             yield start, pos
 
 
@@ -872,8 +900,8 @@ def redact_text(text: str) -> RedactionResult:
 async def redact_texts_off_loop(texts: Sequence[str]) -> list[RedactionResult]:
     """:func:`redact_text` over ``texts``, in one worker thread.
 
-    For async callers: a full request takes over a second, and the event loop
-    has to keep answering meanwhile.
+    For async callers: a full request takes seconds, and the event loop has to
+    keep answering meanwhile.
     """
     return await asyncio.to_thread(lambda: [redact_text(t) for t in texts])
 
