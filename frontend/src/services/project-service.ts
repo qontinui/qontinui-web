@@ -1,5 +1,9 @@
 import { HttpClient } from "./http-client";
 import { ApiConfig } from "./api-config";
+import {
+  plainSentence,
+  readBackendError,
+} from "@/lib/errors/backend-error-message";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("ProjectService");
@@ -11,6 +15,21 @@ import type {
 
 // Re-export types for backwards compatibility
 export type { Project, ProjectCreate, ProjectUpdate };
+
+/**
+ * Why the API refused a request. A typed refusal's `detail` names what blocks
+ * it; its `sentence` does not. A server fault (5xx) gives the status only: its
+ * text can be an internal error.
+ */
+async function refusalReason(response: Response): Promise<string> {
+  if (response.status >= 500) return `HTTP ${response.status}`;
+  const reading = await readBackendError(response);
+  const detail =
+    reading.kind === "refusal" && reading.refusal.detail !== null
+      ? plainSentence(reading.refusal.detail)
+      : null;
+  return detail ?? reading.sentence;
+}
 
 export class ProjectService {
   private httpClient: HttpClient;
@@ -82,7 +101,9 @@ export class ProjectService {
       }
     );
     if (!response.ok) {
-      throw new Error("Failed to update project");
+      throw new Error(
+        `Failed to update project: ${await refusalReason(response)}`
+      );
     }
     return response.json();
   }
@@ -95,7 +116,9 @@ export class ProjectService {
       }
     );
     if (!response.ok) {
-      throw new Error("Failed to delete project");
+      throw new Error(
+        `Failed to delete project: ${await refusalReason(response)}`
+      );
     }
   }
 

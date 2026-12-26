@@ -36,74 +36,42 @@ async def check_resource_lock(
     Returns:
         Tuple of (can_modify, lock_object):
         - can_modify: True if user can modify the resource
-        - lock_object: ProjectLock if resource is locked, None if unlocked
+        - lock_object: the unexpired ProjectLock, None if unlocked
+
+    Only locks stored in Postgres are seen. With Redis enabled,
+    ``DistributedLockService.acquire_lock`` stores a lock in Redis alone.
+
+    A failed check raises: a caller must not change the resource when it cannot
+    tell whether another user has locked it.
     """
-    try:
-        # Check if resource has a lock
-        # Pass resource_type as lowercase string to match PostgreSQL enum values
-        result = await db.execute(
-            select(ProjectLock).filter(
-                and_(
-                    ProjectLock.project_id == project_id,
-                    ProjectLock.resource_type == resource_type.lower(),
-                    ProjectLock.resource_id == resource_id,
-                )
+    # Pass resource_type as lowercase string to match PostgreSQL enum values
+    result = await db.execute(
+        select(ProjectLock).filter(
+            and_(
+                ProjectLock.project_id == project_id,
+                ProjectLock.resource_type == resource_type.lower(),
+                ProjectLock.resource_id == resource_id,
             )
         )
-        lock = result.scalar_one_or_none()
+    )
+    # No unique constraint keeps a resource to one row, and an expired row stays
+    # until something removes it.
+    live = [lock for lock in result.scalars() if not lock.is_expired()]
 
-        if not lock:
-            # No lock exists - user can modify
-            logger.debug(
-                "resource_unlocked",
+    for lock in live:
+        if lock.user_id != user_id:
+            logger.warning(
+                "resource_locked_by_another_user",
+                lock_id=lock.id,
+                lock_holder=lock.user_id,
+                requester=user_id,
                 project_id=project_id,
                 resource_type=resource_type,
                 resource_id=resource_id,
             )
-            return True, None
+            return False, lock
 
-        # Check if lock is expired
-        if lock.is_expired():
-            # Expired lock - treat as unlocked
-            logger.info(
-                "lock_expired_allowing_access",
-                lock_id=lock.id,
-                user_id=user_id,
-                project_id=project_id,
-            )
-            return True, None
-
-        # Check if user owns the lock
-        if lock.user_id == user_id:
-            # User owns the lock - can modify
-            logger.debug(
-                "lock_owned_by_user",
-                lock_id=lock.id,
-                user_id=user_id,
-                project_id=project_id,
-            )
-            return True, lock
-
-        # Lock is held by another user
-        logger.warning(
-            "resource_locked_by_another_user",
-            lock_id=lock.id,
-            lock_holder=lock.user_id,
-            requester=user_id,
-            project_id=project_id,
-            resource_type=resource_type,
-            resource_id=resource_id,
-        )
-        return False, lock
-
-    except Exception as e:
-        logger.error(
-            "lock_check_failed", error=str(e), user_id=user_id, project_id=project_id
-        )
-        # Rollback the transaction to clear the failed state
-        await db.rollback()
-        # On error, be permissive to avoid blocking legitimate operations
-        return True, None
+    return True, live[0] if live else None
 
 
 async def get_lock_info(lock: ProjectLock, db: AsyncSession) -> dict:

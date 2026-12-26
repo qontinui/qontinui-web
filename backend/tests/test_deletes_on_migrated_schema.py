@@ -176,13 +176,19 @@ async def _add(factory: SessionFactory, *rows: object) -> None:
         await db.commit()
 
 
-def _lock(project: Project, user: User) -> ProjectLock:
+def _lock(
+    project: Project,
+    user: User,
+    *,
+    resource_id: str = "r",
+    expires_in: timedelta = timedelta(minutes=5),
+) -> ProjectLock:
     return ProjectLock(
         project_id=project.id,
         user_id=user.id,
         resource_type="project",
-        resource_id="r",
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        resource_id=resource_id,
+        expires_at=datetime.now(UTC) + expires_in,
     )
 
 
@@ -580,10 +586,20 @@ def storage(monkeypatch: pytest.MonkeyPatch) -> _RecordingStorage:
     return recording
 
 
-async def _delete_over_http(
-    factory: SessionFactory, path: str, user: User
+async def _request_over_http(
+    factory: SessionFactory,
+    method: str,
+    path: str,
+    user: User,
+    body: dict[str, object] | None = None,
+    *,
+    raise_app_exceptions: bool = True,
 ) -> httpx.Response:
-    """``DELETE path`` on the real app, signed in as ``user``."""
+    """``method path`` on the real app, signed in as ``user``.
+
+    With ``raise_app_exceptions=False`` an unhandled error is answered with the
+    app's own 500, as a server does, instead of being raised into the test.
+    """
 
     async def _db() -> AsyncIterator[AsyncSession]:
         async with factory() as db:
@@ -601,9 +617,19 @@ async def _delete_over_http(
     }
     with patch.dict(app.dependency_overrides, overrides):
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
+            transport=httpx.ASGITransport(
+                app=app, raise_app_exceptions=raise_app_exceptions
+            ),
+            base_url="http://test",
         ) as client:
-            return await client.delete(path)
+            return await client.request(method, path, json=body)
+
+
+async def _delete_over_http(
+    factory: SessionFactory, path: str, user: User
+) -> httpx.Response:
+    """``DELETE path`` on the real app, signed in as ``user``."""
+    return await _request_over_http(factory, "DELETE", path, user)
 
 
 @pytest.mark.asyncio
@@ -739,6 +765,231 @@ async def test_refused_project_delete_keeps_the_images_and_names_the_table(
     assert refusal["next_action"]["kind"] == "fix_request"
     assert storage.deleted == []
     assert await _exists(session_factory, Project, project.id)
+
+
+def _project_lock(
+    project: Project, holder: User, *, expires_in: timedelta = timedelta(minutes=5)
+) -> ProjectLock:
+    """The lock the project routes look up: the one on the project itself."""
+    return _lock(project, holder, resource_id=str(project.id), expires_in=expires_in)
+
+
+@pytest.mark.asyncio
+async def test_project_locked_by_another_user_is_not_deleted(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    holder = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner, ["a"])
+    await _add(session_factory, _project_lock(project, holder))
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 423, response.text
+    body = response.json()
+    assert body["error"] == "RESOURCE_LOCKED"
+    assert body["message"] == "Project is currently locked by another user"
+    assert body["lock_info"]["locked_by_id"] == str(holder.id)
+    assert await _exists(session_factory, Project, project.id)
+    assert storage.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_a_locked_project_refuses_update_and_delete_alike(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    await _add(
+        session_factory, _project_lock(project, await _add_user(session_factory))
+    )
+    path = f"/api/v1/projects/{project.id}"
+
+    update = await _request_over_http(
+        session_factory, "PUT", path, owner, {"name": "renamed"}
+    )
+    delete = await _delete_over_http(session_factory, path, owner)
+
+    assert (update.status_code, delete.status_code) == (423, 423), delete.text
+    update_body, delete_body = update.json(), delete.json()
+    for body in (update_body, delete_body):
+        del body["timestamp"]
+    assert delete_body == update_body
+
+
+@pytest.mark.asyncio
+async def test_a_users_own_lock_does_not_hide_another_users(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    holder = await _add_user(session_factory)
+    # Two commits, so the owner's own lock is the first row stored.
+    await _add(session_factory, _project_lock(project, owner))
+    await _add(session_factory, _project_lock(project, holder))
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 423, response.text
+    assert response.json()["lock_info"]["locked_by_id"] == str(holder.id)
+    assert await _exists(session_factory, Project, project.id)
+
+
+@pytest.mark.asyncio
+async def test_an_expired_lock_does_not_hide_a_live_one(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    gone, holder = [await _add_user(session_factory) for _ in range(2)]
+    await _add(
+        session_factory,
+        _project_lock(project, gone, expires_in=timedelta(minutes=-1)),
+        _project_lock(project, holder),
+    )
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 423, response.text
+    assert response.json()["lock_info"]["locked_by_id"] == str(holder.id)
+    assert await _exists(session_factory, Project, project.id)
+
+
+@pytest.mark.asyncio
+async def test_expired_locks_do_not_block_a_project_delete(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    holders = [await _add_user(session_factory) for _ in range(2)]
+    await _add(
+        session_factory,
+        *(
+            _project_lock(project, holder, expires_in=timedelta(minutes=-1))
+            for holder in holders
+        ),
+    )
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 200, response.text
+    assert not await _exists(session_factory, Project, project.id)
+
+
+@pytest.mark.asyncio
+async def test_a_users_own_lock_does_not_block_their_project_delete(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    await _add(session_factory, _project_lock(project, owner))
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 200, response.text
+    assert not await _exists(session_factory, Project, project.id)
+
+
+@pytest.mark.asyncio
+async def test_a_user_without_access_is_not_told_about_a_lock(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    await _add(session_factory, _project_lock(project, owner))
+
+    response = await _delete_over_http(
+        session_factory,
+        f"/api/v1/projects/{project.id}",
+        await _add_user(session_factory),
+    )
+
+    assert response.status_code == 404, response.text
+    assert "lock_info" not in response.json()
+    assert await _exists(session_factory, Project, project.id)
+
+
+@pytest.fixture
+def failing_lock_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lock row is read, then judging it raises."""
+    monkeypatch.setattr(
+        ProjectLock, "is_expired", Mock(side_effect=RuntimeError("lock check failed"))
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("failing_lock_check")
+async def test_a_failed_lock_check_deletes_nothing(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner, ["a"])
+    holder = await _add_user(session_factory)
+    await _add(session_factory, _project_lock(project, holder))
+
+    response = await _request_over_http(
+        session_factory,
+        "DELETE",
+        f"/api/v1/projects/{project.id}",
+        owner,
+        raise_app_exceptions=False,
+    )
+
+    assert response.status_code == 500, response.text
+    assert await _exists(session_factory, Project, project.id)
+    assert storage.deleted == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("failing_lock_check")
+async def test_a_failed_lock_check_updates_nothing(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    holder = await _add_user(session_factory)
+    await _add(session_factory, _project_lock(project, holder))
+
+    response = await _request_over_http(
+        session_factory,
+        "PUT",
+        f"/api/v1/projects/{project.id}",
+        owner,
+        {"name": "renamed"},
+    )
+
+    assert response.status_code == 500, response.text
+    assert "lock check failed" not in response.text
+    async with session_factory() as db:
+        name = await db.scalar(select(Project.name).where(Project.id == project.id))
+    assert name == project.name
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "refusals"),
+    [
+        ("/api/v1/projects/{project_id}", "delete", {"409", "423"}),
+        ("/api/v1/projects/{project_id}", "put", {"409", "423"}),
+        ("/api/v1/users/{user_id}", "delete", {"409"}),
+    ],
+    ids=["project-delete", "project-update", "user-delete"],
+)
+def test_a_route_declares_the_refusals_it_answers(
+    path: str, method: str, refusals: set[str]
+) -> None:
+    operation = app.openapi()["paths"][path][method]
+
+    assert refusals <= set(operation["responses"])
 
 
 @pytest.mark.asyncio

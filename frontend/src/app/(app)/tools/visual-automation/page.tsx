@@ -173,8 +173,10 @@ export default function VisualAutomationDashboard() {
       if (selectedProjectId === projectToDelete.id) {
         router.push("/tools/visual-automation");
       }
-    } catch {
-      toast.error("Failed to delete project");
+    } catch (error: unknown) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to delete project"
+      );
     }
   };
 
