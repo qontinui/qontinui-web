@@ -1,9 +1,14 @@
-"""Registering a push token is one statement, so it cannot collide.
+"""The push-device routes, through the whole app and a real database.
+
+Registering a push token is one statement, so it cannot collide.
 
 A check followed by an insert let the loser of two concurrent registrations
 fail on ``push_devices``' unique index, and PostgreSQL's text for that names the
 token (``Key (push_token)=(<token>) already exists.``), which ``request_failed``
 logged and Sentry was sent.
+
+Listing them needs its router ahead of the devices one, whose
+``GET /devices/{device_id}`` matches the same path.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from app.models.push_device import PushDevice
 from app.models.user import User
 
 _URL = "/api/v1/devices/register-push"
+_LIST_URL = "/api/v1/devices/push-devices"
 
 
 @pytest_asyncio.fixture
@@ -55,27 +61,35 @@ async def users(test_engine: AsyncEngine) -> AsyncIterator[list[User]]:
         await db.commit()
 
 
-async def _register(session: AsyncSession, user: User, body: dict[str, Any]) -> Any:
-    """One registration through the whole app, on ``session``."""
+async def _request(
+    session: AsyncSession, user: User, method: str, path: str, **kwargs: Any
+) -> httpx.Response:
+    """One request through the whole app, as ``user`` on ``session``."""
     from app.main import app
 
     async def as_request(scope: Any, receive: Any, send: Any) -> None:
-        await app(scope | {"registration": (session, user)}, receive, send)
+        await app(scope | {"caller": (session, user)}, receive, send)
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=as_request, raise_app_exceptions=False),
         base_url="http://test",
     ) as client:
-        return await client.post(_URL, json=body)
+        return await client.request(method, path, **kwargs)
+
+
+async def _register(
+    session: AsyncSession, user: User, body: dict[str, Any]
+) -> httpx.Response:
+    return await _request(session, user, "POST", _URL, json=body)
 
 
 async def _callers_session(request: Request) -> AsyncSession:
-    session: AsyncSession = request.scope["registration"][0]
+    session: AsyncSession = request.scope["caller"][0]
     return session
 
 
 async def _callers_user(request: Request) -> User:
-    user: User = request.scope["registration"][1]
+    user: User = request.scope["caller"][1]
     return user
 
 
@@ -195,3 +209,28 @@ async def test_registering_a_known_token_reassigns_its_row(
     assert after["user_id"] == str(users[1].id)
     assert (after["platform"], after["device_name"]) == ("android", None)
     assert after["is_active"] is True
+
+
+@pytest.mark.asyncio
+async def test_the_list_route_returns_only_the_callers_active_devices(
+    test_engine: AsyncEngine, users: list[User], per_request_overrides: None
+) -> None:
+    """``GET /devices/{device_id}`` matches this path too, and would answer 422."""
+    caller, other = users
+    active, inactive, others = (
+        f"ExponentPushToken[zz-list-{uuid4().hex}]" for _ in range(3)
+    )
+    maker = async_sessionmaker(test_engine, expire_on_commit=False)
+    async with maker() as db:
+        db.add_all(
+            [
+                PushDevice(user_id=caller.id, push_token=active, is_active=True),
+                PushDevice(user_id=caller.id, push_token=inactive, is_active=False),
+                PushDevice(user_id=other.id, push_token=others, is_active=True),
+            ]
+        )
+        await db.commit()
+        response = await _request(db, caller, "GET", _LIST_URL)
+
+    assert response.status_code == 200
+    assert [device["push_token"] for device in response.json()] == [active]
