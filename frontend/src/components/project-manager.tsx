@@ -326,7 +326,7 @@ export function ProjectManager({
                     key={project.id}
                     className="flex items-center justify-between p-3 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                   >
-                    <div className="flex-1">
+                    <div className="min-w-0 flex-1">
                       <p className="font-medium text-sm">{project.name}</p>
                       {project.description && (
                         <p className="text-xs text-zinc-500 mt-1">

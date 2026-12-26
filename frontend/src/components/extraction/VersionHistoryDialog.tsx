@@ -93,7 +93,7 @@ export function VersionHistoryDialog({
                     } transition-colors`}
                   >
                     <div className="flex items-start justify-between">
-                      <div className="space-y-1">
+                      <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-medium">
                             {formatRelativeTime(version.timestamp)}
