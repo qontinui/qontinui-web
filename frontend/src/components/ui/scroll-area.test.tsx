@@ -95,4 +95,30 @@ describe("ScrollArea", () => {
     fireEvent.mouseLeave(viewportOf(container));
     expect(cut).toHaveAttribute("title", "from React");
   });
+
+  it("takes nothing away that the title of a parent says", () => {
+    render(
+      <ScrollArea>
+        <button title="press to open">
+          <span data-testid="more" className="truncate">
+            a long name
+          </span>
+        </button>
+        <button title="a long name, in full">
+          <span data-testid="said" className="truncate">
+            a long name
+          </span>
+        </button>
+      </ScrollArea>
+    );
+    const more = screen.getByTestId("more");
+    const said = screen.getByTestId("said");
+    layOut(more, 200, 100);
+    layOut(said, 200, 100);
+
+    fireEvent.mouseOver(more);
+    expect(more).toHaveAttribute("title", "a long name\npress to open");
+    fireEvent.mouseOver(said);
+    expect(said).not.toHaveAttribute("title");
+  });
 });
