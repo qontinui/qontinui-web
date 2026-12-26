@@ -133,7 +133,8 @@ async def get_connection_history(
     query = (
         select(DeviceConnection)
         .where(where_clause)
-        .order_by(DeviceConnection.connected_at.desc())
+        # `id` breaks ties, so a row cannot repeat or go missing across pages.
+        .order_by(DeviceConnection.connected_at.desc(), DeviceConnection.id.desc())
         .limit(limit)
         .offset(offset)
     )

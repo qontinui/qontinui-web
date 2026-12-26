@@ -305,29 +305,31 @@ async def claim_undelivered_for_device(
 async def pending_for_devices(
     db: AsyncSession, device_ids: list[UUID]
 ) -> dict[UUID, PairCode]:
-    """The newest still-redeemable bound code per device, for the overview.
+    """Each device's newest bound code, when unredeemed, for the overview.
 
     Delivered-but-unredeemed codes are included: the authorization is still
-    pending until the runner redeems it or it expires.
+    pending until the runner redeems it or it expires. An expired one is
+    included too, for :data:`SWEEP_RETENTION`, so the overview can say the
+    authorization lapsed; ``expires_at`` tells the two apart. Only the newest
+    code counts: an older one was cancelled when it was superseded.
     """
     if not device_ids:
         return {}
-    now = datetime.now(UTC)
     stmt = (
         select(PairCode)
-        .where(
-            PairCode.bound_device_id.in_(device_ids),
-            PairCode.redeemed_at.is_(None),
-            PairCode.expires_at > now,
-        )
-        .order_by(PairCode.created_at.desc())
+        .distinct(PairCode.bound_device_id)
+        .where(PairCode.bound_device_id.in_(device_ids))
+        .order_by(PairCode.bound_device_id, PairCode.created_at.desc())
     )
     rows = (await db.execute(stmt)).scalars().all()
-    out: dict[UUID, PairCode] = {}
-    for row in rows:
-        if row.bound_device_id is not None and row.bound_device_id not in out:
-            out[row.bound_device_id] = row
-    return out
+    oldest = datetime.now(UTC) - SWEEP_RETENTION
+    return {
+        row.bound_device_id: row
+        for row in rows
+        if row.bound_device_id is not None
+        and row.redeemed_at is None
+        and row.expires_at > oldest
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -16,10 +16,11 @@
  * 3. Revoke goes through a confirmation and calls the revoke route for that
  *    device; its copy says "renews automatically until revoked".
  * 4. An absent overview row reads the machine key as UNKNOWN, not "none".
+ * 5. A key past its expiry reads expired, never "held — renews automatically".
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within, waitFor } from "@testing-library/react";
+import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { RegisteredDevice } from "@/types/runner";
@@ -47,9 +48,6 @@ vi.mock("@/lib/api/device_credentials", () => ({
   revokeDeviceMachineCredential: (...a: unknown[]) => revokeMock(...a),
 }));
 
-vi.mock("@/hooks/useRealtimeConnections", () => ({
-  useRealtimeConnections: () => ({ runners: [] }),
-}));
 vi.mock("@/hooks/useRunners", async () => {
   const actual =
     await vi.importActual<typeof import("@/hooks/useRunners")>(
@@ -460,5 +458,379 @@ describe("RegisteredDevicesList credential panel", () => {
     expect(
       await within(panel).findByTestId("device-authenticate-button")
     ).toBeInTheDocument();
+  });
+
+  it("reads an expired machine key as expired and offers Authenticate, even while live", async () => {
+    statusRows = new Map([
+      [
+        "box-a",
+        statusRow(
+          DEVICE_A,
+          "box-a",
+          { ok: true, posture: "live" },
+          new Date().toISOString()
+        ),
+      ],
+    ]);
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({
+      devices: [
+        overviewRow(DEVICE_A, {
+          machine_key: {
+            present: true,
+            expires_at: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+            revoked_at: null,
+          },
+        }),
+      ],
+    });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    const key = within(panel).getByTestId("device-machine-key");
+    await waitFor(() =>
+      expect(key).toHaveAttribute("data-machine-key-state", "expired")
+    );
+    expect(key).toHaveTextContent(
+      /Machine key: expired .+ — this runner cannot renew itself once its current token lapses; authenticate it again if that happens/
+    );
+    expect(key).not.toHaveTextContent(/renews automatically|expires expired/);
+
+    // The runner still reads live, so the click needs an answer of its own.
+    const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+    authorizeMock.mockResolvedValue({
+      device_id: DEVICE_A,
+      expires_at: expiresAt,
+    });
+    await userEvent.click(
+      within(panel).getByTestId("device-authenticate-button")
+    );
+    expect(
+      await within(panel).findByTestId("device-authenticate-pending")
+    ).toHaveTextContent(
+      /Authorization recorded .+ uses it only if its current credential stops working before the authorization lapses in (29|30)m/
+    );
+  });
+
+  it("drops a used authorization once the overview reports the new key", async () => {
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValueOnce({ devices: [overviewRow(DEVICE_A)] });
+    overviewMock.mockResolvedValue({
+      devices: [
+        overviewRow(DEVICE_A, {
+          machine_key: {
+            present: true,
+            expires_at: new Date(Date.now() + 50 * 86_400_000).toISOString(),
+            revoked_at: null,
+          },
+        }),
+      ],
+    });
+    authorizeMock.mockResolvedValue({
+      device_id: DEVICE_A,
+      expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    await userEvent.click(
+      within(panel).getByTestId("device-authenticate-button")
+    );
+    await waitFor(() =>
+      expect(within(panel).getByTestId("device-machine-key")).toHaveAttribute(
+        "data-machine-key-state",
+        "held"
+      )
+    );
+    expect(
+      within(panel).queryByTestId("device-authenticate-pending")
+    ).toBeNull();
+  });
+
+  it("says a past authorization lapsed, not that it is pending", async () => {
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({
+      devices: [
+        overviewRow(DEVICE_A, {
+          pending_redeem: {
+            expires_at: new Date(Date.now() - 20 * 60_000).toISOString(),
+          },
+        }),
+      ],
+    });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    expect(
+      await within(panel).findByTestId("device-authenticate-lapsed")
+    ).toHaveTextContent(/^Authorization lapsed .*20/);
+    expect(
+      within(panel).queryByTestId("device-authenticate-pending")
+    ).toBeNull();
+  });
+
+  it.each([
+    ["live", null],
+    ["absent", "2026-09-29T00:00:00Z"],
+  ])(
+    "does not mention a lapsed authorization on a %s runner revoked at %s",
+    async (postureKind, revokedAt) => {
+      statusRows = new Map([
+        [
+          "box-a",
+          statusRow(
+            DEVICE_A,
+            "box-a",
+            { ok: postureKind === "live", posture: postureKind },
+            new Date().toISOString()
+          ),
+        ],
+      ]);
+      getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+      overviewMock.mockResolvedValue({
+        devices: [
+          overviewRow(DEVICE_A, {
+            credential_revoked_at: revokedAt,
+            pending_redeem: {
+              expires_at: new Date(Date.now() - 20 * 60_000).toISOString(),
+            },
+          }),
+        ],
+      });
+
+      renderList();
+      const panel = await panelFor(DEVICE_A);
+      await waitFor(() =>
+        expect(within(panel).getByTestId("device-machine-key")).toHaveAttribute(
+          "data-machine-key-state",
+          "none"
+        )
+      );
+      expect(postureOf(panel)).toHaveAttribute(
+        "data-posture-kind",
+        postureKind
+      );
+      expect(within(panel).queryByText(/Authorization lapsed/)).toBeNull();
+    }
+  );
+
+  it("says an authorization is recorded, not on its way, while the credential is expiring", async () => {
+    statusRows = new Map([
+      [
+        "box-a",
+        statusRow(
+          DEVICE_A,
+          "box-a",
+          { ok: true, posture: "expiring" },
+          new Date().toISOString()
+        ),
+      ],
+    ]);
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({
+      devices: [
+        overviewRow(DEVICE_A, {
+          pending_redeem: {
+            expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
+          },
+        }),
+      ],
+    });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    expect(
+      await within(panel).findByTestId("device-authenticate-pending")
+    ).toHaveTextContent(/^Authorization recorded/);
+  });
+
+  it("never calls an authorization lapsed when the server has none unredeemed", async () => {
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({ devices: [overviewRow(DEVICE_A)] });
+    authorizeMock.mockResolvedValue({
+      device_id: DEVICE_A,
+      expires_at: new Date(Date.now() - 1000).toISOString(),
+    });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    await userEvent.click(
+      within(panel).getByTestId("device-authenticate-button")
+    );
+    await waitFor(() => expect(overviewMock).toHaveBeenCalledTimes(2));
+    expect(within(panel).queryByText(/Authorization lapsed/)).toBeNull();
+  });
+
+  it("drops the click's record when the posture changes before the overview does", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const list = () => (
+      <QueryClientProvider client={client}>
+        <RegisteredDevicesList showOnlyOnline={false} />
+      </QueryClientProvider>
+    );
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({ devices: [overviewRow(DEVICE_A)] });
+    authorizeMock.mockResolvedValue({
+      device_id: DEVICE_A,
+      expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    });
+
+    const view = render(list());
+    const panel = await panelFor(DEVICE_A);
+    await userEvent.click(
+      within(panel).getByTestId("device-authenticate-button")
+    );
+    await within(panel).findByTestId("device-authenticate-pending");
+
+    statusRows = new Map([
+      [
+        "box-a",
+        statusRow(
+          DEVICE_A,
+          "box-a",
+          { ok: true, posture: "live" },
+          new Date().toISOString()
+        ),
+      ],
+    ]);
+    view.rerender(list());
+
+    const after = await panelFor(DEVICE_A);
+    expect(postureOf(after)).toHaveAttribute("data-posture-kind", "live");
+    expect(
+      within(after).queryByTestId("device-authenticate-pending")
+    ).toBeNull();
+  });
+
+  it.each([
+    ["pending", 20],
+    ["lapsed", -20],
+  ])(
+    "stops calling an authorization %s once the overview cannot be read",
+    async (word, minutes) => {
+      getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+      overviewMock.mockResolvedValueOnce({
+        devices: [
+          overviewRow(DEVICE_A, {
+            pending_redeem: {
+              expires_at: new Date(Date.now() + minutes * 60_000).toISOString(),
+            },
+          }),
+        ],
+      });
+      overviewMock.mockRejectedValue(new Error("overview down"));
+      revokeMock.mockResolvedValue({
+        device_id: DEVICE_A,
+        revoked_at: new Date().toISOString(),
+      });
+
+      renderList();
+      const panel = await panelFor(DEVICE_A);
+      await within(panel).findByTestId(`device-authenticate-${word}`);
+
+      // A revoke refreshes the overview, and that read fails.
+      await userEvent.click(within(panel).getByTestId("device-revoke-button"));
+      await userEvent.click(
+        await screen.findByTestId("device-revoke-dialog-confirm")
+      );
+
+      await waitFor(() =>
+        expect(within(panel).getByTestId("device-machine-key")).toHaveAttribute(
+          "data-machine-key-state",
+          "unknown"
+        )
+      );
+      expect(
+        within(panel).queryByTestId(`device-authenticate-${word}`)
+      ).toBeNull();
+    }
+  );
+
+  it("keeps reading the overview after a read fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+      overviewMock.mockRejectedValueOnce(new Error("overview down"));
+      overviewMock.mockRejectedValueOnce(new Error("overview down"));
+      overviewMock.mockResolvedValue({ devices: [overviewRow(DEVICE_A)] });
+
+      renderList();
+      const panel = await panelFor(DEVICE_A);
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      const key = within(panel).getByTestId("device-machine-key");
+      expect(key).toHaveAttribute("data-machine-key-state", "unknown");
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(key).toHaveAttribute("data-machine-key-state", "none");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops saying revoked once authorized, even if the refresh fails", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const list = () => (
+      <QueryClientProvider client={client}>
+        <RegisteredDevicesList showOnlyOnline={false} />
+      </QueryClientProvider>
+    );
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValueOnce({
+      devices: [
+        overviewRow(DEVICE_A, {
+          credential_revoked_at: "2026-09-29T00:00:00Z",
+        }),
+      ],
+    });
+    overviewMock.mockRejectedValue(new Error("overview down"));
+    authorizeMock.mockResolvedValue({
+      device_id: DEVICE_A,
+      expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    });
+
+    const view = render(list());
+    const panel = await panelFor(DEVICE_A);
+    await within(panel).findByTestId("device-credential-revoked");
+    expect(within(panel).queryByTestId("device-revoke-button")).toBeNull();
+
+    await userEvent.click(
+      within(panel).getByTestId("device-authenticate-button")
+    );
+    await within(panel).findByTestId("device-authenticate-pending");
+    await waitFor(() =>
+      expect(within(panel).getByTestId("device-machine-key")).toHaveAttribute(
+        "data-machine-key-state",
+        "unknown"
+      )
+    );
+    const saysNotRevoked = () => {
+      expect(
+        within(panel).queryByTestId("device-credential-revoked")
+      ).toBeNull();
+      expect(
+        within(panel).getByTestId("device-revoke-button")
+      ).toBeInTheDocument();
+    };
+    saysNotRevoked();
+
+    // The runner collected its credential; the overview is still unreadable.
+    statusRows = new Map([
+      [
+        "box-a",
+        statusRow(
+          DEVICE_A,
+          "box-a",
+          { ok: true, posture: "live" },
+          new Date().toISOString()
+        ),
+      ],
+    ]);
+    view.rerender(list());
+    expect(postureOf(panel)).toHaveAttribute("data-posture-kind", "live");
+    saysNotRevoked();
   });
 });

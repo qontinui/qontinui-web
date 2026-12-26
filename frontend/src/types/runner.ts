@@ -43,35 +43,33 @@ export type RegisteredDevice = Runner & {
 };
 
 // =============================================================================
-// Session history (audit log of past WS sessions per runner)
+// Session history (audit log of WS connections per device)
 // =============================================================================
 
-export interface RunnerSessionFilters {
+/** The filters `GET /api/v1/devices/connections` accepts. */
+export interface DeviceConnectionFilters {
+  device_id?: string;
   limit?: number;
   offset?: number;
-  search?: string;
-  start_date?: string;
-  end_date?: string;
-  runner_id?: string;
 }
 
-export interface RunnerSession {
+/** `DeviceConnectionResponse` in `backend/app/schemas/device.py`. */
+export interface DeviceConnection {
   id: number;
-  runner_id: string;
-  runner_name: string;
+  device_id: string;
+  user_id: string;
   connected_at: string;
   disconnected_at: string | null;
   duration_seconds: number | null;
   ip_address: string | null;
-  user_agent: string | null;
+  project_id: string | null;
+  session_id: string | null;
 }
 
-export interface RunnerSessionsResponse {
-  sessions: RunnerSession[];
+/** `DeviceConnectionHistoryResponse`; `total` counts every page. */
+export interface DeviceConnectionHistory {
+  connections: DeviceConnection[];
   total: number;
-  active_count: number;
-  limit: number;
-  offset: number;
 }
 
 // =============================================================================

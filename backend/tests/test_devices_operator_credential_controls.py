@@ -42,10 +42,12 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import sessionmaker
 
+from app.crud import device_connection as device_connection_crud
 from app.crud import device_crud, pair_code_crud
 from app.crud import device_machine_credential_crud as dmk_crud
 from app.models.devenv import DeviceMachineCredential
 from app.models.device import Device
+from app.models.device_connection import DeviceConnection
 from app.models.pair_code import PairCode
 from app.services import coord_device
 from app.services.coord_identity import CoordIdentity, CoordTenant
@@ -1387,6 +1389,64 @@ class TestDatabaseBacked:
         )
         assert pending[device_id].code == new.code
         assert await pair_code_crud.get_redeemable(async_db_session, old.code) is None
+
+    @pytest.mark.asyncio
+    async def test_overview_keeps_a_lapsed_authorization_but_not_a_redeemed_one(
+        self, async_db_session: AsyncSession, test_user
+    ) -> None:
+        lapsed_id = await _device(async_db_session, test_user.id)
+        redeemed_id = await _device(async_db_session, test_user.id)
+        forgotten_id = await _device(async_db_session, test_user.id)
+        now = datetime.now(UTC)
+        # `redeemed_id` was authorized twice: the first code was superseded.
+        for age, device_id in (
+            (4, forgotten_id),
+            (3, redeemed_id),
+            (2, redeemed_id),
+            (1, lapsed_id),
+        ):
+            code = await pair_code_crud.mint_pair_code(
+                async_db_session,
+                tenant_id=_TENANT,
+                issued_by_user_id=test_user.id,
+                bound_device_id=device_id,
+                ttl=timedelta(minutes=-5),
+            )
+            code.created_at = now - timedelta(minutes=age)
+            if age == 2:
+                code.redeemed_at = now
+            if age == 4:
+                code.expires_at = now - pair_code_crud.SWEEP_RETENTION
+        await async_db_session.flush()
+
+        pending = await pair_code_crud.pending_for_devices(
+            async_db_session, [lapsed_id, redeemed_id, forgotten_id]
+        )
+        assert set(pending) == {lapsed_id}
+
+    @pytest.mark.asyncio
+    async def test_connection_history_pages_do_not_overlap_on_a_tie(
+        self, async_db_session: AsyncSession, test_user
+    ) -> None:
+        device_id = await _device(async_db_session, test_user.id)
+        connected_at = datetime(2026, 12, 1, tzinfo=UTC)
+        rows = [
+            DeviceConnection(
+                device_id=device_id, user_id=test_user.id, connected_at=connected_at
+            )
+            for _ in range(4)
+        ]
+        async_db_session.add_all(rows)
+        await async_db_session.flush()
+
+        served: list[int] = []
+        for offset in (0, 2):
+            page, total = await device_connection_crud.get_connection_history(
+                async_db_session, test_user.id, limit=2, offset=offset
+            )
+            assert total == 4
+            served += [row.id for row in page]
+        assert served == sorted((row.id for row in rows), reverse=True)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

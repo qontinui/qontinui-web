@@ -15,9 +15,10 @@
  *   `GET /devices/credential-overview`. When that read failed or has no row
  *   for this device the key is UNKNOWN, not "none".
  * - **Authenticate** (any runner not `live`, or any device carrying the
- *   device-scoped deny) lifts that deny immediately and records an
+ *   device-scoped deny or an expired key) lifts that deny immediately and records an
  *   authorization the runner picks up on its next refresher tick. The 202 proves only that the
- *   authorization was recorded, so the panel says *pending*, never success;
+ *   authorization was recorded, so the panel says *pending* (or *recorded*, for
+ *   a runner whose credential still works), never success;
  *   success is the posture badge turning `live` once the runner reports it.
  * - **Revoke** (any device whose deny is not set, key or no key) sets the
  *   device-scoped deny and withdraws any machine key, behind a confirmation.
@@ -37,8 +38,9 @@ import {
 } from "@/lib/api/device_credentials";
 import {
   canAuthenticate,
-  canRevoke,
   holdsActiveMachineKey,
+  isCredentialRevoked,
+  isMachineKeyExpired,
   isPendingLive,
   type DevicePosture,
 } from "./deviceCredentialPosture";
@@ -57,13 +59,15 @@ export interface DeviceCredentialPanelProps {
   onChanged?: () => void;
 }
 
-/** "in 12 days" / "in 5 hours" / "expired", for a FUTURE timestamp. */
+/**
+ * "in 12 days" / "in 5h", for a FUTURE timestamp. Callers branch on a past one
+ * first: it needs its own sentence, not a different word in this one.
+ */
 export function untilLabel(iso: string | null, now: number): string {
   if (!iso) return "at an unknown time";
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "at an unknown time";
   const diff = ms - now;
-  if (diff <= 0) return `expired ${relativeTime(iso, { now })}`;
   const hours = Math.floor(diff / 3_600_000);
   if (hours >= 48) return `in ${Math.floor(hours / 24)} days`;
   if (hours >= 1) return `in ${hours}h`;
@@ -79,7 +83,7 @@ function MachineKeyLine({
   overviewState: OverviewState;
   now: number;
 }) {
-  let state: "loading" | "unknown" | "none" | "revoked" | "held";
+  let state: "loading" | "unknown" | "none" | "revoked" | "expired" | "held";
   let text: string;
   let title: string | undefined;
   if (overviewState === "loading") {
@@ -99,6 +103,10 @@ function MachineKeyLine({
     state = "revoked";
     text = `revoked ${relativeTime(overview.machine_key.revoked_at, { now })}`;
     title = absoluteTime(overview.machine_key.revoked_at);
+  } else if (isMachineKeyExpired(overview, now)) {
+    state = "expired";
+    text = `expired ${relativeTime(overview.machine_key.expires_at, { now })} — this runner cannot renew itself once its current token lapses; authenticate it again if that happens`;
+    title = absoluteTime(overview.machine_key.expires_at);
   } else {
     state = "held";
     text = `held — renews automatically until revoked; current key expires ${untilLabel(
@@ -116,7 +124,10 @@ function MachineKeyLine({
     >
       <KeyRound className="w-3.5 h-3.5 shrink-0" />
       <span>
-        Machine key: <span className="text-white">{text}</span>
+        Machine key:{" "}
+        <span className={state === "expired" ? "text-amber-200" : "text-white"}>
+          {text}
+        </span>
       </span>
     </p>
   );
@@ -131,8 +142,11 @@ export function DeviceCredentialPanel({
   onChanged,
 }: DeviceCredentialPanelProps) {
   const [authorizing, setAuthorizing] = useState(false);
-  const [localPending, setLocalPending] = useState<{
+  // The click's own record, with the state it was made against.
+  const [authorized, setAuthorized] = useState<{
     expires_at: string;
+    overview: DeviceCredentialOverviewRow | undefined;
+    kind: DevicePosture["credential"]["kind"];
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
@@ -140,15 +154,51 @@ export function DeviceCredentialPanel({
 
   const { credential, lastObserved } = posture;
   const keyHeld = holdsActiveMachineKey(overview);
-  const pending = localPending ?? overview?.pending_redeem ?? null;
-  const showPending = isPendingLive(pending, now) && credential.kind !== "live";
+  const keyExpired = isMachineKeyExpired(overview, now);
+  // An expired key says "authenticate it again", so the button must be there
+  // even while the runner's current token still reads `live`.
+  const offerAuthenticate = canAuthenticate(credential, overview) || keyExpired;
+  // The click's record only bridges the gap until the overview or the posture
+  // changes; from then on the server's says whether the authorization is still waiting.
+  // A failed read leaves the last overview in place, and its authorization may
+  // have been spent since, so it says nothing about what is still waiting.
+  const unredeemed =
+    overviewState === "ok" ? (overview?.pending_redeem ?? null) : null;
+  const sinceOverview =
+    authorized && authorized.overview === overview ? authorized : null;
+  const clicked =
+    sinceOverview?.kind === credential.kind ? sinceOverview : null;
+  const pending = clicked ?? unredeemed;
+  // Authorizing lifts a revocation, so the click outranks the overview it was
+  // made against. A posture change does not bring the revocation back.
+  const revoked = isCredentialRevoked(overview) && !sinceOverview;
+  // Offered with or without a machine key: the deny is what stops renewal, so a
+  // device with no key still has something to revoke. With no overview row the
+  // deny's state is unknown, so nothing is offered.
+  const offerRevoke = overview !== undefined && !revoked;
+  const showPending = isPendingLive(pending, now);
+  // The runner asks for a new credential only when its own cannot be used.
+  const stillWorks =
+    credential.kind === "live" || credential.kind === "expiring";
+  // Only the server knows whether an authorization was used before it expired.
+  // A revoke cancels it by expiring it, and the revoked line says that.
+  const showLapsed =
+    unredeemed !== null &&
+    !revoked &&
+    !isPendingLive(unredeemed, now) &&
+    !showPending &&
+    credential.kind !== "live";
 
   const handleAuthenticate = async () => {
     setAuthorizing(true);
     setActionError(null);
     try {
       const res = await authorizeDeviceRedeem(deviceId);
-      setLocalPending({ expires_at: res.expires_at });
+      setAuthorized({
+        expires_at: res.expires_at,
+        overview,
+        kind: credential.kind,
+      });
       onChanged?.();
     } catch (err) {
       setActionError(
@@ -164,7 +214,7 @@ export function DeviceCredentialPanel({
     setActionError(null);
     try {
       await revokeDeviceMachineCredential(deviceId);
-      setLocalPending(null);
+      setAuthorized(null);
       setConfirmRevoke(false);
       onChanged?.();
     } catch (err) {
@@ -211,7 +261,7 @@ export function DeviceCredentialPanel({
         now={now}
       />
 
-      {overview?.credential_revoked_at && (
+      {revoked && overview?.credential_revoked_at && (
         <p
           className="text-xs text-red-400"
           data-testid="device-credential-revoked"
@@ -230,10 +280,32 @@ export function DeviceCredentialPanel({
           title={`Authorization lapses ${absoluteTime(pending.expires_at)}`}
         >
           <Clock className="w-3.5 h-3.5 shrink-0" />
-          Authorization pending — any revocation on this runner is lifted now;
-          it collects its new credential at its next check-in (≤5 min). Not yet
-          confirmed — the badge turns live once the runner reports it.
-          Authorization lapses {untilLabel(pending.expires_at, now)}.
+          {stillWorks ? (
+            <>
+              Authorization recorded — any revocation on this runner is lifted
+              now. The runner uses it only if its current credential stops
+              working before the authorization lapses{" "}
+              {untilLabel(pending.expires_at, now)}.
+            </>
+          ) : (
+            <>
+              Authorization pending — any revocation on this runner is lifted
+              now; it collects its new credential at its next check-in (≤5 min).
+              Not yet confirmed — the badge turns live once the runner reports
+              it. Authorization lapses {untilLabel(pending.expires_at, now)}.
+            </>
+          )}
+        </p>
+      )}
+
+      {showLapsed && unredeemed && (
+        <p
+          className="text-xs text-text-muted flex items-center gap-1.5"
+          data-testid="device-authenticate-lapsed"
+          title={absoluteTime(unredeemed.expires_at)}
+        >
+          <Clock className="w-3.5 h-3.5 shrink-0" />
+          Authorization lapsed {relativeTime(unredeemed.expires_at, { now })}.
         </p>
       )}
 
@@ -246,9 +318,9 @@ export function DeviceCredentialPanel({
         </p>
       )}
 
-      {(canAuthenticate(credential, overview) || canRevoke(overview)) && (
+      {(offerAuthenticate || offerRevoke) && (
         <div className="flex flex-wrap gap-2 pt-1">
-          {canAuthenticate(credential, overview) && (
+          {offerAuthenticate && (
             <Button
               variant="outline"
               size="sm"
@@ -266,7 +338,7 @@ export function DeviceCredentialPanel({
               {showPending ? "Authenticate again" : "Authenticate"}
             </Button>
           )}
-          {canRevoke(overview) && (
+          {offerRevoke && (
             <Button
               variant="outline"
               size="sm"
@@ -295,7 +367,14 @@ export function DeviceCredentialPanel({
             : "Revoke this runner's credentials?"
         }
         description={
-          keyHeld ? (
+          keyExpired ? (
+            <>
+              This runner&apos;s machine key has expired. Revoking withdraws the
+              key, and this runner&apos;s credentials can no longer be renewed
+              until you authenticate it again — it goes dark once its current
+              token expires.
+            </>
+          ) : keyHeld ? (
             <>
               This runner&apos;s machine key renews automatically until revoked.
               Revoking withdraws the key, and this runner&apos;s credentials can
