@@ -1,6 +1,48 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { isHarnessReprobe, REPROBE_HEADER } from "./server-error-policy";
+import {
+  isHarnessReprobe,
+  REPROBE_HEADER,
+  reprobeInPage,
+} from "./server-error-policy";
+
+describe("reprobeInPage", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const args = { url: "http://x/api", header: REPROBE_HEADER, timeoutMs: 20 };
+
+  it("returns the status and marks the request as a re-probe", async () => {
+    const fetchStub = vi.fn().mockResolvedValue({ status: 200 });
+    vi.stubGlobal("fetch", fetchStub);
+    expect(await reprobeInPage(args)).toBe(200);
+    expect(fetchStub.mock.calls[0]?.[1]?.headers).toEqual({
+      [REPROBE_HEADER]: "1",
+    });
+  });
+
+  // page.evaluate ships the function's source to the browser, so a reference to
+  // anything outside its parameter would make every re-probe return 0.
+  it("works when rebuilt from its own source, as page.evaluate does", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 204 }));
+    const rebuilt = new Function(
+      `return (${reprobeInPage.toString()})`
+    )() as typeof reprobeInPage;
+    expect(await rebuilt(args)).toBe(204);
+  });
+
+  it("gives up with 0 on an endpoint that never answers", async () => {
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason)
+          );
+        })
+    );
+    expect(await reprobeInPage(args)).toBe(0);
+  });
+});
 
 describe("isHarnessReprobe", () => {
   it("recognises the header the gateway re-probe sets", () => {
