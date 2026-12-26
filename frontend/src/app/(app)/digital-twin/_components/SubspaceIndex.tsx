@@ -2,13 +2,16 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { List, XIcon } from "lucide-react";
+import { List } from "lucide-react";
 import { useUIElement } from "@qontinui/ui-bridge/react";
-import { NAVIGATION_ONLY_PROPS, Provenance } from "@/components/presentation";
+import {
+  NAVIGATION_ONLY_PROPS,
+  OperatorOnly,
+  Provenance,
+} from "@/components/presentation";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -16,12 +19,14 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { useProbeRead } from "../_hooks/useProbeRead";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import { probeUnread } from "../_lib/probe-read";
 import { presentStatus } from "../_lib/status-presentation";
-import { FIDELITY_SOURCE, partName } from "../_lib/twin-aspects";
+import { useTwinNavigation } from "../_lib/twin-navigation";
 import type { ResolvedSubspace } from "../_lib/types";
 import { SubspaceDetail } from "./SubspaceDetail";
 import { SubspaceNameStatus } from "./SubspaceNameStatus";
+import { TwinDialogClose } from "./TwinDialogClose";
 import { SubspaceIndexNotice } from "./TwinProbeNotices";
 
 /** What the control has open: nothing, the index, or one part's reading. */
@@ -40,6 +45,7 @@ function IndexEntry({
   row: ResolvedSubspace;
   onSelect: (id: string) => void;
 }) {
+  const words = useTwinWords();
   const id = `digital-twin-index-${row.id}`;
   const { ref } = useUIElement({
     id,
@@ -52,7 +58,7 @@ function IndexEntry({
       type="button"
       {...NAVIGATION_ONLY_PROPS}
       data-testid={id}
-      title={presentStatus(row).meaning}
+      title={presentStatus(row, words).meaning}
       onClick={() => onSelect(row.id)}
       className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-sm hover:bg-accent/50"
     >
@@ -61,22 +67,28 @@ function IndexEntry({
   );
 }
 
-function CloseIndexButton() {
+/**
+ * Leads to the query catalogue, the last thing on the Completeness tab. For
+ * the operator: the catalogue's table is a list of tools, not shown while
+ * presenting.
+ */
+function OpenCatalogueLink({ onClick }: { onClick: () => void }) {
   const { ref } = useUIElement({
-    id: "digital-twin-close-index",
-    label: "Close the index of all parts",
+    id: "digital-twin-index-open-catalogue",
+    label: "Open the query catalogue (on the Completeness tab)",
     type: "button",
   });
   return (
-    <DialogClose
+    <Button
       ref={ref}
-      {...NAVIGATION_ONLY_PROPS}
-      data-testid="digital-twin-close-index"
-      className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden"
+      data-testid="digital-twin-index-open-catalogue"
+      variant="link"
+      size="sm"
+      className="h-auto p-0"
+      onClick={onClick}
     >
-      <XIcon className="size-4" />
-      <span className="sr-only">Close</span>
-    </DialogClose>
+      Open the query catalogue
+    </Button>
   );
 }
 
@@ -84,32 +96,48 @@ function CloseIndexButton() {
  * The open index's content. It is mounted only while the index is open, so
  * the probe is read then and not on a tab that shows nothing of it.
  */
-function IndexContent({ onSelect }: { onSelect: (id: string) => void }) {
+function IndexContent({
+  onSelect,
+  onOpenCatalogue,
+}: {
+  onSelect: (id: string) => void;
+  /** `null` where no page offers a way to the catalogue. */
+  onOpenCatalogue: (() => void) | null;
+}) {
   const probe = useProbeRead();
   const { rows } = probe;
+  const words = useTwinWords();
   const entries = useMemo(
     () =>
       [...rows].sort((a, b) =>
-        partName(a.id).localeCompare(partName(b.id), "en")
+        words.parts.name(a.id).localeCompare(words.parts.name(b.id), "en")
       ),
-    [rows]
+    [rows, words]
   );
   const silence = probeUnread(probe);
   return (
     <>
-      <CloseIndexButton />
+      <TwinDialogClose
+        id="digital-twin-close-index"
+        label="Close the index of all parts"
+      />
       <DialogHeader className="shrink-0">
         <DialogTitle>All parts</DialogTitle>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pr-6">
           <DialogDescription>
-            All {rows.length} parts this page lists, its sub-spaces, by name.
+            {words.parts.indexCount(rows.length)}
           </DialogDescription>
           {/* Dated here: on some tabs nothing else says when it was read. */}
           <Provenance
-            source={FIDELITY_SOURCE.probe}
+            source={words.sources.statuses}
             asOf={silence ? silence.asOf : probe.asOf}
             persistent={silence !== null || probe.asOf !== null}
           />
+          {onOpenCatalogue !== null && (
+            <OperatorOnly>
+              <OpenCatalogueLink onClick={onOpenCatalogue} />
+            </OperatorOnly>
+          )}
         </div>
       </DialogHeader>
       <SubspaceIndexNotice probe={probe} />
@@ -156,12 +184,16 @@ function IndexedPart({
  *
  * One dialog at a time: a press on an entry closes the index and opens that
  * part's reading in the drawer the matrix uses. Closing either gives the
- * focus back to this control, since the pressed entry is gone by then.
+ * focus back to this control, since the pressed entry is gone by then. The
+ * operator's link to the query catalogue closes the index as well, and leaves
+ * the focus where it leads.
  */
 export function SubspaceIndex() {
   const [view, setView] = useState<IndexView>(CLOSED);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  // Set when the index closes for a part, whose drawer then has the focus.
+  const navigation = useTwinNavigation();
+  // Set when the index closes for a part, whose drawer then has the focus, or
+  // for the catalogue, whose heading then has it.
   const pickedRef = useRef(false);
   const { ref: registerTrigger } = useUIElement({
     id: "digital-twin-open-index",
@@ -209,6 +241,14 @@ export function SubspaceIndex() {
               pickedRef.current = true;
               setView({ kind: "part", id });
             }}
+            onOpenCatalogue={
+              navigation &&
+              (() => {
+                pickedRef.current = true;
+                setView(CLOSED);
+                navigation.openCatalogue();
+              })
+            }
           />
         </DialogContent>
       </Dialog>

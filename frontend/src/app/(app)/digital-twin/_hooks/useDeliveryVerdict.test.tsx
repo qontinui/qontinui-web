@@ -58,14 +58,14 @@ describe("useDeliveryVerdict", () => {
   it("sends the slug as work_unit_slug, never the retired plan_slug", async () => {
     const { result } = renderHook(
       () => useDeliveryVerdict("2026-06-13-approach-d-conductor-engine"),
-      { wrapper: wrapper(queryClient) },
+      { wrapper: wrapper(queryClient) }
     );
 
     await waitFor(() => expect(result.current.data).toEqual(VERDICT));
 
     const url = getMock.mock.calls[0][0] as string;
     expect(url).toContain(
-      "work_unit_slug=2026-06-13-approach-d-conductor-engine",
+      "work_unit_slug=2026-06-13-approach-d-conductor-engine"
     );
     // Not merely "prefers the new key" — the old one must be gone. Coord drops
     // `plan_slug` in Phase 4, and this proxy forwards only what it is given.
@@ -75,20 +75,20 @@ describe("useDeliveryVerdict", () => {
   it("percent-encodes a slug so a path-shaped one cannot escape the param", async () => {
     const { result } = renderHook(
       () => useDeliveryVerdict("plans/2026-06-13-approach-d.md"),
-      { wrapper: wrapper(queryClient) },
+      { wrapper: wrapper(queryClient) }
     );
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(getMock.mock.calls[0][0]).toContain(
-      `work_unit_slug=${encodeURIComponent("plans/2026-06-13-approach-d.md")}`,
+      `work_unit_slug=${encodeURIComponent("plans/2026-06-13-approach-d.md")}`
     );
   });
 
   it("does not dial the backend until a slug is submitted", async () => {
     const { rerender } = renderHook(
       ({ slug }: { slug: string }) => useDeliveryVerdict(slug),
-      { wrapper: wrapper(queryClient), initialProps: { slug: "" } },
+      { wrapper: wrapper(queryClient), initialProps: { slug: "" } }
     );
 
     // Whitespace is not a submission either — the hook trims before gating.

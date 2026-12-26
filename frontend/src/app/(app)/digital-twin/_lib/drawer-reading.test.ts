@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DRAWER_READ_SOURCE,
-  LIVE_ENVELOPE_HEADING,
-  RETAINED_ENVELOPE_HEADING,
   RETAINED_LEAD,
   drawerRawReading,
   drawerSummary,
@@ -15,13 +12,14 @@ import {
 } from "./drawer-reading";
 import { manifest } from "./resolve";
 import { outboundEnvelope } from "./test-catalog";
-import { FIDELITY_SOURCE } from "./twin-aspects";
+import { presentedWords } from "./words/presented";
 import type {
   DoorShape,
   RawVerdictResponse,
   ResolvedSubspace,
   VerdictMetrics,
 } from "./types";
+import { operatorWords } from "./words/operator";
 
 const READ_AT = Date.parse("2026-10-23T11:57:00Z");
 const PROBE_AT = Date.parse("2026-10-23T11:55:00Z");
@@ -195,14 +193,16 @@ describe("drawerSummary — a row the drawer reads itself", () => {
     expect(summary?.lines).toEqual([]);
     expect(summary?.reading).toMatchObject({
       retained: false,
-      source: DRAWER_READ_SOURCE,
+      source: operatorWords.sources.drawer,
       asOf: READ_AT,
     });
     expect(summary?.reading?.prose).toContain(
       "its data was 30s stale when read, from alembic_graph."
     );
     expect(summary?.reading?.prose).not.toMatch(/data is/);
-    expect(summary?.reading?.envelope?.heading).toBe(LIVE_ENVELOPE_HEADING);
+    expect(summary?.reading?.envelope?.heading).toBe(
+      operatorWords.drawer.liveEnvelope
+    );
     expect(summary?.reading?.envelope?.facts).toContainEqual({
       label: "Freshness when read",
       value: "30s stale",
@@ -227,6 +227,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
         probe: PROBE,
         own,
         presenting,
+        words: presenting ? presentedWords : undefined,
       });
       expect(summary?.lines.map((l) => l.kind)).toEqual([
         "read-error",
@@ -238,14 +239,23 @@ describe("drawerSummary — a row the drawer reads itself", () => {
         asOf: READ_AT,
       });
       expect(summary?.reading?.envelope?.heading).toBe(
-        RETAINED_ENVELOPE_HEADING
+        presenting
+          ? "About this reading, as last made"
+          : operatorWords.drawer.retainedEnvelope
       );
     }
     // The upstream text is the operator's alone.
     expect(
-      drawerSummary({ row: schema, probe: PROBE, own, presenting: true })
-        ?.lines[0]?.text
-    ).toBe("This drawer's own read of the live verdict failed (HTTP 502).");
+      drawerSummary({
+        row: schema,
+        probe: PROBE,
+        own,
+        presenting: true,
+        words: presentedWords,
+      })?.lines[0]?.text
+    ).toBe(
+      "The details for this panel could not be loaded (the service reported an error). The status below was read separately."
+    );
   });
 
   it("says a report door's failure is its report's, and points at the raw report in operator mode only", () => {
@@ -267,14 +277,24 @@ describe("drawerSummary — a row the drawer reads itself", () => {
         probe: PROBE,
         own: failed,
         presenting: true,
+        words: presentedWords,
       })?.lines[0]?.text
-    ).toBe("This drawer's own read of the live report failed (HTTP 502).");
+    ).toBe(
+      "The details for this panel could not be loaded (the service reported an error). The status below was read separately."
+    );
     const answered = ownReadOf(true, query({ data: report }), true, "report");
     const prose = (presenting: boolean) =>
-      drawerSummary({ row: worktree, probe: PROBE, own: answered, presenting })
-        ?.reading?.prose;
+      drawerSummary({
+        row: worktree,
+        probe: PROBE,
+        own: answered,
+        presenting,
+        words: presenting ? presentedWords : undefined,
+      })?.reading?.prose;
     expect(prose(false)).toContain("The raw data below is the report.");
-    expect(prose(true)).not.toMatch(/raw data below/);
+    expect(prose(true)).toBe(
+      "This part answered with a report this page does not score."
+    );
     expect(
       drawerSummary({
         row: worktree,
@@ -292,12 +312,13 @@ describe("drawerSummary — a row the drawer reads itself", () => {
         probe: PROBE,
         own: ownReadOf(true, q, true, "verdict_wrapper"),
         presenting: true,
+        words: presentedWords,
       })?.lines.map((l) => l.text);
     expect(say(query({ isLoading: true }))).toEqual([
-      "This drawer's own read of the observer is in flight…",
+      "This panel's own reading is being made…",
     ]);
     expect(say(query({ isError: true, error: HTTP_502 }))).toEqual([
-      "This drawer's own read of the live verdict failed (HTTP 502).",
+      "The details for this panel could not be loaded (the service reported an error). The status below was read separately.",
     ]);
   });
 
@@ -362,10 +383,12 @@ describe("drawerSummary — an envelope door, read by the probe", () => {
     expect(summary?.lines).toEqual([]);
     expect(summary?.reading).toMatchObject({
       retained: false,
-      source: FIDELITY_SOURCE.probe,
+      source: operatorWords.sources.probe,
       asOf: PROBE_AT,
     });
-    expect(summary?.reading?.envelope?.heading).toBe(LIVE_ENVELOPE_HEADING);
+    expect(summary?.reading?.envelope?.heading).toBe(
+      operatorWords.drawer.liveEnvelope
+    );
   });
 
   it("dates it by its worst bucket's age, and says so: the class is that bucket's, and the answer has no age of its own", () => {
@@ -377,15 +400,22 @@ describe("drawerSummary — an envelope door, read by the probe", () => {
           probe,
           own: { kind: "none" },
           presenting,
+          words: presenting ? presentedWords : undefined,
         })?.reading;
         expect(reading?.prose).toBe(
-          "Outbound is classified “nominal”. Coverage 100%, credibility 95%; its worst bucket's data was 12s stale when read, from persisted_oplog."
+          presenting
+            ? "Outside services: within its limit. The reading covered 100% of it, with a trust rating of 95%, and one group in it was 12 s old when read."
+            : "Outbound is classified “nominal”. Coverage 100%, credibility 95%; its worst bucket's data was 12s stale when read, from persisted_oplog."
         );
         expect(reading?.prose).not.toMatch(/its data was/);
-        expect(reading?.envelope?.facts).toContainEqual({
-          label: "Freshness when read",
-          value: "12s stale (worst bucket)",
-        });
+        expect(reading?.envelope?.facts).toContainEqual(
+          presenting
+            ? { label: "Age when read", value: "12 s old (one group in it)" }
+            : {
+                label: "Freshness when read",
+                value: "12s stale (worst bucket)",
+              }
+        );
       }
     }
   });
@@ -399,16 +429,27 @@ describe("drawerSummary — an envelope door, read by the probe", () => {
           probe,
           own: { kind: "none" },
           presenting,
+          words: presenting ? presentedWords : undefined,
         })?.reading;
         expect(reading?.prose).toBe(
-          "Outbound is classified “nominal”. Coverage 100%, credibility 95%, from persisted_oplog; no age was served for this reading, so its freshness when read is UNKNOWN."
+          presenting
+            ? "Outside services: within its limit. The reading covered 100% of it, with a trust rating of 95%; the reading came without its age, so its age is UNKNOWN."
+            : "Outbound is classified “nominal”. Coverage 100%, credibility 95%, from persisted_oplog; no age was served for this reading, so its freshness when read is UNKNOWN."
         );
         expect(reading?.prose).not.toMatch(/\blive\b|coord reported/);
-        expect(reading?.envelope?.facts).toContainEqual({
-          label: "Freshness when read",
-          value: "UNKNOWN",
-          unknownReason: "no age was served for this reading",
-        });
+        expect(reading?.envelope?.facts).toContainEqual(
+          presenting
+            ? {
+                label: "Age when read",
+                value: "UNKNOWN",
+                unknownReason: "the reading came without its age",
+              }
+            : {
+                label: "Freshness when read",
+                value: "UNKNOWN",
+                unknownReason: "no age was served for this reading",
+              }
+        );
       }
     }
   });
@@ -420,12 +461,15 @@ describe("drawerSummary — an envelope door, read by the probe", () => {
       probe: PROBE_HELD,
       own: { kind: "none" },
       presenting: true,
+      words: presentedWords,
     });
     expect(summary?.lines.map((l) => l.text)).toEqual([
-      "Coord's live probe's latest read failed (HTTP 502).",
+      "The latest live reading failed (the service reported an error).",
       RETAINED_LEAD,
     ]);
-    expect(summary?.reading?.envelope?.heading).toBe(RETAINED_ENVELOPE_HEADING);
+    expect(summary?.reading?.envelope?.heading).toBe(
+      "About this reading, as last made"
+    );
     expect(summary?.reading?.asOf).toBe(PROBE_AT);
   });
 

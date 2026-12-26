@@ -13,6 +13,7 @@ import { useUIElement } from "@qontinui/ui-bridge/react";
 import { Button } from "@/components/ui/button";
 import { OperatorOnly, Provenance } from "@/components/presentation";
 import { targetRunnerId, useRunnerTarget } from "@/lib/runner";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import {
   useRunnerApps,
   useRunnerSnapshot,
@@ -123,14 +124,13 @@ function SnapshotSubject({ snap }: { snap: UiBridgeSnapshot }) {
 
 /** What presentation mode shows in the inspector's place. */
 function UiBridgePresented() {
+  const words = useTwinWords();
   return (
     <div
       data-testid="ui-bridge-presented"
       className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground"
     >
-      Operators inspect the interface models behind the UI Bridge app twin here.
-      The app names, page ids and live window captures it shows are not shown in
-      presentation mode; the Twin map carries the app twin&apos;s summary.
+      {words.uiBridgeWithheld}
     </div>
   );
 }

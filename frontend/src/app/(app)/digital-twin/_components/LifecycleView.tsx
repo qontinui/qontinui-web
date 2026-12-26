@@ -5,6 +5,7 @@ import { useUIElement } from "@qontinui/ui-bridge/react";
 import { LensLink, Provenance } from "@/components/presentation";
 import { cn } from "@/lib/utils";
 import { useProbeRead } from "../_hooks/useProbeRead";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import {
   LIFECYCLE_STAGES,
   TWIN_PLANTS,
@@ -20,8 +21,8 @@ import {
   STATUS_STYLES,
   upperFirst,
 } from "../_lib/status-presentation";
-import { FIDELITY_SOURCE } from "../_lib/twin-aspects";
 import type { ResolvedSubspace } from "../_lib/types";
+import type { SegmentKey, TwinWords } from "../_lib/words/types";
 import { UnknownBadge } from "./FidelityFigures";
 import { SubspaceCell } from "./SubspaceCell";
 import { SubspaceDetail } from "./SubspaceDetail";
@@ -36,52 +37,43 @@ import {
  * this operator, probes still in flight (no verdict yet), probes with no
  * reading at all (the probe failed or answered degraded), probes that did
  * not answer, manifest claims, and the roadmap. A served report, a refused
- * sub-space and an unread one are never counted as "not answering".
+ * sub-space and an unread one are never counted as "not answering". Each
+ * one's label is `words.lifecycle.segments`'s.
  */
 const SEGMENTS = [
   {
     key: "live",
-    label: "live-probed, answering",
     className: COUNT_FILLS.live,
   },
   {
     key: "served",
-    label: "live-probed, a report (not graded)",
     className: "bg-violet-500",
   },
   {
     key: "restricted",
-    label: "restricted (not yours to read)",
     className: STATUS_STYLES.restricted.dot,
   },
   {
     key: "pending",
-    label: "probing…",
     className: STATUS_STYLES.probing.dot,
   },
   {
     key: "unknown",
-    label: "live-probed, no reading (UNKNOWN)",
     className: STATUS_STYLES.unknown.dot,
   },
   {
     key: "silent",
-    label: "probed, not answering",
     className: "bg-sky-500",
   },
   {
     key: "claim",
-    label: "built (claim)",
     className: COUNT_FILLS.claim,
   },
   {
     key: "unbuilt",
-    label: "planned / not built",
     className: STATUS_STYLES["not-built"].dot,
   },
-] as const;
-
-type SegmentKey = (typeof SEGMENTS)[number]["key"];
+] as const satisfies readonly { key: SegmentKey; className: string }[];
 
 function segmentValues(c: CoverageCounts): Record<SegmentKey, number> {
   return {
@@ -98,6 +90,7 @@ function segmentValues(c: CoverageCounts): Record<SegmentKey, number> {
 
 /** A proportional bar over every row; the labelled counts carry the meaning. */
 function HonestyBar({ counts }: { counts: CoverageCounts }) {
+  const { segments } = useTwinWords().lifecycle;
   const values = segmentValues(counts);
   return (
     <div
@@ -112,7 +105,7 @@ function HonestyBar({ counts }: { counts: CoverageCounts }) {
                 key={s.key}
                 className={s.className}
                 style={{ width: `${(values[s.key] / counts.total) * 100}%` }}
-                title={`${values[s.key]} ${s.label}`}
+                title={`${values[s.key]} ${segments[s.key]}`}
               />
             )
         )}
@@ -134,6 +127,7 @@ function HonestyLegend({
   restricted: boolean;
   unknown: boolean;
 }) {
+  const { segments } = useTwinWords().lifecycle;
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
       {SEGMENTS.filter(
@@ -144,7 +138,7 @@ function HonestyLegend({
       ).map((s) => (
         <li key={s.key} className="flex items-center gap-1.5">
           <span className={cn("size-2 rounded-full", s.className)} />
-          {s.label}
+          {segments[s.key]}
         </li>
       ))}
     </ul>
@@ -169,6 +163,7 @@ function CountItem({
   /** Why an `"unknown"` count has no reading (its title). */
   reason?: string;
 }) {
+  const { lifecycle: words } = useTwinWords();
   return (
     <div className="flex flex-col">
       {/* dt before dd in the DOM (a valid <dl>); the number reads first. */}
@@ -180,7 +175,7 @@ function CountItem({
           <UnknownBadge title={reason ? `${upperFirst(reason)}.` : undefined} />
         ) : value === "probing" ? (
           <span className="text-xs font-normal text-muted-foreground">
-            probing…
+            {words.probing}
           </span>
         ) : value === "none" ? (
           <span className="font-normal text-muted-foreground">—</span>
@@ -212,21 +207,27 @@ function StageCounts({
   counts: CoverageCounts;
   silence: ProbeSilence | null;
 }) {
+  const { lifecycle: words } = useTwinWords();
+  const claims = (
+    <>
+      <CountItem label={words.segments.claim} value={counts.manifestBuilt} />
+      <CountItem
+        label={words.segments.unbuilt}
+        value={counts.planned + counts.notBuilt}
+      />
+    </>
+  );
   // A stage nothing probes has a live count of 0 whatever the probe did:
   // that zero is the declaration's, not a reading.
   if (silence !== null && counts.probed > 0) {
     return (
       <dl className="grid grid-cols-3 gap-2">
         <CountItem
-          label="live-probed"
+          label={words.liveCount}
           value="unknown"
           reason={silence.reason}
         />
-        <CountItem label="built (claim)" value={counts.manifestBuilt} />
-        <CountItem
-          label="planned / not built"
-          value={counts.planned + counts.notBuilt}
-        />
+        {claims}
       </dl>
     );
   }
@@ -234,15 +235,11 @@ function StageCounts({
   return (
     <dl className="grid grid-cols-3 gap-2">
       <CountItem
-        label="live-probed"
+        label={words.liveCount}
         value={probing ? "probing" : counts.live}
         of={!probing && gradedOf(counts) > 0 ? gradedOf(counts) : undefined}
       />
-      <CountItem label="built (claim)" value={counts.manifestBuilt} />
-      <CountItem
-        label="planned / not built"
-        value={counts.planned + counts.notBuilt}
-      />
+      {claims}
     </dl>
   );
 }
@@ -250,34 +247,33 @@ function StageCounts({
 /** Say in words when nothing at a stage is live-verified. */
 function liveProbeNote(
   counts: CoverageCounts,
-  silence: ProbeSilence | null
+  silence: ProbeSilence | null,
+  { lifecycle: words }: TwinWords
 ): string | null {
-  if (counts.probed === 0) {
-    return "No live probe at this stage — every status here is a manifest claim.";
-  }
+  if (counts.probed === 0) return words.stageNoneProbed;
   // No reading: why, never "no live probe answering" — none was asked.
   if (silence !== null) return `${upperFirst(silence.reason)}.`;
   // While a probe is in flight the live-probed count itself reads "probing…".
   if (counts.pending > 0 || counts.live > 0) return null;
   // A served report beside it does not make a silent verdict probe answer.
-  if (gradedOf(counts) > 0) return "No live probe answering at this stage.";
-  if (counts.served === 0) {
-    return "Every live probe at this stage is restricted for you.";
-  }
-  return null;
+  if (gradedOf(counts) > 0) return words.stageNoneAnswering;
+  return counts.served === 0 ? words.stageRestricted : null;
 }
 
 /** A twin card's live-probe count — in words while it has no verdict yet. */
-function liveProbeSummary(counts: CoverageCounts): string {
-  if (counts.pending > 0) return "probing…";
-  if (counts.probed === 0) return "no live probe";
+function liveProbeSummary(
+  counts: CoverageCounts,
+  { lifecycle: words }: TwinWords
+): string {
+  if (counts.pending > 0) return words.probing;
+  if (counts.probed === 0) return words.twinNoneProbed;
   // Nothing here can answer this operator with a verdict: say why, never "0/0".
   if (gradedOf(counts) === 0) {
     return counts.served > 0
-      ? `${counts.served} served (not graded)`
-      : "all restricted for you";
+      ? words.twinServed(counts.served)
+      : words.twinRestricted;
   }
-  return `${counts.live}/${gradedOf(counts)} live-probed`;
+  return words.twinLive(counts.live, gradedOf(counts));
 }
 
 /**
@@ -294,14 +290,20 @@ function TwinCounts({
   counts: CoverageCounts;
   silence: ProbeSilence | null;
 }) {
-  const claims = `${counts.manifestBuilt} built (claim) · ${counts.planned + counts.notBuilt} planned / not built`;
+  const words = useTwinWords();
+  const claims = words.lifecycle.claims(
+    counts.manifestBuilt,
+    counts.planned + counts.notBuilt
+  );
   const testId = `digital-twin-lifecycle-twin-${plantId}-counts`;
   if (silence !== null && counts.probed > 0) {
     return (
       <div data-testid={testId} data-reading="unknown" className="space-y-1">
         <p className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground">
           <UnknownBadge />
-          <span>live-probed · {claims}</span>
+          <span>
+            {words.lifecycle.liveCountUnknown} · {claims}
+          </span>
         </p>
         <p className="text-[11px] text-muted-foreground">
           {upperFirst(silence.reason)}.
@@ -314,7 +316,7 @@ function TwinCounts({
       data-testid={testId}
       className="text-[11px] tabular-nums text-muted-foreground"
     >
-      {liveProbeSummary(counts)} · {claims}
+      {liveProbeSummary(counts, words)} · {claims}
     </p>
   );
 }
@@ -347,7 +349,8 @@ function StageSection({
     type: "custom",
   });
   const headingId = `${uiId}-heading`;
-  const note = liveProbeNote(counts, silence);
+  const words = useTwinWords();
+  const note = liveProbeNote(counts, silence, words);
 
   return (
     <li>
@@ -388,15 +391,19 @@ function StageSection({
           </div>
 
           <p className="text-xs">
-            <span className="font-medium">Human touchpoint: </span>
+            <span className="font-medium">
+              {words.lifecycle.touchpointHeading}{" "}
+            </span>
             <span className="text-muted-foreground">
-              {stage.humanTouchpoint}
+              {words.lifecycle.touchpoints[stage.id]}
             </span>
           </p>
 
           {stage.consoleLinks.length > 0 && (
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-              <span className="text-muted-foreground">Console:</span>
+              <span className="text-muted-foreground">
+                {words.lifecycle.consoleHeading}
+              </span>
               {stage.consoleLinks.map((link) => (
                 // Plain text while presenting unless the page can be
                 // presented (LensLink): no click leaves the lens.
@@ -406,7 +413,7 @@ function StageSection({
                   className="font-medium text-primary underline-offset-4 hover:underline"
                   textClassName="font-medium"
                 >
-                  {link.label}
+                  {words.lifecycle.consoleLink(link.label)}
                 </LensLink>
               ))}
             </p>
@@ -448,6 +455,7 @@ export function LifecycleView() {
   // Completeness matrix apply too.
   const probe = useProbeRead();
   const { rows } = probe;
+  const words = useTwinWords();
   // The open drawer's sub-space, kept by id so the drawer is handed the
   // probe's CURRENT row for it and moves when the probe does (as in the
   // Completeness matrix): the row object as it was clicked would keep the
@@ -465,7 +473,7 @@ export function LifecycleView() {
   const anyRestricted = rows.some((r) => r.cellStatus === "restricted");
   const anyUnknown = rows.some((r) => r.cellStatus === "unknown");
   // No reading at all: every live count below is UNKNOWN, with why.
-  const silence = probeUnread(probe);
+  const silence = probeUnread(probe, words);
 
   // The whole-view notice only when EVERY probe was refused; a single refused
   // sub-space renders as its own `restricted` cell. Handed the probe so a
@@ -489,15 +497,12 @@ export function LifecycleView() {
             The twin of the software-development process
           </h2>
           <p className="text-xs text-muted-foreground">
-            Three coupled twins observe every stage, from intent to what was
-            learned. Only the live-probed counts come from a probe this page
-            runs; built (claim) counts are what the manifest says is built —
-            claims, not live verdicts.
+            {words.lifecycle.intro}
           </p>
           {/* The live counts' source and age, in presentation mode — UNKNOWN
               ones dated by the attempt that left them so. */}
           <Provenance
-            source={FIDELITY_SOURCE.probe}
+            source={words.sources.probe}
             asOf={silence ? silence.asOf : probe.asOf}
           />
         </div>
@@ -513,7 +518,7 @@ export function LifecycleView() {
                 <div className="space-y-0.5">
                   <span className="text-sm font-medium">{plant.label}</span>
                   <p className="text-xs text-muted-foreground">
-                    {plant.description}
+                    {words.lifecycle.twins[plant.id]}
                   </p>
                 </div>
                 <HonestyBar counts={counts} />

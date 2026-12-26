@@ -10,16 +10,15 @@ import { useUIElement } from "@qontinui/ui-bridge/react";
 import { cn } from "@/lib/utils";
 import { useProbeRead } from "../_hooks/useProbeRead";
 import { useTwinCatalog } from "../_hooks/useTwinCatalog";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import { probeUnread } from "../_lib/probe-read";
 import { summarize, unlistedDeclaredProbes } from "../_lib/resolve";
 import {
   COUNT_FILLS,
-  RESTRICTED_COUNT_MEANING,
   presentStatus,
   upperFirst,
 } from "../_lib/status-presentation";
 import type { ResolvedSubspace } from "../_lib/types";
-import { FIDELITY_SOURCE } from "../_lib/twin-aspects";
 import { UnknownBadge } from "./FidelityFigures";
 import { SubspaceCell } from "./SubspaceCell";
 import { SubspaceDetail } from "./SubspaceDetail";
@@ -28,12 +27,6 @@ import {
   CoordUnreachableBanner,
   TwinAccessRestricted,
 } from "./TwinProbeNotices";
-
-const TIER_LABELS: Record<1 | 2 | 3, string> = {
-  1: "Tier 1 — minimum working set + high-leverage",
-  2: "Tier 2 — situational",
-  3: "Tier 3 — niche / deferred",
-};
 
 function Gauge({
   value,
@@ -62,6 +55,7 @@ function Gauge({
   unknown?: string | null;
   testId: string;
 }) {
+  const words = useTwinWords();
   if (unknown !== null) {
     return (
       <div
@@ -82,7 +76,9 @@ function Gauge({
     <div data-testid={testId} className="flex flex-col gap-1">
       <div className="flex items-baseline gap-2">
         {pending ? (
-          <span className="text-base text-muted-foreground">probing…</span>
+          <span className="text-base text-muted-foreground">
+            {words.matrix.probing}
+          </span>
         ) : (
           <span className="text-2xl font-semibold tabular-nums">
             {value}
@@ -112,6 +108,7 @@ function NotRespondingButton({
   row: ResolvedSubspace;
   onSelect: (row: ResolvedSubspace) => void;
 }) {
+  const words = useTwinWords();
   const id = `digital-twin-not-responding-${row.id}`;
   const { ref } = useUIElement({
     id,
@@ -124,7 +121,7 @@ function NotRespondingButton({
       type="button"
       {...NAVIGATION_ONLY_PROPS}
       data-testid={id}
-      title={presentStatus(row).meaning}
+      title={presentStatus(row, words).meaning}
       onClick={() => onSelect(row)}
       className="flex max-w-full items-center gap-1.5 rounded px-1 text-left text-sm hover:bg-accent/50"
     >
@@ -149,6 +146,7 @@ function NotResponding({
   onSelect: (row: ResolvedSubspace) => void;
 }) {
   const labelId = useId();
+  const { matrix: words } = useTwinWords();
   if (!pending && rows.length === 0) return null;
   return (
     <div
@@ -158,7 +156,8 @@ function NotResponding({
       className="flex max-w-full flex-wrap items-center gap-x-3 text-sm"
     >
       <span id={labelId} className="text-muted-foreground">
-        Not responding:{pending && " probing…"}
+        {words.notResponding}
+        {pending && ` ${words.probing}`}
       </span>
       {!pending &&
         rows.map((row) => (
@@ -177,6 +176,7 @@ function NotResponding({
  */
 export function CoverageMatrix() {
   const { presenting } = usePresentationMode();
+  const words = useTwinWords();
   // The probe joined with coord's declaration of what the twin probes (a row
   // coord declares is live and one it does not is not), with the one rule
   // for when it holds no reading that the Twin map and Lifecycle apply too.
@@ -200,13 +200,19 @@ export function CoverageMatrix() {
   const summary = useMemo(() => summarize(rows), [rows]);
   const unlisted = useMemo(() => unlistedDeclaredProbes(catalog), [catalog]);
   // No reading at all: the live gauge is UNKNOWN, never a count of stand-ins.
-  const silence = probeUnread(probe);
-  // An outsider reads the live count as the whole twin's, so while presenting
-  // it says how many sub-spaces no live probe covers.
+  const silence = probeUnread(probe, words);
+  // An outsider reads the live count as the whole twin's, so their words say
+  // how many parts it leaves out by design.
   const notLive =
-    presenting && silence === null && summary.pending === 0
-      ? `; ${summary.total - summary.snapshotTotal} of ${summary.total} sub-spaces have no live probe here`
+    silence === null && summary.pending === 0
+      ? words.matrix.notReadLive(
+          summary.total - summary.snapshotTotal,
+          summary.total
+        )
       : "";
+  // The presented labels are longer: wrapped, the strip keeps its one row.
+  const labelClassName = presenting ? "max-w-xs leading-4" : undefined;
+  const unlistedLine = words.matrix.unlisted(unlisted);
 
   const tiers: (1 | 2 | 3)[] = [1, 2, 3];
 
@@ -223,7 +229,7 @@ export function CoverageMatrix() {
       <div
         ref={stripRef}
         role="group"
-        aria-label="Live and built counts"
+        aria-label={words.matrix.countsLabel}
         tabIndex={-1}
         data-testid="digital-twin-gauges"
         className="flex flex-wrap items-end gap-x-8 gap-y-2 rounded-lg border border-border bg-card px-4 py-3"
@@ -234,8 +240,8 @@ export function CoverageMatrix() {
           total={summary.graded}
           pending={summary.pending > 0}
           unknown={silence?.reason ?? null}
-          label={`live observers responding (this tenant)${notLive}`}
-          labelClassName={notLive ? "max-w-xs leading-4" : undefined}
+          label={`${words.matrix.live}${notLive}`}
+          labelClassName={labelClassName}
           barClassName={COUNT_FILLS.live}
         />
         {/* A static count over the checked-in manifest — never a probe, so
@@ -244,7 +250,8 @@ export function CoverageMatrix() {
           testId="digital-twin-gauge-built"
           value={summary.built}
           total={summary.total}
-          label="sub-spaces built (manifest claim)"
+          label={words.matrix.built}
+          labelClassName={labelClassName}
           barClassName={COUNT_FILLS.claim}
         />
         {/* No row is served or restricted while the probe holds no
@@ -256,20 +263,20 @@ export function CoverageMatrix() {
             // The refusal's meaning only beside a refusal: with none counted
             // it would explain a number that is not there.
             title={
-              summary.restricted > 0 ? RESTRICTED_COUNT_MEANING : undefined
+              summary.restricted > 0
+                ? words.matrix.restrictedMeaning
+                : undefined
             }
             className="text-xs text-muted-foreground"
           >
-            Also probed, outside the live count: {summary.served} served (a
-            report, not graded) · {summary.restricted} restricted (not yours to
-            read)
+            {words.matrix.outsideCount(summary.served, summary.restricted)}
           </p>
         )}
         {/* The live gauge's source and age: when the answer shown was read,
             or, for an UNKNOWN one, the attempt that left it so. The built
             gauge is the checked-in manifest, so it has no as-of to show. */}
         <Provenance
-          source={FIDELITY_SOURCE.probe}
+          source={words.sources.probe}
           asOf={silence ? silence.asOf : probe.asOf}
           persistent={silence !== null || probe.asOf !== null}
         />
@@ -287,10 +294,9 @@ export function CoverageMatrix() {
           data-testid="digital-twin-unlisted-probes"
           className="rounded-md border border-dashed border-border p-3 text-xs text-muted-foreground"
         >
-          Declared by coord, not in this page&apos;s taxonomy:{" "}
-          <code>{unlisted.join(", ")}</code> — probed by coord&apos;s
-          declaration, but the manifest has no row to show{" "}
-          {unlisted.length === 1 ? "it" : "them"} in.
+          {unlistedLine.before}
+          {unlistedLine.code && <code>{unlistedLine.code}</code>}
+          {unlistedLine.after}
         </p>
       )}
 
@@ -300,7 +306,7 @@ export function CoverageMatrix() {
         return (
           <section key={tier} className="space-y-2">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {TIER_LABELS[tier]}
+              {words.matrix.tiers[tier]}
             </h2>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {tierRows.map((row) => (

@@ -18,6 +18,7 @@ vi.mock("../_hooks/useTwinCatalog", () => ({
       entries: [
         {
           id: "client_telemetry",
+          subspace: "client_telemetry",
           description: "What the clients report about themselves.",
           query_tool: TOOL,
           params: ["window_hours", "surface"],
@@ -53,6 +54,12 @@ describe("TwinCatalog's columns", () => {
     const row = screen.getByTestId("catalog-row-client_telemetry");
     for (const text of [TOOL, "window_hours, surface"]) {
       expect(within(row).getByText(text)).toHaveClass("wrap-anywhere");
+    }
+    // The name and the id beneath it wrap by the cell they stand in.
+    for (const text of ["client telemetry", "client_telemetry"]) {
+      expect(within(row).getByText(text).closest("td")).toHaveClass(
+        "wrap-anywhere"
+      );
     }
     for (const cell of within(row).getAllByRole("cell")) {
       expect(cell).toHaveClass("px-2");

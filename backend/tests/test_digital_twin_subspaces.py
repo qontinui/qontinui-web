@@ -1269,3 +1269,23 @@ class TestDeliveryEndpoint:
             )
         # _proxy_coord_get re-raises coord's >=400 status as an HTTPException.
         assert resp.status_code == 502
+
+
+class TestSubspaceRawEndpoint:
+    """GET /subspace/{id}/raw — the drawer's own read of one sub-space."""
+
+    def test_waits_as_long_as_the_matrix_probe(self):
+        """coord's own reads give up after 5 s and then answer from what they
+        hold. A proxy that also waits 5 s reports 504 just before that answer.
+        """
+        client = TestClient(_build_delivery_app())
+        with patch("app.api.v1.endpoints.operations.httpx.AsyncClient") as MockClient:
+            instance = AsyncMock()
+            instance.get.return_value = _status_response(502)
+            instance.__aenter__ = AsyncMock(return_value=instance)
+            instance.__aexit__ = AsyncMock(return_value=False)
+            MockClient.return_value = instance
+            resp = client.get(f"{API_PREFIX}/subspace/schema/raw")
+        assert resp.status_code == 502
+        assert instance.get.await_args.args[0].endswith("/coord/twin/schema/verdict")
+        assert MockClient.call_args.kwargs["timeout"].read == 8.0
