@@ -52,7 +52,7 @@ def test_blank_host_port_falls_back_to_ci_default(
     )
 
 
-@pytest.mark.parametrize("password", ["p/w", "p#w", "p w"])
+@pytest.mark.parametrize("password", ["p/w", "p#w", "p w", "p[w", "p]w"])
 def test_dsn_with_an_unencoded_password_is_refused_without_showing_it(
     no_overrides: pytest.MonkeyPatch, password: str
 ) -> None:
