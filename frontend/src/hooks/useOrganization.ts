@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import type {
+  Invitation,
   Organization,
   TeamMember,
   MemberRole,
@@ -41,7 +42,7 @@ interface UseOrganizationReturn {
     orgId: string,
     email: string,
     role: MemberRole
-  ) => Promise<void>;
+  ) => Promise<Invitation>;
   getMembers: (orgId: string) => Promise<void>;
   updateMemberRole: (
     orgId: string,
@@ -235,17 +236,23 @@ export function useOrganization(): UseOrganizationReturn {
     orgId: string,
     email: string,
     role: MemberRole
-  ): Promise<void> => {
+  ): Promise<Invitation> => {
     setLoading(true);
     setError(null);
 
     try {
-      await organizationService.inviteMember(orgId, email, role);
+      const invitation = await organizationService.inviteMember(
+        orgId,
+        email,
+        role
+      );
 
       // Reload members
       if (currentOrg && currentOrg.id === orgId) {
         await loadMembers(orgId);
       }
+
+      return invitation;
     } catch (err) {
       console.error("[useOrganization] Failed to invite member:", err);
       setError(err as Error);

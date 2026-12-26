@@ -392,6 +392,7 @@ class SharingService:
         self,
         to_email: str,
         to_name: str,
+        project_id: UUID,
         project_name: str,
         shared_by_name: str,
         permission_level: str,
@@ -402,6 +403,7 @@ class SharingService:
         Args:
             to_email: Recipient email
             to_name: Recipient name
+            project_id: Project the email links to
             project_name: Project name
             shared_by_name: Name of user sharing
             permission_level: Permission level granted
@@ -420,8 +422,10 @@ class SharingService:
                 )
                 return False
 
-            # The page that lists the user's projects; `/projects` has no page.
-            project_url = f"{settings.FRONTEND_URL}/tools/visual-automation"
+            # The query parameter opens the project; `/projects` has no page.
+            project_url = (
+                f"{settings.FRONTEND_URL}/tools/visual-automation?project={project_id}"
+            )
             context = {
                 "recipient_name": safe_display_name(
                     to_name, "there", split_addresses=False

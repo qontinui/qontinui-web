@@ -171,13 +171,11 @@ class OrganizationInvitation(Base):
 
     # Constraints
     UNIQUE(token)
-    UNIQUE(organization_id, email) WHERE accepted_at IS NULL
 ```
 
 **Indexes:**
 - `organization_invitations_token_idx` (token) UNIQUE
 - `organization_invitations_email_idx` (email)
-- `organization_invitations_org_email_idx` (organization_id, email) UNIQUE WHERE accepted_at IS NULL
 
 ## Permission Resolution Algorithm
 
@@ -306,21 +304,24 @@ sequenceDiagram
     Frontend->>Admin: Show form (email, role)
     Admin->>Frontend: Submit (email, MEMBER)
 
-    Frontend->>API: POST /api/v1/organizations/{id}/invite
+    Frontend->>API: POST /api/v1/organizations/{id}/invitations
     API->>API: Check Admin has ADMIN or OWNER role
     API->>DB: Check if user already member
 
     alt User is already member
-        API-->>Frontend: 400 Bad Request
+        API-->>Frontend: 409 Conflict
         Frontend-->>Admin: Error: Already a member
     else User not member
-        API->>API: Generate secure token<br/>secrets.token_urlsafe(32)
-        API->>DB: INSERT INTO organization_invitations<br/>(token, expires_at = now + 7 days)
-        DB-->>API: invitation created
+        alt Address has an unaccepted invitation
+            API->>DB: UPDATE it: role, inviter, expires_at<br/>(the token is kept)
+        else No invitation
+            API->>API: Generate secure token<br/>secrets.token_urlsafe(32)
+            API->>DB: INSERT INTO organization_invitations<br/>(token, expires_at = now + 7 days)
+        end
+        DB-->>API: invitation stored
 
         API->>Email: Send invitation email with link<br/>/invitations/accept?token={token}
-        API->>AuditLog: Log invitation_sent
-        API-->>Frontend: 201 Created
+        API-->>Frontend: 201 Created + email_sent
         Frontend-->>Admin: Success message
 
         Email-->>Invitee: Invitation email received
@@ -332,37 +333,32 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     Start([User clicks invitation link]) --> LoadPage[Frontend loads<br/>/invitations/accept?token=xxx]
-    LoadPage --> FetchInvite[API: GET /invitations/{token}]
-
-    FetchInvite --> ValidToken{Token valid<br/>and not expired?}
-    ValidToken -->|No| ShowError[Show error:<br/>Invalid or expired invitation]
-    ValidToken -->|Yes| CheckUser{User logged in?}
+    LoadPage --> CheckUser{User logged in?}
 
     CheckUser -->|No| RedirectLogin[Redirect to<br/>/login?redirect=/invitations/accept?token=xxx]
-    CheckUser -->|Yes| ShowInvite[Display invitation details:<br/>Organization name, Role]
+    CheckUser -->|Yes| FetchInvite[API: POST /organizations/invitations/preview<br/>token in the body]
+
+    FetchInvite --> ValidToken{Sent to this user<br/>and pending?}
+    ValidToken -->|No| ShowError[Show error:<br/>Unknown, used or expired invitation]
+    ValidToken -->|Yes| ShowInvite[Display invitation details:<br/>Organization name, Role]
 
     ShowInvite --> UserAction{User decision}
-    UserAction -->|Decline| DeclineAPI[API: POST /invitations/{token}/decline]
+    UserAction -->|Decline| DeclineAPI[API: POST /organizations/invitations/decline]
     DeclineAPI --> DeleteInvite[DELETE invitation record]
     DeleteInvite --> ShowDeclined[Show: Invitation declined]
 
-    UserAction -->|Accept| AcceptAPI[API: POST /invitations/{token}/accept]
-    AcceptAPI --> BeginTx[BEGIN TRANSACTION]
-    BeginTx --> CheckDuplicate{User already<br/>member?}
+    UserAction -->|Accept| AcceptAPI[API: POST /organizations/invitations/accept]
+    AcceptAPI --> CheckDuplicate{User already<br/>member?}
 
-    CheckDuplicate -->|Yes| Rollback[ROLLBACK]
-    Rollback --> ErrorDuplicate[Error: Already a member]
+    CheckDuplicate -->|Yes, role unchanged| UpdateInvite
 
     CheckDuplicate -->|No| InsertMember[INSERT INTO team_members<br/>user_id, organization_id, role]
     InsertMember --> UpdateInvite[UPDATE organization_invitations<br/>SET accepted_at = NOW]
-    UpdateInvite --> Commit[COMMIT]
-    Commit --> AuditLog[Log membership_added]
-    AuditLog --> Success[Show success message]
+    UpdateInvite --> Success[Show success message]
     Success --> RedirectOrg[Redirect to organization page]
 
     style ShowError fill:#F44336,color:#fff
     style Success fill:#4CAF50,color:#fff
-    style ErrorDuplicate fill:#F44336,color:#fff
 ```
 
 ## Project Sharing Flow
@@ -665,17 +661,19 @@ graph TB
 | GET | `/api/v1/organizations/{id}/members` | MEMBER+ | List members |
 | PUT | `/api/v1/organizations/{id}/members/{user_id}` | ADMIN+ | Update member role |
 | DELETE | `/api/v1/organizations/{id}/members/{user_id}` | ADMIN+ or SELF | Remove member |
-| POST | `/api/v1/organizations/{id}/invite` | ADMIN+ | Send invitation |
-| GET | `/api/v1/organizations/{id}/invitations` | ADMIN+ | List pending invitations |
+| POST | `/api/v1/organizations/{id}/invitations` | ADMIN+ | Send an invitation, or renew and re-send an unaccepted one |
+| GET | `/api/v1/organizations/{id}/invitations` | ADMIN+ | List invitations |
 | DELETE | `/api/v1/organizations/{id}/invitations/{invite_id}` | ADMIN+ | Revoke invitation |
 
 ### Invitation Management
 
 | Method | Endpoint | Permission Required | Description |
 |--------|----------|---------------------|-------------|
-| GET | `/api/v1/invitations/{token}` | Public | Get invitation details |
-| POST | `/api/v1/invitations/{token}/accept` | Authenticated | Accept invitation |
-| POST | `/api/v1/invitations/{token}/decline` | Authenticated | Decline invitation |
+| POST | `/api/v1/organizations/invitations/preview` | Authenticated, invited address | Get invitation details |
+| POST | `/api/v1/organizations/invitations/accept` | Authenticated, invited address | Accept invitation |
+| POST | `/api/v1/organizations/invitations/decline` | Authenticated, invited address | Decline invitation |
+
+The token is sent in the request body as `{"token": "..."}`, never in the URL.
 
 ### Project Sharing
 

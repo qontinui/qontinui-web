@@ -5,9 +5,10 @@ Provides async CRUD operations for organization-related models.
 """
 
 from datetime import UTC, datetime, timedelta
+from typing import cast
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -130,12 +131,14 @@ class TeamMemberRepository:
     ) -> TeamMember | None:
         """Get user's membership in organization."""
         result = await db.execute(
-            select(TeamMember).filter(
+            select(TeamMember)
+            .filter(
                 and_(
                     TeamMember.organization_id == org_id,
                     TeamMember.user_id == user_id,
                 )
             )
+            .options(joinedload(TeamMember.user))
         )
         return result.scalar_one_or_none()
 
@@ -179,6 +182,21 @@ class TeamMemberRepository:
         )
         return result.scalar() or 0
 
+    async def get_membership_by_email(
+        self, db: AsyncSession, org_id: UUID, email: str
+    ) -> TeamMember | None:
+        """The membership of the user with this address, compared in any case."""
+        result = await db.execute(
+            select(TeamMember)
+            .join(User, User.id == TeamMember.user_id)  # type: ignore[arg-type]
+            .where(
+                TeamMember.organization_id == org_id,
+                func.lower(User.email) == email.lower(),
+            )
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def add_member(
         self,
         db: AsyncSession,
@@ -196,7 +214,7 @@ class TeamMemberRepository:
         )
         db.add(member)
         await db.commit()
-        await db.refresh(member)
+        await _refresh_with_user(db, member)
         return member
 
     async def update_member(
@@ -209,7 +227,7 @@ class TeamMemberRepository:
         for field, value in update_data.items():
             setattr(member, field, value)
         await db.commit()
-        await db.refresh(member)
+        await _refresh_with_user(db, member)
         return member
 
     async def remove_member(self, db: AsyncSession, member: TeamMember) -> None:
@@ -218,16 +236,31 @@ class TeamMemberRepository:
         await db.commit()
 
 
+async def _refresh_with_user(db: AsyncSession, member: TeamMember) -> None:
+    """Reload the row and its ``user``, which responses read.
+
+    A lazy load outside the session's greenlet raises, and here it is never
+    answered from the identity map: the two id columns have different types.
+    """
+    await db.refresh(member)
+    await db.refresh(member, ["user"])
+
+
 class InvitationRepository:
     """Repository for OrganizationInvitation CRUD operations."""
 
     async def get_by_token(
-        self, db: AsyncSession, token: str
+        self, db: AsyncSession, token: str, *, for_update: bool = False
     ) -> OrganizationInvitation | None:
-        """Get invitation by token."""
-        result = await db.execute(
-            select(OrganizationInvitation).filter(OrganizationInvitation.token == token)
+        """Get invitation by token, locking its row when ``for_update``."""
+        statement = (
+            select(OrganizationInvitation)
+            .filter(OrganizationInvitation.token == token)
+            .options(joinedload(OrganizationInvitation.inviter))
         )
+        if for_update:
+            statement = statement.with_for_update(of=OrganizationInvitation)
+        result = await db.execute(statement)
         return result.scalar_one_or_none()
 
     async def get_pending_by_email(
@@ -236,15 +269,39 @@ class InvitationRepository:
         org_id: UUID,
         email: str,
     ) -> OrganizationInvitation | None:
-        """Get pending invitation for email in organization."""
+        """The newest unaccepted invitation for an address, expired or not.
+
+        Its row is locked, so that it cannot be answered while it is renewed.
+
+        Case-insensitive: rows written before addresses were normalized may
+        hold any case, and nothing in the schema stops there being several.
+        """
         result = await db.execute(
-            select(OrganizationInvitation).filter(
+            select(OrganizationInvitation)
+            .filter(
                 and_(
                     OrganizationInvitation.organization_id == org_id,
-                    OrganizationInvitation.email == email,
+                    func.lower(OrganizationInvitation.email) == email.lower(),
                     OrganizationInvitation.accepted_at.is_(None),
                 )
             )
+            .order_by(OrganizationInvitation.created_at.desc())
+            .limit(1)
+            .with_for_update()
+        )
+        return result.scalar_one_or_none()
+
+    async def get_by_id(
+        self, db: AsyncSession, org_id: UUID, invitation_id: UUID
+    ) -> OrganizationInvitation | None:
+        """Lock and get an invitation, only within the given organization."""
+        result = await db.execute(
+            select(OrganizationInvitation)
+            .filter(
+                OrganizationInvitation.id == invitation_id,
+                OrganizationInvitation.organization_id == org_id,
+            )
+            .with_for_update()
         )
         return result.scalar_one_or_none()
 
@@ -287,6 +344,56 @@ class InvitationRepository:
         await db.commit()
         await db.refresh(invitation)
         return invitation
+
+    async def renew(
+        self,
+        db: AsyncSession,
+        invitation: OrganizationInvitation,
+        role: str,
+        invited_by: UUID,
+    ) -> OrganizationInvitation:
+        """Re-issue an unaccepted invitation, keeping its token.
+
+        The link in the first email keeps working. Any other unaccepted row for
+        the address is deleted, so an older link cannot still grant an older role.
+        """
+        email = cast(str, invitation.email).strip().lower()
+        await db.execute(
+            delete(OrganizationInvitation).where(
+                OrganizationInvitation.organization_id == invitation.organization_id,
+                func.lower(OrganizationInvitation.email) == email,
+                OrganizationInvitation.accepted_at.is_(None),
+                OrganizationInvitation.id != invitation.id,
+            )
+        )
+        invitation.email = email  # type: ignore[assignment]
+        invitation.role = role  # type: ignore[assignment]
+        invitation.invited_by = invited_by  # type: ignore[assignment]
+        invitation.expires_at = OrganizationInvitation.default_expiry()  # type: ignore[assignment]
+        await db.commit()
+        return invitation
+
+    async def delete(
+        self, db: AsyncSession, invitation: OrganizationInvitation
+    ) -> None:
+        """Delete an invitation; its link stops working."""
+        await db.delete(invitation)
+        await db.commit()
+
+    async def accept(
+        self, db: AsyncSession, invitation: OrganizationInvitation, user_id: UUID
+    ) -> TeamMember:
+        """Add the member and spend the invitation, in one commit."""
+        member = TeamMember(
+            organization_id=invitation.organization_id,
+            user_id=user_id,
+            role=invitation.role,
+            invited_by=invitation.invited_by,
+        )
+        db.add(member)
+        await self.mark_accepted(db, invitation)
+        await _refresh_with_user(db, member)
+        return member
 
     async def mark_accepted(
         self, db: AsyncSession, invitation: OrganizationInvitation

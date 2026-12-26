@@ -10,11 +10,39 @@
 
 import type {
   Invitation,
-  InvitationCreate,
   TeamMember,
   Organization,
 } from "@/types/collaboration";
 import { httpClient } from "@/services/service-factory";
+
+/**
+ * POST an invitation token. It goes in the body, not the path: the token is a
+ * credential, and a URL is written to access logs.
+ */
+async function postInvitationToken(
+  action: "preview" | "accept" | "decline",
+  token: string,
+  fallbackMessage: string
+): Promise<Response> {
+  const response = await httpClient.fetch(
+    `/api/v1/organizations/invitations/${action}`,
+    {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }
+  );
+
+  if (!response.ok) {
+    const error: { message?: unknown } | null = await response
+      .json()
+      .catch(() => null);
+    throw new Error(
+      typeof error?.message === "string" ? error.message : fallbackMessage
+    );
+  }
+
+  return response;
+}
 
 /**
  * List all organizations the current user belongs to
@@ -30,63 +58,16 @@ export async function listOrganizations(): Promise<Organization[]> {
 }
 
 /**
- * Send an invitation to join an organization
- */
-export async function inviteMember(
-  organizationId: string,
-  data: InvitationCreate
-): Promise<Invitation> {
-  const response = await httpClient.fetch(
-    `/api/v1/organizations/${organizationId}/members/invite`,
-    {
-      method: "POST",
-      body: JSON.stringify(data),
-    }
-  );
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || "Failed to send invitation");
-  }
-
-  return response.json();
-}
-
-/**
- * Get all pending invitations for an organization
- */
-export async function getInvitations(
-  organizationId: string
-): Promise<Invitation[]> {
-  const response = await httpClient.fetch(
-    `/api/v1/organizations/${organizationId}/invitations`
-  );
-
-  if (!response.ok) {
-    throw new Error("Failed to get invitations");
-  }
-
-  return response.json();
-}
-
-/**
  * Accept an invitation using the token from email link
  */
 export async function acceptInvitation(
   token: string
 ): Promise<{ organization: Organization }> {
-  const response = await httpClient.fetch(
-    `/api/v1/organizations/invitations/${token}/accept`,
-    {
-      method: "POST",
-    }
+  const response = await postInvitationToken(
+    "accept",
+    token,
+    "Failed to accept invitation"
   );
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || "Failed to accept invitation");
-  }
-
   return response.json();
 }
 
@@ -96,56 +77,11 @@ export async function acceptInvitation(
 export async function getInvitationDetails(
   token: string
 ): Promise<Invitation & { organization: Organization }> {
-  const response = await httpClient.fetch(
-    `/api/v1/organizations/invitations/${token}`
+  const response = await postInvitationToken(
+    "preview",
+    token,
+    "Failed to get invitation details"
   );
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || "Failed to get invitation details");
-  }
-
-  return response.json();
-}
-
-/**
- * Cancel/delete a pending invitation
- */
-export async function cancelInvitation(
-  organizationId: string,
-  invitationId: string
-): Promise<void> {
-  const response = await httpClient.fetch(
-    `/api/v1/organizations/${organizationId}/invitations/${invitationId}`,
-    {
-      method: "DELETE",
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error("Failed to cancel invitation");
-  }
-}
-
-/**
- * Resend an invitation email
- */
-export async function resendInvitation(
-  organizationId: string,
-  invitationId: string
-): Promise<Invitation> {
-  const response = await httpClient.fetch(
-    `/api/v1/organizations/${organizationId}/invitations/${invitationId}/resend`,
-    {
-      method: "POST",
-    }
-  );
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || "Failed to resend invitation");
-  }
-
   return response.json();
 }
 
@@ -153,17 +89,7 @@ export async function resendInvitation(
  * Decline an invitation
  */
 export async function declineInvitation(token: string): Promise<void> {
-  const response = await httpClient.fetch(
-    `/api/v1/organizations/invitations/${token}/decline`,
-    {
-      method: "POST",
-    }
-  );
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || "Failed to decline invitation");
-  }
+  await postInvitationToken("decline", token, "Failed to decline invitation");
 }
 
 /**

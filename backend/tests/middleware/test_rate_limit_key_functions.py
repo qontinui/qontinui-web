@@ -707,6 +707,7 @@ def _limit_mismatches(
     credential_keys: dict[object, set[str]] = {
         get_user_identifier: {"cookie_or_bearer"},
         get_authorization_identifier: {"cookie_or_bearer"},
+        rate_limit.get_signed_in_user_identifier: {"cookie_or_bearer"},
     }
     device_key = getattr(rate_limit, "get_device_bearer_identifier", None)
     if device_key is not None:

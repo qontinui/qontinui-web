@@ -60,6 +60,8 @@ export interface Invitation {
   expires_at: string;
   token: string;
   status: "pending" | "accepted" | "expired" | "revoked";
+  /** Whether the email went out; null or absent when the response sent none. */
+  email_sent?: boolean | null;
 }
 
 export interface InvitationCreate {

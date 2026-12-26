@@ -32646,7 +32646,7 @@
         "type": "object"
       },
       "InvitationAccept": {
-        "description": "Schema for accepting an invitation.",
+        "description": "An invitation token, as the preview, accept and decline routes take it.\n\nIt travels in the body because it is a credential: a URL is written to\naccess logs and browser history.",
         "properties": {
           "token": {
             "description": "Invitation token from email",
@@ -32658,6 +32658,124 @@
           "token"
         ],
         "title": "InvitationAccept",
+        "type": "object"
+      },
+      "InvitationAcceptResponse": {
+        "description": "The new membership, and the organization it is in.",
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Member avatar URL",
+            "title": "Avatar Url"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Member email",
+            "title": "Email"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Member full name",
+            "title": "Full Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invited_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By"
+          },
+          "joined_at": {
+            "title": "Joined At",
+            "type": "string"
+          },
+          "last_active_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active At"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/OrganizationResponse"
+          },
+          "organization_id": {
+            "format": "uuid",
+            "title": "Organization Id",
+            "type": "string"
+          },
+          "permissions": {
+            "additionalProperties": true,
+            "title": "Permissions",
+            "type": "object"
+          },
+          "role": {
+            "description": "Member role: owner, admin, member, viewer, helper",
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Member username",
+            "title": "Username"
+          }
+        },
+        "required": [
+          "role",
+          "id",
+          "organization_id",
+          "user_id",
+          "joined_at",
+          "organization"
+        ],
+        "title": "InvitationAcceptResponse",
         "type": "object"
       },
       "InvitationCreate": {
@@ -32680,6 +32798,152 @@
           "email"
         ],
         "title": "InvitationCreate",
+        "type": "object"
+      },
+      "InvitationPreviewResponse": {
+        "description": "What the invited person sees before answering an invitation.",
+        "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "description": "Email address to invite",
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "email_sent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the invitation email was handed to the mail service. Null on a response that sent no email.",
+            "title": "Email Sent"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invited_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By"
+          },
+          "inviter_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Email of inviter",
+            "title": "Inviter Email"
+          },
+          "inviter_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Username of inviter",
+            "title": "Inviter Username"
+          },
+          "is_accepted": {
+            "description": "Whether invitation was accepted",
+            "title": "Is Accepted",
+            "type": "boolean"
+          },
+          "is_expired": {
+            "description": "Whether invitation has expired",
+            "title": "Is Expired",
+            "type": "boolean"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/OrganizationResponse"
+          },
+          "organization_id": {
+            "format": "uuid",
+            "title": "Organization Id",
+            "type": "string"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Organization name",
+            "title": "Organization Name"
+          },
+          "role": {
+            "default": "member",
+            "description": "Role to assign: admin, member, viewer, helper",
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "accepted",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "id",
+          "organization_id",
+          "token",
+          "expires_at",
+          "created_at",
+          "is_expired",
+          "is_accepted",
+          "status",
+          "organization"
+        ],
+        "title": "InvitationPreviewResponse",
         "type": "object"
       },
       "InvitationResponse": {
@@ -32705,6 +32969,18 @@
             "format": "email",
             "title": "Email",
             "type": "string"
+          },
+          "email_sent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the invitation email was handed to the mail service. Null on a response that sent no email.",
+            "title": "Email Sent"
           },
           "expires_at": {
             "title": "Expires At",
@@ -127015,6 +127291,93 @@
         ]
       }
     },
+    "/api/v1/organizations/invitations/decline": {
+      "post": {
+        "description": "Decline an invitation, expired or not. Its row is deleted.",
+        "operationId": "api_v1_organizations_invitations_decline_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Decline Invitation",
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
+    "/api/v1/organizations/invitations/preview": {
+      "post": {
+        "description": "Show the invited person their invitation, whatever state it is in.",
+        "operationId": "api_v1_organizations_invitations_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Preview Invitation",
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
     "/api/v1/organizations/{organization_id}": {
       "delete": {
         "description": "Delete organization (owner only).",
@@ -127289,6 +127652,58 @@
           }
         ],
         "summary": "Create Invitation",
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organization_id}/invitations/{invitation_id}": {
+      "delete": {
+        "description": "Cancel an invitation nobody has accepted. Requires admin role.",
+        "operationId": "api_v1_organizations_organization_id_invitations_invitation_id_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Cancel Invitation",
         "tags": [
           "organizations"
         ]

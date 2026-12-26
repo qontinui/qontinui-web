@@ -18,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import UUID
 
 import pytest
 import yaml
@@ -102,6 +103,9 @@ async def _send_invitation(service: SharingService, name: str = "Acme Ops") -> b
     return await service.send_invitation_email(invitation, organization)
 
 
+PROJECT_ID = UUID("7d9f3f5e-2b60-4c55-9a51-0d1a8f1f3c11")
+
+
 async def _send_share(
     service: SharingService,
     name: str = "Checkout Flow",
@@ -111,6 +115,7 @@ async def _send_share(
     return await service.send_project_share_email(
         to_email="recipient@example.com",
         to_name=to_name,
+        project_id=PROJECT_ID,
         project_name=name,
         shared_by_name=shared_by_name,
         permission_level="edit",
@@ -152,7 +157,7 @@ class TestEachSenderSendsItsContent:
         assert await _send_share(service) is True
 
         kwargs = send_email.await_args.kwargs
-        url = f"{settings.FRONTEND_URL}/tools/visual-automation"
+        url = f"{settings.FRONTEND_URL}/tools/visual-automation?project={PROJECT_ID}"
         assert kwargs["to_email"] == "recipient@example.com"
         assert kwargs["subject"] == "A project has been shared with you on Qontinui"
         for part in (kwargs["html_body"], kwargs["text_body"]):

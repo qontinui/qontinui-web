@@ -73,7 +73,7 @@ class CollaborationNotifications:
             "project_id": str(project_id),
             "project_name": project_name,
             "permission_level": permission_level,
-            "deep_link": "/tools/visual-automation",
+            "deep_link": f"/tools/visual-automation?project={project_id}",
         }
 
         return await self.create_notification(  # type: ignore[attr-defined, no-any-return]

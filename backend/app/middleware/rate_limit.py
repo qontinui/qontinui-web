@@ -271,6 +271,27 @@ def get_user_identifier(request: Request) -> str:
 get_authorization_identifier = get_user_identifier
 
 
+#: The ``request.state`` attribute :func:`get_signed_in_user_identifier` reads.
+RATE_LIMIT_USER_STATE = "rate_limit_user_id"
+
+
+def get_signed_in_user_identifier(request: Request) -> str:
+    """Per-USER bucket, however many tokens the user signs in with.
+
+    For a route whose limit bounds what one person can do to others, such as
+    sending email, where :func:`get_user_identifier`'s bucket per token would
+    give each new login another allowance. A key function sees only the raw
+    request, so the route's auth dependency must put the authenticated user's
+    id in ``request.state`` under :data:`RATE_LIMIT_USER_STATE`. Without it the
+    key is :func:`get_user_identifier`'s.
+
+    **Do not rename the ``request`` parameter** (see
+    :func:`get_user_identifier`).
+    """
+    user_id = getattr(request.state, RATE_LIMIT_USER_STATE, None)
+    return f"user:{user_id}" if user_id else get_user_identifier(request)
+
+
 def get_device_bearer_identifier(request: Request) -> str:
     """Per-DEVICE bucket for routes authenticated by an ``HTTPBearer`` device
     token (``app.api.deps.get_authenticated_device`` and its siblings).
@@ -330,7 +351,7 @@ limiter = Limiter(
 
 # Per-caller limiter: keyed on the bearer digest, else the peer (see
 # ``get_user_identifier``). It does not key on the user id, so two logins of
-# one user are two buckets.
+# one user are two buckets, unless a route names ``get_signed_in_user_identifier``.
 # Note: headers_enabled=False because slowapi has issues injecting headers
 # when endpoints return non-Response objects (e.g., Pydantic models/lists)
 user_limiter = Limiter(

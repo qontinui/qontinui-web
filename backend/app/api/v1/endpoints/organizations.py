@@ -12,8 +12,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
+from app.core.config import settings
 from app.middleware.error_handler import forbidden_error, not_found_error
-from app.models.organization import TeamRole
+from app.middleware.rate_limit import (
+    RATE_LIMIT_USER_STATE,
+    get_signed_in_user_identifier,
+    user_limiter,
+)
+from app.models.organization import Organization, OrganizationInvitation, TeamRole
 from app.models.user import User
 from app.repositories.organization import (
     invitation_repo,
@@ -23,7 +29,9 @@ from app.repositories.organization import (
 )
 from app.schemas.collaboration import (
     InvitationAccept,
+    InvitationAcceptResponse,
     InvitationCreate,
+    InvitationPreviewResponse,
     InvitationResponse,
     OrganizationCreate,
     OrganizationResponse,
@@ -33,6 +41,7 @@ from app.schemas.collaboration import (
     TeamMemberResponse,
     TeamMemberUpdate,
 )
+from app.services.collaboration_service import collaboration_service
 from app.services.coord_helper_provisioning import provision_coord_helper_role
 from app.services.organization_service import organization_service
 from app.services.permissions.organization_access import (
@@ -43,6 +52,25 @@ from app.services.permissions.organization_access import (
 logger = structlog.get_logger(__name__)
 
 router = APIRouter()
+
+#: Each create sends an email to an address the caller typed, so an unbounded
+#: caller could mail anyone from our domain. ``shared_limit`` with a scope:
+#: ``limit`` buckets per URL, which would give every organization its own.
+INVITATION_RATE_LIMIT = "30 per hour"
+
+
+async def _invitation_sender(
+    request: Request, current_user: User = Depends(get_current_active_user_async)
+) -> User:
+    """The signed-in user, named to the limiter: a bucket per token would give
+    a caller who signs in again another allowance of emails."""
+    setattr(request.state, RATE_LIMIT_USER_STATE, current_user.id)
+    return current_user
+
+
+def _rate_limiting_disabled() -> bool:
+    """``user_limiter`` does not read ``RATE_LIMIT_ENABLED`` itself."""
+    return not settings.RATE_LIMIT_ENABLED
 
 
 # ============================================================================
@@ -300,35 +328,66 @@ async def remove_team_member(
     response_model=InvitationResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@user_limiter.shared_limit(
+    INVITATION_RATE_LIMIT,
+    scope="organization_invitations",
+    key_func=get_signed_in_user_identifier,
+    exempt_when=_rate_limiting_disabled,
+)
 async def create_invitation(
     *,
+    request: Request,
     db: AsyncSession = Depends(get_async_db),
     organization_id: UUID,
     invitation_in: InvitationCreate,
-    current_user: User = Depends(get_current_active_user_async),
+    current_user: User = Depends(_invitation_sender),
 ) -> Any:
-    """Create an invitation. Requires admin role."""
+    """Invite an address and email it the link. Requires admin role.
+
+    Inviting an address that already has an unaccepted invitation renews it and
+    sends the email again. A failed send keeps the invitation and answers
+    ``email_sent: false``, so the caller can send it again the same way.
+    """
     if not await can_user_manage_organization(
         db, current_user.id, organization_id, TeamRole.ADMIN
     ):
         raise forbidden_error("Admin role required to send invitations")
+    org = await organization_repo.get_by_id(db, organization_id)
+    if not org:
+        raise not_found_error("Organization")
+    if await team_member_repo.get_membership_by_email(
+        db, organization_id, invitation_in.email
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"error": "ALREADY_MEMBER", "message": "User is already a member"},
+        )
     pending = await invitation_repo.get_pending_by_email(
         db, organization_id, invitation_in.email
     )
     if pending:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "error": "INVITATION_PENDING",
-                "message": "An invitation is already pending for this email",
-            },
+        invitation = await invitation_repo.renew(
+            db, pending, invitation_in.role, current_user.id
         )
-    org = await organization_repo.get_by_id(db, organization_id)
-    invitation = await invitation_repo.create(
-        db, organization_id, invitation_in.email, invitation_in.role, current_user.id
+    else:
+        invitation = await invitation_repo.create(
+            db,
+            organization_id,
+            invitation_in.email,
+            invitation_in.role,
+            current_user.id,
+        )
+    email_sent = await collaboration_service.send_invitation_email(invitation, org)
+    logger.info(
+        "invitation_renewed" if pending else "invitation_created",
+        org_id=organization_id,
+        invitation_id=invitation.id,
+        email_sent=email_sent,
     )
-    logger.info("invitation_created", org_id=organization_id, email=invitation_in.email)
-    return _invitation_response(invitation, org, current_user)
+    return {
+        **_invitation_response(invitation, org, current_user),
+        "email_sent": email_sent,
+    }
 
 
 @router.get("/{organization_id}/invitations", response_model=list[InvitationResponse])
@@ -352,7 +411,87 @@ async def list_invitations(
     return [_invitation_response(inv, org) for inv in invitations]
 
 
-@router.post("/invitations/accept", response_model=TeamMemberResponse)
+@router.delete(
+    "/{organization_id}/invitations/{invitation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def cancel_invitation(
+    *,
+    db: AsyncSession = Depends(get_async_db),
+    organization_id: UUID,
+    invitation_id: UUID,
+    current_user: User = Depends(get_current_active_user_async),
+) -> None:
+    """Cancel an invitation nobody has accepted. Requires admin role."""
+    if not await can_user_manage_organization(
+        db, current_user.id, organization_id, TeamRole.ADMIN
+    ):
+        raise forbidden_error("Admin role required to cancel invitations")
+    invitation = await invitation_repo.get_by_id(db, organization_id, invitation_id)
+    if not invitation:
+        raise not_found_error("Invitation")
+    if invitation.is_accepted:
+        raise _invitation_used_error()
+    await invitation_repo.delete(db, invitation)
+    logger.info(
+        "invitation_cancelled",
+        org_id=organization_id,
+        invitation_id=invitation_id,
+        by=current_user.id,
+    )
+
+
+@router.post("/invitations/preview", response_model=InvitationPreviewResponse)
+async def preview_invitation(
+    *,
+    db: AsyncSession = Depends(get_async_db),
+    invitation_in: InvitationAccept,
+    current_user: User = Depends(get_current_active_user_async),
+) -> Any:
+    """Show the invited person their invitation, whatever state it is in."""
+    invitation = await _get_own_invitation(db, invitation_in.token, current_user)
+    org = await _get_invitation_organization(db, invitation)
+    if invitation.is_accepted:
+        invitation_status = "accepted"
+    elif invitation.is_expired:
+        invitation_status = "expired"
+    else:
+        invitation_status = "pending"
+    return {
+        **_invitation_response(invitation, org),
+        "status": invitation_status,
+        "organization": {
+            **_org_response(
+                org, await team_member_repo.count_members(db, cast(UUID, org.id))
+            ),
+            # For members only, and the reader is not one yet.
+            "settings": {},
+        },
+    }
+
+
+@router.post("/invitations/decline", status_code=status.HTTP_204_NO_CONTENT)
+async def decline_invitation(
+    *,
+    db: AsyncSession = Depends(get_async_db),
+    invitation_in: InvitationAccept,
+    current_user: User = Depends(get_current_active_user_async),
+) -> None:
+    """Decline an invitation, expired or not. Its row is deleted."""
+    invitation = await _get_own_invitation(
+        db, invitation_in.token, current_user, for_update=True
+    )
+    if invitation.is_accepted:
+        raise _invitation_used_error()
+    await invitation_repo.delete(db, invitation)
+    logger.info(
+        "invitation_declined",
+        org_id=invitation.organization_id,
+        user_id=current_user.id,
+    )
+
+
+@router.post("/invitations/accept", response_model=InvitationAcceptResponse)
 async def accept_invitation(
     *,
     request: Request,
@@ -367,9 +506,11 @@ async def accept_invitation(
     see ``app.services.coord_helper_provisioning`` for what can and cannot
     succeed today. Provisioning never blocks acceptance.
     """
-    invitation = await invitation_repo.get_by_token(db, invitation_accept.token)
-    if not invitation:
-        raise not_found_error("Invitation")
+    invitation = await _get_own_invitation(
+        db, invitation_accept.token, current_user, for_update=True
+    )
+    if invitation.is_accepted:
+        raise _invitation_used_error()
     if invitation.is_expired:
         raise HTTPException(
             status_code=status.HTTP_410_GONE,
@@ -378,29 +519,13 @@ async def accept_invitation(
                 "message": "This invitation has expired",
             },
         )
-    if invitation.is_accepted:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "error": "INVITATION_USED",
-                "message": "This invitation has already been accepted",
-            },
-        )
-    if invitation.email != current_user.email:
-        raise forbidden_error("This invitation was sent to a different email address")
+    org = await _get_invitation_organization(db, invitation)
     inv_org_id = cast(UUID, invitation.organization_id)
     existing = await team_member_repo.get_membership(db, inv_org_id, current_user.id)
     if existing:
         await invitation_repo.mark_accepted(db, invitation)
-        return _member_response(existing)
-    member = await team_member_repo.add_member(
-        db,
-        inv_org_id,
-        current_user.id,
-        cast(str, invitation.role),
-        invited_by=cast(UUID | None, invitation.invited_by),
-    )
-    await invitation_repo.mark_accepted(db, invitation)
+        return await _accept_response(db, existing, org)
+    member = await invitation_repo.accept(db, invitation, current_user.id)
     logger.info(
         "invitation_accepted",
         org_id=invitation.organization_id,
@@ -416,7 +541,7 @@ async def accept_invitation(
             user_id=current_user.id,
             outcome=outcome,
         )
-    return _member_response(member)
+    return await _accept_response(db, member, org)
 
 
 # ============================================================================
@@ -448,6 +573,51 @@ async def get_organization_statistics(
 # ============================================================================
 # Helpers
 # ============================================================================
+
+
+def _invitation_used_error() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "error": "INVITATION_USED",
+            "message": "This invitation has already been accepted",
+        },
+    )
+
+
+async def _get_own_invitation(
+    db: AsyncSession, token: str, current_user: User, *, for_update: bool = False
+) -> OrganizationInvitation:
+    """The invitation for ``token``: 404 if unknown, 403 if someone else's.
+
+    Its state is the caller's to check, after this, so that a signed-in
+    stranger holding a link learns nothing about the invitation. A caller that
+    will change it passes ``for_update``, so nothing else changes it meanwhile.
+    """
+    invitation = await invitation_repo.get_by_token(db, token, for_update=for_update)
+    if not invitation:
+        raise not_found_error("Invitation")
+    if cast(str, invitation.email).strip().lower() != current_user.email.lower():
+        raise forbidden_error("This invitation was sent to a different email address")
+    return invitation
+
+
+async def _get_invitation_organization(
+    db: AsyncSession, invitation: OrganizationInvitation
+) -> Organization:
+    org = await organization_repo.get_by_id(db, cast(UUID, invitation.organization_id))
+    if not org:
+        raise not_found_error("Organization")
+    return org
+
+
+async def _accept_response(db: AsyncSession, member: Any, org: Organization) -> dict:
+    return {
+        **_member_response(member),
+        "organization": _org_response(
+            org, await team_member_repo.count_members(db, cast(UUID, org.id))
+        ),
+    }
 
 
 def _org_response(org: Any, member_count: int) -> dict:

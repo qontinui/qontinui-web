@@ -253,12 +253,11 @@ const removeMember = async (orgId: string, memberId: string) => {
 2. **Enter Invitation Details**
    - Email address of the user
    - Role to assign (Admin, Member, or Viewer)
-   - Optional personal message
 
 3. **Send Invitation**
    - Click "Send Invite"
    - User receives email with invitation link
-   - Invitation expires in 7 days by default
+   - Invitation expires in 7 days
 
 ### Invitation API
 
@@ -277,12 +276,12 @@ const inviteUser = async (
     },
     body: JSON.stringify({
       email,
-      role,
-      message: 'Join our team on Qontinui!',
-      expiresIn: 7 // days
+      role
     })
   });
 
+  // `email_sent` is false when the invitation was saved but the email failed.
+  // To send it again, call this again with the same address.
   return await response.json();
 };
 ```
@@ -306,10 +305,10 @@ interface OrganizationInvitation {
 ### Managing Invitations
 
 ```typescript
-// List pending invitations
-const getPendingInvitations = async (orgId: string) => {
+// List invitations, accepted ones included
+const getInvitations = async (orgId: string) => {
   const response = await fetch(
-    `/api/v1/organizations/${orgId}/invitations?status=pending`,
+    `/api/v1/organizations/${orgId}/invitations`,
     {
       headers: {
         'Authorization': `Bearer ${accessToken}`,
@@ -318,19 +317,6 @@ const getPendingInvitations = async (orgId: string) => {
   );
 
   return await response.json();
-};
-
-// Resend invitation
-const resendInvitation = async (orgId: string, invitationId: string) => {
-  await fetch(
-    `/api/v1/organizations/${orgId}/invitations/${invitationId}/resend`,
-    {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-      }
-    }
-  );
 };
 
 // Revoke invitation
@@ -352,11 +338,13 @@ const revokeInvitation = async (orgId: string, invitationId: string) => {
 ```typescript
 // Accept organization invitation
 const acceptInvitation = async (token: string) => {
-  const response = await fetch(`/api/v1/invitations/${token}/accept`, {
+  const response = await fetch('/api/v1/organizations/invitations/accept', {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${accessToken}`,
-    }
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ token })
   });
 
   return await response.json();
@@ -551,9 +539,8 @@ const switchOrganization = async (orgId: string) => {
    - Promote to higher roles only when needed
 
 3. **Invitation Management**
-   - Set short expiration times for invitations
-   - Use email domain restrictions when possible
    - Review pending invitations regularly
+   - Cancel the ones no longer needed
 
 4. **Owner Management**
    - Have a designated backup owner
