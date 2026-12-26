@@ -103,6 +103,7 @@ import {
   useMachineAliaser,
   usePresentationMode,
 } from "@/components/presentation";
+import { cn } from "@/lib/utils";
 import {
   deviceStateBadgeVariant,
   deviceRowStateLabel,
@@ -167,6 +168,7 @@ import type {
   SwapReading,
 } from "./fleetResources";
 import type { UseFleetResourceSamplesResult } from "./useFleetResourceSamples";
+import { useLinkedMachine } from "./useLinkedMachine";
 
 // ---------------------------------------------------------------------------
 // Tone
@@ -1784,6 +1786,13 @@ export function FleetResourceStrip({
       };
     }, [groups]);
 
+  // While presenting no machine may be told apart by its name, so a link that
+  // names one waits. `devices` stays empty until its own read has ended.
+  const linkedMachine = useLinkedMachine({
+    enabled: !presenting,
+    allRead: !loading && devices.length > 0,
+  });
+
   return (
     // Self-provided rather than assuming an ancestor: the app layout supplies
     // one, but a panel that throws "must be used within TooltipProvider" when
@@ -1793,6 +1802,7 @@ export function FleetResourceStrip({
       <CollapsiblePanel
         data-testid="fleet-resource-strip"
         storageKey="fleet:resources"
+        forceOpen={linkedMachine.pending}
         icon={<Gauge className="h-4 w-4" />}
         title="Machine resources"
         contentClassName="space-y-3"
@@ -2016,6 +2026,11 @@ export function FleetResourceStrip({
                     return (
                       <tr
                         key={row.key}
+                        ref={
+                          i === 0
+                            ? linkedMachine.rowRef(group.hostname)
+                            : undefined
+                        }
                         data-testid="fleet-resource-row"
                         data-lane={row.lane ?? ""}
                         data-freshness={row.freshness}
@@ -2023,7 +2038,14 @@ export function FleetResourceStrip({
                           row.freshness === "fresh" ? headroom : "unknown"
                         }
                         data-tone={tone}
-                        className={`border-t align-top ${TONE_ROW[tone]}`}
+                        className={cn(
+                          "border-t align-top",
+                          TONE_ROW[tone],
+                          // Not a ring: a collapsed table draws no shadow
+                          // around its rows.
+                          linkedMachine.isMarked(group.hostname) &&
+                            "outline-2 -outline-offset-2 outline-primary"
+                        )}
                       >
                         <td className="py-1.5 pr-3">
                           {i === 0 ? (

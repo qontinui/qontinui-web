@@ -43,7 +43,7 @@ from app.services.runner.command_relay import CommandRelayService
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.services.runner.event_publisher import RunnerEventPublisher
 from app.services.runner.state_repository import RunnerStateRepository
-from app.services.runner.terminal_relay import TerminalRelayService
+from app.services.runner.terminal_relay import TerminalRelayService, TerminalSend
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
 logger = structlog.get_logger(__name__)
@@ -788,6 +788,13 @@ class RunnerWebSocketManager:
         """Send a terminal message from mobile to runner."""
         rid = _rid(runner_id)
         return await self._terminal_relay.send_terminal_to_runner(rid, message)
+
+    async def try_send_terminal(
+        self, runner_id: UUID | str, message: dict[str, Any]
+    ) -> TerminalSend:
+        """:meth:`send_terminal`, saying why a message was not sent."""
+        rid = _rid(runner_id)
+        return await self._terminal_relay.try_send_terminal_to_runner(rid, message)
 
     async def send_response_to_frontends(
         self, runner_id: UUID | str, response: dict[str, Any]

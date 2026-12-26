@@ -7,6 +7,7 @@ Handles terminal I/O routing via Redis pub/sub channels.
 import asyncio
 import json
 from collections.abc import Callable, Coroutine
+from enum import Enum
 from typing import Any
 
 import structlog
@@ -18,6 +19,16 @@ from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
 logger = structlog.get_logger(__name__)
+
+
+class TerminalSend(Enum):
+    """What became of a terminal message on its way to a runner."""
+
+    SENT = "sent"
+    #: Nothing was sent.
+    NOT_CONNECTED = "not_connected"
+    #: Sending it broke off. It may have gone out all the same.
+    FAILED = "failed"
 
 
 class TerminalRelayService:
@@ -59,8 +70,16 @@ class TerminalRelayService:
 
         Returns:
             True if sent successfully, False if the runner is not connected —
-            which includes a runner whose registry entry is stale.
+            which includes a runner whose registry entry is stale — or if the
+            send failed. :meth:`try_send_terminal_to_runner` tells those apart.
         """
+        sent = await self.try_send_terminal_to_runner(runner_id, message)
+        return sent is TerminalSend.SENT
+
+    async def try_send_terminal_to_runner(
+        self, runner_id: str, message: dict[str, Any]
+    ) -> TerminalSend:
+        """:meth:`send_terminal_to_runner`, saying why a message was not sent."""
         # The liveness gate, NOT ``is_runner_connected``: the latter answers
         # registration, and a registry entry outlives its socket whenever the
         # device-WS teardown took the superseded path and skipped
@@ -73,7 +92,7 @@ class TerminalRelayService:
         if not self._registry.can_send_to_runner(
             runner_id, path="terminal", message_type=message.get("type")
         ):
-            return False
+            return TerminalSend.NOT_CONNECTED
 
         channel = f"runner:terminal:{runner_id}"
         try:
@@ -83,14 +102,14 @@ class TerminalRelayService:
                 runner_id=runner_id,
                 message_type=message.get("type"),
             )
-            return True
+            return TerminalSend.SENT
         except Exception as e:
             logger.error(
                 "terminal_send_failed",
                 runner_id=runner_id,
                 error=str(e),
             )
-            return False
+            return TerminalSend.FAILED
 
     async def send_response_to_mobiles(
         self, runner_id: str, response: dict[str, Any]

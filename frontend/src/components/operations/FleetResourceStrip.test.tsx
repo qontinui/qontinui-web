@@ -10,8 +10,9 @@
  * `DeviceStatusTile` takes its stream), so no network is involved.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -29,6 +30,7 @@ import type {
   ResourceSamplesResponse,
 } from "./fleetResources";
 import type { UseFleetResourceSamplesResult } from "./useFleetResourceSamples";
+import { MARKED_MS } from "./useLinkedMachine";
 
 const GIB = 1024 ** 3;
 const DEV = "11111111-1111-1111-1111-111111111111";
@@ -178,6 +180,111 @@ function floorLine(label: string): HTMLElement {
   if (!hit) throw new Error(`no rendered floor line labelled "${label}"`);
   return hit;
 }
+
+describe("a link to one machine's rows", () => {
+  const NAWA = "22222222-2222-2222-2222-222222222222";
+  const MSI = { device_id: DEV, hostname: "msi" };
+  const devices = [MSI, { device_id: NAWA, hostname: "nawa" }];
+  const resources = (over: Partial<UseFleetResourceSamplesResult> = {}) => ({
+    data: {
+      latest: [
+        sample(),
+        sample({ device_id: NAWA }),
+        sample({ device_id: NAWA, lane: "wsl" }),
+      ],
+      history: [],
+    },
+    loading: false,
+    error: null,
+    fetchedAtMs: Date.now(),
+    refresh: vi.fn(),
+    ...over,
+  });
+  const strip = (
+    known: { device_id: string; hostname?: string }[] = devices,
+    over?: Partial<UseFleetResourceSamplesResult>
+  ) => <FleetResourceStrip devices={known} resources={resources(over)} />;
+  const follow = (hash: string) => {
+    window.location.hash = hash;
+  };
+
+  const original = Element.prototype.scrollIntoView;
+  /** The rows that were brought into view. */
+  let shown: string[] = [];
+  const marked = () =>
+    screen
+      .queryAllByTestId("fleet-resource-row")
+      .filter((row) => row.className.includes("outline-primary"));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    shown = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.querySelector("td")?.textContent ?? "");
+    };
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    Element.prototype.scrollIntoView = original;
+    window.localStorage.clear();
+    follow("");
+  });
+
+  it("unfolds the table, shows them, and marks them for a moment", () => {
+    window.localStorage.setItem("fleet:resources", "0");
+    follow("#memory-NAWA");
+    render(strip());
+    expect(shown).toEqual([expect.stringContaining("nawa")]);
+    expect(marked()).toHaveLength(2);
+    act(() => vi.advanceTimersByTime(MARKED_MS));
+    expect(marked()).toEqual([]);
+    // It stays open, and no later read scrolls the page again.
+    expect(screen.getAllByTestId("fleet-resource-row")).toHaveLength(3);
+    expect(shown).toHaveLength(1);
+  });
+
+  it("waits for the rows when the machines are read last", () => {
+    follow("#memory-nawa");
+    const view = render(strip([]));
+    expect(shown).toEqual([]);
+    view.rerender(strip());
+    expect(shown).toHaveLength(1);
+  });
+
+  it("is given up once everything was read and no such machine is there", () => {
+    follow("#memory-gone");
+    const view = render(strip([], { data: null, loading: true }));
+    view.rerender(strip([MSI]));
+    view.rerender(strip([MSI, { device_id: NAWA, hostname: "gone" }]));
+    expect(shown).toEqual([]);
+    // Nothing holds the table open for it any more.
+    fireEvent.click(screen.getByRole("button", { name: /Machine resources/ }));
+    expect(screen.queryByTestId("fleet-resource-row")).toBeNull();
+  });
+
+  it("lets the table be folded while the machines cannot be read", () => {
+    follow("#memory-nawa");
+    render(strip([]));
+    const title = screen.getByRole("button", { name: /Machine resources/ });
+    const before = title.getAttribute("aria-expanded");
+    fireEvent.click(title);
+    expect(title.getAttribute("aria-expanded")).not.toBe(before);
+  });
+
+  it("does nothing on a visit without one", () => {
+    window.localStorage.setItem("fleet:resources", "0");
+    render(strip());
+    expect(shown).toEqual([]);
+    expect(screen.queryByTestId("fleet-resource-row")).toBeNull();
+  });
+
+  it("presenting: marks and shows no machine, whose name is not said there", () => {
+    follow("#memory-nawa");
+    renderInPresentationMode(strip());
+    expect(shown).toEqual([]);
+    expect(marked()).toEqual([]);
+  });
+});
 
 describe("§C3 — no recent sample renders unknown, never healthy", () => {
   it("renders the machine with an explicit unknown lead column", () => {

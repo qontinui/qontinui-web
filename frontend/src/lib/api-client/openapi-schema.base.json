@@ -122479,7 +122479,7 @@
     },
     "/api/v1/operations/sessions/fleet": {
       "get": {
-        "description": "Proxy coord's ``GET /coord/sessions/fleet`` (tenant-scoped).\n\nThe body is coord's ``FleetSessionsResponse``, passed through untouched,\nand it is **camelCase** \u2014 ``sessionId``, ``claudeCodeSessionId``,\n``sessionStatus``, ``startedAt``, ``nextCursor`` and the three\n``\u2026ColumnPresent`` capability flags. Plan D7 adds ``spawnOrigin``,\n``continuationGateId`` and ``dispatchSource`` to each row in the same\ncasing. No ``response_model`` is declared, so nothing here filters a\nfield coord adds, and a coord predating D7 simply omits the three keys \u2014\nwhich the page renders as an unknown origin, never as a default one.\n\n``nextCursor != null`` is coord's statement that more rows match this\nscope than it served. The caller must say so rather than present the page\nas the device's whole census.\n\nA failure passes through with coord's status (``_proxy_coord_get`` raises\non \u2265400, and a transport failure is a 502/504). It is never degraded to an\nempty list here: \"coord could not tell us\" and \"this device runs no\nsessions\" call for opposite next steps.",
+        "description": "Proxy coord's ``GET /coord/sessions/fleet`` (tenant-scoped).\n\nThe body is coord's ``FleetSessionsResponse``, passed through untouched,\nand it is **camelCase** \u2014 ``sessionId``, ``claudeCodeSessionId``,\n``sessionStatus``, ``startedAt``, ``nextCursor`` and the three\n``\u2026ColumnPresent`` capability flags. Plan D7 adds ``spawnOrigin``,\n``continuationGateId`` and ``dispatchSource`` to each row in the same\ncasing. No ``response_model`` is declared, so nothing here filters a\nfield coord adds, and a coord predating D7 simply omits the three keys \u2014\nwhich the page renders as an unknown origin, never as a default one.\n\n``nextCursor != null`` is coord's statement that more rows match this\nscope than it served. The caller must say so rather than present the page\nas the device's whole census.\n\n``left_open`` and ``computers`` back ``/admin/coord/unfinished``. Coord\ndoes not refuse a parameter it does not know, so an older coord answers\n``left_open=true`` with every open session. ``computers`` in the same\nanswer is what proves that the filter was applied.\n\nA failure passes through with coord's status (``_proxy_coord_get`` raises\non \u2265400, and a transport failure is a 502/504). It is never degraded to an\nempty list here: \"coord could not tell us\" and \"this device runs no\nsessions\" call for opposite next steps.",
         "operationId": "api_v1_operations_sessions_fleet_get",
         "parameters": [
           {
@@ -122571,6 +122571,42 @@
               ],
               "description": "An opaque `nextCursor` from a previous page of the same scope.",
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "Only sessions that reported finished more than three hours ago and still have their tab open: the set coord's alarm counts. A coord that predates the filter ignores it and serves every open session, so trust it only beside `computers` in the same answer.",
+            "in": "query",
+            "name": "left_open",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only sessions that reported finished more than three hours ago and still have their tab open: the set coord's alarm counts. A coord that predates the filter ignores it and serves every open session, so trust it only beside `computers` in the same answer.",
+              "title": "Left Open"
+            }
+          },
+          {
+            "description": "Add `computers`, one summary per computer. A coord that predates it leaves the field out.",
+            "in": "query",
+            "name": "computers",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Add `computers`, one summary per computer. A coord that predates it leaves the field out.",
+              "title": "Computers"
             }
           }
         ],
