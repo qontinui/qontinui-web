@@ -328,7 +328,7 @@ describe("CoverageMatrix names what its live count leaves out", () => {
     it("is said beside the count while presenting", () => {
       present();
       expect(live()).toHaveTextContent(
-        "parts asked live gave a reading; 54 of 72 parts are not read live here"
+        "parts asked live gave a reading; 55 of 73 parts are not read live here"
       );
     });
 
@@ -372,7 +372,7 @@ describe("CoverageMatrix's cells", () => {
     const tiers = cells.map((id) => tierOf.get(id)!);
     expect(tiers).toEqual([...tiers].sort());
     expect([1, 2, 3].map((t) => tiers.filter((x) => x === t).length)).toEqual([
-      33, 28, 11,
+      33, 29, 11,
     ]);
   });
 
