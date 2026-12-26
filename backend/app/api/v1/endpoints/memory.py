@@ -98,12 +98,10 @@ from __future__ import annotations
 
 import base64
 import binascii
-import hashlib
 import re
-from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Any, Literal, cast, get_args
+from typing import Any, cast, get_args
 from uuid import UUID
 
 import structlog
@@ -111,7 +109,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import ValidationError
-from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as SATimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -122,22 +120,17 @@ from app.api.deps import (
     get_async_db,
 )
 from app.api.strict_query import StrictQueryRoute
-from app.core import bounded_read
-from app.core.config import settings
 from app.core.refusal import (
     NextActionKind,
     RefusalCode,
     RefusalHTTPException,
     refusal_error,
 )
-from app.db.driver_errors import violated_constraint
 from app.middleware.rate_limit import refusal_headers
 from app.models.user import User
 from app.schemas.memory import (
     DEFAULT_LIST_LIMIT,
-    MAX_ANCHORS_PER_RECORD,
     MAX_LIST_LIMIT,
-    MEMORY_ENUMERATION_DOOR,
     ClaimJobsRequest,
     ClaimJobsResponse,
     EmbeddingResultPayload,
@@ -155,8 +148,6 @@ from app.schemas.memory import (
     MemoryJobOut,
     MemoryKind,
     MemoryLinkOut,
-    MemoryQueryEcho,
-    MemoryQueryHit,
     MemoryQueryRequest,
     MemoryQueryResponse,
     MemoryRecordByIdResponse,
@@ -167,7 +158,6 @@ from app.schemas.memory import (
     SupersedeRequest,
     SupersedeResponse,
     SynthesisResultPayload,
-    WriteRecordResult,
     WriteRecordsRequest,
     WriteRecordsResponse,
 )
@@ -182,9 +172,14 @@ from app.services.coord_jwks import (
     describe_token_rejection,
     jwks_failure_log_fields,
 )
+from app.services.memory_principal import MemoryPrincipal
+from app.services.memory_query import run_query
 from app.services.memory_redaction import log_redactions, redact_text
-from app.services.memory_retrieval import rrf_fuse
-from app.services.memory_vectors import EMBEDDING_MODEL_TAG
+from app.services.memory_write import (
+    QuotaExceeded,
+    _write_degrading_dangling_provenance,
+    write_batch,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -210,90 +205,6 @@ router = APIRouter(route_class=StrictQueryRoute)
 # discriminated by these claims.
 COORD_SERVICE_TOKEN_KIND = "coord_service"
 COORD_SERVICE_SUBJECT = "coord-memory-proxy"
-
-# Scopes a query sees when it doesn't ask for narrower ones. `agent` /
-# `session` rows require an explicit opt-in + matching scope_ref.
-_DEFAULT_QUERY_SCOPES = ["tenant", "runner"]
-
-# How many heads of the FIRST (vector+FTS) fuse seed the link-expansion
-# arm. Deliberately independent of the caller's `limit`: the seed slice
-# is taken PRE-limit, so a `limit=3` query still expands from the best
-# 10 combined hits. Small on purpose — one hop from a bounded seed set is
-# what keeps a graph arm from turning into a full-table scan (the per-arm
-# fan-out is separately capped by store.ARM_LIMIT).
-LINK_SEED_COUNT = 10
-
-# Per-arm weights on the RRF contribution (`w / (k + rank)`). Arms absent
-# here weigh 1.0, so `vector` and `fts` are unchanged textbook RRF.
-#
-# The link arm is DAMPED because plain RRF assumes every arm's rank-1 means
-# roughly the same thing, and "one hop from a seed" is a far weaker claim
-# than "nearest neighbour in the embedding space". Measured on the golden
-# set (plan 2026-08-08-memory-graph-has-no-writer §4a), an equal vote cost
-# MRR 0.8306 -> 0.2918 and nDCG@10 0.8412 -> 0.4402 while recall@20 held at
-# 1.0 — a ranking collapse invisible to the widest metric.
-#
-# 0.1 is the LARGEST swept weight whose regression is within fixture noise
-# (MRR 0.8293, nDCG@10 0.8397 — both within 0.002 of the arm-off baseline),
-# chosen so the arm keeps as much tie-breaking signal as it safely can
-# rather than being damped into a no-op. The full sweep:
-#
-#     w_link:  1.00   0.50   0.25   0.10   0.05   0.02
-#     MRR:   0.2918 0.2918 0.3569 0.8293 0.8306 0.8306   (arm off: 0.8306)
-#
-# PROVISIONAL, and deliberately not tuned finer: on this 30-record corpus
-# `ARM_LIMIT` (50) exceeds the corpus, so the vector arm ranks everything
-# and the link arm can only RE-RANK, never add a hit. No weight improved any
-# metric — damping makes the arm harmless, not useful. Re-tune against a
-# corpus larger than ARM_LIMIT (that plan's Phase 6), where the arm can
-# finally contribute hits the other arms missed.
-ARM_WEIGHTS = {"link": 0.1}
-
-
-@dataclass(frozen=True)
-class MemoryPrincipal:
-    """The server-side identity every memory operation is bound to.
-
-    ``user_id`` and ``device_id`` are the orthogonal PROVENANCE facets of
-    plan ``2026-08-06-user-and-device-facets-on-memories-and-findings``
-    (§4.1). Both are derived HERE, from verified credentials, exactly as
-    ``tenant_id`` already is — and for the same reason: a self-declared
-    attribution is not an attribution. Neither is ever read from a request
-    body, and ``MemoryRecordIn`` / ``MemoryQueryRequest`` deliberately do
-    not declare them (§6 requirement 5b; both are ``extra="forbid"``, so an
-    attempt is a 422).
-
-    Both are OPTIONAL and a missing one is never an error. A caller with no
-    device identity — an operator bearer, a service token minted before
-    coord carried the claim, CI — writes NULLs and the row is simply less
-    filterable. Rejecting the write instead would be worse: a memory that
-    fails to save is worse than one that is coarsely scoped (§4.1 item 3).
-
-    Both columns are FKs, so "optional" has to mean *resolvable or NULL*,
-    never *dangling*: an id that names no row would abort the INSERT with
-    a ``ForeignKeyViolation``, which is the same rejected write by another
-    name. Two mechanisms keep that from happening, and they are not
-    redundant. :func:`_existing_provenance` resolves the COORD-SERVICE
-    arm's ``user_id`` up front (its ``device_id`` is left to the insert
-    side; that function's docstring says why) — a diagnostic, because that arm is the one whose
-    ids could be systematically from the wrong keyspace, and a per-request
-    warning is how that stays visible.
-    :func:`_write_degrading_dangling_provenance` then wraps every insert
-    in a savepoint and retries unattributed on a provenance FK violation —
-    the guarantee itself, covering every arm (including the device arm's
-    unresolved ``device_id``) and the raced deletion no pre-check can see.
-    The DELETE side is the FKs' own ``ON DELETE SET NULL``
-    (migration ``provfacets_01``), which also keeps a referenced row's
-    removal from wedging coord's device GC.
-    """
-
-    tenant_id: UUID
-    device_id: UUID | None
-    actor: str  # "device" | "coord_service" | "operator"
-    # The human this operation is attributed to (``auth.users.id``).
-    # Defaulted so no construction site is obliged to resolve a user it
-    # does not have.
-    user_id: UUID | None = None
 
 
 def _claim_uuid(claims: dict[str, Any], key: str) -> UUID | None:
@@ -410,176 +321,6 @@ async def _existing_provenance(
             ),
         )
     return resolved_user, device_id
-
-
-#: The two FK constraints ``provfacets_01`` creates on
-#: ``coord.memory_records``. Postgres derives these names from
-#: ``<table>_<column>_fkey``, so they are stable for as long as that
-#: migration spells the columns ``user_id`` / ``device_id``. Matched by
-#: NAME rather than by SQLSTATE alone because a 23503 from some OTHER
-#: foreign key on this table (``superseded_by``, say) is a real bug and
-#: must keep surfacing as a 500 — degrading it to "write it unattributed"
-#: would silently swallow it.
-_USER_FK_CONSTRAINT = "memory_records_user_id_fkey"
-_DEVICE_FK_CONSTRAINT = "memory_records_device_id_fkey"
-
-#: The two a write degrades on. Postgres reports one violated constraint per
-#: error, so :func:`_violated_provenance_fk` names at most one of them.
-_PROVENANCE_FK_CONSTRAINTS = (_USER_FK_CONSTRAINT, _DEVICE_FK_CONSTRAINT)
-
-
-def _is_provenance_fk_violation(exc: IntegrityError) -> bool:
-    """Is this the FK on one of the two provenance columns, and only that?
-
-    Read from the constraint name the driver's error carries
-    (:func:`app.db.driver_errors.violated_constraint`), never from its text,
-    which the app's engines withhold. The names are checked explicitly, so
-    any other integrity error — including a foreign-key violation on a
-    different column — falls through and still raises.
-    """
-    return _violated_provenance_fk(exc) is not None
-
-
-def _violated_provenance_fk(exc: IntegrityError) -> str | None:
-    """Which provenance FK constraint this error names, or ``None``.
-
-    The name-returning half of :func:`_is_provenance_fk_violation`, split
-    out so the degrade path can say WHICH column dangled. That is the
-    device arm's diagnosis: :func:`_existing_provenance` deliberately does
-    not resolve ``device_id`` (web's read boundary is closed against
-    coord's schema), so the insert side is where a dangling device id
-    becomes visible — and it is visible for every arm, not just the
-    coord-service one.
-    """
-    constraint = violated_constraint(exc)
-    return constraint if constraint in _PROVENANCE_FK_CONSTRAINTS else None
-
-
-async def _write_degrading_dangling_provenance[T](
-    db: AsyncSession,
-    principal: MemoryPrincipal,
-    write: Callable[[UUID | None, UUID | None], Awaitable[T]],
-) -> T:
-    """Run ``write(user_id, device_id)``; on a dangling FK, drop only that facet.
-
-    This is the INSERT-side half of the same guarantee ``provfacets_01``'s
-    ``ON DELETE SET NULL`` gives on the DELETE side: **a write is never
-    rejected for its provenance** — "a memory that fails to save is worse
-    than one that is coarsely scoped" (plan
-    ``2026-08-06-user-and-device-facets-on-memories-and-findings`` §4.1
-    item 3). ``SET NULL`` governs what happens to rows that are ALREADY
-    stored when a parent disappears; it does nothing for a write arriving
-    with an id whose parent has already gone.
-
-    Why a fallback rather than one more existence lookup. Every
-    provenance id on every arm is ultimately a claim about a row some
-    other service owns, so no pre-check can be more than a prediction:
-    :func:`_existing_provenance` resolves the coord-service arm's
-    ``user_id`` and is still a TOCTOU window, and extending it to the
-    DEVICE column would either breach web's closed read boundary against
-    ``coord.*`` or put a coord HTTP round trip on the fleet's hottest
-    write path. This closes the window exactly, for **every** arm and
-    both columns at once, and costs nothing when the ids resolve — which
-    is the steady state.
-
-    **The degradation is NARROW: only the facet that actually dangled is
-    dropped.** Postgres names the violated constraint in the error, and
-    :func:`_violated_provenance_fk` reads it straight off that error
-    — so identifying the bad column costs no extra round trip,
-    and there is no reason to discard a good id alongside a bad one. A
-    coord-service token carrying a live ``user_id`` and a device that was
-    reaped keeps its user attribution; only the device goes to NULL.
-
-    If BOTH ids dangle, the narrowed retry violates the other constraint
-    in turn — Postgres reports one per error — and the third and last
-    attempt writes the record fully unattributed. So the sequence is at
-    most: claimed, narrowed, bare; and it stops at the first one that
-    lands.
-
-    What is degraded is the REQUEST's provenance, not one row's.
-    Provenance is request-level — one verified principal per call — so
-    each retry re-runs the whole ``write``: on the batch path that is
-    every record in the request, not only the record whose id dangled
-    (the savepoint rolled the statement back). Coarser attribution for
-    the whole call is the intended fail-soft state; a rejected write is
-    not.
-
-    The cost when the ids resolve is one ``SAVEPOINT`` / ``RELEASE`` pair
-    on the connection the request already holds. That is deliberate and
-    it is the whole price: without the savepoint the first failed
-    statement poisons the request's transaction and there is nothing left
-    to retry into.
-
-    Anything that is not a provenance FK violation is re-raised untouched,
-    so this narrows the blast radius of exactly one failure mode and hides
-    no other.
-    """
-    if principal.user_id is None and principal.device_id is None:
-        # Nothing to dangle — skip the savepoint entirely so the
-        # unattributed callers (the bridge job, a coord-service token
-        # before coord mints the claim) pay nothing at all.
-        return await write(None, None)
-
-    try:
-        async with db.begin_nested():
-            return await write(principal.user_id, principal.device_id)
-    except IntegrityError as exc:
-        constraint = _violated_provenance_fk(exc)
-        if constraint is None:
-            raise
-        _log_provenance_degraded(exc, constraint, principal)
-
-    # Drop ONLY the column the constraint named. `constraint` is one of
-    # the two by construction, so exactly one of these is cleared and the
-    # other survives.
-    user_id = None if constraint == _USER_FK_CONSTRAINT else principal.user_id
-    device_id = None if constraint == _DEVICE_FK_CONSTRAINT else principal.device_id
-
-    if user_id is None and device_id is None:
-        # The dangling column was the only one claimed; the narrowed
-        # write and the bare write are the same statement, so do not pay
-        # for a savepoint to run it twice.
-        return await write(None, None)
-
-    try:
-        async with db.begin_nested():
-            return await write(user_id, device_id)
-    except IntegrityError as exc:
-        second = _violated_provenance_fk(exc)
-        if second is None:
-            raise
-        _log_provenance_degraded(exc, second, principal, both=True)
-
-    return await write(None, None)
-
-
-def _log_provenance_degraded(
-    exc: IntegrityError,
-    constraint: str,
-    principal: MemoryPrincipal,
-    *,
-    both: bool = False,
-) -> None:
-    """One warning per degraded facet, naming the constraint that fired."""
-    logger.warning(
-        "memory_provenance_fk_violation_degraded",
-        error=str(exc.orig) if exc.orig is not None else str(exc),
-        constraint=constraint,
-        degraded_column=(
-            "user_id" if constraint == _USER_FK_CONSTRAINT else "device_id"
-        ),
-        both_facets_dangled=both,
-        claimed_user_id=str(principal.user_id) if principal.user_id else None,
-        claimed_device_id=(str(principal.device_id) if principal.device_id else None),
-        actor=principal.actor,
-        note=(
-            "a provenance id named no referenced row at INSERT time (the row "
-            "was removed between resolution and the write, or this arm "
-            "asserts ids it does not resolve); re-writing the record with "
-            "that facet NULL rather than failing it. `degraded_column` is "
-            "the one dropped; the other is kept unless it dangles too."
-        ),
-    )
 
 
 async def _principal_from_service_claims(claims: dict[str, Any]) -> MemoryPrincipal:
@@ -974,10 +715,6 @@ def _withheld_duplicate_conflict() -> RefusalHTTPException:
     )
 
 
-def _content_hash(content: str) -> str:
-    return hashlib.sha256(content.encode("utf-8")).hexdigest()
-
-
 # --------------------------------------------------------------------------
 # List-endpoint helpers — keyset cursor codec + kinds query parsing
 # --------------------------------------------------------------------------
@@ -1096,325 +833,25 @@ async def write_records(
         )
     resolved = payload.model_copy(update={"records": resolved_records})
     try:
-        return await _write_records(resolved, principal, visibility, db)
+        result = await write_batch(db, principal, resolved, visibility)
     except store.DedupAgainstWithheldScope as exc:
         raise _withheld_duplicate_conflict() from exc
-
-
-async def _write_records(
-    payload: WriteRecordsRequest,
-    principal: MemoryPrincipal,
-    visibility: store.ScopeVisibility,
-    db: AsyncSession,
-) -> Any:
-    """The body of :func:`write_records`, after its scope refusal.
-
-    ``payload`` carries the RESOLVED agent ``scope_ref`` of every record.
-    Every dedupe lookup and insert below passes ``visibility``; each raises
-    ``store.DedupAgainstWithheldScope`` on a collision with a row it hides,
-    which the caller maps to a 409.
-    """
-
-    # 1. Redact (server-side pass; log counts only, never the secrets).
-    redaction_counts: dict[str, int] = {}
-    titles: list[str] = []
-    contents: list[str] = []
-    for rec in payload.records:
-        rt = redact_text(rec.title)
-        rc = redact_text(rec.content)
-        titles.append(rt.text)
-        contents.append(rc.text)
-        for counts in (rt.counts, rc.counts):
-            for cls, n in counts.items():
-                redaction_counts[cls] = redaction_counts.get(cls, 0) + n
-    log_redactions("memory_write", redaction_counts)
-
-    # 2. Hash the stored (post-redaction) contents.
-    hashes = [_content_hash(c) for c in contents]
-
-    # 3. Quota — enforced BEFORE insert, counting only the genuinely new
-    # unique contents in this batch.
-    already_stored = await store.existing_hashes(db, principal.tenant_id, hashes)
-    new_by_hash: dict[str, str] = {}
-    for content, h in zip(contents, hashes, strict=True):
-        if h not in already_stored and h not in new_by_hash:
-            new_by_hash[h] = content
-    incoming_rows = len(new_by_hash)
-    incoming_bytes = sum(len(c.encode("utf-8")) for c in new_by_hash.values())
-
-    usage = await store.get_usage(db, principal.tenant_id)
-    if (
-        usage.bytes + incoming_bytes > usage.quota_bytes
-        or usage.row_count + incoming_rows > usage.quota_rows
-    ):
-        logger.warning(
-            "memory_quota_exceeded",
-            tenant_id=str(principal.tenant_id),
-            used_bytes=usage.bytes,
-            quota_bytes=usage.quota_bytes,
-            used_rows=usage.row_count,
-            quota_rows=usage.quota_rows,
-            incoming_bytes=incoming_bytes,
-            incoming_rows=incoming_rows,
-        )
+    if isinstance(result, QuotaExceeded):
         # Mirror coord's warm-quota 429 shape (sessions.rs).
         return JSONResponse(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             content={
                 "error": "memory_quota_exceeded",
-                "used_bytes": usage.bytes,
-                "quota_bytes": usage.quota_bytes,
-                "used_rows": usage.row_count,
-                "quota_rows": usage.quota_rows,
+                "used_bytes": result.used_bytes,
+                "quota_bytes": result.quota_bytes,
+                "used_rows": result.used_rows,
+                "quota_rows": result.quota_rows,
             },
             # The tenant's storage quota: no window resets it, so no
             # Retry-After — only deleting rows or a larger quota frees it.
             headers=refusal_headers("memory-quota:tenant", "tenant"),
         )
-
-    # 4. Insert every genuinely-new unique content in ONE set-based
-    # statement (dedup via the live-row partial-index ON CONFLICT).
-    # Intra-batch duplicates were collapsed in step 3 to their FIRST
-    # occurrence — that record's scope/kind/title/importance/source AND
-    # its embedding win; later occurrences report ``deduped=True`` onto
-    # the same row.
-    first_index: dict[str, int] = {}
-    for i, h in enumerate(hashes):
-        first_index.setdefault(h, i)
-
-    # ANCHORS ARE UNIONED ACROSS EVERY OCCURRENCE of a hash, not taken
-    # from the first one. Every OTHER column still comes from the first
-    # occurrence — that is the long-standing rule and it is unchanged —
-    # but anchors are the one field where "first wins" is data loss:
-    # two records with identical content are two writers making the same
-    # claim, and the second naming its ground truth does not make the
-    # first's naming wrong. Taking only ``records[first_index[h]].anchors``
-    # dropped the anchor outright whenever the anchored occurrence was not
-    # the first, which is the same silent-loss direction the store's own
-    # ON CONFLICT union and its intra-batch collapse both exist to
-    # prevent — and it defeated them from one layer above, before either
-    # could see the anchor. The union here is what makes the store's
-    # docstring parity ("later occurrences contribute only their
-    # ANCHORS") actually true of the caller.
-    #
-    # ...but the union MUST be re-capped, because it crosses records and
-    # ``MAX_ANCHORS_PER_RECORD`` does not. That cap is enforced on the
-    # pydantic request model, i.e. per INCOMING RECORD; nothing below
-    # here re-checks it (``MemoryRecordInsert.anchors`` is a bare
-    # ``list[dict]``, ``insert_records_batch`` binds it verbatim, and the
-    # column carries no length CHECK). So a single request of
-    # ``MAX_RECORDS_PER_REQUEST`` identical-content records, each with a
-    # full and DISTINCT set of 16 legal anchors, unions to 1600 on one
-    # row with every record passing its own 422 — and at zero quota cost,
-    # since none of them creates a row.
-    #
-    # The cap's reason is not tidiness: the array is read whole with its
-    # record and RE-RESOLVED BY THE WATCHER EVERY TICK, so its length is
-    # a per-tick fan-out of GitHub/twin reads for that one row. 1600
-    # anchors is 1600 resolver reads per tick, forever.
-    #
-    # Truncation rather than rejection, at this layer: every record in
-    # such a request is individually legal, so there is nothing honest to
-    # 422 about — and silently keeping the first N matches the
-    # "first occurrence wins every other column" rule this function
-    # already applies right above. The drop is logged (counts only) the
-    # same way dropped graph links are, so it is lossy but never silent
-    # to an operator.
-    anchors_by_hash: dict[str, list[dict[str, Any]]] = {}
-    truncated_anchors = 0
-    for i, h in enumerate(hashes):
-        bucket = anchors_by_hash.setdefault(h, [])
-        for anchor in payload.records[i].anchors:
-            dumped = anchor.model_dump(mode="json")
-            if dumped in bucket:
-                continue
-            if len(bucket) >= MAX_ANCHORS_PER_RECORD:
-                truncated_anchors += 1
-                continue
-            bucket.append(dumped)
-    if truncated_anchors:
-        logger.info(
-            "memory_anchors_truncated",
-            tenant_id=str(principal.tenant_id),
-            dropped=truncated_anchors,
-            cap=MAX_ANCHORS_PER_RECORD,
-        )
-
-    # ANCHOR-BEARING known duplicates go through the batch statement TOO,
-    # even though step 3 established their content already exists live.
-    # This is the entire mechanism of the plan's Phase 6 backfill:
-    # "anchors are added when a record is next written". Skipping them
-    # here — which is what this endpoint did before anchors existed,
-    # because a known duplicate had literally nothing to contribute —
-    # would send them down the ``find_by_hash`` short-circuit in step 5,
-    # the write would never reach Postgres, and the ON CONFLICT merge
-    # that Phase 6 depends on would never fire. They cost no quota: they
-    # create no row, so ``incoming_rows``/``incoming_bytes`` above stay
-    # correct.
-    #
-    # The predicate keys on the UNION, not on the first occurrence: an
-    # anchor arriving on a later duplicate of an already-stored hash has
-    # to be able to pull that hash into the batch, or the backfill it was
-    # written to perform never reaches Postgres at all.
-    write_hashes = list(new_by_hash)
-    write_hashes.extend(
-        h for h in dict.fromkeys(hashes) if h in already_stored and anchors_by_hash[h]
-    )
-    batch_items = [
-        store.MemoryRecordInsert(
-            scope=payload.records[first_index[h]].scope,
-            scope_ref=payload.records[first_index[h]].scope_ref,
-            kind=payload.records[first_index[h]].kind,
-            title=titles[first_index[h]],
-            content=contents[first_index[h]],
-            content_hash=h,
-            embedding=payload.records[first_index[h]].embedding,
-            embedding_model=payload.records[first_index[h]].embedding_model,
-            importance=payload.records[first_index[h]].importance,
-            source=payload.records[first_index[h]].source,
-            anchors=anchors_by_hash[h],
-        )
-        for h in write_hashes
-    ]
-    # Provenance from the VERIFIED principal, exactly like tenant_id. Never
-    # from ``payload`` — ``MemoryRecordIn`` declares no such field, and that
-    # omission is the enforcement (§6 requirement 5b). Wrapped so a
-    # provenance id whose row has gone degrades the request's PROVENANCE
-    # rather than failing the request. Provenance is request-level — one
-    # principal per call — so on this path a single dangling id writes
-    # EVERY record in the batch unattributed, not just the one that
-    # dangled. See ``_write_degrading_dangling_provenance``.
-    batch_results = await _write_degrading_dangling_provenance(
-        db,
-        principal,
-        lambda user_id, device_id: store.insert_records_batch(
-            db,
-            tenant_id=principal.tenant_id,
-            items=batch_items,
-            user_id=user_id,
-            device_id=device_id,
-            visibility=visibility,
-        ),
-    )
-    outcome_by_hash: dict[str, tuple[UUID, bool]] = dict(
-        zip(write_hashes, batch_results, strict=True)
-    )
-
-    # 5. Per-record responses, in request order.
-    results: list[WriteRecordResult] = []
-    for i, rec in enumerate(payload.records):
-        h = hashes[i]
-        outcome = outcome_by_hash.get(h)
-        if outcome is None:
-            # Known-duplicate content (pre-existing live row): report it.
-            existing_id = await store.find_by_hash(
-                db, principal.tenant_id, h, visibility=visibility
-            )
-            if existing_id is not None:
-                results.append(WriteRecordResult(memory_id=existing_id, deduped=True))
-                continue
-
-            # Vanishingly rare race (row invalidated between the hash
-            # pre-check and now): insert this one record on its own,
-            # reusing ITS OWN caller-supplied vector (or none) — the race
-            # path must never grow a server-side embed back.
-            # A nested ``def`` rather than a lambda, and the loop variables
-            # bound as defaults rather than closed over: the defaults are
-            # what stop the late-binding bug ruff's B023 exists for, and the
-            # ``def`` is what lets mypy infer the callable's type at all
-            # (it cannot infer a lambda that carries defaults).
-            def _insert_the_raced_row(
-                user_id: UUID | None,
-                device_id: UUID | None,
-                i: int = i,
-                rec: MemoryRecordIn = rec,
-                h: str = h,
-            ) -> Awaitable[tuple[UUID, bool]]:
-                return store.insert_record(
-                    db,
-                    tenant_id=principal.tenant_id,
-                    scope=rec.scope,
-                    scope_ref=rec.scope_ref,
-                    kind=rec.kind,
-                    title=titles[i],
-                    content=contents[i],
-                    content_hash=h,
-                    embedding=rec.embedding,
-                    embedding_model=rec.embedding_model,
-                    importance=rec.importance,
-                    source=rec.source,
-                    anchors=[a.model_dump(mode="json") for a in rec.anchors],
-                    user_id=user_id,
-                    device_id=device_id,
-                    visibility=visibility,
-                )
-
-            memory_id, deduped = await _write_degrading_dangling_provenance(
-                db, principal, _insert_the_raced_row
-            )
-            # Later intra-batch occurrences dedup onto this row.
-            outcome_by_hash[h] = (memory_id, True)
-            results.append(WriteRecordResult(memory_id=memory_id, deduped=deduped))
-            continue
-        memory_id, db_deduped = outcome
-        deduped = db_deduped or i != first_index[h]
-        results.append(WriteRecordResult(memory_id=memory_id, deduped=deduped))
-
-    # 7. Graph edges (Librarian Phase 4). Resolve each declared link's
-    # target_ref (memory_id first, then content_hash — LIVE rows of THIS
-    # tenant only; sibling records written above are visible) and upsert
-    # the edges set-based. Unresolved targets and degenerate self-edges
-    # are DROPPED and counted — flag-don't-reject.
-    dropped_links = 0
-    all_refs = [
-        link.target_ref for rec in payload.records for link in (rec.links or [])
-    ]
-    if all_refs:
-        resolved = await store.resolve_link_targets(
-            db, principal.tenant_id, all_refs, visibility=visibility
-        )
-        seen_edges: set[tuple[UUID, UUID, str]] = set()
-        link_items: list[store.MemoryLinkInsert] = []
-        for i, rec in enumerate(payload.records):
-            if not rec.links:
-                continue
-            source_id = results[i].memory_id
-            for link in rec.links:
-                target_id = resolved.get(link.target_ref)
-                if target_id is None or target_id == source_id:
-                    dropped_links += 1
-                    continue
-                edge_key = (source_id, target_id, link.relation)
-                if edge_key in seen_edges:
-                    # Intra-batch repeat of the same edge — collapses
-                    # onto the first declaration (not a drop).
-                    continue
-                seen_edges.add(edge_key)
-                link_items.append(
-                    store.MemoryLinkInsert(
-                        source_id=source_id,
-                        target_id=target_id,
-                        relation=link.relation,
-                        description=link.description,
-                    )
-                )
-        if link_items:
-            await store.insert_links_batch(
-                db, tenant_id=principal.tenant_id, items=link_items
-            )
-        if dropped_links:
-            logger.info(
-                "memory_links_dropped",
-                tenant_id=str(principal.tenant_id),
-                dropped=dropped_links,
-                declared=len(all_refs),
-            )
-
-    return WriteRecordsResponse(
-        records=results,
-        deduped_count=sum(1 for r in results if r.deduped),
-        dropped_links_count=dropped_links,
-    )
+    return result
 
 
 @router.post("/query", response_model=MemoryQueryResponse)
@@ -1502,232 +939,14 @@ async def query_records(
     """
     _refuse_withheld_scopes(principal, payload.scopes or [])
     visibility = scope_visibility(principal)
-
-    # Left as ``None`` when the caller names no instant, so validity is
-    # evaluated against the row's OWN transaction-stamped timestamps
-    # rather than a clock read here. Substituting an app-host
-    # ``datetime.now(UTC)`` made a just-written record invisible to the
-    # query that follows it whenever the database clock ran ahead of this
-    # host's. See ``memory_store._EFFECTIVE_NOW_SQL``.
-    as_of = payload.as_of
-    scopes: list[str] = (
-        list(payload.scopes) if payload.scopes else list(_DEFAULT_QUERY_SCOPES)
-    )
-    kinds: list[str] | None = list(payload.kinds) if payload.kinds else None
-    # Resolved BEFORE the arms run: they are what reads it.
-    scope_ref = (
-        _resolve_agent_scope_ref(
+    # Resolved BEFORE the arms run: they are what reads it. The default scopes
+    # never include ``agent``, so only a request naming it is resolved.
+    if store.AGENT_SCOPE in (payload.scopes or ()):
+        scope_ref = _resolve_agent_scope_ref(
             principal, visibility, store.AGENT_SCOPE, payload.scope_ref
         )
-        if store.AGENT_SCOPE in scopes
-        else payload.scope_ref
-    )
-
-    filter_kwargs: dict[str, Any] = {
-        "tenant_id": principal.tenant_id,
-        "as_of": as_of,
-        "kinds": kinds,
-        "scopes": scopes,
-        "scope_ref": scope_ref,
-        "min_importance": payload.min_importance,
-        "since": payload.since,
-        # Applied inside the shared WHERE fragment, so every arm below
-        # (vector, FTS, link expansion, anchored) honours it.
-        "title_prefix": payload.title_prefix,
-    }
-    vector_arm: Literal["hybrid", "skipped_no_embedding", "skipped_migrating"]
-    vector_hits: list[tuple[UUID, float]]
-    if payload.query_embedding is None:
-        # Checked first: a caller with no vector needs no corpus probe.
-        vector_hits = []
-        vector_arm = "skipped_no_embedding"
-    elif await store.has_unmigrated_vectors(
-        db, tenant_id=principal.tenant_id, current_tag=EMBEDDING_MODEL_TAG
-    ):
-        vector_hits = []
-        vector_arm = "skipped_migrating"
-    else:
-        vector_hits = await store.vector_search(
-            db, query_embedding=payload.query_embedding, **filter_kwargs
-        )
-        vector_arm = "hybrid"
-    fts_ids = await store.fts_search(db, query_text=payload.query_text, **filter_kwargs)
-
-    vector_ids = [mid for mid, _sim in vector_hits]
-    # First fuse: picks the SEEDS. They must be the best COMBINED
-    # evidence, not the head of either arm alone — hence a fuse rather
-    # than a concatenation, and hence two fuses rather than one.
-    fused_2 = rrf_fuse({"vector": vector_ids, "fts": fts_ids})
-
-    link_arm: Literal["expanded", "skipped_disabled", "skipped_no_seeds"]
-    link_ids: list[UUID] = []
-    seed_ids = [h.id for h in fused_2[:LINK_SEED_COUNT]]
-    if not payload.link_expansion:
-        link_arm = "skipped_disabled"
-        fused = fused_2
-    elif not seed_ids:
-        # Nothing matched either arm, so there is nothing to hop FROM.
-        # Reported distinctly from `expanded`: no expansion query ran.
-        link_arm = "skipped_no_seeds"
-        fused = fused_2
-    else:
-        link_ids = await store.link_expansion(db, seed_ids=seed_ids, **filter_kwargs)
-        link_arm = "expanded"
-        # Second fuse: the answer. Pure in-memory math over <= 3x50 ids.
-        fused = rrf_fuse(
-            {"vector": vector_ids, "fts": fts_ids, "link": link_ids},
-            weights=ARM_WEIGHTS,
-        )
-
-    # Bound disclosure (plan 2026-09-05-every-bounded-read-is-a-page-that-
-    # reads-as-a-corpus, Phase 3), measured BEFORE the cut below. An arm
-    # that returned a full ARM_LIMIT was capped in SQL, so the fused pool
-    # may be missing matches no arm returned; only when no arm was capped
-    # is the pool the whole match set.
-    #
-    # The link arm is treated as capped WHENEVER it ran. Its per-seed
-    # LATERAL ``LIMIT :arm_limit`` (``memory_store.link_expansion``) cuts
-    # each seed's neighbours BEFORE the record filters are applied, so a
-    # seed whose fan-out was cut can return far fewer than ARM_LIMIT ids
-    # after filtering — a saturated seed is undetectable from the final
-    # list. Assuming capped is the safe direction: it can only turn an
-    # ``exact`` into ``at_least`` / ``unknown``, never claim a completeness
-    # nothing measured.
-    pool_capped = link_arm == "expanded" or any(
-        len(arm) >= store.ARM_LIMIT for arm in (vector_ids, fts_ids)
-    )
-
-    # Sliced only AFTER the re-fuse, so a link-only hit can displace a
-    # weaker lexical one instead of being cut before it competes.
-    top = fused[: payload.limit]
-
-    # Anchor-keyed proactive recall (Phase 5). Runs only when the caller
-    # asked AND the flag is on; the arm's own state is reported either
-    # way, so an empty ``anchored_hits`` is never ambiguous between
-    # "found nothing" and "never ran".
-    anchored_arm: Literal["ran", "not_requested", "skipped_disabled"]
-    anchored_ids: list[UUID] = []
-    if not payload.anchored_to:
-        anchored_arm = "not_requested"
-    elif not settings.MEMORY_ANCHORED_RECALL_ENABLED:
-        anchored_arm = "skipped_disabled"
-    else:
-        anchored_ids = await store.anchored_search(
-            db,
-            anchored_to=[(c.repo, c.path_glob) for c in payload.anchored_to],
-            limit=payload.limit,
-            **filter_kwargs,
-        )
-        anchored_arm = "ran"
-
-    rows = await store.fetch_records(
-        db, principal.tenant_id, [h.id for h in top] + anchored_ids
-    )
-    similarity = dict(vector_hits)
-
-    hits: list[MemoryQueryHit] = []
-    for fh in top:
-        row = rows.get(fh.id)
-        if row is None:  # pragma: no cover — arm results are tenant-bound
-            continue
-        hits.append(
-            MemoryQueryHit(
-                memory_id=fh.id,
-                title=row["title"],
-                content=row["content"],
-                kind=row["kind"],
-                scope=row["scope"],
-                importance=row["importance"],
-                created_at=row["created_at"],
-                source=row["source"] or {},
-                anchor_state=row["anchor_state"],
-                rrf_score=fh.rrf_score,
-                vector_rank=fh.vector_rank,
-                fts_rank=fh.fts_rank,
-                link_rank=fh.link_rank,
-                # A link-only hit has no cosine score, and inventing one
-                # would misreport how it was found. `None` is the answer.
-                cosine_similarity=similarity.get(fh.id),
-            )
-        )
-
-    anchored_hits: list[MemoryQueryHit] = []
-    for anchored_id in anchored_ids:
-        row = rows.get(anchored_id)
-        if row is None:  # pragma: no cover — the arm is tenant-bound
-            continue
-        anchored_hits.append(
-            MemoryQueryHit(
-                memory_id=anchored_id,
-                title=row["title"],
-                content=row["content"],
-                kind=row["kind"],
-                scope=row["scope"],
-                importance=row["importance"],
-                created_at=row["created_at"],
-                source=row["source"] or {},
-                anchor_state=row["anchor_state"],
-                # This arm ranks by importance x freshness, not by RRF —
-                # ``anchored_ids`` is already best-first. A fabricated
-                # rrf_score would read as a fusion rank it never had.
-                rrf_score=0.0,
-            )
-        )
-
-    await store.bump_access(
-        db,
-        principal.tenant_id,
-        [h.memory_id for h in hits] + [h.memory_id for h in anchored_hits],
-    )
-
-    # The denominator, computed HERE rather than left to a second call
-    # against /memory/stats: one round trip, and no window in which the
-    # corpus moves between the count and the hits it is meant to
-    # explain. Same predicate as the facets aggregate — see
-    # ``store.live_row_count``.
-    live_rows = await store.live_row_count(
-        db, principal.tenant_id, visibility=visibility
-    )
-
-    # The meta describes ``hits`` only; ``anchored_hits`` is its own list.
-    meta = bounded_read.from_ranked_pool(
-        shown=len(hits),
-        limit=payload.limit,
-        pool_size=len(fused),
-        pool_capped=pool_capped,
-        enumerate_via=MEMORY_ENUMERATION_DOOR,
-    )
-    return MemoryQueryResponse(
-        **meta.model_dump(),
-        hits=hits,
-        vector_arm=vector_arm,
-        link_arm=link_arm,
-        anchored_arm=anchored_arm,
-        anchored_hits=anchored_hits,
-        anchored_hit_count=len(anchored_hits),
-        live_row_count=live_rows,
-        # The RESOLVED values. ``kinds``/``scopes``/``scope_ref``/``as_of``
-        # are the local bindings the arms actually ran on (they are what
-        # went into ``filter_kwargs`` above), NOT ``payload.kinds`` /
-        # ``payload.scopes`` / ``payload.as_of`` — those are the raw
-        # body, and echoing them back would re-report what the caller
-        # already knows while hiding every default the server applied,
-        # which is the whole point of the field. The remainder are
-        # pydantic-defaulted on ``payload`` itself, so the payload
-        # attribute IS the resolved value there.
-        query_echo=MemoryQueryEcho(
-            query_text=payload.query_text,
-            kinds=kinds,
-            scopes=scopes,
-            scope_ref=scope_ref,
-            limit=payload.limit,
-            link_expansion=payload.link_expansion,
-            min_importance=payload.min_importance,
-            since=payload.since,
-            as_of=as_of,
-            anchored_to_count=len(payload.anchored_to or []),
-        ),
-    )
+        payload = payload.model_copy(update={"scope_ref": scope_ref})
+    return await run_query(db, principal, payload, visibility)
 
 
 @router.get("/records", response_model=ListRecordsResponse)
@@ -2030,7 +1249,7 @@ async def supersede_record(
     }
     log_redactions("memory_supersede", combined)
 
-    content_hash = _content_hash(rc.text)
+    content_hash = store._content_hash(rc.text)
 
     # ANCHOR INHERITANCE (plan 2026-07-29-memory-anchored-derived-records,
     # Phase 6's "superseded, or corrected" arm).

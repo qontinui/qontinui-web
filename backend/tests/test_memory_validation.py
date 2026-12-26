@@ -31,14 +31,10 @@ from app.api.strict_query import (
     StrictQueryRoute,
     accepted_query_keys,
 )
-from app.api.v1.endpoints.memory import (
-    MemoryPrincipal,
-    _encode_cursor,
-    get_memory_tenant,
-    router,
-)
+from app.api.v1.endpoints.memory import _encode_cursor, get_memory_tenant, router
 from app.schemas.memory import ACCEPTED_EMBEDDING_MODEL_TAGS
 from app.services import memory_store
+from app.services.memory_principal import MemoryPrincipal
 from app.services.memory_vectors import (
     EMBEDDING_DIM,
     EMBEDDING_MODEL_TAG,

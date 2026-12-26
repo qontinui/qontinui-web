@@ -54,13 +54,14 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool
 
 from app.api.deps import get_async_db
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant, router
+from app.api.v1.endpoints.memory import get_memory_tenant, router
 from app.schemas.memory import (
     DEFAULT_QUERY_LIMIT,
     MAX_QUERY_LIMIT,
     RECENT_TITLES_SAMPLE,
 )
 from app.services import memory_store as store
+from app.services.memory_principal import MemoryPrincipal
 from app.services.memory_vectors import EMBEDDING_DIM, EMBEDDING_MODEL_TAG
 from tests.conftest import TEST_DATABASE_URL
 
@@ -465,7 +466,7 @@ def db(memory_engine: AsyncEngine) -> Generator[AsyncEngine, None, None]:
 #: ``MemoryClient``, so a principal with no provenance makes every one of
 #: them write NULLs and assert nothing about the seam this change exists to
 #: create — the three ``user_id=principal.user_id, device_id=...`` arguments
-#: in ``endpoints/memory.py`` could be deleted outright and the whole suite
+#: in the write and supersede paths could be deleted outright and the whole suite
 #: would stay green. A real pair here is what lets
 #: ``TestProvenanceReachesTheRowThroughTheEndpoint`` below fail when they are.
 _FIXTURE_USER_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -6129,7 +6130,7 @@ class TestProvenanceReachesTheRowThroughTheEndpoint:
     `insert_records_batch` can persist the facets when handed them. That is
     not the guarantee this change exists to make. The guarantee is that the
     HANDLERS hand them over — three call sites in
-    `app/api/v1/endpoints/memory.py`, each deletable without a single
+    `services/memory_write.py` and `endpoints/memory.py`, each deletable without a single
     store-level test noticing. Until these tests existed the whole suite
     stayed green with all three removed, which made the one seam that can
     go silently NULL in production the one seam nothing covered.

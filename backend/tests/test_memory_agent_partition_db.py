@@ -48,7 +48,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.api.v1.endpoints.memory import (
-    MemoryPrincipal,
     _require_agent_scope_ref,
     _resolve_agent_scope_ref,
     scope_visibility,
@@ -56,6 +55,7 @@ from app.api.v1.endpoints.memory import (
 from app.core.refusal import NextActionKind, RefusalCode, RefusalHTTPException
 from app.jobs.memory_lifecycle import reindex_once
 from app.services import memory_store as store
+from app.services.memory_principal import MemoryPrincipal
 from tests.conftest import TEST_DATABASE_URL
 from tests.test_memory_api_db import (
     _FIXTURE_DEVICE_ID,

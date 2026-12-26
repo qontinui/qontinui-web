@@ -91,7 +91,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api import deps as api_deps
 from app.api.deps import get_async_db, get_current_active_user_async
 from app.api.strict_query import StrictQueryRoute
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant
+from app.api.v1.endpoints.memory import get_memory_tenant
 from app.api.v1.endpoints.operations import require_coord_tenant_admin_target
 from app.auth.config import current_superuser
 from app.models.design_refs import (
@@ -204,6 +204,7 @@ from app.schemas.design_refs import (
     VocabOut,
 )
 from app.services import design_refs as svc
+from app.services.memory_principal import MemoryPrincipal
 from app.services.storage import ObjectStorageService, S3Backend, object_storage
 
 logger = structlog.get_logger(__name__)
