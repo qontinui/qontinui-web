@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import type { CoordPlanRow } from "@/components/admin/coord/planStatus";
 import type { WalkOutcome } from "@/app/(app)/admin/coord/work-units/planWalk";
 import { manifest } from "./resolve";
+import { presentedWords } from "./words/presented";
 import {
   countByProgress,
   incompleteReason,
@@ -435,11 +436,12 @@ describe("planReadOf — the read, honest about what it did not see", () => {
     it("words a failed read as a fixed phrase and its status", () => {
       const read = planReadOf(
         query({ isError: true, error: LEAKY, errorUpdatedAt: 5 }),
-        PRESENTING
+        PRESENTING,
+        presentedWords
       );
       expect(read).toEqual({
         kind: "error",
-        reason: "coord's work-unit list answered HTTP 502",
+        reason: "the list of work could not be read (HTTP 502)",
         at: 5,
       });
       const noStatus = planReadOf(
@@ -449,31 +451,42 @@ describe("planReadOf — the read, honest about what it did not see", () => {
             "coord.internal.acme-corp.example: ECONNREFUSED"
           ),
         }),
-        PRESENTING
+        PRESENTING,
+        presentedWords
       );
       expect(noStatus.kind === "error" && noStatus.reason).toBe(
-        "coord's work-unit list gave no readable answer"
+        "the list of work gave no readable answer"
       );
     });
 
     it("drops the failing page's sentence from a partial walk's reason", () => {
-      const read = planReadOf(query({ data: partial }), PRESENTING);
-      expect(read.kind === "ready" && read.incomplete).toBe(
-        "coord's work-unit list stopped answering after 3 pages"
+      const read = planReadOf(
+        query({ data: partial }),
+        PRESENTING,
+        presentedWords
       );
-      // The reasons that are fixed words already read the same in both modes.
+      expect(read.kind === "ready" && read.incomplete).toBe(
+        "the list of work stopped answering after 3 pages"
+      );
       expect(
-        incompleteReason({ ...partial, reason: "page_cap" }, PRESENTING)
-      ).toBe(incompleteReason({ ...partial, reason: "page_cap" }, OPERATOR));
+        incompleteReason(
+          { ...partial, reason: "page_cap" },
+          PRESENTING,
+          presentedWords
+        )
+      ).toBe(
+        "the reading stopped at its limit of 3 pages, before the end of the list"
+      );
     });
 
     it("words a failed refresh the same way", () => {
       const read = planReadOf(
         query({ data: complete, isError: true, error: LEAKY }),
-        PRESENTING
+        PRESENTING,
+        presentedWords
       );
       expect(read.kind === "ready" && read.refreshError).toBe(
-        "coord's work-unit list answered HTTP 502"
+        "the list of work could not be read (HTTP 502)"
       );
     });
   });

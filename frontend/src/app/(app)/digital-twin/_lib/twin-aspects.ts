@@ -171,8 +171,6 @@ export const FIDELITY_KEYS: readonly FidelityKey[] = [
   "honesty",
 ];
 
-export const FIDELITY_LABEL = operatorWords.figures.labels;
-
 /** Where a figure comes from, in the reader's words (the provenance source). */
 export const FIDELITY_SOURCE = operatorWords.sources;
 

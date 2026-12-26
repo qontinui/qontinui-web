@@ -2,13 +2,12 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { List, XIcon } from "lucide-react";
+import { List } from "lucide-react";
 import { useUIElement } from "@qontinui/ui-bridge/react";
 import { NAVIGATION_ONLY_PROPS, Provenance } from "@/components/presentation";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -16,12 +15,13 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { useProbeRead } from "../_hooks/useProbeRead";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import { probeUnread } from "../_lib/probe-read";
 import { presentStatus } from "../_lib/status-presentation";
-import { FIDELITY_SOURCE, partName } from "../_lib/twin-aspects";
 import type { ResolvedSubspace } from "../_lib/types";
 import { SubspaceDetail } from "./SubspaceDetail";
 import { SubspaceNameStatus } from "./SubspaceNameStatus";
+import { TwinDialogClose } from "./TwinDialogClose";
 import { SubspaceIndexNotice } from "./TwinProbeNotices";
 
 /** What the control has open: nothing, the index, or one part's reading. */
@@ -40,6 +40,7 @@ function IndexEntry({
   row: ResolvedSubspace;
   onSelect: (id: string) => void;
 }) {
+  const words = useTwinWords();
   const id = `digital-twin-index-${row.id}`;
   const { ref } = useUIElement({
     id,
@@ -52,31 +53,12 @@ function IndexEntry({
       type="button"
       {...NAVIGATION_ONLY_PROPS}
       data-testid={id}
-      title={presentStatus(row).meaning}
+      title={presentStatus(row, words).meaning}
       onClick={() => onSelect(row.id)}
       className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-sm hover:bg-accent/50"
     >
       <SubspaceNameStatus row={row} />
     </button>
-  );
-}
-
-function CloseIndexButton() {
-  const { ref } = useUIElement({
-    id: "digital-twin-close-index",
-    label: "Close the index of all parts",
-    type: "button",
-  });
-  return (
-    <DialogClose
-      ref={ref}
-      {...NAVIGATION_ONLY_PROPS}
-      data-testid="digital-twin-close-index"
-      className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden"
-    >
-      <XIcon className="size-4" />
-      <span className="sr-only">Close</span>
-    </DialogClose>
   );
 }
 
@@ -87,26 +69,30 @@ function CloseIndexButton() {
 function IndexContent({ onSelect }: { onSelect: (id: string) => void }) {
   const probe = useProbeRead();
   const { rows } = probe;
+  const words = useTwinWords();
   const entries = useMemo(
     () =>
       [...rows].sort((a, b) =>
-        partName(a.id).localeCompare(partName(b.id), "en")
+        words.parts.name(a.id).localeCompare(words.parts.name(b.id), "en")
       ),
-    [rows]
+    [rows, words]
   );
   const silence = probeUnread(probe);
   return (
     <>
-      <CloseIndexButton />
+      <TwinDialogClose
+        id="digital-twin-close-index"
+        label="Close the index of all parts"
+      />
       <DialogHeader className="shrink-0">
         <DialogTitle>All parts</DialogTitle>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pr-6">
           <DialogDescription>
-            All {rows.length} parts this page lists, its sub-spaces, by name.
+            {words.parts.indexCount(rows.length)}
           </DialogDescription>
           {/* Dated here: on some tabs nothing else says when it was read. */}
           <Provenance
-            source={FIDELITY_SOURCE.probe}
+            source={words.sources.probe}
             asOf={silence ? silence.asOf : probe.asOf}
             persistent={silence !== null || probe.asOf !== null}
           />

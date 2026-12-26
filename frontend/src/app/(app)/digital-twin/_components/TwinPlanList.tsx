@@ -22,6 +22,7 @@ import {
   type RedactionDescriptor,
 } from "@/components/presentation";
 import { cn } from "@/lib/utils";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import { partName } from "../_lib/twin-aspects";
 import {
   planProgress,
@@ -40,6 +41,7 @@ export const FINISHED_PLAN_LIMIT = 100;
 
 /** The status of a plan whose slug is not among the units read. */
 function MissingUnitBadge({ complete }: { complete: boolean }) {
+  const { plans: words } = useTwinWords();
   return (
     <Badge
       variant="outline"
@@ -47,13 +49,9 @@ function MissingUnitBadge({ complete }: { complete: boolean }) {
         "text-[11px] font-semibold whitespace-nowrap",
         UNKNOWN_AMBER
       )}
-      title={
-        complete
-          ? "coord's work-unit list holds no unit with this slug."
-          : "This plan was not among the work units read, and the read was incomplete, so its status is unknown."
-      }
+      title={complete ? words.noUnitTitle : words.unitUnreadTitle}
     >
-      {complete ? "Not a work unit" : "UNKNOWN"}
+      {complete ? words.noUnit : "UNKNOWN"}
     </Badge>
   );
 }
@@ -61,6 +59,7 @@ function MissingUnitBadge({ complete }: { complete: boolean }) {
 function PlanItem({ plan, complete }: { plan: GroupPlan; complete: boolean }) {
   const { presenting } = usePresentationMode();
   const scope = usePresentationScopeState();
+  const words = useTwinWords();
   const unit = plan.unit;
   // The title, else the slug — both free text, both redacted alike.
   const text = unit?.title?.trim() || plan.slug;
@@ -71,7 +70,7 @@ function PlanItem({ plan, complete }: { plan: GroupPlan; complete: boolean }) {
   // descriptor alike, so neither can carry what the title withholds.
   const status = unit
     ? presenting
-      ? presentedPlanStatus(unit)
+      ? presentedPlanStatus(unit, words)
       : derivePlanStatus(unit)
     : null;
   const descriptor: RedactionDescriptor = {
@@ -121,7 +120,7 @@ function PlanItem({ plan, complete }: { plan: GroupPlan; complete: boolean }) {
       {!presenting && (
         <>
           <span className="hidden min-w-0 flex-1 truncate text-xs text-muted-foreground md:inline">
-            {plan.subspaces.map(partName).join(", ")}
+            {plan.subspaces.map((id) => partName(id)).join(", ")}
           </span>
           {time && (
             <RowTime
@@ -155,6 +154,7 @@ export function TwinPlanList({
   complete: boolean;
 }) {
   const { presenting } = usePresentationMode();
+  const { plans: words } = useTwinWords();
   const unfinished = plans.filter((p) => planProgress(p.unit) !== "done");
   const finished = plans.filter((p) => planProgress(p.unit) === "done");
   const shown = presenting
@@ -167,9 +167,7 @@ export function TwinPlanList({
         data-testid="digital-twin-plans-empty"
         className="text-sm text-muted-foreground"
       >
-        {complete
-          ? "No plan is tied to these parts: none names them, and no work unit carries an area mapped to them."
-          : "No plan was found among the work units read — the read was incomplete, so plans may be missing."}
+        {complete ? words.noneTied : words.noneFound}
       </p>
     );
   }
@@ -190,7 +188,7 @@ export function TwinPlanList({
           {/* Over a partial read, "none" is only "none found". */}
           {complete
             ? "No unfinished plan — every plan tied to these parts is shipped or closed."
-            : "No unfinished plan was found among the work units read — the read was incomplete, so some may be missing."}
+            : words.noneUnfinishedFound}
         </p>
       )}
       {unfinished.length > shown.length && (

@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import { presentStatus } from "../_lib/status-presentation";
-import { partName } from "../_lib/twin-aspects";
 import type { ResolvedSubspace } from "../_lib/types";
 
 /**
@@ -19,7 +19,8 @@ export function SubspaceNameStatus({
   /** More about the row, after its status word (the Twin map's plan count). */
   detail?: string;
 }) {
-  const style = presentStatus(row);
+  const words = useTwinWords();
+  const style = presentStatus(row, words);
   return (
     <>
       <span className="flex min-w-0 items-center gap-2">
@@ -27,8 +28,8 @@ export function SubspaceNameStatus({
           aria-hidden
           className={cn("size-2 shrink-0 rounded-full", style.dot)}
         />
-        <span className="min-w-0 break-words capitalize">
-          {partName(row.id)}
+        <span className={cn("min-w-0 break-words", words.parts.nameClassName)}>
+          {words.parts.name(row.id)}
         </span>
       </span>{" "}
       <span className="shrink-0 text-xs text-muted-foreground">

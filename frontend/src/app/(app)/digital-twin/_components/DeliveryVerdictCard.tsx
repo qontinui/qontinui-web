@@ -22,6 +22,8 @@ import {
   usePresentationScopeState,
 } from "@/components/presentation";
 import { useDeliveryVerdict } from "../_hooks/useDeliveryVerdict";
+import { useTwinWords } from "../_hooks/useTwinWords";
+import { deliveryOutcome } from "../_lib/delivery-badge";
 import { isRetiredCitation } from "../_lib/delivery-citations";
 import { RETAINED_LEAD } from "../_lib/drawer-reading";
 import { failureTail } from "../_lib/failure-text";
@@ -39,6 +41,7 @@ import type {
   DeliveryEnv,
   DeliveryPr,
 } from "../_lib/types";
+import type { DeliveryOutcome, TwinWords } from "../_lib/words/types";
 
 /**
  * Delivery verdict lookup — the interactive "has this work unit/PR landed?"
@@ -73,32 +76,18 @@ import type {
  * the chip's "source:" names who read it: one label, one referent.
  */
 
-/** Visual vocabulary for the canonical delivery drift classes. */
-function driftBadgeStyle(driftClass: string | undefined): {
-  label: string;
-  cls: string;
-} {
-  switch (driftClass) {
-    case "none":
-    case "ok":
-    case "in_sync":
-      return { label: "Landed", cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" };
-    case "pending":
-    case "in_flight":
-      return { label: "In flight", cls: "bg-amber-500/15 text-amber-600 dark:text-amber-400" };
-    case "active_negation":
-      return { label: "Disagreement", cls: "bg-red-500/15 text-red-600 dark:text-red-400" };
-    case "divergent":
-      return { label: "Diverged", cls: "bg-red-500/15 text-red-600 dark:text-red-400" };
-    case "unknown":
-      return { label: "Unknown", cls: "bg-sky-500/15 text-sky-600 dark:text-sky-400" };
-    default:
-      return {
-        label: driftClass ?? "—",
-        cls: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400",
-      };
-  }
-}
+/** The badge's colours: red for records that disagree, never for a wait. */
+const BADGE_STYLE: Readonly<Record<DeliveryOutcome, string>> = {
+  landed: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+  closed: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400",
+  "not-landed": "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+  "landed-not-recorded": "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+  "in-flight": "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+  disagreement: "bg-red-500/15 text-red-600 dark:text-red-400",
+  diverged: "bg-red-500/15 text-red-600 dark:text-red-400",
+  unknown: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
+  unclassified: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400",
+};
 
 /** GitHub PR URL — repo may be bare (`qontinui-runner`) or owner-qualified. */
 function prUrl(repo: string, pr: number): string {
@@ -120,7 +109,8 @@ function prUrl(repo: string, pr: number): string {
  */
 function anchorPresentation(
   components: DeliveryComponents | undefined,
-  presenting: boolean
+  presenting: boolean,
+  { delivery: words }: TwinWords
 ): {
   noun: string;
   statusLabel: string;
@@ -134,18 +124,9 @@ function anchorPresentation(
     : kind === "work_unit"
       ? (components?.work_unit_id ?? null)
       : (components?.plan_id ?? null);
-  if (kind === "work_unit") {
-    return {
-      noun: "work unit",
-      statusLabel: "Unit status",
-      identifier: slug ?? internalId ?? "—",
-    };
-  }
-  // Default / "plan" / "none": fall back to plan-style presentation. For "none"
-  // there is no anchor to name, so the generic "Status" label reads correctly.
   return {
-    noun: kind === "none" ? "work" : "plan",
-    statusLabel: kind === "none" ? "Status" : "Plan status",
+    noun: words.anchor(kind),
+    statusLabel: words.statusLabel(kind),
     identifier: slug ?? internalId ?? "—",
   };
 }
@@ -157,10 +138,11 @@ function anchorPresentation(
  * rule the Twin map's plan badges follow (`presentedPlanStatus`).
  */
 function unitStatusWord(
-  presenting: boolean
+  presenting: boolean,
+  words: TwinWords
 ): ((status: string) => string) | undefined {
   return presenting
-    ? (status) => presentedPlanStatus({ status }).label
+    ? (status) => presentedPlanStatus({ status }, words).label
     : undefined;
 }
 
@@ -178,7 +160,9 @@ function PrRow({ pr, retired }: { pr: DeliveryPr; retired: boolean }) {
   const { presenting } = usePresentationMode();
   const scope = usePresentationScopeState();
   const redact = useRedactor();
-  const state = merged ? "merged" : retired ? "closed, never landed" : "unmerged";
+  const { delivery: words } = useTwinWords();
+  const stateKey = merged ? "merged" : retired ? "retired" : "unmerged";
+  const state = words.citationState[stateKey];
   // A repository name may be a client's: it renders, and keeps its outbound
   // link (whose URL names it), only when the lens can clear it.
   const repoShown =
@@ -192,7 +176,10 @@ function PrRow({ pr, retired }: { pr: DeliveryPr; retired: boolean }) {
     <li className="flex items-center justify-between gap-2 py-1 text-sm">
       <span className="flex min-w-0 items-center gap-2">
         <span className={`size-2 shrink-0 rounded-full ${dotClass}`} />
-        <span className="truncate font-mono text-xs">
+        <span
+          className="truncate font-mono text-xs"
+          data-testid="delivery-pr-repo"
+        >
           {redact({
             text: pr.repo,
             repo: pr.repo,
@@ -200,7 +187,9 @@ function PrRow({ pr, retired }: { pr: DeliveryPr; retired: boolean }) {
           })}
         </span>
         {pr.pr === null ? (
-          <span className="text-xs text-muted-foreground">(no PR #)</span>
+          <span className="text-xs text-muted-foreground">
+            {words.noNumber}
+          </span>
         ) : repoShown ? (
           <a
             href={prUrl(pr.repo, pr.pr)}
@@ -223,11 +212,7 @@ function PrRow({ pr, retired }: { pr: DeliveryPr; retired: boolean }) {
               ? "text-muted-foreground"
               : "text-amber-600 dark:text-amber-400"
         }`}
-        title={
-          retired
-            ? "Closed without landing — retired from the delivery predicate, so it does not block this plan."
-            : undefined
-        }
+        title={retired ? words.retiredTitle : undefined}
       >
         {state}
       </span>
@@ -238,6 +223,7 @@ function PrRow({ pr, retired }: { pr: DeliveryPr; retired: boolean }) {
 function EnvRow({ env }: { env: DeliveryEnv }) {
   const inSync = env.in_sync === true;
   const redact = useRedactor();
+  const words = useTwinWords();
   // A deploy target may be named for a client, so — like a cited PR's
   // repository — it renders only when the lens can clear it against the
   // repository it deploys (D3.3); otherwise its descriptor does.
@@ -246,13 +232,8 @@ function EnvRow({ env }: { env: DeliveryEnv }) {
         text: env.target,
         repo: env.repo,
         descriptor: {
-          kind: "Deploy target",
-          status:
-            env.in_sync === null
-              ? "sync unknown"
-              : inSync
-                ? "in sync"
-                : "not in sync",
+          kind: words.delivery.targetKind,
+          status: words.delivery.targetState(env.in_sync),
         },
       })
     : null;
@@ -266,14 +247,14 @@ function EnvRow({ env }: { env: DeliveryEnv }) {
           className="truncate font-mono text-xs"
           data-testid="delivery-env-target"
         >
-          {env.surface ?? "?"}
+          {words.delivery.surface(env.surface)}
           {target ? ` · ${target}` : ""}
         </span>
       </span>
       <span className="shrink-0 text-xs text-muted-foreground">
-        {env.drift_class ?? "—"}
+        {words.delivery.targetClass(env.drift_class, env.in_sync)}
         {env.observed_age_seconds !== null
-          ? ` · ${formatStalenessWhenRead(env.observed_age_seconds)}`
+          ? ` · ${formatStalenessWhenRead(env.observed_age_seconds, words)}`
           : ""}
       </span>
     </li>
@@ -282,6 +263,7 @@ function EnvRow({ env }: { env: DeliveryEnv }) {
 
 export function DeliveryVerdictCard() {
   const { presenting } = usePresentationMode();
+  const words = useTwinWords();
   const [input, setInput] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [showRaw, setShowRaw] = useState(false);
@@ -313,31 +295,38 @@ export function DeliveryVerdictCard() {
   const components = (verdict?.components ?? undefined) as
     | DeliveryComponents
     | undefined;
-  const statusWord = unitStatusWord(presenting);
-  const summary = verdict
-    ? summarizeVerdict("delivery", verdict, { statusWord })
-    : null;
-  const badge = driftBadgeStyle(verdict?.drift_class);
+  const statusWord = unitStatusWord(presenting, words);
+  const outcome = verdict ? deliveryOutcome(verdict) : null;
   const prs = components?.prs ?? [];
   const envs = components?.deployed_envs ?? [];
-  const anchor = anchorPresentation(components, presenting);
+  const anchor = anchorPresentation(components, presenting, words);
   const unitStatus =
     components?.status === undefined || components.status === null
       ? "—"
       : statusWord
         ? statusWord(components.status)
         : components.status;
+  const summary =
+    verdict && outcome
+      ? summarizeVerdict(
+          "delivery",
+          verdict,
+          { statusWord, opening: words.delivery.sentence(outcome) },
+          words
+        )
+      : null;
+  const subclass = verdict?.drift_subclass
+    ? words.delivery.subclass(verdict.drift_subclass)
+    : null;
+  const labels = words.verdict.facts;
 
   return (
     <section className="rounded-lg border border-border bg-card p-4">
       <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold">
-        <PackageCheck className="size-4" /> Has it landed? — delivery verdict
+        <PackageCheck className="size-4" /> {words.delivery.heading}
       </h2>
       <p className="mb-3 text-xs text-muted-foreground">
-        Enter a work-unit slug to get the same authoritative answer an AI agent
-        gets: the unit&apos;s status joined with each cited PR&apos;s merge state
-        and best-effort deploy state — with provenance and staleness, so a stale
-        answer is visibly stale. No local working tree required.
+        {words.delivery.intro}
       </p>
 
       <div className="flex items-center gap-2">
@@ -374,8 +363,8 @@ export function DeliveryVerdictCard() {
 
       {isLoading && (
         <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-3.5 animate-spin" /> Reading the delivery
-          verdict…
+          <Loader2 className="size-3.5 animate-spin" />{" "}
+          {words.delivery.loading}
         </p>
       )}
 
@@ -385,11 +374,11 @@ export function DeliveryVerdictCard() {
           className="mt-3 text-sm text-muted-foreground"
         >
           {/* The message quotes the upstream body: the operator's alone. */}
-          Could not read the delivery verdict{failureTail(error, presenting)}.
+          {words.delivery.failed(failureTail(error, presenting))}
         </p>
       )}
 
-      {verdict && summary && (
+      {verdict && outcome && summary && (
         <div className="mt-4 space-y-3 text-sm">
           {isError && (
             // React-query keeps the verdict when a refetch fails: the
@@ -406,20 +395,20 @@ export function DeliveryVerdictCard() {
             className="flex items-center gap-2"
           >
             <span
-              className={`rounded-full px-2 py-0.5 text-xs font-semibold ${badge.cls}`}
+              className={`rounded-full px-2 py-0.5 text-xs font-semibold ${BADGE_STYLE[outcome]}`}
             >
-              {badge.label}
+              {words.delivery.badge(outcome, verdict.drift_class)}
             </span>
-            {verdict.drift_subclass && (
+            {subclass !== null && (
               <span className="font-mono text-xs text-muted-foreground">
-                {verdict.drift_subclass}
+                {subclass}
               </span>
             )}
             <span className="ml-auto text-xs text-muted-foreground">
-              {formatStalenessWhenRead(verdict.staleness_seconds)}
+              {formatStalenessWhenRead(verdict.staleness_seconds, words)}
             </span>
             <Provenance
-              source="coord's delivery verdict"
+              source={words.sources.delivery}
               asOf={dataUpdatedAt > 0 ? dataUpdatedAt : null}
             />
           </div>
@@ -429,7 +418,7 @@ export function DeliveryVerdictCard() {
           {prs.length > 0 && (
             <div>
               <p className="mb-1 text-xs font-semibold text-muted-foreground">
-                Cited PRs
+                {words.delivery.citationsHeading}
               </p>
               <ul className="rounded-md border border-border bg-muted/30 px-3 py-1">
                 {prs.map((pr, i) => (
@@ -446,7 +435,7 @@ export function DeliveryVerdictCard() {
           {envs.length > 0 && (
             <div>
               <p className="mb-1 text-xs font-semibold text-muted-foreground">
-                Deploy / serving
+                {words.delivery.deployHeading}
               </p>
               <ul className="rounded-md border border-border bg-muted/30 px-3 py-1">
                 {envs.map((env, i) => (
@@ -459,12 +448,13 @@ export function DeliveryVerdictCard() {
           <Separator />
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
             <Fact
-              label={`${anchor.noun[0]!.toUpperCase()}${anchor.noun.slice(1)}`}
+              label={anchor.noun}
               value={anchor.identifier}
+              data-testid="delivery-work-name"
             />
             <Fact label={anchor.statusLabel} value={unitStatus} />
             <Fact
-              label="Registered"
+              label={words.delivery.registered}
               value={
                 components?.registered === undefined
                   ? "—"
@@ -474,17 +464,20 @@ export function DeliveryVerdictCard() {
               }
             />
             <Fact label="Coverage" value={formatRatio(verdict.coverage)} />
-            <Fact label="Credibility" value={formatRatio(verdict.credibility)} />
+            <Fact label={labels.credibility} value={formatRatio(verdict.credibility)} />
             <Fact
-              label="Freshness when read"
+              label={labels.age}
               value={formatReadingAge(
-                readingAge(verdict.staleness_seconds, "verdict_wrapper")
+                readingAge(verdict.staleness_seconds, "verdict_wrapper"),
+                words
               )}
             />
             {/* "Data source", not "Source": beside the provenance chip,
                 whose own "source:" names who read it, one label names one
                 thing. */}
-            <Fact label="Data source" value={verdict.provenance ?? "—"} />
+            {labels.source !== null && (
+              <Fact label={labels.source} value={verdict.provenance ?? "—"} />
+            )}
           </dl>
 
           <OperatorOnly>
@@ -543,11 +536,22 @@ function ShowRawToggle({
   );
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+function Fact({
+  label,
+  value,
+  "data-testid": testId,
+}: {
+  label: string;
+  value: string;
+  /** On the value, not the label. */
+  "data-testid"?: string;
+}) {
   return (
     <div className="flex items-baseline justify-between gap-2">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="truncate text-right font-medium">{value}</dd>
+      <dd data-testid={testId} className="truncate text-right font-medium">
+        {value}
+      </dd>
     </div>
   );
 }
