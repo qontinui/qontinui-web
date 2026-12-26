@@ -19,7 +19,8 @@ const SHORTENED = '[class*="truncate"], [class*="line-clamp"]';
  * takes that growth away.
  *
  * While the pointer is on a shortened text, the text carries the whole of itself
- * as its `title`, unless it has a `title` of its own.
+ * as its `title`, unless it has a `title` of its own. What the `title` of a parent
+ * says is kept below it.
  */
 function ScrollArea({
   className,
@@ -49,7 +50,11 @@ function ScrollArea({
       text.scrollHeight <= text.clientHeight
     )
       return;
-    const title = text.textContent ?? "";
+    const whole = text.textContent ?? "";
+    // The browser shows the nearest title only, so this one would hide it.
+    const around = text.parentElement?.closest<HTMLElement>("[title]")?.title;
+    if (around?.includes(whole)) return;
+    const title = around ? `${whole}\n${around}` : whole;
     text.title = title;
     // The text can change while the pointer rests on it, and no event says so.
     const watch = new MutationObserver(() => offerWholeText(text));
