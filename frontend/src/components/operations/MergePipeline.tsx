@@ -963,6 +963,7 @@ export function MergePipeline() {
     prs,
     mergedPrs,
     mergedError,
+    mergedReadAt,
     prsError,
     prsLoaded,
     prsReadAt,
@@ -1134,7 +1135,8 @@ export function MergePipeline() {
         {mergeTrainLine({
           rows,
           prsReadAt: loaded ? prsReadAt : null,
-          landed: mergedError === null ? mergedPrs : null,
+          landed: mergedPrs,
+          landedReadAt: mergedReadAt,
         })}
       </p>
 

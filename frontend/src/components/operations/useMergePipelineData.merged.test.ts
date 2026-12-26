@@ -439,4 +439,44 @@ describe("useMergePipelineData — merged read", () => {
     expect(result.current.mergedPrs).toHaveLength(1);
     expect(result.current.mergedError).toBe("HTTP 504");
   });
+
+  it("an answer without a list is a failed read; the read time says how old the rows are", async () => {
+    const landed = {
+      repo: "qontinui/qontinui-web",
+      pr_number: 1,
+      branch: "b",
+      base_branch: "main",
+      pr_state: "closed",
+      merge_commit_sha: "deadbeef",
+    };
+    mergedResponse = () => okJson({ prs: [landed] });
+    const { result, rerender } = renderHook(
+      ({ includeMerged }) => useMergePipelineData({ includeMerged }),
+      { initialProps: { includeMerged: false } }
+    );
+    await flush();
+    expect(result.current.mergedReadAt).toBeNull();
+    rerender({ includeMerged: true });
+    await flush();
+    const readAt = result.current.mergedReadAt;
+    expect(readAt).not.toBeNull();
+
+    mergedResponse = () => okJson({});
+    await advance(MERGED_POLL_MS + 1_000);
+    expect(result.current.mergedPrs).toHaveLength(1);
+    expect(result.current.mergedError).not.toBeNull();
+    expect(result.current.mergedReadAt).toBe(readAt);
+
+    // Another tab: the rows stay, and so does the time they were read.
+    mergedResponse = () => okJson({ prs: [landed] });
+    rerender({ includeMerged: false });
+    await advance(MERGED_POLL_MS * 3);
+    expect(result.current.mergedReadAt).toBe(readAt);
+
+    mergedResponse = () =>
+      Promise.resolve({ ok: false, status: 404, json: async () => ({}), text: async () => "{}" });
+    rerender({ includeMerged: true });
+    await flush();
+    expect(result.current.mergedReadAt).toBeNull();
+  });
 });

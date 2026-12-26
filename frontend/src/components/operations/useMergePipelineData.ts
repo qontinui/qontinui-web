@@ -157,7 +157,7 @@ export const MERGED_LOOKBACK_HOURS = 48;
  * — it multiplies an already-marginal query by the poll rate. Landing history
  * is cold data; poll it like cold data.
  */
-const MERGED_POLL_INTERVAL_MS = 60_000;
+export const MERGED_POLL_INTERVAL_MS = 60_000;
 /**
  * A merged read is skipped when the last one finished less than this long ago,
  * whoever asked (the timer, a tab re-shown, `includeMerged` flipping back on).
@@ -203,6 +203,8 @@ export interface MergePipelineData {
    * A consumer must say which, rather than render either as current history.
    */
   mergedError: string | null;
+  /** Epoch ms of the last good read of `mergedPrs`, `null` before the first. */
+  mergedReadAt: number | null;
   /**
    * Error from the last open-PR listing read (the hot poll's
    * `/pr-merge/prs`), or `null` when it succeeded. A failed read KEEPS the
@@ -273,6 +275,7 @@ export function useMergePipelineData(
   const [prs, setPrs] = useState<PrRow[] | null>(null);
   const [mergedPrs, setMergedPrs] = useState<PrRow[] | null>(null);
   const [mergedError, setMergedError] = useState<string | null>(null);
+  const [mergedReadAt, setMergedReadAt] = useState<number | null>(null);
   const [prsError, setPrsError] = useState<string | null>(null);
   const [prsReadAt, setPrsReadAt] = useState<number | null>(null);
   const prsLoaded = prsReadAt !== null;
@@ -322,7 +325,9 @@ export function useMergePipelineData(
   const fetchQueue = useCallback(async () => {
     try {
       const body = await fetchMergeQueue();
-      const list = Array.isArray(body) ? body : (body.proposals ?? []);
+      const list = Array.isArray(body) ? body : body.proposals;
+      // No list is a failed read, not an empty train.
+      if (!Array.isArray(list)) throw new Error("the answer held no attempts");
       if (!cleanedUpRef.current) {
         setProposals(list);
         setError(null);
@@ -352,8 +357,7 @@ export function useMergePipelineData(
     try {
       const body = await fetchOpenPrsWithMergedCount(MERGED_LOOKBACK_HOURS);
       const list = Array.isArray(body) ? body : body.prs;
-      // The proxy answers `{}` while coord is down. That is a failed read, not
-      // an empty pipeline.
+      // An answer without a list is a failed read, not an empty pipeline.
       if (!Array.isArray(list)) throw new Error("the answer held no PR list");
       // Absent means UNKNOWN — a coord too old to answer, or one whose count
       // failed and was omitted rather than failing the listing. That resets to
@@ -407,7 +411,8 @@ export function useMergePipelineData(
       // poll. The next poll IS the retry, on the cold cadence this read is
       // meant to have.
       const body = await fetchPrsIncludingMerged(MERGED_LOOKBACK_HOURS);
-      const list = Array.isArray(body) ? body : (body.prs ?? []);
+      const list = Array.isArray(body) ? body : body.prs;
+      if (!Array.isArray(list)) throw new Error("the answer held no PR list");
       // Every row this endpoint adds beyond the open list has LANDED —
       // coord's merged query requires `merge_commit_sha IS NOT NULL`, and the
       // open query never projects that column. So the merged set is exactly
@@ -427,12 +432,15 @@ export function useMergePipelineData(
       if (!cleanedUpRef.current) {
         setMergedPrs(list.filter(isMergedPr));
         setMergedError(null);
+        setMergedReadAt(Date.now());
       }
     } catch (err) {
       if (httpStatusOf(err) === 404) {
         if (!cleanedUpRef.current) {
           setMergedPrs([]);
           setMergedError(null);
+          // Coord has no such read: nothing says when main last moved.
+          setMergedReadAt(null);
         }
         return;
       }
@@ -908,6 +916,7 @@ export function useMergePipelineData(
     prs,
     mergedPrs,
     mergedError,
+    mergedReadAt,
     prsError,
     prsLoaded,
     prsReadAt,

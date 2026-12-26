@@ -979,7 +979,7 @@ describe("<RedMainBanner> reachability", () => {
     vi.setSystemTime(new Date(2026, 11, 25, 14, 20, 0));
     getMock
       .mockResolvedValueOnce([])
-      // The proxy's answer while coord is down: a 200 without a list.
+      // A 200 without a list.
       .mockResolvedValueOnce({})
       .mockResolvedValueOnce({})
       .mockResolvedValue([]);

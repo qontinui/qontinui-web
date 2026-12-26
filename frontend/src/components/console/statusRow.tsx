@@ -182,6 +182,8 @@ export const STATUS_BADGE_CLASS: Record<UnifiedStatusKind, string> = {
   "held-author": AUTHOR_RED,
   "held-waiting": UNKNOWN_AMBER,
   "held-stale": AUTHOR_RED,
+  // It clears when the other change lands.
+  "waits-for-parent": WAITING_AMBER,
   // --- in flight / terminal, nobody is blocked → never red or amber ---------
   "awaiting-ci": CI_YELLOW,
   "checks-pending": CI_YELLOW,

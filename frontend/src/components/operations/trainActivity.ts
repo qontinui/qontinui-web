@@ -919,8 +919,8 @@ export function effectiveMergeStatus(
  * EXONERATED.
  *
  * `buildRepoTrainRows` drops a health entry whose PR's own row carries a
- * {@link NOT_STALLED_STATUSES} token (`landed-open`, `terminal-proposal-held`):
- * coord builds the list from frozen CLEAN/green signals with no verdict term,
+ * {@link NOT_STALLED_STATUSES} token, or that stands in the queue, waits for
+ * the change it is stacked on, or is skipped by the train: coord builds the list from frozen CLEAN/green signals with no verdict term,
  * so those PRs are listed but are not stalls. Reading the raw `count` here
  * would put them back one level up — in the headline KPI and in the
  * `suppressed-train` blocking banner.
@@ -1112,7 +1112,7 @@ export function buildTrainSummary(
         detail:
           `${slots.occupied}/${slots.effective_cap} slots occupied with ` +
           `${slots.queued_depth} proposal${slots.queued_depth === 1 ? "" : "s"} ` +
-          `queued${waited !== null ? `, oldest waiting ${formatDuration(waited)}` : ""}. ` +
+          `in line${waited !== null ? `, oldest waiting ${formatDuration(waited)}` : ""}. ` +
           `${
             slots.dynamic
               ? `The cap is clamped to ${slots.online_ci_runners ?? "?"} online CI runners. `
@@ -1192,7 +1192,7 @@ export function buildTrainSummary(
         severity: "waiting",
         label: "Repos at their per-repo cap",
         detail:
-          `${lead}${capBlocked} queued proposal${capBlocked === 1 ? "" : "s"} ` +
+          `${lead}${capBlocked} waiting proposal${capBlocked === 1 ? "" : "s"} ` +
           `across ${names.length} repo${names.length === 1 ? "" : "s"} ` +
           `(${names.map(shortRepo).join(", ")}) ` +
           `${capBlocked === 1 ? "is" : "are"} skipped by the dequeue: ` +
@@ -1724,7 +1724,7 @@ function deriveActivity(
       } else if (slots?.saturated) {
         detail =
           `Accepted, waiting for a merge slot — all ${slots.effective_cap} ` +
-          `are busy (${slots.queued_depth} queued fleet-wide)`;
+          `are busy (${slots.queued_depth} in line fleet-wide)`;
       } else {
         detail = `Accepted, waiting for a merge slot`;
       }
@@ -1820,7 +1820,7 @@ function deriveReasons(args: {
             ? `(${eff.cap}, narrowed from COORD_MERGE_PER_REPO_CAP=${slots.per_repo_cap})`
             : `(COORD_MERGE_PER_REPO_CAP=${eff.cap})`
         }. The dequeue SKIPS ` +
-        `its remaining ${repoSlots.queued} queued proposal` +
+        `its remaining ${repoSlots.queued} waiting proposal` +
         `${repoSlots.queued === 1 ? "" : "s"} ` +
         `${eff.narrowed ? "until its candidate CI recovers" : "until one finishes"} — ` +
         `${
@@ -1849,7 +1849,7 @@ function deriveReasons(args: {
       detail:
         `All ${slots.effective_cap} global merge slot` +
         `${slots.effective_cap === 1 ? " is" : "s are"} occupied, so this ` +
-        `repo's ${queuedHere} queued proposal` +
+        `repo's ${queuedHere} waiting proposal` +
         `${queuedHere === 1 ? "" : "s"} cannot be dispatched. ` +
         `Fleet-wide, ${slots.queued_depth} wait in line for the merge train.`,
       prCount: queuedHere,
@@ -1877,11 +1877,11 @@ function deriveReasons(args: {
       code: "queued-behind-repo-cap",
       severity: "waiting",
       label: eff.narrowed
-        ? "Queued behind a narrowed per-repo cap"
-        : "Queued behind the per-repo cap",
+        ? "Held behind a narrowed per-repo cap"
+        : "Held behind the per-repo cap",
       detail:
         `This repo's next proposal is admitted, but ${blockedBehind} of its ` +
-        `${repoSlots.queued} queued proposal` +
+        `${repoSlots.queued} waiting proposal` +
         `${repoSlots.queued === 1 ? "" : "s"} sit behind its own per-repo cap ` +
         `${
           eff.narrowed

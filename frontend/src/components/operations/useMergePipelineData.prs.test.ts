@@ -106,13 +106,28 @@ describe("useMergePipelineData — open-PR listing read", () => {
     expect(result.current.prsError).toBeNull();
   });
 
+  it("an answer without the train's attempts is a failed read, not an empty train", async () => {
+    let queue: unknown = [{ proposal_id: "p-1", repos: [] }];
+    fetchMock.mockImplementation((url: string) =>
+      url.includes("/merge/queue") ? okJson(queue) : listingResponse()
+    );
+    const { result } = renderHook(() => useMergePipelineData());
+    await flush();
+    expect(result.current.proposals).toHaveLength(1);
+
+    queue = {};
+    await advance(POLL_MS);
+    expect(result.current.proposals).toHaveLength(1);
+    expect(result.current.error).not.toBeNull();
+  });
+
   it("an answer without a PR list is a failed read and keeps the read time", async () => {
     const { result } = renderHook(() => useMergePipelineData());
     await flush();
     const readAt = result.current.prsReadAt;
     expect(readAt).not.toBeNull();
 
-    // The proxy's answer while coord is down.
+    // A 200 without a list.
     listingResponse = () => okJson({});
     await advance(POLL_MS);
     expect(result.current.prs).toHaveLength(1);

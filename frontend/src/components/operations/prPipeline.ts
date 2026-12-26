@@ -111,6 +111,10 @@ export type UnifiedStatusKind =
   | "held-author"
   | "held-waiting"
   | "held-stale"
+  // Waits for another change to land first: the one it is stacked on, or one in
+  // its bundle. Nothing is wrong with this PR, however long that takes, so it
+  // has no time limit; the change it waits for carries its own status.
+  | "waits-for-parent"
   // A `blocked` whose premise expired. "lands after the other PR" holds only
   // while the overlapping PR is actually moving; past the dwell cap the
   // overlap has demonstrably not cleared and the waiting promise is dead —
@@ -147,7 +151,7 @@ export type { Attention } from "@/components/console/attention";
  *
  * Why the distinction has to reach the screen: nine `qontinui-runner` PRs sat
  * conflicted for up to a MONTH rendering as amber *"conflict — resolve at
- * merge (… deep in queue)"* — a phrase whose plain meaning is "no action
+ * merge (… far back in the train)"* — a phrase whose plain meaning is "no action
  * needed" — because coord only populates `conflict_age_secs` for a PR that
  * once had a merge proposal, and these never did (plan
  * `2026-07-27-coord-conflict-bookkeeping-is-proposal-scoped-four-blind-spots`,
@@ -202,6 +206,7 @@ export type DwellEvidence = "measured" | "unknown";
  * | held-waiting     | current, held by a block nobody owns | no — waits   |
  * |                  | or that clears without the author    | (dwell-capped)|
  * | held-stale       | held-waiting so long the hold expired| YES          |
+ * | waits-for-parent | another change lands first           | no — waits   |
  *
  * The `behind-held-*` and `held-*` grades are not chosen here: they are
  * `PR_ATTENTION_BY_MERGE_STATUS[merge_status]` (./prMergeStatus.ts),
@@ -238,6 +243,7 @@ export const ATTENTION_BY_KIND: Record<UnifiedStatusKind, Attention> = {
   "held-author": "author",
   "held-waiting": "waiting",
   "held-stale": "author",
+  "waits-for-parent": "waiting",
 };
 
 /**
@@ -381,7 +387,7 @@ function statusFromQueuedProposal(p: ProposalDetail): UnifiedStatus {
   const stack = stackWaitWords(p);
   if (stack) {
     return {
-      kind: "held-waiting",
+      kind: "waits-for-parent",
       label: stack,
       reason: "the merge train takes it once that change has landed",
       attention: "waiting",
@@ -727,7 +733,7 @@ export const WAITING_STALE_MAX_MS = 24 * 60 * 60 * 1000;
 /**
  * Base kind → the kind it escalates to once its dwell cap is exceeded.
  *
- * Every `waiting` kind is a wait on the near future ("behind — coord may
+ * Every `waiting` kind but `waits-for-parent` is a wait on the near future ("behind — coord may
  * freshen it", "lands after the other PR", "resolve at merge") that decays
  * into a falsehood when the future doesn't arrive — so every one of them gets
  * an expiry here — `behind-held-waiting` included: its grade spans holds
@@ -1002,11 +1008,14 @@ const BEHIND_HELD_KIND_BY_ATTENTION: Record<Attention, UnifiedStatusKind> = {
  */
 function behindHeldStatus(pr: PrRow, token: string): UnifiedStatus {
   const { attention } = readMergeStatus(pr);
+  const stacked = waitsForParent(pr);
   // Redacted like every other coord-authored sentence this module renders.
   const block = redactSecrets(pr.blocking_summary?.trim() ?? "") || token;
   return {
-    kind: BEHIND_HELD_KIND_BY_ATTENTION[attention],
-    label: waitsForParent(pr) ? STACKED_WORDS : "Behind main — held",
+    kind: stacked
+      ? "waits-for-parent"
+      : BEHIND_HELD_KIND_BY_ATTENTION[attention],
+    label: stacked ? STACKED_WORDS : "Behind main — held",
     reason: `behind ${pr.base_branch} — coord updates it only once this clears: ${block}`,
     attention,
   };
@@ -1023,7 +1032,11 @@ function heldStatus(pr: PrRow): UnifiedStatus {
   const summary = redactSecrets(pr.blocking_summary?.trim() ?? "");
   const idleMs = lastActivityForMs(pr);
   return {
-    kind: attention === "author" ? "held-author" : "held-waiting",
+    kind: waitsForParent(pr)
+      ? "waits-for-parent"
+      : attention === "author"
+        ? "held-author"
+        : "held-waiting",
     label: words.charAt(0).toUpperCase() + words.slice(1),
     reason: [
       rule,
@@ -1036,6 +1049,33 @@ function heldStatus(pr: PrRow): UnifiedStatus {
       .join(" · "),
     attention: attention === "author" ? "author" : "waiting",
   };
+}
+
+/** Tokens about the checks themselves: while checks run, those say it better. */
+const CHECK_TOKENS: ReadonlySet<string> = new Set([
+  "ci-failed",
+  "ci-failed-infra-kill",
+  "required-checks-missing",
+]);
+
+/**
+ * The hold coord names on a PR in which GitHub sees no failure, else `null`.
+ * `ci-pending` never counts: the checks GitHub knows of say the same or have
+ * all passed, so coord's view only lags.
+ */
+function coordHold(pr: PrRow, checksRunning: boolean): UnifiedStatus | null {
+  const token = pr.merge_status;
+  if (!isBehindHoldToken(token) || token === "ci-pending") return null;
+  if (checksRunning && CHECK_TOKENS.has(token)) return null;
+  if (token === "ci-failed") {
+    return {
+      kind: "checks-failing",
+      label: "Checks failing",
+      reason: "coord sees a failing check — push a fix",
+      attention: "author",
+    };
+  }
+  return heldStatus(pr);
 }
 
 /**
@@ -1230,6 +1270,8 @@ function statusFromGitHub(
         attention: "none",
       };
     }
+    // GitHub blocks a PR whose base is another PR's branch for its base alone.
+    if (waitsForParent(pr)) return heldStatus(pr);
     return {
       kind: "requirements",
       label: "Blocked by requirements",
@@ -1256,6 +1298,9 @@ function statusFromGitHub(
         attention: "author",
       };
     }
+    // Optional checks do not hold a PR back; what coord names does.
+    const hold = coordHold(pr, true);
+    if (hold) return hold;
     // No named failure and no aggregate failure — the non-required checks
     // are merely still running. This branch also covers the old-coord
     // fallback where the context arrays are absent and `ci_lifecycle` is
@@ -1293,6 +1338,8 @@ function statusFromGitHub(
       };
     }
     if (hasPendingChecks(pr)) {
+      const hold = coordHold(pr, true);
+      if (hold) return hold;
       const pending = pr.pending_contexts ?? [];
       return {
         kind: "checks-pending",
@@ -1304,22 +1351,9 @@ function statusFromGitHub(
         attention: "none",
       };
     }
-    // GitHub sees nothing wrong, but coord does. `ci-pending` is left out: the
-    // checks GitHub knows of have all passed, so coord's view only lags.
-    if (pr.merge_status === "ci-failed") {
-      return {
-        kind: "checks-failing",
-        label: "Checks failing",
-        reason: "coord sees a failing check — push a fix",
-        attention: "author",
-      };
-    }
-    if (
-      isBehindHoldToken(pr.merge_status) &&
-      pr.merge_status !== "ci-pending"
-    ) {
-      return heldStatus(pr);
-    }
+    // GitHub sees nothing wrong, but coord may.
+    const hold = coordHold(pr, false);
+    if (hold) return hold;
     return {
       kind: "ready",
       label: "Ready",
@@ -1327,6 +1361,8 @@ function statusFromGitHub(
       attention: "none",
     };
   }
+  const hold = coordHold(pr, hasPendingChecks(pr));
+  if (hold) return hold;
   return {
     kind: "unknown",
     label: "Syncing",
@@ -1625,20 +1661,34 @@ function earliestCreatedAt(attempts: ProposalDetail[]): string | null {
   return best;
 }
 
-/** One PR row's status: its counting attempt's, else GitHub's answer. */
+/**
+ * One PR row's status: its counting attempt's, else GitHub's answer. `bundle`
+ * is the attempt of the multi-repo group the PR belongs to, if any.
+ */
 function statusOfPrRow(
   pr: PrRow,
   active: ProposalDetail | null,
   counting: ProposalDetail | null,
+  bundle: ProposalDetail | null,
   economicsByRepo: Record<string, MergeEconomics>
 ): UnifiedStatus {
   if (counting && !isMergedPr(pr)) return statusFromProposal(counting);
   const github = statusFromGitHub(pr, economicsByRepo);
   // GitHub can lag behind the conflict (or draft) the train already tripped
   // over. A change the train skips is not ready, whatever GitHub still says.
-  return github.kind === "ready" && active && isSkippedAttempt(active)
-    ? statusFromProposal(active)
-    : github;
+  if (github.kind !== "ready") return github;
+  if (active && isSkippedAttempt(active)) return statusFromProposal(active);
+  if (bundle && (isSkippedAttempt(bundle) || stackWaitWords(bundle))) {
+    // Coord does not say which change of the bundle is the cause, so the
+    // bundle's own row carries it and this one only waits.
+    return {
+      kind: "waits-for-parent",
+      label: "Waits for its bundle",
+      reason: `it lands together with its bundle: ${statusFromProposal(bundle).reason}`,
+      attention: "waiting",
+    };
+  }
+  return github;
 }
 
 export function buildPipelineRows(
@@ -1665,6 +1715,15 @@ export function buildPipelineRows(
     }
   }
 
+  const bundleByPrKey = new Map<string, ProposalDetail>();
+  for (const attempts of byKey.values()) {
+    const active = pickActiveProposal(attempts);
+    if (!active || active.repos.length < 2) continue;
+    for (const r of active.repos) {
+      bundleByPrKey.set(singleKey(r.repo, r.branch), active);
+    }
+  }
+
   const rows: PipelineRow[] = [];
   const consumedProposalKeys = new Set<string>();
 
@@ -1683,7 +1742,13 @@ export function buildPipelineRows(
     // encodes "merged wins"; this just stops the proposal from pre-empting it.
     const counting = countingAttempt(active, pr);
     const status = escalateIfStale(
-      statusOfPrRow(pr, active, counting, economicsByRepo),
+      statusOfPrRow(
+        pr,
+        active,
+        counting,
+        bundleByPrKey.get(key) ?? null,
+        economicsByRepo
+      ),
       pr.repo,
       pr,
       economicsByRepo
@@ -1815,6 +1880,7 @@ const KIND_RANK: Record<UnifiedStatusKind, number> = {
   blocked: 1,
   "behind-held-waiting": 1,
   "held-waiting": 1,
+  "waits-for-parent": 1,
   // Coord said it is on it: the waiting band, not the author-blocked one.
   "behind-freshening": 1,
   // De-escalated conflict: "soon, not now" — sorts with the waiting-on-others
@@ -2256,6 +2322,8 @@ export function derivePipelineHealth(
   for (const r of rows) {
     const conflicted =
       (r.activeProposal !== null && r.activeProposal.status === "conflict") ||
+      // An attempt the train skips for its conflict: status `queued`.
+      r.status.kind === "conflict" ||
       GITHUB_CONFLICT_KINDS.has(r.status.kind);
     if (!conflicted) continue;
     if (r.members) {

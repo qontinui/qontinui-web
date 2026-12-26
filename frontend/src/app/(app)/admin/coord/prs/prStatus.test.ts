@@ -532,7 +532,6 @@ describe("tokens read by the whole row", () => {
 
 describe("the /admin/coord/prs health headline", () => {
   const unknownRow = { merge_status: "behind-base", base_branch: "main" };
-  const waitingRow = { merge_status: "awaiting-specialist-review" };
   const updatingRow = {
     merge_status: "ci-failed-stale-base",
     base_branch: "main",
@@ -545,6 +544,7 @@ describe("the /admin/coord/prs health headline", () => {
       reason: "x",
     },
   };
+  const waitingRow = { ...updatingRow, merge_status: "behind-base" };
 
   it("counts an UNKNOWN freshen reading on its own, not as waiting", () => {
     const counts = derivePrsHealthCounts([
@@ -558,6 +558,7 @@ describe("the /admin/coord/prs health headline", () => {
       waiting: 2,
       held: 0,
       freshenUnknown: 2,
+      unknown: 0,
     });
   });
 
@@ -587,23 +588,43 @@ describe("the /admin/coord/prs health headline", () => {
         merge_status: "base-not-default",
         rebase_block: "stacked_on_open_parent",
       },
+      { merge_status: "ci-failed-infra-kill" },
+      { merge_status: "awaiting-specialist-review" },
       waitingRow,
     ];
     const counts = derivePrsHealthCounts(rows);
     expect(counts).toEqual({
       author: 0,
       waiting: 1,
-      held: 2,
+      held: 4,
       freshenUnknown: 0,
+      unknown: 0,
     });
-    expect(prsHealthHeadline(counts, 3, "open")).toBe(
-      "2 PRs held back · 1 waiting on the train"
+    expect(prsHealthHeadline(counts, 5, "open")).toBe(
+      "4 PRs held back · 1 waiting on the train"
+    );
+  });
+
+  it("counts a status nobody knows on its own", () => {
+    const counts = derivePrsHealthCounts([
+      { merge_status: "unknown" },
+      { merge_status: "a-token-of-a-newer-coord" },
+      {},
+      waitingRow,
+    ]);
+    expect(counts).toMatchObject({ unknown: 3, waiting: 1 });
+    expect(prsHealthHeadline(counts, 4, "open")).toBe(
+      "3 PRs whose status is UNKNOWN · 1 waiting on the train"
     );
   });
 
   it("an author row still leads", () => {
     expect(
-      prsHealthHeadline({ author: 1, waiting: 0, held: 0, freshenUnknown: 3 }, 4, "open")
+      prsHealthHeadline(
+        { author: 1, waiting: 0, held: 0, freshenUnknown: 3, unknown: 1 },
+        5,
+        "open"
+      )
     ).toBe("1 PR needs a human now");
   });
 });
