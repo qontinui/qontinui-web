@@ -14,7 +14,6 @@ FILES_TO_MIGRATE = [
     "app/services/email/email_composers.py",
     "app/services/email/email_transport_service.py",
     "app/services/email/email_template_service.py",
-    "app/services/metrics_service.py",
     "app/api/v1/endpoints/auth.py",
     "app/api/v1/endpoints/pattern_optimization.py",
     "app/api/v1/endpoints/background_removal.py",
