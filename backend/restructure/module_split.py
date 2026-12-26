@@ -370,7 +370,7 @@ def _refuse_lost_comments(
     header: list[ast.stmt] = [
         n for n in body if isinstance(n, ast.Import | ast.ImportFrom)
     ]
-    if whole and not header and _is_docstring(body[0]):
+    if whole and not header and body and _is_docstring(body[0]):
         header = body[:1]
     if not header:
         return
@@ -471,9 +471,13 @@ def plan_split(spec: SplitSpec) -> dict[Path, str | None]:
     unlisted = defined - set(home) - {"logger"}
     if spec.whole and unlisted:
         raise SplitRefused(f"no destination for: {sorted(unlisted)}")
-    if not spec.whole and not unlisted and not logger:
+    if not spec.whole and not defined - set(home):
         # An emptied source is how a second run recognises lost code.
         raise SplitRefused("every statement would move: use whole=True")
+    if not spec.whole and all(
+        isinstance(n, ast.ImportFrom) and n.module == "__future__" for n in imports
+    ):
+        raise SplitRefused("a partial split needs an import block to rewrite")
 
     code: dict[int, str] = {}
     pending = dict(spec.rewrites)

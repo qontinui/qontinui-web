@@ -324,12 +324,30 @@ def test_a_header_comment_is_refused_without_any_import(root: Path) -> None:
     assert "# Kept.\nLIMIT = 3" in base
 
 
-def test_a_partial_split_that_would_empty_the_source_is_refused(root: Path) -> None:
-    path = root / "toysplit/mod.py"
-    spec = replace(PARTIAL, targets=(Target("toysplit.base", ("LIMIT",), "Base."),))
-    path.write_bytes(b"import json\n\nLIMIT = 3\n")
+@pytest.mark.parametrize(
+    ("source", "names", "reason"),
+    [
+        (b"import json\n\nLIMIT = 3\n", ("LIMIT",), "use whole=True"),
+        (
+            b"import json\n\nlogger = json\nLIMIT = 3\n",
+            ("LIMIT", "logger"),
+            "use whole=True",
+        ),
+        (b"LIMIT = 3\nOTHER = 4\n", ("LIMIT",), "needs an import block"),
+        (
+            b"from __future__ import annotations\n\nLIMIT = 3\nOTHER = 4\n",
+            ("LIMIT",),
+            "needs an import block",
+        ),
+    ],
+)
+def test_a_partial_split_it_could_not_finish_is_refused(
+    root: Path, source: bytes, names: tuple[str, ...], reason: str
+) -> None:
+    (root / "toysplit/mod.py").write_bytes(source)
+    spec = replace(PARTIAL, targets=(Target("toysplit.base", names, "Base."),))
     before = _tree(root)
-    with pytest.raises(SplitRefused, match="use whole=True"):
+    with pytest.raises(SplitRefused, match=reason):
         plan_split(spec)
     assert _tree(root) == before
 
