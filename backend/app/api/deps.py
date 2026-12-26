@@ -250,7 +250,7 @@ async def get_current_user_from_ws(
 
     Raises:
         HTTPException: 401 if the token is missing/invalid or the resolved
-            user is inactive.
+            user is inactive; 503 if a new user's account could not be set up.
     """
     from app.auth.cognito_user import (
         CognitoAuthError,

@@ -42,6 +42,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.models.user import User
 
 logger = structlog.get_logger(__name__)
@@ -270,6 +271,8 @@ async def resolve_user_for_cognito_claims(
     Raises:
         CognitoClaimError: ``sub`` is missing, or the token's email belongs to
             an account this identity may not use (see the module docstring).
+        RefusalHTTPException: 503 with ``Retry-After``: a new user's personal
+            organization could not be created. The next request tries again.
     """
     sub = _extract_sub(claims)
     email = _extract_email(claims)
@@ -306,23 +309,38 @@ async def resolve_user_for_cognito_claims(
     # fastapi-users' programmatic ``create`` — Cognito-first users provisioned
     # HERE never got one, so their first project create 500'd
     # (``personal_org_not_found`` in create_project's org resolution; caught
-    # by hermetic Spec CI 2026-06-04). Same tolerate-None posture as
-    # on_after_register: a failed bootstrap logs loudly but never fails the
-    # login (create_personal_organization is idempotent, so any later
-    # programmatic create self-heals the gap).
+    # by hermetic Spec CI 2026-06-04).
+    #
+    # The bootstrap commits the user and the organization together, so when it
+    # fails its rollback removes the user as well. Returning ``user`` then
+    # would run the request as an account that does not exist; raising lets the
+    # next request provision both (or find both, when only the reload after the
+    # commit failed). Do not commit the user first instead: the
+    # by-sub read would return it from then on, and nothing would ever create
+    # its organization.
     #
     # Outside the retry on purpose: it commits (or rolls back) the session, and
     # only the request that inserted the user may run it.
     from app.services.organization_service import organization_service
 
+    user_id = str(user.id)  # Read now: ``user`` may be unreadable after a failure.
     personal_org = await organization_service.create_personal_organization(
         db=session,
         user=user,
     )
     if personal_org is None:
-        logger.warning(
-            "cognito_user_provisioned_without_personal_org",
-            user_id=str(user.id),
+        logger.error(
+            "cognito_user_provision_failed_personal_org_bootstrap",
+            user_id=user_id,
+            cognito_sub=sub,
+        )
+        raise refusal_error(
+            503,
+            RefusalCode.service_unavailable,
+            NextActionKind.retry_later,
+            "We could not finish setting up your account. Try again in a few seconds.",
+            discriminator="account_provisioning_failed",
+            retry_after_s=5,
         )
 
     return user
