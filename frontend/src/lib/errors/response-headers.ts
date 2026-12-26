@@ -5,9 +5,10 @@
  */
 
 /**
- * Who raised a refusal. Set to {@link REFUSAL_ORIGIN_WEB} by the web backend on
- * every refusal it raised itself, and never echoed from a proxied response. No
- * header means unknown.
+ * Who decided an error answer. {@link REFUSAL_ORIGIN_WEB}: the web backend
+ * itself. {@link REFUSAL_ORIGIN_RUNNER}: the runner, on an answer of 400 or
+ * higher that the runner proxy passed on. Only the web backend sets the value
+ * and drops the one an upstream sent. No header means unknown.
  *
  * The same name as the backend's `REFUSAL_ORIGIN_HEADER` in
  * `backend/app/core/refusal.py`; both are pinned to the literal by a test
@@ -16,6 +17,7 @@
  */
 export const REFUSAL_ORIGIN_HEADER = "X-Qontinui-Refusal-Origin";
 export const REFUSAL_ORIGIN_WEB = "web";
+export const REFUSAL_ORIGIN_RUNNER = "runner";
 
 /**
  * The real status of a 502 or 504 that the web backend sent to a browser as a

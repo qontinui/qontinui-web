@@ -34,7 +34,8 @@ export interface HttpErrorFacts {
   requestId: string | null;
   /**
    * Who answered, from the refusal-origin header (`"web"`: the web backend
-   * itself). `null` means unknown, never "somebody else".
+   * itself; `"runner"`: the runner, through the runner proxy). `null` means
+   * unknown, never "somebody else".
    */
   answeredBy: string | null;
   /** The HTTP client already sent this request more than once. */
