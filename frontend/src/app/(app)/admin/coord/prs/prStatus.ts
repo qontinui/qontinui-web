@@ -302,11 +302,12 @@ export function prsHealthHeadline(
         `${freshenUnknown} PR${plural(freshenUnknown)} whose coord update is UNKNOWN`,
       unknown > 0 && `${unknown} PR${plural(unknown)} whose status is UNKNOWN`,
       held > 0 && `${held} PR${plural(held)} held back`,
-      waiting > 0 && `${waiting} waiting on the train`,
+      waiting > 0 && `${waiting} waiting for a branch update`,
     ]
       .filter(Boolean)
       .join(" · ");
-  if (waiting > 0) return `Nothing needs you — ${waiting} waiting on the train`;
+  if (waiting > 0)
+    return `Nothing needs you — ${waiting} waiting for a branch update`;
   if (total > 0)
     return tab === "merged"
       ? "Nothing here needs you"

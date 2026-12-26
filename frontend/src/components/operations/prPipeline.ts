@@ -1187,9 +1187,7 @@ function statusFromGitHub(
   // and re-run CI, but it refuses a whole sub-population (a distance-only stale
   // base is never freshened), so the row reads what coord served rather than
   // promising the freshen. Without the override the frozen red falls through to `checks-failing` and
-  // asks the author to "push a fix" for main's failure. Its sibling
-  // `ci-failed-infra-kill` gets no override: no existing kind reads "re-run
-  // once the runner is healthy" without naming the author.
+  // asks the author to "push a fix" for main's failure.
   if (pr.merge_status === "ci-failed-stale-base") {
     return behindFreshenStatus(pr);
   }
@@ -1237,6 +1235,14 @@ function statusFromGitHub(
       reason: `conflict — resolve at merge (repo CI ~${formatDurationShort(ciMs)}, ${queuePart})`,
       attention: "waiting",
     };
+  }
+  // Its sibling: the runner died under the checks. Nothing in the code to fix,
+  // and running checks without a red one are the re-run.
+  if (
+    pr.merge_status === "ci-failed-infra-kill" &&
+    (pr.failing_contexts?.length || !hasPendingChecks(pr))
+  ) {
+    return heldStatus(pr);
   }
   if (pr.merge_state_status === "BLOCKED") {
     const failing = pr.failing_contexts ?? [];
@@ -1676,7 +1682,9 @@ function statusOfPrRow(
   // over. A change the train skips is not ready, whatever GitHub still says.
   if (github.kind !== "ready") return github;
   if (active && isSkippedAttempt(active)) return statusFromProposal(active);
-  if (bundle?.status === "queued" && !isInLine(bundle)) {
+  if (!bundle || !proposalIsActive(bundle.status)) return github;
+  const parked = bundle.status === "queued" && !isInLine(bundle);
+  if (parked || bundle.status === "conflict") {
     // Coord does not say which change of the bundle is the cause, so the
     // bundle's own row carries it and this one only waits.
     return {
@@ -1686,7 +1694,8 @@ function statusOfPrRow(
       attention: "waiting",
     };
   }
-  return github;
+  // The train has it, through the bundle.
+  return statusFromProposal(bundle);
 }
 
 export function buildPipelineRows(

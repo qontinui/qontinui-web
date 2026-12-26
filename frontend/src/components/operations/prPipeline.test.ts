@@ -3695,6 +3695,28 @@ describe("a green, current PR that coord holds", () => {
     );
   });
 
+  it("a killed runner never asks the author for a fix", () => {
+    for (const merge_state_status of [
+      "CLEAN",
+      "UNSTABLE",
+      "BLOCKED",
+      "UNKNOWN",
+    ]) {
+      expect(
+        statusOf(
+          pr({
+            merge_state_status,
+            merge_status: "ci-failed-infra-kill",
+            ci_conclusion: "failure",
+            failing_contexts: ["build"],
+            pending_contexts: ["lint"],
+          })
+        ),
+        merge_state_status
+      ).toMatchObject({ kind: "held-waiting", attention: "waiting" });
+    }
+  });
+
   it("a named failure shows while GitHub still recomputes the merge state", () => {
     expect(
       statusOf(
@@ -3788,6 +3810,31 @@ describe("attempts the train passes over", () => {
     ]);
     expect(s).toMatchObject({ kind: "conflict", attention: "author" });
   });
+
+  it.each([
+    ["awaiting-ci", "Awaiting CI"],
+    ["queued", "In line for the merge train"],
+    ["conflict", "Waits for its bundle"],
+    ["merged", "Ready"],
+  ] as const)(
+    "a green member of a bundle at %s reads %s",
+    (bundleStatus, label) => {
+      const coordRepo = "qontinui/qontinui-coord";
+      const bundle = proposal({
+        status: bundleStatus,
+        repos: [repoDetail(), repoDetail({ repo: coordRepo })],
+      });
+      const rows = buildPipelineRows([pr({ merge_status: "ready" })], [bundle]);
+      expect(rows.find((r) => r.pr)!.status.label).toBe(label);
+      // The bundle is one attempt, whatever its members read.
+      const { queueDepth, inFlight } = derivePipelineHealth(rows, NOW);
+      const alone = derivePipelineHealth(buildPipelineRows([], [bundle]), NOW);
+      expect([queueDepth, inFlight]).toEqual([
+        alone.queueDepth,
+        alone.inFlight,
+      ]);
+    }
+  );
 
   it("counts a skipped conflict in the health strip", () => {
     const rows = buildPipelineRows(

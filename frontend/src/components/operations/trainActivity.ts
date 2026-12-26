@@ -1373,14 +1373,16 @@ export function buildRepoTrainRows(
         push(parkedLegs, r.repo, leg);
       } else if (isSkippedAttempt(p)) {
         // The train moves on without it, so it does not make the repo busy.
-        skippedByHead.set(
-          `${r.repo}@${r.head_sha}`,
-          p.repos.length > 1
-            ? "bundle-skipped"
-            : p.park_reason === "draft"
-              ? "draft"
-              : "conflicts"
-        );
+        const head = `${r.repo}@${r.head_sha}`;
+        if (p.repos.length === 1) {
+          skippedByHead.set(
+            head,
+            p.park_reason === "draft" ? "draft" : "conflicts"
+          );
+        } else if (!skippedByHead.has(head)) {
+          // The change's own reason, where there is one, says more.
+          skippedByHead.set(head, "bundle-skipped");
+        }
       } else {
         // IN_FLIGHT, or an unrecognised non-terminal status — see TERMINAL.
         push(inFlightLegs, r.repo, leg);
