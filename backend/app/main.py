@@ -31,10 +31,6 @@ if os.environ.get("QONTINUI_DISABLE_CLOUD_EXTENSIONS") != "1":
 
 from app.api.v1.api import api_router
 from app.api.v1.endpoints import image_assets as image_assets_endpoints
-from app.api.v1.endpoints.plan_library import (
-    ARTIFACT_EXPORT_HEADERS,
-    CORPUS_EXPORT_HEADERS,
-)
 from app.api.v1.endpoints.session_repository import EXPORT_PROVENANCE_HEADERS
 from app.config.logging_config import configure_logging, get_logger
 from app.core import cors as cors_config
@@ -70,6 +66,10 @@ from app.middleware.upstream_refusal import RouteScopeMiddleware
 from app.overview import files as overview_files
 from app.overview.router import (
     CONTRACT_RESPONSE_HEADERS as OVERVIEW_CONTRACT_HEADERS,
+)
+from app.services.plan_library.export import (
+    ARTIFACT_EXPORT_HEADERS,
+    CORPUS_EXPORT_HEADERS,
 )
 
 # Configure structured logging

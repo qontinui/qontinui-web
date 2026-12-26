@@ -46,20 +46,21 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.endpoints import operations, plan_library
-from app.api.v1.endpoints.plan_library import (
-    _ADAPTER_STATUS_PREFIX,
-    _AXIS_C_OFF_PAGE,
-    _DOC_ABSENT_CLASS,
-    _adapter_reads_status_block,
-    _coord_custody,
-    _document_classification,
-    _reconcile_verdict,
-    _reconciliation_contract_violations,
-)
 from app.crud import work_artifact as crud
 from app.models.work_artifact import WorkArtifact
 from app.schemas.plan_library import ReconciliationFacets, ReconciliationRow
 from app.services import plan_status
+from app.services.plan_library import coord_answers, coord_probe, reconciliation
+from app.services.plan_library.coord_answers import _coord_custody
+from app.services.plan_library.reconciliation import (
+    _ADAPTER_STATUS_PREFIX,
+    _AXIS_C_OFF_PAGE,
+    _DOC_ABSENT_CLASS,
+    _adapter_reads_status_block,
+    _document_classification,
+    _reconcile_verdict,
+    _reconciliation_contract_violations,
+)
 from tests._ops_patch import patch_ops
 
 API_PREFIX = "/api/v1/plan-library"
@@ -396,7 +397,7 @@ def _coord(
 
 
 def _patched(fake: AsyncMock):
-    return patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake)
+    return patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake)
 
 
 def _by_slug(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -908,6 +909,27 @@ class TestFacetContractRefusals:
 
 
 @_ASYNC
+class TestAViolatedContractIsRefused:
+    async def test_the_route_answers_500_naming_the_violations(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        with (
+            _patched(_coord([])),
+            patch.object(
+                reconciliation,
+                "_reconciliation_contract_violations",
+                return_value=["facets do not sum to the denominator"],
+            ),
+        ):
+            resp = await client.get(RECONCILIATION)
+
+        assert resp.status_code == 500
+        assert "Server-Timing" not in resp.headers
+        assert "facets do not sum to the denominator" in resp.text
+        assert "reconciliation_contract_violated" in resp.text
+
+
+@_ASYNC
 class TestStrictQuery:
     async def test_an_undeclared_query_parameter_is_a_typed_422(
         self, client: httpx.AsyncClient
@@ -1400,7 +1422,7 @@ class TestCustody:
             }
 
         with (
-            patch("app.api.v1.endpoints.plan_library._COORD_UNIT_PAGE_LIMIT", 1),
+            patch("app.services.plan_library.coord_probe._COORD_UNIT_PAGE_LIMIT", 1),
             _patched(AsyncMock(side_effect=_paged)),
         ):
             rows = _by_slug(
@@ -1431,14 +1453,14 @@ def _list_calls(fake: AsyncMock) -> list[Any]:
 
 @pytest.fixture()
 def _fresh_population_cache():
-    plan_library._reconcile_units_cache.clear()
+    coord_probe._reconcile_units_cache.clear()
     yield
-    plan_library._reconcile_units_cache.clear()
+    coord_probe._reconcile_units_cache.clear()
 
 
 def _as_caller(identity: str | None):
     return patch(
-        "app.api.v1.endpoints.plan_library.forwarded_identity_digest",
+        "app.services.plan_library.coord_probe.forwarded_identity_digest",
         new=lambda: identity,
     )
 
@@ -1531,7 +1553,7 @@ class TestPopulationIsBrieflyShared:
         fake = _coord([])
         with _patched(fake), _as_caller("a"):
             for kind in ("device", "operator", "device", "operator"):
-                await plan_library._reconciliation_population(
+                await coord_probe._reconciliation_population(
                     None, actor_kind=kind, include_custody=False
                 )
         assert [call.args[0] for call in _list_calls(fake)] == [
@@ -1673,8 +1695,8 @@ class TestTheWalkRunsInWaves:
     ) -> None:
         units = [{"id": f"u{i}", "slug": f"s{i}"} for i in range(17)]
         fake = self._paged(units)
-        with _patched(fake), patch.object(plan_library, "_COORD_UNIT_PAGE_LIMIT", 2):
-            async with plan_library._CoordProbe(None, actor_kind="device") as probe:
+        with _patched(fake), patch.object(coord_probe, "_COORD_UNIT_PAGE_LIMIT", 2):
+            async with coord_probe._CoordProbe(None, actor_kind="device") as probe:
                 walk = await probe._unit_rows()
         assert walk.rows == units
         assert walk.truncated is False
@@ -1687,9 +1709,7 @@ class TestTheWalkRunsInWaves:
     async def test_a_population_that_fits_one_page_costs_one_request(self) -> None:
         fake = self._paged([{"id": "u0", "slug": "s0"}])
         with _patched(fake):
-            walk = await plan_library._CoordProbe(
-                None, actor_kind="device"
-            )._unit_rows()
+            walk = await coord_probe._CoordProbe(None, actor_kind="device")._unit_rows()
         assert fake.await_count == 1
         assert walk.rows is not None and len(walk.rows) == 1
 
@@ -1698,9 +1718,9 @@ class TestTheWalkRunsInWaves:
         units = [{"id": f"u{i}", "slug": f"s{i}"} for i in range(5)]
         with (
             _patched(self._paged(units, fail_at=8)),
-            patch.object(plan_library, "_COORD_UNIT_PAGE_LIMIT", 2),
+            patch.object(coord_probe, "_COORD_UNIT_PAGE_LIMIT", 2),
         ):
-            probe = plan_library._CoordProbe(None, actor_kind="device")
+            probe = coord_probe._CoordProbe(None, actor_kind="device")
             walk = await probe._unit_rows()
         assert walk.rows == units
         assert probe.degraded is False
@@ -1717,17 +1737,15 @@ class TestTheWalkRunsInWaves:
         async def _serve_restamped(path: str, **kwargs: Any) -> Any:
             offset = int(kwargs["params"]["offset"])
             limit = int(kwargs["params"]["limit"])
-            step = plan_library._coord_unit_page_step()
+            step = coord_probe._coord_unit_page_step()
             served = after if offset == step else before
             return {"work_units": served[offset : offset + limit]}
 
         with (
             _patched(AsyncMock(side_effect=_serve_restamped)),
-            patch.object(plan_library, "_COORD_UNIT_PAGE_LIMIT", 10),
+            patch.object(coord_probe, "_COORD_UNIT_PAGE_LIMIT", 10),
         ):
-            walk = await plan_library._CoordProbe(
-                None, actor_kind="device"
-            )._unit_rows()
+            walk = await coord_probe._CoordProbe(None, actor_kind="device")._unit_rows()
         assert walk.rows is not None
         ids = [row["id"] for row in walk.rows if isinstance(row, dict)]
         assert len(ids) == len(set(ids))
@@ -1737,9 +1755,9 @@ class TestTheWalkRunsInWaves:
         units = [{"id": f"u{i}", "slug": f"s{i}"} for i in range(17)]
         with (
             _patched(self._paged(units, fail_at=6)),
-            patch.object(plan_library, "_COORD_UNIT_PAGE_LIMIT", 2),
+            patch.object(coord_probe, "_COORD_UNIT_PAGE_LIMIT", 2),
         ):
-            probe = plan_library._CoordProbe(None, actor_kind="device")
+            probe = coord_probe._CoordProbe(None, actor_kind="device")
             walk = await probe._unit_rows()
         assert walk.rows is None
         assert walk.reason
@@ -1811,7 +1829,7 @@ class TestFacetsAreTalliedNotBuilt:
                     updated_at=now,
                 )
             if unit_status is not None:
-                unit = plan_library._reconcile_work_unit(
+                unit = coord_answers._reconcile_work_unit(
                     _unit(stem, status=unit_status)
                 )
                 assert unit is not None
@@ -1819,7 +1837,7 @@ class TestFacetsAreTalliedNotBuilt:
         stems = [f"2026-01-01-s{i}" for i in range(120)]
 
         def _build(stem: str) -> Any:
-            return plan_library._reconcile_row(
+            return reconciliation._reconcile_row(
                 stem=stem,
                 artifact=chosen.get(stem),
                 variant_count=1,
@@ -1846,7 +1864,7 @@ class TestFacetsAreTalliedNotBuilt:
 
         full = Counter(_key(_build(stem)) for stem in stems)
         tallied: Counter[tuple[Any, ...]] = Counter()
-        tally = plan_library._tally_off_page(
+        tally = reconciliation._tally_off_page(
             stems, chosen=chosen, unit_by_stem=unit_by_stem, build=_build
         )
         for row, count in tally:
@@ -1875,7 +1893,7 @@ class TestFacetsAreTalliedNotBuilt:
             built.append(stem)
             return stem
 
-        tally = plan_library._tally_off_page(
+        tally = reconciliation._tally_off_page(
             [*chosen, "ghost"], chosen=chosen, unit_by_stem={}, build=_build
         )
         assert tally == [("s0", 5), ("s1", 5), ("ghost", 1)]
