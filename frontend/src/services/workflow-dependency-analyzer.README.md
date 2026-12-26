@@ -51,8 +51,6 @@ The `WorkflowDependencyAnalyzer` provides a complete solution for understanding,
 
 - Automatic caching of dependency graphs (5-minute TTL)
 - **invalidateCache()** - Clear cache when workflows change
-- **isCacheValid()** - Check cache status
-- **getCachedGraph()** - Get cached graph if valid
 
 ### 7. Export
 
@@ -246,11 +244,6 @@ downloadFile(blob, "workflow-dependencies.graphml");
 ```typescript
 // Build graph (uses cache)
 const graph1 = analyzer.buildDependencyGraph(workflows);
-
-// Check cache status
-if (analyzer.isCacheValid()) {
-  console.log("Using cached graph");
-}
 
 // Invalidate cache when workflows change
 function onWorkflowUpdate(workflow: Workflow) {

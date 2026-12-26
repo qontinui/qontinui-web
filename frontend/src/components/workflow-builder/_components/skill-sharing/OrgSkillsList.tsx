@@ -32,7 +32,7 @@ export function OrgSkillsList({
               <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-purple-900/30 text-purple-400">
                 Shared
               </span>
-              <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-zinc-800 text-zinc-500">
+              <span className="min-w-0 px-1.5 py-0.5 text-[10px] rounded-full bg-zinc-800 text-zinc-500">
                 {skill.category}
               </span>
               <SkillMetadata skill={skill} />

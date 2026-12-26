@@ -939,22 +939,6 @@ export class WorkflowDependencyAnalyzer {
     this.cacheTimestamp = 0;
   }
 
-  /**
-   * Check if cache is valid
-   */
-  isCacheValid(): boolean {
-    return (
-      this.cache !== null && Date.now() - this.cacheTimestamp < this.CACHE_TTL
-    );
-  }
-
-  /**
-   * Get cached graph (if valid)
-   */
-  getCachedGraph(): DependencyGraph | null {
-    return this.isCacheValid() ? this.cache : null;
-  }
-
   // ==========================================================================
   // Export
   // ==========================================================================
