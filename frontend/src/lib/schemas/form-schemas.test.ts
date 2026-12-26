@@ -4,10 +4,13 @@
  * the same invalid inputs. The plan names both as the schemas /profile uses;
  * no component mounts changePasswordFormSchema today.
  *
- * Every expected path and message below was recorded on the zod 3 merge-base
- * before the zod 4 port, and no assertion changed across it (plan
+ * The expected paths and messages were recorded on the zod 3 merge-base before
+ * the zod 4 port and held unchanged across it (plan
  * 2026-12-07-qontinui-web-has-89-open-npm-advisories-that-no-plan-fixes,
- * Phase 8). The resolver cases go through `zodResolver`, the same call
+ * Phase 8). The profile username and email cases were removed afterwards, with
+ * those rules: the form does not send either field (plan
+ * 2026-12-26-profile-form-validates-only-what-it-sends), and the key-list case
+ * was added then. The resolver cases go through `zodResolver`, the same call
  * profile-form.tsx makes, so they read what react-hook-form puts under a
  * field: the first issue on each path.
  */
@@ -21,8 +24,6 @@ import {
 } from "./form-schemas";
 
 const profile = {
-  email: "ada@example.com",
-  username: "ada_l",
   full_name: "Ada Lovelace",
   company: "Analytical Engines",
   phone: "+44 20 7946 0000",
@@ -66,69 +67,20 @@ async function fieldMessages(
 }
 
 describe("updateProfileFormSchema messages", () => {
+  it("validates only the fields the form sends", () => {
+    expect(Object.keys(updateProfileFormSchema.shape).sort()).toEqual([
+      "company",
+      "full_name",
+      "phone",
+    ]);
+  });
+
   it("accepts a complete profile and an empty optional field", async () => {
     expect(issues(updateProfileFormSchema, profile)).toEqual([]);
     expect(
       issues(updateProfileFormSchema, { ...profile, full_name: "", phone: "" })
     ).toEqual([]);
     expect(await fieldMessages(updateProfileFormSchema, profile)).toEqual({});
-  });
-
-  it("an empty username", async () => {
-    expect(
-      issues(updateProfileFormSchema, { ...profile, username: "" })
-    ).toEqual([
-      {
-        path: "username",
-        message: "Username must be at least 3 characters",
-      },
-      {
-        path: "username",
-        message:
-          "Username can only contain letters, numbers, underscores, and hyphens",
-      },
-    ]);
-    expect(
-      await fieldMessages(updateProfileFormSchema, { ...profile, username: "" })
-    ).toEqual({ username: "Username must be at least 3 characters" });
-  });
-
-  it("a two-character username", async () => {
-    expect(
-      issues(updateProfileFormSchema, { ...profile, username: "ab" })
-    ).toEqual([
-      { path: "username", message: "Username must be at least 3 characters" },
-    ]);
-    expect(
-      await fieldMessages(updateProfileFormSchema, {
-        ...profile,
-        username: "ab",
-      })
-    ).toEqual({ username: "Username must be at least 3 characters" });
-  });
-
-  it("an invalid email", async () => {
-    expect(
-      issues(updateProfileFormSchema, { ...profile, email: "not-an-email" })
-    ).toEqual([
-      { path: "email", message: "Please enter a valid email address" },
-    ]);
-    expect(
-      await fieldMessages(updateProfileFormSchema, {
-        ...profile,
-        email: "not-an-email",
-      })
-    ).toEqual({ email: "Please enter a valid email address" });
-  });
-
-  it("an empty email", async () => {
-    expect(issues(updateProfileFormSchema, { ...profile, email: "" })).toEqual([
-      { path: "email", message: "Email is required" },
-      { path: "email", message: "Please enter a valid email address" },
-    ]);
-    expect(
-      await fieldMessages(updateProfileFormSchema, { ...profile, email: "" })
-    ).toEqual({ email: "Email is required" });
   });
 
   it("an invalid phone: one character over the limit", async () => {
