@@ -57,8 +57,9 @@ Kept because it names or describes a secret: a word such as ``required``, a
 label under a quoted key (``"password": "Enter your password"``), a path under
 ``pwd``, and a name with a provider's prefix but no random-looking part. Under
 a quoted ``token``, ``secret`` or ``api_key`` and after a lone ``Pwd=``, only a
-value that looks random is hidden (:func:`_is_random`): a password made of
-words is kept there, and hidden under a quoted ``password``.
+value that looks random is hidden (:func:`_is_random`). So a password made of
+words or of parts under six characters is kept there. So is one with a slash
+under ``pwd``, where it reads as a path. A quoted ``password`` hides all three.
 
 Where a value ends. A password can hold any character, so a value runs to the
 next whitespace, except that it stops where the quoted string around it is
@@ -132,7 +133,7 @@ _MAX_QUOTE_ESCAPES = 3
 # What may open a string: not the apostrophe of a word like `don't`.
 _OPENING = re.compile(r"[\"`\n]|(?<![A-Za-z])'|'(?![A-Za-z])")
 # The end of a quoted word, as in `said "hi" then`: no string is open there.
-_CLOSES_A_WORD = re.compile(r"[\w.!?]\\*[\"'`]\s")
+_CLOSES_A_WORD = re.compile(r"[\w.!?]\\*[\"'`][\s),:;]")
 
 
 class _RunEnd:

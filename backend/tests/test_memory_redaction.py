@@ -14,13 +14,13 @@ import pytest
 from app.services.memory_redaction import redact_text, redact_texts_off_loop
 
 
-# Built from parts: a secret scanner reads a whole PEM marker in this file as a
-# real key, even around a placeholder.
 def _random(size: int) -> str:
     """A random hex value of ``2 * size`` characters with a letter and a digit."""
     return f"a1{secrets.token_hex(size)[2:]}"
 
 
+# Built from parts: a secret scanner reads a whole PEM marker in this file as a
+# real key, even around a placeholder.
 _PEM_BEGIN = "-----BEGIN " + "PRIVATE KEY-----"
 _PEM_END = "-----END " + "PRIVATE KEY-----"
 
@@ -900,6 +900,14 @@ def test_a_closed_quote_before_a_key_opens_no_string() -> None:
     first, last = _random(6), _random(6)
     result = redact_text(f'said "hi" then password={first}","{last} next').text
     assert result == f'said "hi" then password={_KEYED} next'
+
+
+@pytest.mark.parametrize(
+    "start", ['said "hi", then ', '(see "notes") ', '"x": 1, ', '"a"; ']
+)
+def test_a_password_after_a_closed_quote_is_hidden_whole(start: str) -> None:
+    last = _random(6)
+    assert last not in redact_text(f'{start}password={_random(6)}","{last}').text
 
 
 def test_a_password_beside_a_describing_word_is_hidden() -> None:
