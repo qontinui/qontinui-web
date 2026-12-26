@@ -65,6 +65,7 @@ import {
 import {
   BEHIND_FRESHEN_ATTENTION_BY_KIND,
   isFreshenPromiseToken,
+  checksAbandoned,
   mergeStatusWords,
   PR_ATTENTION_BY_MERGE_STATUS,
   readBehindFreshen,
@@ -78,9 +79,14 @@ import type { PrMergeStatus } from "@/services/admin-dev-service";
 /**
  * What a row on this page can be: coord's token verbatim, or — only on the two
  * tokens that make a freshen promise, and only when coord SERVED a reading
- * that changes who must act — the shared freshen kind, or a healthy stack.
+ * that changes who must act — the shared freshen kind; or a healthy stack, or
+ * checks that will never finish.
  */
-export type PrRowKind = PrMergeStatus | BehindFreshenKind | "waits-for-parent";
+export type PrRowKind =
+  | PrMergeStatus
+  | BehindFreshenKind
+  | "checks-abandoned"
+  | "waits-for-parent";
 
 export const PR_MERGE_STATUS_CLASS: Record<PrMergeStatus, string> = {
   ready: "bg-green-500/5 text-green-300 border-green-500/25",
@@ -150,12 +156,14 @@ export const PR_STATUS_PALETTE: StatusPalette<PrRowKind> = {
   badgeClass: {
     ...PR_MERGE_STATUS_CLASS,
     ...BEHIND_FRESHEN_CLASS,
+    "checks-abandoned": AUTHOR_RED,
     // It clears when the parent lands.
     "waits-for-parent": WAITING_AMBER,
   },
   authorGlyphKinds: new Set<PrRowKind>([
     ...PR_AUTHOR_GLYPH_STATUSES,
     ...BEHIND_FRESHEN_AUTHOR_GLYPH_KINDS,
+    "checks-abandoned",
   ]),
   doneGlyphKinds: new Set<PrRowKind>(["ready"]),
 };
@@ -196,6 +204,7 @@ export function derivePrStatus(pr: {
   freshen?: PrFreshen | null;
   proposal_status?: string | null;
   rebase_block?: string | null;
+  block_reason_code?: string | null;
 }): RowStatus<PrRowKind> {
   if (isFreshenPromiseToken(pr.merge_status)) {
     const reading = readBehindFreshen(pr);
@@ -215,7 +224,11 @@ export function derivePrStatus(pr: {
   const kind = (known ? pr.merge_status : "unknown") as PrMergeStatus;
   const { words, attention } = readMergeStatus(pr);
   return {
-    kind: waitsForParent(pr) ? "waits-for-parent" : kind,
+    kind: checksAbandoned(pr)
+      ? "checks-abandoned"
+      : waitsForParent(pr)
+        ? "waits-for-parent"
+        : kind,
     // An unknown token keeps coord's own word, even when the HUE fell through
     // to the ignorance floor — the operator must read what coord said.
     label: words,

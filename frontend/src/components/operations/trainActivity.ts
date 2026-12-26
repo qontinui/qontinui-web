@@ -50,6 +50,7 @@ import { blockReasonCounts } from "./blockReasonWords";
 import {
   freshenGroupClause,
   readBehindFreshen,
+  checksAbandoned,
   standsInQueue,
   waitsForParent,
 } from "./prMergeStatus";
@@ -216,6 +217,8 @@ export type PauseReasonCode =
    *  own. `waiting`: the rules differ in whose move it is, so `detailFor`
    *  counts the PRs per rule instead of naming one actor. */
   | "predicate-blocked"
+  /** `predicate-blocked` whose checks will never finish: a push restarts them. */
+  | "ci-abandoned"
   /** The PR targets a branch coord does not land on. `blocking`: coord leaves
    *  the retarget to the author, and nothing clears it on its own. */
   | "base-not-default"
@@ -305,40 +308,42 @@ const REASON_RANK: Record<PauseReasonCode, number> = {
   // re-run, not the author's push. Above the remaining author-side CI states
   // because, like them, nothing lands until it goes green.
   "ci-failed-infra-kill": 12,
+  // The same for a check that never reported at all.
+  "ci-abandoned": 13,
   // Sits with the CI-dimension reasons rather than beside `review-required`,
   // matching coord's own dimension mapping for this code
   // (`merge_verdict.rs`: `"required-checks-missing" => Some("ci")`). The whole
   // point of the split is that this block belongs to CI, not to a reviewer, so
   // ranking it next to `review-required` would re-tell the story we removed.
-  "required-checks-missing": 13,
-  conflicts: 14,
-  "blast-radius-block": 15,
+  "required-checks-missing": 14,
+  conflicts: 15,
+  "blast-radius-block": 16,
   // The author retargets it: with the other author-side holds.
-  "base-not-default": 16,
-  "review-required": 17,
+  "base-not-default": 17,
+  "review-required": 18,
   // Beside `behind-base`, for the reason they share a possible clearer: coord's
   // own BEHIND freshen, which MAY bring either current (`detailFor` says what
   // coord served for these PRs). A red on a stale base is not a diagnosis of the PR,
   // so it ranks below every author-side red rather than with `ci-failed`.
-  "ci-failed-stale-base": 18,
-  "behind-base": 19,
+  "ci-failed-stale-base": 19,
+  "behind-base": 20,
   // A mixed hold explains more than a stack that only waits its turn.
-  "predicate-blocked": 20,
-  "stacked-on-open-parent": 21,
-  "bundle-skipped": 22,
-  "ci-pending": 23,
-  draft: 24,
-  "in-queue": 25,
+  "predicate-blocked": 21,
+  "stacked-on-open-parent": 22,
+  "bundle-skipped": 23,
+  "ci-pending": 24,
+  draft: 25,
+  "in-queue": 26,
   // Beside `draft`, and for the same reason: neither is a cause of the pause,
   // so neither may outrank a reason that is. Nothing below it is reachable
   // alongside it — `no-candidates` is emitted only when `reasons` is otherwise
   // EMPTY — so this rank is read against the reasons ABOVE it and nothing else.
-  "landed-open": 26,
+  "landed-open": 27,
   // Last before `no-candidates`: a token we cannot name explains less than any
   // reason we CAN name, so it never outranks a real diagnosis — but it still
   // sorts above "nothing to do", which would be a false all-clear.
-  "unrecognized-status": 27,
-  "no-candidates": 28,
+  "unrecognized-status": 28,
+  "no-candidates": 29,
 };
 
 const REASON_META: Record<
@@ -400,6 +405,7 @@ const REASON_META: Record<
     label: "Required checks missing",
     severity: "blocking",
   },
+  "ci-abandoned": { label: "Checks abandoned", severity: "blocking" },
   conflicts: { label: "Needs rebase", severity: "blocking" },
   "blast-radius-block": { label: "Blast-radius gate", severity: "blocking" },
   "review-required": { label: "Review required", severity: "blocking" },
@@ -489,6 +495,7 @@ const NOT_STALLED_STATUSES = new Set<string>([
 /** The reasons that a row's own fields give, ahead of its token. */
 function reasonForRow(pr: PrRow): PauseReasonCode | null {
   if (standsInQueue(pr)) return "in-queue";
+  if (checksAbandoned(pr)) return "ci-abandoned";
   if (waitsForParent(pr)) return "stacked-on-open-parent";
   return null;
 }
@@ -2198,6 +2205,11 @@ function detailFor(code: PauseReasonCode, prs: PrRow[]): string {
         `coord will not re-cut it. Not an orchestrator stall: the move is ` +
         `the author's or the operator's, and coord names it in each PR's ` +
         `blocking summary (PRs tab).`
+      );
+    case "ci-abandoned":
+      return (
+        `${n} PR${plural} with a check that will never finish. Nobody restarts ` +
+        `it: push a commit, or re-run the workflow run.`
       );
     case "predicate-blocked":
       return (

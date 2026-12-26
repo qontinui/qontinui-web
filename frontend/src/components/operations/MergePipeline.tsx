@@ -1129,7 +1129,7 @@ export function MergePipeline() {
       />
 
       <p
-        className="m-0 text-xs text-muted-foreground"
+        className="mb-2 mt-0 text-xs text-muted-foreground"
         data-testid="merge-train-line"
       >
         {mergeTrainLine({

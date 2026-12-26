@@ -3717,6 +3717,45 @@ describe("a green, current PR that coord holds", () => {
     }
   });
 
+  it("abandoned checks are the author's move, not a merge rule", () => {
+    const summary =
+      "GitHub abandoned CI on this head — at least one check will never complete; push a commit to dispatch fresh runs";
+    const row = (over: Partial<PrRow>) =>
+      statusOf(
+        pr({
+          merge_status: "predicate-blocked",
+          merge_state_status: "UNSTABLE",
+          pending_contexts: ["build"],
+          block_reason_code: "ci-abandoned",
+          blocking_summary: summary,
+          ...over,
+        })
+      );
+    const abandoned = {
+      kind: "held-author",
+      label: "Checks were abandoned",
+      attention: "author",
+    };
+    expect(row({})).toMatchObject(abandoned);
+    // Coord withholds the code while its verdict is stale.
+    expect(row({ block_reason_code: null })).toMatchObject(abandoned);
+    // Unfinished required checks look like running ones.
+    expect(row({ merge_state_status: "BLOCKED" })).toMatchObject(abandoned);
+    expect(row({ rebase_block: "stacked_on_open_parent" })).toMatchObject(
+      abandoned
+    );
+    expect(row({ block_reason_code: "held" }).label).toBe(
+      "Held by a merge rule"
+    );
+    expect(row({ failing_contexts: ["lint"] }).label).toBe("Checks failing");
+    expect(
+      row({
+        merge_state_status: "BLOCKED",
+        review_decision: "REVIEW_REQUIRED",
+      }).label
+    ).toBe("Review required");
+  });
+
   it("a dead runner hides no review demand, and its re-run reads as running", () => {
     const dead = {
       merge_status: "ci-failed-infra-kill",
