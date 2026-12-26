@@ -1237,9 +1237,16 @@ function statusFromGitHub(
     };
   }
   // Its sibling: the runner died under the checks. Nothing in the code to fix,
-  // and running checks without a red one are the re-run.
+  // and running checks without a red one are the re-run. A review that GitHub
+  // blocks on is the author's all the same, so that one reads below.
+  const runnerDied = pr.merge_status === "ci-failed-infra-kill";
+  const reviewBlocks =
+    pr.merge_state_status === "BLOCKED" &&
+    (pr.review_decision === "CHANGES_REQUESTED" ||
+      pr.review_decision === "REVIEW_REQUIRED");
   if (
-    pr.merge_status === "ci-failed-infra-kill" &&
+    runnerDied &&
+    !reviewBlocks &&
     (pr.failing_contexts?.length || !hasPendingChecks(pr))
   ) {
     return heldStatus(pr);
@@ -1307,7 +1314,8 @@ function statusFromGitHub(
     pr.merge_state_status === "UNSTABLE" ||
     (pr.ci_lifecycle === "complete" && pr.ci_conclusion === "failure")
   ) {
-    if (unstableHasFailure(pr)) {
+    // Under a re-run, the aggregate failure is still the dead runner's.
+    if (unstableHasFailure(pr) && !runnerDied) {
       return checksFailingStatus(pr);
     }
     // Optional checks do not hold a PR back; what coord names does.
