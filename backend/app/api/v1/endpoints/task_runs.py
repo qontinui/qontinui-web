@@ -138,7 +138,7 @@ OwnedTaskRunId = Annotated[UUID, Depends(_owned_task_run_id)]
     response_model=TaskRunResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new task run",
-    description="Create a new task run. Called by runner when starting a task.",
+    description="Create a new task run. Called by runner when starting a task. Posting a run you already own returns it.",
 )
 async def create_task_run(
     task_data: TaskRunCreate,
@@ -370,7 +370,7 @@ async def get_sessions(
     response_model=list[TaskRunFindingResponse],
     status_code=status.HTTP_201_CREATED,
     summary="Sync findings",
-    description="Sync a batch of findings. Creates new or updates existing based on signature_hash.",
+    description="Sync a batch of findings. Creates new or updates existing based on signature_hash or id.",
 )
 async def sync_findings(
     task_run_id: OwnedTaskRunId,

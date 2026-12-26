@@ -146521,7 +146521,7 @@
         ]
       },
       "post": {
-        "description": "Create a new task run. Called by runner when starting a task.",
+        "description": "Create a new task run. Called by runner when starting a task. Posting a run you already own returns it.",
         "operationId": "api_v1_task_runs_post",
         "requestBody": {
           "content": {
@@ -147278,7 +147278,7 @@
         ]
       },
       "post": {
-        "description": "Sync a batch of findings. Creates new or updates existing based on signature_hash.",
+        "description": "Sync a batch of findings. Creates new or updates existing based on signature_hash or id.",
         "operationId": "api_v1_task_runs_task_run_id_findings_post",
         "parameters": [
           {
