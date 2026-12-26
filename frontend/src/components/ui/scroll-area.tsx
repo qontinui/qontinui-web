@@ -5,33 +5,62 @@ import * as ScrollAreaPrimitive from "@radix-ui/react-scroll-area";
 
 import { cn } from "@/lib/utils";
 
+/** How a row shortens a text: Tailwind's `truncate` and `line-clamp-*`. */
+const SHORTENED = '[class*="truncate"], [class*="line-clamp"]';
+
+/**
+ * A scrolling pane. Its content is laid out at the pane's width: a text marked
+ * `truncate` ends in "…", other text wraps, and what cannot get narrower (a wide
+ * table, a strip of pictures) can be scrolled to sideways. So nothing in the pane
+ * is out of reach.
+ *
+ * Radix wraps the children in a `display: table` div that grows to its widest
+ * child, which pushed the end of every row out of the pane. `[&>div]:!block`
+ * takes that growth away.
+ *
+ * While the pointer is on a shortened text, the text carries the whole of itself
+ * as its `title`, unless it has a `title` of its own.
+ */
 function ScrollArea({
   className,
   children,
-  horizontal = false,
-  fitWidth = false,
   ...props
-}: React.ComponentProps<typeof ScrollAreaPrimitive.Root> & {
-  /**
-   * Opt in to horizontal scrolling. Default `false` keeps the historical
-   * behaviour (`overflow-x-hidden` — sub-pixel overflow never produces a
-   * stray horizontal scrollbar). When `true`, over-wide content becomes
-   * horizontally scrollable and a horizontal scrollbar renders, so
-   * interactive elements (e.g. action buttons in a wide panel) can never be
-   * clipped off-screen with no way to reach them.
-   */
-  horizontal?: boolean;
-  /**
-   * Lay the children out at the viewport's width, so text wraps and a wide
-   * table scrolls inside its own `overflow-x-auto` region. Radix wraps children
-   * in a `display: table` div, which grows to its content's minimum width: one
-   * wide table anywhere inside widens everything, and `overflow-x-hidden` then
-   * cuts the excess off with no way to reach it. Use this for a page body, and
-   * not together with `horizontal`, which needs that growth to have something
-   * to scroll.
-   */
-  fitWidth?: boolean;
-}) {
+}: React.ComponentProps<typeof ScrollAreaPrimitive.Root>) {
+  const offered = React.useRef<{
+    text: HTMLElement;
+    title: string;
+    watch: MutationObserver;
+  } | null>(null);
+  const takeBack = () => {
+    const last = offered.current;
+    offered.current = null;
+    last?.watch.disconnect();
+    // Only what was written here: a `title` that React has set since stays.
+    if (last && last.text.title === last.title)
+      last.text.removeAttribute("title");
+  };
+  const offerWholeText = (target: EventTarget | null) => {
+    const text =
+      target instanceof Element ? target.closest<HTMLElement>(SHORTENED) : null;
+    takeBack();
+    if (!text || text.title) return;
+    if (
+      text.scrollWidth <= text.clientWidth &&
+      text.scrollHeight <= text.clientHeight
+    )
+      return;
+    const title = text.textContent ?? "";
+    text.title = title;
+    // The text can change while the pointer rests on it, and no event says so.
+    const watch = new MutationObserver(() => offerWholeText(text));
+    watch.observe(text, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    offered.current = { text, title, watch };
+  };
+
   return (
     <ScrollAreaPrimitive.Root
       data-slot="scroll-area"
@@ -40,16 +69,14 @@ function ScrollArea({
     >
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
-        className={cn(
-          "!overflow-y-auto flex-1 min-h-0 w-full rounded-[inherit] focus-visible:ring-ring/50 transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:outline-1",
-          horizontal ? "!overflow-x-auto" : "!overflow-x-hidden",
-          fitWidth && "[&>div]:!block"
-        )}
+        className="!overflow-auto [&>div]:!block [&>div]:break-words flex-1 min-h-0 w-full rounded-[inherit] focus-visible:ring-ring/50 transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:outline-1"
+        onMouseOver={(event) => offerWholeText(event.target)}
+        onMouseLeave={() => offerWholeText(null)}
       >
         {children}
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar />
-      {horizontal && <ScrollBar orientation="horizontal" />}
+      <ScrollBar orientation="horizontal" />
       <ScrollAreaPrimitive.Corner />
     </ScrollAreaPrimitive.Root>
   );

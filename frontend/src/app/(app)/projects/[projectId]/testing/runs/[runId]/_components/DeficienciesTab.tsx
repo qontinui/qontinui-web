@@ -45,9 +45,11 @@ export function DeficienciesTab({
                   className="p-4 rounded-lg bg-background/50 border border-red-500/30"
                 >
                   <div className="flex items-start justify-between mb-3">
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
                       <AlertTriangle className="w-5 h-5 text-red-400 flex-shrink-0" />
-                      <span className="font-medium">{deficiency.title}</span>
+                      <span className="min-w-0 font-medium">
+                        {deficiency.title}
+                      </span>
                     </div>
                     <Badge
                       variant={
