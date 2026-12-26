@@ -130,7 +130,9 @@ async def _row(maker: async_sessionmaker[AsyncSession], token: str) -> PushDevic
 
 
 def _deactivations(lines: io.StringIO) -> list[tuple[str, str]]:
-    """``(matched, via)`` of each deactivation line."""
+    """``(matched, via)`` of each deactivation line, none of which has a token
+    field: the log sanitizer masks the value of one, so a search for the token
+    itself would not notice it."""
     plain = re.sub(r"\x1b\[[0-9;]*m", "", lines.getvalue())
     found = []
     for line in plain.splitlines():
@@ -138,6 +140,7 @@ def _deactivations(lines: io.StringIO) -> list[tuple[str, str]]:
             matched = re.search(r"matched\W+(true|false)", line, re.I)
             via = re.search(r"via\W+(path|body)", line)
             assert matched and via, line
+            assert "push_token" not in line
             found.append((matched[1].lower(), via[1]))
     return found
 
@@ -151,7 +154,7 @@ async def test_a_token_in_the_body_deactivates_its_row_and_reaches_no_log_line(
 ) -> None:
     token = _token()
     await _add(maker, users[0], token)
-    # A second call finds the row and leaves it as it is.
+    rows = []
     for _ in range(2):
         got = await client.post(
             "/api/v1/devices/unregister-push", json={"push_token": token}
@@ -160,7 +163,9 @@ async def test_a_token_in_the_body_deactivates_its_row_and_reaches_no_log_line(
             200,
             {"message": "Push device deactivated"},
         )
-    assert (await _row(maker, token)).is_active is False
+        rows.append(await _row(maker, token))
+    assert [row.is_active for row in rows] == [False, False]
+    assert rows[1].updated_at == rows[0].updated_at
     assert _deactivations(logged) == [("true", "body"), ("true", "body")]
     assert "http_request" in logged.getvalue()
     assert token[:20] not in logged.getvalue()

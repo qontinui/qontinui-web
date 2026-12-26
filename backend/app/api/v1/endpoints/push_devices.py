@@ -150,7 +150,8 @@ async def _deactivate_push_device(
     )
     device = result.scalar_one_or_none()
 
-    if device:
+    # A repeat keeps the time of the first one.
+    if device and device.is_active:
         device.is_active = False  # type: ignore[assignment]
         device.updated_at = datetime.now(UTC)  # type: ignore[assignment]
         await db.commit()
