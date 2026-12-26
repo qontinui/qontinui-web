@@ -27,6 +27,7 @@ import {
   IN_THE_QUEUE_WORDS,
   isFreshenPromiseToken,
   readBehindFreshen,
+  checksAbandoned,
   readMergeStatus,
   standsInQueue,
   STACKED_WORDS,
@@ -1249,6 +1250,10 @@ function statusFromGitHub(
     !reviewBlocks &&
     (pr.failing_contexts?.length || !hasPendingChecks(pr))
   ) {
+    return heldStatus(pr);
+  }
+  // Its unfinished checks look like running ones and never report.
+  if (checksAbandoned(pr) && !reviewBlocks && !pr.failing_contexts?.length) {
     return heldStatus(pr);
   }
   if (pr.merge_state_status === "BLOCKED") {
