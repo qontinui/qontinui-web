@@ -67,7 +67,7 @@ export function MarketplaceSkillsList({
                   <span className="min-w-0 text-sm text-zinc-200">
                     {skill.name}
                   </span>
-                  <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-blue-900/30 text-blue-400">
+                  <span className="min-w-0 px-1.5 py-0.5 text-[10px] rounded-full bg-blue-900/30 text-blue-400">
                     {skill.category}
                   </span>
                   <SkillMetadata skill={skill} />
