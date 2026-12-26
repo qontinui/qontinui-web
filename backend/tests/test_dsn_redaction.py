@@ -8,7 +8,6 @@ import secrets
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import quote
 from xml.etree import ElementTree
@@ -254,12 +253,9 @@ def test_redaction_is_linear_on_long_captured_output() -> None:
 
 
 @pytest.fixture
-def known_password() -> Iterator[None]:
+def known_password(monkeypatch: pytest.MonkeyPatch) -> None:
     """Lets a test register a password, then restores the one conftest did."""
-    registered = _dsn_redaction._known_password
-    _dsn_redaction._known_password = None
-    yield
-    _dsn_redaction._known_password = registered
+    monkeypatch.setattr(_dsn_redaction, "_known_password", None)
 
 
 @pytest.mark.parametrize(
@@ -274,6 +270,9 @@ def known_password() -> Iterator[None]:
         pytest.param("at s3/cr'...x", "at ***...x", id="start"),
         pytest.param("at s3/c...x", "at ***...x", id="shortest start"),
         pytest.param("s3/cr'e...et%Zq9", "***...***", id="both sides of a cut"),
+        pytest.param(
+            "password=s3/cr'et%Zq9 x=1", "password=*** x=1", id="quote in a bare value"
+        ),
     ],
 )
 @pytest.mark.usefixtures("known_password")
@@ -285,6 +284,66 @@ def test_a_registered_password_is_masked_without_its_surroundings(
     assert redact_dsn_passwords(text) == expected
     assert redact_dsn_passwords(expected) is expected
     assert redact_known_password(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param("x..._password=other y", "x...***=*** y", id="bare value"),
+        pytest.param("x...dev_password='o r'", "x...***='***'", id="quoted value"),
+        pytest.param("x..._password   = 'other'", "x...***   = '***'", id="a local"),
+        pytest.param(
+            "{'a': 1...v_password': 'other', 'b': 2}",
+            "{'a': 1...***': '***', 'b': 2}",
+            id="dict entry",
+        ),
+        pytest.param("x...dev_password y", "x...*** y", id="not a key"),
+        pytest.param(
+            "qontinui_dev_password: no", "***: no", id="whole, before a colon"
+        ),
+    ],
+)
+@pytest.mark.usefixtures("known_password")
+def test_a_registered_password_that_reads_as_a_cut_key_keeps_its_value_masked(
+    text: str, expected: str
+) -> None:
+    """CI's password ends in "password", so its end is also the end of a key."""
+    register_known_password("postgresql://probe:qontinui_dev_password@h/probe_db")
+    assert redact_dsn_passwords(text) == expected
+    assert redact_dsn_passwords(expected) is expected
+
+
+@pytest.mark.parametrize(
+    ("password", "text", "expected"),
+    [
+        pytest.param(
+            "it's_password", "password=it's_password: no", "password=*** no", id="quote"
+        ),
+        pytest.param(
+            "my secret pw9",
+            "'password=my secret pw9': no",
+            "'password=***': no",
+            id="space",
+        ),
+        pytest.param(
+            "s3/cr'et%Zq9", "db://u:s3/cr'et%Zq9:5@h", "db://u:***@h", id="in a URL"
+        ),
+        pytest.param(
+            "my-dev-password", "x...v-password=other y", "x...***=*** y", id="hyphens"
+        ),
+        pytest.param(
+            "hunterhunter", "x...hunterhunter: no", "x...***: no", id="repeat"
+        ),
+    ],
+)
+@pytest.mark.usefixtures("known_password")
+def test_a_registered_password_before_a_mark_is_masked_to_its_end(
+    password: str, text: str, expected: str
+) -> None:
+    encoded = quote(password, safe="")
+    register_known_password(f"postgresql://probe:{encoded}@h/probe_db")
+    assert redact_dsn_passwords(text) == expected
+    assert redact_dsn_passwords(expected) is expected
 
 
 @pytest.mark.usefixtures("known_password")
