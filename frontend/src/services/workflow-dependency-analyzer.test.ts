@@ -483,25 +483,13 @@ describe("WorkflowDependencyAnalyzer", () => {
   });
 
   describe("cache management", () => {
-    it("should cache dependency graph", () => {
-      analyzer.invalidateCache();
-      expect(analyzer.isCacheValid()).toBe(false);
-
-      analyzer.buildDependencyGraph(testWorkflows);
-      expect(analyzer.isCacheValid()).toBe(true);
-
-      const cached = analyzer.getCachedGraph();
-      expect(cached).not.toBeNull();
-      expect(cached?.nodes.size).toBe(3);
-    });
-
-    it("should invalidate cache", () => {
-      analyzer.buildDependencyGraph(testWorkflows);
-      expect(analyzer.isCacheValid()).toBe(true);
+    it("builds a new graph once the cache is invalidated", () => {
+      const graph = analyzer.buildDependencyGraph(testWorkflows);
+      expect(analyzer.buildDependencyGraph(testWorkflows)).toBe(graph);
 
       analyzer.invalidateCache();
-      expect(analyzer.isCacheValid()).toBe(false);
-      expect(analyzer.getCachedGraph()).toBeNull();
+
+      expect(analyzer.buildDependencyGraph(testWorkflows)).not.toBe(graph);
     });
 
     it("should use cached graph when valid", () => {
