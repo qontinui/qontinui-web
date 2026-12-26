@@ -30,6 +30,9 @@ _TESTS = Path(__file__).resolve().parent
 
 # Paths relative to `backend/tests`, each with the reason it is exempt.
 _ALLOWLIST: dict[str, str] = {
+    "_redaction_probe_aborts.py": (
+        "stops a run with a random password in the message, to prove conftest masks it"
+    ),
     "_redaction_probe_cases.py": (
         "leaks a throwaway DSN on purpose; test_dsn_redaction.py runs it to prove "
         "the report hooks mask it"

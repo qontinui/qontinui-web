@@ -11,10 +11,18 @@ importing alembic.
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import re
-from typing import TYPE_CHECKING
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
+from urllib.parse import quote, unquote, urlsplit
+
+from _pytest._io.saferepr import saferepr
 
 if TYPE_CHECKING:
+    import warnings
+
     import pytest
 
 _MASK = "***"
@@ -44,11 +52,23 @@ _CUT_IN_KEY = re.compile(
     re.IGNORECASE,
 )
 # The same cut from anywhere before a value's end in a keyword DSN. The libpq key
-# that follows is all that says the tail was a value, so any value is masked.
+# that follows is all that says the tail was a value, so any value is masked. The
+# keys are the parameter keywords in PostgreSQL's libpq documentation.
 _CUT_BEFORE_LIBPQ_KEY = re.compile(
     r"(\.\.\.)(?!\.)(?!\w{0,8}=\\?['\"]?\*\*\*)[^\n]{1,240}?"
-    r"(?=\s(?:host|hostaddr|port|dbname|user|options|connect_timeout"
-    r"|application_name|client_encoding|sslmode)=)"
+    r"(?=\s(?:host|hostaddr|port|dbname|user|passfile|require_auth|channel_binding"
+    r"|connect_timeout|client_encoding|options|(?:fallback_)?application_name"
+    r"|keepalives(?:_idle|_interval|_count)?|tcp_user_timeout|replication"
+    r"|gssencmode|krbsrvname|gsslib|gssdelegation"
+    r"|sslmode|requiressl|sslnegotiation|sslcompression|sslcert|sslkey"
+    r"|sslkeylogfile|sslpassword|sslcertmode|sslrootcert|sslcrl|sslcrldir|sslsni"
+    r"|requirepeer|(?:ssl_)?(?:min|max)_protocol_version"
+    r"|scram_(?:client|server)_key|service|servicefile|target_session_attrs"
+    r"|load_balance_hosts|oauth_(?:issuer|client_id|client_secret|scope))=)"
+)
+# The same cut inside a URL query's value, which only the next parameter shows.
+_CUT_BEFORE_QUERY_KEY = re.compile(
+    r"(\.\.\.)(?!\.)[^\s&'\"=]{1,240}={0,2}(?=&\w{1,40}=)"
 )
 # The same cut inside a quoted value. Only the next key after it says that this
 # was a dict or an argument list, so a plain long string is left alone.
@@ -81,36 +101,106 @@ _WHOLE_URL_PASSWORD = re.compile(
 )
 
 
+# The shortest password, and the shortest piece of a cut one, masked on sight.
+_MIN_KNOWN_PASSWORD = 8
+_MIN_KNOWN_PIECE = 4
+
+# Matches the registered password, whole or cut. See `register_known_password`.
+_known_password: re.Pattern[str] | None = None
+
+
+def _known_password_pattern(url: str) -> re.Pattern[str] | None:
+    """What finds ``url``'s password in any text, or None if it is too ordinary."""
+    try:
+        parts = urlsplit(url)
+        given, user, host = parts.password, parts.username, parts.hostname
+    except ValueError:
+        # The original error can quote the URL.
+        raise ValueError("the test database URL cannot be parsed") from None
+    password = unquote(given or "")
+    names = [unquote(name or "") for name in (user, host, parts.path.lstrip("/"))]
+    if len(password) < _MIN_KNOWN_PASSWORD or password in (*names, "password"):
+        return None
+
+    def distinctive(piece: str) -> bool:
+        return not (
+            "password".endswith(piece) or any(name.startswith(piece) for name in names)
+        )
+
+    def any_of(pieces: Iterable[str]) -> str:
+        # Longest first, so a cut password is masked as far as it goes.
+        ordered = sorted(set(pieces), key=lambda piece: (-len(piece), piece))
+        return "|".join(map(re.escape, ordered)) or r"(?!)"
+
+    # As written in the URL, decoded, fully encoded, and escaped by repr or JSON.
+    forms = {given or "", password, quote(password, safe="")}
+    forms |= {repr(password)[1:-1], json.dumps(password)[1:-1]}
+    lengths = [(f, n) for f in forms for n in range(_MIN_KNOWN_PIECE, len(f))]
+    starts = any_of(f[:n] for f, n in lengths if distinctive(f[:n]))
+    ends = any_of(f[-n:] for f, n in lengths if distinctive(f[-n:]))
+    # The number of pieces is fixed by the password, so a scan stays linear.
+    return re.compile(rf"{any_of(forms)}|(?:{starts})(?=\.\.\.)|(?<=\.\.\.)(?:{ends})")
+
+
+def register_known_password(url: str) -> None:
+    """Mask the password of ``url`` wherever it appears from now on.
+
+    The patterns above find a password by what surrounds it. A cut can remove all
+    of that, so ``conftest.py`` also names the one password that it knows. It is
+    masked whole, and as an end of it after ``...`` or a start of it before one.
+
+    An ordinary word must survive, or reports lose text that is not a secret. So a
+    password is not registered when it is under eight characters, is the word
+    ``password`` or repeats the URL's user, host or database, as in the throwaway
+    database's ``postgres:postgres``. A piece is left alone when it is under four
+    characters, ends the word ``password``, or starts one of those three names.
+    """
+    global _known_password
+    _known_password = _known_password_pattern(url)
+
+
+def redact_known_password(text: str) -> str:
+    """``text`` with only the registered password masked, not whatever looks like one."""
+    if _known_password is None:
+        return text
+    result = _known_password.sub(_MASK, text)
+    return text if result == text else result
+
+
 def redact_dsn_passwords(text: str) -> str:
     """``text`` with every URL password and ``password=`` value masked.
+
+    The registered password is masked wherever it is; see
+    [`register_known_password`]. Any other is found by its surroundings.
 
     Idempotent. Returns the very same object when there was nothing to mask, so
     a caller can test ``result is text``.
 
     A password holding an unencoded ``/``, ``?``, ``#`` or whitespace is NOT
-    masked here: in free text nothing marks where such a URL ends. ``conftest.py``
-    refuses a test DSN with one. A scheme-less ``user:pw@host/db`` is not matched
-    either. [`redacted_url`] masks both.
+    found by its surroundings: in free text nothing marks where such a URL ends.
+    ``conftest.py`` refuses a test DSN with one. A scheme-less ``user:pw@host/db``
+    is not matched either. [`redacted_url`] masks both.
 
-    Nor is the end of a password when pytest cut away everything before it and
-    nothing after it says what it was: the LAST quoted value of a dict or call,
-    ``{'host': 'h...cret'}``, or the last setting of a keyword DSN (or one that
-    a setting missing from ``_CUT_BEFORE_LIBPQ_KEY`` follows). Nor is a quoted
-    password when the cut falls just before its opening quote, or the end of a URL
-    query's ``password=`` value when another parameter follows it.
+    Nor is the end of an unregistered password when pytest cut away everything
+    before it and nothing after it says what it was: the LAST quoted value of a
+    dict or call, ``{'host': 'h...cret'}``, the last setting of a keyword DSN, or
+    the last parameter of a URL query.
 
     Masking errs toward too much: compact text such as
     ``http://localhost:3000","mail":"a@b.c"`` reads as a URL with a password,
     because a real password may hold a quote or a comma.
     """
-    result = _URL_PASSWORD.sub(rf"\1{_MASK}\2", text)
+    result = redact_known_password(text)
+    result = _URL_PASSWORD.sub(rf"\1{_MASK}\2", result)
     result = _CUT_AFTER_PASSWORD_START.sub(rf"\1{_MASK}\2", result)
     result = _CUT_BEFORE_PASSWORD_END.sub(rf"\1{_MASK}\2", result)
     result = _CUT_QUOTED_VALUE.sub(rf"\1{_MASK}\2", result)
     result = _QUOTED_KEY.sub(rf"\1{_MASK}\3", result)
+    # Before `_BARE_KEY`, which would replace the `...` that these two start from.
+    result = _CUT_BEFORE_LIBPQ_KEY.sub(rf"\1{_MASK}", result)
+    result = _CUT_BEFORE_QUERY_KEY.sub(rf"\1{_MASK}", result)
     result = _BARE_KEY.sub(rf"\1{_MASK}", result)
     result = _CUT_IN_KEY.sub(rf"\1{_MASK}", result)
-    result = _CUT_BEFORE_LIBPQ_KEY.sub(rf"\1{_MASK}", result)
     return text if result == text else result
 
 
@@ -157,8 +247,27 @@ def _redacted_longrepr(longrepr: object) -> object:
     return longrepr if redacted is rendered else redacted
 
 
+def _redacted_subtest_value(value: object) -> object:
+    """A subtest's keyword argument, or its masked text if showing it leaks."""
+    if isinstance(value, str):
+        value = redact_dsn_passwords(value)
+    shown = saferepr(value)
+    masked = redact_dsn_passwords(shown)
+    return value if masked is shown else masked
+
+
+def _redacted_property_value(value: object) -> object:
+    """A ``record_property`` value, or its masked text if junit's ``str()`` leaks."""
+    try:
+        shown = str(value)
+    except Exception:
+        return "<property withheld: it could not be shown>"
+    masked = redact_dsn_passwords(shown)
+    return value if masked is shown else masked
+
+
 def redact_report(report: pytest.TestReport | pytest.CollectReport) -> None:
-    """Mask database passwords in everything pytest will print from ``report``.
+    """Mask database passwords in what pytest will print from ``report``.
 
     ``conftest.py`` runs this on every report before a terminal, junit or xdist
     consumer sees it. It covers what no single test controls: ``--showlocals``
@@ -181,5 +290,59 @@ def redact_report(report: pytest.TestReport | pytest.CollectReport) -> None:
     report.sections = [
         (name, redact_dsn_passwords(content)) for name, content in report.sections
     ]
-    if hasattr(report, "wasxfail"):
-        report.wasxfail = redact_dsn_passwords(report.wasxfail)
+    # None when a mark says `reason=None`.
+    if isinstance(getattr(report, "wasxfail", None), str):
+        report.wasxfail = redact_dsn_passwords(report.wasxfail)  # type: ignore[union-attr]
+    if hasattr(report, "user_properties"):
+        report.user_properties = [
+            (name, _redacted_property_value(value))
+            for name, value in report.user_properties
+        ]
+    context: Any = getattr(report, "context", None)
+    if context is not None:
+        # A subtest's: a frozen dataclass whose message and arguments are printed.
+        report.context = dataclasses.replace(  # type: ignore[union-attr]
+            context,
+            msg=None if context.msg is None else redact_dsn_passwords(str(context.msg)),
+            kwargs={
+                name: _redacted_subtest_value(value)
+                for name, value in context.kwargs.items()
+            },
+        )
+
+
+def redact_warning(warning_message: warnings.WarningMessage) -> None:
+    """Mask a recorded warning's text. Its category still says what it was."""
+    text = str(warning_message.message)
+    masked = redact_dsn_passwords(text)
+    if masked is not text:
+        warning_message.message = masked
+
+
+def redact_exception_message(error: BaseException) -> None:
+    """Mask the text of an exception that pytest prints outside a report."""
+    error.args = tuple(
+        redact_dsn_passwords(arg) if isinstance(arg, str) else arg for arg in error.args
+    )
+    message = getattr(error, "msg", None)  # what `pytest.exit` raises prints this
+    if isinstance(message, str):
+        error.msg = redact_dsn_passwords(message)  # type: ignore[attr-defined]
+
+
+def redact_exception_repr(excrepr: object) -> None:
+    """Mask pytest's rendering of an exception in place."""
+    _redact_strings(excrepr, set())
+
+
+def redact_item_id(item: pytest.Item) -> None:
+    """Mask the registered password in a test's id, which every report repeats.
+
+    Only that password: a test may use a made-up URL as a parameter, and its id
+    must stay as written.
+    """
+    if redact_known_password(item.nodeid) is item.nodeid:
+        return
+    path, line, name = item.location
+    item.name = redact_known_password(item.name)
+    item._nodeid = redact_known_password(item.nodeid)
+    item.location = (path, line, redact_known_password(name))  # type: ignore[misc]
