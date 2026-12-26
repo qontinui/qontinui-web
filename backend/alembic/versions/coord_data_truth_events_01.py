@@ -26,15 +26,18 @@ add such a column.
 
 Columns that are easy to misread
 ================================
-* ``from_state = 'unread'`` — a baseline row, the first sighting of a subject.
-  The episode it opens has an UNKNOWN start. ``to_state = 'retired'`` — the
-  subject stopped being observed: its episode is censored, not ended.
+* ``from_state = 'unread'`` — a baseline row: the first sighting of a subject,
+  or the first after it was ``retired``. The episode it opens has an UNKNOWN
+  start. ``to_state = 'retired'`` — the subject stopped being observed: its
+  episode is censored, not ended. ``retired`` is never a ``from_state``.
 * ``subject_key`` — the roster id; ``<kind>/<name>/<claim_id>`` for a claim;
   the gate id for a gate. ``count_id`` is the count the verdict is computed
   from; two claims can share one count and hold different verdicts.
 * ``reason`` — the evaluator's error kind, NULL unless ``to_state`` is
   ``unresolved``. An unresolved row MAY have no reason: not every unresolved
-  claim comes from an evaluator error.
+  claim comes from an evaluator error. A writer must store NULL for a kind this
+  revision does not list, or the CHECK refuses the row and the change of
+  verdict is lost.
 * ``support_class`` — whether the population behind the reading was empty; NULL
   where the observer has no such notion.
 * the hourly row — NO row means the hour is unread (UNKNOWN); a row of zeros
@@ -55,23 +58,31 @@ What the hourly writer must do
 ==============================
 Two processes can write one hour (a restart, a leader change), so its flush
 ADDS to the row, takes ``GREATEST`` for ``duration_ms_max`` and must cap
-``covered_secs`` at 3600 (``LEAST``), or the CHECK refuses the flush.
+``covered_secs`` at 3600 (``LEAST``). Postgres applies the CHECKs to the
+proposed row BEFORE it resolves the conflict, so each flush must be valid by
+itself: ``duration_ms_max`` is the maximum since the last flush, never the hour
+so far, and ``covered_secs`` is capped in ``VALUES`` as well as in
+``DO UPDATE``.
 
 Retention
 =========
 400 days for both tables (plan D6), by a coord sweep that is the plan's Phase
-5. No foreign key to ``coord.gates``: a row must outlive the gate it names.
+5. It keeps two transition rows whatever their age: a subject's newest row,
+which the writer reloads, and the opening row of an open episode. No foreign key to ``coord.gates``: a row must outlive the gate it names.
 
 No row-level security and no GRANT, like ``coord.dossier_head_history``, the
 newest tenant-scoped ``coord.*`` table on the head. Policies arrive per wave
 through the ``coordrls`` revisions.
 
-Index
-=====
+Indexes
+=======
 ``idx_data_truth_transitions_subject_at`` serves one subject's history and the
 writer's reload of the newest row per subject. ``id`` breaks ties in ``at``.
+``idx_data_truth_transitions_at`` and ``idx_data_truth_eval_hourly_hour`` serve
+the retention sweep, which deletes by age across all tenants; they are built
+here because the tables are still empty.
 
-It is a static ``CREATE INDEX CONCURRENTLY IF NOT EXISTS`` inside
+Each is a static ``CREATE INDEX CONCURRENTLY IF NOT EXISTS`` inside
 ``op.get_context().autocommit_block()``, the form coord's merge-train migration
 classifier admits without a new-table claim. ``autocommit_block`` commits the
 transaction ``env.py`` opened, so the tables are durable before the build
@@ -106,7 +117,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    """Create both tables, their comments and the subject index."""
+    """Create both tables, their comments and their indexes."""
     # Kept for the same collision-safety reason every sibling coord.*
     # revision keeps it.
     op.execute("CREATE SCHEMA IF NOT EXISTS coord")
@@ -234,7 +245,7 @@ def upgrade() -> None:
     op.execute(
         """
         COMMENT ON TABLE coord.data_truth_transitions IS
-        'One row each time a roster invariant, claim or gate changes verdict; unresolved is a state. Holds no count and no stored value, by design. Kept 400 days. Plan 2026-12-24-nobody-can-say-how-long-a-row-invariant-stayed-broken-or-how-often-its-check-went-unread (D1, D4, D6).'
+        'One row each time a roster invariant, claim or gate changes verdict; unresolved is a state. Holds no count and no stored value, by design. Kept 400 days, except a subject''s newest row and the opening row of an open episode. Plan 2026-12-24-nobody-can-say-how-long-a-row-invariant-stayed-broken-or-how-often-its-check-went-unread (D1, D4, D6).'
         """
     )
     op.execute(
@@ -244,7 +255,7 @@ def upgrade() -> None:
         """
     )
 
-    # 4. A static literal, CONCURRENTLY, in an autocommit_block: the form
+    # 4. Static literals, CONCURRENTLY, in an autocommit_block: the form
     #    coord's classifier admits (docstring).
     with op.get_context().autocommit_block():
         op.execute(
@@ -255,10 +266,24 @@ def upgrade() -> None:
                (tenant_id, subject_kind, subject_key, at DESC, id DESC)
             """
         )
+        op.execute(
+            """
+            CREATE INDEX CONCURRENTLY IF NOT EXISTS
+                idx_data_truth_transitions_at
+            ON coord.data_truth_transitions (at)
+            """
+        )
+        op.execute(
+            """
+            CREATE INDEX CONCURRENTLY IF NOT EXISTS
+                idx_data_truth_eval_hourly_hour
+            ON coord.data_truth_eval_hourly (hour)
+            """
+        )
 
 
 def downgrade() -> None:
-    """Reverse: drop both tables; their index and constraints go with them.
+    """Reverse: drop both tables; their indexes and constraints go with them.
 
     Destroys the recorded history. Nothing can rebuild it: no other record
     holds these transitions or tallies.

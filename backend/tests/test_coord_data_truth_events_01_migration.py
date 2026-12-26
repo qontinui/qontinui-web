@@ -5,12 +5,14 @@ on (plan ``2026-12-24-nobody-can-say-how-long-a-row-invariant-stayed-broken-or-
 how-often-its-check-went-unread`` Phase 1):
 
 1. **Classifier shape** (static, no database) — static literals only, and the
-   index built ``CONCURRENTLY IF NOT EXISTS`` inside an ``autocommit_block``.
+   indexes built ``CONCURRENTLY IF NOT EXISTS`` inside an ``autocommit_block``.
 2. **Shape** — both tables' exact columns, keys and constraints, no foreign
-   key, a valid index, and no column that could hold a count's value.
+   key, valid indexes, and no column that could hold a count's value.
 3. **Constraints** — each CHECK refuses a violating row, by name, and every
-   row the writers must be able to store is accepted.
-4. **Reversal** — the downgrade drops both tables and a second upgrade works.
+   row the writers must be able to store is accepted, the hourly flush's
+   additive upsert included.
+4. **Reversal** — the downgrade drops both tables and a second upgrade works,
+   as does re-running ``upgrade()`` over tables that already exist.
 
 The chain is walked once per module, in an ephemeral database; each test writes
 rows under its own tenant.
@@ -49,7 +51,13 @@ _PARENT_REVISION_ID = declared_parent_revision_id(
 
 _TRANSITIONS = "data_truth_transitions"
 _HOURLY = "data_truth_eval_hourly"
-_INDEX = "idx_data_truth_transitions_subject_at"
+_INDEXES = {
+    "idx_data_truth_transitions_subject_at": (
+        "(tenant_id, subject_kind, subject_key, at DESC, id DESC)"
+    ),
+    "idx_data_truth_transitions_at": "(at)",
+    "idx_data_truth_eval_hourly_hour": "(hour)",
+}
 _PLAN = (
     "2026-12-24-nobody-can-say-how-long-a-row-invariant-stayed-broken-"
     "or-how-often-its-check-went-unread"
@@ -201,9 +209,11 @@ def test_upgrade_is_shaped_for_the_migration_classifier() -> None:
     statements = [(" ".join((c.sql or "").split()), c) for c in calls]
     tables = [s.split(" (")[0] for s, _ in statements if s.startswith("CREATE TABLE")]
     assert tables == [f"CREATE TABLE IF NOT EXISTS coord.{t}" for t in _COLUMNS]
-    [(index, call)] = [(s, c) for s, c in statements if "INDEX" in s.split("(")[0]]
-    assert index.startswith(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {_INDEX} ")
-    assert call.in_autocommit_block
+    indexes = [(s, c) for s, c in statements if "INDEX" in s.split("(")[0]]
+    assert len(indexes) == len(_INDEXES)
+    for (statement, call), name in zip(indexes, _INDEXES, strict=True):
+        assert statement.startswith(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ")
+        assert call.in_autocommit_block, statement
     assert all(s.startswith(("CREATE ", "COMMENT ON TABLE ")) for s, _ in statements)
 
 
@@ -249,11 +259,10 @@ def test_table_has_its_columns_constraints_and_comment(
     assert "Kept 400 days" in comment and _PLAN in comment
 
 
-def test_the_subject_index_has_its_key_and_is_valid(migrated: Engine) -> None:
-    assert index_definition(migrated, _INDEX).endswith(
-        "(tenant_id, subject_kind, subject_key, at DESC, id DESC)"
-    )
-    assert index_state(migrated, _INDEX) == (True, False, "")
+@pytest.mark.parametrize("name", list(_INDEXES))
+def test_index_has_its_key_and_is_valid(migrated: Engine, name: str) -> None:
+    assert index_definition(migrated, name).endswith(f" USING btree {_INDEXES[name]}")
+    assert index_state(migrated, name) == (True, False, "")
 
 
 @pytest.mark.parametrize(
@@ -431,6 +440,77 @@ def test_one_hour_has_one_row_per_tenant_count_and_observer(migrated: Engine) ->
         _insert(migrated, _HOURLY, {**row, **other})
 
 
+# The flush the migration docstring prescribes for coord's hourly writer.
+_FLUSH = f"""
+    INSERT INTO coord.{_HOURLY} AS h
+           (tenant_id, count_id, observer, hour, evaluations, resolved,
+            duration_ms_sum, duration_ms_max, covered_secs)
+    VALUES (:tenant_id, 'c', 'claims_pass', '2026-12-26T01:00:00Z', :n, :n,
+            :ms_sum, :ms_max, LEAST(:secs, 3600))
+    ON CONFLICT (tenant_id, count_id, observer, hour) DO UPDATE SET
+        evaluations = h.evaluations + EXCLUDED.evaluations,
+        resolved = h.resolved + EXCLUDED.resolved,
+        duration_ms_sum = h.duration_ms_sum + EXCLUDED.duration_ms_sum,
+        duration_ms_max = GREATEST(h.duration_ms_max, EXCLUDED.duration_ms_max),
+        covered_secs = LEAST(h.covered_secs + EXCLUDED.covered_secs, 3600)
+"""
+
+
+def test_two_flushes_of_one_hour_add_up(migrated: Engine) -> None:
+    tenant = uuid.uuid4()
+    first = {"tenant_id": tenant, "n": 7, "ms_sum": 7200, "ms_max": 7000, "secs": 3000}
+    second = {"tenant_id": tenant, "n": 5, "ms_sum": 100, "ms_max": 60, "secs": 3700}
+    with migrated.begin() as conn:
+        conn.execute(text(_FLUSH), first)
+        conn.execute(text(_FLUSH), second)
+        row = conn.execute(
+            text(
+                "SELECT evaluations, resolved, duration_ms_sum, duration_ms_max, "
+                f"covered_secs FROM coord.{_HOURLY} WHERE tenant_id = :t"
+            ),
+            {"t": tenant},
+        ).one()
+    assert tuple(row) == (12, 12, 7300, 7000, 3600)
+
+
+def test_a_flush_must_be_valid_before_it_is_merged(migrated: Engine) -> None:
+    """The hour-so-far maximum is refused, though the merged row would be legal."""
+    first = {
+        "tenant_id": uuid.uuid4(),
+        "n": 7,
+        "ms_sum": 7200,
+        "ms_max": 7000,
+        "secs": 60,
+    }
+    with migrated.begin() as conn:
+        conn.execute(text(_FLUSH), first)
+    with pytest.raises(IntegrityError, match=f"{_H}max_within_sum"):
+        with migrated.begin() as conn:
+            conn.execute(text(_FLUSH), {**first, "ms_sum": 100})
+
+
+def test_a_whole_utc_hour_is_accepted_in_a_half_hour_session_zone(
+    migrated: Engine,
+) -> None:
+    row = _hour()
+    with migrated.begin() as conn:
+        conn.execute(text("SET LOCAL timezone = 'Asia/Kolkata'"))
+        conn.execute(
+            text(
+                f"INSERT INTO coord.{_HOURLY} ({', '.join(row)}) "
+                f"VALUES ({', '.join(f':{c}' for c in row)})"
+            ),
+            row,
+        )
+
+
+def test_upgrade_re_runs_over_tables_that_already_exist(migrated: Engine) -> None:
+    with migrated.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        for call in upgrade_execute_calls(_REVISION_PATH):
+            assert call.sql is not None
+            conn.exec_driver_sql(call.sql)
+
+
 def test_a_transition_is_stamped_and_ordered_by_the_database(migrated: Engine) -> None:
     """Rows of one transaction share ``at``; ``id`` still orders them."""
     tenant = uuid.uuid4()
@@ -462,8 +542,8 @@ def test_downgrade_drops_both_tables_and_a_second_upgrade_succeeds() -> None:
 
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert not any(table_exists(engine, "coord", t) for t in _COLUMNS)
-        assert not index_exists(engine, _INDEX)
+        assert not any(index_exists(engine, i) for i in _INDEXES)
 
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert all(table_exists(engine, "coord", t) for t in _COLUMNS)
-        assert index_exists(engine, _INDEX)
+        assert all(index_exists(engine, i) for i in _INDEXES)
