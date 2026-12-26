@@ -575,6 +575,23 @@ class TestMonthToDate:
         [alert] = await _alerts(db, "mtd_threshold")
         assert alert.observed_micros == 40 * M  # not 31 + 40
 
+    async def test_org_wide_ceiling_counts_a_reported_month_from_one_source(
+        self, async_db_session
+    ) -> None:
+        """AWS reported its month, so the AWS bill entered for that month is
+        the same money: not added, and not awaited either."""
+        db = async_db_session
+        aws = await _vendor(db, "AWS", "aws_cost_explorer")
+        await _spend(db, aws, date(2026, 10, 1), 7 * M, product="ec2")
+        await _schedule(db, name="AWS", vendor="AWS", amount_micros=40 * M)
+        await _schedule(db, name="AWS tax", vendor="aws", amount_kind="variable")
+        await _ledger_entry(db, incurred_on=D, vendor="AWS", amount_micros=5 * M)
+        await _rule(db, None, monthly_ceiling_micros=10 * M, mtd_thresholds_pct=[100])
+        report = await _evaluate(db)
+        assert report.unknown_ledger == []
+        [alert] = await _alerts(db, "mtd_threshold")
+        assert alert.observed_micros == 12 * M  # 7 reported + 5 one-time
+
     async def test_a_variable_period_awaiting_its_amount_blocks_the_org_ceiling(
         self, async_db_session
     ) -> None:
@@ -638,6 +655,183 @@ class TestMonthToDate:
         await _spend(db, vendor, D, 100 * M)
         await _evaluate(db)
         assert await _alerts(db, "mtd_threshold") == []
+
+
+class TestZeroLimit:
+    """A limit of zero: one cent crosses it, a $0 day or month does not."""
+
+    ZERO = {
+        "monthly_ceiling_micros": 0,
+        "daily_abs_micros": 0,
+        "mtd_thresholds_pct": [100],
+    }
+
+    @pytest.mark.parametrize("org_wide", [False, True])
+    async def test_a_cent_crosses_it_and_nothing_does_not(
+        self, async_db_session, org_wide: bool
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _complete(db, vendor, D, YESTERDAY)
+        await _rule(db, None if org_wide else vendor, **self.ZERO)
+        # Reported lines that net to nothing.
+        await _spend(db, vendor, YESTERDAY, 0)
+        await _evaluate(db)
+        assert await _alerts(db) == []
+
+        await _spend(db, vendor, YESTERDAY, 10_000, product="packages")
+        await _evaluate(db)
+        [daily] = await _alerts(db, "daily_abs")
+        assert (daily.period_key, daily.observed_micros, daily.threshold_micros) == (
+            YESTERDAY.isoformat(),
+            10_000,
+            0,
+        )
+        [month] = await _alerts(db, "mtd_threshold")
+        assert (month.threshold_key, month.observed_micros) == (100, 10_000)
+        assert month.threshold_micros == 0
+        assert {a.vendor_id for a in (daily, month)} == {
+            None if org_wide else vendor.id
+        }
+        assert (await _evaluate(db)).fired == []
+
+    async def test_no_limit_is_not_a_zero_limit(self, async_db_session) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _complete(db, vendor, D)
+        await _rule(db, vendor)
+        await _rule(db, None)
+        await _spend(db, vendor, YESTERDAY, 900 * M)
+        await _evaluate(db)
+        assert await _alerts(db) == []
+
+    async def test_a_sub_cent_charge_never_reads_as_nothing(
+        self, async_db_session
+    ) -> None:
+        from app.spend.deliver import _digest_message, _single_message, money
+
+        assert money(4_283) == "less than $0.01"
+        assert (money(0), money(10_000)) == ("$0.00", "$0.01")
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _complete(db, vendor, D)
+        await _rule(db, vendor, **self.ZERO)
+        await _spend(db, vendor, YESTERDAY, 4_283)
+        await _evaluate(db)
+        [month] = await _alerts(db, "mtd_threshold")
+        title, body, priority, _ = _single_message(month)
+        assert title == "GitHub spend is over its $0.00 monthly ceiling"
+        assert body.startswith(
+            "GitHub: month to date less than $0.01 (over the $0.00 ceiling)"
+        )
+        assert priority == "high"
+        _, digest, _, _ = _digest_message(await _alerts(db, "daily_abs"), TODAY)
+        assert digest.splitlines() == [
+            "GitHub: less than $0.01 on Oct 3 so far (over the $0.00 daily limit)",
+            "Month to date less than $0.01 of $0.00 (GitHub).",
+        ]
+
+
+class TestResolution:
+    """Every alert resolves on a bounded rule; the row stays as the record."""
+
+    async def test_a_daily_alert_resolves_seven_days_after_its_day(
+        self, async_db_session
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(db, vendor, daily_abs_micros=50 * M)
+        await _complete(db, vendor, D)
+        await _spend(db, vendor, YESTERDAY, 60 * M)
+        await _evaluate(db)
+        await _evaluate(db, NOW + timedelta(days=5))  # six days after its day
+        [alert] = await _alerts(db, "daily_abs")
+        assert alert.resolved_at is None
+        alert.coord_status = "sent"
+        await db.flush()
+        later = NOW + timedelta(days=6)
+        report = await _evaluate(db, later)
+        [alert] = await _alerts(db, "daily_abs")
+        assert (alert.resolved_at, alert.coord_status) == (later, "pending")
+        assert str(alert.id) in report.resolved
+        # Resolved once: a later tick neither resolves nor fires it again.
+        again = await _evaluate(db, later + timedelta(hours=1))
+        assert str(alert.id) not in again.resolved
+        assert len(await _alerts(db, "daily_abs")) == 1
+
+    async def test_a_month_alert_resolves_when_its_month_ends(
+        self, async_db_session
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(db, vendor, monthly_ceiling_micros=10 * M, mtd_thresholds_pct=[100])
+        await _complete(db, vendor, D)
+        await _spend(db, vendor, D, 60 * M)
+        await _evaluate(db)
+        await _evaluate(db, datetime(2026, 10, 31, 23, 59, tzinfo=UTC))
+        [alert] = await _alerts(db, "mtd_threshold")
+        assert alert.resolved_at is None
+        await _evaluate(db, datetime(2026, 11, 1, 0, 0, tzinfo=UTC))
+        [alert] = await _alerts(db, "mtd_threshold")
+        assert alert.resolved_at is not None
+
+    async def test_a_spike_resolves_and_an_org_alert_outlives_its_rule(
+        self, async_db_session
+    ) -> None:
+        from app.models.overview import SpendAlert
+
+        db = async_db_session
+        for rule in ("spike", "daily_abs"):
+            db.add(
+                SpendAlert(
+                    tenant_id=TENANT,
+                    vendor_id=None,
+                    vendor_key="*",
+                    rule=rule,
+                    scope_key="org",
+                    period_key="2026-09-27",
+                    threshold_key=0,
+                    detail={},
+                    fired_at=NOW - timedelta(days=6),
+                )
+            )
+        await db.flush()
+        # No vendor and no rule is left in this tenant.
+        assert len((await _evaluate(db)).resolved) == 2
+
+    async def test_a_relinked_connector_that_still_does_not_run_alerts_again(
+        self, async_db_session
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(db, vendor, daily_abs_micros=50 * M)
+        await _evaluate(db)
+        connector, vendor.connector = vendor.connector, None
+        await db.flush()
+        await _evaluate(db, NOW + timedelta(hours=1))
+        vendor.connector = connector
+        await db.flush()
+        await _evaluate(db, NOW + timedelta(hours=2))
+        # Raised once while it stands, not once a tick.
+        assert (await _evaluate(db, NOW + timedelta(hours=3))).fired == []
+        alerts = await _alerts(db, "stale")
+        assert len(alerts) == 2
+        assert sorted(a.resolved_at is None for a in alerts) == [False, True]
+
+    async def test_a_vendor_that_lost_its_connector_is_no_longer_stale(
+        self, async_db_session
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(db, vendor, daily_abs_micros=50 * M)
+        await _evaluate(db)
+        [alert] = await _alerts(db, "stale")
+        assert alert.resolved_at is None
+        vendor.connector = None
+        await db.flush()
+        await _evaluate(db)
+        [alert] = await _alerts(db, "stale")
+        assert alert.resolved_at is not None
 
 
 class TestDedupAndStale:
@@ -900,6 +1094,147 @@ class TestPush:
         assert len({a.push_delivery_id for a in digest_rows}) == 1
         assert {a.push_status for a in alerts} == {"accepted"}
 
+    async def test_each_message_says_which_month_and_how_little(
+        self, async_db_session, recipient, expo, coord
+    ) -> None:
+        """Rows as the evaluator leaves them, handed straight to delivery on the
+        1st: a sub-cent month over a zero ceiling, a month at 80%, and a daily
+        row that waited for this digest."""
+        from app.models.overview import SpendAlert
+        from app.spend.deliver import deliver_tenant
+
+        db = async_db_session
+        fired = datetime(2026, 10, 31, 23, 30, tzinfo=UTC)
+        now = datetime(2026, 11, 1, 0, 30, tzinfo=UTC)
+
+        def row(rule: str, key: str, micros: int, **detail: Any) -> SpendAlert:
+            return SpendAlert(
+                tenant_id=TENANT,
+                vendor_key=detail["vendor"],
+                rule=rule,
+                scope_key="org",
+                period_key=key,
+                threshold_key=detail.get("pct", 0),
+                observed_micros=micros,
+                threshold_micros=0,
+                fired_at=fired,
+                resolved_at=now if rule == "mtd_threshold" else None,
+                detail=detail,
+            )
+
+        db.add_all(
+            [
+                row(
+                    "mtd_threshold",
+                    "2026-10",
+                    4_283,
+                    vendor="GitHub",
+                    pct=100,
+                    ceiling_micros=0,
+                ),
+                row(
+                    "mtd_threshold",
+                    "2026-10",
+                    400 * M,
+                    vendor="AWS",
+                    pct=80,
+                    ceiling_micros=500 * M,
+                ),
+                row(
+                    "daily_abs",
+                    "2026-10-31",
+                    4_283,
+                    vendor="Vercel",
+                    complete=False,
+                    mtd_micros=9_000,
+                    ceiling_micros=500 * M,
+                ),
+            ]
+        )
+        await db.flush()
+        await deliver_tenant(db, TENANT, now)
+        sent = {
+            c.kwargs["title"]: c.kwargs["body"] for c in expo["send"].await_args_list
+        }
+        assert sent == {
+            "GitHub spend in October 2026 was over its $0.00 monthly ceiling": (
+                "GitHub: October 2026, as of Oct 31: less than $0.01 "
+                "(over the $0.00 ceiling), "
+                "as reported by GitHub."
+            ),
+            "AWS spend in October 2026 reached 80% of its monthly ceiling": (
+                "AWS: October 2026, as of Oct 31: $400 of $500 (80% of the ceiling), "
+                "as reported by AWS."
+            ),
+            "Vercel daily spend over limit": (
+                "Vercel: less than $0.01 on Oct 31 so far "
+                "(over the $0.00 daily limit)\n"
+                "October 2026, as of Oct 31: less than $0.01 of $500 (Vercel)."
+            ),
+        }
+
+    async def test_an_org_wide_daily_alert_says_so_far(
+        self, async_db_session, recipient, expo, coord
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(db, None, daily_abs_micros=50 * M)
+        await _complete(db, vendor, D)
+        await _spend(db, vendor, YESTERDAY, 60 * M)
+        await _spend(db, vendor, TODAY, 70 * M)
+        await _evaluate(db)
+        await _deliver(db)
+        [sent] = [c.kwargs for c in expo["send"].await_args_list]
+        assert "$60.00 on Oct 3 so far (over" in sent["body"]
+        assert "$70.00 on Oct 4 so far (over" in sent["body"]
+
+    async def test_an_open_month_alert_names_its_share(
+        self, async_db_session, recipient, expo, coord
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(db, vendor, monthly_ceiling_micros=100 * M, mtd_thresholds_pct=[80])
+        await _complete(db, vendor, D)
+        await _spend(db, vendor, D, 85 * M)
+        await _evaluate(db)
+        await _deliver(db)
+        [sent] = [c.kwargs for c in expo["send"].await_args_list]
+        assert sent["title"] == "GitHub spend at 80% of its monthly ceiling"
+        assert "month to date $85.00 of $100" in sent["body"]
+
+    async def test_a_month_alert_unpushed_at_month_end_is_still_pushed(
+        self, async_db_session, recipient, expo, coord
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(db, vendor, monthly_ceiling_micros=0, mtd_thresholds_pct=[80])
+        await _complete(db, vendor, D)
+        await _spend(db, vendor, D, 60 * M)
+        coord.return_value = (201, {"fired": True})
+        # It fires in the month's last hour, and no push goes out in time.
+        await _evaluate(db, datetime(2026, 10, 31, 23, 30, tzinfo=UTC))
+        after = datetime(2026, 11, 1, 0, 30, tzinfo=UTC)
+        await _evaluate(db, after)
+        [alert] = await _alerts(db, "mtd_threshold")
+        assert alert.resolved_at == after
+        await _deliver(db, after)
+        [sent] = [
+            c.kwargs
+            for c in expo["send"].await_args_list
+            if c.kwargs["title"]
+            == "GitHub spend in October 2026 was over its $0.00 monthly ceiling"
+        ]
+        # It is November: the message names the month it is about.
+        assert "October 2026, as of Oct 31: $60.00" in sent["body"]
+        assert "month to date" not in sent["body"]
+        # Over a zero ceiling is over, whichever threshold said so.
+        assert sent["priority"] == "high"
+        assert alert.push_status == "accepted"
+        # Pushed once: a later tick sends nothing more.
+        expo["send"].reset_mock()
+        await _deliver(db, after + timedelta(hours=1))
+        assert expo["send"].await_count == 0
+
     async def test_one_digest_a_day_later_rows_wait(
         self, async_db_session, recipient, expo, coord
     ) -> None:
@@ -1076,6 +1411,15 @@ class TestCollapseId:
         a = collapse_id(alert(str(uuid4()), "org"))
         b = collapse_id(alert(str(uuid4()), "org"))
         assert a != b and a.startswith("spend-spike-org-2026-10-02-")
+        # A stale episode's key, as evaluate.py builds it, is longer than 64.
+        run = "2026-09-29T06:00:00Z/run:2026-10-01T06:00:00.123456Z"
+        vendor = str(uuid4())
+        ids = [
+            collapse_id(alert(vendor, "org", key))
+            for key in (run, f"{run}/again:2026-10-03T08:00:00.123456+00:00")
+        ]
+        assert ids[0] != ids[1]
+        assert all(len(i.encode("utf-8")) <= 64 for i in ids)
         long_scope = "qontinui-a-very-long-repository-name-é" * 4
         key = str(uuid4())
         c = collapse_id(alert(key, long_scope, "2026-09-29T06:00:00Z"))
@@ -1257,6 +1601,50 @@ class TestCoordDelivery:
         assert coord.await_args.args[0]["resolved"] is True
         [stale] = await _alerts(db, "stale")
         assert stale.coord_status == "sent"
+
+    async def test_a_sub_cent_charge_is_pushed_as_one(
+        self, async_db_session, recipient, expo, coord
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(
+            db,
+            vendor,
+            monthly_ceiling_micros=0,
+            daily_abs_micros=0,
+            mtd_thresholds_pct=[100],
+        )
+        await _complete(db, vendor, D)
+        await _spend(db, vendor, YESTERDAY, 4_283)
+        coord.return_value = (201, {"fired": True})
+        await _evaluate(db)
+        await _deliver(db)
+        bodies = sorted(c.kwargs["body"] for c in expo["send"].await_args_list)
+        assert len(bodies) == 2  # the month's own message, and the digest
+        assert all("less than $0.01" in body for body in bodies)
+        assert any("over the $0.00 ceiling" in body for body in bodies)
+        assert any("over the $0.00 daily limit" in body for body in bodies)
+
+    async def test_an_old_daily_alert_is_posted_as_resolved(
+        self, async_db_session, recipient, expo, coord
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        await _rule(db, vendor, daily_abs_micros=0)
+        await _complete(db, vendor, D)
+        await _spend(db, vendor, YESTERDAY, 10_000)
+        coord.return_value = (201, {"fired": True})
+        await _evaluate(db)
+        await _deliver(db)
+        [alert] = await _alerts(db, "daily_abs")
+        assert alert.coord_status == "sent"
+        later = NOW + timedelta(days=6)
+        await _evaluate(db, later)
+        coord.reset_mock()
+        await _deliver(db, later)
+        posted = {c.args[0]["alert_id"]: c.args[0] for c in coord.await_args_list}
+        assert posted[str(alert.id)]["resolved"] is True
+        assert posted[str(alert.id)]["rule"] == "daily_abs"
 
     async def test_coord_error_is_failed(
         self, async_db_session, recipient, expo, coord
@@ -1464,6 +1852,55 @@ async def test_the_tenant_lock_admits_one_evaluator(test_engine, monkeypatch) ->
         async with maker() as db:
             for model in (SpendAlert, CostImportRun, SpendRule, Vendor):
                 await db.execute(delete(model).where(model.tenant_id == tenant))
+            await db.commit()
+
+
+async def test_the_hourly_job_resolves_an_alert_nothing_else_stands_for(
+    test_engine, monkeypatch
+) -> None:
+    """A tenant left with neither a vendor nor a rule still has its alert
+    resolved."""
+    from sqlalchemy import delete
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.models.overview import SpendAlert
+    from app.spend import evaluate
+    from app.spend import recipients as recipients_module
+
+    async def no_admins(tenant_id: UUID) -> tuple[list[dict] | None, str | None]:
+        return None, "test"
+
+    monkeypatch.setattr(recipients_module, "fetch_tenant_admins", no_admins)
+    maker = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    tenant = uuid4()
+    async with maker() as db:
+        db.add(
+            SpendAlert(
+                tenant_id=tenant,
+                vendor_id=None,
+                vendor_key="*",
+                rule="mtd_threshold",
+                scope_key="org",
+                period_key="2025-01",
+                threshold_key=100,
+                detail={},
+                fired_at=datetime(2025, 1, 5, tzinfo=UTC),
+            )
+        )
+        await db.commit()
+    try:
+        summary = await evaluate.evaluate_all_tenants(session_factory=maker)
+        assert summary["failed"] == 0
+        async with maker() as db:
+            [alert] = (
+                await db.execute(
+                    select(SpendAlert).where(SpendAlert.tenant_id == tenant)
+                )
+            ).scalars()
+            assert alert.resolved_at is not None
+    finally:
+        async with maker() as db:
+            await db.execute(delete(SpendAlert).where(SpendAlert.tenant_id == tenant))
             await db.commit()
 
 

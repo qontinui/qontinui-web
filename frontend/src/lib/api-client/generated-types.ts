@@ -20489,7 +20489,8 @@ export interface paths {
         /**
          * Read Summary
          * @description Per-vendor freshness and figures, the unattributed Costs-ledger
-         *     bucket, the series, totals and alerts.
+         *     bucket, the series, totals and alerts. ``view=amortized`` spreads a
+         *     recurring cost longer than a month over the months it covers.
          */
         get: operations["api_v1_overview_spend_summary_get"];
         put?: never;
@@ -55457,6 +55458,11 @@ export interface components {
             unattributed: components["schemas"]["UnattributedSummary"] | null;
             /** Vendors */
             vendors: components["schemas"]["VendorSummary"][];
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "charged" | "amortized";
         };
         /** StakeholderReportRead */
         StakeholderReportRead: {
@@ -60231,7 +60237,7 @@ export interface components {
              */
             category: "ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other";
             /** Connector */
-            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
+            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
             /** Connector Config */
             connector_config?: {
                 [key: string]: unknown;
@@ -60280,7 +60286,7 @@ export interface components {
              */
             category: "ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other";
             /** Connector */
-            connector: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
+            connector: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
             /** Connector Config */
             connector_config: {
                 [key: string]: unknown;
@@ -60367,7 +60373,7 @@ export interface components {
             /** Category */
             category?: ("ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other") | null;
             /** Connector */
-            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
+            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
             /** Connector Config */
             connector_config?: {
                 [key: string]: unknown;
@@ -92018,6 +92024,7 @@ export interface operations {
                 to?: string | null;
                 vendor?: string | null;
                 group_by?: "day" | "month" | "scope" | "sku";
+                view?: "charged" | "amortized";
             };
             header?: never;
             path?: never;

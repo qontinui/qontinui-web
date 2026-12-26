@@ -23,8 +23,16 @@ The rules
 * **mtd_threshold** — month-to-date crosses N% of ``monthly_ceiling_micros``.
   Only the HIGHEST newly crossed threshold fires on a tick, so a first run in
   a month already at 133% fires one 100% alert, not four.
-* **stale** — the vendor's figures are UNKNOWN (decision 5). Resolves when a
-  fresh ok run lands.
+* **stale** — the vendor's figures are UNKNOWN (decision 5).
+
+A limit of ZERO is a limit: any spend crosses it and a $0 day or month does
+not. Only ``NULL`` means there is no limit.
+
+Every alert resolves, or coord's list would only ever grow: ``stale`` when a
+fresh ok run lands (or the vendor no longer has a connector), ``daily_abs`` and
+``spike`` :data:`DAY_ALERT_RESOLVES_AFTER_DAYS` days after their day, and
+``mtd_threshold`` when its month ends. The row stays as the record, so a
+resolved crossing never fires again.
 
 Guards
 ------
@@ -53,7 +61,7 @@ import asyncio
 import math
 import statistics
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -63,6 +71,7 @@ import structlog
 from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.overview import SpendAlert, SpendRule, Vendor
 from app.spend.connectors import connector_spec
@@ -84,6 +93,8 @@ MIN_OBSERVED_DAYS = 7
 #: Daily rules look back this many days and no further; the spike rule looks
 #: back this many days PAST the connector's lag (:func:`spike_lookback_days`).
 FIRST_RUN_GUARD_DAYS = 2
+#: A daily or spike alert resolves this many days after the day it is about.
+DAY_ALERT_RESOLVES_AFTER_DAYS = 7
 RENEWAL_DAY_TOLERANCE = 3
 RENEWAL_AMOUNT_TOLERANCE = Decimal("0.10")
 #: The org-wide rule's ``vendor_key``.
@@ -196,7 +207,7 @@ def _vendor_crossings(
     )
     ceiling = rule.monthly_ceiling_micros if rule else None
     base_detail: dict[str, Any] = {"vendor": name, "provider": provider}
-    if ceiling:
+    if ceiling is not None:
         base_detail["mtd_micros"] = mtd
         base_detail["ceiling_micros"] = ceiling
 
@@ -251,7 +262,7 @@ def _vendor_crossings(
         by_day[r.day] += r.net_micros
 
     # daily_abs — yesterday (complete) and today so far.
-    if rule and rule.daily_abs_micros:
+    if rule and rule.daily_abs_micros is not None:
         for day in (today - timedelta(days=1), today):
             if day not in by_day:
                 continue
@@ -341,7 +352,7 @@ def _vendor_crossings(
                 )
 
     # mtd_threshold — highest newly crossed only.
-    if ceiling and rule and rule.mtd_thresholds_pct:
+    if ceiling is not None and rule and rule.mtd_thresholds_pct:
         out.extend(
             _mtd_crossing(
                 vendor.id,
@@ -368,7 +379,8 @@ def _mtd_crossing(
     detail: dict[str, Any],
 ) -> list[_Crossing]:
     period = today.strftime("%Y-%m")
-    crossed = [t for t in thresholds if mtd * 100 >= t * ceiling]
+    # ``mtd > 0``: a $0 month is at 100% of a zero ceiling only on paper.
+    crossed = [t for t in thresholds if mtd > 0 and mtd * 100 >= t * ceiling]
     if not crossed:
         return []
     top = max(crossed)
@@ -393,13 +405,61 @@ def _mtd_crossing(
     ]
 
 
+async def _resolve(
+    db: AsyncSession,
+    tenant_id: UUID,
+    now: datetime,
+    report: EvaluationReport,
+    *which: ColumnElement[bool],
+) -> None:
+    """Resolve the tenant's open alerts matching ``which``, and queue each for
+    coord, whose door closes its own row on ``resolved: true``."""
+    resolved = await db.execute(
+        update(SpendAlert)
+        .where(
+            SpendAlert.tenant_id == tenant_id,
+            SpendAlert.resolved_at.is_(None),
+            *which,
+        )
+        .values(resolved_at=now, coord_status="pending", updated_at=now)
+        .returning(SpendAlert.id)
+    )
+    report.resolved.extend(str(i) for i in resolved.scalars())
+
+
+async def _resolve_past(
+    db: AsyncSession, tenant_id: UUID, now: datetime, report: EvaluationReport
+) -> None:
+    """Resolve the alerts whose period is over. ``period_key`` is an ISO day
+    or month, so its text order is its date order."""
+    today = now.astimezone(UTC).date()
+    last_day = today - timedelta(days=DAY_ALERT_RESOLVES_AFTER_DAYS)
+    await _resolve(
+        db,
+        tenant_id,
+        now,
+        report,
+        SpendAlert.rule.in_(("daily_abs", "spike")),
+        SpendAlert.period_key <= last_day.isoformat(),
+    )
+    await _resolve(
+        db,
+        tenant_id,
+        now,
+        report,
+        SpendAlert.rule == "mtd_threshold",
+        SpendAlert.period_key < today.strftime("%Y-%m"),
+    )
+
+
 async def evaluate_tenant(
     db: AsyncSession, tenant_id: UUID, now: datetime
 ) -> EvaluationReport:
-    """Write every new crossing for one tenant; resolve recovered stale alerts.
-    Flushes, never commits."""
+    """Write every new crossing for one tenant; resolve the alerts that are
+    over. Flushes, never commits."""
     report = EvaluationReport(tenant_id=tenant_id)
     today = now.astimezone(UTC).date()
+    await _resolve_past(db, tenant_id, now, report)
     vendors = list(
         (
             await db.execute(select(Vendor).where(Vendor.tenant_id == tenant_id))
@@ -450,8 +510,12 @@ async def evaluate_tenant(
             vendors=report.unknown_currency,
         )
     connector_rows = [r for r in loaded if r.vendor_id not in foreign]
-    ledger = await load_ledger(
-        db, tenant_id, vendors, start=start, end=today, today=today
+    # One source per vendor and month, as the summary counts it. ``loaded``
+    # reaches back past the first of this month, the one month a rule sums.
+    ledger = (
+        await load_ledger(db, tenant_id, vendors, start=start, end=today, today=today)
+    ).without_covered(
+        {(r.vendor_id, r.day.replace(day=1)) for r in loaded if r.vendor_id is not None}
     )
     excluded = _renewal_exclusions(connector_rows, ledger.charges)
     evaluable = [r for i, r in enumerate(connector_rows) if i not in excluded]
@@ -471,38 +535,48 @@ async def evaluate_tenant(
         key = (vendor_key, period)
         existing_mtd[key] = max(existing_mtd.get(key, 0), threshold)
 
-    open_stale = set(
-        (
-            await db.execute(
-                select(SpendAlert.vendor_id).where(
-                    SpendAlert.tenant_id == tenant_id,
-                    SpendAlert.rule == "stale",
-                    SpendAlert.resolved_at.is_(None),
-                )
-            )
-        ).scalars()
-    )
+    open_stale: set[UUID | None] = set()
+    # The episodes already over, by key: unlinking a connector ends one with no
+    # run after it, so the same key can come round again.
+    past_stale: set[tuple[UUID | None, str]] = set()
+    for vendor_id, period, resolved_at in (
+        await db.execute(
+            select(
+                SpendAlert.vendor_id, SpendAlert.period_key, SpendAlert.resolved_at
+            ).where(SpendAlert.tenant_id == tenant_id, SpendAlert.rule == "stale")
+        )
+    ).all():
+        if resolved_at is None:
+            open_stale.add(vendor_id)
+        else:
+            past_stale.add((vendor_id, period))
 
     crossings: list[_Crossing] = []
     for vendor in vendors:
         if vendor.connector is None:
+            # Nothing is imported for it any more, so nothing can be stale.
+            if vendor.id in open_stale:
+                await _resolve(
+                    db,
+                    tenant_id,
+                    now,
+                    report,
+                    SpendAlert.vendor_id == vendor.id,
+                    SpendAlert.rule == "stale",
+                )
             continue
         f = fresh[vendor.id]
         stale_open = vendor.id in open_stale
         if f.status == "ok":
             stale_open = False
-            resolved = await db.execute(
-                update(SpendAlert)
-                .where(
-                    SpendAlert.tenant_id == tenant_id,
-                    SpendAlert.vendor_id == vendor.id,
-                    SpendAlert.rule == "stale",
-                    SpendAlert.resolved_at.is_(None),
-                )
-                .values(resolved_at=now, coord_status="pending", updated_at=now)
-                .returning(SpendAlert.id)
+            await _resolve(
+                db,
+                tenant_id,
+                now,
+                report,
+                SpendAlert.vendor_id == vendor.id,
+                SpendAlert.rule == "stale",
             )
-            report.resolved.extend(str(i) for i in resolved.scalars())
         crossings.extend(
             _vendor_crossings(
                 vendor,
@@ -527,7 +601,7 @@ async def evaluate_tenant(
             "vendor": "All vendors",
             "provider": "all providers",
         }
-        if org_rule.daily_abs_micros:
+        if org_rule.daily_abs_micros is not None:
             for day in (today - timedelta(days=1), today):
                 total = [
                     r.net_micros
@@ -543,10 +617,16 @@ async def evaluate_tenant(
                             period_key=day.isoformat(),
                             observed_micros=sum(total),
                             threshold_micros=org_rule.daily_abs_micros,
-                            detail={**org_detail, "day": day.isoformat()},
+                            detail={
+                                **org_detail,
+                                "day": day.isoformat(),
+                                # Providers take at least a day to settle one,
+                                # so neither yesterday nor today is final yet.
+                                "complete": False,
+                            },
                         )
                     )
-        if org_rule.monthly_ceiling_micros and org_rule.mtd_thresholds_pct:
+        if org_rule.monthly_ceiling_micros is not None and org_rule.mtd_thresholds_pct:
             # Org-wide: every vendor's connector spend plus ALL the Costs
             # ledger's money this month, attributed or not — unless the rule
             # has a product_filter. A product_filter names PROVIDER products
@@ -569,7 +649,7 @@ async def evaluate_tenant(
                     {
                         f"{names.get(o, UNATTRIBUTED_LABEL) if o else UNATTRIBUTED_LABEL}"
                         " (Costs-ledger money in another currency)"
-                        for o, day in ledger.foreign_on
+                        for o, day, _source in ledger.foreign_on
                         if month_start <= day <= today
                     }
                 )
@@ -605,6 +685,10 @@ async def evaluate_tenant(
                 )
 
     for c in crossings:
+        if c.rule == "stale" and (c.vendor_id, c.period_key) in past_stale:
+            c = replace(
+                c, period_key=f"{c.period_key}/again:{now.astimezone(UTC).isoformat()}"
+            )
         inserted = await db.execute(
             insert(SpendAlert)
             .values(
@@ -708,8 +792,9 @@ async def evaluate_and_deliver_tenant(
 
 
 async def evaluate_all_tenants(*, session_factory: Any = None) -> dict[str, Any]:
-    """The ``spend_evaluate`` scheduler core: every tenant with a vendor or a
-    spend rule (an org-wide rule can stand with no vendor at all)."""
+    """The ``spend_evaluate`` scheduler core: every tenant with a vendor, a
+    spend rule (an org-wide rule can stand with no vendor at all) or an open
+    alert."""
     if session_factory is None:
         from app.db.session import AsyncSessionLocal
 
@@ -717,7 +802,17 @@ async def evaluate_all_tenants(*, session_factory: Any = None) -> dict[str, Any]
     async with session_factory() as db:
         tenants = sorted(
             set((await db.execute(select(Vendor.tenant_id).distinct())).scalars())
-            | set((await db.execute(select(SpendRule.tenant_id).distinct())).scalars()),
+            | set((await db.execute(select(SpendRule.tenant_id).distinct())).scalars())
+            # An org-wide alert outlives its rule; it still has to resolve.
+            | set(
+                (
+                    await db.execute(
+                        select(SpendAlert.tenant_id)
+                        .where(SpendAlert.resolved_at.is_(None))
+                        .distinct()
+                    )
+                ).scalars()
+            ),
             key=str,
         )
     summary: dict[str, Any] = {"tenants": len(tenants), "fired": 0, "failed": 0}
