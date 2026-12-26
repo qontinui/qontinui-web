@@ -26,6 +26,7 @@
   "connect_rejection_codes": [
     "authentication_required",
     "authentication_failed",
+    "authentication_unavailable",
     "runner_not_owned"
   ]
 }

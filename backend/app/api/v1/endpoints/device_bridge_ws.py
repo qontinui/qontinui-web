@@ -123,6 +123,7 @@ from app.services.runner_relay import (
     is_browser_provenance_header as _is_browser_provenance_header,
 )
 from app.services.runner_relay import relay_request_id, validate_proxy_path
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject, safe_close
 
 router = APIRouter()
@@ -328,6 +329,15 @@ async def device_bridge_device_endpoint(
         try:
             user = await get_current_user_from_ws(token)
         except Exception as e:
+            if failure := classify_ws_auth_failure(e):
+                logger.error("device_bridge_device_auth_failed", **failure.log_fields)
+                await reject(
+                    websocket,
+                    failure.message,
+                    failure.code,
+                    reason=failure.reason,
+                )
+                return
             logger.error("device_bridge_device_auth_failed", error=str(e))
             await reject(websocket, "Authentication failed.")
             return
@@ -545,7 +555,8 @@ async def device_bridge_tunnel_endpoint(
     which the runner receives via the runner_channel pub/sub.
 
     Errors:
-        - 1008 Policy Violation: auth failure or device not connected.
+        - 1008 Policy Violation: token refused or device not connected.
+        - 1013 Try Again Later: the token could not be checked.
     """
     if not settings.REDIS_ENABLED:
         # safe_close also covers the pre-accept (CONNECTING) state — a client
@@ -576,6 +587,15 @@ async def device_bridge_tunnel_endpoint(
         try:
             user = await get_current_user_from_ws(token)
         except Exception as e:
+            if failure := classify_ws_auth_failure(e):
+                logger.error("device_bridge_tunnel_auth_failed", **failure.log_fields)
+                await reject(
+                    websocket,
+                    failure.message,
+                    failure.code,
+                    reason=failure.reason,
+                )
+                return
             logger.error("device_bridge_tunnel_auth_failed", error=str(e))
             await reject(websocket, "Authentication failed.")
             return

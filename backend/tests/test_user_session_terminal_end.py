@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from app.api.v1.endpoints import devices_ws, runner_terminal_ws
@@ -80,7 +81,9 @@ def _patch(
 
     async def _user(_tok: str) -> Any:
         if auth == "fail":
-            raise ValueError("bad token")
+            raise HTTPException(401, "Invalid or expired token")
+        if auth == "unavailable":
+            raise HTTPException(503, "Authentication temporarily unavailable")
         return SimpleNamespace(id=uuid4())
 
     class _Session:
@@ -237,15 +240,16 @@ def test_origin_is_relay_owned_on_source_input_forwards():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "kwargs,code",
+    "kwargs,code,close_code",
     [
-        ({"owned": True, "no_token": True}, "authentication_required"),
-        ({"owned": True, "auth": "fail"}, "authentication_failed"),
-        ({"owned": False}, "runner_not_owned"),
+        ({"owned": True, "no_token": True}, "authentication_required", 1008),
+        ({"owned": True, "auth": "fail"}, "authentication_failed", 1008),
+        ({"owned": True, "auth": "unavailable"}, "authentication_unavailable", 1013),
+        ({"owned": False}, "runner_not_owned", 1008),
     ],
 )
 async def test_connect_rejections_carry_typed_code_in_close_and_error_frame(
-    monkeypatch, kwargs, code
+    monkeypatch, kwargs, code, close_code
 ):
     assert code in FIXTURE["connect_rejection_codes"]
     no_token = kwargs.pop("no_token", False)
@@ -255,6 +259,7 @@ async def test_connect_rejections_carry_typed_code_in_close_and_error_frame(
         ws.query_params = {"token": "tok"}
     await runner_terminal_ws.websocket_runner_terminal_endpoint(ws, uuid4())
     assert ws.closed is not None
+    assert ws.closed[0] == close_code
     assert ws.closed[1].startswith(f"{code}: ")
     assert len(ws.closed[1].encode()) <= 123
     assert ws.sent[0]["code"] == code

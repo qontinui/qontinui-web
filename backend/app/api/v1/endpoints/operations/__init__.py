@@ -156,6 +156,7 @@ from app.services.plan_body_signal import (
     derive_body_provenance,
     resolve_body_knowledge,
 )
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import safe_close, safe_send_json
 
 # Timeout for coord proxy reads. The merge queue is a small JSON payload
@@ -10249,12 +10250,15 @@ async def websocket_device_status(
 
     Disconnect / failure handling:
 
+    - Login or tenant refused → 1008; could not be checked → 1013 with the
+      typed reason (`app.websockets.auth_failure`).
     - Browser drops → close upstream, exit.
     - Coord upstream drops → close browser with 1011 so the browser-
       side hook can reconnect; client-side handles exponential backoff
       (see `useDeviceStatusStream` on the frontend).
-    - Coord unreachable / mint failed → close browser with 1011 + an
-      error frame so the frontend can fall back to polling.
+    - Mint or upstream connect failed after the tenant lookup → close
+      browser with 1011 + an error frame so the frontend can fall back to
+      polling.
     """
     token, _carrier = resolve_ws_bearer(websocket)
     await accept_ws(websocket)
@@ -10270,6 +10274,11 @@ async def websocket_device_status(
     try:
         user = await get_current_user_from_ws(token)
     except Exception as exc:  # noqa: BLE001 — auth diagnostics live in deps
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("device_status_ws_auth_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
         logger.warning("device_status_ws_auth_failed", error=str(exc))
         await safe_send_json(
             websocket, {"type": "error", "error": "Authentication failed"}
@@ -10293,16 +10302,15 @@ async def websocket_device_status(
         )
         if tenant_id is None:
             raise HTTPException(status_code=403, detail="tenant_not_resolved")
-    except HTTPException as http_exc:
-        await safe_send_json(websocket, {"type": "error", "error": http_exc.detail})
-        await safe_close(websocket, 1008, reason=str(http_exc.detail))
-        return
     except Exception as exc:  # noqa: BLE001
-        logger.error("device_status_ws_tenant_lookup_failed", error=str(exc))
-        await safe_send_json(
-            websocket, {"type": "error", "error": "Tenant lookup failed"}
-        )
-        await safe_close(websocket, 1011, reason="Tenant lookup failed")
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("device_status_ws_tenant_lookup_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
+        detail = getattr(exc, "detail", None)
+        await safe_send_json(websocket, {"type": "error", "error": detail})
+        await safe_close(websocket, 1008, reason=str(detail))
         return
 
     try:
@@ -10545,6 +10553,11 @@ async def websocket_coord_events(
     try:
         user = await get_current_user_from_ws(token)
     except Exception as exc:  # noqa: BLE001 — auth diagnostics live in deps
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("coord_events_ws_auth_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
         logger.warning("coord_events_ws_auth_failed", error=str(exc))
         await safe_send_json(
             websocket, {"type": "error", "error": "Authentication failed"}
@@ -10564,16 +10577,15 @@ async def websocket_coord_events(
         )
         if tenant_id is None:
             raise HTTPException(status_code=403, detail="tenant_not_resolved")
-    except HTTPException as http_exc:
-        await safe_send_json(websocket, {"type": "error", "error": http_exc.detail})
-        await safe_close(websocket, 1008, reason=str(http_exc.detail))
-        return
     except Exception as exc:  # noqa: BLE001
-        logger.error("coord_events_ws_tenant_lookup_failed", error=str(exc))
-        await safe_send_json(
-            websocket, {"type": "error", "error": "Tenant lookup failed"}
-        )
-        await safe_close(websocket, 1011, reason="Tenant lookup failed")
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("coord_events_ws_tenant_lookup_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
+        detail = getattr(exc, "detail", None)
+        await safe_send_json(websocket, {"type": "error", "error": detail})
+        await safe_close(websocket, 1008, reason=str(detail))
         return
 
     try:
@@ -11250,6 +11262,11 @@ async def websocket_ci_status(
     try:
         user = await get_current_user_from_ws(token)
     except Exception as exc:  # noqa: BLE001 — auth diagnostics live in deps
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("ci_status_ws_auth_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
         logger.warning("ci_status_ws_auth_failed", error=str(exc))
         await safe_send_json(
             websocket, {"type": "error", "error": "Authentication failed"}
@@ -11273,16 +11290,15 @@ async def websocket_ci_status(
         )
         if tenant_id is None:
             raise HTTPException(status_code=403, detail="tenant_not_resolved")
-    except HTTPException as http_exc:
-        await safe_send_json(websocket, {"type": "error", "error": http_exc.detail})
-        await safe_close(websocket, 1008, reason=str(http_exc.detail))
-        return
     except Exception as exc:  # noqa: BLE001
-        logger.error("ci_status_ws_tenant_lookup_failed", error=str(exc))
-        await safe_send_json(
-            websocket, {"type": "error", "error": "Tenant lookup failed"}
-        )
-        await safe_close(websocket, 1011, reason="Tenant lookup failed")
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("ci_status_ws_tenant_lookup_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
+        detail = getattr(exc, "detail", None)
+        await safe_send_json(websocket, {"type": "error", "error": detail})
+        await safe_close(websocket, 1008, reason=str(detail))
         return
 
     try:

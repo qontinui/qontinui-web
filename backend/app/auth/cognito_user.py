@@ -36,6 +36,14 @@ class CognitoAuthError(Exception):
     """
 
 
+class CognitoAuthUnavailableError(CognitoAuthError):
+    """The token could not be checked: the fault is the server's, not its own.
+
+    A subclass, so a caller that only knows :class:`CognitoAuthError` still
+    denies access exactly as before.
+    """
+
+
 async def verify_cognito_token_and_resolve_user(
     token: str,
     session: AsyncSession,
@@ -61,13 +69,14 @@ async def verify_cognito_token_and_resolve_user(
         The authenticated :class:`User`.
 
     Raises:
-        CognitoAuthError: Cognito is not configured, the JWKS is
-            unreachable, the token is invalid, or the verified claims
+        CognitoAuthUnavailableError: Cognito is not configured or the JWKS
+            is unreachable, so the token was never checked.
+        CognitoAuthError: the token is invalid, or the verified claims
             cannot be resolved to a user.
         HTTPException: 503 with ``Retry-After``: the token is valid but the
             new account could not be set up. HTTP callers let it through
-            rather than answer 401. The WebSocket routes do not tell it apart:
-            they close on any failure here as a failed authentication.
+            rather than answer 401, and the WebSocket routes close it as a
+            temporary failure (:mod:`app.websockets.auth_failure`).
     """
     from app.services.cognito_jwks import (
         CognitoJWKSUnavailableError,
@@ -84,7 +93,7 @@ async def verify_cognito_token_and_resolve_user(
         # Cognito is the only auth mechanism; if it is not configured the
         # backend cannot authenticate anyone. Fail closed, loudly.
         logger.error("cognito_not_configured")
-        raise CognitoAuthError("Cognito authentication is not configured")
+        raise CognitoAuthUnavailableError("Cognito authentication is not configured")
 
     try:
         claims: dict[str, Any] = await cognito_jwks_client.verify_token(token)
@@ -96,7 +105,9 @@ async def verify_cognito_token_and_resolve_user(
         # transport class — ``error=str(exc)`` alone cannot separate a wrong
         # issuer from an unreachable Cognito.
         logger.error("cognito_jwks_unavailable", **cognito_jwks_failure_log_fields(exc))
-        raise CognitoAuthError("Cognito JWKS temporarily unavailable") from exc
+        raise CognitoAuthUnavailableError(
+            "Cognito JWKS temporarily unavailable"
+        ) from exc
     except CognitoTokenInvalidError as exc:
         logger.warning("cognito_token_invalid", error=str(exc))
         raise CognitoAuthError("Invalid Cognito token") from exc

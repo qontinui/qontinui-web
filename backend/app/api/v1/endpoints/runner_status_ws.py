@@ -30,6 +30,7 @@ from app.api.v1.endpoints.devices import devices_to_wire
 from app.config.redis_config import get_redis
 from app.core.config import settings
 from app.crud import runner_crud
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import (
     BENIGN_SEND_EXCEPTIONS,
     safe_close,
@@ -75,6 +76,11 @@ async def websocket_runner_status(
     try:
         user = await get_current_user_from_ws(token)
     except Exception as e:
+        if failure := classify_ws_auth_failure(e):
+            logger.error("runner_status_ws_auth_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
         logger.error("runner_status_ws_auth_failed", error=str(e))
         await safe_send_json(
             websocket, {"type": "error", "error": "Authentication failed"}
