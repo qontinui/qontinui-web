@@ -43,9 +43,7 @@ export function BetaBannerSlot() {
   const Slot = useSlotComponent<BetaBannerProps>("betaBanner");
   if (!Slot) return null;
   return (
-    // Truthy fallback: `ErrorBoundary` tests `if (this.props.fallback)`, so
-    // `null` would fall through to its full-page error card.
-    <ErrorBoundary fallback={<></>}>
+    <ErrorBoundary fallback={null}>
       <Slot />
     </ErrorBoundary>
   );

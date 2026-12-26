@@ -112,12 +112,10 @@ export function SidebarHeader({
       {showOrganizationSwitcher && !isCollapsed && OrganizationSwitcher && (
         // The boundary wraps the WRAPPER, not just the switcher: a throw
         // then leaves no empty bordered container, which is the same shape
-        // the OSS-only build renders. The fallback must be a truthy node —
-        // `ErrorBoundary` tests `if (this.props.fallback)`, so `null` falls
-        // through to its full-page error card. In presentation mode it is not
+        // the OSS-only build renders. In presentation mode it is not
         // rendered: it lists the viewer's organisations and creates one.
         <OperatorOnly>
-          <ErrorBoundary fallback={<></>}>
+          <ErrorBoundary fallback={null}>
             <div className="px-2 py-1.5 border-b border-border-subtle">
               {mounted ? (
                 <OrganizationSwitcher

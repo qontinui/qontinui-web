@@ -49,10 +49,9 @@ export function TelemetryBeaconInit() {
   useLayoutEffect(() => setPage(page, params), [page, params]);
 
   // Without the boundary, an error in here would replace the whole page with
-  // Next's error message. And `fallback={null}` would not do: the boundary takes
-  // that for no fallback, and shows its error card.
+  // Next's error message.
   return (
-    <ErrorBoundary fallback={<></>}>
+    <ErrorBoundary fallback={null}>
       <Beacon />
     </ErrorBoundary>
   );
