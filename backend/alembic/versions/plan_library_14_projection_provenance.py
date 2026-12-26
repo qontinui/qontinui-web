@@ -1,7 +1,7 @@
 """agent.work_artifact_projections + _projection_builds — who derived what
 
 Revision ID: plan_library_14_projection_provenance
-Revises: plan_library_tenant_axis_01
+Revises: acctwin_01_account_window_session_events
 Create Date: 2026-12-23
 
 Phase 5 (design decision D3) of plan
@@ -64,7 +64,7 @@ from alembic import op
 revision: str = "plan_library_14_projection_provenance"
 # One line, unannotated — see plan_library_06_scan_root_slug_census for why a
 # wrapped down_revision once blocked coord deploys.
-down_revision = "plan_library_tenant_axis_01"
+down_revision = "acctwin_01_account_window_session_events"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

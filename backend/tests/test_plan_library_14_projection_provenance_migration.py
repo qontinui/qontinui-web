@@ -45,7 +45,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "plan_library_14_projection_provenance"
-_PARENT_REVISION_ID = "plan_library_tenant_axis_01"
+_PARENT_REVISION_ID = "acctwin_01_account_window_session_events"
 _REVISION_FILENAME = "plan_library_14_projection_provenance.py"
 _PROJECTIONS = "work_artifact_projections"
 _BUILDS = "work_artifact_projection_builds"
