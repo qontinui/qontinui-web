@@ -3,7 +3,7 @@ import { formatDuration } from "./formatDuration";
 
 /**
  * Export device-connection history as a CSV file. `nameOf` resolves a device
- * id to its name; an unresolved name is exported as "Unknown" beside the id.
+ * id to its name; an unresolved name is exported as the id, as the table shows it.
  */
 export function exportRunnerSessionsCSV(
   sessions: DeviceConnection[],
@@ -36,7 +36,7 @@ export function exportRunnerSessionsCSV(
           : formatDuration(s.duration_seconds);
 
     return [
-      escapeCSVField(nameOf(s.device_id) || "Unknown"),
+      escapeCSVField(nameOf(s.device_id) || s.device_id),
       escapeCSVField(s.device_id),
       escapeCSVField(s.connected_at || ""),
       escapeCSVField(s.disconnected_at || "Active"),
@@ -65,11 +65,10 @@ export function exportRunnerSessionsCSV(
 }
 
 /**
- * Escape CSV field - handle commas, quotes, and newlines
+ * Escape a CSV field: quote it when it holds a delimiter, and prefix one a
+ * spreadsheet would run as a formula, since device names are user input.
  */
 function escapeCSVField(field: string): string {
-  if (field.includes(",") || field.includes('"') || field.includes("\n")) {
-    return `"${field.replace(/"/g, '""')}"`;
-  }
-  return field;
+  const text = /^[=+\-@\t\r]/.test(field) ? `'${field}` : field;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }

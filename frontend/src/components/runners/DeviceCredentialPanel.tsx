@@ -39,6 +39,7 @@ import {
   canAuthenticate,
   canRevoke,
   holdsActiveMachineKey,
+  isCredentialRevoked,
   isMachineKeyExpired,
   isPendingLive,
   type DevicePosture,
@@ -104,7 +105,7 @@ function MachineKeyLine({
     title = absoluteTime(overview.machine_key.revoked_at);
   } else if (isMachineKeyExpired(overview, now)) {
     state = "expired";
-    text = `expired ${relativeTime(overview.machine_key.expires_at, { now })} — this runner can no longer renew itself; authenticate it again`;
+    text = `expired ${relativeTime(overview.machine_key.expires_at, { now })} — this runner cannot renew itself once its current token lapses; authenticate it again`;
     title = absoluteTime(overview.machine_key.expires_at);
   } else {
     state = "held";
@@ -154,10 +155,21 @@ export function DeviceCredentialPanel({
   // An expired key says "authenticate it again", so the button must be there
   // even while the runner's current token still reads `live`.
   const offerAuthenticate = canAuthenticate(credential, overview) || keyExpired;
+  // The click's own record only bridges the gap until the overview re-reads.
+  // Once the runner reads `live` it has served its purpose; keeping it would
+  // call a used authorization pending if the runner later goes offline.
+  if (localPending && credential.kind === "live") setLocalPending(null);
   const pending = localPending ?? overview?.pending_redeem ?? null;
   const showPending = isPendingLive(pending, now) && credential.kind !== "live";
+  // Only the server knows whether an authorization was used before it expired.
+  // A revoke cancels it by expiring it, and the revoked line says that.
+  const unredeemed = overview?.pending_redeem ?? null;
   const showLapsed =
-    pending !== null && !showPending && credential.kind !== "live";
+    unredeemed !== null &&
+    !isCredentialRevoked(overview) &&
+    !isPendingLive(unredeemed, now) &&
+    !showPending &&
+    credential.kind !== "live";
 
   const handleAuthenticate = async () => {
     setAuthorizing(true);
@@ -253,14 +265,14 @@ export function DeviceCredentialPanel({
         </p>
       )}
 
-      {showLapsed && pending && (
+      {showLapsed && unredeemed && (
         <p
           className="text-xs text-text-muted flex items-center gap-1.5"
           data-testid="device-authenticate-lapsed"
-          title={absoluteTime(pending.expires_at)}
+          title={absoluteTime(unredeemed.expires_at)}
         >
           <Clock className="w-3.5 h-3.5 shrink-0" />
-          Authorization lapsed {relativeTime(pending.expires_at, { now })}.
+          Authorization lapsed {relativeTime(unredeemed.expires_at, { now })}.
         </p>
       )}
 

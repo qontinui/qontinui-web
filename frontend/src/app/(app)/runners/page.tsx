@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { usePageSpecs } from "@/hooks/usePageSpecs";
 import { useDiscoveredSpec } from "@/lib/ui-bridge/use-discovered-specs";
@@ -14,8 +15,32 @@ import { ArrowLeft, Monitor, History, KeyRound } from "lucide-react";
 import { RegisteredDevicesList } from "@/components/runners/RegisteredDevicesList";
 import { ConnectionHistoryTable } from "@/components/runners/ConnectionHistoryTable";
 import { PairCodeMintCard } from "@/components/server-runners/PairCodeMintCard";
-import { useRegisteredDevices } from "@/hooks/useRunners";
+import { runnerKeys, useRegisteredDevices } from "@/hooks/useRunners";
+import { useRealtimeConnections } from "@/hooks/useRealtimeConnections";
 import { isReachable } from "@/lib/runners/reachability";
+
+/**
+ * Re-read the device list when the realtime channel reports a runner coming or
+ * going, rather than at the next poll. The push is only the trigger: the page
+ * still renders one snapshot.
+ */
+function useRefetchDevicesOnPush() {
+  const queryClient = useQueryClient();
+  const { runners, loaded } = useRealtimeConnections();
+  const reachable = loaded
+    ? runners
+        .map((r) => `${r.id}:${r.derivedStatus}`)
+        .sort()
+        .join()
+    : null;
+  const seen = useRef(reachable);
+  useEffect(() => {
+    if (seen.current !== null && seen.current !== reachable) {
+      void queryClient.invalidateQueries({ queryKey: runnerKeys.registered() });
+    }
+    seen.current = reachable;
+  }, [queryClient, reachable]);
+}
 
 export default function RunnersPage() {
   const discoveredSpec = useDiscoveredSpec("runners");
@@ -27,13 +52,17 @@ export default function RunnersPage() {
   const [showOnlyOnline, setShowOnlyOnline] = useState(false);
 
   // The same query the device cards render, so the counts match the badges.
-  const { data: devices } = useRegisteredDevices();
+  const { data: devices, error: devicesError } = useRegisteredDevices();
+  useRefetchDevicesOnPush();
 
   const handleBackToDashboard = () => {
     router.push("/build/workflows");
   };
 
-  const onlineCount = devices?.filter(isReachable).length ?? 0;
+  // After a failed read the list shows an error, so an old count must not stay.
+  const onlineCount = devicesError
+    ? 0
+    : (devices?.filter(isReachable).length ?? 0);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-surface-canvas via-surface-raised to-surface-canvas text-white">

@@ -1389,6 +1389,32 @@ class TestDatabaseBacked:
         assert await pair_code_crud.get_redeemable(async_db_session, old.code) is None
 
     @pytest.mark.asyncio
+    async def test_overview_keeps_a_lapsed_authorization_but_not_a_redeemed_one(
+        self, async_db_session: AsyncSession, test_user
+    ) -> None:
+        lapsed_id = await _device(async_db_session, test_user.id)
+        redeemed_id = await _device(async_db_session, test_user.id)
+        now = datetime.now(UTC)
+        # `redeemed_id` was authorized twice: the first code was superseded.
+        for age, device_id in ((3, redeemed_id), (2, redeemed_id), (1, lapsed_id)):
+            code = await pair_code_crud.mint_pair_code(
+                async_db_session,
+                tenant_id=_TENANT,
+                issued_by_user_id=test_user.id,
+                bound_device_id=device_id,
+                ttl=timedelta(minutes=-5),
+            )
+            code.created_at = now - timedelta(minutes=age)
+            if age == 2:
+                code.redeemed_at = now
+        await async_db_session.flush()
+
+        pending = await pair_code_crud.pending_for_devices(
+            async_db_session, [lapsed_id, redeemed_id]
+        )
+        assert set(pending) == {lapsed_id}
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("revoked", "only_revoked", "deleted"),
         [

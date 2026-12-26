@@ -373,7 +373,10 @@ class DeviceCredentialOverviewRow(BaseModel):
     )
     pending_redeem: PendingRedeemPosture | None = Field(
         default=None,
-        description="The operator authorization awaiting the runner, or null.",
+        description=(
+            "The newest operator authorization the runner has not redeemed, or "
+            "null. It has lapsed once expires_at is past."
+        ),
     )
 
 
