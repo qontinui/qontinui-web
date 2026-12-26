@@ -324,6 +324,10 @@ export type PrMergeStatus =
   // future non-specific predicate block all land here, with the specific code
   // named in `blocking_summary`.
   | "predicate-blocked"
+  // the PR targets a branch coord does not land on; the author retargets it.
+  // A healthy stack in a repository coord hosts itself gets this token too,
+  // with `rebase_block: stacked_on_open_parent`.
+  | "base-not-default"
   // a `coord:stacked-on=` / `coord:downstream-of=` edge names an upstream PR
   // that is CLOSED and did not land, so the edge can never clear on its own.
   // coord's own `BlockReason::DependencyUpstreamClosed` wire code, given its
@@ -380,6 +384,8 @@ export interface PrRow {
   correlation_id: string | null;
   merge_status: PrMergeStatus;
   blocking_summary: string;
+  // What stands in the way of a rebase land; absent = coord did not compute it.
+  rebase_block?: string | null;
   // Only on `behind-base` / `ci-failed-stale-base` rows; an ABSENT key is an
   // older coord and reads UNKNOWN. See `prMergeStatus.readBehindFreshen`.
   freshen?: PrFreshen | null;
