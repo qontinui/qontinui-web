@@ -17,6 +17,7 @@ regressions. **This directory is the capture half only** (Phase 1).
 | `routes.json`           | Committed manifest of gated routes (`id`, `path`, `public`, `settleMs`). Single source of truth — expand by appending objects, no code change.       |
 | `manifest.ts`           | The manifest contract, pure + Playwright-free: `capturePathFor()` is the ONE place `public` is interpreted (`false` → `relay`, `true` → `injected`). |
 | `manifest.test.ts`      | vitest unit tests for that contract, including the committed `routes.json` itself.                                                                   |
+| `element-clip.ts`       | Measures `parent_id` and `clip` in the page. Exercised in a real browser by `../style-gate-clip.spec.ts`.                                            |
 | `style-capture.spec.ts` | One Playwright `test()` per route, in one of two lanes: relay (authed) or injected (public).                                                         |
 | `.artifacts/`           | **gitignored** per-run output (see below).                                                                                                           |
 
@@ -56,14 +57,26 @@ shapes `parse_snapshot` accepts — `{elements:[...]}` / `{data:{elements:[...]}
 / `{data:[...]}`) but each element is **normalized** for the analyzer before
 write (see `normalize.ts` + `normalizeSnapshotForAnalyzer` in the spec):
 
-- **bbox** — the SDK's `{x,y,width,height}` floats → the Rust `Region`
-  `{x,y,w,h}`: a **signed** `i32` origin and an **unsigned** `u32` extent.
+- **bbox** — the SDK's `{x,y,width,height}` → the Rust `ElementRect`
+  `{x,y,w,h}`, **unrounded**: a **signed** origin and a non-negative extent. The
+  analyzer snaps each edge to the pixel grid itself; rounding origin and size
+  here, apart, could push a child one pixel past a clip it is flush with.
   `getBoundingClientRect()` legitimately reports negative x/y for anything
   scrolled or positioned off the top/left of the viewport, and that true
   coordinate is emitted verbatim — clamping it to 0 reported every off-screen
   element as flush against the viewport edge and fabricated overlaps against
   whatever really lives at the origin. A negative width/height is meaningless,
   so `w`/`h` are still floored at 0.
+- **`parent_id` and `clip`** — the nearest registered ancestor, and the edges
+  the element is painted through, both measured in the page (`element-clip.ts`).
+  `clip` comes from the UI Bridge SDK's own script, the measurement the in-tab
+  `no_clipping` reads: an ancestor that cuts content off sends its padding edges,
+  a scroll container only the edge it scrolls from, so a row below the fold
+  passes. `{}` means "measured, nothing clips it". The box is measured in the
+  same pass and replaces the snapshot's, so the two describe one moment. A capture where nothing could
+  be measured **fails**. The script comes from `@qontinui/ui-bridge-clip`, an
+  exact-pinned dev-only alias of `@qontinui/ui-bridge`; drop it once the app's
+  own range covers 0.92.0.
 - **analyzer visual/interactivity fields** — `interactable` (forced
   `false` first for an **inert** element — `state.disabled`/`ariaDisabled`,
   `state.enabled === false`, computed `pointer-events: none`, or opacity 0 —
@@ -175,8 +188,8 @@ all — the one `ui-bridge-inject` and `@qontinui/ui-bridge-wrapper`'s
 4. `window.__uiBridgeInjected.execute("getControlSnapshot", {})` — the in-page
    dispatcher the relay proxy calls on the far side, so the envelope is the same
    runner-native `{ elements: [...] }`;
-5. the **same** `normalizeBboxes` + `enrichElements` + `page.screenshot()` as the
-   relay lane. The analyzer cannot tell the lanes apart.
+5. the **same** `measureElementHierarchy` + `normalizeBboxes` + `applyHierarchy` +
+   `enrichElements` + `page.screenshot()` as the relay lane. The analyzer cannot tell the lanes apart.
 
 What is reused vs. not: the bundle bytes and the in-page contract
 (`InjectedRuntimeApi` from `@qontinui/ui-bridge/injected`) are the shipped ones,
@@ -226,7 +239,9 @@ the same shadow/enforce exit logic below.
 
 Analyzer exit-code contract (identical for both modes): `0` = ok / passed,
 `2` = gate finding (analyze: a finding at/above `--fail-on`; assert: an
-assertion failed), `1` = infra (usage/IO/parse) error.
+assertion failed, or could not be evaluated), `3` = no verdict (assert: an empty
+assertion list), `1` = infra (usage/IO/parse) error. The workflow scores
+anything but `0` and `2` as `INFRA-ERROR`.
 
 Rollout is two-stage (mirrors the alembic-fork gate — a check goes blocking
 **only** via branch protection, never by a workflow quietly turning red):

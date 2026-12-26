@@ -120,6 +120,7 @@
   "devDependencies": {
     "@next/bundle-analyzer": "^15.5.12",
     "@playwright/test": "^1.48.0",
+    "@qontinui/ui-bridge-clip": "npm:@qontinui/ui-bridge@0.92.0",
     "@qontinui/ui-bridge-headless": "^0.8.1",
     "@qontinui/ui-bridge-wrapper": "^0.14.0",
     "@tailwindcss/postcss": "^4",
