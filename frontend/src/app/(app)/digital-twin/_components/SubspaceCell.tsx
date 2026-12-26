@@ -1,11 +1,13 @@
 "use client";
 
 import { useUIElement } from "@qontinui/ui-bridge/react";
-import { NAVIGATION_ONLY_PROPS } from "@/components/presentation";
-import { cn } from "@/lib/utils";
 import {
-  UNSERVED_AGE,
-  WORST_BUCKET,
+  NAVIGATION_ONLY_PROPS,
+  usePresentationMode,
+} from "@/components/presentation";
+import { cn } from "@/lib/utils";
+import { useTwinWords } from "../_hooks/useTwinWords";
+import {
   datesWorstBucket,
   formatAgeWhenRead,
   formatRatio,
@@ -13,7 +15,6 @@ import {
   readingAge,
   upperFirst,
 } from "../_lib/status-presentation";
-import { partName } from "../_lib/twin-aspects";
 import type { ResolvedSubspace } from "../_lib/types";
 import { UnknownBadge } from "./FidelityFigures";
 
@@ -52,6 +53,10 @@ interface SubspaceCellProps {
  * (`readingAge`). A press only opens
  * the read-only detail drawer, so the tile is navigation-only and stays live
  * in presentation mode.
+ *
+ * An outsider's tile leaves out the symbol, a code to them, and the twin takes
+ * its line beside the status: their figures are spelled out and can need a
+ * second line, and the tile must stay as tall as the operator's.
  */
 export function SubspaceCell({
   row,
@@ -60,7 +65,9 @@ export function SubspaceCell({
   uiLabel,
   descriptionClassName = "line-clamp-2",
 }: SubspaceCellProps) {
-  const style = presentStatus(row);
+  const { presenting } = usePresentationMode();
+  const words = useTwinWords();
+  const style = presentStatus(row, words);
   const metrics = row.liveProbed ? row.metrics : undefined;
   const age = metrics
     ? readingAge(metrics.staleness_seconds, row.doorShape)
@@ -75,6 +82,18 @@ export function SubspaceCell({
     type: "button",
   });
 
+  const status = (
+    <span className="flex shrink-0 items-center gap-1.5">
+      <span className={cn("size-2 rounded-full", style.dot)} />
+      <span className="text-[11px] font-medium text-muted-foreground">
+        {style.label}
+      </span>
+    </span>
+  );
+  const twin = (
+    <span className="text-[11px] text-muted-foreground">{row.twin} twin</span>
+  );
+
   return (
     <button
       ref={ref}
@@ -88,57 +107,69 @@ export function SubspaceCell({
         style.border
       )}
     >
-      <div className="flex w-full items-center justify-between gap-2">
-        <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
-          {row.symbol}
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          <span className={cn("size-2 rounded-full", style.dot)} />
-          <span className="text-[11px] font-medium text-muted-foreground">
-            {style.label}
+      {presenting ? (
+        <div className="flex w-full flex-wrap items-center justify-between gap-x-2">
+          {status}
+          {twin}
+        </div>
+      ) : (
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
+            {row.symbol}
           </span>
-        </span>
-      </div>
+          {status}
+        </div>
+      )}
 
       <div className="flex flex-col">
-        <span className="text-sm font-semibold capitalize">
-          {partName(row.id)}
+        <span
+          className={cn("text-sm font-semibold", words.parts.nameClassName)}
+        >
+          {words.parts.name(row.id)}
         </span>
-        <span className="text-[11px] text-muted-foreground">
-          {row.twin} twin
-        </span>
+        {!presenting && twin}
       </div>
 
       <span
         className={cn("text-xs text-muted-foreground", descriptionClassName)}
       >
-        {row.description}
+        {words.parts.sentence(row.id, row.description)}
       </span>
 
       {metrics && (
-        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
-          <span title="coverage">cov {formatRatio(metrics.coverage)}</span>
-          <span title="credibility">
-            cred {formatRatio(metrics.credibility)}
+        <div
+          className={cn(
+            "mt-1 flex flex-wrap gap-x-3 text-[11px] text-muted-foreground",
+            presenting ? "gap-y-0" : "gap-y-0.5"
+          )}
+        >
+          <span title={words.reading.coverageTitle}>
+            {words.reading.coverage(formatRatio(metrics.coverage))}
+          </span>
+          <span title={words.reading.trustTitle}>
+            {words.reading.trust(formatRatio(metrics.credibility))}
           </span>
           {age === null ? (
             <span
-              title="staleness when read"
+              title={words.reading.ageTitle}
               data-testid={`${id}-age`}
               className="flex items-center gap-1"
             >
-              age <UnknownBadge title={`${upperFirst(UNSERVED_AGE)}.`} />
+              age{" "}
+              <UnknownBadge
+                title={`${upperFirst(words.reading.ageUnserved)}.`}
+              />
             </span>
           ) : datesWorstBucket(age, row.doorShape) ? (
             <span
-              title="staleness when read of the worst bucket, the one its drift class comes from"
+              title={words.reading.bucketAgeTitle}
               data-testid={`${id}-age`}
             >
-              {WORST_BUCKET} {formatAgeWhenRead(age)}
+              {words.reading.bucketAge(formatAgeWhenRead(age, words))}
             </span>
           ) : (
-            <span title="staleness when read" data-testid={`${id}-age`}>
-              {formatAgeWhenRead(age)}
+            <span title={words.reading.ageTitle} data-testid={`${id}-age`}>
+              {formatAgeWhenRead(age, words)}
             </span>
           )}
         </div>

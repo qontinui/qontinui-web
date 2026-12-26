@@ -79,7 +79,7 @@ export const operatorWords: TwinWords = {
       blind: {
         label: "Blind",
         meaning:
-          "Observer exists but is disabled / unconfigured for this tenant — not the same as unbuilt.",
+          "Observer answered but observed nothing here: disabled, unconfigured, or unable to read its source.",
       },
       served: {
         label: "Served",
@@ -158,7 +158,7 @@ export const operatorWords: TwinWords = {
       implemented:
         "found this observer answering with full coverage for this tenant",
       blind:
-        "found this observer built but disabled or unconfigured for this tenant — not the same as unbuilt",
+        "found this observer answering but observing nothing here: disabled, unconfigured, or unable to read its source",
       served:
         "was answered with coord's own report rather than a verdict — served, not graded: neither healthy nor broken",
       restricted:
@@ -328,7 +328,7 @@ export const operatorWords: TwinWords = {
       verify:
         "Evidence an agent cannot gather itself; CI, gates and page-spec checks run without a human.",
       integrate:
-        "A merge escalation on a diagnosed merge-train defect; agents never merge — the train lands PRs.",
+        "A notification when an agent merges a PR directly, which policy allows only in stated cases; every PR is offered to the merge train first.",
       release:
         "Only what a served policy clause reserves to the operator; the rollout itself is automated.",
       operate:

@@ -60,7 +60,7 @@ describe("TwinCatalog — a failed read", () => {
   it("says only its HTTP status in presentation mode", () => {
     const view = renderInPresentationMode(<TwinCatalog />);
     expect(screen.getByTestId("twin-catalog-error")).toHaveTextContent(
-      /^Couldn't load the catalog \(HTTP 502\)\.$/
+      /^The list could not be read \(HTTP 502\)\.$/
     );
     expectPresentationSafe(view, { forbidden: FORBIDDEN });
   });
@@ -79,7 +79,7 @@ describe("TwinCatalog — coord unavailable (the degraded envelope)", () => {
     state.catalog = coordDown();
     const view = renderInPresentationMode(<TwinCatalog />);
     expect(screen.getByTestId("twin-catalog-coord-error")).toHaveTextContent(
-      /^Coord is unavailable — catalog can't be read right now\.$/
+      /^The coordination service is unavailable, so the list cannot be read right now\.$/
     );
     expectPresentationSafe(view, { forbidden: FORBIDDEN });
   });

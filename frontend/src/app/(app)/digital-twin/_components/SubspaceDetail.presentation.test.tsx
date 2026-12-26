@@ -126,9 +126,7 @@ describe("SubspaceDetail — a failed live read", () => {
     );
     expect(
       screen.getByTestId("digital-twin-drawer-read-error")
-    ).toHaveTextContent(
-      /^This drawer's own read of the live verdict failed \(HTTP 502\)\.$/
-    );
+    ).toHaveTextContent(/^This panel's own reading failed \(HTTP 502\)\.$/);
     expectPresentationSafe(view, { forbidden: [HOST, "acme"] });
   });
 });

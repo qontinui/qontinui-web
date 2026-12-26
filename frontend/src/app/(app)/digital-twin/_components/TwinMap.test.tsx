@@ -617,7 +617,7 @@ describe("TwinMap in presentation mode — a failed read says its HTTP status, n
       errorUpdatedAt: READ_AT,
     };
     const view = presentTwinMap();
-    const said = "coord's work-unit list answered HTTP 502";
+    const said = "the list of work could not be read (HTTP 502)";
     expect(screen.getByTestId("digital-twin-plans-unknown")).toHaveTextContent(
       `The plans could not be read: ${said}`
     );
@@ -650,11 +650,11 @@ describe("TwinMap in presentation mode — a failed read says its HTTP status, n
     const view = presentTwinMap();
     const badge = screen.getByTestId("digital-twin-plans-incomplete");
     expect(badge).toHaveTextContent(
-      /^INCOMPLETE — coord's work-unit list stopped answering after 2 pages$/
+      /^INCOMPLETE — the list of work stopped answering after 2 pages$/
     );
     expect(badge).toHaveAttribute(
       "title",
-      "The plan counts cover only the work units read: coord's work-unit list stopped answering after 2 pages."
+      "The plan counts cover only the work that was read: the list of work stopped answering after 2 pages."
     );
     expectPresentationSafe(view, { forbidden: FORBIDDEN });
   });
@@ -670,7 +670,7 @@ describe("TwinMap in presentation mode — a failed read says its HTTP status, n
     };
     const view = presentTwinMap();
     expect(screen.getByTestId("digital-twin-plans-stale")).toHaveTextContent(
-      "The last refresh failed (coord's work-unit list answered HTTP 503); these are the plans from the read before it."
+      "The last refresh failed (the list of work could not be read (HTTP 503)); these are the plans from the read before it."
     );
     expectPresentationSafe(view, { forbidden: FORBIDDEN });
   });
@@ -704,8 +704,12 @@ describe("TwinMap — a probe answer kept after its latest read failed", () => {
    * Under the page's own catalog stub, which declares no intent row (nor did
    * coord on 2026-10-27): the notice names the two twins the probe feeds.
    */
-  const HELD_NOTICE =
-    "Coord's live probe's latest read failed (HTTP 502), so the Observed, Coverage and Staleness figures of the environment twin and the process twin, and the statuses of the live-probed parts below, are its last answer, not a current reading.";
+  const HELD_NOTICE = {
+    operator:
+      "Coord's live probe's latest read failed (HTTP 502), so the Observed, Coverage and Staleness figures of the environment twin and the process twin, and the statuses of the live-probed parts below, are its last answer, not a current reading.",
+    presenting:
+      "The latest live reading failed (HTTP 502), so the first three figures of the environment twin and the process twin, and the statuses of the parts meant to be read live below, are from the last answer, not a current reading.",
+  } as const;
 
   /** The probe holds `data`, read at READ_AT; its refetch a minute later failed. */
   function holdProbe(data?: SubspacesProbeResponse) {
@@ -732,13 +736,15 @@ describe("TwinMap — a probe answer kept after its latest read failed", () => {
       const view = mode === "presenting" ? presentTwinMap() : null;
       if (mode === "operator") render(<TwinMap />);
       const notice = screen.getByTestId("digital-twin-map-probe-held");
-      expect(notice).toHaveTextContent(`UNKNOWN${HELD_NOTICE}`);
+      expect(notice).toHaveTextContent(`UNKNOWN${HELD_NOTICE[mode]}`);
       // Dated by when the kept answer was read, in both modes.
       const chip = within(notice).getByTestId(
         "digital-twin-map-probe-held-provenance"
       );
       expect(chip).toHaveTextContent(
-        /^source: coord's live twin probe · as of /
+        mode === "operator"
+          ? /^source: coord's live twin probe · as of /
+          : /^source: the coordination service's live reading · as of /
       );
       expect(chip).toHaveAttribute("data-provenance-known", "true");
       // It says the HTTP status only, in both modes.
@@ -900,6 +906,27 @@ describe("TwinMap — a probe answer kept after its latest read failed", () => {
   const REFUSED_PART =
     "Coord does not share the twin's live readings with this workspace, so there is no current reading of this observer — its status is unknown, not a failure of the observer.";
 
+  /** What the map says of an answer, per mode; `names` is the twins fed. */
+  const SAID = {
+    operator: {
+      notice: (names: string) =>
+        `Coord's live probe's latest read failed (HTTP 502), so the Observed, Coverage and Staleness figures of ${names}, and the statuses of the live-probed parts below, are its last answer, not a current reading.`,
+      unprobed: "nothing in this twin is probed live",
+      refused:
+        "coord does not share the twin's live readings with this workspace",
+      refusedPart: REFUSED_PART,
+    },
+    presenting: {
+      notice: (names: string) =>
+        `The latest live reading failed (HTTP 502), so the first three figures of ${names}, and the statuses of the parts meant to be read live below, are from the last answer, not a current reading.`,
+      unprobed: "nothing in this twin is meant to be read live",
+      refused:
+        "the coordination service does not share the twin's live readings with this workspace",
+      refusedPart:
+        "The coordination service does not share the twin's live readings with this workspace, so there is no current reading and the state is not known. That is not a failure of the part itself.",
+    },
+  } as const;
+
   for (const c of FED) {
     for (const kept of [true, false]) {
       for (const mode of ["operator", "presenting"] as const) {
@@ -922,9 +949,7 @@ describe("TwinMap — a probe answer kept after its latest read failed", () => {
             // A current answer, or nothing on the map that is the answer.
             expect(notice).toBeNull();
           } else {
-            expect(notice).toHaveTextContent(
-              `Coord's live probe's latest read failed (HTTP 502), so the Observed, Coverage and Staleness figures of ${c.names}, and the statuses of the live-probed parts below, are its last answer, not a current reading.`
-            );
+            expect(notice).toHaveTextContent(SAID[mode].notice(c.names));
           }
           for (const aspect of PLANTS) {
             const unprobed = c.unprobed.includes(aspect);
@@ -937,15 +962,15 @@ describe("TwinMap — a probe answer kept after its latest read failed", () => {
               if (unprobed) {
                 // Whatever coord answered or refused, and whatever is kept.
                 expect(f, `${aspect}.${key}`).toHaveTextContent(
-                  "UNKNOWNnothing in this twin is probed live yet"
+                  `UNKNOWN${SAID[mode].unprobed} yet`
                 );
               } else if (c.refused) {
                 expect(f, `${aspect}.${key}`).toHaveTextContent(
-                  "UNKNOWNcoord does not share the twin's live readings with this workspace"
+                  `UNKNOWN${SAID[mode].refused}`
                 );
               } else {
                 expect(f, `${aspect}.${key}`).not.toHaveTextContent(
-                  "nothing in this twin is probed live"
+                  SAID[mode].unprobed
                 );
               }
             }
@@ -964,12 +989,14 @@ describe("TwinMap — a probe answer kept after its latest read failed", () => {
                 .slice("digital-twin-part-".length);
               const title = row.getAttribute("title") ?? "";
               // No part claims a refusal of itself alone.
-              expect(row, id).not.toHaveTextContent(/\bRestricted\b/);
+              expect(row, id).not.toHaveTextContent(
+                /\bRestricted\b|Not shared/
+              );
               expect(title, id).not.toMatch(/Qontinui-internal|unaffected/);
               if (c.refused && live.has(id)) {
                 refusedParts.add(id);
                 expect(row, id).toHaveTextContent("UNKNOWN");
-                expect(title, id).toBe(REFUSED_PART);
+                expect(title, id).toBe(SAID[mode].refusedPart);
               } else {
                 expect(title, id).not.toContain(
                   "does not share the twin's live readings"
@@ -1052,17 +1079,27 @@ describe("TwinMap — the UI Bridge app twin's figures are the runner's latest a
   });
 
   /** What a figure says: its value, or the reason it has none. */
-  const REGISTRY_FAILED =
-    "the runner's app registry could not be read (HTTP 503)";
-  const MODEL_FAILED =
-    "the runner's model of its own interface could not be read (HTTP 503)";
+  const REGISTRY_FAILED = {
+    operator: "the runner's app registry could not be read (HTTP 503)",
+    presenting:
+      "the list of apps agents can operate could not be read (HTTP 503)",
+  } as const;
+  const MODEL_FAILED = {
+    operator:
+      "the runner's model of its own interface could not be read (HTTP 503)",
+    presenting:
+      "the agent program's model of its own interface could not be read (HTTP 503)",
+  } as const;
+  type Figure =
+    | { value: string }
+    | { reason: { operator: string; presenting: string } };
 
   const CASES: readonly {
     name: string;
     apps: Record<string, unknown>;
     graph: Record<string, unknown>;
-    observed: { value: string } | { reason: string };
-    coverage: { value: string } | { reason: string };
+    observed: Figure;
+    coverage: Figure;
   }[] = [
     {
       name: "both answered",
@@ -1125,7 +1162,7 @@ describe("TwinMap — the UI Bridge app twin's figures are the runner's latest a
             expect(f, key).toHaveTextContent(want.value);
           } else {
             expect(f, key).toHaveAttribute("data-fidelity-state", "unknown");
-            expect(f, key).toHaveTextContent(`UNKNOWN${want.reason}`);
+            expect(f, key).toHaveTextContent(`UNKNOWN${want.reason[mode]}`);
             expect(f, key).not.toHaveTextContent(KEPT[key]);
           }
           if (mode === "presenting") {
@@ -1170,15 +1207,19 @@ describe("TwinMap — the secrets broker: a report door, moved by the plan it na
   });
 
   /** Opens the process twin, then the broker's part; returns its one plan. */
-  async function openBroker(): Promise<HTMLElement> {
+  async function openBroker(
+    said: { row: RegExp; meaning: string; heading: string } = {
+      row: /^secrets broker Served · 1 plan$/,
+      meaning: "served, not graded",
+      heading: "Plans moving secrets broker",
+    }
+  ): Promise<HTMLElement> {
     const { user, detail } = await openAspect("process");
     const part = within(detail).getByTestId("digital-twin-part-secrets_broker");
-    expect(part).toHaveTextContent(/^secrets broker Served · 1 plan$/);
-    expect(part.getAttribute("title")).toContain("served, not graded");
+    expect(part).toHaveTextContent(said.row);
+    expect(part.getAttribute("title")).toContain(said.meaning);
     await user.click(part);
-    expect(
-      within(detail).getByText("Plans moving secrets broker")
-    ).toBeInTheDocument();
+    expect(within(detail).getByText(said.heading)).toBeInTheDocument();
     const plans = within(detail).getAllByTestId("digital-twin-plan");
     expect(plans).toHaveLength(1);
     expect(within(plans[0]!).getByText("In progress")).toBeInTheDocument();
@@ -1197,7 +1238,11 @@ describe("TwinMap — the secrets broker: a report door, moved by the plan it na
 
   it("presenting: the same reading, with its plan's title withheld and unlinked", async () => {
     const view = presentTwinMap();
-    const plan = await openBroker();
+    const plan = await openBroker({
+      row: /^Secrets handling Live, ungraded · 1 plan$/,
+      meaning: "Answered live with a report this page does not score.",
+      heading: "Plans moving Secrets handling",
+    });
     // coord names the plan's repository without an owner, so the lens
     // cannot prove it first-party: a descriptor, and no link carrying the slug.
     expect(plan.querySelector('[data-redacted="true"]')).not.toBeNull();

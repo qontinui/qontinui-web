@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { useAppTwin } from "../_hooks/useAppTwin";
 import { useProbeRead } from "../_hooks/useProbeRead";
 import { useSubspaceRaw } from "../_hooks/useSubspaceRaw";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import { useTwinWorkUnits } from "../_hooks/useTwinWorkUnits";
 import {
   TWIN_ASPECTS,
@@ -27,18 +28,17 @@ import {
   plansForSubspaces,
   type TwinPlanRead,
 } from "../_lib/twin-plans";
-import { AspectCard, PLAN_SOURCE } from "./AspectCard";
+import { AspectCard } from "./AspectCard";
 import { AspectDetail } from "./AspectDetail";
 import { FIGURE_UNKNOWN } from "./FidelityFigures";
 import { TwinMapHeldNotice } from "./TwinProbeNotices";
 
 /** What the plans on this tab were read from, and whether that read is whole. */
 function PlanReadLine({ read }: { read: TwinPlanRead }) {
+  const words = useTwinWords();
   if (read.kind === "loading") {
     return (
-      <p className="text-xs text-muted-foreground">
-        Reading the work units that carry the plans…
-      </p>
+      <p className="text-xs text-muted-foreground">{words.plans.reading}</p>
     );
   }
   if (read.kind === "error") {
@@ -54,7 +54,7 @@ function PlanReadLine({ read }: { read: TwinPlanRead }) {
           {FIGURE_UNKNOWN}
         </Badge>
         <span>The plans could not be read: {read.reason}</span>
-        <Provenance source={PLAN_SOURCE} asOf={read.at} />
+        <Provenance source={words.sources.workUnits} asOf={read.at} />
       </div>
     );
   }
@@ -63,17 +63,13 @@ function PlanReadLine({ read }: { read: TwinPlanRead }) {
       data-testid="digital-twin-plans-read"
       className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
     >
-      <span>
-        Plans come from{" "}
-        {read.units === 1 ? "1 work unit" : `${read.units} work units`} read
-        from coord.
-      </span>
+      <span>{words.plans.readFrom(read.units)}</span>
       {read.incomplete && (
         <Badge
           variant="outline"
           data-testid="digital-twin-plans-incomplete"
           className={cn("text-[11px] font-semibold", UNKNOWN_AMBER)}
-          title={`The plan counts cover only the work units read: ${read.incomplete}.`}
+          title={words.plans.incompleteTitle(read.incomplete)}
         >
           INCOMPLETE — {read.incomplete}
         </Badge>
@@ -84,7 +80,7 @@ function PlanReadLine({ read }: { read: TwinPlanRead }) {
           from the read before it.
         </span>
       )}
-      <Provenance source={PLAN_SOURCE} asOf={read.asOf} />
+      <Provenance source={words.sources.workUnits} asOf={read.asOf} />
     </div>
   );
 }
@@ -119,11 +115,12 @@ export function TwinMap() {
   const plansQuery = useTwinWorkUnits();
   const appTwin = useAppTwin();
   const { presenting } = usePresentationMode();
+  const words = useTwinWords();
   const [open, setOpen] = useState<TwinAspectId | null>(null);
 
   // Worded for the mode: while presenting, a failure is a fixed phrase and
   // its HTTP status, never the response body (D3.3).
-  const read = planReadOf(plansQuery, { presenting });
+  const read = planReadOf(plansQuery, { presenting }, words);
   const now = Date.now();
 
   return (
@@ -137,8 +134,8 @@ export function TwinMap() {
           const parts = aspectRows(aspect, rows);
           const figures =
             aspect.figuresFrom === "runner"
-              ? appTwinFidelity(appTwin)
-              : plantFidelity(parts, probe, reportQuery, now);
+              ? appTwinFidelity(appTwin, words)
+              : plantFidelity(parts, probe, reportQuery, now, words);
           return (
             <AspectCard
               key={aspect.id}

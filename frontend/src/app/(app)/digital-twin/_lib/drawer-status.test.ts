@@ -108,7 +108,11 @@ describe("presentDrawerStatus — what the probe answered, named as the probe's"
       { metrics: { ...METRICS, coverage: 0.6 } },
       /^Coord's live probe found this observer answering, but with some dimensions unconfigured \(coverage below 100%\)\.$/,
     ],
-    ["blind", {}, /^Coord's live probe found this observer built but disabled/],
+    [
+      "blind",
+      {},
+      /^Coord's live probe found this observer answering but observing nothing here/,
+    ],
     ["served", {}, /^Coord's live probe was answered with coord's own report/],
     [
       "restricted",
