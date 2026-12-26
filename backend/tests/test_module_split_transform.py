@@ -144,7 +144,20 @@ def test_a_damaged_partial_split_is_refused(root: Path) -> None:
         plan_split(PARTIAL)
 
 
-def test_a_target_in_a_new_package_gets_its_init(root: Path) -> None:
+def test_a_damaged_source_after_a_partial_split_is_refused(root: Path) -> None:
+    apply(plan_split(PARTIAL))
+    path = root / "toysplit/mod.py"
+    source = path.read_text(encoding="utf-8")
+    for broken in ("", source.replace("from toysplit.base import low\n", "")):
+        path.write_bytes(broken.encode())
+        with pytest.raises(SplitRefused, match="lost code or an import"):
+            plan_split(PARTIAL)
+
+
+@pytest.mark.parametrize("leftover", [False, True])
+def test_a_target_in_a_new_package_gets_its_init(root: Path, leftover: bool) -> None:
+    if leftover:
+        (root / "toysplit/new/__pycache__").mkdir(parents=True)
     (root / "toysplit/__init__.py").unlink()  # a namespace package stays one
     spec = replace(
         PARTIAL, targets=(Target("toysplit.new.base", ("LIMIT", "low"), "Base."),)
@@ -260,6 +273,7 @@ def test_a_refusal_writes_nothing(root: Path, spec: SplitSpec, reason: str) -> N
         ),
         ("# Why low", "REG = {}\nREG[LIMIT] = 1\n# Why low", "unsupported top-level"),
         ("LIMIT = 3\n", "LIMIT = 3\r\n", "carriage return"),
+        ("LIMIT = 3\n", "LIMIT = other = 3\n", "names that part"),
         ("import re\n", "# Why re.\nimport re\n", "inside the source's import block"),
         ("import re\n", "import re  # noqa: F401\n", "inside the source's import"),
         (
@@ -284,6 +298,8 @@ def test_a_source_that_cannot_move_intact_is_refused(
     [
         ("logger = ", "# Why.\nlogger = ", "above the logger"),
         ("from __future__", "# Top.\nfrom __future__", "import block"),
+        ('"""Toy."""', '# Notice.\n"""Toy."""', "import block"),
+        ('"""Toy."""', '"""Toy."""  # note', "import block"),
     ],
 )
 def test_a_whole_split_refuses_a_comment_it_would_drop(
