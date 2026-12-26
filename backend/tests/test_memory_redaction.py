@@ -449,7 +449,8 @@ def test_urls_without_credentials_are_untouched(text: str) -> None:
 def test_existing_behaviour_is_byte_identical(
     template: str, expected: str, counts: dict[str, int]
 ) -> None:
-    """Outputs recorded on the module as it was before the URL classes."""
+    """Outputs recorded on the module as it was before the URL classes, except
+    that a JWT after a key now counts once and keeps its class."""
     values = {
         "s": secrets.token_hex(12),
         "aws": f"AKIA{secrets.token_hex(8).upper()}",
@@ -504,12 +505,27 @@ def test_existing_behaviour_is_byte_identical(
         ("Bearer", " "),
         ("", "sk-ant-"),
         ("token=", "[REDACTED:jwt]"),
+        ('"token=abcdefgh"', ")"),
+        ('"token=abcdefgh"', "]"),
+        ('"token=abcdefgh"', "}"),
+        ('"token=abcdefgh"', ",["),
+        ('"token=abcdefgh",', "["),
+        ('"token=abcdefgh",{', " "),
+        ("", '"Pwd=abcdefgh",'),
+        ("", "Pwd=/aaaaaaa"),
+        ("", "A_TOKEN=/"),
+        ("", "a'pwd=a"),
+        (";pwd=a", " "),
+        ("", ";pwd=a  "),
+        ("", "sk-ant-a"),
+        ("", "Basic A"),
     ],
 )
 def test_redaction_is_linear_on_a_pathological_run(head: str, unit: str) -> None:
     """A quadratic pattern takes tens of seconds here, far over the limit; a
     linear one takes well under one."""
-    text = head + unit * (400_000 // len(unit))
+    # The last character makes a pattern that wants more after the run fail.
+    text = head + unit * (400_000 // len(unit)) + "x"
     started = time.perf_counter()
     redact_text(text)
     assert time.perf_counter() - started < 5
@@ -641,11 +657,11 @@ def test_no_part_of_a_password_in_json_survives(value: str) -> None:
                 assert part not in result, text
 
 
-def test_a_raw_quote_and_a_whole_json_tail_are_a_known_limit() -> None:
+def test_a_raw_quote_and_a_json_like_tail_are_a_known_limit() -> None:
     """Nothing in this text tells the password's end from the JSON after it."""
     first, last = secrets.token_hex(6), secrets.token_hex(6)
-    result = redact_text(f'{{"d":"x://u:{first}@{first}":{{{last}@h"}}').text
-    assert result == f'{{"d":"x://u:{_USERINFO}@{first}":{{{last}@h"}}'
+    result = redact_text(f'{{"d":"x://u:{first}@{first}":{{"{last}@h"}}').text
+    assert result == f'{{"d":"x://u:{_USERINFO}@{first}":{{"{last}@h"}}'
 
 
 # ---------------------------------------------------------------------------
@@ -683,6 +699,74 @@ def test_text_after_an_earlier_marker_is_still_hidden() -> None:
 # ---------------------------------------------------------------------------
 # The constants
 # ---------------------------------------------------------------------------
+
+
+def test_only_a_short_rest_after_a_marker_is_kept() -> None:
+    kept = f"password={_KEYED}{secrets.token_hex(3)}"
+    assert redact_text(kept).text == kept
+    longer = secrets.token_hex(4)
+    assert longer not in redact_text(f"password={_KEYED}{longer}").text
+
+
+def test_every_lone_password_in_a_run_is_hidden() -> None:
+    first, second = secrets.token_hex(6), secrets.token_hex(6)
+    result = redact_text(f'{{"a":"Pwd={first}","b":"Pwd={second}"}}')
+    assert result.text == f'{{"a":"Pwd={_KEYED}","b":"Pwd={_KEYED}"}}'
+    result = redact_text(f'[{{"e":"PWD=/home/app"}},{{"e":"passwd={second}"}}]')
+    assert result.text == f'[{{"e":"PWD=/home/app"}},{{"e":"passwd={_KEYED}"}}]'
+
+
+@pytest.mark.parametrize("tail", ["{rest", "[rest", "[[rest"])
+def test_a_bracket_without_json_content_does_not_end_a_value(tail: str) -> None:
+    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    result = redact_text(f'"token={first}",{tail}{last}').text
+    assert first not in result
+    assert last not in result
+
+
+def test_an_apostrophe_in_a_word_opens_no_string() -> None:
+    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    result = redact_text(f"don't use token={first}','{last} ok")
+    assert result.text == f"don't use token={_KEYED} ok"
+    result = redact_text(f'{{"a":"don\'t use token={first}","b":1}}')
+    assert result.text == f'{{"a":"don\'t use token={_KEYED}","b":1}}'
+
+
+def test_a_quote_before_the_closer_makes_a_value_run_on() -> None:
+    first, middle, last = (secrets.token_hex(6) for _ in range(3))
+    result = redact_text(f'{{"a":"token={first}"{middle}","{last}"}}').text
+    assert not [part for part in (first, middle, last) if part in result]
+
+
+@pytest.mark.parametrize("escapes", ["", "\\", "\\\\\\"])
+def test_text_after_a_value_in_nested_json_is_kept(escapes: str) -> None:
+    quote = f'{escapes}"'
+    text = f"{{{quote}a{quote}:{quote}token=%s{quote},{quote}b{quote}:1}}"
+    result = redact_text(text % secrets.token_hex(6))
+    assert result.text == text % _KEYED
+
+
+def test_an_escaped_opener_may_be_closed_by_a_bare_quote() -> None:
+    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    result = redact_text(f'Server=d;Pwd=\\"{first} ;{last}";P=1')
+    assert result.text == f"Server=d;Pwd={_PARAM};P=1"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "org-secrets-npm-and-pypi-tokens-are-readable-by-every-public-repo-push.md",
+        "sk-proj-migration-of-the-old-project-names",
+        "glpat-rotation-runbook-for-the-build-hosts",
+        "basic authentication-middleware2 is used",
+        '{"token":"A unit of text the model reads"}',
+        '{"api_key":"Paste the key from your account page"}',
+    ],
+)
+def test_a_name_or_a_label_is_not_a_secret(text: str) -> None:
+    result = redact_text(text)
+    assert result.text == text
+    assert result.counts == {}
 
 
 def test_a_keyed_value_needs_eight_characters() -> None:
@@ -846,7 +930,7 @@ def test_an_environment_value_is_hidden_past_a_separator(separator: str) -> None
         ("sk_live_", 24),
         ("AIza", 35),
         ("npm_", 36),
-        ("pypi-", 40),
+        ("pypi-AgE", 40),
         ("ASIA", 16),
     ],
 )

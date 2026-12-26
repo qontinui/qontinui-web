@@ -55,12 +55,14 @@ Where a value ends. A password can hold any character, so a value runs to the
 next whitespace, except that it stops where the quoted string around it is
 closed and a JSON-like structure goes on (:class:`_StringCloser`). Text hidden
 here is never stored, so running on through compact JSON would lose it for
-good. In a doubtful case the value runs on: a password holding a raw quote
-followed by a whole JSON tail is the one known way to show the end of one.
+good. In a doubtful case the value runs on. The known way to show the end of
+a password is one pasted unescaped that holds a raw quote and then reads like
+JSON, such as ``<part>","<rest>``: nothing in the text tells the two apart.
 
 A marker counts once and keeps its first class, so ``secret = <jwt>`` is one
-``jwt`` (:func:`_is_settled`). Redacting stored text again normally changes
-nothing. It can still hide a little more, mostly where two markers touch.
+``jwt`` (:func:`_is_settled`). Fewer than eight characters after a marker are
+kept, also when an author typed that marker. Redacting stored text again
+normally changes nothing. It can still hide a little more, mostly where two markers touch.
 
 Every sweep runs in linear time. A record may hold 32 KiB and a request 100
 records, so a pattern that rescans the text from each candidate start lets
@@ -102,16 +104,22 @@ _ANY_QUOTE = re.compile(r"[\"'`]")
 
 # A quote, with the backslashes that escape it, then the rest of a JSON-like
 # structure: `,` or `:` and the start of another value, or closing brackets.
+# An opening bracket counts only with a JSON-like start of its content. The
+# runs are possessive: one that can be split two ways is quadratic.
 _SCALAR = r"(?:-?\d[\d.eE+-]*|true|false|null|None|True|False)"
 _NEXT_VALUE = (
-    r"(?=\s|\Z|\\*[\"'`]|[{\[]|" + _SCALAR + r"(?:[,}\]\s]|\Z))"  #
+    r"(?=\s|\Z|\\*[\"'`]|\{\s*+(?:\\*[\"'`}]|\Z)"
+    r"|\[[\[\s]*+(?:\\*[\"'`{\]]|" + _SCALAR + r"|\Z)"
+    r"|" + _SCALAR + r"(?:[,}\]\s]|\Z))"
 )
 _STRUCTURAL_CLOSER = re.compile(
     r"(?<!\\)\\*[\"'`]"
-    r"(?=[,:]" + _NEXT_VALUE + r"|\)*[}\])]+"
+    r"(?=[,:]" + _NEXT_VALUE + r"|[}\])]++"
     r"(?:\s|\Z|,(?:" + _NEXT_VALUE + r")|\\*[\"'`](?:[,}\]\s]|\Z)))"
 )
 _MAX_QUOTE_ESCAPES = 3
+# What may open a string: not the apostrophe of a word like `don't`.
+_OPENING = re.compile(r"[\"`\n]|(?<![A-Za-z])'|'(?![A-Za-z])")
 
 
 class _RunEnd:
@@ -165,7 +173,11 @@ class _StringCloser:
     def _opener_before(self, start: int) -> str:
         """The last quote before ``start`` on its line, with its backslashes."""
         text = self._text
-        quote = max(text.rfind(c, self._seen, start) for c in "\"'`\n")
+        quote = -1
+        # One character past `start`, so that the pattern sees what follows.
+        for match in _OPENING.finditer(text, self._seen, start + 1):
+            if match.start() < start:
+                quote = match.start()
         if quote >= self._seen:
             first = quote
             while (
@@ -228,7 +240,7 @@ _CONN_PASSWORD_FIRST = re.compile(
 _CONN_NEXT_NAME = re.compile(r"[ \t]*;\s*[A-Za-z][\w ]{0,40}=")
 _CONN_VALUE_END = re.compile(r"[;\s]|\Z")
 # The rest of an unquoted value holding spaces, when a `;name=` ends it.
-_CONN_SPACED_REST = re.compile(r"[ \t]+[^;=\r\n]{1,128}(?=;\s*[A-Za-z][\w ]{0,40}=)")
+_CONN_SPACED_REST = re.compile(r"[ \t]++[^;=\r\n]{1,128}+(?=;\s*[A-Za-z][\w ]{0,40}=)")
 _CONN_OPENER = re.compile(r"\\*[\"']|\{")
 
 # --- Keyed values ----------------------------------------------------------
@@ -283,7 +295,7 @@ _PREFIXED_NAME = re.compile(
 )
 _LONE_PASSWORD = re.compile(
     r"(?<![\w.$;-])(?:pwd|passwd|passphrase)\s*[:=]\s*"
-    r"(?P<opener>[\"']?)(?P<value>\S{8,})",
+    r"(?P<opener>[\"']?)(?P<value>\S{8})",
     re.IGNORECASE,
 )
 # A libpq string separates its keys with spaces: `host=db password=<value>`.
@@ -311,15 +323,20 @@ _URL_TOKEN = re.compile(
     _URL_SCHEME.pattern + r"(?P<value>[A-Za-z0-9_~+=-]{20,256}+):?@"
 )
 _BEARER = re.compile(
-    r"\b(?:Bearer|Basic)[ \t]+(?P<value>[A-Za-z0-9._~+/=-]{20,})", re.IGNORECASE
+    r"\bBearer[ \t]+(?P<value>[A-Za-z0-9._~+/=-]{20,})"
+    r"|\bBasic[ \t]+(?P<base64>[A-Za-z0-9+/]{20,}+={0,2}+(?![\w-]))",
+    re.IGNORECASE,
 )
 _PROVIDER_TOKEN = re.compile(
     r"(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{30,}"
     r"|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{20,}"
     r"|xox[abeoprs]-[A-Za-z0-9-]{20,}|sk-(?:ant|proj|svcacct)-[A-Za-z0-9_-]{20,}"
     r"|sk_live_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{35}|npm_[A-Za-z0-9]{36}"
-    r"|pypi-[A-Za-z0-9_-]{40,}|ASIA[0-9A-Z]{16}(?![0-9A-Za-z]))"
+    r"|pypi-AgE[A-Za-z0-9_-]{37,}|ASIA[0-9A-Z]{16}(?![0-9A-Za-z]))"
 )
+
+# A name such as `sk-proj-migration-of-old-names` has neither.
+_UPPER_OR_DIGIT = re.compile(r"[A-Z0-9]")
 
 # --- Markers already in the text -------------------------------------------
 
@@ -379,7 +396,16 @@ def _sweep_jwt(text: str) -> tuple[str, int]:
 
 
 def _sweep_provider_token(text: str) -> tuple[str, int]:
-    return _PROVIDER_TOKEN.subn(_marker("provider_token"), text)
+    count = 0
+
+    def replace(match: re.Match[str]) -> str:
+        nonlocal count
+        if not _UPPER_OR_DIGIT.search(match.group()):
+            return match.group()
+        count += 1
+        return _marker("provider_token")
+
+    return _PROVIDER_TOKEN.sub(replace, text), count
 
 
 # Each function below yields the (start, end) of values to hide.
@@ -565,6 +591,11 @@ def _is_mixed(value: str) -> bool:
     return bool(_LETTER.search(value) and _DIGIT.search(value))
 
 
+def _is_prose(value: str) -> bool:
+    """Whether ``value`` reads as words, such as a label or a description."""
+    return " " in value.strip() and not _DIGIT.search(value)
+
+
 def _string_end(text: str, value: int, opener: str, line_end: int) -> int:
     """Where the string opened by ``opener`` just before ``value`` closes, or
     -1. The number of backslashes tells its own quote from an inner one."""
@@ -589,7 +620,12 @@ def _quoted_key_values(text: str) -> _Values:
             space = _WHITESPACE.search(text, start)
             assert space is not None  # the pattern also matches the end
             end = space.start()
-        shortest = 1 if _PASSWORD_NAME.search(key["name"]) else _KEYED_MIN_VALUE
+        if _PASSWORD_NAME.search(key["name"]):
+            shortest = 1
+        elif _is_prose(text[start:end]):
+            continue
+        else:
+            shortest = _KEYED_MIN_VALUE
         if end - start >= shortest and not _PLACEHOLDER.fullmatch(text, start, end):
             yield start, end
 
@@ -628,20 +664,22 @@ def _assigned_values(
 
 
 def _lone_passwords(text: str) -> _Values:
-    matches = list(_LONE_PASSWORD.finditer(text))
-    if not matches:
+    if not _LONE_PASSWORD.search(text):
         return
     # A password in a connection string is not alone: that rule keeps the rest
     # of the string, and this one would run on through it.
     connected = {start for start, _ in _connection_passwords(text)}
+    run_end = _RunEnd(text, _WHITESPACE)
     closer = _StringCloser(text)
-    for match in matches:
-        start, end = match.span("value")
+    pos = 0
+    while (match := _LONE_PASSWORD.search(text, pos)) is not None:
+        start = pos = match.start("value")
         if match.start("opener") in connected or _PATH_OR_VARIABLE.match(
             match["value"]
         ):
             continue
-        yield start, _value_limit(text, closer, match.start(), start, end)
+        pos = _value_limit(text, closer, match.start(), start, run_end(start))
+        yield start, pos
 
 
 def _dsn_passwords(text: str) -> _Values:
@@ -668,8 +706,9 @@ def _url_tokens(text: str) -> _Values:
 
 def _bearer_tokens(text: str) -> _Values:
     for match in _BEARER.finditer(text):
-        if _is_mixed(match["value"]):
-            yield match.span("value")
+        group = "value" if match["base64"] is None else "base64"
+        if _is_mixed(match[group]):
+            yield match.span(group)
 
 
 # These all search one text, and the union of what they find is replaced.
