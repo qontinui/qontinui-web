@@ -39,6 +39,7 @@ import {
   canAuthenticate,
   canRevoke,
   holdsActiveMachineKey,
+  isMachineKeyExpired,
   isPendingLive,
   type DevicePosture,
 } from "./deviceCredentialPosture";
@@ -57,13 +58,15 @@ export interface DeviceCredentialPanelProps {
   onChanged?: () => void;
 }
 
-/** "in 12 days" / "in 5 hours" / "expired", for a FUTURE timestamp. */
+/**
+ * "in 12 days" / "in 5h", for a FUTURE timestamp. Callers branch on a past one
+ * first: it needs its own sentence, not a different word in this one.
+ */
 export function untilLabel(iso: string | null, now: number): string {
   if (!iso) return "at an unknown time";
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "at an unknown time";
   const diff = ms - now;
-  if (diff <= 0) return `expired ${relativeTime(iso, { now })}`;
   const hours = Math.floor(diff / 3_600_000);
   if (hours >= 48) return `in ${Math.floor(hours / 24)} days`;
   if (hours >= 1) return `in ${hours}h`;
@@ -79,7 +82,7 @@ function MachineKeyLine({
   overviewState: OverviewState;
   now: number;
 }) {
-  let state: "loading" | "unknown" | "none" | "revoked" | "held";
+  let state: "loading" | "unknown" | "none" | "revoked" | "expired" | "held";
   let text: string;
   let title: string | undefined;
   if (overviewState === "loading") {
@@ -99,6 +102,10 @@ function MachineKeyLine({
     state = "revoked";
     text = `revoked ${relativeTime(overview.machine_key.revoked_at, { now })}`;
     title = absoluteTime(overview.machine_key.revoked_at);
+  } else if (isMachineKeyExpired(overview, now)) {
+    state = "expired";
+    text = `expired ${relativeTime(overview.machine_key.expires_at, { now })} — this runner can no longer renew itself; authenticate it again`;
+    title = absoluteTime(overview.machine_key.expires_at);
   } else {
     state = "held";
     text = `held — renews automatically until revoked; current key expires ${untilLabel(
@@ -116,7 +123,10 @@ function MachineKeyLine({
     >
       <KeyRound className="w-3.5 h-3.5 shrink-0" />
       <span>
-        Machine key: <span className="text-white">{text}</span>
+        Machine key:{" "}
+        <span className={state === "expired" ? "text-amber-200" : "text-white"}>
+          {text}
+        </span>
       </span>
     </p>
   );
@@ -140,8 +150,14 @@ export function DeviceCredentialPanel({
 
   const { credential, lastObserved } = posture;
   const keyHeld = holdsActiveMachineKey(overview);
+  const keyExpired = isMachineKeyExpired(overview, now);
+  // An expired key says "authenticate it again", so the button must be there
+  // even while the runner's current token still reads `live`.
+  const offerAuthenticate = canAuthenticate(credential, overview) || keyExpired;
   const pending = localPending ?? overview?.pending_redeem ?? null;
   const showPending = isPendingLive(pending, now) && credential.kind !== "live";
+  const showLapsed =
+    pending !== null && !showPending && credential.kind !== "live";
 
   const handleAuthenticate = async () => {
     setAuthorizing(true);
@@ -237,6 +253,17 @@ export function DeviceCredentialPanel({
         </p>
       )}
 
+      {showLapsed && pending && (
+        <p
+          className="text-xs text-text-muted flex items-center gap-1.5"
+          data-testid="device-authenticate-lapsed"
+          title={absoluteTime(pending.expires_at)}
+        >
+          <Clock className="w-3.5 h-3.5 shrink-0" />
+          Authorization lapsed {relativeTime(pending.expires_at, { now })}.
+        </p>
+      )}
+
       {actionError && (
         <p
           className="text-xs text-red-400"
@@ -246,9 +273,9 @@ export function DeviceCredentialPanel({
         </p>
       )}
 
-      {(canAuthenticate(credential, overview) || canRevoke(overview)) && (
+      {(offerAuthenticate || canRevoke(overview)) && (
         <div className="flex flex-wrap gap-2 pt-1">
-          {canAuthenticate(credential, overview) && (
+          {offerAuthenticate && (
             <Button
               variant="outline"
               size="sm"
@@ -295,7 +322,14 @@ export function DeviceCredentialPanel({
             : "Revoke this runner's credentials?"
         }
         description={
-          keyHeld ? (
+          keyExpired ? (
+            <>
+              This runner&apos;s machine key has expired. Revoking withdraws the
+              key, and this runner&apos;s credentials can no longer be renewed
+              until you authenticate it again — it goes dark once its current
+              token expires.
+            </>
+          ) : keyHeld ? (
             <>
               This runner&apos;s machine key renews automatically until revoked.
               Revoking withdraws the key, and this runner&apos;s credentials can

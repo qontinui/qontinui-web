@@ -1,9 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { runnerService } from "@/services/service-factory";
 import type { Runner } from "@qontinui/shared-types";
+import { ONLINE_STATUS_FILTER } from "@/lib/runners/reachability";
 import type {
-  RunnerSessionFilters,
-  RunnerSessionsResponse,
+  DeviceConnectionFilters,
+  DeviceConnectionHistory,
+  RegisteredDevice,
 } from "@/types/runner";
 import { toast } from "sonner";
 
@@ -16,15 +18,32 @@ export const runnerKeys = {
   all: ["runners"] as const,
   list: (status?: string) => [...runnerKeys.all, "list", status ?? ""] as const,
   online: () => [...runnerKeys.all, "online"] as const,
-  sessions: (filters: RunnerSessionFilters) =>
+  registered: () => [...runnerKeys.all, "registered"] as const,
+  sessions: (filters: DeviceConnectionFilters) =>
     [...runnerKeys.all, "sessions", filters] as const,
 };
 
-const ONLINE_STATUS_FILTER = "healthy,degraded,starting";
+const REGISTERED_REFETCH_MS = 30000;
 
 /**
- * Fetch online runners with auto-refresh. "Online" = derivedStatus in
- * `{healthy, degraded, starting}` — anything reachable.
+ * Fetch every device paired to the account, reachable or not. The `/runners`
+ * list, its counts and the session-history names all read this one query, so
+ * they describe the same snapshot.
+ */
+export function useRegisteredDevices() {
+  return useQuery<RegisteredDevice[], Error>({
+    queryKey: runnerKeys.registered(),
+    queryFn: () => runnerService.getRunners(),
+    refetchInterval: (query) =>
+      query.state.error ? false : REGISTERED_REFETCH_MS,
+    refetchIntervalInBackground: false,
+    retry: 1,
+    retryDelay: 1000,
+  });
+}
+
+/**
+ * Fetch online runners with auto-refresh. "Online" is `isReachable()`.
  */
 export function useOnlineRunners(refetchInterval: number = 30000) {
   return useQuery<Runner[], Error>({
@@ -44,8 +63,8 @@ export function useOnlineRunners(refetchInterval: number = 30000) {
 /**
  * Fetch runner-session audit log with pagination.
  */
-export function useRunnerSessions(filters: RunnerSessionFilters = {}) {
-  return useQuery<RunnerSessionsResponse, Error>({
+export function useRunnerSessions(filters: DeviceConnectionFilters = {}) {
+  return useQuery<DeviceConnectionHistory, Error>({
     queryKey: runnerKeys.sessions(filters),
     queryFn: () => runnerService.getSessionHistory(filters),
     retry: 1,

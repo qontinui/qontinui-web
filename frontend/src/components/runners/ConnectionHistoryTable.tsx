@@ -10,50 +10,41 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import {
   ChevronLeft,
   ChevronRight,
-  Search,
   Download,
   Loader2,
   Calendar,
   WifiOff,
   RefreshCw,
 } from "lucide-react";
-import { useRunnerSessions } from "@/hooks/useRunners";
+import { useRegisteredDevices, useRunnerSessions } from "@/hooks/useRunners";
 import { formatDuration, formatRelativeTime } from "@/utils/formatDuration";
 import { exportRunnerSessionsCSV } from "@/utils/exportCSV";
-import type { RunnerSessionFilters } from "@/types/runner";
+import type { DeviceConnectionFilters } from "@/types/runner";
 
 /**
- * Session History table — replaces the legacy "Connection History" view.
- * Reads from `GET /api/v1/devices/sessions` (Phase 2 unified endpoint).
+ * Session History table, read from `GET /api/v1/devices/connections`. That
+ * route serves device ids only; names are joined from the paired-device list,
+ * and a device no longer in it shows its id.
  */
 export function ConnectionHistoryTable() {
-  const [filters, setFilters] = useState<RunnerSessionFilters>({
+  const [filters, setFilters] = useState<DeviceConnectionFilters>({
     limit: 25,
     offset: 0,
-    search: "",
   });
 
-  const [searchInput, setSearchInput] = useState("");
   const [pageSize, setPageSize] = useState(25);
 
   const { data, isLoading, error, refetch, isRefetching } =
     useRunnerSessions(filters);
 
-  const handleSearch = () => {
-    setFilters({ ...filters, search: searchInput, offset: 0 });
-  };
-
-  const handleSearchKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") {
-      handleSearch();
-    }
-  };
+  const { data: devices } = useRegisteredDevices();
+  const nameOf = (deviceId: string) =>
+    devices?.find((d) => d.id === deviceId)?.name;
 
   const handlePageSizeChange = (newSize: number) => {
     setPageSize(newSize);
@@ -80,8 +71,8 @@ export function ConnectionHistoryTable() {
   };
 
   const handleExport = () => {
-    if (data && data.sessions) {
-      exportRunnerSessionsCSV(data.sessions, "runner-sessions.csv");
+    if (data) {
+      exportRunnerSessionsCSV(data.connections, nameOf);
     }
   };
 
@@ -134,41 +125,17 @@ export function ConnectionHistoryTable() {
 
   return (
     <div className="space-y-4">
-      {/* Filters and Actions */}
-      <Card className="bg-surface-raised border-border-subtle p-4">
-        <div className="flex flex-col md:flex-row gap-4">
-          {/* Search */}
-          <div className="flex-1 flex gap-2">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-text-muted" />
-              <Input
-                placeholder="Search by runner name or IP address..."
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                onKeyPress={handleSearchKeyPress}
-                className="pl-10 bg-surface-canvas border-border-default"
-              />
-            </div>
-            <Button
-              onClick={handleSearch}
-              className="bg-brand-primary hover:bg-brand-primary/80 text-black"
-            >
-              Search
-            </Button>
-          </div>
-
-          {/* Export */}
-          <Button
-            onClick={handleExport}
-            variant="outline"
-            className="border-border-default"
-            disabled={!data || data.sessions.length === 0}
-          >
-            <Download className="w-4 h-4 mr-2" />
-            Export CSV
-          </Button>
-        </div>
-      </Card>
+      <div className="flex justify-end">
+        <Button
+          onClick={handleExport}
+          variant="outline"
+          className="border-border-default"
+          disabled={!data || data.connections.length === 0}
+        >
+          <Download className="w-4 h-4 mr-2" />
+          Export CSV
+        </Button>
+      </div>
 
       {/* Table */}
       <Card className="bg-surface-raised border-border-subtle">
@@ -194,26 +161,22 @@ export function ConnectionHistoryTable() {
                     </p>
                   </TableCell>
                 </TableRow>
-              ) : !data || data.sessions.length === 0 ? (
+              ) : !data || data.connections.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center py-12">
                     <Calendar className="w-12 h-12 mx-auto text-text-muted mb-3" />
                     <p className="text-text-muted">No session history found</p>
-                    {filters.search && (
-                      <p className="text-sm text-text-muted mt-1">
-                        Try adjusting your search criteria
-                      </p>
-                    )}
                   </TableCell>
                 </TableRow>
               ) : (
-                data.sessions.map((session) => {
+                data.connections.map((session) => {
                   const isActive = !session.disconnected_at;
-                  const duration = session.duration_seconds
-                    ? formatDuration(session.duration_seconds)
-                    : isActive
-                      ? "Active"
-                      : "Unknown";
+                  const duration = isActive
+                    ? "Active"
+                    : session.duration_seconds === null
+                      ? "Unknown"
+                      : formatDuration(session.duration_seconds);
+                  const name = nameOf(session.device_id);
 
                   return (
                     <TableRow
@@ -221,7 +184,11 @@ export function ConnectionHistoryTable() {
                       className="border-border-subtle hover:bg-surface-canvas"
                     >
                       <TableCell className="font-medium text-white">
-                        {session.runner_name || "Unknown"}
+                        {name || (
+                          <span className="font-mono text-xs">
+                            {session.device_id}
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell className="text-text-muted">
                         {formatRelativeTime(session.connected_at)}
@@ -263,7 +230,7 @@ export function ConnectionHistoryTable() {
         </div>
 
         {/* Pagination */}
-        {data && data.sessions.length > 0 && (
+        {data && data.connections.length > 0 && (
           <div className="border-t border-border-subtle p-4 flex items-center justify-between">
             <div className="flex items-center gap-4">
               <span className="text-sm text-text-muted">

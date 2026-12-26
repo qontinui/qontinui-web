@@ -104,6 +104,16 @@ class DeviceConnectionResponse(BaseModel):
     session_id: str | None
 
 
+class DeviceConnectionHistoryResponse(BaseModel):
+    """One page of the device connections audit log.
+
+    ``total`` counts every row matching the filters, not the rows in the page.
+    """
+
+    connections: list[DeviceConnectionResponse]
+    total: int
+
+
 class DeviceIdentityResponse(BaseModel):
     """Response shape for ``GET /api/v1/devices/me``.
 

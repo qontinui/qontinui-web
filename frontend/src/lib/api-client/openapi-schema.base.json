@@ -18270,6 +18270,28 @@
         "title": "DetectionStrategyType",
         "type": "string"
       },
+      "DeviceConnectionHistoryResponse": {
+        "description": "One page of the device connections audit log.\n\n``total`` counts every row matching the filters, not the rows in the page.",
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceConnectionResponse"
+            },
+            "title": "Connections",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connections",
+          "total"
+        ],
+        "title": "DeviceConnectionHistoryResponse",
+        "type": "object"
+      },
       "DeviceConnectionResponse": {
         "description": "Slim response shape for one row in the device connections audit log.",
         "properties": {
@@ -96280,7 +96302,7 @@
     },
     "/api/v1/devices/connections": {
       "get": {
-        "description": "Return the device-connection audit log for the current user.",
+        "description": "Return one page of the current user's device-connection audit log.",
         "operationId": "api_v1_devices_connections_get",
         "parameters": [
           {
@@ -96329,11 +96351,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/DeviceConnectionResponse"
-                  },
-                  "title": "Response List Connections Api V1 Devices Connections Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/DeviceConnectionHistoryResponse"
                 }
               }
             },
