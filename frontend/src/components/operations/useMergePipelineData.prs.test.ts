@@ -106,6 +106,24 @@ describe("useMergePipelineData — open-PR listing read", () => {
     expect(result.current.prsError).toBeNull();
   });
 
+  it("an answer without a PR list is a failed read and keeps the read time", async () => {
+    const { result } = renderHook(() => useMergePipelineData());
+    await flush();
+    const readAt = result.current.prsReadAt;
+    expect(readAt).not.toBeNull();
+
+    // The proxy's answer while coord is down.
+    listingResponse = () => okJson({});
+    await advance(POLL_MS);
+    expect(result.current.prs).toHaveLength(1);
+    expect(result.current.prsReadAt).toBe(readAt);
+    expect(result.current.prsError).not.toBeNull();
+
+    listingResponse = () => okJson({ prs: [row], total: 1 });
+    await advance(POLL_MS);
+    expect(result.current.prsReadAt).toBeGreaterThan(readAt!);
+  });
+
   it("clears a reported failure when a later read answers 404", async () => {
     listingResponse = () => status(504);
     const { result } = renderHook(() => useMergePipelineData());

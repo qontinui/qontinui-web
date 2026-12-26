@@ -151,6 +151,18 @@ function proposal(overrides: Partial<ProposalDetail> = {}): ProposalDetail {
   };
 }
 
+const nextStep = (overrides: Partial<NextStep> = {}): NextStep => ({
+  action: "fix_red",
+  actor: "agent_session",
+  session_kind: "fix-red",
+  skill: "/babysit-prs",
+  reason_code: "intrinsic_red:frontmatter (7)",
+  summary: "Fix the failing frontmatter check.",
+  evidence: "fresh",
+  owner_session: null,
+  ...overrides,
+});
+
 describe("MergePipeline", () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -163,6 +175,7 @@ describe("MergePipeline", () => {
       mergedError: null,
       prsError: null,
       prsLoaded: true,
+      prsReadAt: Date.now(),
       mergedCount: null,
       economicsByRepo: {},
       gateBlocks: [],
@@ -338,7 +351,7 @@ describe("MergePipeline", () => {
     hookData.current.proposals = [proposal({ status: "queued" })];
 
     render(<MergePipeline />);
-    fireEvent.click(screen.getByText("Queued"));
+    fireEvent.click(screen.getByText("In line for the merge train"));
 
     const note = screen.getByTestId("pipeline-migration-queue-link");
     expect(note.querySelector("a")).toHaveAttribute(
@@ -349,6 +362,71 @@ describe("MergePipeline", () => {
     // to look rather than assert a join this surface cannot make.
     expect(note.textContent).toMatch(/place to look/i);
     expect(note.textContent).not.toMatch(/this PR is waiting on/i);
+  });
+
+  it("a PR in the queue before main reads so, without the train's hints", () => {
+    hookData.current.prs = [
+      pr({
+        merge_status: "queued",
+        next_step: nextStep({ action: "land_in_train" }),
+      }),
+    ];
+
+    render(<MergePipeline />);
+    fireEvent.click(screen.getByText("In the queue"));
+
+    expect(
+      screen.queryByTestId("pipeline-migration-queue-link")
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Landing in train")).not.toBeInTheDocument();
+  });
+
+  it("counts the merge train's attempts, without the skipped ones", () => {
+    hookData.current.prs = [
+      pr({ branch: "b1", pr_number: 1 }),
+      pr({ branch: "b2", pr_number: 2, merge_state_status: "DIRTY" }),
+    ];
+    const at = (branch: string) => [
+      { repo: "qontinui/qontinui-web", branch, head_sha: "x" },
+    ];
+    hookData.current.proposals = [
+      proposal({ proposal_id: "a", status: "queued", repos: at("b1") }),
+      proposal({
+        proposal_id: "b",
+        status: "queued",
+        park_reason: "conflicting-head",
+        repos: at("b2"),
+      }),
+    ];
+    render(<MergePipeline />);
+    expect(screen.getByText("merge train: 1 attempt")).toBeInTheDocument();
+  });
+
+  it("the line above the tabs says what is finished, and when it was read", () => {
+    const readAt = new Date(2026, 11, 25, 14, 52).getTime();
+    hookData.current.prs = [pr()];
+    hookData.current.prsReadAt = readAt;
+    const { unmount } = render(<MergePipeline />);
+    // The landed rows have not loaded.
+    expect(screen.getByTestId("merge-train-line")).toHaveTextContent(
+      "Merge train: 1 finished change not in main. Main last moved: not read · read 14:52"
+    );
+    unmount();
+
+    // A failed landed read keeps old rows; they no longer say when main moved.
+    hookData.current.mergedPrs = [];
+    hookData.current.mergedError = "HTTP 504";
+    const failed = render(<MergePipeline />);
+    expect(screen.getByTestId("merge-train-line")).toHaveTextContent(
+      "Main last moved: not read"
+    );
+    failed.unmount();
+
+    hookData.current.prsLoaded = false;
+    render(<MergePipeline />);
+    expect(screen.getByTestId("merge-train-line")).toHaveTextContent(
+      "Merge train: not read yet"
+    );
   });
 
   it("shows no migration cross-link on a row that is not waiting", () => {
@@ -608,7 +686,7 @@ describe("MergePipeline", () => {
     expect(badge?.className).not.toContain("border-dashed");
     expect(badge?.getAttribute("title")).toBe(
       "Conflict (resolve at merge) — conflict — resolve at merge " +
-        "(repo CI ~2h, deep in queue)"
+        "(repo CI ~2h, far back in the merge train)"
     );
     // Expand it — `RowDetail` renders only when open, so asserting the note's
     // absence on a collapsed row would pass even if it were unconditional.
@@ -2245,18 +2323,6 @@ describe("MergePipeline BEHIND count badge", () => {
 // ----------------------------------------------------------------------------
 
 describe("MergePipeline next-step column", () => {
-  const nextStep = (overrides: Partial<NextStep> = {}): NextStep => ({
-    action: "fix_red",
-    actor: "agent_session",
-    session_kind: "fix-red",
-    skill: "/babysit-prs",
-    reason_code: "intrinsic_red:frontmatter (7)",
-    summary: "Fix the failing frontmatter check.",
-    evidence: "fresh",
-    owner_session: null,
-    ...overrides,
-  });
-
   beforeEach(() => {
     window.localStorage.clear();
     hookData.current = {
@@ -2265,6 +2331,7 @@ describe("MergePipeline next-step column", () => {
       prs: [],
       mergedPrs: null,
       prsLoaded: true,
+      prsReadAt: Date.now(),
       gateBlocks: [],
     };
   });
@@ -2449,7 +2516,7 @@ describe("MergePipeline next-step column", () => {
     ];
     render(<MergePipeline />);
     expect(screen.getByTestId("next-step-queue")).toHaveTextContent(
-      "#4 of 15 in queue"
+      "#4 of 15 in the merge train"
     );
     expect(screen.getByText("Landing in train")).toBeInTheDocument();
   });

@@ -410,7 +410,7 @@ function leverCancelStop(
     safe_now: opts.safeNow,
     why:
       opts.why ??
-      "Takes the PR out of the merge queue and LEAVES it out. The stopped " +
+      "Takes the PR out of the merge train and LEAVES it out. The stopped " +
         "attempt stays on record against this commit, so coord will not retry " +
         "until you push a new one.",
     title: "Stop trying to merge this PR",
@@ -438,11 +438,11 @@ function leverCancelUnblock(proposalId: string): StuckPrLever {
     safe_now: true,
     why:
       "Clears the stuck attempt AND puts the PR straight back in the merge " +
-      "queue for a fresh attempt at the same commit.",
+      "train for a fresh attempt at the same commit.",
     title: "Clear the block and try again",
     useWhen:
       "Use this when the code is fine and the attempt jammed on something " +
-      "that has since passed — a flaky check, a queue collision, a stale view.",
+      "that has since passed — a flaky check, a collision in the merge train, a stale view.",
     consequences: [
       ...CANCEL_CONSEQUENCES,
       "This PR WILL be retried immediately, at the same commit.",
@@ -692,7 +692,7 @@ export function diagnoseStuckPr(input: StuckPrInput): Hypothesis[] {
         summary:
           `This PR's merge attempt still reads "${proposal.status}", but coord ` +
           "has recorded a failure against it. The status is its place in the " +
-          "queue, not its outcome — it is not simply waiting.",
+          "merge train, not its outcome — it is not simply waiting.",
         evidence: [
           statusEvidence,
           {
@@ -938,7 +938,7 @@ export function diagnoseStuckPr(input: StuckPrInput): Hypothesis[] {
  *
  * A 45-minute CI round trip is ordinary and clears the age screen every time. So
  * without this, the panel opens with "1 pull request is stuck in the merge
- * queue" over a card whose own best hypothesis is a 0.3-confidence
+ * train" over a card whose own best hypothesis is a 0.3-confidence
  * `unclassified-hold` — crying wolf about a PR coord is perfectly happy with,
  * on the surface whose whole value is that it appears only when something is
  * wrong.
@@ -1159,7 +1159,7 @@ export function describeActionSuccess(
       if (b.result === "pass") {
         return (
           "Re-checked: this PR now passes coord's merge checks. It should be " +
-          "picked up on the next queue pass."
+          "picked up on the next pass of the merge train."
         );
       }
       const code = asString(b.block_reason_code);
@@ -1169,12 +1169,12 @@ export function describeActionSuccess(
     }
     case "cancel_stop":
       return (
-        "Stopped. This PR is out of the merge queue and will NOT be retried " +
+        "Stopped. This PR is out of the merge train and will NOT be retried " +
         "until you push a new commit."
       );
     case "cancel_unblock":
       return (
-        "Cleared. coord will queue a fresh merge attempt for this PR at the " +
+        "Cleared. coord will start a fresh merge attempt for this PR at the " +
         "same commit."
       );
   }

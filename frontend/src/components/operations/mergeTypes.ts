@@ -54,6 +54,14 @@ export interface ProposalDetail {
    * is starving the proposal. Older coord deploys omit it — treat as 0.
    */
   requeue_count?: number;
+  /**
+   * Why the train passes over this attempt for now. Coord's values on a
+   * `queued` row: `conflicting-head` and `draft` (skipped), `stack-member` and
+   * `stack-blocked` (waits for a stacked change); on a `blocked-by-overlap`
+   * row `file-overlap` and `parked-behind-in-flight-candidate`. Null or absent
+   * = coord named no reason. Read through `trainAttempt.ts`.
+   */
+  park_reason?: string | null;
 }
 
 export interface QueueResponse {
@@ -160,6 +168,19 @@ export interface PrRow {
   /** Short human one-liner explaining {@link PrRow.merge_status}. Same
    *  optionality contract. */
   blocking_summary?: string;
+  /**
+   * The code of the merge rule that holds this PR, e.g. `main-red`; `"none"`
+   * when coord evaluated it and nothing blocks. ABSENT = coord did not
+   * evaluate or compute it, or its verdict is too old to serve. Worded by
+   * `blockReasonWords.ts`.
+   */
+  block_reason_code?: string | null;
+  /**
+   * What stands in the way of a rebase land (snake_case), e.g.
+   * `stacked_on_open_parent`; `"none"` when nothing does, ABSENT = not
+   * computed.
+   */
+  rebase_block?: string | null;
   /**
    * Served only on rows whose `merge_status` is `behind-base` or
    * `ci-failed-stale-base`. ABSENT on an older coord, which reads as UNKNOWN,
@@ -431,6 +452,11 @@ export interface PrListResponse {
 export type MergeStatusToken =
   | "draft"
   | "ci-failed"
+  /** Coord's merge predicate holds the PR for a rule that has no token of its
+   *  own; `block_reason_code` names it. */
+  | "predicate-blocked"
+  /** The PR targets a branch coord does not land on. */
+  | "base-not-default"
   /** CI is red, but `main` has moved past the PR's CI base, so the red may be
    *  main's fault rather than the PR's. Emitted from the predicate code
    *  `ci-not-green-stale-base`, ABOVE plain `ci-failed`. Not author work:
@@ -850,6 +876,12 @@ export interface MergeEconomics {
    * red CI-wait threshold (amber at half); absent ⇒ CI_WAIT_{AMBER,RED}_MS.
    */
   suggested_stuck_threshold_secs?: number | null;
+  /**
+   * How coord arrived at that suggestion: `p90`, `floor`, or `unknown` when it
+   * measured nothing and only filled the field. On `unknown` the page keeps
+   * its own thresholds.
+   */
+  suggested_stuck_threshold_arm?: string | null;
   /**
    * Depth of the repo's land queue. A shallow queue means the merge train
    * reaches this repo's PRs soon, so a conflict here is near-front and stays

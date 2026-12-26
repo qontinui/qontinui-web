@@ -364,7 +364,7 @@ describe("redMainHeadline", () => {
     );
     expect(headline).toBe(
       "🔴 jspinak/qontinui-runner main is RED since 3h 0m ago — " +
-        "8 PRs read main-red, 3 proposals queued; " +
+        "8 PRs read main-red, 3 proposals in line for the merge train; " +
         "a candidate lands only if its own rebased CI is green"
     );
     // The falsified claim (coord FALSIFIED_RED_MAIN_PHRASES) must never return.
@@ -391,7 +391,7 @@ describe("redMainHeadline", () => {
       now
     );
     expect(headline).toContain("1 PR read main-red");
-    expect(headline).toContain("1 proposal queued");
+    expect(headline).toContain("1 proposal in line for the merge train");
     // No first_seen_at → no dangling "since … ago" clause.
     expect(headline).not.toContain("since");
     expect(headline).toContain("a/b main is RED — ");
@@ -418,7 +418,7 @@ describe("redMainHeadline — unread queue depth", () => {
       },
       Date.parse("2026-07-06T12:00:00Z")
     );
-    expect(headline).toContain("merge-queue depth unknown");
+    expect(headline).toContain("merge-train depth unknown");
     expect(headline).not.toMatch(/\b0 proposals?\b/);
   });
 });
@@ -591,7 +591,7 @@ describe("redMainHeadline — baseline freshness", () => {
     expect(headline).toBe(
       "⚠️ a/b main status UNKNOWN — red push baseline contradicted by newer " +
         "passing runs, awaiting a push run — 4 PRs read main-red, 2 proposals " +
-        "queued; a candidate lands only if its own rebased CI is green " +
+        "in line for the merge train; a candidate lands only if its own rebased CI is green " +
         "(alert open since 3h 0m ago)"
     );
     expect(headline).not.toMatch(/main is red/i);
@@ -612,7 +612,7 @@ describe("redMainHeadline — baseline freshness", () => {
   it("renders unread and not-contradicted evidence as today's text exactly", () => {
     expect(unread).toBe(
       "🔴 a/b main is RED since 3h 0m ago — 4 PRs read main-red, 2 proposals " +
-        "queued; a candidate lands only if its own rebased CI is green"
+        "in line for the merge train; a candidate lands only if its own rebased CI is green"
     );
     expect(
       redMainHeadline({ ...base, baselineFreshness: "not_contradicted" }, now)
@@ -951,6 +951,49 @@ describe("<RedMainBanner> reachability", () => {
     }
     // An outage in the READ path is not evidence that main went green.
     expect(screen.queryByTestId("red-main-banner")).toBeInTheDocument();
+    // The red row carries its own staleness; it is not doubled by the note.
+    expect(screen.queryByTestId("red-main-unread")).not.toBeInTheDocument();
+  });
+
+  async function poll(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  it("says main has not been read yet after two missed readings, not after one", async () => {
+    vi.useFakeTimers();
+    getMock.mockRejectedValue(new Error("boom"));
+    render(<RedMainBanner />);
+
+    await poll(0);
+    expect(screen.queryByTestId("red-main-unread")).not.toBeInTheDocument();
+    await poll(10_000);
+    expect(screen.getByTestId("red-main-unread")).toHaveTextContent(
+      "Whether main works has not been read yet"
+    );
+  });
+
+  it("names the last good reading, and goes quiet once a read succeeds", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 25, 14, 20, 0));
+    getMock
+      .mockResolvedValueOnce([])
+      // The proxy's answer while coord is down: a 200 without a list.
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({})
+      .mockResolvedValue([]);
+    render(<RedMainBanner />);
+
+    await poll(0);
+    await poll(10_000);
+    expect(screen.queryByTestId("red-main-unread")).not.toBeInTheDocument();
+    await poll(10_000);
+    expect(screen.getByTestId("red-main-unread")).toHaveTextContent(
+      "Whether main works could not be read since 14:20"
+    );
+    await poll(10_000);
+    expect(screen.queryByTestId("red-main-unread")).not.toBeInTheDocument();
   });
 });
 
