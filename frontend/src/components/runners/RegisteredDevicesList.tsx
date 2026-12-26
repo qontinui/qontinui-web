@@ -148,8 +148,6 @@ export function RegisteredDevicesList({
     // cannot confirm, and only a good read brings it back.
     refetchInterval: OVERVIEW_REFETCH_MS,
     refetchIntervalInBackground: false,
-    retry: 1,
-    retryDelay: 1000,
   });
   const overviewById = useMemo(
     () => indexCredentialOverview(overviewQuery.data?.devices ?? []),

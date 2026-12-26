@@ -28,6 +28,7 @@
 
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { isPlatformAdminRefusal } from "@/lib/api/fleet";
+import { retryQuery } from "@/lib/providers/query-retry";
 import { httpClient } from "@/services/service-factory";
 import type { DriftEntry } from "@qontinui/ui-bridge-auto/drift";
 
@@ -216,11 +217,10 @@ export function isDriftNotFound(err: unknown): boolean {
 }
 
 /**
- * Whether to ask again after a failed drift read. A 4xx is an answer, and asking
- * again cannot change it, so only a transport failure or a 5xx is retried, up to
- * the app's default of 3.
+ * Whether to ask again after a failed drift read: when the shared rule would,
+ * except after any 4xx, which is an answer here that asking again cannot change.
  */
 export function retryDriftRead(failures: number, err: unknown): boolean {
   const status = httpStatusOf(err);
-  return (status === null || status >= 500) && failures < 3;
+  return retryQuery(failures, err) && (status === null || status >= 500);
 }

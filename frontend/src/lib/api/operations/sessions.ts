@@ -50,6 +50,7 @@ import type {
   SessionRestoreRecordResponse,
   SessionRow,
 } from "@/components/sessions/types";
+import { restoreGatewayStatus } from "@/lib/errors/response-headers";
 import { ApiConfig } from "@/services/api-config";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE } from "./base";
@@ -461,12 +462,13 @@ export function subscribeSessionEvents(
       // and internal AbortController would cut a long-lived SSE body. The
       // bearer is attached above, by hand (D6: the transport is kept).
       // eslint-disable-next-line no-restricted-syntax -- streaming SSE reader, bearer attached by hand
-      const res = await fetch(url, {
+      const answer = await fetch(url, {
         credentials: "include",
         cache: "no-store",
         headers,
         signal: controller.signal,
       });
+      const res = restoreGatewayStatus(answer);
       if (!res.ok || !res.body) {
         throw new SessionsApiError(
           `GET ${url} failed: ${res.status}`,
@@ -599,12 +601,13 @@ export function subscribeSessionOutput(
       // and internal AbortController would cut a long-lived SSE body. The
       // bearer is attached above, by hand (D6: the transport is kept).
       // eslint-disable-next-line no-restricted-syntax -- streaming SSE reader, bearer attached by hand
-      const res = await fetch(url, {
+      const answer = await fetch(url, {
         credentials: "include",
         cache: "no-store",
         headers,
         signal: controller.signal,
       });
+      const res = restoreGatewayStatus(answer);
       if (!res.ok || !res.body) {
         throw new SessionsApiError(
           `GET ${url} failed: ${res.status}`,
