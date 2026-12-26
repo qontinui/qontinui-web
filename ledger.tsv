@@ -2,3 +2,4 @@
 # time	event	batch	stem	from	to	review_id	banner	tip	extra
 2026-12-26T01:33:51Z	open	1						36497a1965785983b8cc5835c2e23ad63690c487	base=main
 2026-12-26T01:33:57Z	acquire	1	2026-12-26-followup-qontinui-web-constraint-reader-guard-forms					36497a1965785983b8cc5835c2e23ad63690c487	session=bb5291a5-251c-4b4b-8e97-d1955aeefc8b worktree=/data/qontinui/agent-worktrees/01a2aff5-c855-7c41-bf24-38cc82b4d0a0/qontinui-web
+2026-12-26T01:37:16Z	release	1	2026-12-26-followup-qontinui-web-constraint-reader-guard-forms	36497a1965785983b8cc5835c2e23ad63690c487	ef856b4da21f3b1cfc0b2944f953b23d00f2d64e	review-arm:bb5291a5-251c-4b4b-8e97-d1955aeefc8b@66516e3fb37f5dd88acdca62f351692a214ca21e	test-verify: verdict=VERIFIED repo=qontinui-web runner=pytest tests_ran=32 skipped=0 runner_exit=0 min_tests=32	ef856b4da21f3b1cfc0b2944f953b23d00f2d64e	commits=1
