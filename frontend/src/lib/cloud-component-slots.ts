@@ -57,8 +57,8 @@
  * bundle finishes loading after the consumer's first render. See
  * `lib/extension-slots.ts`.
  *
- * Every slot that IS consumed renders behind an `ErrorBoundary` with a
- * truthy fallback — a slot component is foreign code the host cannot
+ * Every slot that IS consumed renders behind an `ErrorBoundary` whose
+ * fallback shows nothing — a slot component is foreign code the host cannot
  * typecheck against its own provider tree, so it can throw for reasons the
  * host never sees. `components/cloud-slots/slot-fault-isolation.test.tsx`
  * and the two sidebar slot tests pin that for all four.
