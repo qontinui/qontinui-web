@@ -498,7 +498,9 @@ export const useTutorialStore = create<TutorialStore>()(
     }),
     {
       name: "qontinui-tutorial-state",
-      version: 2, // Incremented version for new fields
+      // Do not bump without adding a `migrate`: persist discards state whose
+      // version differs, which would lose users' completed tutorials.
+      version: 2,
       partialize: (state) => ({
         completedTutorials: state.completedTutorials,
         dontShowTutorialsAgain: state.dontShowTutorialsAgain,

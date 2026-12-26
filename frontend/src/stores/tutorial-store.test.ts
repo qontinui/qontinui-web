@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerTutorialCondition } from "@/lib/safe-eval";
 import type { Tutorial } from "@/types/tutorial";
 import { useTutorialStore } from "./tutorial-store";
@@ -24,6 +24,10 @@ describe("tutorial store step validation", () => {
     useTutorialStore.getState().openTutorial(tutorial);
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("stays on the step while its condition is false, then advances", async () => {
     let met = false;
     registerTutorialCondition("tutorial-store-test-condition", () => met);
@@ -45,6 +49,6 @@ describe("tutorial store step validation", () => {
     await useTutorialStore.getState().nextStep();
 
     expect(useTutorialStore.getState().currentStepIndex).toBe(0);
-    error.mockRestore();
+    expect(error).toHaveBeenCalled();
   });
 });
