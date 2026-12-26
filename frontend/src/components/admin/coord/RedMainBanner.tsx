@@ -140,6 +140,8 @@ import { AlertTriangle } from "lucide-react";
 import { fetchOpenAlertsOfKinds } from "@/lib/api/operations/alerts";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
 import { RED_MAIN_CANDIDATE_LANDS } from "@/components/operations/ciVerdictStatus";
+import { UNKNOWN_AMBER } from "@/components/console/statusRow";
+import { clockTime } from "@/components/operations/utils";
 import {
   CaptionCopy,
   Provenance,
@@ -240,6 +242,12 @@ const EMPTY_POLLS_BEFORE_CLEAR = 3;
  * to know the claim is not being re-confirmed.
  */
 const STALE_AFTER_MS = 2 * POLL_INTERVAL_MS;
+
+/**
+ * How many readings in a row may be missed before a banner WITHOUT a red row
+ * says that it does not know. The same two intervals as {@link STALE_AFTER_MS}.
+ */
+const MISSED_POLLS_BEFORE_NOTE = 2;
 
 const RUNNING_LABEL = "fix session running";
 const SELF_HEAL_LABEL = "auto-rerun in flight";
@@ -658,8 +666,8 @@ function headlineFrom(f: HeadlineFacts, nowMs: number): string {
   const since = f.since && label !== f.since ? ` since ${label} ago` : "";
   const queue =
     f.queuedProposalCount === null
-      ? "merge-queue depth unknown"
-      : `${f.queuedProposalCount} ${f.queuedProposalCount === 1 ? "proposal" : "proposals"} queued`;
+      ? "merge-train depth unknown"
+      : `${f.queuedProposalCount} ${f.queuedProposalCount === 1 ? "proposal" : "proposals"} in line for the merge train`;
   const tail = `${f.blockedPrCount} ${prs} read main-red, ${queue}; ${RED_MAIN_CANDIDATE_LANDS}`;
   if (f.baselineFreshness === "all_contradicted") {
     // Plan 2026-10-03 D3: never "main is RED", and never "main is green" —
@@ -1467,6 +1475,8 @@ export function RedMainBanner() {
    */
   const [lastSuccessAt, setLastSuccessAt] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  /** Readings missed in a row: a failed read, or an answer without alerts. */
+  const [missedPolls, setMissedPolls] = useState(0);
 
   const fetchData = useCallback(async () => {
     if (inFlight.current) return;
@@ -1497,7 +1507,13 @@ export function RedMainBanner() {
             alerts?: CoordAlertRow[];
             claims_scrape_up?: boolean | null;
           });
-      const alerts = Array.isArray(body) ? body : (envelope?.alerts ?? []);
+      const alerts = Array.isArray(body) ? body : envelope?.alerts;
+      if (!Array.isArray(alerts)) {
+        // Coord could not be asked: no list is not an empty list.
+        setMissedPolls((n) => n + 1);
+        return;
+      }
+      setMissedPolls(0);
       // The answer arrived, so what the banner shows is confirmed as of NOW —
       // whether it confirmed a red main or an empty result.
       const at = Date.now();
@@ -1516,6 +1532,7 @@ export function RedMainBanner() {
       emptyPolls.current += 1;
       if (emptyPolls.current >= EMPTY_POLLS_BEFORE_CLEAR) setReds([]);
     } catch {
+      setMissedPolls((n) => n + 1);
       // Best-effort: keep the last known state on a transient fetch error
       // — a flaky poll must neither flash the banner away during a real
       // outage nor surface its own error UI here (the staleness note below
@@ -1558,7 +1575,20 @@ export function RedMainBanner() {
     return () => clearInterval(id);
   }, [banner]);
 
-  if (reds.length === 0) return null;
+  if (reds.length === 0) {
+    if (missedPolls < MISSED_POLLS_BEFORE_NOTE) return null;
+    return (
+      <div
+        role="status"
+        data-testid="red-main-unread"
+        className={`shrink-0 border-b px-4 py-2 text-sm ${UNKNOWN_AMBER}`}
+      >
+        {lastSuccessAt === null
+          ? "Whether main works has not been read yet"
+          : `Whether main works could not be read since ${clockTime(lastSuccessAt)}`}
+      </div>
+    );
+  }
 
   const staleMs =
     lastSuccessAt === null ? 0 : Math.max(0, nowMs - lastSuccessAt);

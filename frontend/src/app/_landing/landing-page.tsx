@@ -672,7 +672,7 @@ const STAGES: Array<{ title: string; hue: Hue; text: string }> = [
   {
     title: "Land",
     hue: "violet",
-    text: "A merge queue lands changes one at a time, only with their checks green. A failed check goes back to an agent to fix.",
+    text: "Changes land only with their checks green. A failed check goes back to an agent to fix.",
   },
   {
     title: "Review",
@@ -693,7 +693,7 @@ function MethodDiagram() {
     <svg viewBox="0 0 1200 350" role="img" aria-labelledby="ql-diagram-title">
       <title id="ql-diagram-title">
         Intent becomes a plan; the plan fans out into parallel agent branches; each branch passes checks in the running
-        app; branches merge one at a time into the product; you review it.
+        app; branches land in the product only with their checks green; you review it.
       </title>
       <defs>
         <linearGradient id="ql-logo-gradient" x1="70" y1="0" x2="1130" y2="0" gradientUnits="userSpaceOnUse">
@@ -757,7 +757,7 @@ function MethodDiagram() {
         Land
       </text>
       <text x={906} y={338} textAnchor="middle" className="ql-sub">
-        one at a time
+        only with green checks
       </text>
       <text x={1120} y={312} textAnchor="middle">
         Review

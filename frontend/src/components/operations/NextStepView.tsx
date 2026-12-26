@@ -224,7 +224,7 @@ export function NextStepDetail({
         )}
         <Fact label="Evidence">{evidenceLabel(step) ?? "fresh verdict"}</Fact>
         {step.action === "land_in_train" && (
-          <Fact label="Queue">
+          <Fact label="Merge train">
             <span title={eta?.expected_land_at ?? undefined}>
               {queueLabel(step)}
               {basis ? ` (${basis})` : ""}

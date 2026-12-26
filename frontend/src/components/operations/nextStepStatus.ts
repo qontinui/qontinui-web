@@ -220,13 +220,15 @@ export function queueLabel(
 ): string | null {
   if (step.action !== "land_in_train") return null;
   const eta = step.eta;
-  if (!isObject(eta)) return "queue position unknown";
+  if (!isObject(eta)) return "place in the merge train unknown";
   const pos =
     typeof eta.queue_position === "number" ? eta.queue_position : null;
   const depth = typeof eta.queue_depth === "number" ? eta.queue_depth : null;
-  if (pos === null) return "queue position unknown";
+  if (pos === null) return "place in the merge train unknown";
   const place =
-    depth !== null ? `#${pos} of ${depth} in queue` : `#${pos} in queue`;
+    depth !== null
+      ? `#${pos} of ${depth} in the merge train`
+      : `#${pos} in the merge train`;
   const when = etaLabel(step, now);
   return when ? `${place} · ${when}` : place;
 }

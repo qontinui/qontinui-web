@@ -229,7 +229,7 @@ function TrainHeader({
           // and per-repo slot sections, while /merge/queue is fleet-wide. Two
           // differently-scoped numbers sitting side by side invite the reading
           // that one explains the other.
-          hint={`Fleet-wide, from the merge queue — ${summary.activeRepoCount} repo${
+          hint={`Fleet-wide, from the merge train — ${summary.activeRepoCount} repo${
             summary.activeRepoCount === 1 ? "" : "s"
           } actively being worked`}
         />
@@ -292,7 +292,7 @@ function TrainHeader({
               }
             />
             <Stat
-              label="Queued for a slot"
+              label="In line for the merge train"
               value={String(summary.slots.queued_depth)}
               tone={
                 summary.slots.queued_depth > 0 ? "text-amber-200" : undefined
@@ -388,7 +388,7 @@ function TrainHeader({
             every fleet-level signal above is missing, not zero — the pause
             clock, leader lease, merge suppression, slot saturation and the
             ready-but-unlanded backlog all read &ldquo;—&rdquo;. Per-repo
-            activity below is still derived from the merge queue and PR list.
+            activity below is still derived from the merge train and PR list.
           </p>
         </div>
       ) : (

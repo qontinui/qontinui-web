@@ -664,7 +664,13 @@ describe("buildRepoTrainRows — why it is paused", () => {
     // `ready` / `queued` mean coord HAS the PR — progress, not a stall.
     const rows = buildRepoTrainRows(
       [proposal({ status: "awaiting-ci" })],
-      [pr({ pr_number: 3, merge_status: "queued" })],
+      [
+        pr({
+          pr_number: 3,
+          merge_status: "queued",
+          proposal_status: "awaiting-ci",
+        }),
+      ],
       null,
       NOW
     );
@@ -2435,4 +2441,87 @@ describe("freshen-token severity follows coord's served reading", () => {
       expect(reason!.severity).toBe("waiting");
     });
   }
+});
+
+describe("holds, stacks and the queue before main", () => {
+  const rowOf = (
+    prs: PrRow[],
+    proposals: ProposalDetail[] = [],
+    health: TrainHealth | null = null
+  ) => buildRepoTrainRows(proposals, prs, health, NOW)[0]!;
+
+  it("counts held PRs per merge rule, in words", () => {
+    const held = (pr_number: number, block_reason_code?: string) =>
+      pr({ pr_number, merge_status: "predicate-blocked", block_reason_code });
+    const row = rowOf([
+      held(1, "main-red"),
+      held(2, "main-red"),
+      held(3, "held"),
+      held(4, "new-rule"),
+      held(5),
+    ]);
+    const reason = row.reasons.find((r) => r.code === "predicate-blocked")!;
+    expect(reason).toMatchObject({ severity: "waiting", prCount: 5 });
+    expect(reason.detail).toContain(
+      "main is red 2, new-rule 1, on hold 1, reason not read 1"
+    );
+  });
+
+  it("base-not-default blocks, the same token on a healthy stack waits", () => {
+    const base = { merge_status: "base-not-default" };
+    expect(rowOf([pr(base)]).reasons[0]).toMatchObject({
+      code: "base-not-default",
+      label: "Aimed at another branch",
+      severity: "blocking",
+    });
+    expect(
+      rowOf([pr({ ...base, rebase_block: "stacked_on_open_parent" })])
+        .reasons[0]
+    ).toMatchObject({ code: "stacked-on-open-parent", severity: "waiting" });
+  });
+
+  it("is calm about the queue and names it in the headline", () => {
+    const row = rowOf([pr({ merge_status: "queued" })]);
+    expect(row.severity).toBe("info");
+    expect(row.headline).toBe("Idle — 1 in the queue");
+  });
+
+  it.each([
+    { merge_status: "predicate-blocked" },
+    { merge_status: "base-not-default" },
+    { merge_status: "queued" },
+    {
+      merge_status: "ready-but-unlanded",
+      rebase_block: "stacked_on_open_parent",
+    },
+  ])("$merge_status is never Ready but unlanded", (fields) => {
+    const health = {
+      ready_unmerged: {
+        prs: [{ repo: "qontinui/web", pr_number: 1, age_seconds: 9 }],
+      },
+    } as unknown as TrainHealth;
+    const row = rowOf([pr(fields)], [], health);
+    expect(row.reasons.map((r) => r.code)).not.toContain(
+      "orchestrator-stalled"
+    );
+  });
+
+  it("a repo with only skipped attempts is idle and shows why", () => {
+    const row = rowOf(
+      [pr({ merge_status: "ready" })],
+      [proposal({ status: "queued", park_reason: "conflicting-head" })]
+    );
+    expect(row.activity.kind).toBe("idle");
+    expect(row.inFlightCount).toBe(0);
+    expect(row.reasons.map((r) => r.code)).toEqual(["conflicts"]);
+  });
+
+  it("a stacked attempt reads its stack, not a wait for a slot", () => {
+    const row = rowOf(
+      [pr({ merge_status: "ready" })],
+      [proposal({ status: "queued", park_reason: "stack-member" })]
+    );
+    expect(row.activity.label).toBe("Waits for the change it is stacked on");
+    expect(row.activity.detail).not.toContain("slot");
+  });
 });

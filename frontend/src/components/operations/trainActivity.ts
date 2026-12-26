@@ -46,12 +46,19 @@ import type {
   TrainHealth,
 } from "./mergeTypes";
 import { redactSecrets } from "./mergeTypes";
-import { freshenGroupClause, readBehindFreshen } from "./prMergeStatus";
+import { blockReasonCounts } from "./blockReasonWords";
+import {
+  freshenGroupClause,
+  readBehindFreshen,
+  standsInQueue,
+  waitsForParent,
+} from "./prMergeStatus";
 import {
   deriveCandidateChurn,
   economicsFor,
   type CandidateChurn,
 } from "./prPipeline";
+import { isInLine, isSkippedAttempt, stackWaitWords } from "./trainAttempt";
 import { formatStallAge, isAfter } from "./utils";
 
 // ----------------------------------------------------------------------------
@@ -205,6 +212,15 @@ export type PauseReasonCode =
   | "ci-pending"
   | "conflicts"
   | "behind-base"
+  /** Coord's merge predicate holds the PR for a rule without a token of its
+   *  own. `waiting`: the rules differ in whose move it is, so `detailFor`
+   *  counts the PRs per rule instead of naming one actor. */
+  | "predicate-blocked"
+  /** The PR targets a branch coord does not land on. `blocking`: coord leaves
+   *  the retarget to the author, and nothing clears it on its own. */
+  | "base-not-default"
+  /** A healthy stack (`waitsForParent`): its parent lands first. */
+  | "stacked-on-open-parent"
   | "review-required"
   /** A REQUIRED status context is unsatisfied. Split out of `review-required`,
    *  which used to name a reviewer for a block no reviewer can clear. */
@@ -231,6 +247,9 @@ export type PauseReasonCode =
    *  `2026-09-14-coord-phantom-open-close-uses-owner-blind-installation-token`
    *  Phase 5. */
   | "landed-open"
+  /** The PR stands in the queue before main (`standsInQueue`). Calm: nothing
+   *  is wrong, and the merge train has nothing to do with it. */
+  | "in-queue"
   | "hydration-stale"
   /** A coord `merge_status` this bundle has no mapping for. Not a state coord
    *  emits — it is the catch-all that keeps such a PR IN the breakdown instead
@@ -291,25 +310,31 @@ const REASON_RANK: Record<PauseReasonCode, number> = {
   "required-checks-missing": 13,
   conflicts: 14,
   "blast-radius-block": 15,
-  "review-required": 16,
+  // The author retargets it: with the other author-side holds.
+  "base-not-default": 16,
+  "review-required": 17,
   // Beside `behind-base`, for the reason they share a possible clearer: coord's
   // own BEHIND freshen, which MAY bring either current (`detailFor` says what
   // coord served for these PRs). A red on a stale base is not a diagnosis of the PR,
   // so it ranks below every author-side red rather than with `ci-failed`.
-  "ci-failed-stale-base": 17,
-  "behind-base": 18,
-  "ci-pending": 19,
-  draft: 20,
+  "ci-failed-stale-base": 18,
+  "behind-base": 19,
+  // A mixed hold explains more than a stack that only waits its turn.
+  "predicate-blocked": 20,
+  "stacked-on-open-parent": 21,
+  "ci-pending": 22,
+  draft: 23,
+  "in-queue": 24,
   // Beside `draft`, and for the same reason: neither is a cause of the pause,
   // so neither may outrank a reason that is. Nothing below it is reachable
   // alongside it — `no-candidates` is emitted only when `reasons` is otherwise
   // EMPTY — so this rank is read against the reasons ABOVE it and nothing else.
-  "landed-open": 21,
+  "landed-open": 25,
   // Last before `no-candidates`: a token we cannot name explains less than any
   // reason we CAN name, so it never outranks a real diagnosis — but it still
   // sorts above "nothing to do", which would be a false all-clear.
-  "unrecognized-status": 22,
-  "no-candidates": 23,
+  "unrecognized-status": 26,
+  "no-candidates": 27,
 };
 
 const REASON_META: Record<
@@ -376,7 +401,17 @@ const REASON_META: Record<
   "review-required": { label: "Review required", severity: "blocking" },
   "behind-base": { label: "Behind base", severity: "waiting" },
   "ci-pending": { label: "CI running", severity: "waiting" },
+  "predicate-blocked": { label: "Held by a merge rule", severity: "waiting" },
+  "base-not-default": {
+    label: "Aimed at another branch",
+    severity: "blocking",
+  },
+  "stacked-on-open-parent": {
+    label: "Stacked on an open change",
+    severity: "waiting",
+  },
   draft: { label: "Draft", severity: "info" },
+  "in-queue": { label: "In the queue", severity: "info" },
   // `info`, deliberately, and it is the one grade here chosen by what the axis
   // MEANS rather than by how the state sounds. This severity answers "why is
   // the train paused"; a PR already on the base branch is not why. Grading it
@@ -402,6 +437,8 @@ const STATUS_TO_REASON: Partial<Record<string, PauseReasonCode>> = {
   "review-required": "review-required",
   "required-checks-missing": "required-checks-missing",
   "blast-radius-block": "blast-radius-block",
+  "predicate-blocked": "predicate-blocked",
+  "base-not-default": "base-not-default",
   draft: "draft",
   "ready-but-unlanded": "orchestrator-stalled",
   // The HELD half of what used to be `ready-but-unlanded`. Mapped to its own
@@ -415,7 +452,9 @@ const STATUS_TO_REASON: Partial<Record<string, PauseReasonCode>> = {
   // than left to the unknown-token fallback, which grades `blocking`.
   "landed-open": "landed-open",
   // `ready` and `queued` mean the train HAS accepted the PR — they are
-  // progress, not a pause, so they intentionally have no reason mapping.
+  // progress, not a pause, so they intentionally have no reason mapping. A
+  // `queued` PR that stands in the queue instead, and a healthy stack, are
+  // told apart by their row, not by the token: see `reasonForRow`.
 };
 
 /**
@@ -433,11 +472,21 @@ const PROGRESS_STATUSES = new Set<string>(["ready", "queued"]);
  * is built from frozen readiness signals and carries no verdict of its own.
  * `landed-open`: the work is already on the base branch. `terminal-proposal-held`:
  * coord diagnosed a held terminal proposal — a block, not a stall.
+ * `predicate-blocked`, `base-not-default`: coord names the rule that holds it.
  */
 const NOT_STALLED_STATUSES = new Set<string>([
   "landed-open",
   "terminal-proposal-held",
+  "predicate-blocked",
+  "base-not-default",
 ]);
+
+/** The reasons that a row's own fields give, ahead of its token. */
+function reasonForRow(pr: PrRow): PauseReasonCode | null {
+  if (standsInQueue(pr)) return "in-queue";
+  if (waitsForParent(pr)) return "stacked-on-open-parent";
+  return null;
+}
 
 // ----------------------------------------------------------------------------
 // Rows
@@ -735,7 +784,7 @@ const ACTIVITY_LABEL: Record<TrainActivityKind, string> = {
   "speculative-ci": "Speculative CI",
   "dry-rebasing": "Dry-rebasing",
   "blocked-by-overlap": "Serialized",
-  queued: "Queued for a slot",
+  queued: "In line for the merge train",
   conflict: "Conflict",
   "shadow-landed": "Shadow-landed",
   merged: "Merged",
@@ -1303,6 +1352,8 @@ export function buildRepoTrainRows(
    * on PRs the train is actively working.
    */
   const proposalByHead = new Map<string, LinkedProposal>();
+  /** `repo@head_sha` → why the train skips the attempt at that head. */
+  const skippedByHead = new Map<string, PauseReasonCode>();
 
   for (const p of proposals) {
     if (TERMINAL.has(p.status)) continue;
@@ -1315,6 +1366,12 @@ export function buildRepoTrainRows(
       };
       if (PARKED.has(p.status)) {
         push(parkedLegs, r.repo, leg);
+      } else if (isSkippedAttempt(p)) {
+        // The train moves on without it, so it does not make the repo busy.
+        skippedByHead.set(
+          `${r.repo}@${r.head_sha}`,
+          p.park_reason === "draft" ? "draft" : "conflicts"
+        );
       } else {
         // IN_FLIGHT, or an unrecognised non-terminal status — see TERMINAL.
         push(inFlightLegs, r.repo, leg);
@@ -1353,8 +1410,8 @@ export function buildRepoTrainRows(
   for (const r of slots?.repos ?? []) slotsByRepo.set(r.repo, r);
 
   const repos = new Set<string>([
-    ...inFlightLegs.keys(),
-    ...parkedLegs.keys(),
+    // Every repo with a live, parked or skipped attempt.
+    ...lastTouch.keys(),
     ...prsByRepo.keys(),
     ...readyByRepo.keys(),
     ...dryRunRepos,
@@ -1395,7 +1452,12 @@ export function buildRepoTrainRows(
     // duplicate the PR under its own `terminal-proposal-held` reason.
     const notStalledPrNumbers = new Set(
       repoPrs
-        .filter((p) => NOT_STALLED_STATUSES.has(effectiveMergeStatus(p, null)))
+        .filter(
+          (p) =>
+            NOT_STALLED_STATUSES.has(effectiveMergeStatus(p, null)) ||
+            reasonForRow(p) !== null ||
+            skippedByHead.has(`${p.repo}@${p.head_sha}`)
+        )
         .map((p) => p.pr_number)
     );
     const ready = (readyByRepo.get(repo) ?? [])
@@ -1413,8 +1475,9 @@ export function buildRepoTrainRows(
       hasInFlight: inFlight.length > 0,
       slots,
       repoSlots,
-      queuedLegs: inFlight.filter((l) => l.proposal.status === "queued").length,
+      queuedLegs: inFlight.filter((l) => isInLine(l.proposal)).length,
       proposalByHead,
+      skippedByHead,
     });
 
     // The rawest "why": the newest parked proposal's error text. Redacted —
@@ -1568,6 +1631,13 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V): void {
   else m.set(k, [v]);
 }
 
+function activityLabel(p: ProposalDetail): string {
+  if (p.status === "queued" && !isInLine(p)) {
+    return stackWaitWords(p) ?? "Held by the merge train";
+  }
+  return ACTIVITY_LABEL[p.status as TrainActivityKind] ?? p.status;
+}
+
 function deriveActivity(
   inFlight: Leg[],
   slots: SlotSaturation | null,
@@ -1634,6 +1704,12 @@ function deriveActivity(
         : "Serialized behind an overlapping in-flight proposal";
       break;
     case "queued":
+      if (!isInLine(p)) {
+        detail = stackWaitWords(p)
+          ? "The merge train takes it once that change has landed"
+          : `Coord names the reason "${redactSecrets(p.park_reason)}"`;
+        break;
+      }
       // Name the ACTUAL constraint. "Waiting for a merge slot" alone leaves an
       // operator unable to tell a busy train from a fairness skip — the two
       // have completely different fixes (raise the cap vs wait for this repo's
@@ -1659,7 +1735,7 @@ function deriveActivity(
 
   return {
     kind,
-    label: ACTIVITY_LABEL[kind] ?? p.status,
+    label: activityLabel(p),
     detail,
     since: p.updated_at,
     dwellSecs,
@@ -1707,6 +1783,7 @@ function deriveReasons(args: {
    *  fallback when coord omits the per-repo slot breakdown. */
   queuedLegs: number;
   proposalByHead: Map<string, LinkedProposal>;
+  skippedByHead: Map<string, PauseReasonCode>;
 }): PauseReason[] {
   const {
     repoPrs,
@@ -1717,6 +1794,7 @@ function deriveReasons(args: {
     repoSlots,
     queuedLegs,
     proposalByHead,
+    skippedByHead,
   } = args;
   const reasons: PauseReason[] = [];
 
@@ -1773,7 +1851,7 @@ function deriveReasons(args: {
         `${slots.effective_cap === 1 ? " is" : "s are"} occupied, so this ` +
         `repo's ${queuedHere} queued proposal` +
         `${queuedHere === 1 ? "" : "s"} cannot be dispatched. ` +
-        `Fleet queue depth is ${slots.queued_depth}.`,
+        `Fleet-wide, ${slots.queued_depth} wait in line for the merge train.`,
       prCount: queuedHere,
       oldestSecs: repoSlots?.oldest_queued_wait_seconds ?? null,
       prNumbers: [],
@@ -1853,7 +1931,11 @@ function deriveReasons(args: {
       ? { status: pr.proposal_status, ageSecs: pr.proposal_age_secs ?? null }
       : (proposalByHead.get(`${pr.repo}@${pr.head_sha}`) ?? null);
     const status = effectiveMergeStatus(pr, linked);
-    let code = STATUS_TO_REASON[status];
+    let code = reasonForRow(pr) ?? STATUS_TO_REASON[status];
+    // Coord calls a skipped attempt `ready` too; its reason to skip is truer.
+    if (!code && PROGRESS_STATUSES.has(status)) {
+      code = skippedByHead.get(`${pr.repo}@${pr.head_sha}`);
+    }
     if (!code) {
       // NOT `continue`. `STATUS_TO_REASON` is keyed on bare `string` and
       // explicitly partial, so nothing makes it complete against a coord newer
@@ -2104,6 +2186,27 @@ function detailFor(code: PauseReasonCode, prs: PrRow[]): string {
         `coord will not re-cut it. Not an orchestrator stall: the move is ` +
         `the author's or the operator's, and coord names it in each PR's ` +
         `blocking summary (PRs tab).`
+      );
+    case "predicate-blocked":
+      return (
+        `${n} PR${plural} held by a merge rule: ${blockReasonCounts(prs)}. ` +
+        `Whose move it is depends on the rule.`
+      );
+    case "base-not-default":
+      return (
+        `${n} PR${plural} aimed at a branch the merge train does not land on. ` +
+        `The author's move: point ${n === 1 ? "it" : "them"} at the default ` +
+        `branch.`
+      );
+    case "stacked-on-open-parent":
+      return (
+        `${n} PR${plural} stacked on a change that has not landed yet. ` +
+        `Nothing is wrong: the change below lands first.`
+      );
+    case "in-queue":
+      return (
+        `${n} PR${plural} in the queue before main. Each lands with the next ` +
+        `run that passes.`
       );
     case "dependency-upstream-closed":
       return (

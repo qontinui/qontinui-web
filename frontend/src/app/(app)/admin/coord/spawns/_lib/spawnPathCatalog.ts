@@ -108,14 +108,14 @@ export const SERVED_PATH_WORDS: Readonly<Record<string, ServedPathWords>> = {
   admission_stall_fix_dispatch: {
     label: "Stalled-train responder",
     summary:
-      "Starts one bounded steward pass when the merge queue has work and admits none of it.",
+      "Starts one bounded steward pass when the merge train has work and admits none of it.",
     nextStepDomain: "admission_stall_fix",
     tenantKnob: "auto_fix_admission_stall",
     enforcedBy: "coord",
   },
   merge_shepherd: {
     label: "Merge shepherd",
-    summary: "Escalates a pull request the merge queue cannot land.",
+    summary: "Escalates a pull request the merge train cannot land.",
     enforcedBy: "coord",
   },
   gate_continuation: {
@@ -261,7 +261,7 @@ export const UNSERVED_PATHS: readonly UnservedPath[] = [
     key: "runner_stewards",
     label: "Runner stewards",
     summary:
-      "Long-running steward sessions a machine keeps open for the merge queue, operations and cleanup.",
+      "Long-running steward sessions a machine keeps open for the merge train, operations and cleanup.",
     startedBy: "runner",
     ledgerOrigin: "steward",
     // The runner stamps `steward` on a steward started over HTTP or by the

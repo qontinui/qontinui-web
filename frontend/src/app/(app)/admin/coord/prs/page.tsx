@@ -36,12 +36,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Pause, Play, RefreshCw } from "lucide-react";
 import {
   adminDevService,
@@ -128,9 +123,7 @@ export default function CoordPrsPage() {
       try {
         const resp = await adminDevService.getPrs({
           ...(isRefresh ? { refresh: true } : {}),
-          ...(tab === "merged"
-            ? { includeMerged: MERGED_LOOKBACK_HOURS }
-            : {}),
+          ...(tab === "merged" ? { includeMerged: MERGED_LOOKBACK_HOURS } : {}),
         });
         setCoordError(resp.coord_error ?? null);
         // Retain the last-good rows when coord degrades to an empty
@@ -159,7 +152,7 @@ export default function CoordPrsPage() {
         inFlight.current = false;
       }
     },
-    [tab],
+    [tab]
   );
 
   // Initial load + reload whenever the active tab changes. `loading` drives
@@ -222,16 +215,23 @@ export default function CoordPrsPage() {
   } | null => {
     if (!data) return null;
     const counts = derivePrsHealthCounts(data.prs);
-    const { author, waiting, freshenUnknown } = counts;
+    const { author, waiting, held, freshenUnknown } = counts;
     const total = data.prs.length;
     const level: HealthStripLevel =
-      author > 0 ? "red" : waiting + freshenUnknown > 0 ? "amber" : "green";
+      author > 0
+        ? "red"
+        : waiting + held + freshenUnknown > 0
+          ? "amber"
+          : "green";
     const headline = prsHealthHeadline(counts, total, tab);
     return {
       level,
       headline,
       badges: [
-        { key: "total", label: `${tab === "merged" ? "merged" : "open"} ${total}` },
+        {
+          key: "total",
+          label: `${tab === "merged" ? "merged" : "open"} ${total}`,
+        },
         {
           key: "author",
           label: `needs you ${author}`,
@@ -245,6 +245,13 @@ export default function CoordPrsPage() {
           tone: freshenUnknown > 0 ? "waiting" : "muted",
           title:
             "Behind base (or red on a stale base) and coord served no reading of whether it will update the branch.",
+        },
+        {
+          key: "held",
+          label: `held ${held}`,
+          tone: held > 0 ? "waiting" : "muted",
+          title:
+            "Held by a merge rule, by a finished merge attempt, or by the change it is stacked on. The train is not working on these.",
         },
         {
           key: "waiting",

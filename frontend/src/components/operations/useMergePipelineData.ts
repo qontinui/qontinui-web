@@ -216,6 +216,8 @@ export interface MergePipelineData {
   prsError: string | null;
   /** Whether any open-PR listing read has succeeded since mount. */
   prsLoaded: boolean;
+  /** Epoch ms of the last good open-PR listing read, `null` before the first. */
+  prsReadAt: number | null;
   /**
    * How many PRs landed in the {@link MERGED_LOOKBACK_HOURS} window, per
    * coord's cheap count — available WITHOUT the expensive merged-rows read, so
@@ -272,7 +274,8 @@ export function useMergePipelineData(
   const [mergedPrs, setMergedPrs] = useState<PrRow[] | null>(null);
   const [mergedError, setMergedError] = useState<string | null>(null);
   const [prsError, setPrsError] = useState<string | null>(null);
-  const [prsLoaded, setPrsLoaded] = useState(false);
+  const [prsReadAt, setPrsReadAt] = useState<number | null>(null);
+  const prsLoaded = prsReadAt !== null;
   const [mergedCount, setMergedCount] = useState<number | null>(null);
   const [economicsByRepo, setEconomicsByRepo] = useState<
     Record<string, MergeEconomics>
@@ -348,7 +351,10 @@ export function useMergePipelineData(
   const fetchPrs = useCallback(async () => {
     try {
       const body = await fetchOpenPrsWithMergedCount(MERGED_LOOKBACK_HOURS);
-      const list = Array.isArray(body) ? body : (body.prs ?? []);
+      const list = Array.isArray(body) ? body : body.prs;
+      // The proxy answers `{}` while coord is down. That is a failed read, not
+      // an empty pipeline.
+      if (!Array.isArray(list)) throw new Error("the answer held no PR list");
       // Absent means UNKNOWN — a coord too old to answer, or one whose count
       // failed and was omitted rather than failing the listing. That resets to
       // null (the caller renders a dash) instead of leaving the last number on
@@ -361,14 +367,14 @@ export function useMergePipelineData(
         setPrs(list);
         setMergedCount(typeof count === "number" ? count : null);
         setPrsError(null);
-        setPrsLoaded(true);
+        setPrsReadAt(Date.now());
       }
     } catch (err) {
       if (httpStatusOf(err) === 404) {
         if (!cleanedUpRef.current) {
           setPrs([]);
           setPrsError(null);
-          setPrsLoaded(true);
+          setPrsReadAt(Date.now());
         }
         return;
       }
@@ -904,6 +910,7 @@ export function useMergePipelineData(
     mergedError,
     prsError,
     prsLoaded,
+    prsReadAt,
     mergedCount,
     economicsByRepo,
     suggestions,
