@@ -25,6 +25,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+import json
 import textwrap
 import time
 from types import SimpleNamespace
@@ -813,3 +814,152 @@ async def test_runner_proxy_forwards_repeated_request_headers(monkeypatch):
     assert [v for k, v in sent if k == "x-once"] == ["1"]
     # The forced identity negotiation still rides along with the pair list.
     assert [v for k, v in sent if k == "accept-encoding"] == ["identity"]
+
+
+# ---------------------------------------------------------------------------
+# The co-located hop says who answered, and whether the runner was reached
+# ---------------------------------------------------------------------------
+
+
+async def _co_located(
+    monkeypatch, *, answer, port: int = 9876, path: str = "status", method: str = "GET"
+):
+    """One co-located hop whose client returns, or raises, ``answer``."""
+
+    async def _active_port(*, bearer, user_id):
+        return port
+
+    class _Client:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def request(self, method, url, **kw):
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    monkeypatch.setattr(
+        device_bridge_ws.coord_device, "get_active_routing_port", _active_port
+    )
+    monkeypatch.setattr(device_bridge_ws.httpx, "AsyncClient", _Client)
+    request = _FakeRequest()
+    request.method = method
+    request.state = SimpleNamespace(request_id="req-http")
+    return await device_bridge_ws.runner_proxy(request, path, user=ADMIN)
+
+
+def _origins(response) -> list[bytes]:
+    return [
+        value
+        for name, value in response.raw_headers
+        if name.lower() == b"x-qontinui-refusal-origin"
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "expected"), [(200, []), (404, [b"runner"]), (500, [b"runner"])]
+)
+async def test_co_located_hop_says_the_runner_answered_an_error(
+    monkeypatch, status, expected
+):
+    """The proxy sets the origin, and drops the one the runner sent."""
+    answer = httpx.Response(
+        status, content=b"theirs", headers={"X-Qontinui-Refusal-Origin": "web"}
+    )
+    resp = await _co_located(monkeypatch, answer=answer)
+    assert resp.status_code == status
+    assert resp.body == b"theirs"
+    assert _origins(resp) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kwargs", "status", "detail", "code", "action", "discriminator", "reached"),
+    [
+        (
+            {"answer": httpx.ConnectError("refused")},
+            502,
+            "Runner not reachable at port 9876",
+            "upstream_unavailable",
+            "retry_later",
+            "co_located_runner_unreachable",
+            "no",
+        ),
+        (
+            {"answer": httpx.ConnectTimeout("slow")},
+            502,
+            "Runner not reachable at port 9876",
+            "upstream_unavailable",
+            "retry_later",
+            "co_located_runner_unreachable",
+            "no",
+        ),
+        (
+            {"answer": httpx.ReadTimeout("slow")},
+            502,
+            "Runner not reachable at port 9876",
+            "upstream_unavailable",
+            "retry_later",
+            "co_located_runner_failed",
+            "unknown",
+        ),
+        (
+            {"answer": RuntimeError("odd")},
+            502,
+            "Proxy error: odd",
+            "upstream_unavailable",
+            "retry_later",
+            "co_located_runner_failed",
+            "unknown",
+        ),
+        (
+            {"answer": RuntimeError("never sent"), "path": "a@b"},
+            400,
+            "Proxy path contains disallowed characters: 'a@b'",
+            "invalid_request",
+            "fix_request",
+            "proxy_target_invalid",
+            "no",
+        ),
+    ],
+    ids=["refused", "connect-timeout", "read-timeout", "unexpected", "path"],
+)
+async def test_co_located_hops_own_answers_are_typed(
+    monkeypatch, kwargs, status, detail, code, action, discriminator, reached
+):
+    resp = await _co_located(monkeypatch, **kwargs)
+    assert resp.status_code == status
+    body = json.loads(bytes(resp.body))
+    assert body["detail"] == detail
+    assert body["request_id"] == "req-http"
+    assert body["reached_runner"] == reached
+    assert body["refusal"]["code"] == code
+    assert body["refusal"]["next_action"] == {"kind": action}
+    assert body["refusal"]["discriminator"] == discriminator
+    assert _origins(resp) == [b"web"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (httpx.ConnectError("refused"), {"kind": "retry_later"}),
+        (
+            httpx.ReadTimeout("slow"),
+            {"kind": "retry_later", "target": "whether the change was applied"},
+        ),
+    ],
+    ids=["refused", "read-timeout"],
+)
+async def test_co_located_write_that_may_have_arrived_says_what_to_check_first(
+    monkeypatch, answer, expected
+):
+    resp = await _co_located(monkeypatch, answer=answer, method="POST")
+    assert json.loads(bytes(resp.body))["refusal"]["next_action"] == expected
