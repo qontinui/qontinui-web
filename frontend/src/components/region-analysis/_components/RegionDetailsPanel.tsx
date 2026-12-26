@@ -67,7 +67,7 @@ export function RegionDetailsPanel({
                             : "border-border hover:bg-accent"
                         }`}
                       >
-                        <div className="flex items-start justify-between mb-1">
+                        <div className="flex flex-wrap items-start justify-between mb-1">
                           <div className="min-w-0 font-medium flex items-center gap-2">
                             <span className="min-w-0">
                               {region.label ||

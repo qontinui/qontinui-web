@@ -297,7 +297,9 @@ export function ProcessingMonitor({
                     {getLogLevelIcon(log.level)}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between">
-                        <span className="font-medium">{log.message}</span>
+                        <span className="min-w-0 font-medium">
+                          {log.message}
+                        </span>
                         <span className="text-xs text-muted-foreground">
                           {new Date(log.timestamp).toLocaleTimeString()}
                         </span>

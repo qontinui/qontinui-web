@@ -282,7 +282,7 @@ export function MissingMonitorsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[700px] max-h-[90vh] bg-surface-canvas border-border-subtle">
+      <DialogContent className="sm:max-w-[700px] max-h-[90vh] overflow-y-auto bg-surface-canvas border-border-subtle">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-amber-500" />

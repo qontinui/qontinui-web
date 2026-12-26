@@ -973,7 +973,7 @@ function ExtractionPageContentInner() {
             {/* Results Tab */}
             <TabsContent
               value="results"
-              className="mt-0 layout-full-height data-[state=inactive]:hidden flex flex-col"
+              className="mt-0 layout-full-height overflow-y-auto data-[state=inactive]:hidden flex flex-col"
               id="extraction-results-content"
               data-history-count={webExtraction.extractionHistory.length}
               data-extraction-method={config.method}

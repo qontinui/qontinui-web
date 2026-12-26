@@ -265,7 +265,7 @@ export function AnalysisPanel({
                   return (
                     <Card key={workflow.id}>
                       <CardHeader>
-                        <CardTitle className="text-sm">
+                        <CardTitle className="min-w-0 text-sm">
                           {workflow.name}
                         </CardTitle>
                         {workflow.category && (

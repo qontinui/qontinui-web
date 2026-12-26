@@ -31,7 +31,7 @@ export default function RunnerPage() {
             </TabsTrigger>
           </TabsList>
 
-          <div className="flex-1 min-h-0 mt-4">
+          <div className="flex-1 min-h-0 mt-4 overflow-y-auto">
             <TabsContent value="monitor" className="h-full mt-0">
               <RunnerMonitor />
             </TabsContent>
