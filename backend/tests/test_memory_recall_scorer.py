@@ -2296,19 +2296,25 @@ class TestSealedHoldoutIsUnreachableByConstruction:
             base = backend / Path(*module.split("."))
             if (repo_root / base).is_dir():
                 for alias in node.names:
+                    module_file = base / f"{alias.name}.py"
+                    if (repo_root / module_file).is_file():
+                        required.add(module_file.as_posix())
+                        continue
+                    # A subpackage, or a name ``base``'s own ``__init__``
+                    # re-exports: any file of that package can move the numbers.
                     package = repo_root / base / alias.name
-                    if package.is_dir():
-                        required |= {
-                            p.relative_to(repo_root).as_posix()
-                            for p in package.rglob("*.py")
-                        }
-                    else:
-                        required.add((base / f"{alias.name}.py").as_posix())
+                    required |= {
+                        p.relative_to(repo_root).as_posix()
+                        for p in (
+                            package if package.is_dir() else repo_root / base
+                        ).rglob("*.py")
+                    }
             else:
                 required.add(base.with_suffix(".py").as_posix())
 
         assert required, "the driver stopped importing the harness modules"
         for path in sorted(required):
+            assert (repo_root / path).is_file(), f"{path} does not exist"
             assert any(_paths_filter_matches(path, p) for p in patterns), (
                 f"{path} is imported by the eval driver but no `paths:` entry in "
                 "memory-recall-eval.yml matches it — a change there moves the "

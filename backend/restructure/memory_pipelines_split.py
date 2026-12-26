@@ -24,6 +24,16 @@ if __package__ in (None, ""):  # run as a script
 from restructure.module_split import SplitSpec, Target, run
 
 PREPARE = (
+    # The principal leaves the router, which still derives it.
+    (
+        """    (§4.1). Both are derived HERE, from verified credentials, exactly as
+    ``tenant_id`` already is — and for the same reason: a self-declared
+""",
+        """    (§4.1). Both are derived by the router's ``get_memory_tenant``, from
+    verified credentials, exactly as ``tenant_id`` already is — and for the
+    same reason: a self-declared
+""",
+    ),
     # One content-hash rule: the store's.
     (
         """def _content_hash(content: str) -> str:

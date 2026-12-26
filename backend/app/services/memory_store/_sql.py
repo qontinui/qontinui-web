@@ -15,7 +15,7 @@ from app.services.memory_lifecycle import DECAY_ACCESS_CAP, DECAY_BASE_HORIZON_D
 # partial unique index (see the ``coord_memory_records`` migration): only
 # LIVE rows participate in content-hash dedup, so tombstoning / superseding /
 # ending a row's validity frees its content_hash for a fresh write. Every
-# dedup lookup and every ON CONFLICT target in this module MUST use exactly
+# dedup lookup and every ON CONFLICT target in this package MUST use exactly
 # this predicate — a broader check would resurrect the swallowed-re-write
 # data-loss bug this index exists to prevent.
 #

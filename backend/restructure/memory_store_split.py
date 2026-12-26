@@ -54,6 +54,13 @@ Lifecycle SQL discipline: the decay sweep's retention-score expression mirrors t
 pure-Python :func:`app.services.memory_lifecycle.retention_score` formula exactly;
 ``tests/test_memory_lifecycle_db.py`` asserts the two agree on seeded rows.
 """,
+    # The comment moves into a package of modules; "this module" would be wrong.
+    prepare=(
+        (
+            "dedup lookup and every ON CONFLICT target in this module MUST use exactly",
+            "dedup lookup and every ON CONFLICT target in this package MUST use exactly",
+        ),
+    ),
     # Tests patch ``insert_record`` on the package, so the one cross-module call
     # to it goes through the package attribute at call time (plan D4).
     rewrites={

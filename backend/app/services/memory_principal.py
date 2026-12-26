@@ -12,8 +12,9 @@ class MemoryPrincipal:
 
     ``user_id`` and ``device_id`` are the orthogonal PROVENANCE facets of
     plan ``2026-08-06-user-and-device-facets-on-memories-and-findings``
-    (§4.1). Both are derived HERE, from verified credentials, exactly as
-    ``tenant_id`` already is — and for the same reason: a self-declared
+    (§4.1). Both are derived by the router's ``get_memory_tenant``, from
+    verified credentials, exactly as ``tenant_id`` already is — and for the
+    same reason: a self-declared
     attribution is not an attribution. Neither is ever read from a request
     body, and ``MemoryRecordIn`` / ``MemoryQueryRequest`` deliberately do
     not declare them (§6 requirement 5b; both are ``extra="forbid"``, so an
