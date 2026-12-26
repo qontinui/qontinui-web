@@ -52,6 +52,7 @@ from sqlalchemy.ext.asyncio import (
 
 from app.crud import work_artifact as crud
 from app.crud import work_artifact_followup_identity as identity_crud
+from app.crud import work_artifact_followups as followups_crud
 from app.db.driver_errors import violated_constraint
 from app.models.work_artifact import (
     SPAWNED_FOLLOWUP_RELATION,
@@ -65,6 +66,7 @@ from app.schemas.plan_library_followups import (
     PlanLibraryNotFound,
 )
 from tests._plan_library_followups_support import unique_slug
+from tests._plan_library_sql_capture import assert_loaded_without_body, captured_sql
 
 API_PREFIX = "/api/v1/plan-library"
 
@@ -3018,3 +3020,125 @@ class TestConflictBodiesAreDeclared:
         PlanLibraryNotFound.model_validate(
             {"detail": "Work artifact edge not found: x"}
         )
+
+
+# ===========================================================================
+# Rows loaded without their bodies — plan
+# 2026-12-08-plan-library-list-route-loads-a-head-body-per-row-to-serve-a-body-free-page
+# ===========================================================================
+
+
+class TestBodyFreeReads:
+    @pytest.mark.parametrize("reader", ["open", "match"])
+    async def test_followup_readers_select_no_body(
+        self,
+        async_db_session: AsyncSession,
+        client: httpx.AsyncClient,
+        reader: str,
+    ) -> None:
+        origin_id = await _make_artifact(client, stem="body-free-origin")
+        spawned = await _spawn_with(
+            client, origin_id, "a follow-up", anchors=[_anchor("src/a.py")]
+        )
+        assert spawned.status_code == 201, spawned.text
+        origin = await crud.get_artifact(async_db_session, UUID(origin_id), org_id=None)
+        assert origin is not None
+        org = origin.organization_id
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        with captured_sql(await async_db_session.connection()) as statements:
+            if reader == "open":
+                pairs, _ = await crud.list_open_followups(async_db_session, org_id=org)
+            else:
+                pairs = (
+                    await followups_crud.match_followups(
+                        async_db_session, org_id=org, repo=REPO, paths=["src/a.py"]
+                    )
+                ).rows
+
+        origins = [origin for _, origin in pairs]
+        assert [str(o.id) for o in origins] == [origin_id]
+        assert_loaded_without_body(statements, origins)
+
+    @pytest.mark.parametrize("route", ["candidates", "followups", "match", "divergent"])
+    async def test_body_free_routes_serve_artifacts_loaded_without_a_body(
+        self,
+        async_db_session: AsyncSession,
+        client: httpx.AsyncClient,
+        route: str,
+    ) -> None:
+        """One request per case: the ASGI transport re-raises, so a combined
+        test would stop at the first route that reads a body."""
+        slug = "body-free-routes-origin"
+
+        async def post(title: str, **fields: str) -> str:
+            resp = await client.post(
+                API_PREFIX,
+                json={
+                    "kind": "plan",
+                    "slug": slug,
+                    "title": title,
+                    "status": "VETTED",
+                    "source_repo": "acme/plans",
+                    "body": f"# {title}",
+                    **fields,
+                },
+            )
+            assert resp.status_code == 201, resp.text
+            return resp.json()["artifact"]["id"]
+
+        origin = await post("The origin plan")
+        blocker = await post("The blocker", slug="body-free-routes-blocker")
+        await post("The diverged copy", source_repo="acme/other-plans")
+        await post("The forked kind", kind="handoff")
+        spawned = await _spawn_with(
+            client, origin, "a follow-up", anchors=[_anchor("src/a.py")]
+        )
+        assert spawned.status_code == 201, spawned.text
+        depends = await client.post(
+            f"{API_PREFIX}/{origin}/edges",
+            json={"relation": "depends_on", "to_id": blocker},
+        )
+        assert depends.status_code == 201, depends.text
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        if route == "match":
+            resp = await client.post(
+                f"{API_PREFIX}/followups/match",
+                json={"repo": REPO, "paths": ["src/a.py"]},
+            )
+        else:
+            resp = await client.get(
+                f"{API_PREFIX}/{route}",
+                params={"include_coord": "false"} if route == "candidates" else {},
+            )
+
+        assert resp.status_code == 200, resp.text
+        served = resp.json()
+        if route == "divergent":
+            assert [
+                (g["slug"], sorted(v["title"] for v in g["variants"]))
+                for g in served["groups"]
+            ] == [("body-free-routes-origin", ["The diverged copy", "The origin plan"])]
+            assert [
+                (f["slug"], sorted(v["title"] for v in f["variants"]))
+                for f in served["kind_forks"]
+            ] == [("body-free-routes-origin", ["The forked kind", "The origin plan"])]
+            return
+        if route == "candidates":
+            item = next(i for i in served["items"] if i["id"] == origin)
+            assert (item["slug"], item["title"]) == (
+                "body-free-routes-origin",
+                "The origin plan",
+            )
+            assert [d["slug"] for d in item["unmet_depends_on"]] == [
+                "body-free-routes-blocker"
+            ]
+            queue = served["open_followups"]
+        else:
+            queue = served["items"]
+        assert [(q["from_slug"], q["from_title"]) for q in queue] == [
+            ("body-free-routes-origin", "The origin plan")
+        ]

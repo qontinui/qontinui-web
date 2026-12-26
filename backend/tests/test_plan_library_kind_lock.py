@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import work_artifact as crud
 from app.models.work_artifact import WorkArtifact
+from tests._plan_library_sql_capture import assert_loaded_without_body, captured_sql
 
 API_PREFIX = "/api/v1/plan-library"
 
@@ -578,6 +579,26 @@ class TestKindForkVisibility:
         assert sorted(v.kind for v in variants) == ["handoff", "plan"]
         # Exactly one is locked (the explicit write) → the scanner can heal it.
         assert sum(1 for v in variants if v.kind_locked) == 1
+
+    async def test_find_kind_forks_selects_no_body(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        org = uuid4()
+        slug = _slug("body-free-fork")
+        for kind in ("plan", "handoff"):
+            await _upsert(
+                async_db_session, org_id=org, kind=kind, slug=slug, body=f"a {kind}"
+            )
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        with captured_sql(await async_db_session.connection()) as statements:
+            forks = await crud.find_kind_forks(async_db_session, org_id=org)
+
+        assert [fork_slug for fork_slug, _, _ in forks] == [slug]
+        variants = forks[0][2]
+        assert sorted(v.kind for v in variants) == ["handoff", "plan"]
+        assert_loaded_without_body(statements, variants)
 
     async def test_no_fork_means_no_group(self, async_db_session: AsyncSession) -> None:
         org = uuid4()

@@ -92,7 +92,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute, load_only
+from sqlalchemy.orm import InstrumentedAttribute, defer, load_only
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.bounded_read import KeysetPosition, SortKey
@@ -476,6 +476,23 @@ def _org_scope(org_id: UUID | None):
     ) == func.coalesce(org_id, NIL_ORGANIZATION_ID)
 
 
+def without_body():
+    """Loader option for a read whose consumer never serves the head ``body``.
+
+    ``body`` is the one column on this table with no upper size, so a page of
+    whole rows detoasts, transfers and decodes every body only to drop it.
+
+    ``raiseload=True`` makes a later ``.body`` read on such a row raise
+    ``InvalidRequestError``. Without it that read is an async lazy load, which
+    fails with ``MissingGreenlet`` far from its cause.
+
+    Do not hand these rows to the write path: ``refresh()`` does not load the
+    body back, and it drops the raise, so the next ``.body`` read is that lazy
+    load after all.
+    """
+    return defer(WorkArtifact.body, raiseload=True)
+
+
 #: Characters that glue words into one identifier — ``-``, ``_``, ``/``,
 #: ``\`` — plus whitespace, folded to a single space for the full-text arm.
 _Q_WORD_GLUE = re.compile(r"[-_/\\\s]+")
@@ -735,7 +752,7 @@ async def list_artifacts(
     the whole filtered corpus.
     """
     base = _apply_filters(
-        select(WorkArtifact),
+        select(WorkArtifact).options(without_body()),
         org_id=org_id,
         kind=kind,
         status=status,
@@ -2234,6 +2251,7 @@ async def list_open_followups(
         )
     base = (
         select(WorkArtifactEdge, WorkArtifact)
+        .options(without_body())
         .join(WorkArtifact, WorkArtifact.id == WorkArtifactEdge.from_id)
         .where(*filters)
     )
@@ -2485,6 +2503,7 @@ async def find_divergent(
     keys = {(g.kind, g.slug) for g in groups}
     rows_stmt = (
         select(WorkArtifact)
+        .options(without_body())
         .where(
             _org_scope(org_id),
             WorkArtifact.kind.in_({k for k, _ in keys}),
@@ -2659,6 +2678,7 @@ async def find_kind_forks(
     keys = {(g.slug, g.repo_key, bool(g.is_spec)) for g in groups}
     rows_stmt = (
         select(WorkArtifact)
+        .options(without_body())
         .where(
             _org_scope(org_id),
             WorkArtifact.slug.in_({s for s, _, _ in keys}),
@@ -2991,7 +3011,11 @@ async def list_plan_candidates(
         rows = (
             (
                 await db.execute(
-                    select(WorkArtifact).where(*filters).order_by(*order).limit(limit)
+                    select(WorkArtifact)
+                    .options(without_body())
+                    .where(*filters)
+                    .order_by(*order)
+                    .limit(limit)
                 )
             )
             .scalars()
@@ -3027,7 +3051,9 @@ async def list_plan_candidates(
         rows = (
             (
                 await db.execute(
-                    select(WorkArtifact).where(WorkArtifact.id.in_(page_ids))
+                    select(WorkArtifact)
+                    .options(without_body())
+                    .where(WorkArtifact.id.in_(page_ids))
                 )
             )
             .scalars()
@@ -3062,6 +3088,7 @@ async def load_depends_on(
 
     stmt = (
         select(WorkArtifactEdge.from_id, WorkArtifact)
+        .options(without_body())
         .join(WorkArtifact, WorkArtifact.id == WorkArtifactEdge.to_id)
         .where(
             WorkArtifactEdge.from_id.in_(artifact_ids),
@@ -3112,6 +3139,7 @@ async def load_prompt_chains(
             break
         stmt = (
             select(WorkArtifactEdge.to_id, WorkArtifactEdge.relation, WorkArtifact)
+            .options(without_body())
             .join(WorkArtifact, WorkArtifact.id == WorkArtifactEdge.from_id)
             .where(
                 WorkArtifactEdge.to_id.in_(list(frontier)),

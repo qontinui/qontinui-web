@@ -46,6 +46,7 @@ from app.api.v1.endpoints.plan_library import (
 )
 from app.crud import work_artifact as crud
 from app.models.work_artifact import WorkArtifact
+from tests._plan_library_sql_capture import assert_loaded_without_body, captured_sql
 
 API_PREFIX = "/api/v1/plan-library"
 CANDIDATES = f"{API_PREFIX}/candidates"
@@ -361,6 +362,81 @@ class TestCandidateSelection:
         assert total == 4
         assert rest == 2, "the count is from the second page's own start"
         assert [r.id for r in _artifacts(page1 + page2)] == [r.id for r in ordered]
+
+    @pytest.mark.parametrize("coord_arm", [False, True])
+    async def test_list_plan_candidates_selects_no_body(
+        self, async_db_session: AsyncSession, coord_arm: bool
+    ) -> None:
+        """Both arms: the coord-free select, and the hydration by page ids."""
+        org = uuid4()
+        slug = _slug("body-free-candidate")
+        plan = await _plan(async_db_session, org_id=org, slug=slug)
+        plan_id = plan.id
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        with captured_sql(await async_db_session.connection()) as statements:
+            rows, total = await crud.list_plan_candidates(
+                async_db_session, org_id=org, work_units=[] if coord_arm else None
+            )
+
+        assert total == 1
+        artifacts = _artifacts(rows)
+        assert [(a.id, a.slug) for a in artifacts] == [(plan_id, slug)]
+        assert_loaded_without_body(statements, artifacts)
+
+    async def test_load_depends_on_selects_no_body(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        org = uuid4()
+        plan = await _plan(async_db_session, org_id=org, slug=_slug("dependent"))
+        blocker_slug = _slug("body-free-blocker")
+        blocker = await _plan(async_db_session, org_id=org, slug=blocker_slug)
+        await crud.create_edge(
+            async_db_session,
+            from_artifact=plan,
+            to_artifact=blocker,
+            relation="depends_on",
+            note=None,
+            created_by="test",
+        )
+        plan_id = plan.id
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        with captured_sql(await async_db_session.connection()) as statements:
+            deps = await crud.load_depends_on(async_db_session, [plan_id])
+
+        assert [d.slug for d in deps[plan_id]] == [blocker_slug]
+        assert_loaded_without_body(statements, deps[plan_id])
+
+    async def test_load_prompt_chains_selects_no_body(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        org = uuid4()
+        prompt_slug = _slug("body-free-prompt")
+        prompt = await _plan(
+            async_db_session, org_id=org, slug=prompt_slug, kind="plan_authoring_prompt"
+        )
+        plan = await _plan(async_db_session, org_id=org, slug=_slug("the-plan"))
+        await crud.create_edge(
+            async_db_session,
+            from_artifact=prompt,
+            to_artifact=plan,
+            relation="authored_plan",
+            note=None,
+            created_by="test",
+        )
+        plan_id = plan.id
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        with captured_sql(await async_db_session.connection()) as statements:
+            chains = await crud.load_prompt_chains(async_db_session, [plan_id])
+
+        producers = [producer for producer, _, _ in chains[plan_id]]
+        assert [p.slug for p in producers] == [prompt_slug]
+        assert_loaded_without_body(statements, producers)
 
     async def test_unmet_depends_on_excludes_shipped_targets(
         self, async_db_session: AsyncSession

@@ -22,8 +22,6 @@ from __future__ import annotations
 import io
 import json
 import zipfile
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
@@ -33,9 +31,9 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
-from sqlalchemy import event, select, text
+from sqlalchemy import select, text
 from sqlalchemy.exc import InvalidRequestError, OperationalError
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.strict_query import StrictQueryRoute, accepted_query_keys
 from app.api.v1.endpoints.plan_library import (
@@ -47,6 +45,8 @@ from app.api.v1.endpoints.plan_library import (
 from app.core.bounded_read import KeysetPosition
 from app.crud import work_artifact as crud
 from app.models.work_artifact import WorkArtifact, WorkArtifactVersion
+from app.schemas.plan_library import WorkArtifactSummary
+from tests._plan_library_sql_capture import assert_loaded_without_body, captured_sql
 
 API_PREFIX = "/api/v1/plan-library"
 
@@ -92,22 +92,6 @@ async def _upsert(
         change_description=change_description,
         created_by="test",
     )
-
-
-@contextmanager
-def _captured_sql(connection: AsyncConnection) -> Iterator[list[str]]:
-    """Every SQL statement the connection executes inside the block."""
-    statements: list[str] = []
-
-    def record(_conn, _cursor, statement, _params, _context, _many) -> None:
-        statements.append(statement)
-
-    target = connection.sync_connection
-    event.listen(target, "before_cursor_execute", record)
-    try:
-        yield statements
-    finally:
-        event.remove(target, "before_cursor_execute", record)
 
 
 # ===========================================================================
@@ -298,7 +282,7 @@ class TestUpsertContract:
         await async_db_session.flush()
         async_db_session.expunge_all()
 
-        with _captured_sql(await async_db_session.connection()) as statements:
+        with captured_sql(await async_db_session.connection()) as statements:
             versions = await crud.list_versions(async_db_session, artifact_id)
 
         assert [v.version_number for v in versions] == [1]
@@ -449,6 +433,31 @@ class TestOrgScoping:
 
 
 class TestFilters:
+    @pytest.mark.parametrize("q", [None, "zanzibar"])
+    async def test_list_artifacts_selects_no_body(
+        self, async_db_session: AsyncSession, q: str | None
+    ) -> None:
+        """A page of summaries never loads the bodies it does not serve."""
+        org = uuid4()
+        artifact, _, _ = await _upsert(
+            async_db_session,
+            org_id=org,
+            slug=_slug("body-free-list"),
+            title="The zanzibar plan",
+            body="a body the list never serves",
+        )
+        artifact_id = artifact.id
+        # A row the upsert left in the session would keep its loaded body.
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        with captured_sql(await async_db_session.connection()) as statements:
+            rows, total = await crud.list_artifacts(async_db_session, org_id=org, q=q)
+
+        assert total == 1
+        assert [(r.id, r.title) for r in rows] == [(artifact_id, "The zanzibar plan")]
+        assert_loaded_without_body(statements, rows)
+
     async def test_full_text_search_over_title_and_body(
         self, async_db_session: AsyncSession
     ) -> None:
@@ -817,6 +826,32 @@ class TestFilters:
 
 
 class TestDivergence:
+    async def test_find_divergent_selects_no_body(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        org = uuid4()
+        slug = _slug("body-free-divergent")
+        for repo in ("acme/one", "acme/two"):
+            await _upsert(
+                async_db_session,
+                org_id=org,
+                slug=slug,
+                body=f"the copy in {repo}",
+                source_repo=repo,
+            )
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        with captured_sql(await async_db_session.connection()) as statements:
+            groups = await crud.find_divergent(async_db_session, org_id=org)
+
+        assert [(kind, group_slug) for kind, group_slug, _ in groups] == [
+            ("plan", slug)
+        ]
+        variants = groups[0][2]
+        assert sorted(v.source_repo or "" for v in variants) == ["acme/one", "acme/two"]
+        assert_loaded_without_body(statements, variants)
+
     async def test_same_kind_slug_with_differing_sha_is_divergent(
         self, async_db_session: AsyncSession
     ) -> None:
@@ -947,7 +982,7 @@ class TestEdges:
         await async_db_session.flush()
         async_db_session.expunge_all()
 
-        with _captured_sql(await async_db_session.connection()) as statements:
+        with captured_sql(await async_db_session.connection()) as statements:
             edges = await crud.list_edges(async_db_session, prompt_id)
 
         peer = edges[0][2]
@@ -1070,6 +1105,58 @@ def _payload(**overrides) -> dict:
 
 
 class TestHttpSurface:
+    async def test_list_page_serves_every_summary_field_without_a_body(
+        self, async_db_session: AsyncSession, client: httpx.AsyncClient
+    ) -> None:
+        """The served item is complete when its row was loaded without a body."""
+        slug = _slug("every-field")
+        sent = {
+            "title": "Every field",
+            "status": "IN PROGRESS",
+            "source_path": "plans/every-field.md",
+            "source_repo": "acme/plans",
+            "work_unit_slug": "every-field-unit",
+            "repos": ["acme/widgets"],
+            "intent_refs": ["initiative/every-field"],
+        }
+        created = await client.post(
+            API_PREFIX,
+            json={
+                "kind": "plan",
+                "slug": slug,
+                "body": "the body of every field",
+                "authored_at": "2026-01-02T03:04:05Z",
+                **sent,
+            },
+        )
+        assert created.status_code == 201, created.text
+        posted = created.json()["artifact"]
+        await async_db_session.flush()
+        for row in list(async_db_session.sync_session.identity_map.values()):
+            if isinstance(row, WorkArtifact):
+                async_db_session.expunge(row)
+
+        listed = await client.get(API_PREFIX, params={"slug": slug})
+
+        assert listed.status_code == 200, listed.text
+        assert len(listed.json()["items"]) == 1
+        item = listed.json()["items"][0]
+        assert "body" not in item
+        assert {field: item[field] for field in sent} == sent
+        assert datetime.fromisoformat(item["authored_at"]) == datetime(
+            2026, 1, 2, 3, 4, 5, tzinfo=UTC
+        )
+        assert item["content_sha256"] == (
+            "eacb0becb07b84ce62ebda4d8b5be8c2efc297c5690922d1f72711aae54c85ec"
+        )
+        assert item["current_version"] == 1
+        # `status_currency` is a reading taken per response, not a column.
+        rest = set(WorkArtifactSummary.model_fields) - {*sent, "status_currency"}
+        assert {"id", "created_at", "difficulty"} <= rest
+        assert {field: item[field] for field in rest} == {
+            field: posted[field] for field in rest
+        }
+
     async def test_upsert_then_get_then_noop(self, client: httpx.AsyncClient) -> None:
         payload = _payload()
 
@@ -1170,7 +1257,7 @@ class TestHttpSurface:
         )
         assert edge.status_code == 201, edge.text
 
-        with _captured_sql(await async_db_session.connection()) as statements:
+        with captured_sql(await async_db_session.connection()) as statements:
             detail = await client.get(
                 f"/api/v1/plan-library/{ids[0]}",
                 params={"include_coord": "false"},
