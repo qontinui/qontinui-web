@@ -151,3 +151,17 @@
     z-index: 1;
   }
 }
+
+/*
+ * The legal pages are dark text on white, while the app's text tokens are for its dark ground: their
+ * main headings were white on white. Both spellings, because Tailwind may inline the first into the second.
+ */
+.legal-page {
+  color: #14142b;
+  --color-text-primary: #14142b;
+  --qontinui-text-primary: #14142b;
+  --color-text-muted: #55556b;
+  --qontinui-text-muted: #55556b;
+  --color-muted-foreground: #3d3d52;
+  --muted-foreground: #3d3d52;
+}

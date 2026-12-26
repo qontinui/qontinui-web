@@ -2,6 +2,7 @@ import React from "react";
 import type { Metadata } from "next";
 import { Header } from "@/components/marketing/header";
 import { Footer } from "@/components/marketing/footer";
+import { COMPANY } from "../_landing/company";
 import "./marketing.css";
 
 // Card images come from `opengraph-image.tsx` / `twitter-image.tsx` beside
@@ -42,6 +43,14 @@ export default function MarketingLayout({
     "@context": "https://schema.org",
     "@type": "Organization",
     name: "Qontinui",
+    legalName: COMPANY.name,
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: COMPANY.street,
+      postalCode: COMPANY.postcode,
+      addressLocality: COMPANY.city,
+      addressCountry: COMPANY.countryCode,
+    },
     url: "https://qontinui.io",
     logo: "https://qontinui.io/q-logo.png",
     description:

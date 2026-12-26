@@ -21747,6 +21747,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/project-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Proposals
+         * @description The stored proposals, newest first (superusers only).
+         *
+         *     A row whose ``notified_at`` is null was not mailed to the team yet: the
+         *     send failed, or the hourly bound on these emails was reached. The next
+         *     hourly email about waiting proposals takes it up.
+         */
+        get: operations["api_v1_project_proposals_get"];
+        put?: never;
+        /**
+         * Submit Project Proposal
+         * @description Take one project proposal from a visitor, without authentication.
+         *
+         *     The row is committed before anything else happens, and the answer does not
+         *     wait for the email to the team or depend on it.
+         *
+         *     ``website`` is a honeypot. A submission that fills it gets the same answer,
+         *     with a reference that names nothing, so that the program behind it learns
+         *     nothing; it is neither stored nor mailed.
+         *
+         *     A repeat with a ``submission_id`` that is stored already, sent because the
+         *     first answer got lost, gets that first answer again.
+         */
+        post: operations["api_v1_project_proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -48864,6 +48902,76 @@ export interface components {
             packages: components["schemas"]["InstalledPackageRead"][];
             /** Total */
             total: number;
+        };
+        /**
+         * ProjectProposalCreate
+         * @description What the sign-up page sends. A key it does not name is refused.
+         */
+        ProjectProposalCreate: {
+            /** Company */
+            company?: string | null;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Name */
+            name: string;
+            /** Proposal */
+            proposal: string;
+            /** Submission Id */
+            submission_id?: string | null;
+            /**
+             * Website
+             * @default
+             */
+            website: string;
+        };
+        /**
+         * ProjectProposalPage
+         * @description One page of stored proposals, newest first.
+         */
+        ProjectProposalPage: {
+            /** Items */
+            items: components["schemas"]["ProjectProposalRow"][];
+            /**
+             * Next Before
+             * @description Pass back as `?before=` for the next, older page. Null when there is none.
+             */
+            next_before: string | null;
+        };
+        /**
+         * ProjectProposalReceipt
+         * @description What the visitor is told: the code to quote and when it arrived.
+         */
+        ProjectProposalReceipt: {
+            /** Received At */
+            received_at: string;
+            /** Reference */
+            reference: string;
+        };
+        /**
+         * ProjectProposalRow
+         * @description One stored proposal, as a superuser reads it.
+         */
+        ProjectProposalRow: {
+            /** Company */
+            company: string | null;
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+            /**
+             * Notified At
+             * @description When the team's email went out; null when it did not.
+             */
+            notified_at: string | null;
+            /** Proposal */
+            proposal: string;
+            /** Received At */
+            received_at: string;
+            /** Reference */
+            reference: string;
         };
         /**
          * ProjectScreenshotUpdate
@@ -93199,6 +93307,86 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    api_v1_project_proposals_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Return proposals older than the one with this reference. Use the previous response's `next_before` to paginate. */
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectProposalPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_project_proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectProposalCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectProposalReceipt"];
+                };
+            };
+            /** @description The body is over 128 KiB (project_proposal_too_large). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many proposals from this address; see Retry-After. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

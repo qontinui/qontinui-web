@@ -1,0 +1,99 @@
+/**
+ * The example project in the film and in the live screen below it. Halvorn is invented, and so is
+ * every person, project, day and amount here; wherever these figures show, the page says so.
+ */
+
+export const COMPANY = "Halvorn";
+export const PRODUCT = "Halvorn Desk";
+
+export const PROMPT =
+  "We are Halvorn, a consulting company of 100 people. Our consultants want to chat with any project they are allowed to see, and make slides and reports from project files and company knowledge. Every answer names its source.";
+
+/** What Qontinui takes from the prompt: phrase in `PROMPT` → what it notes. */
+export const UNDERSTOOD: ReadonlyArray<{ phrase: string; note: string; hue: number }> = [
+  { phrase: "100 people", note: "For 100 people", hue: 0.05 },
+  { phrase: "allowed to see", note: "Access per project", hue: 0.32 },
+  { phrase: "slides and reports", note: "Makes documents", hue: 0.56 },
+  { phrase: "company knowledge", note: "Your own files", hue: 0.8 },
+  { phrase: "names its source", note: "Shows sources", hue: 1 },
+];
+
+export type FileKind = "people" | "projects" | "style" | "slides" | "proposals";
+export const FILES: ReadonlyArray<{ kind: FileKind; name: string; found: string; hue: number }> = [
+  { kind: "people", name: "Employees and access.xlsx", found: "100 people, 6 roles", hue: 0.04 },
+  { kind: "projects", name: "Projects.xlsx", found: "37 projects", hue: 0.3 },
+  { kind: "style", name: "House style.pdf", found: "1 house style", hue: 0.55 },
+  { kind: "slides", name: "Slide template.pptx", found: "14 slide layouts", hue: 0.78 },
+  { kind: "proposals", name: "Past proposals.zip", found: "212 documents", hue: 1 },
+];
+
+export const PEOPLE = ["Ada Brandt", "Jonas Reyes", "Mei Tan", "Omar Haddad", "Priya Nair"];
+
+/** A part of the work: a branch of the plan's tree, then a bar on every timeline. */
+export interface Phase {
+  name: string;
+  from: number;
+  to: number;
+  hue: number;
+}
+export const PHASES: readonly Phase[] = [
+  { name: "Sign-in and access", from: 0, to: 6, hue: 0.02 },
+  { name: "Your files, searchable", from: 1, to: 11, hue: 0.22 },
+  { name: "Chat with a project", from: 4, to: 18, hue: 0.42 },
+  { name: "Slides and reports", from: 8, to: 27, hue: 0.62 },
+  { name: "Company knowledge", from: 18, to: 31, hue: 0.8 },
+  { name: "Final checks", from: 29, to: 34, hue: 1 },
+];
+export const FINISH_DAY = 34;
+export const FINISH_RANGE = [31, 38] as const;
+export const TOTAL_COST = 42_000;
+export const COST_RANGE = [38_000, 47_000] as const;
+/** The larger change the film asks for on day 14, and what it does to the plan. */
+export const LANGUAGES: Phase = { name: "German and French", from: 24, to: 32, hue: 0.5 };
+export const NEW_FINISH_DAY = 38;
+export const NEW_TOTAL_COST = 45_500;
+
+/** Cost accrued by the end of a day, for the days the film shows. */
+export function costByDay(day: number): number {
+  const share = day / FINISH_DAY;
+  return Math.round((TOTAL_COST * (0.94 * share + 0.06 * share ** 2)) / 10) * 10;
+}
+
+export function money(amount: number): string {
+  return `$${Math.round(amount).toLocaleString("en-US")}`;
+}
+
+/** What each day's page lists under "Since yesterday". */
+export const DAILY: ReadonlyArray<{ day: number; done: readonly string[] }> = [
+  { day: 1, done: ["Sign-in works", "100 people imported", "First screen running", "61 checks passed"] },
+  { day: 2, done: ["Access rules per project", "Project list", "Import for spreadsheets", "118 checks passed"] },
+  { day: 3, done: ["Search in project files", "Import for slides and PDFs", "2 problems found and fixed", "176 checks passed"] },
+  { day: 5, done: ["First answers from project files", "Sources under each answer", "Works on phones", "264 checks passed"] },
+  { day: 7, done: ["Answers respect access rules", "Conversation history", "Faster search", "341 checks passed"] },
+  { day: 9, done: ["Slides from an answer", "Charts on slides", "Export to PowerPoint", "430 checks passed"] },
+  { day: 11, done: ["Edit slides in place", "First report drafts", "4 problems found and fixed", "522 checks passed"] },
+  { day: 14, done: ["Slides from any conversation", "Sources open in one click", "Ready for you to try", "655 checks passed"] },
+];
+
+/** The night of the first day, as the log beside the build shows it. */
+export const NIGHT: ReadonlyArray<{ time: string; what: string }> = [
+  { time: "18:02", what: "Your own tenant created" },
+  { time: "18:04", what: "4 code repositories created" },
+  { time: "18:31", what: "Tonight's work: 46 pieces" },
+  { time: "20:15", what: "Sign-in written and tested" },
+  { time: "22:48", what: "100 people imported" },
+  { time: "01:37", what: "Review found 3 problems" },
+  { time: "02:10", what: "All 3 fixed and checked again" },
+  { time: "05:52", what: "First screen running" },
+];
+
+export const QUESTION = "What did we advise retail clients on pricing?";
+export const ANSWER =
+  "We advised fewer price levels and one weekly price review. Nordhaven raised its margin after dropping from nine levels to four.";
+export const ANSWER_IN_SHORT = "Fewer price levels and one weekly price review.";
+export const SOURCES = ["Nordhaven, final report, p. 12", "Retail pricing review, slide 8"];
+export const DESK_PROJECTS = ["Retail pricing review", "Hospital shift planning", "Port logistics study", "Branch network plan"];
+export const SLIDES = ["Fewer price levels", "One weekly review", "What it changed"];
+
+export const SCREEN_NOTE = "Use our layout with the dark title bar.";
+export const GENERAL_NOTE = "People should be able to work in German and French too.";

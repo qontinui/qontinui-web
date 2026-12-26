@@ -1,0 +1,104 @@
+/*
+ * The rest of the landing page after the film and the live screen: the two built products and the
+ * visitor's own prompt (`landing-page.tsx`, `start/`). Scoped under `.qn-landing`, colours from the
+ * token variables `landing.css` declares.
+ */
+
+/* The three sections after the film begin in the same size. */
+.qn-landing :is(.ql-try-head, .ql-built, .ql-start-sheet) h2 {
+  font-size: var(--ql-t-h2);
+  line-height: 1.02;
+  letter-spacing: -0.042em;
+}
+
+/* ---------- two built products ---------- */
+.qn-landing .ql-built {
+  padding-block: clamp(72px, 9vw, 128px);
+}
+.qn-landing .ql-built-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(20px, 3vw, 40px);
+  margin-top: clamp(32px, 5vw, 64px);
+}
+.qn-landing .ql-built-one {
+  position: relative;
+}
+.qn-landing .ql-built-picture {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--ql-rule);
+  border-radius: 14px;
+  transition: box-shadow 200ms;
+}
+.qn-landing .ql-built-one:hover .ql-built-picture {
+  box-shadow: var(--ql-shadow);
+}
+.qn-landing .ql-built-picture img {
+  width: 100%;
+}
+.qn-landing .ql-built-one h3 {
+  margin: 20px 0 4px;
+  font-size: var(--ql-t-h3);
+  letter-spacing: -0.025em;
+}
+.qn-landing .ql-built-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  margin-top: 10px;
+}
+/* The whole card leads to the product's record; the way to the live site stays on top of that. */
+.qn-landing .ql-built-links a:first-child::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.qn-landing .ql-built-links .ql-ext {
+  position: relative;
+}
+
+/* ---------- the visitor's own prompt ---------- */
+/* The same two columns as on `/signup`, so the sheet is in the same place there. */
+.qn-landing .ql-start {
+  padding-block: clamp(72px, 9vw, 128px);
+}
+.qn-landing .ql-start .ql-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 28vw, 368px);
+  align-items: center;
+  gap: clamp(32px, 4.6vw, 72px);
+}
+.qn-landing .ql-start-sheet {
+  display: grid;
+  gap: 24px;
+}
+.qn-landing .ql-start-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+}
+.qn-landing .ql-start-foot p {
+  color: var(--ql-ink-3);
+  font-size: var(--ql-t-small);
+}
+
+@media (max-width: 940px) {
+  .qn-landing .ql-start .ql-wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .qn-landing .ql-built-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 48px;
+  }
+}
+@media (max-width: 640px) {
+  .qn-landing .ql-built-picture img {
+    aspect-ratio: 1 / 1.04;
+    object-fit: cover;
+    object-position: 0 0;
+  }
+}

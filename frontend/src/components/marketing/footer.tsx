@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { COMPANY, COMPANY_ADDRESS } from "@/app/_landing/company";
+
 export function Footer() {
   return (
     <footer className="border-t border-border bg-background">
@@ -98,6 +100,14 @@ export function Footer() {
             <ul className="space-y-2">
               <li>
                 <Link
+                  href="/impressum"
+                  className="text-sm text-muted-foreground hover:text-primary transition-colors"
+                >
+                  Impressum
+                </Link>
+              </li>
+              <li>
+                <Link
                   href="/privacy"
                   className="text-sm text-muted-foreground hover:text-primary transition-colors"
                 >
@@ -135,8 +145,9 @@ export function Footer() {
         {/* Bottom Bar */}
         <div className="mt-8 pt-8 border-t border-border text-center">
           <p className="text-sm text-muted-foreground">
-            &copy; {new Date().getFullYear()} Qontinui. All rights reserved.
+            &copy; {new Date().getFullYear()} {COMPANY.name}. All rights reserved.
           </p>
+          <p className="text-sm text-muted-foreground">{COMPANY_ADDRESS}</p>
         </div>
       </div>
     </footer>

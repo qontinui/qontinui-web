@@ -1,0 +1,515 @@
+/*
+ * "Now you try it" (`try-it.tsx`): the example project's page on day 14, on the same blueprint ground
+ * the film ends on. Scoped under `.qn-landing`, colours from the token variables `landing.css` declares.
+ */
+
+.qn-landing .ql-try {
+  padding-block: 20px clamp(72px, 9vw, 128px);
+}
+.qn-landing .ql-try-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 25em);
+  align-items: end;
+  gap: 14px 48px;
+  margin-bottom: clamp(24px, 3vw, 40px);
+}
+.qn-landing .ql-try-head h2 {
+  max-width: 14em;
+}
+.qn-landing .ql-try-head p {
+  color: var(--ql-ink-2);
+}
+
+.qn-landing .ql-try .ql-words {
+  margin-bottom: clamp(40px, 5vw, 72px);
+}
+
+/* ---------- the page ---------- */
+.qn-landing .ql-try-page {
+  border: 1px solid var(--ql-rule);
+  border-radius: 18px;
+  background: var(--ql-paper);
+  box-shadow: 0 50px 80px -50px color-mix(in srgb, var(--ql-indigo) 45%, transparent);
+}
+.qn-landing .ql-try-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 40px;
+  padding: 16px clamp(16px, 2vw, 28px);
+  border-bottom: 1px solid var(--ql-rule);
+}
+.qn-landing .ql-try-name {
+  color: var(--ql-ink-2);
+}
+.qn-landing .ql-try-name b {
+  margin-right: 6px;
+  color: var(--ql-ink);
+  font-weight: 600;
+  font-size: var(--ql-t-h3);
+  letter-spacing: -0.03em;
+}
+.qn-landing .ql-try-tag {
+  color: var(--ql-ink-2);
+  font-size: var(--ql-t-small);
+}
+.qn-landing .ql-try-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 32px;
+  margin: 0 0 0 auto;
+}
+.qn-landing .ql-try-figures div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.qn-landing .ql-try-figures dt {
+  color: var(--ql-ink-3);
+  font-size: var(--ql-t-small);
+}
+.qn-landing .ql-try-figures dd {
+  margin: 0;
+  min-width: 3.4em;
+  color: var(--ql-ink);
+  font-weight: 600;
+  font-size: var(--ql-t-h3);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.qn-landing .ql-try-views {
+  display: flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--ql-paper-2);
+}
+.qn-landing .ql-try-views button {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ql-ink-2);
+  font: inherit;
+  font-size: var(--ql-t-small);
+  line-height: 1.3;
+  cursor: pointer;
+}
+.qn-landing .ql-try-views button:hover {
+  background: color-mix(in srgb, var(--ql-paper) 60%, transparent);
+  color: var(--ql-ink);
+}
+.qn-landing .ql-try-views button[aria-pressed="true"] {
+  background: var(--ql-paper);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ql-ink) 18%, transparent);
+  color: var(--ql-ink);
+  font-weight: 500;
+}
+.qn-landing .ql-try-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 27vw, 384px);
+}
+
+/* ---------- the screenshot and the timeline, in the same place ---------- */
+.qn-landing .ql-try-view {
+  display: grid;
+  align-items: start;
+  padding: clamp(12px, 2vw, 28px);
+}
+.qn-landing .ql-try-view > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  transition:
+    opacity 320ms,
+    visibility 320ms;
+}
+.qn-landing .ql-try-view > [inert] {
+  opacity: 0;
+  visibility: hidden;
+}
+.qn-landing .ql-try-screen {
+  container-type: inline-size;
+  position: relative;
+  scroll-margin-bottom: 12px;
+  border: 1px solid var(--ql-rule-2);
+  border-radius: 12px;
+}
+.qn-landing .ql-try-screen .desk {
+  height: auto;
+  min-height: 26.6em;
+  border-radius: 11px;
+  font-size: calc(100cqw / 58.5);
+}
+.qn-landing .ql-try-screen .desk-compact {
+  min-height: 0;
+  font-size: clamp(12.5px, calc(100cqw / 27), 17px);
+}
+.qn-landing .ql-try-screen .desk-compact .desk-chat {
+  padding-block: 1em 1.2em;
+}
+.qn-landing .ql-try-screen .desk-compact .desk-slide {
+  height: 6.6em;
+}
+.qn-landing .ql-try-screen .desk-compact .desk-slide-page b {
+  font-size: 0.86em;
+}
+.qn-landing .ql-try-timeline {
+  align-self: center;
+  max-width: 1040px;
+}
+.qn-landing .ql-try-timeline p {
+  margin-bottom: 20px;
+  color: var(--ql-ink);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.qn-landing .ql-try-timeline svg {
+  width: 100%;
+  height: auto;
+}
+
+/* ---------- what can be pointed at ---------- */
+.qn-landing .ql-spot {
+  position: absolute;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--ql-magenta-ink);
+  cursor: pointer;
+}
+/* A single line of the screenshot is low: what takes the tap is at least 24px high. */
+.qn-landing .ql-spot::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: max(100%, 24px);
+  translate: 0 -50%;
+}
+.qn-landing .ql-spot:hover,
+.qn-landing .ql-spot[aria-pressed="true"] {
+  border-color: var(--ql-magenta);
+  background: color-mix(in srgb, var(--ql-magenta) 7%, transparent);
+}
+.qn-landing .ql-spot span {
+  position: absolute;
+  right: 0;
+  top: 0;
+  translate: 38% -38%;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: var(--ql-paper);
+  font: 500 0.9375rem/1 var(--ql-font-sans);
+}
+.qn-landing .ql-spot:is(:hover, [aria-pressed="true"], [data-numbered]) span {
+  border-color: var(--ql-paper);
+  background: var(--ql-magenta-ink);
+  color: var(--ql-on-color);
+  font-weight: 600;
+}
+/* A frame drawn on the text's own edge would cut its first letters. */
+.qn-landing .ql-spot[data-spot="answer"] {
+  box-sizing: content-box;
+  margin: -6px 0 0 -10px;
+  padding: 4px 8px;
+}
+/* Beside the words where a corner would cover them, and inside the screen at its edge. */
+.qn-landing .ql-spot[data-spot="answer"] span {
+  translate: 50% -62%;
+}
+.qn-landing .ql-spot[data-spot="slides"] span {
+  translate: -8px 8px;
+}
+.qn-landing .ql-spot[data-spot="sources"] span {
+  translate: 96% -38%;
+}
+.qn-landing .ql-spot:is([data-spot="reports"], [data-spot="make"]) span {
+  translate: 46% -66%;
+}
+.qn-landing .ql-spot[data-spot="access"] span {
+  right: auto;
+  left: 0;
+  translate: calc(-100% - 8px) -16%;
+}
+
+/* ---------- the panel ---------- */
+.qn-landing .ql-try-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: clamp(16px, 2vw, 28px);
+  border-left: 1px solid var(--ql-rule);
+  scroll-margin-bottom: 12px;
+}
+.qn-landing .ql-try-panel h3 {
+  font-size: var(--ql-t-h3);
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+/* It takes the focus only by script, to say what came next. */
+.qn-landing .ql-try-panel h3:focus {
+  outline: 0;
+}
+.qn-landing .ql-try-form {
+  display: grid;
+  gap: 10px;
+}
+.qn-landing .ql-try-form label {
+  color: var(--ql-ink-2);
+  font-size: var(--ql-t-small);
+}
+.qn-landing .ql-try-form textarea {
+  padding: 12px 14px;
+  line-height: 1.4;
+  resize: vertical;
+}
+.qn-landing .ql-try-form > p {
+  line-height: 1.4;
+}
+.qn-landing .ql-try-ideas {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.qn-landing .ql-try-ideas button {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px dashed var(--ql-rule-2);
+  border-radius: 10px;
+  background: none;
+  color: var(--ql-ink-2);
+  font: inherit;
+  font-size: var(--ql-t-small);
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.qn-landing .ql-try-ideas button:hover {
+  border-color: var(--ql-blue);
+  color: var(--ql-ink);
+}
+.qn-landing .ql-try-send {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+.qn-landing .ql-try-send .ql-btn:disabled {
+  background: var(--ql-rule-2);
+  color: var(--ql-ink-3);
+  cursor: default;
+}
+.qn-landing .ql-try-link {
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--ql-t-small);
+  cursor: pointer;
+}
+
+/* ---------- the answer to a larger change ---------- */
+.qn-landing .ql-try-reply {
+  display: grid;
+  gap: 14px;
+}
+.qn-landing .ql-try-quote {
+  color: var(--ql-ink-2);
+  font-size: var(--ql-t-small);
+  line-height: 1.45;
+}
+.qn-landing .ql-try-reply dl {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.qn-landing .ql-try-reply dt {
+  color: var(--ql-ink-2);
+  font-size: var(--ql-t-small);
+}
+.qn-landing .ql-try-reply dd {
+  margin: 0;
+  color: var(--ql-ink);
+  font-weight: 600;
+  font-size: 2.5rem;
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+.qn-landing .ql-try-reply small {
+  margin-left: 4px;
+  color: var(--ql-ink-3);
+  font-weight: 400;
+  font-size: var(--ql-t-small);
+  letter-spacing: 0;
+}
+.qn-landing .ql-try-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.qn-landing .ql-try-choice .ql-btn {
+  flex: 1 1 auto;
+  padding-inline: 14px;
+  white-space: nowrap;
+}
+
+/* ---------- the notes that were sent ---------- */
+.qn-landing .ql-try-sent {
+  padding-top: 18px;
+  border-top: 1px solid var(--ql-rule);
+}
+.qn-landing .ql-try-sent ol {
+  display: grid;
+  gap: 16px;
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.qn-landing .ql-try-sent li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  font-size: var(--ql-t-small);
+  line-height: 1.4;
+}
+.qn-landing .ql-try-sent b {
+  color: var(--ql-ink);
+  font-weight: 600;
+}
+.qn-landing .ql-try-number {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ql-magenta-ink);
+  color: var(--ql-on-color);
+  font-weight: 600;
+  font-size: var(--ql-t-mono);
+}
+.qn-landing .ql-try-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  color: var(--ql-ink-3);
+}
+.qn-landing .ql-try-steps {
+  display: inline-flex;
+  gap: 4px;
+}
+.qn-landing .ql-try-steps i {
+  width: 14px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--ql-rule-2);
+  transition: background-color 240ms;
+}
+.qn-landing .ql-try-steps [data-on]:nth-child(1) {
+  background: var(--ql-cyan);
+}
+.qn-landing .ql-try-steps [data-on]:nth-child(2) {
+  background: var(--ql-blue);
+}
+.qn-landing .ql-try-steps [data-on]:nth-child(3) {
+  background: var(--ql-violet);
+}
+.qn-landing .ql-try-steps [data-on]:nth-child(4) {
+  background: var(--ql-magenta);
+}
+
+/* ---------- narrower ---------- */
+@media (max-width: 1100px) {
+  .qn-landing .ql-try-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qn-landing .ql-try-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qn-landing .ql-try-panel {
+    border-left: 0;
+    border-top: 1px solid var(--ql-rule);
+  }
+  .qn-landing .ql-try-choice .ql-btn {
+    flex: 0 1 auto;
+  }
+}
+@media (max-width: 700px) {
+  .qn-landing .ql-try .ql-wrap {
+    padding-inline: 10px;
+  }
+  .qn-landing .ql-try :is(.ql-try-head, .ql-words) {
+    padding-inline: 6px;
+  }
+  .qn-landing .ql-try-figures {
+    width: 100%;
+    margin: 0;
+  }
+  .qn-landing .ql-try-figures div {
+    flex: 1 1 0;
+    display: grid;
+    align-content: space-between;
+    gap: 0;
+  }
+  .qn-landing .ql-try-views {
+    width: 100%;
+  }
+  .qn-landing .ql-try-views button {
+    flex: 1 1 0;
+    padding: 12px;
+  }
+  .qn-landing .ql-spot span {
+    translate: 60% -60%;
+  }
+  .qn-landing .ql-spot:is([data-spot="reports"], [data-spot="make"]) span {
+    translate: 56% -72%;
+  }
+  .qn-landing .ql-spot[data-spot="access"] span {
+    right: 0;
+    left: auto;
+    translate: 40% -112%;
+  }
+  .qn-landing .ql-spot[data-spot="sources"] span {
+    translate: 60% -30%;
+  }
+  .qn-landing .ql-spot[data-spot="slides"] span {
+    translate: -10px -50%;
+  }
+}
+/* It answers by script alone. */
+@media (scripting: none) {
+  .qn-landing #try {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .qn-landing .ql-try-views button[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+  .qn-landing .ql-spot[aria-pressed="true"] {
+    border-color: Highlight;
+  }
+  .qn-landing .ql-try-steps i {
+    border: 1px solid CanvasText;
+  }
+  .qn-landing .ql-try-steps i[data-on]:nth-child(n) {
+    background: Highlight;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qn-landing .ql-try-view > *,
+  .qn-landing .ql-try-steps i {
+    transition: none;
+  }
+}

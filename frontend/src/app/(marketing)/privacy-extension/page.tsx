@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function ExtensionPrivacyPolicy() {
   return (
-    <div className="min-h-screen bg-white">
+    <div className="legal-page min-h-screen bg-white">
       <div className="max-w-4xl mx-auto px-4 py-12">
         <h1 className="text-4xl font-bold mb-2">
           Privacy Policy for Qontinui Capture Browser Extension

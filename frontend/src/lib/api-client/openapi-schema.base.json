@@ -45188,6 +45188,174 @@
         "title": "ProjectPackagesResponse",
         "type": "object"
       },
+      "ProjectProposalCreate": {
+        "additionalProperties": false,
+        "description": "What the sign-up page sends. A key it does not name is refused.",
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company"
+          },
+          "email": {
+            "format": "email",
+            "maxLength": 254,
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "proposal": {
+            "maxLength": 8000,
+            "minLength": 20,
+            "title": "Proposal",
+            "type": "string"
+          },
+          "submission_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Id"
+          },
+          "website": {
+            "default": "",
+            "title": "Website",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "proposal"
+        ],
+        "title": "ProjectProposalCreate",
+        "type": "object"
+      },
+      "ProjectProposalPage": {
+        "description": "One page of stored proposals, newest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectProposalRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass back as `?before=` for the next, older page. Null when there is none.",
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_before"
+        ],
+        "title": "ProjectProposalPage",
+        "type": "object"
+      },
+      "ProjectProposalReceipt": {
+        "description": "What the visitor is told: the code to quote and when it arrived.",
+        "properties": {
+          "received_at": {
+            "title": "Received At",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "received_at"
+        ],
+        "title": "ProjectProposalReceipt",
+        "type": "object"
+      },
+      "ProjectProposalRow": {
+        "description": "One stored proposal, as a superuser reads it.",
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the team's email went out; null when it did not.",
+            "title": "Notified At"
+          },
+          "proposal": {
+            "title": "Proposal",
+            "type": "string"
+          },
+          "received_at": {
+            "title": "Received At",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "name",
+          "email",
+          "company",
+          "proposal",
+          "received_at",
+          "notified_at"
+        ],
+        "title": "ProjectProposalRow",
+        "type": "object"
+      },
       "ProjectScreenshotUpdate": {
         "description": "Schema for updating a project screenshot.",
         "properties": {
@@ -131932,6 +132100,122 @@
         "summary": "Replace the active project's stored presentation scope",
         "tags": [
           "presentation"
+        ]
+      }
+    },
+    "/api/v1/project-proposals": {
+      "get": {
+        "description": "The stored proposals, newest first (superusers only).\n\nA row whose ``notified_at`` is null was not mailed to the team yet: the\nsend failed, or the hourly bound on these emails was reached. The next\nhourly email about waiting proposals takes it up.",
+        "operationId": "api_v1_project_proposals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return proposals older than the one with this reference. Use the previous response's `next_before` to paginate.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^QP-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Return proposals older than the one with this reference. Use the previous response's `next_before` to paginate.",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectProposalPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "List Project Proposals",
+        "tags": [
+          "project-proposals"
+        ]
+      },
+      "post": {
+        "description": "Take one project proposal from a visitor, without authentication.\n\nThe row is committed before anything else happens, and the answer does not\nwait for the email to the team or depend on it.\n\n``website`` is a honeypot. A submission that fills it gets the same answer,\nwith a reference that names nothing, so that the program behind it learns\nnothing; it is neither stored nor mailed.\n\nA repeat with a ``submission_id`` that is stored already, sent because the\nfirst answer got lost, gets that first answer again.",
+        "operationId": "api_v1_project_proposals_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectProposalCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectProposalReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "description": "The body is over 128 KiB (project_proposal_too_large)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many proposals from this address; see Retry-After."
+          }
+        },
+        "summary": "Submit Project Proposal",
+        "tags": [
+          "project-proposals"
         ]
       }
     },

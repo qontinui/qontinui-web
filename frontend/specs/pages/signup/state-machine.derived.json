@@ -1,0 +1,165 @@
+{
+  "version": "1.0",
+  "id": "signup",
+  "name": "Sign up (/signup)",
+  "description": "Public page: a visitor asks for an account and sends their first project proposal in one form (plan 2026-12-25-the-landing-page-shows-the-customer-experience-as-a-film). Element ids are the page's own stable data-ui-bridge-id values, not SDK auto-ids, so copy changes do not break the spec. Structure and the client's own check only: sending a complete proposal writes a row and mails the team, so that path is covered with a stubbed backend in tests/e2e/pages/marketing.spec.ts and by the backend's tests.",
+  "provenance": {
+    "source": "ai-generated",
+    "appId": "qontinui-web"
+  },
+  "metadata": {
+    "tags": [
+      "marketing",
+      "public"
+    ],
+    "requiresUnauthenticated": true,
+    "expectedConsoleErrors": [
+      "getCurrentUser failed: 401"
+    ]
+  },
+  "states": [
+    {
+      "id": "signup-form",
+      "name": "Form",
+      "description": "The proposal and who sends it.",
+      "assertions": [
+        {
+          "id": "signup-form-elem-0",
+          "description": "The H1 is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "signup-title",
+              "role": "heading"
+            },
+            "label": "Sign-up headline"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "signup-form-elem-1",
+          "description": "The proposal field is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "signup-proposal"
+            },
+            "label": "Proposal"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "signup-form-elem-2",
+          "description": "The name field is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "signup-name"
+            },
+            "label": "Name"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "signup-form-elem-3",
+          "description": "The email field is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "signup-email"
+            },
+            "label": "Email"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "signup-form-elem-4",
+          "description": "The company field is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "signup-company"
+            },
+            "label": "Company"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "signup-form-elem-5",
+          "description": "The proposal can be sent.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "signup-send"
+            },
+            "label": "Send"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "id": "signup-empty-form",
+      "name": "Send an empty form",
+      "description": "Behavioral READ: pressing Send with nothing written sends nothing and says what is missing at each field. The pass condition is the proposal field's complaint appearing.",
+      "fromStates": [
+        "signup-form"
+      ],
+      "activateStates": [
+        "signup-form"
+      ],
+      "exitStates": [],
+      "effect": "read",
+      "actions": [
+        {
+          "type": "click",
+          "target": {
+            "id": "signup-send"
+          },
+          "waitAfter": {
+            "type": "element",
+            "query": {
+              "id": "signup-proposal-error"
+            },
+            "timeout": 10000
+          }
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    }
+  ]
+}

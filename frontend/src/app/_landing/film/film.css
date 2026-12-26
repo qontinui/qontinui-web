@@ -1,0 +1,1270 @@
+/*
+ * The film's own look. Everything is laid out in the composition's pixels (1920 by 1080, or 1080 by
+ * 1350 for the portrait cut) and scaled as one picture by the player. Colours come from the token
+ * variables `landing.css` declares on `.qn-landing`, which the film plays inside.
+ */
+
+/* Nothing here clips: the page's own edge does, so on a wide window whatever comes and goes at the
+   sides is never cut before it. */
+.qf {
+  --lit: clamp(0%, (var(--dusk, 0%) - 32%) * 3, 100%);
+  position: absolute;
+  inset: 0;
+  color: var(--ql-ink);
+  font-family: var(--ql-font-sans);
+  font-size: 28px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+}
+.qf *,
+.qf *::before,
+.qf *::after {
+  box-sizing: border-box;
+}
+.qf .qf-layer {
+  position: absolute;
+  inset: 0;
+}
+.qf .qf-abs {
+  position: absolute;
+}
+.qf .qf-ground {
+  position: absolute;
+  inset: -800px;
+  background-color: var(--ql-night);
+  background-image:
+    linear-gradient(var(--ql-grid) 1.5px, transparent 1.5px),
+    linear-gradient(90deg, var(--ql-grid) 1.5px, transparent 1.5px),
+    linear-gradient(var(--ql-grid-2) 1px, transparent 1px),
+    linear-gradient(90deg, var(--ql-grid-2) 1px, transparent 1px);
+  background-size:
+    120px 120px,
+    120px 120px,
+    24px 24px,
+    24px 24px;
+}
+.qf .qf-sheet {
+  position: absolute;
+  background: var(--ql-paper);
+  border: 1.5px solid var(--ql-rule);
+  border-radius: 26px;
+  box-shadow:
+    0 60px 90px -50px color-mix(in srgb, var(--ql-indigo) 42%, transparent),
+    0 10px 28px -8px color-mix(in srgb, var(--ql-ink) 12%, transparent);
+}
+.qf .qf-caret {
+  display: inline-block;
+  width: 0.075em;
+  height: 1.08em;
+  margin: 0 0.02em 0 0.05em;
+  vertical-align: -0.17em;
+  border-radius: 2px;
+}
+.qf .qf-pointer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  transform-origin: 4px 4px;
+}
+.qf .qf-pointer svg {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 6px 8px color-mix(in srgb, var(--ql-ink) 34%, transparent));
+}
+.qf .qf-pointer path {
+  fill: var(--ql-ink);
+  stroke: var(--ql-paper);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.qf .qf-pointer-ring {
+  position: absolute;
+  left: -46px;
+  top: -46px;
+  width: 100px;
+  height: 100px;
+  border: 5px solid var(--ql-blue);
+  border-radius: 50%;
+}
+.qf .qf-tick {
+  flex: none;
+}
+.qf .qf-tick circle {
+  fill: var(--c);
+  transform-origin: 17px 17px;
+}
+.qf .qf-tick path {
+  fill: none;
+  stroke: var(--ql-paper);
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.qf .qf-mono {
+  font-family: var(--ql-font-mono);
+  letter-spacing: -0.02em;
+}
+.qf .qf-soft {
+  color: var(--ql-ink-2);
+}
+.qf .qf-dim {
+  color: var(--ql-ink-3);
+}
+.qf .qf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  height: 76px;
+  padding: 0 36px;
+  border-radius: 16px;
+  background: var(--ql-blue);
+  color: var(--ql-on-color);
+  font-weight: 600;
+  font-size: 30px;
+  white-space: nowrap;
+}
+.qf .qf-btn-plain {
+  background: var(--ql-paper);
+  color: var(--ql-ink);
+  border: 1.5px solid var(--ql-rule-2);
+}
+
+/* ---------- always on screen ---------- */
+.qf .qf-clock {
+  position: absolute;
+  z-index: 40;
+  color: color-mix(in oklab, var(--ql-paper) var(--lit, 0%), var(--ql-ink));
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.qf .qf-clock svg {
+  display: block;
+  overflow: visible;
+}
+.qf .qf-clock b {
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.qf .qf-clock-track {
+  fill: none;
+  stroke: color-mix(in oklab, var(--ql-paper) var(--lit, 0%), var(--ql-indigo));
+  stroke-opacity: 0.2;
+}
+.qf .qf-caption {
+  position: absolute;
+  z-index: 40;
+  margin: 0;
+  color: color-mix(in oklab, var(--ql-paper) var(--lit, 0%), var(--ql-ink));
+  font-weight: 600;
+  letter-spacing: -0.032em;
+  line-height: 1.14;
+  text-wrap: balance;
+}
+.qf .qf-caption span {
+  display: inline-block;
+}
+.qf .qf-example {
+  position: absolute;
+  z-index: 40;
+  right: 62px;
+  top: 58px;
+  margin: 0;
+  color: color-mix(in oklab, var(--ql-paper) var(--lit, 0%), var(--ql-ink-2));
+  font-size: 30px;
+}
+.qf-tall .qf-example {
+  right: 40px;
+  top: 60px;
+  font-size: 33px;
+}
+
+/* ---------- 1: the prompt ---------- */
+.qf .qf-prompt {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 44px 56px 44px 60px;
+}
+.qf .qf-prompt-label {
+  color: var(--ql-ink-3);
+  font-size: 30px;
+}
+.qf .qf-prompt p {
+  flex: 1;
+  margin: 20px 0 0;
+  font-size: 49px;
+  font-weight: 500;
+  line-height: 1.36;
+  letter-spacing: -0.028em;
+}
+.qf .qf-prompt-tall {
+  padding: 40px 40px 40px 46px;
+}
+.qf .qf-prompt-tall .qf-prompt-label {
+  font-size: 36px;
+}
+.qf .qf-prompt-tall p {
+  font-size: 48px;
+  line-height: 1.3;
+}
+.qf .qf-prompt-foot {
+  display: flex;
+  justify-content: space-between;
+}
+.qf .qf-prompt-foot path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.qf .qf-understood {
+  background: linear-gradient(var(--c), var(--c)) 0 96% / 0 0.13em no-repeat;
+  padding-bottom: 0.04em;
+}
+.qf .qf-thread {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.qf .qf-knot {
+  fill: var(--ql-paper);
+  stroke: var(--c);
+  stroke-width: 7;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.qf .qf-note {
+  position: absolute;
+  width: 330px;
+  margin: 30px 0 0 -165px;
+  text-align: center;
+  font-size: 33px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.qf .qf-note-above {
+  margin-top: -78px;
+}
+.qf .qf-note-tall {
+  width: 440px;
+  margin: -25px 0 0 32px;
+  text-align: left;
+  font-size: 37px;
+}
+
+/* ---------- 2: the documents ---------- */
+.qf .qf-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 28px 24px 22px;
+  border: 1.5px solid var(--ql-rule);
+  border-top: 9px solid var(--c);
+  border-radius: 16px;
+  background: var(--ql-paper);
+  box-shadow: 0 46px 60px -36px color-mix(in srgb, var(--ql-indigo) 44%, transparent);
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+.qf .qf-card svg {
+  overflow: visible;
+}
+.qf .qf-card-tall {
+  padding: 20px 22px 18px;
+  font-size: 34px;
+  line-height: 1.12;
+}
+.qf .qf-card .f-text {
+  fill: var(--ql-ink-2);
+  font: 400 22px var(--ql-font-sans);
+}
+.qf .qf-card .f-big,
+.qf .qf-card .r-big {
+  font: 600 116px var(--ql-font-sans);
+  letter-spacing: -0.05em;
+  fill: var(--ql-ink);
+}
+.qf .qf-card .f-dot {
+  fill: color-mix(in srgb, var(--c) 78%, var(--ql-paper));
+}
+.qf .qf-card .f-bar {
+  fill: color-mix(in srgb, var(--ql-ink) 62%, var(--ql-paper));
+}
+.qf .qf-card .f-on {
+  fill: var(--c);
+}
+.qf .qf-card .f-off {
+  fill: var(--ql-rule-2);
+}
+.qf .qf-card .f-sheet {
+  fill: var(--ql-paper);
+  stroke: var(--ql-rule-2);
+  stroke-width: 2;
+}
+.qf .qf-card-twin {
+  border: 2.5px dashed color-mix(in srgb, var(--c) 60%, transparent);
+  border-top-width: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: color-mix(in oklab, var(--c) 70%, var(--ql-ink));
+}
+.qf .qf-card .r-line {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 1.8;
+  stroke-opacity: 0.55;
+}
+.qf .qf-card .r-node {
+  fill: var(--ql-night);
+  stroke: var(--c);
+  stroke-width: 3;
+}
+.qf .qf-card .r-dot {
+  fill: var(--c);
+}
+.qf .qf-card .r-big {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 2.5;
+}
+.qf .qf-found {
+  position: absolute;
+  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.qf .qf-send {
+  position: absolute;
+  z-index: 30;
+  translate: -50% -50%;
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  font-size: 32px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.qf .qf-send .qf-btn {
+  padding: 0 48px;
+}
+.qf .qf-send-tall {
+  display: grid;
+  justify-items: center;
+  gap: 22px;
+  font-size: 36px;
+}
+.qf .qf-send-tall .qf-btn {
+  height: 96px;
+  padding: 0 64px;
+  font-size: 40px;
+}
+.qf .qf-glass {
+  left: 0;
+  top: 0;
+  filter: drop-shadow(0 40px 46px color-mix(in srgb, var(--ql-indigo) 34%, transparent));
+}
+.qf .qf-glass svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- 3: the plan, inside the twin ---------- */
+.qf .qf-axis {
+  fill: none;
+  stroke: var(--ql-blue);
+  stroke-width: 5;
+  stroke-linejoin: round;
+}
+.qf .qf-axis-tick {
+  stroke: var(--ql-blue);
+  stroke-width: 3;
+}
+.qf .qf-axis-text {
+  fill: var(--ql-ink-2);
+  font: 500 27px var(--ql-font-sans);
+}
+.qf .qf-done-line {
+  stroke: var(--ql-indigo);
+  stroke-opacity: 0.4;
+  stroke-width: 2;
+  stroke-dasharray: 5 8;
+}
+.qf .qf-run {
+  fill: none;
+  stroke-width: 3.2;
+  stroke-linejoin: round;
+}
+.qf .qf-verdict {
+  stroke: var(--ql-ink);
+  stroke-width: 4;
+}
+.qf .qf-verdict-knot {
+  fill: var(--ql-paper);
+  stroke: var(--ql-ink);
+  stroke-width: 5;
+}
+.qf .qf-branch,
+.qf .qf-branch-pulse {
+  fill: none;
+  stroke: var(--c, var(--ql-blue));
+  stroke-width: 3.2;
+  stroke-linejoin: round;
+}
+.qf .qf-trunk {
+  stroke-width: 4.2;
+}
+.qf .qf-branch-pulse {
+  stroke: var(--ql-paper);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.qf .qf-tree-node {
+  fill: var(--ql-paper);
+  stroke: var(--c);
+  stroke-width: 2.9;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.qf .qf-part {
+  position: absolute;
+  translate: 0 -50%;
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.qf .qf-part-left {
+  translate: -100% -50%;
+  text-align: right;
+}
+.qf .qf-part-top {
+  translate: -50% -100%;
+  text-align: center;
+}
+.qf .qf-part-tall {
+  font-size: 37px;
+  white-space: normal;
+  max-width: 262px;
+  width: max-content;
+}
+.qf .qf-runs,
+.qf .qf-likely {
+  font-size: 30px;
+  color: var(--ql-ink-2);
+  white-space: nowrap;
+}
+.qf .qf-runs b,
+.qf .qf-likely b {
+  color: var(--ql-ink);
+  font-size: 48px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  margin-right: 0.12em;
+}
+
+/* ---------- 4: the report ---------- */
+.qf .qf-page {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 40px 56px 40px;
+}
+.qf .qf-page-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 22px;
+  border-bottom: 1.5px solid var(--ql-rule);
+}
+.qf .qf-page-head b {
+  font-size: 50px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.qf .qf-page-head span {
+  color: var(--ql-ink-3);
+  font-size: 30px;
+}
+.qf .qf-page-body {
+  display: grid;
+  padding-top: 18px;
+  grid-template-columns: 950px minmax(0, 1fr);
+  gap: 68px;
+  align-items: center;
+}
+.qf .qf-figures {
+  display: grid;
+  gap: 40px;
+}
+.qf .qf-figure {
+  display: grid;
+  gap: 2px;
+}
+.qf .qf-figure span {
+  color: var(--ql-ink-2);
+  font-size: 30px;
+}
+.qf .qf-figure b {
+  font-size: 88px;
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+.qf .qf-figure small {
+  color: var(--ql-ink-3);
+  font-size: 27px;
+}
+.qf .qf-page-foot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 76px;
+}
+.qf .qf-page-foot > .qf-soft {
+  font-size: 32px;
+}
+/* As wide as the figures above it, so that both start on one line. */
+.qf .qf-page:not(.qf-page-tall) .qf-page-foot .qf-btn {
+  width: 416px;
+  padding: 0;
+}
+.qf .qf-page:not(.qf-page-tall) .qf-figures {
+  margin-top: -30px;
+}
+.qf .qf-paid {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.qf .qf-page-tall {
+  padding: 34px 46px 36px;
+}
+.qf .qf-page-tall .qf-page-head b {
+  font-size: 54px;
+}
+.qf .qf-page-tall .qf-page-head span {
+  font-size: 36px;
+}
+.qf .qf-page-tall .qf-page-body {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  align-content: space-evenly;
+}
+.qf .qf-page-tall .qf-figures {
+  grid-template-columns: 1fr 1.24fr;
+  gap: 24px;
+}
+.qf .qf-figure-tall span {
+  font-size: 34px;
+}
+.qf .qf-figure-tall b {
+  font-size: 92px;
+}
+.qf .qf-figure-tall small {
+  font-size: 30px;
+  letter-spacing: -0.02em;
+}
+.qf .qf-page-tall .qf-page-foot {
+  align-items: stretch;
+}
+/* The narration says the same line at this moment, and the page is short of room. */
+.qf .qf-page-tall .qf-page-foot > .qf-soft {
+  display: none;
+}
+.qf .qf-page-tall .qf-paid {
+  inset: 0;
+  justify-content: center;
+  font-size: 42px;
+}
+.qf .qf-page-tall .qf-btn {
+  height: 92px;
+  font-size: 40px;
+}
+.qf .qf-page-tall .qf-page-foot .qf-btn {
+  flex: 1;
+}
+.qf .qf-pay {
+  position: absolute;
+  z-index: 30;
+  width: 650px;
+  height: 408px;
+  border-radius: 34px;
+  padding: 46px 48px;
+  background: linear-gradient(118deg, var(--ql-cyan), var(--ql-blue) 28%, var(--ql-indigo) 58%, var(--ql-violet) 82%, var(--ql-magenta));
+  color: var(--ql-on-color);
+  box-shadow: 0 70px 90px -40px color-mix(in srgb, var(--ql-indigo-ink) 70%, transparent);
+}
+.qf .qf-pay-chip {
+  display: block;
+  width: 84px;
+  height: 62px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--ql-paper) 82%, transparent);
+}
+.qf .qf-pay-number {
+  position: absolute;
+  left: 48px;
+  right: 48px;
+  top: 190px;
+  display: flex;
+  justify-content: space-between;
+  font: 500 50px/1.2 var(--ql-font-mono);
+  letter-spacing: 0.04em;
+  white-space: pre;
+}
+.qf .qf-pay-name {
+  position: absolute;
+  left: 48px;
+  bottom: 42px;
+  font-size: 34px;
+  font-weight: 500;
+}
+
+/* ---------- 5: the first night ---------- */
+.qf .qb-ground {
+  fill: color-mix(in oklab, var(--ql-indigo) 24%, transparent);
+  stroke: color-mix(in oklab, var(--ql-paper) 74%, var(--ql-indigo));
+  stroke-width: 2.5;
+  stroke-dasharray: 9 8;
+}
+.qf .qb-slab polygon {
+  fill: color-mix(in oklab, var(--c) 30%, var(--ql-ink));
+  stroke: color-mix(in oklab, var(--c) 78%, var(--ql-paper));
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+.qf .qb-slab [data-face="0"] {
+  fill: color-mix(in oklab, var(--c) 46%, var(--ql-ink));
+}
+.qf .qb-slab [data-face="1"] {
+  fill: color-mix(in oklab, var(--c) 58%, var(--ql-ink));
+}
+.qf .qb-plan {
+  fill: none;
+  stroke: color-mix(in oklab, var(--c) 60%, var(--ql-paper));
+  stroke-width: 1.6;
+  stroke-dasharray: 5 5;
+}
+.qf .qb-block [data-face="0"] {
+  fill: color-mix(in oklab, var(--c) 72%, var(--ql-ink));
+}
+.qf .qb-block [data-face="1"] {
+  fill: var(--c);
+}
+.qf .qb-block [data-face="2"] {
+  fill: color-mix(in oklab, var(--c) 52%, var(--ql-paper));
+}
+.qf .qb-beam {
+  stroke: var(--ql-paper);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.qf .qb-mark {
+  fill: none;
+  stroke: var(--ql-ink);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* What the picture shows, in words: over the four names, and at the edge of the ground they stand on. */
+.qf .qb-names p {
+  position: absolute;
+  margin: 0;
+  color: var(--ql-paper);
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.qf .qb-names small {
+  display: block;
+  margin-top: 4px;
+  color: color-mix(in oklab, var(--ql-paper) 78%, var(--ql-indigo));
+  font-size: 27px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+.qf .qb-kept {
+  left: 1466px;
+  top: 158px;
+}
+.qf .qb-tenant {
+  left: 1466px;
+  top: 690px;
+  width: 400px;
+}
+/* From the edge of the ground to its name. */
+.qf .qb-tenant::before {
+  content: "";
+  position: absolute;
+  left: -188px;
+  top: 20px;
+  width: 172px;
+  border-top: 3px dashed color-mix(in oklab, var(--ql-paper) 74%, var(--ql-indigo));
+}
+.qf .qb-names-tall small {
+  display: none;
+}
+.qf .qb-names-tall p {
+  font-size: 36px;
+}
+.qf .qb-names-tall .qb-kept {
+  left: auto;
+  right: 40px;
+  top: 172px;
+}
+.qf .qb-names-tall .qb-tenant {
+  left: 700px;
+  top: 736px;
+  width: 340px;
+}
+.qf .qb-names-tall .qb-tenant::before {
+  left: -164px;
+  width: 148px;
+}
+.qf .qb-label {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  translate: 0 -50%;
+  color: var(--ql-paper);
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.qf .qb-label::before {
+  content: "";
+  width: 74px;
+  height: 3px;
+  background: color-mix(in oklab, var(--c) 70%, var(--ql-paper));
+}
+.qf .qb-label-tall {
+  font-size: 36px;
+}
+.qf .qb-label-tall::before {
+  width: 26px;
+}
+.qf .qb-log {
+  position: absolute;
+  left: 120px;
+  top: 268px;
+  width: 460px;
+  color: var(--ql-paper);
+}
+.qf .qb-log b {
+  display: block;
+  font: 500 112px/1 var(--ql-font-mono);
+  letter-spacing: -0.07em;
+}
+.qf .qb-count {
+  display: block;
+  margin-top: 14px;
+  color: color-mix(in oklab, var(--ql-paper) 72%, var(--ql-indigo));
+  font-size: 30px;
+}
+.qf .qb-lines {
+  position: relative;
+  margin-top: 40px;
+}
+.qf .qb-lines p {
+  position: absolute;
+  margin: 0;
+  font-size: 32px;
+  white-space: nowrap;
+}
+.qf .qb-log-tall {
+  left: 48px;
+  top: 846px;
+  width: 960px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 34px;
+}
+.qf .qb-log-tall b {
+  font-size: 98px;
+}
+.qf .qb-log-tall .qb-count {
+  margin: 0;
+  font-size: 38px;
+}
+.qf .qb-log-tall .qb-lines {
+  grid-column: 1 / -1;
+  margin-top: 16px;
+}
+.qf .qb-log-tall .qb-lines p {
+  font-size: 38px;
+}
+
+/* ---------- 6: the daily page ---------- */
+.qf .qm-page {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.qf .qm-page .qf-page-head {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 26px;
+  height: 92px;
+}
+.qf .qm-page .qm-day {
+  color: var(--ql-ink-2);
+  font-size: 34px;
+}
+.qf .qm-day i {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.qf .qm-open {
+  margin-left: auto;
+}
+.qf .qf-page-head .qm-open {
+  color: var(--ql-on-color);
+}
+.qf .qm-body {
+  display: grid;
+  grid-template-columns: 446px minmax(0, 1fr);
+  gap: 78px;
+  padding-top: 14px;
+}
+.qf .qm-left {
+  position: relative;
+}
+.qf .qm-done h4 {
+  margin: 0 0 10px;
+  color: var(--ql-ink-3);
+  font-size: 28px;
+  font-weight: 500;
+}
+.qf .qm-done p {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  height: 0;
+  padding: 22px 0;
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.qf .qm-cost {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: baseline;
+  gap: 10px 22px;
+  margin-top: 14px;
+  color: var(--ql-ink-2);
+  font-size: 30px;
+}
+.qf .qm-cost b {
+  color: var(--ql-ink);
+  font-size: 62px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+.qf .qm-cost > i {
+  grid-column: 1 / -1;
+  display: block;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--ql-rule);
+}
+.qf .qm-cost > i > i {
+  display: block;
+  height: 100%;
+  border-radius: 7px;
+  background: linear-gradient(90deg, var(--ql-cyan), var(--ql-blue));
+}
+.qf .qm-page-tall .qm-body {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  align-content: start;
+}
+.qf .qm-page-tall .qm-left {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 40px;
+  height: 268px;
+}
+.qf .qm-page-tall .qm-done p {
+  align-items: center;
+  height: auto;
+  padding: 5px 0;
+  font-size: 34px;
+  line-height: 1.1;
+}
+.qf .qm-page-tall .qm-done h4 {
+  font-size: 32px;
+  margin-bottom: 4px;
+}
+.qf .qm-page-tall .qm-cost {
+  font-size: 35px;
+  margin-top: 4px;
+}
+.qf .qm-page-tall .qm-cost b {
+  font-size: 68px;
+}
+.qf .qm-page-tall .qf-btn {
+  height: 78px;
+  font-size: 38px;
+}
+
+/* ---------- the example product's window ---------- */
+.qf .qf-app {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  border: 2px solid var(--ql-rule-2);
+  border-radius: 24px;
+  background: var(--ql-paper);
+  box-shadow:
+    0 70px 100px -56px color-mix(in srgb, var(--ql-indigo) 50%, transparent),
+    0 12px 30px -10px color-mix(in srgb, var(--ql-ink) 14%, transparent);
+  transform-origin: 0 0;
+}
+.qf .qf-app-bar {
+  position: relative;
+  border-bottom: 1px solid var(--ql-rule);
+}
+.qf .qf-app-bar span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 24px;
+  color: var(--ql-ink-3);
+  font-size: 22px;
+}
+.qf .qf-app-address i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ql-rule-2);
+}
+.qf .qf-app-address i:last-of-type {
+  margin-right: 16px;
+}
+/* The same head as the live screen under the film. */
+.qf .qf-app-bar .qf-app-page {
+  gap: 22px;
+  padding: 0 18px 0 34px;
+  color: var(--ql-ink-2);
+  font-size: 38px;
+}
+.qf .qf-app-page b {
+  color: var(--ql-ink);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.qf .qf-app-page em {
+  padding: 12px 26px;
+  border-radius: 14px;
+  font-style: normal;
+}
+.qf .qf-app-page em:first-of-type {
+  margin-left: auto;
+  background: var(--ql-night);
+  color: var(--ql-ink);
+  font-weight: 600;
+}
+.qf .qf-app-screen {
+  position: relative;
+  overflow: hidden;
+}
+
+/* ---------- 7: notes on the screenshot, and a larger change ---------- */
+.qf .qf-app[data-hot] .desk [data-part] {
+  outline: 4px solid transparent;
+}
+.qf .qf-app[data-hot="answer"] .desk [data-part="answer"],
+.qf .qf-app[data-hot="slides"] .desk [data-part="slides"] {
+  outline-color: var(--ql-magenta);
+  outline-offset: 6px;
+  background-color: color-mix(in srgb, var(--ql-magenta) 7%, var(--ql-paper));
+  border-radius: 14px;
+}
+.qf .qf-app[data-hot="slides"] .desk [data-part="slides"] {
+  outline-offset: -8px;
+}
+.qf .qn-marker {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 66px;
+  height: 66px;
+  border: 5px solid var(--ql-paper);
+  border-radius: 50%;
+  background: var(--ql-magenta-ink);
+  color: var(--ql-on-color);
+  font-size: 32px;
+  font-weight: 600;
+  box-shadow: 0 10px 20px -8px color-mix(in srgb, var(--ql-ink) 50%, transparent);
+}
+.qf .qn-marker-inline {
+  position: static;
+  display: inline-grid;
+  width: 48px;
+  height: 48px;
+  margin-right: 10px;
+  border: 0;
+  font-size: 26px;
+  box-shadow: none;
+}
+.qf .qn-card .qn-about {
+  display: flex;
+  align-items: center;
+}
+.qf .qn-panel {
+  overflow: hidden;
+}
+.qf .qn-card {
+  position: absolute;
+  inset: 0;
+  padding: 40px 40px;
+}
+.qf .qn-card h4,
+.qf .qn-replan h4 {
+  margin: 0;
+  font-size: 38px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.qf .qn-empty {
+  margin: 0;
+  color: var(--ql-ink-3);
+  font-size: 36px;
+  line-height: 1.25;
+}
+.qf .qn-field {
+  min-height: 154px;
+  margin: 22px 0 22px;
+  padding: 20px 24px;
+  border: 2.5px solid var(--ql-rule-2);
+  border-radius: 18px;
+  font-size: 34px;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+.qf .qn-send {
+  float: right;
+}
+.qf .qn-steps {
+  display: grid;
+  gap: 16px;
+  font-size: 32px;
+  font-weight: 500;
+}
+.qf .qn-steps span {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.qf .qn-steps i {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.qf .qn-quote {
+  margin: 14px 0 34px;
+  color: var(--ql-ink-3);
+  font-size: 29px;
+  line-height: 1.3;
+}
+.qf .qn-numbers {
+  display: grid;
+  gap: 28px;
+}
+.qf .qn-numbers div {
+  display: grid;
+}
+.qf .qn-numbers span {
+  color: var(--ql-ink-2);
+  font-size: 29px;
+}
+.qf .qn-numbers b {
+  font-size: 74px;
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+.qf .qn-numbers small {
+  color: var(--ql-ink-3);
+  font-size: 27px;
+}
+.qf .qn-choice {
+  position: absolute;
+  left: 40px;
+  right: 40px;
+  bottom: 34px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.qf .qn-choice .qf-btn {
+  flex: 1;
+  padding: 0 10px;
+  font-size: 29px;
+}
+.qf .qn-agreed {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 76px;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.qf .qn-replan {
+  padding: 38px 50px;
+}
+.qf .qn-replan h4 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 14px;
+}
+.qf .qn-replan h4 span {
+  color: var(--ql-ink-3);
+  font-size: 29px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.qf .qn-panel-tall .qn-card {
+  padding: 22px 38px;
+}
+.qf .qn-panel-tall .qn-card h4 {
+  font-size: 42px;
+}
+.qf .qn-panel-tall .qn-empty {
+  font-size: 46px;
+}
+.qf .qn-panel-tall .qn-field {
+  min-height: 112px;
+  margin: 12px 0;
+  padding: 14px 22px;
+  font-size: 38px;
+  line-height: 1.22;
+}
+.qf .qn-panel-tall .qf-btn {
+  height: 76px;
+  font-size: 38px;
+}
+.qf .qn-panel-tall .qn-steps {
+  display: flex;
+  justify-content: space-between;
+  font-size: 36px;
+  padding-top: 12px;
+}
+.qf .qn-panel-tall .qn-steps span {
+  gap: 12px;
+}
+.qf .qn-panel-tall .qn-quote {
+  display: none;
+}
+.qf .qn-panel-tall .qn-numbers {
+  grid-template-columns: 1fr 1fr;
+  margin-top: 8px;
+}
+.qf .qn-panel-tall .qn-numbers b {
+  font-size: 78px;
+  line-height: 1.02;
+}
+.qf .qn-panel-tall :is(.qn-numbers span, .qn-numbers small) {
+  font-size: 33px;
+}
+.qf .qn-panel-tall .qn-choice {
+  left: 38px;
+  right: 38px;
+  bottom: 24px;
+}
+.qf .qn-panel-tall .qn-agreed {
+  font-size: 40px;
+}
+.qf-tall .qn-replan {
+  padding: 28px 42px;
+}
+.qf-tall .qn-replan h4 {
+  margin-bottom: 4px;
+}
+.qf .qn-replan h4 {
+  font-size: 42px;
+}
+.qf .qn-end {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  place-content: center;
+  align-items: center;
+  gap: 90px;
+  padding-bottom: 250px;
+}
+.qf .qn-end-mark {
+  width: 360px;
+}
+.qf .qn-end-mark svg {
+  display: block;
+  overflow: visible;
+}
+.qf .qn-end p {
+  margin: 0;
+  font-size: 196px;
+  font-weight: 600;
+  line-height: 0.98;
+  letter-spacing: -0.052em;
+}
+.qf .qn-end-tall {
+  grid-template-columns: auto;
+  justify-items: center;
+  gap: 50px;
+  padding-bottom: 300px;
+  text-align: center;
+}
+.qf .qn-end :is(.q-ring, .q-branch) {
+  fill: none;
+}
+.qf .qn-end .q-branch {
+  stroke: var(--c, var(--ql-blue));
+  stroke-width: 3.6;
+  stroke-linejoin: round;
+}
+.qf .qn-end .q-trunk {
+  stroke: var(--ql-blue);
+  stroke-width: 5;
+}
+.qf .qn-end .q-node {
+  fill: var(--ql-paper);
+  stroke: var(--c);
+  stroke-width: 3.2;
+}

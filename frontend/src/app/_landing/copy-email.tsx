@@ -43,7 +43,7 @@ export function CopyEmail() {
           <button className="ql-btn ql-btn-plain" type="button" onClick={copy}>
             Copy address
           </button>
-          <a className="ql-btn ql-btn-primary" href={contactMailto("A project for Qontinui")}>
+          <a className="ql-btn ql-btn-plain" href={contactMailto("A project for Qontinui")}>
             Write an email
           </a>
         </span>

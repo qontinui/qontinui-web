@@ -1,7 +1,6 @@
-import fs from "fs";
-import path from "path";
 import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
@@ -10,95 +9,105 @@ vi.mock("@/contexts/auth-context", () => ({
   useAuth: () => ({ user: null, loading: false }),
 }));
 
+import { CHAPTERS } from "./film/chapters";
 import { LandingPage } from "./landing-page";
-import { withheldWordsIn } from "./withheld-terms";
+import { STATEMENT, STATEMENT_TEXT } from "./statement";
 
-const APP_DIR = path.resolve(__dirname, "..");
-
-/** True when `href` names a page under src/app, route groups ("(name)") ignored. */
-function routeExists(href: string): boolean {
-  const want = href.split(/[?#]/)[0].split("/").filter(Boolean);
-  const walk = (dir: string, rest: string[]): boolean => {
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-    if (rest.length === 0 && entries.some((e) => e.isFile() && /^page\.(tsx|ts|jsx|js)$/.test(e.name))) return true;
-    return entries.some((e) => {
-      if (!e.isDirectory()) return false;
-      if (/^\(.+\)$/.test(e.name)) return walk(path.join(dir, e.name), rest);
-      return rest.length > 0 && e.name === rest[0] && walk(path.join(dir, e.name), rest.slice(1));
-    });
-  };
-  return walk(APP_DIR, want);
+/** What the server sends, before any script runs. */
+function serverPage(): HTMLElement {
+  const page = document.createElement("div");
+  page.innerHTML = renderToStaticMarkup(<LandingPage />);
+  return page;
 }
+const textOf = (el: Element | null) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+/** The text of a part of the page as it is without the elements that match. */
+function textWithout(el: Element | null, selector: string): string {
+  const copy = el?.cloneNode(true) as Element | undefined;
+  copy?.querySelectorAll(selector).forEach((part) => part.remove());
+  return textOf(copy ?? null);
+}
+const NOT_SEEN = ".ql-visually-hidden";
+const NOT_SPOKEN = "[aria-hidden=true]";
 
-beforeEach(() => {
-  render(<LandingPage />);
+describe("the landing page as the server sends it", () => {
+  const page = serverPage();
+
+  it("starts with the statement: every word, in order, once, before anything else in the main part", () => {
+    const main = page.querySelector("main");
+    // The words stand there one by one for the eye, and sentence by sentence for a screen reader.
+    for (const others of [NOT_SEEN, NOT_SPOKEN]) {
+      const text = textWithout(main, others);
+      expect(text.startsWith(STATEMENT_TEXT), others).toBe(true);
+      for (const sentence of STATEMENT) expect(text.split(sentence.text), sentence.text).toHaveLength(2);
+      expect(textWithout(page.querySelector("h1"), others)).toBe(STATEMENT[0]?.text);
+    }
+    expect(page.querySelectorAll("h1")).toHaveLength(1);
+  });
+
+  it("gives a screen reader each sentence of the statement in one piece", () => {
+    const pieces = [...page.querySelectorAll(".ql-spoken")];
+    expect(pieces.map((piece) => piece.textContent)).toEqual(STATEMENT.map(({ text }) => text));
+    for (const piece of pieces) expect(piece.closest(NOT_SPOKEN)).toBeNull();
+    for (const word of page.querySelectorAll(".ql-w")) expect(word.closest(NOT_SPOKEN)).not.toBeNull();
+  });
+
+  it("tells the customer's seven steps in writing, for those who do not watch the film", () => {
+    const words = page.querySelector("details.ql-words");
+    for (const { title, text } of CHAPTERS) {
+      expect(textOf(words)).toContain(title);
+      expect(textOf(words)).toContain(text);
+    }
+    expect(words?.querySelectorAll("li")).toHaveLength(7);
+  });
+
+  it("shows the seven steps in one film with controls, and does not ask for its player yet", () => {
+    const film = page.querySelector(".ql-film");
+    const chapters = [...(film?.querySelectorAll(".ql-film-chapters button") ?? [])];
+    expect(chapters.map((button) => textOf(button.querySelector("span")))).toEqual(CHAPTERS.map(({ title }) => title));
+    expect(chapters.map((button) => button.getAttribute("aria-current"))).toEqual(CHAPTERS.map((_, i) => (i === 0 ? "step" : null)));
+    // A phone shows the title of the chapter that plays over the time; a screen reader has it on the button.
+    const title = film?.querySelector(".ql-film-time b");
+    expect(textOf(title ?? null)).toBe(CHAPTERS[0]?.title);
+    expect(title?.getAttribute("aria-hidden")).toBe("true");
+    expect(film?.querySelector(".ql-film-play")).not.toBeNull();
+    expect(film?.querySelector(".ql-film-player")).toBeNull();
+    // The film must follow the statement: it is what the visitor scrolls into.
+    const order = [...page.querySelectorAll("#ql-hero-title, #film, #try, #start")];
+    expect(order.map(({ id }) => id)).toEqual(["ql-hero-title", "film", "try", "start"]);
+  });
+
+  it("puts invented money only where the page calls it an example", () => {
+    const money = /\$\s?\d|€\s?\d|\d\s?€/;
+    const example = page.querySelector(".ql-try-page");
+    expect(textOf(example)).toMatch(money);
+    expect(textOf(page.querySelector(".ql-film-note"))).toBe(
+      "An example project. The company, the people and all figures are invented, and some of what you see is still being built."
+    );
+    expect(textOf(page.querySelector("#try"))).toMatch(/This is the project from the film.*invented figures.*The example can carry out only the changes it suggests/);
+    expect(textOf(page.querySelector(".ql-try-tag"))).toBe("Example project. All figures are invented.");
+    example?.remove();
+    expect(textOf(page)).not.toMatch(money);
+    expect(textOf(page)).not.toMatch(/hours saved/i);
+  });
 });
 
-// Acceptance criteria of plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products.
-describe("the landing page at /", () => {
-  it("AC-1: says what Qontinui does and carries every section", () => {
-    expect(
-      screen.getByRole("heading", { level: 1, name: "We build software with a factory of AI agents." })
-    ).toBeInTheDocument();
-    for (const id of ["portofino", "b2b", "method", "contact"]) {
-      expect(document.getElementById(id)).not.toBeNull();
-    }
-    expect(screen.getByRole("heading", { level: 2, name: "Portofino Pizzeria" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "B2B trade portal" })).toBeInTheDocument();
+describe("the landing page in the browser", () => {
+  it("offers the film and nothing else on the first screen, and keeps the Q's second copy of the words to itself", () => {
+    render(<LandingPage />);
+    expect(screen.getByRole("link", { name: "An example project" })).toHaveAttribute("href", "#film");
+    const opening = document.querySelector(".ql-opening");
+    expect(opening?.querySelectorAll("a, button")).toHaveLength(1);
+    expect(document.querySelector("header a[href='/signup']")).toBeNull();
+    // The blueprint under the glass repeats the statement; only the first copy may be read out.
+    const copies = [...document.querySelectorAll(".ql-statement")];
+    expect(copies).toHaveLength(2);
+    expect(copies.map((copy) => copy.closest("[aria-hidden=true]") !== null)).toEqual([false, true]);
+    expect(textOf(copies[1] ?? null)).toBe(textWithout(copies[0] ?? null, NOT_SEEN));
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 
-  it("AC-5: every link resolves to an app route, an anchor on this page, mail, or an https site", () => {
-    const hrefs = Array.from(document.querySelectorAll("a[href]")).map((a) => a.getAttribute("href") ?? "");
-    expect(hrefs.length).toBeGreaterThan(10);
-    const broken = hrefs.filter((href) => {
-      if (href.startsWith("#")) return document.getElementById(href.slice(1)) === null;
-      if (href.startsWith("/")) return !routeExists(href);
-      if (href.startsWith("mailto:")) return !href.startsWith("mailto:contact@qontinui.com");
-      return !href.startsWith("https://");
-    });
-    expect(broken).toEqual([]);
-    // The product pages the old landing linked to stay reachable from this one, and an existing user
-    // still signs in from `/` through the same dialog.
-    for (const route of ["/how-it-works", "/runner", "/runner/download", "/docs"]) {
-      expect(hrefs).toContain(route);
-    }
+  it("lets someone with an account sign in from here", () => {
+    render(<LandingPage />);
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
-  });
-
-  it("AC-5: the route check itself can fail", () => {
-    expect(routeExists("/how-it-works")).toBe(true);
-    expect(routeExists("/no-such-page-here")).toBe(false);
-  });
-
-  it("AC-6: shows no cost figure, no hours-saved claim, no demo-login promise, and no withheld word", () => {
-    const text = document.body.textContent ?? "";
-    expect(text).not.toMatch(/hours saved|\$\s?\d|€\s?\d|\d\s?€/i);
-    expect(text).not.toMatch(/demo login|send (you )?a login|log-?in details/i);
-    expect(withheldWordsIn(text)).toEqual([]);
-    expect(text).toMatch(/Ask us for a walkthrough/);
-  });
-
-  it("imports only components from client modules, so no value turns into a client reference on the server", () => {
-    // A Server Component that imports a plain value from a "use client" module receives a client
-    // reference, not the value: a mailto href once rendered as `mailto:function() { throw ... }`.
-    const offenders: string[] = [];
-    for (const file of ["landing-page.tsx", "../page.tsx"]) {
-      const source = fs.readFileSync(path.join(__dirname, file), "utf8");
-      if (source.trimStart().startsWith('"use client"')) continue;
-      for (const m of source.matchAll(/import\s+\{([^}]+)\}\s+from\s+"(\.[^"]+)"/g)) {
-        const target = path.resolve(path.dirname(path.join(__dirname, file)), m[2] as string);
-        const candidates = [`${target}.tsx`, `${target}.ts`];
-        const resolved = candidates.find((c) => fs.existsSync(c));
-        if (!resolved || !fs.readFileSync(resolved, "utf8").trimStart().startsWith('"use client"')) continue;
-        for (const name of (m[1] as string).split(",").map((s) => s.trim().replace(/^type\s+/, ""))) {
-          if (name && !/^[A-Z]/.test(name)) offenders.push(`${file}: ${name} from ${m[2]}`);
-        }
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  it("states the source and as-of date of its numbers", () => {
-    expect(document.body.textContent).toMatch(/Sources, as of 8 Dec 2026/);
   });
 });

@@ -496,6 +496,12 @@ async def _job_clipboard_cleanup() -> Any:
     return await cleanup_expired_clipboard()
 
 
+async def _job_project_proposal_notice() -> Any:
+    from app.services.project_proposal_notice import notify_team_of_waiting_proposals
+
+    return await notify_team_of_waiting_proposals()
+
+
 async def _job_client_telemetry_prune() -> Any:
     from app.services.client_telemetry_store import run_client_telemetry_prune
 
@@ -824,6 +830,21 @@ def install_default_tasks(service: SchedulerService) -> None:
             name="followup_reconcile",
             coro=_job_followup_reconcile,
             interval_seconds=900.0,
+            run_at_boot=True,
+        )
+    )
+
+    # Project proposals from the public sign-up page whose own email to the team
+    # did not go out (the send failed, the hourly bound was reached, or the
+    # process ended first): one email with all of them, at most once an hour.
+    # At :42 so it shares no tick with the sweeps above. run_at_boot because
+    # this backend redeploys more often than some cadences fire. Kill switch:
+    # QONTINUI_SCHEDULER_PROJECT_PROPOSAL_NOTICE_ENABLED=0.
+    service.register(
+        ScheduledTask(
+            name="project_proposal_notice",
+            coro=_job_project_proposal_notice,
+            cron="42 * * * *",
             run_at_boot=True,
         )
     )

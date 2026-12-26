@@ -9,12 +9,14 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { colors } from "@qontinui/design-tokens";
+import { STATEMENT } from "@/app/_landing/statement";
 import { cardRoutes } from "@/test/social-card-routes";
 import {
   renderSocialCard,
+  SOCIAL_CARD_COLORS,
   SOCIAL_CARD_CONTENT_TYPE,
   SOCIAL_CARD_INPUT_FILES,
+  SOCIAL_CARD_SENTENCE,
   SOCIAL_CARD_SIZE,
 } from "./social-card";
 
@@ -40,7 +42,7 @@ function cardInputsDigest(): string {
   for (const file of SOCIAL_CARD_INPUT_FILES) {
     hash.update(readFileSync(join(FRONTEND, file)));
   }
-  hash.update(JSON.stringify(colors));
+  hash.update(JSON.stringify(SOCIAL_CARD_COLORS));
   return hash.digest("hex").slice(0, 16);
 }
 
@@ -65,6 +67,10 @@ describe("renderSocialCard", () => {
 
     expect(res.headers.get("content-type")).toBe(SOCIAL_CARD_CONTENT_TYPE);
     expect(pngDimensions(bytes)).toEqual({ ...SOCIAL_CARD_SIZE });
+  });
+
+  it("opens like the landing page: with the statement's first sentence", () => {
+    expect(SOCIAL_CARD_SENTENCE).toBe(STATEMENT[0]?.text);
   });
 
   // Next names a card route `…?<hash of the route file's source>`. A new

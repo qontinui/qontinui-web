@@ -1,0 +1,18 @@
+{{ waiting }} project proposal{{ "" if waiting == 1 else "s" }} from the public sign-up page had no email of
+{{ "its" if waiting == 1 else "their" }} own yet.{% if waiting > proposals|length %} This email holds the oldest {{ proposals|length }}; the rest follow in
+the next hours.{% endif %}
+
+Nobody has checked who wrote them or whether the addresses are theirs. The
+proposals are in their words.
+{% for item in proposals %}
+
+=== {{ loop.index }} of {{ proposals|length }} ===
+
+Reference: {{ item.reference }}
+Received: {{ item.received_at }}
+Name: {{ item.name }}
+Email: {{ item.email }}
+Company: {{ item.company or "not given" }}
+
+{{ item.proposal }}
+{% endfor %}

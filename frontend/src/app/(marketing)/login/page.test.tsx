@@ -61,6 +61,16 @@ describe("/login — an already signed-in visitor", () => {
   );
 });
 
+describe("/login — someone without an account", () => {
+  it("is sent to our own sign-up page, not to an address nobody reads", () => {
+    render(<LoginPage />);
+    expect(
+      screen.getByRole("link", { name: "Send us a project proposal" })
+    ).toHaveAttribute("href", "/signup");
+    expect(document.querySelector("a[href^='mailto:']")).toBeNull();
+  });
+});
+
 describe("/login — signing in", () => {
   it("carries a same-origin next into the sign-in", () => {
     state.next = "/co-pilot";

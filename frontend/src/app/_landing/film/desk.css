@@ -1,0 +1,413 @@
+/*
+ * "Halvorn Desk", the example product on day 14 (`desk.tsx`). Sized in `em`: the film sets 28px, the
+ * live screen on the page about 15px. Its accent is the logo's cyan ink, so it reads as somebody
+ * else's product beside the page's own blue.
+ */
+
+.desk {
+  --desk: var(--ql-cyan-ink);
+  --desk-tint: color-mix(in srgb, var(--ql-cyan) 13%, var(--ql-paper));
+  display: grid;
+  grid-template-columns: 14.6em minmax(0, 1fr) 15.4em;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  overflow: hidden;
+  background: var(--ql-paper);
+  color: var(--ql-ink);
+  font-family: var(--ql-font-sans);
+  line-height: 1.4;
+  text-align: left;
+}
+.desk * {
+  box-sizing: border-box;
+  min-height: 0;
+}
+.desk p {
+  margin: 0;
+}
+.desk-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+  padding: 1.3em 1.1em;
+  background: var(--ql-paper-2);
+  border-right: 1px solid var(--ql-rule);
+}
+.desk-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-weight: 600;
+  font-size: 1.12em;
+  letter-spacing: -0.02em;
+}
+.desk-brand svg {
+  width: 1.5em;
+  height: 1.5em;
+  padding: 0.22em;
+  border-radius: 0.34em;
+  background: var(--desk);
+  fill: var(--ql-paper);
+}
+.desk-search {
+  padding: 0.62em 0.8em;
+  border: 1px solid var(--ql-rule-2);
+  border-radius: 0.6em;
+  background: var(--ql-paper);
+  color: var(--ql-ink-3);
+  font-size: 0.93em;
+}
+.desk-projects {
+  display: grid;
+  gap: 0.2em;
+  font-size: 0.96em;
+}
+.desk-projects span {
+  padding: 0.52em 0.75em;
+  border-radius: 0.55em;
+  color: var(--ql-ink-2);
+}
+.desk-projects .desk-on {
+  background: var(--desk-tint);
+  color: var(--ql-ink);
+  font-weight: 600;
+}
+.desk-later {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.5em;
+  margin-top: auto;
+  padding: 0.6em 0.75em;
+  border: 1.5px dashed var(--ql-rule-2);
+  border-radius: 0.6em;
+  color: var(--ql-ink-3);
+  font-size: 0.96em;
+}
+.desk-later small {
+  font-size: 0.88em;
+}
+.desk-main {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+}
+.desk-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1em;
+  padding: 1.15em 1.5em 0.95em;
+  border-bottom: 1px solid var(--ql-rule);
+}
+.desk-head b {
+  font-weight: 600;
+  font-size: 1.16em;
+  letter-spacing: -0.02em;
+}
+.desk-head span {
+  color: var(--ql-ink-3);
+  font-size: 0.86em;
+}
+.desk-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 1.3em;
+  padding: 1.5em;
+}
+.desk-question {
+  flex: none;
+  align-self: flex-end;
+  max-width: 78%;
+  padding: 0.72em 1.05em;
+  border-radius: 1.05em 1.05em 0.25em 1.05em;
+  background: var(--desk);
+  color: var(--ql-paper);
+  font-size: 1.04em;
+}
+.desk-answer {
+  flex: none;
+  max-width: 100%;
+  font-size: 1.12em;
+  line-height: 1.5;
+}
+.desk-unwritten {
+  visibility: hidden;
+}
+.desk-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  margin-top: 0.9em;
+}
+.desk-sources span {
+  padding: 0.34em 0.62em;
+  border: 1px solid color-mix(in srgb, var(--desk) 38%, transparent);
+  border-radius: 0.5em;
+  color: var(--desk);
+  font-size: 0.78em;
+  white-space: nowrap;
+}
+.desk-ask {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  margin: 0 1.5em 1.4em;
+  padding: 0.55em 0.55em 0.55em 1.05em;
+  border: 1px solid var(--ql-rule-2);
+  border-radius: 0.85em;
+  color: var(--ql-ink-3);
+}
+.desk-typed {
+  color: var(--ql-ink);
+}
+.desk-caret {
+  display: inline-block;
+  width: 0.09em;
+  height: 1.1em;
+  margin-left: 0.08em;
+  vertical-align: -0.18em;
+  background: var(--desk);
+}
+.desk-make {
+  flex: none;
+  padding: 0.52em 1.05em;
+  border-radius: 0.6em;
+  background: var(--desk);
+  color: var(--ql-paper);
+  font-weight: 600;
+}
+.desk-pressed {
+  transform: scale(0.95);
+  filter: brightness(0.86);
+}
+.desk-slides {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8em;
+  padding: 1.15em 1.1em 1.2em;
+  border-left: 1px solid var(--ql-rule);
+  background: var(--ql-paper-2);
+}
+.desk-slides-title {
+  font-weight: 600;
+  font-size: 1.02em;
+}
+.desk-slide {
+  flex: 1;
+  min-height: 0;
+  border: 1.5px dashed var(--ql-rule-2);
+  border-radius: 0.55em;
+}
+.desk-slide-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100% + 3px);
+  margin: -1.5px;
+  padding: 0.55em 0.75em 0.45em;
+  border: 1px solid var(--ql-rule);
+  border-radius: 0.55em;
+  background: var(--ql-paper);
+  box-shadow: 0 0.5em 1em -0.6em color-mix(in srgb, var(--ql-ink) 30%, transparent);
+}
+.desk-slide-page b {
+  font-weight: 600;
+  font-size: 0.86em;
+  letter-spacing: -0.01em;
+}
+.desk-slide-page svg {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+.desk .s-solid {
+  fill: var(--desk);
+}
+.desk .s-soft {
+  fill: color-mix(in srgb, var(--desk) 24%, var(--ql-paper));
+}
+.desk .s-line,
+.desk .s-soft-line,
+.desk .s-paper {
+  fill: none;
+  stroke: var(--desk);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.desk .s-soft-line {
+  stroke: var(--ql-rule-2);
+  stroke-width: 1;
+}
+.desk .s-paper {
+  stroke: var(--ql-paper);
+  stroke-width: 3;
+}
+.desk .s-bold {
+  stroke-width: 4;
+}
+
+/* Its front door, the first thing that works. Large, because the page shows it as a small picture. */
+.desk-door {
+  display: grid;
+  grid-template: auto / auto;
+  place-content: center;
+  background: var(--ql-paper-2);
+}
+.desk-door > div {
+  display: grid;
+  gap: 0.6em;
+  width: 13em;
+  font-size: 2em;
+}
+.desk-door .desk-brand {
+  margin-bottom: 0.2em;
+  font-size: 1.3em;
+}
+.desk-door .desk-field {
+  padding: 0.4em 0.7em;
+  border: 0.06em solid var(--ql-rule-2);
+  border-radius: 0.4em;
+  background: var(--ql-paper);
+}
+.desk-door .desk-make {
+  padding: 0.5em;
+  border-radius: 0.4em;
+  text-align: center;
+}
+
+/* The phone layout of the same product: conversation first, slides in a row beneath. */
+.desk-compact {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.desk-compact .desk-nav {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.42em 1em;
+  border-right: 0;
+  border-bottom: 1px solid var(--ql-rule);
+}
+.desk-compact :is(.desk-projects, .desk-search) {
+  display: none;
+}
+.desk-compact .desk-later {
+  margin: 0;
+  padding: 0.3em 0.7em;
+}
+.desk-compact .desk-head {
+  padding: 0.4em 1em 0.36em;
+}
+.desk-compact .desk-head b {
+  font-size: 1.04em;
+}
+.desk-compact .desk-chat {
+  gap: 0.55em;
+  padding: 0.6em 1em 0;
+}
+.desk-compact .desk-question {
+  max-width: 94%;
+  padding: 0.42em 0.9em;
+}
+.desk-compact .desk-answer {
+  font-size: 1.04em;
+  line-height: 1.38;
+}
+.desk-compact .desk-sources {
+  margin-top: 0.6em;
+}
+.desk-compact .desk-ask {
+  margin: 0 1em 0.65em;
+  padding: 0.4em 0.4em 0.4em 0.9em;
+}
+.desk-compact .desk-slides {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6em;
+  padding: 0.65em 1em 0.8em;
+  border-left: 0;
+  border-top: 1px solid var(--ql-rule);
+}
+.desk-compact .desk-slides-title {
+  display: none;
+}
+.desk-compact .desk-slide {
+  height: 4.7em;
+}
+.desk-compact .desk-slide-page {
+  padding: 0.45em 0.55em 0.3em;
+}
+.desk-compact .desk-slide-page b {
+  font-size: 0.72em;
+  line-height: 1.2;
+}
+
+/* ---------- the product on its earlier days, in the daily screenshots ---------- */
+.desk-day-first .desk-slides,
+.desk-day-chat .desk-slides {
+  opacity: 0.4;
+}
+.desk-day-first .desk-make {
+  background: var(--ql-rule-2);
+}
+
+/* ---------- what other notes change, on the live screen ---------- */
+.desk[data-colour] {
+  --desk: var(--ql-magenta-ink);
+  --desk-tint: color-mix(in srgb, var(--ql-magenta) 9%, var(--ql-paper));
+}
+.desk-projects .desk-past {
+  color: var(--ql-ink-3);
+}
+.desk-projects .desk-past::after {
+  content: " done";
+  font-size: 0.86em;
+}
+.desk-faces {
+  display: inline-flex;
+}
+.desk-faces i {
+  display: grid;
+  place-items: center;
+  width: 2.15em;
+  height: 2.15em;
+  margin: -0.6em 0 -0.6em -0.4em;
+  border: 2px solid var(--ql-paper);
+  border-radius: 50%;
+  background: var(--desk-tint);
+  color: var(--desk);
+  font-size: 0.86em;
+  font-style: normal;
+  font-weight: 600;
+}
+.desk-sources em {
+  color: var(--ql-ink-2);
+  font-style: normal;
+}
+.desk-make-plain {
+  margin-left: auto;
+  background: transparent;
+  color: var(--desk);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--desk) 45%, transparent);
+}
+.desk-make-plain + .desk-make {
+  margin-left: -0.5em;
+}
+
+/* ---------- after the note on the slides is done: the company's own slide layout ---------- */
+[data-house] .desk-slide-page {
+  overflow: hidden;
+  border-color: var(--ql-indigo-ink);
+}
+[data-house] .desk-slide-page b {
+  margin: -0.64em -0.88em 0.3em;
+  padding: 0.5em 0.88em;
+  background: var(--ql-indigo-ink);
+  color: var(--ql-paper);
+}
+[data-house] .desk-slide-page svg {
+  --desk: var(--ql-indigo-ink);
+}

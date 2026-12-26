@@ -206,6 +206,10 @@ class Settings(BaseSettings):
         default="support@qontinui.com",
         description="Email address for receiving feedback and support messages",
     )
+    PROJECT_PROPOSAL_EMAIL: str = Field(
+        default="contact@qontinui.com",
+        description="Email address for the project proposals the sign-up page takes",
+    )
 
     # AWS Settings (for SES)
     # us-east-1: the sending identity this fleet uses (staging.qontinui.io) is

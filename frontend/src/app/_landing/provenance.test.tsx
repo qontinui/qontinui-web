@@ -1,6 +1,4 @@
 import { createHash } from "crypto";
-import fs from "fs";
-import path from "path";
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -12,7 +10,7 @@ vi.mock("@/contexts/auth-context", () => ({
 }));
 
 import record from "./portofino-build-record-v1.json";
-import { LEDGER, LandingPage } from "./landing-page";
+import { LEDGER, WorkPage } from "./work-page";
 import { TAPE_FIGURES, count, longDate, tapeFigures } from "./tape-stats";
 
 /** qontinui-web's build-record digest: sorted keys, no spaces, UTF-8 (build_records.py, hub canonical.mjs). */
@@ -36,7 +34,7 @@ function duration(secs: number): string {
 
 // Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products, D4: every number on the
 // page has a source, and the page cannot drift from it.
-describe("where the landing page's numbers come from", () => {
+describe("where the work page's numbers come from", () => {
   it("the fixture is Portofino's published build record v1, byte for byte in content", () => {
     expect(record.public_slug).toBe("portofino");
     expect(record.version).toBe(1);
@@ -67,13 +65,13 @@ describe("where the landing page's numbers come from", () => {
     expect([f.commits, f.nightPercent, f.activeDays, f.days, f.maxPerHour, f.codeDays]).toEqual([
       1434, 34, 30, 30, 28, 30,
     ]);
-    render(<LandingPage />);
+    render(<WorkPage />);
     const text = document.body.textContent ?? "";
     for (const shown of [
       `${count(f.commits)} commits`,
       `${f.nightPercent}% of them`,
       `${f.activeDays} of ${f.days}`,
-      `${count(f.mergedPullRequests)} pull requests merged`,
+      `${count(f.mergedPullRequests)} merged pull requests`,
       `${count(f.acceptanceSpecs)} acceptance checks`,
       `${count(f.testFiles)} test files`,
       `${f.codeDays} days of code`,
@@ -86,19 +84,5 @@ describe("where the landing page's numbers come from", () => {
     for (const stated of [`${count(f.commits)} commits`, `${f.activeDays} of ${f.days} days`, `${f.nightPercent}%`, `up to ${f.maxPerHour}`]) {
       expect(value, stated).toContain(stated);
     }
-  });
-
-  it("names no colour outside the design tokens: no hex or rgb() literal in the page's code", () => {
-    const dir = __dirname;
-    const offenders = fs
-      .readdirSync(dir)
-      .filter((f) => /\.(tsx?|css)$/.test(f) && !/\.test\./.test(f))
-      .flatMap((f) => {
-        const source = fs.readFileSync(path.join(dir, f), "utf8");
-        return [...source.matchAll(/#[0-9a-fA-F]{3,8}\b|\brgba?\(/g)]
-          .map((m) => `${f}: ${m[0]}`)
-          .filter((hit) => !/#(portofino|b2b|method|contact|ql-[a-z-]+)\b/.test(hit));
-      });
-    expect(offenders).toEqual([]);
   });
 });

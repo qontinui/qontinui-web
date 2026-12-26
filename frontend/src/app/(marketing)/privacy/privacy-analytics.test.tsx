@@ -1,5 +1,7 @@
+import { render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { isMarketingAnalyticsPath } from "@/lib/marketing-analytics-paths";
 import PrivacyPolicy from "./page";
 
 // /privacy names what still runs on the public pages, in the PR that changes
@@ -29,5 +31,51 @@ describe("/privacy analytics notice", () => {
     expect(markup).toContain(
       "does not use them to turn off either analytics service"
     );
+  });
+});
+
+// The sign-up page's own notice (`/privacy#proposals`): what is stored, who
+// handles it on the way, and which analytics a visitor meets there.
+describe("/privacy project proposals notice", () => {
+  const notice = () => {
+    render(<PrivacyPolicy />);
+    const section = screen.getByTestId("privacy-proposals-section");
+    expect(section.id).toBe("proposals");
+    return (section.textContent ?? "").replace(/\s+/g, " ");
+  };
+
+  it("names everything the form and the server keep", () => {
+    const text = notice();
+    for (const what of [
+      "your name",
+      "your email address",
+      "your company",
+      "the proposal itself",
+      "internet (IP) address",
+      "the browser it was sent from",
+    ]) {
+      expect(text, what).toContain(what);
+    }
+  });
+
+  it("names every company a proposal passes on its way to us", () => {
+    const text = notice();
+    for (const company of ["Cloudflare", "Amazon Web Services", "Google"]) {
+      expect(text, company).toContain(company);
+    }
+  });
+
+  it("says how long it is kept, here and in the visitor's browser", () => {
+    const text = notice();
+    expect(text).toContain("until you ask us to delete it");
+    expect(text).toMatch(/deleted when you send the proposal, and normally when you close the tab/);
+  });
+
+  it("says where analytics run, as the pages really load them", () => {
+    const text = notice();
+    expect(text).toContain("No analytics run on the sign-up page.");
+    expect(isMarketingAnalyticsPath("/signup")).toBe(false);
+    expect(text).toContain("Google Analytics does run on the home page");
+    expect(isMarketingAnalyticsPath("/")).toBe(true);
   });
 });

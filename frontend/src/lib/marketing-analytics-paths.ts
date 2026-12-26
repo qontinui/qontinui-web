@@ -6,14 +6,18 @@
  * Nothing that a sign-in step, the console, an emailed link or a payment
  * redirect lands on may appear here: those URLs can carry a token, and both
  * tags send the page address to a third party. The exact paths are the
- * `(marketing)` pages other than `/login` and `/auth/callback`, plus `/`.
+ * `(marketing)` pages other than `/login` and `/auth/callback`, plus `/`,
+ * `/work` and `/impressum`. `/signup` is left out on purpose: people type their name, address
+ * and what they want built there, and no third-party script belongs beside that.
  * Excluded by construction: `/login`, `/auth/*`, every `(app)` route
  * (`/billing/*` included), `/demo`, `/help`, `/dev/*`, `/visual`, and any path
  * with no page outside `/docs`.
  */
 export const MARKETING_ANALYTICS_EXACT_PATHS = [
   "/",
+  "/work",
   "/how-it-works",
+  "/impressum",
   "/privacy",
   "/privacy-extension",
   "/terms",

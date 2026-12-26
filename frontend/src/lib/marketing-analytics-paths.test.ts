@@ -8,7 +8,9 @@ import { isMarketingAnalyticsPath } from "./marketing-analytics-paths";
 describe("isMarketingAnalyticsPath", () => {
   for (const path of [
     "/",
+    "/work",
     "/how-it-works",
+    "/impressum",
     "/privacy",
     "/privacy-extension",
     "/terms",

@@ -1,0 +1,183 @@
+/*
+ * The sign-up page (`signup-page.tsx`, `signup-form.tsx`): a white sheet to fill in on the blueprint
+ * ground, and beside it what happens next. Scoped under `.qn-landing`.
+ */
+
+.qn-landing .ql-signup {
+  min-height: calc(100svh - var(--ql-head));
+  padding-block: clamp(32px, 5vw, 72px) clamp(72px, 9vw, 128px);
+}
+.qn-landing .ql-signup h1 {
+  max-width: 14em;
+  font-size: clamp(2.25rem, 5vw, 4rem);
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+}
+.qn-landing .ql-signup-lead {
+  margin-top: 16px;
+  color: var(--ql-ink);
+  font-size: var(--ql-t-lead);
+  line-height: 1.4;
+}
+.qn-landing .ql-signup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 28vw, 368px);
+  align-items: start;
+  gap: clamp(32px, 4.6vw, 72px);
+  margin-top: clamp(24px, 3vw, 40px);
+}
+
+/* ---------- the form ---------- */
+.qn-landing .ql-field label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ql-ink-2);
+}
+.qn-landing .ql-field label span {
+  margin-left: 4px;
+  color: var(--ql-ink-3);
+  font-size: var(--ql-t-small);
+}
+.qn-landing .ql-field input {
+  height: 52px;
+  padding: 0 14px;
+}
+.qn-landing .ql-field-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 24px;
+}
+/* A mistake is marked by weight, words and a sign, not by a hue: the page's hues are the logo's. */
+.qn-landing .ql-field[data-invalid] :is(input, textarea):not(:focus) {
+  border-color: var(--ql-ink);
+  box-shadow: inset 0 0 0 1px var(--ql-ink);
+}
+.qn-landing :is(.ql-field-error, .ql-signup-problem) {
+  display: flex;
+  gap: 8px;
+  color: var(--ql-ink);
+  font-weight: 500;
+  font-size: var(--ql-t-small);
+  line-height: 1.4;
+}
+.qn-landing .ql-field-error {
+  margin-top: 8px;
+}
+.qn-landing :is(.ql-field-error, .ql-signup-problem) svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+/* The app's own "No internet connection" sits at the bottom of the window; this stops above it. */
+.qn-landing .ql-signup-alert {
+  scroll-margin-bottom: 88px;
+}
+.qn-landing .ql-signup-problem {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--ql-ink);
+  border-radius: 10px;
+}
+.qn-landing .ql-signup-send {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px 24px;
+  margin-top: 28px;
+}
+.qn-landing .ql-signup-send p {
+  color: var(--ql-ink-3);
+  font-size: var(--ql-t-small);
+  line-height: 1.45;
+}
+.qn-landing .ql-signup-send .ql-btn {
+  min-width: 10.4em; /* the longer of its two texts, so it does not shrink while it sends */
+  min-height: 52px;
+  white-space: nowrap;
+}
+.qn-landing .ql-signup-send .ql-btn[aria-disabled] {
+  cursor: progress;
+  opacity: 0.75;
+}
+
+/* ---------- what happens next ---------- */
+.qn-landing .ql-signup-next h2 {
+  margin-bottom: 18px;
+  font-size: var(--ql-t-h3);
+  letter-spacing: -0.03em;
+}
+
+.qn-landing .ql-signup-next ol + h2 {
+  margin: 32px 0 10px;
+}
+.qn-landing .ql-signup-next address {
+  color: var(--ql-ink-2);
+  font-style: normal;
+  line-height: 1.55;
+}
+
+/* ---------- after it was sent ---------- */
+.qn-landing .ql-signup h1:focus {
+  outline: 0;
+}
+.qn-landing .ql-sent b {
+  color: var(--ql-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.qn-landing .ql-reference {
+  margin-block: 14px 24px;
+  color: var(--ql-ink);
+  font: 500 clamp(1.5rem, 3vw, 2.25rem) / 1.2 var(--ql-font-mono);
+  letter-spacing: 0;
+}
+.qn-landing .ql-sent h2 {
+  margin-top: 28px;
+  font-size: var(--ql-t-body);
+  letter-spacing: -0.02em;
+}
+.qn-landing .ql-sent-text {
+  max-height: 14em;
+  margin: 10px 0 28px;
+  padding: 18px 20px;
+  overflow-y: auto;
+  border-radius: 12px;
+  /* A shade at the lower edge for as long as there is more to scroll to: the cover moves with the text. */
+  background:
+    linear-gradient(transparent, var(--ql-paper-2) 60%) bottom / 100% 48px no-repeat local,
+    linear-gradient(transparent, color-mix(in srgb, var(--ql-ink) 16%, transparent)) bottom / 100% 20px no-repeat scroll,
+    var(--ql-paper-2);
+}
+.qn-landing .ql-sent-text blockquote {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1180px) {
+  .qn-landing .ql-signup-send {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+}
+@media (max-width: 940px) {
+  .qn-landing .ql-signup-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .qn-landing .ql-field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qn-landing .ql-signup .ql-wrap {
+    padding-inline: 10px;
+  }
+  .qn-landing .ql-signup :is(h1, .ql-signup-lead, .ql-signup-next) {
+    padding-inline: 6px;
+  }
+  .qn-landing .ql-signup-send .ql-btn {
+    width: 100%;
+  }
+}

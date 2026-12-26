@@ -1,0 +1,13 @@
+New project proposal
+
+Reference: {{ reference }}
+Received: {{ received_at }}
+Name: {{ name }}
+Email: {{ email }}
+Company: {{ company or "not given" }}
+
+Sent from the public sign-up page. Nobody has checked who wrote it or whether
+the address is theirs. Everything below this line is the proposal, in their
+words:
+
+{{ proposal }}

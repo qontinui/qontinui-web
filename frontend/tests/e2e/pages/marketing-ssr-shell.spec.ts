@@ -32,7 +32,13 @@ import { test, expect } from "@playwright/test";
 
 /** Routes whose body must be in the initial HTML, and a string proving it. */
 const PUBLIC_ROUTES: Array<{ path: string; marker: string }> = [
-  { path: "/", marker: "We build software with a factory of AI agents." },
+  {
+    path: "/",
+    marker: "Qontinui is the first fully automated factory capable of producing extremely complex applications.",
+  },
+  { path: "/work", marker: "Two products the factory built." },
+  { path: "/signup", marker: "What do you want to build?" },
+  { path: "/impressum", marker: "Qontinui Technologies GmbH" },
   { path: "/docs", marker: "Qontinui Documentation" },
   { path: "/docs/getting-started", marker: "3 simple steps" },
   { path: "/docs/web", marker: "Model-Based Automation" },
@@ -47,6 +53,29 @@ const PUBLIC_ROUTES: Array<{ path: string; marker: string }> = [
  */
 const NON_EMPTY_STAGED = /<div hidden id="S:\d+"[^>]*>(?!<\/div>)/;
 
+/**
+ * The text the HTML itself shows. Scripts go first: the page's data travels in them a second time, so
+ * a marker found there would prove nothing. Tags go because `/` wraps each word of its opening in one.
+ */
+const visibleText = (html: string) =>
+  html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/\s+/g, " ");
+
+/** A page's own `openGraph` replaces the root's, card image included, so each of these has to carry it along. */
+for (const path of ["/", "/work", "/signup"]) {
+  test(`${path} brings a picture for link previews`, async ({ request }) => {
+    const html = await (await request.get(path)).text();
+    for (const name of ['property="og:image"', 'name="twitter:image"']) {
+      const image = html.match(new RegExp(`<meta ${name} content="([^"]+)"`))?.[1];
+      expect(image, `${path} ${name}`).toBeTruthy();
+      const card = await request.get(new URL(image as string).pathname + new URL(image as string).search);
+      expect(card.headers()["content-type"]).toContain("image/png");
+    }
+  });
+}
+
 for (const { path, marker } of PUBLIC_ROUTES) {
   test(`${path} serves its body in the initial HTML`, async ({ request }) => {
     const response = await request.get(path);
@@ -54,7 +83,7 @@ for (const { path, marker } of PUBLIC_ROUTES) {
     const html = await response.text();
 
     // The page's own content, not just the layout chrome.
-    expect(html).toContain(marker);
+    expect(visibleText(html)).toContain(marker);
 
     // ...and it is not parked in a streaming staging container waiting for a
     // client-side reveal. This is the assertion that actually pins the fix:

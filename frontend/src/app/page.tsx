@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 
 import { LandingPage } from "./_landing/landing-page";
 
-const TITLE = "Qontinui — software built by a factory of AI agents";
+const TITLE = "Qontinui — the automated factory for complex applications";
 const DESCRIPTION =
-  "Qontinui builds web and mobile software with a factory of AI agents: planned, written, tested in the running app and shipped, with a record of every change. See two products it built.";
+  "Describe the software you need. Qontinui plans it, estimates the timeline and the cost, and builds it on its own, with daily updates and live product demos.";
 
 // Card images come from the root segment's `opengraph-image.tsx` / `twitter-image.tsx`, never from
 // `images` here: Next merges a file-based card only into a segment whose own `openGraph` / `twitter`

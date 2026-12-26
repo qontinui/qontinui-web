@@ -2,14 +2,16 @@
  * End-to-end tests for marketing/public pages
  *
  * Tests the public-facing marketing pages:
- * - Homepage (/) - branding, sign-in button, the two products, runner links
+ * - Homepage (/) - the opening statement, the film, the live project page, the way to sign up
+ * - Work page (/work) - the two products the factory built
+ * - Sign-up page (/signup) - an account and the first project proposal, asked for together
  * - Runner page (/runner) - hero section, features, download CTAs
  * - Runner download page (/runner/download) - platform detection, download buttons, system requirements
  *
  * These pages do not require authentication.
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 import { stubRunnerRelease } from "../helpers/runner-release-stub";
 
@@ -69,19 +71,155 @@ test.describe("Homepage (/)", () => {
     });
   });
 
+  test("opens with the statement", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForLoadState("domcontentloaded");
+
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Qontinui is the first fully automated factory capable of producing extremely complex applications.",
+      })
+    ).toBeVisible({ timeout: 10000 });
+  });
+
+  test("writes the statement at a reader's pace, then puts the glass away for good", async ({ page }) => {
+    test.setTimeout(90000);
+    // Once to warm the page: the words show themselves when the script takes longer than five seconds.
+    await page.goto("/", { waitUntil: "load" });
+    await page.goto("/");
+    const written = page.locator(".ql-opening .ql-w[data-ink]");
+    const phase = () => page.locator(".ql-opening").getAttribute("data-phase");
+    await expect.poll(() => written.count(), { timeout: 30000 }).toBeGreaterThan(3);
+    const [from, since] = [await written.count(), Date.now()];
+    await expect.poll(phase, { timeout: 30000 }).toBe("read");
+    const words = await page.locator(".ql-opening-real .ql-w").count();
+    const pace = (words - from) / ((Date.now() - since) / 60000);
+    // People read about 240 words a minute.
+    expect(pace).toBeGreaterThan(200);
+    expect(pace).toBeLessThan(340);
+    await expect(page.locator(".ql-lens")).toHaveCount(0, { timeout: 5000 });
+    await page.mouse.move(300, 300);
+    await page.mouse.move(600, 320, { steps: 5 });
+    await expect(page.locator(".ql-lens")).toHaveCount(0);
+  });
+
+  test("shows the whole statement at once to someone who presses a key or clicks", async ({ page }) => {
+    await page.goto("/", { waitUntil: "load" });
+    for (const skip of [() => page.keyboard.press("Shift"), () => page.mouse.click(20, 300)]) {
+      await page.goto("/");
+      await expect(page.locator(".ql-opening .ql-w[data-ink]").first()).toBeAttached({ timeout: 30000 });
+      await skip();
+      await expect(page.locator(".ql-opening")).toHaveAttribute("data-phase", "read", { timeout: 1000 });
+      await expect(page.locator(".ql-lens")).toHaveCount(0, { timeout: 5000 });
+      await expect(page.locator(".ql-opening-real .ql-w").last()).toHaveCSS("opacity", "1");
+    }
+  });
+
+  test("shows the statement without the script, too: at once where there is none, by itself where it never comes", async ({ browser, baseURL }) => {
+    for (const javaScriptEnabled of [false, true]) {
+      const context = await browser.newContext({ baseURL, javaScriptEnabled, storageState: { cookies: [], origins: [] } });
+      const page = await context.newPage();
+      await page.route(/\/_next\/.*\.js/, (route) => route.abort());
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      const word = page.locator(".ql-opening-real .ql-w").last();
+      if (javaScriptEnabled) await expect(word).toHaveCSS("opacity", "0.13");
+      await expect(word).toHaveCSS("opacity", "1", { timeout: javaScriptEnabled ? 12000 : 1000 });
+      await context.close();
+    }
+  });
+
+  test("plays the film where the visitor asks for it, and pauses it", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForLoadState("domcontentloaded");
+
+    await page.getByRole("link", { name: "An example project", exact: true }).click();
+    const pause = page.getByRole("button", { name: "Pause", exact: true });
+    await expect(pause).toBeVisible({ timeout: 30000 });
+    await pause.click();
+    await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible({ timeout: 10000 });
+  });
+
+  test("plays the film for someone who only scrolls", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForLoadState("domcontentloaded");
+
+    // No click and no key anywhere: a browser gives no page the leave to make sound for a wheel alone,
+    // and a player that waits for that leave would stand still for good.
+    await page.mouse.move(640, 400);
+    await expect
+      .poll(
+        async () => {
+          await page.mouse.wheel(0, 200);
+          return page.evaluate(() => window.scrollY / window.innerHeight);
+        },
+        { timeout: 30000 }
+      )
+      .toBeGreaterThan(0.75);
+    const position = async () => Number(await page.getByRole("slider", { name: "Position in the film" }).inputValue());
+    await expect.poll(position, { timeout: 30000 }).toBeGreaterThan(1);
+    const before = await position();
+    await expect.poll(position, { timeout: 10000 }).toBeGreaterThan(before + 0.5);
+  });
+
+  test("gives every chapter room for a thumb on the smallest phone, and names the one that plays", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/");
+    await page.waitForLoadState("domcontentloaded");
+
+    // The longest of the seven titles, whole on every width a phone has.
+    await page.getByRole("button", { name: "4 First report" }).click();
+    const title = page.locator(".ql-film-time b");
+    await expect(title).toHaveText("First report", { timeout: 10000 });
+    for (const width of [390, 375, 360, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      expect(await title.evaluate((b) => b.scrollWidth <= b.clientWidth), `cut off at ${width}`).toBe(true);
+    }
+
+    const sides = await page
+      .locator(".ql-film-chapters button")
+      .evaluateAll((all) => all.map((b) => b.getBoundingClientRect()).map(({ width, height }) => Math.min(width, height)));
+    expect(sides).toHaveLength(7);
+    expect(Math.min(...sides)).toBeGreaterThanOrEqual(24);
+  });
+
+  test("answers a large change with a new timeline and cost, and asks first", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForLoadState("domcontentloaded");
+
+    await page.getByRole("button", { name: "Write about the whole project" }).click();
+    await expect(page.getByRole("heading", { name: "The whole project" })).toBeVisible({ timeout: 10000 });
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "This is a larger change" })).toBeVisible({ timeout: 10000 });
+    await page.getByRole("button", { name: "Go ahead" }).click();
+    await expect(page.getByText(/^Agreed\. Days/)).toBeVisible({ timeout: 10000 });
+  });
+
+  test("takes the visitor's words to the sign-up page, and not into the address", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForLoadState("domcontentloaded");
+
+    const words = "A booking system for our 12 physiotherapy clinics.";
+    await page.getByRole("textbox", { name: "What do you want to build?" }).fill(words);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.waitForURL((url) => url.pathname === "/signup");
+    expect(new URL(page.url()).search.replace("?", "")).toBe("");
+    await expect(page.getByLabel("What do you want to build?")).toHaveValue(words, { timeout: 30000 });
+  });
+
   test("shows the two products the factory built", async ({ page }) => {
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
 
     await expect(page.getByRole("heading", { name: "Portofino Pizzeria" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "B2B trade portal" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "B2B trade portal", exact: true })).toBeVisible({ timeout: 10000 });
   });
 
-  test("keeps the runner's Download link one step away", async ({ page }) => {
+  test("keeps the runner's download one step away", async ({ page }) => {
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
 
-    const download = page.getByRole("link", { name: /^download$/i }).first();
+    const download = page.getByRole("link", { name: "Download the runner" });
     await expect(download).toBeVisible({ timeout: 10000 });
     await expect(download).toHaveAttribute("href", "/runner/download");
   });
@@ -94,20 +232,107 @@ test.describe("Homepage (/)", () => {
     await expect(github).toBeVisible({ timeout: 10000 });
   });
 
-  test("offers a way to start a project", async ({ page }) => {
+  test("offers a way to write instead", async ({ page }) => {
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
 
-    await expect(page.getByText("contact@qontinui.com", { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(page.locator("#start").getByRole("link", { name: "contact@qontinui.com" })).toBeVisible({ timeout: 10000 });
+  });
+});
+
+test.describe("Work page (/work)", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("shows both products and how the factory works", async ({ page }) => {
+    const response = await page.goto("/work");
+    expect(response?.status()).toBe(200);
+
+    for (const name of ["Two products the factory built.", "Portofino Pizzeria", "B2B trade portal", "How the factory works"]) {
+      await expect(page.getByRole("heading", { name, exact: true })).toBeVisible({ timeout: 10000 });
+    }
   });
 
-  test("shows the How the factory works section", async ({ page }) => {
+  test("is where the landing page's product links lead", async ({ page }) => {
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
 
-    await expect(
-      page.getByRole("heading", { name: "How the factory works" })
-    ).toBeVisible({ timeout: 10000 });
+    await page.getByRole("link", { name: /B2B trade portal/ }).click();
+    await page.waitForURL("**/work#b2b");
+    await expect(page.getByRole("heading", { name: "B2B trade portal", exact: true })).toBeInViewport({ timeout: 10000 });
+  });
+});
+
+test.describe("Sign-up page (/signup)", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  const PROPOSALS = "**/api/v1/project-proposals";
+  const PROPOSAL = "A booking system for our 12 physiotherapy clinics.";
+
+  /** Fills the form. Send comes on with the page's script, so waiting for it is waiting for the page. */
+  async function fill(page: Page) {
+    await page.goto("/signup");
+    await expect(page.getByRole("button", { name: /^Send/ })).toBeEnabled({ timeout: 30000 });
+    await page.getByLabel("What do you want to build?").fill(PROPOSAL);
+    await page.getByLabel("Your name").fill("Ana Ruiz");
+    await page.getByLabel("Email").fill("ana@clinic.example");
+  }
+
+  // The backend is stubbed in every test here: a real proposal is stored and mails the team.
+  test("sends the proposal and shows its reference", async ({ page }) => {
+    const sent: unknown[] = [];
+    await page.route(PROPOSALS, async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 201,
+        json: { reference: "QP-7F3K9M", received_at: "2026-12-25T21:00:00Z" },
+        headers: { "access-control-allow-origin": "*" },
+      });
+    });
+    await fill(page);
+    await page.getByRole("button", { name: /^Send/ }).click();
+
+    await expect(page.getByRole("heading", { level: 1, name: "Your proposal is with us." })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("QP-7F3K9M")).toBeVisible();
+    expect(sent).toEqual([
+      {
+        proposal: PROPOSAL,
+        name: "Ana Ruiz",
+        email: "ana@clinic.example",
+        company: null,
+        website: "",
+        submission_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      },
+    ]);
+    expect(new URL(page.url()).search).toBe("");
+  });
+
+  test("keeps the words when the server does not answer", async ({ page }) => {
+    await page.route(PROPOSALS, (route) => route.abort());
+    await fill(page);
+    await page.getByRole("button", { name: /^Send/ }).click();
+
+    await expect(page.getByText(/We could not confirm that your proposal arrived\. Your text is still here\./)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByLabel("What do you want to build?")).toHaveValue(PROPOSAL);
+    // Nor does a reload lose anything.
+    await page.reload();
+    await expect(page.getByLabel("What do you want to build?")).toHaveValue(PROPOSAL, { timeout: 30000 });
+    await expect(page.getByLabel("Email")).toHaveValue("ana@clinic.example");
+  });
+
+  test("says what is missing and sends nothing", async ({ page }) => {
+    let calls = 0;
+    await page.route(PROPOSALS, (route) => {
+      calls++;
+      return route.abort();
+    });
+    await page.goto("/signup");
+    const send = page.getByRole("button", { name: /^Send/ });
+    await expect(send).toBeEnabled({ timeout: 30000 });
+    await send.click();
+
+    await expect(page.getByText("Please describe it in a sentence or two.")).toBeVisible();
+    await expect(page.getByLabel("What do you want to build?")).toBeFocused();
+    expect(calls).toBe(0);
   });
 });
 

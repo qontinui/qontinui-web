@@ -1,0 +1,69 @@
+/*
+ * The project timeline (`timeline.tsx`), in the film and on the live project page below it. Colours come
+ * from the token variables `landing.css` declares on `.qn-landing`.
+ */
+
+.qf-timeline {
+  display: block;
+  overflow: visible;
+  font-family: var(--ql-font-sans);
+}
+.qf-timeline .tl-grid {
+  stroke: var(--ql-rule);
+  stroke-width: 1.5;
+}
+.qf-timeline .tl-day {
+  fill: var(--ql-ink-3);
+}
+.qf-timeline .tl-label {
+  fill: var(--ql-ink);
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+/* What is planned stands as an outline and fills up as it is done. */
+.qf-timeline .tl-bar {
+  fill: color-mix(in srgb, var(--c) 16%, var(--ql-paper));
+  stroke: var(--c);
+  stroke-width: 2.5;
+}
+.qf-timeline .tl-done {
+  fill: var(--c);
+}
+.qf-timeline .tl-range {
+  fill: color-mix(in srgb, var(--ql-indigo) 7%, transparent);
+}
+.qf-timeline .tl-mark {
+  fill: var(--c);
+  stroke: var(--ql-paper);
+  stroke-width: 4;
+}
+.qf-timeline .tl-tick {
+  fill: none;
+  stroke: var(--ql-paper);
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.qf-timeline .tl-finish {
+  stroke: var(--ql-ink);
+  stroke-width: 3;
+}
+.qf-timeline .tl-finish-text {
+  fill: var(--ql-ink);
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--ql-paper);
+  stroke-width: 14px;
+  stroke-linejoin: round;
+}
+.qf-timeline .tl-today {
+  stroke: var(--ql-blue);
+  stroke-width: 4;
+}
+.qf-timeline .tl-today-dot {
+  fill: var(--ql-blue);
+}
+.qf-timeline .tl-today-text {
+  fill: var(--ql-blue-ink);
+  font-weight: 600;
+}

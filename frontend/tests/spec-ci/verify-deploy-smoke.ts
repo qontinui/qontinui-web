@@ -46,6 +46,8 @@ import {
 // against the real production bundle.
 const PUBLIC_ROUTES = [
   "/",
+  "/work",
+  "/signup",
   "/login",
   "/privacy-extension",
   "/runner",

@@ -93,7 +93,10 @@ export default function RootLayout({
                       mutationDebounceMs={500}
                     >
                       {children}
-                      <ClientOverlays />
+                      {/* Helpers only: one that cannot be loaded must not take the page with it. */}
+                      <ErrorBoundary fallback={<></>}>
+                        <ClientOverlays />
+                      </ErrorBoundary>
                       <BuildRefreshBanner />
                     </RenderLogWrapper>
                   </UIBridgeWrapper>
