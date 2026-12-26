@@ -21,7 +21,6 @@ export async function withClientAddress(inbound: Headers): Promise<Headers> {
   headers.delete(CLIENT_ADDRESS_HEADER);
 
   const key = process.env.FRONTEND_PROXY_SIGNING_KEY;
-  // Elsewhere the two headers below are whatever the caller sent.
   // Outside Vercel the two headers read below are whatever the caller sent.
   if (!key || process.env.VERCEL !== "1") return headers;
   // The backend refuses a shorter key, and sees no header to complain about.
