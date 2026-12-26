@@ -2532,6 +2532,18 @@ describe("holds, stacks and the queue before main", () => {
     expect(web([bundle]).reasons).toMatchObject([
       { code: "bundle-skipped", severity: "waiting" },
     ]);
+    // Its own conflict says more than the bundle, in either order.
+    const own = proposal({
+      proposal_id: "own",
+      status: "queued",
+      park_reason: "conflicting-head",
+    });
+    for (const both of [
+      [bundle, own],
+      [own, bundle],
+    ]) {
+      expect(web(both).reasons[0]!.code).toBe("conflicts");
+    }
     const carried = web([bundle, proposal({ status: "awaiting-ci" })]);
     expect(carried.activity.kind).not.toBe("idle");
     expect(carried.reasons).toEqual([]);
