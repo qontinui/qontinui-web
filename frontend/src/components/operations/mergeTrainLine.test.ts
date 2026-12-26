@@ -180,5 +180,15 @@ describe("mergeTrainLine", () => {
         [attempt([green, other], { park_reason: "conflicting-head" })]
       )
     ).toBe(0);
+    // One of them also has a live attempt of its own.
+    expect(
+      finishedCount(
+        [green, other],
+        [
+          attempt([green, other], { park_reason: "conflicting-head" }),
+          attempt([green], { proposal_id: "p-2", status: "awaiting-ci" }),
+        ]
+      )
+    ).toBe(1);
   });
 });

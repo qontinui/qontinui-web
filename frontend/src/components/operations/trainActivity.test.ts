@@ -1706,7 +1706,7 @@ describe("slot-cap saturation", () => {
   it("names only the repos the cap is actually skipping", () => {
     // A repo at its cap with NOTHING queued has `queued_blocked_by_cap: 0`:
     // the dequeue is skipping none of its work, so naming it under "the
-    // dequeue skips their queued work" was a claim coord was not making.
+    // dequeue skips their waiting work" was a claim coord was not making.
     const s = buildTrainSummary(
       {
         slots: slots({
@@ -1817,7 +1817,7 @@ describe("slot-cap saturation", () => {
     expect(b!.detail).toBe(
       "1 slot is free, but 1 repo (qontinui-runner) already hold " +
         "COORD_MERGE_PER_REPO_CAP=2 in-flight proposals, so the dequeue skips " +
-        "their queued work. Fairness filter, by design \u2014 it stops one busy " +
+        "their waiting work. Fairness filter, by design \u2014 it stops one busy " +
         "repo monopolising the train."
     );
   });
@@ -2514,6 +2514,27 @@ describe("holds, stacks and the queue before main", () => {
     expect(row.activity.kind).toBe("idle");
     expect(row.inFlightCount).toBe(0);
     expect(row.reasons.map((r) => r.code)).toEqual(["conflicts"]);
+  });
+
+  it("a skipped bundle blames no repository, and a live attempt outranks it", () => {
+    const ready = pr({ merge_status: "ready" });
+    const leg = proposal({}).repos[0]!;
+    const bundle = proposal({
+      proposal_id: "bundle",
+      status: "queued",
+      park_reason: "conflicting-head",
+      repos: [leg, { ...leg, repo: "qontinui/other", head_sha: "x" }],
+    });
+    const web = (proposals: ProposalDetail[]) =>
+      buildRepoTrainRows(proposals, [ready], null, NOW).find(
+        (r) => r.repo === ready.repo
+      )!;
+    expect(web([bundle]).reasons).toMatchObject([
+      { code: "bundle-skipped", severity: "waiting" },
+    ]);
+    const carried = web([bundle, proposal({ status: "awaiting-ci" })]);
+    expect(carried.activity.kind).not.toBe("idle");
+    expect(carried.reasons).toEqual([]);
   });
 
   it("a stacked attempt reads its stack, not a wait for a slot", () => {
