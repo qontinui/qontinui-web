@@ -100,6 +100,7 @@ from app.crud.work_artifact_followup_identity import (
     _lock_followup_identity,
     _refuse_other_owner,
 )
+from app.crud.work_artifact_projections import record_projections
 from app.db.driver_errors import violated_constraint
 from app.models.work_artifact import (
     NIL_ORGANIZATION_ID,
@@ -116,6 +117,7 @@ from app.models.work_artifact import (
     WorkArtifactVersion,
     format_spec_ref,
 )
+from app.schemas.plan_library_projections import WorkArtifactProjectionIn
 from app.services.plan_difficulty import RUBRIC_VERSION, compute_difficulty
 
 #: The only kind the difficulty rubric rates. It was calibrated on plans; a
@@ -1337,11 +1339,13 @@ async def _settle_unchanged_digest(
     *,
     metadata: _HeadMetadata,
     kind_is_heuristic: bool,
+    projections: Sequence[WorkArtifactProjectionIn],
+    writer_device_id: UUID | None,
 ) -> tuple[WorkArtifact, bool, bool]:
     """Finish an upsert whose body already matches the stored digest.
 
     No version bump and no snapshot — the version log is the body's history.
-    Three things ARE written:
+    Four things ARE written:
 
     * the head metadata, when any of it differs (this is the ``changed`` the
       caller reports, and the ``X-Artifact-Unchanged`` header follows it);
@@ -1355,12 +1359,14 @@ async def _settle_unchanged_digest(
       ``updated_at`` alone: the first re-push after the tenant axis lands
       attributes the whole corpus, and stamping each row would report every
       unchanged plan as edited that day (``since=``, the "Updated" column,
-      the capture-health recency).
+      the capture-health recency);
+    * the pushed ``projections``, which describe the producers rather than the
+      artifact: they flip neither ``changed`` nor ``updated_at``.
 
     ``updated_at`` is stamped explicitly when metadata moved, the same way
     the full-replace arm stamps it; the column's ``onupdate`` stamps it on
     a lock-only write as well, because that is still an UPDATE of the row.
-    An identical re-post issues no UPDATE at all and leaves it alone.
+    An identical re-post issues no UPDATE of the row and leaves it alone.
     """
     metadata_moved, tenant_moved = _assign_head_metadata(existing, metadata)
     lock_asserted = not kind_is_heuristic and not existing.kind_locked
@@ -1374,7 +1380,16 @@ async def _settle_unchanged_digest(
     # The rating is NOT refreshed here: an unchanged body cannot move it, and a
     # stale one (an older rubric) is healed by ``rerate_stale_plan_difficulty``,
     # which — unlike an ORM write here — leaves ``updated_at`` alone.
-    if metadata_moved or tenant_moved or lock_asserted:
+    if projections:
+        await db.flush()
+        await record_projections(
+            db,
+            artifact_id=existing.id,
+            content_sha256=existing.content_sha256,
+            projections=projections,
+            writer_device_id=writer_device_id,
+        )
+    if metadata_moved or tenant_moved or lock_asserted or projections:
         await db.commit()
         await db.refresh(existing)
     return existing, False, metadata_moved
@@ -1402,6 +1417,8 @@ async def upsert_artifact(
     intent_refs: list[str] | None = None,
     tenant_id: UUID | None = None,
     tenant_source: str = "unknown",
+    projections: Sequence[WorkArtifactProjectionIn] = (),
+    writer_device_id: UUID | None = None,
 ) -> tuple[WorkArtifact, bool, bool]:
     """Insert-or-update by the functional unique key.
 
@@ -1439,6 +1456,11 @@ async def upsert_artifact(
         an unlocked one lets the heuristic move it, and a missing row is
         inserted unlocked. Raises :class:`AmbiguousArtifactKind` rather than
         guessing when the kind-less key matches several rows.
+
+    ``projections`` / ``writer_device_id``
+        Provenance (``crud.work_artifact_projections``), written on EVERY arm
+        in the same transaction as the artifact, against the digest of the
+        body in this call. Never read by the head-row logic above.
     """
     digest = compute_content_sha256(body)
 
@@ -1526,6 +1548,14 @@ async def upsert_artifact(
                     created_by=created_by,
                 )
             )
+            await db.flush()
+            await record_projections(
+                db,
+                artifact_id=artifact.id,
+                content_sha256=digest,
+                projections=projections,
+                writer_device_id=writer_device_id,
+            )
             await db.commit()
             await db.refresh(artifact)
             return artifact, True, True
@@ -1556,7 +1586,12 @@ async def upsert_artifact(
         # The body's 304-equivalent: no version bump, no snapshot. The
         # metadata and the kind lock are still settled — see the helper.
         return await _settle_unchanged_digest(
-            db, existing, metadata=metadata, kind_is_heuristic=kind_is_heuristic
+            db,
+            existing,
+            metadata=metadata,
+            kind_is_heuristic=kind_is_heuristic,
+            projections=projections,
+            writer_device_id=writer_device_id,
         )
 
     # Content differs, so a version row is about to be appended — or this write
@@ -1568,10 +1603,18 @@ async def upsert_artifact(
     # For tenancy: two tenants that both read an unattributed row would both
     # "heal" it, the last commit reading ``declared`` with the contest never
     # recorded — or naming one tenant on the other's body.
-    await db.refresh(existing, with_for_update=True)
+    # FOR NO KEY UPDATE: it excludes those writers just the same, and lets a
+    # push of the SAME body insert a projection row, whose foreign key takes
+    # KEY SHARE here (``record_projections`` on the lock order).
+    await db.refresh(existing, with_for_update={"key_share": True})
     if existing.content_sha256 == digest:
         return await _settle_unchanged_digest(
-            db, existing, metadata=metadata, kind_is_heuristic=kind_is_heuristic
+            db,
+            existing,
+            metadata=metadata,
+            kind_is_heuristic=kind_is_heuristic,
+            projections=projections,
+            writer_device_id=writer_device_id,
         )
 
     # Whether this write may move ``kind``. Evaluated AFTER the row lock, not
@@ -1615,6 +1658,14 @@ async def upsert_artifact(
             change_description=change_description,
             created_by=created_by,
         )
+    )
+    await db.flush()
+    await record_projections(
+        db,
+        artifact_id=existing.id,
+        content_sha256=digest,
+        projections=projections,
+        writer_device_id=writer_device_id,
     )
     await db.commit()
     await db.refresh(existing)

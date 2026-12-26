@@ -55856,6 +55856,11 @@
       "ScanRootReportResponse": {
         "description": "The stored row after a report.",
         "properties": {
+          "accepts_projections": {
+            "const": true,
+            "title": "Accepts Projections",
+            "type": "boolean"
+          },
           "applied": {
             "title": "Applied",
             "type": "boolean"
@@ -55871,7 +55876,8 @@
         "required": [
           "created",
           "applied",
-          "row"
+          "row",
+          "accepts_projections"
         ],
         "title": "ScanRootReportResponse",
         "type": "object"
@@ -77088,6 +77094,320 @@
         "title": "WorkArtifactListResponse",
         "type": "object"
       },
+      "WorkArtifactProjectionIn": {
+        "additionalProperties": false,
+        "description": "What one producer derived from the pushed body, and which build it was.\n\nThere is no writer field: the device is the verified token's, and an extra\nkey here is a 422 like everywhere else on this surface.",
+        "properties": {
+          "git_dirty": {
+            "enum": [
+              "true",
+              "false",
+              "unknown"
+            ],
+            "title": "Git Dirty",
+            "type": "string"
+          },
+          "git_sha": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Git Sha",
+            "type": "string"
+          },
+          "producer": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Producer",
+            "type": "string"
+          },
+          "producer_src_hash": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Producer Src Hash",
+            "type": "string"
+          },
+          "projection": {
+            "additionalProperties": true,
+            "title": "Projection",
+            "type": "object"
+          },
+          "rust_src_hash": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Rust Src Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "producer",
+          "producer_src_hash",
+          "git_sha",
+          "git_dirty",
+          "rust_src_hash",
+          "projection"
+        ],
+        "title": "WorkArtifactProjectionIn",
+        "type": "object"
+      },
+      "WorkArtifactProjectionListResponse": {
+        "description": "A page of provenance rows, oldest first.\n\n``total`` is null while rows remain: the walk probes for a next page rather\nthan counting a store that is never pruned.",
+        "properties": {
+          "available": {
+            "description": "`false` ONLY when the store is unprovisioned: an empty page with\n`available: false` is UNKNOWN, not \"nothing matched\".",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "bound_kind": {
+            "$ref": "#/components/schemas/BoundKind",
+            "description": "Which kind of bound produced `total` / `truncated`."
+          },
+          "count": {
+            "description": "Rows in this page (the legacy spelling of `shown`).",
+            "title": "Count",
+            "type": "integer"
+          },
+          "enumerate_via": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a relevance-RANKED read, which can never hand out a cursor: the\ndoor that enumerates the same corpus by an immutable sort key (plan\n`2026-09-05-every-bounded-read-is-a-page-that-reads-as-a-corpus` D8), so\na `truncated: true, next_cursor: null` answer still says how to reach\nthe rest. `null` on a keyset walk, whose `next_cursor` is the way on.",
+            "title": "Enumerate Via"
+          },
+          "filter_narrowed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterNarrowing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A FILTER the surface narrowed before the read ran, or `null`."
+          },
+          "fresh_scan_root_devices": {
+            "title": "Fresh Scan Root Devices",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkArtifactProjectionRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "description": "The cap actually applied to this page.",
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The opaque token for the next page \u2014 pass it back verbatim as\n`cursor`. `null` iff `truncated` is not `true`, OR the read is a\nRANKING that cannot be paged \u2014 then `truncated` may be `true` with\n`next_cursor: null`, and `enumerate_via` names the door that walks the\ncorpus by an immutable key.",
+            "title": "Next Cursor"
+          },
+          "ordering": {
+            "const": "first_seen_first",
+            "default": "first_seen_first",
+            "title": "Ordering",
+            "type": "string"
+          },
+          "shown": {
+            "description": "Rows in this page.",
+            "title": "Shown",
+            "type": "integer"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exact match count from this page's start position \u2014 a number only\nwhen `bound_kind` is `exact`, else `null`.",
+            "title": "Total"
+          },
+          "truncated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether matching rows exist beyond this page; `null` when\n`bound_kind` is `unknown`.",
+            "title": "Truncated"
+          }
+        },
+        "required": [
+          "available",
+          "bound_kind",
+          "count",
+          "enumerate_via",
+          "filter_narrowed",
+          "limit",
+          "next_cursor",
+          "shown",
+          "total",
+          "truncated",
+          "items",
+          "ordering",
+          "fresh_scan_root_devices"
+        ],
+        "title": "WorkArtifactProjectionListResponse",
+        "type": "object"
+      },
+      "WorkArtifactProjectionRow": {
+        "description": "One (projection, producer build, writer) \u2014 the unit of provenance.",
+        "properties": {
+          "artifact_id": {
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "content_sha256": {
+            "title": "Content Sha256",
+            "type": "string"
+          },
+          "first_seen_at": {
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "git_dirty": {
+            "enum": [
+              "true",
+              "false",
+              "unknown"
+            ],
+            "title": "Git Dirty",
+            "type": "string"
+          },
+          "git_sha": {
+            "title": "Git Sha",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "producer": {
+            "title": "Producer",
+            "type": "string"
+          },
+          "producer_src_hash": {
+            "title": "Producer Src Hash",
+            "type": "string"
+          },
+          "projection": {
+            "additionalProperties": true,
+            "title": "Projection",
+            "type": "object"
+          },
+          "projection_first_seen_at": {
+            "title": "Projection First Seen At",
+            "type": "string"
+          },
+          "projection_id": {
+            "format": "uuid",
+            "title": "Projection Id",
+            "type": "string"
+          },
+          "projection_last_seen_at": {
+            "title": "Projection Last Seen At",
+            "type": "string"
+          },
+          "projection_sha256": {
+            "title": "Projection Sha256",
+            "type": "string"
+          },
+          "push_count": {
+            "title": "Push Count",
+            "type": "integer"
+          },
+          "rust_src_hash": {
+            "title": "Rust Src Hash",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source_repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Repo"
+          },
+          "writer_device_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Writer Device Id"
+          },
+          "writer_is_scan_root": {
+            "title": "Writer Is Scan Root",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "projection_id",
+          "artifact_id",
+          "kind",
+          "slug",
+          "source_repo",
+          "content_sha256",
+          "projection_sha256",
+          "projection",
+          "projection_first_seen_at",
+          "projection_last_seen_at",
+          "producer",
+          "producer_src_hash",
+          "git_sha",
+          "git_dirty",
+          "rust_src_hash",
+          "writer_device_id",
+          "writer_is_scan_root",
+          "first_seen_at",
+          "last_seen_at",
+          "push_count"
+        ],
+        "title": "WorkArtifactProjectionRow",
+        "type": "object"
+      },
       "WorkArtifactSummary": {
         "description": "List-row shape \u2014 everything except the (potentially huge) body.",
         "properties": {
@@ -77435,6 +77755,14 @@
             "default": false,
             "title": "Kind Is Heuristic",
             "type": "boolean"
+          },
+          "projections": {
+            "items": {
+              "$ref": "#/components/schemas/WorkArtifactProjectionIn"
+            },
+            "maxItems": 16,
+            "title": "Projections",
+            "type": "array"
           },
           "repos": {
             "items": {
@@ -132644,7 +132972,7 @@
         ]
       },
       "post": {
-        "description": "Insert or update one artifact.\n\nUnchanged content keeps the version log: neither ``current_version`` nor\na snapshot moves, and the response carries an ``ETag`` of the digest.\nThat is the plan's \"304-equivalent\" \u2014 a literal 304 cannot carry the body\nthe caller needs to assert the version did not move. The head row's\nMETADATA (``title``, ``status``, ``repos``, ``intent_refs``,\n``work_unit_slug``, ``authored_at``, ``source_path``, ``captured_by``) is\nstill stored when\nit differs, so ``changed`` reports whether THIS request moved anything:\na byte-identical re-post answers ``changed=false`` with\n``X-Artifact-Unchanged: true``; a corrected ``status`` against a stored\nbody answers ``changed=true`` and no header, with the version untouched.\n\n**``tenant_id`` / ``tenant_source`` are NOT in that list, deliberately.**\nThey are not ordinary payload metadata: they are resolved from the\nCREDENTIAL (:func:`_resolve_tenant`), and a write that asserts no tenant\nPRESERVES what the row already holds rather than overwriting it with\n``unknown`` (:func:`~app.crud.work_artifact._settle_tenant`). Absence of\nevidence is not evidence of absence, so an unattributed re-scan cannot\nblank a recorded tenant \u2014 nor clear a contested flag.",
+        "description": "Insert or update one artifact.\n\nUnchanged content keeps the version log: neither ``current_version`` nor\na snapshot moves, and the response carries an ``ETag`` of the digest.\nThat is the plan's \"304-equivalent\" \u2014 a literal 304 cannot carry the body\nthe caller needs to assert the version did not move. The head row's\nMETADATA (``title``, ``status``, ``repos``, ``intent_refs``,\n``work_unit_slug``, ``authored_at``, ``source_path``, ``captured_by``) is\nstill stored when\nit differs, so ``changed`` reports whether THIS request moved anything:\na byte-identical re-post answers ``changed=false`` with\n``X-Artifact-Unchanged: true``; a corrected ``status`` against a stored\nbody answers ``changed=true`` and no header, with the version untouched.\n\n**``tenant_id`` / ``tenant_source`` are NOT in that list, deliberately.**\nThey are not ordinary payload metadata: they are resolved from the\nCREDENTIAL (:func:`_resolve_tenant`), and a write that asserts no tenant\nPRESERVES what the row already holds rather than overwriting it with\n``unknown`` (:func:`~app.crud.work_artifact._settle_tenant`). Absence of\nevidence is not evidence of absence, so an unattributed re-scan cannot\nblank a recorded tenant \u2014 nor clear a contested flag.\n\n``projections`` records what each named producer build derived from this\nbody, in the same transaction, on an unchanged body too. It is provenance\nbeside the artifact: it never sets a head field, and it moves neither\n``changed`` nor the ``X-Artifact-Unchanged`` header. The writing device is\nthe verified token's. Read it back with ``GET /plan-library/projections``.",
         "operationId": "api_v1_plan_library_post",
         "requestBody": {
           "content": {
@@ -133596,6 +133924,144 @@
           }
         ],
         "summary": "Set the model family each difficulty level routes to (Cognito session only)",
+        "tags": [
+          "plan-library"
+        ]
+      }
+    },
+    "/api/v1/plan-library/projections": {
+      "get": {
+        "description": "The caller's organization's provenance rows, oldest first.\n\nOne item per (projection, producer build, writer). Same credentials as the\nplan-library list. A keyset walk on the immutable first-seen time, so rows\nthat arrive during a walk are appended to it. The time is stamped before\nthe push commits, so a push in flight as the cursor passes can be missed\nby this walk; the next walk returns it. A page of very large projections\nends before ``limit`` rows; follow ``next_cursor`` as usual.\n\n``clean_only`` narrows the CANDIDATES for evidence. Any session on a device\ncan post with that device's token, so a row is evidence only once re-running\nthe named producer at ``git_sha`` on the stored body gives the same\n``projection_sha256``.",
+        "operationId": "api_v1_plan_library_projections_get",
+        "parameters": [
+          {
+            "description": "Exact artifact kind",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact artifact kind",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "Exact producer name",
+            "in": "query",
+            "name": "producer",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact producer name",
+              "title": "Producer"
+            }
+          },
+          {
+            "description": "Exact build sha, as the producer's build stamped it",
+            "in": "query",
+            "name": "git_sha",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact build sha, as the producer's build stamped it",
+              "title": "Git Sha"
+            }
+          },
+          {
+            "description": "Only rows whose build is clean (git_dirty exactly false, git_sha not unknown) AND whose writer is a device with a non-stale, non-superseded scan-root reading for the artifact's source_repo. The second half is judged NOW: when a device stops reporting, its rows leave this view and stay in the unfiltered one.",
+            "in": "query",
+            "name": "clean_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only rows whose build is clean (git_dirty exactly false, git_sha not unknown) AND whose writer is a device with a non-stale, non-superseded scan-root reading for the artifact's source_repo. The second half is judged NOW: when a device stops reporting, its rows leave this view and stay in the unfiltered one.",
+              "title": "Clean Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The previous page's `next_cursor`, verbatim; omit for the first page. A token is bound to the filters it was minted under: replayed under other filters (or garbled) it is a 400 `cursor_malformed` naming `cursor`, never a silently different page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`, verbatim; omit for the first page. A token is bound to the filters it was minted under: replayed under other filters (or garbled) it is a 400 `cursor_malformed` naming `cursor`, never a silently different page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkArtifactProjectionListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "What each producer build derived from each artifact body",
         "tags": [
           "plan-library"
         ]

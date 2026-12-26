@@ -213,6 +213,10 @@ from app.models.work_artifact import (
     WorkArtifactEdgeAnchor,
     WorkArtifactVersion,
 )
+from app.models.work_artifact_projection import (
+    WorkArtifactProjection,
+    WorkArtifactProjectionBuild,
+)
 from app.models.workflow_event import WorkflowEvent, WorkflowEventType
 from app.models.workflow_execution_history import WorkflowExecutionHistory
 from app.models.workflow_step_type import (
@@ -485,6 +489,9 @@ __all__ = [
     "PlanScanRootObservation",
     # Per-device refused scan-source reports (agent.plan_scan_root_refusals)
     "PlanScanRootRefusal",
+    # Which build derived what from which body (agent.work_artifact_projections)
+    "WorkArtifactProjection",
+    "WorkArtifactProjectionBuild",
     # Operator-chosen model family per plan difficulty
     # (agent.plan_difficulty_model_routes)
     "PlanDifficultyModelRoute",

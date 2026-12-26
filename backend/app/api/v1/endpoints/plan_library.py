@@ -5257,6 +5257,19 @@ def _resolve_tenant(
 # ───────────────────────────── writes ─────────────────────────────
 
 
+def _writer_device_id(device: DeviceTokenContext | None) -> UUID | None:
+    """The device that sent this push, from its VERIFIED token.
+
+    ``None`` for an operator, and for a device token with no ``device_id``
+    claim: this route has always accepted one, and the provenance row then
+    names no writer, so it can never pass for a scan-root device's. A
+    malformed claim is a 401 (:attr:`DeviceTokenContext.device_id`).
+    """
+    if device is None or not device.claims.get("device_id"):
+        return None
+    return device.device_id
+
+
 @router.post(
     "",
     response_model=WorkArtifactUpsertResponse,
@@ -5291,6 +5304,12 @@ async def upsert_work_artifact(
     ``unknown`` (:func:`~app.crud.work_artifact._settle_tenant`). Absence of
     evidence is not evidence of absence, so an unattributed re-scan cannot
     blank a recorded tenant — nor clear a contested flag.
+
+    ``projections`` records what each named producer build derived from this
+    body, in the same transaction, on an unchanged body too. It is provenance
+    beside the artifact: it never sets a head field, and it moves neither
+    ``changed`` nor the ``X-Artifact-Unchanged`` header. The writing device is
+    the verified token's. Read it back with ``GET /plan-library/projections``.
     """
     principal, device_ctx = actor
     current_user = principal.user
@@ -5332,6 +5351,10 @@ async def upsert_work_artifact(
             kind_is_heuristic=payload.kind_is_heuristic,
             tenant_id=tenant_id,
             tenant_source=tenant_source,
+            projections=payload.projections,
+            writer_device_id=(
+                _writer_device_id(device_ctx) if payload.projections else None
+            ),
         )
     except crud.AmbiguousArtifactKind as exc:
         # A heuristic scan whose kind-less key matched several rows with no
