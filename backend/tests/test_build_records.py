@@ -22,8 +22,10 @@ import asyncio
 import copy
 import hashlib
 import json
+import math
 import time
-from collections.abc import Iterator
+import unicodedata
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -3656,45 +3658,145 @@ def _process_time_step() -> float:
     return min(increment() for _ in range(3))
 
 
-def _scaling_ratio(run: Any, small: Any, large: Any) -> float:
-    """CPU time of ``run(large)`` / ``run(small)`` where ``large`` is twice
-    ``small``: ~2 for a linear operation, ~4 for a quadratic one. Uses
-    ``process_time`` and the minimum of several repeats, so a slow or
-    instrumented interpreter (coverage) scales both sides alike."""
+def _growth_exponent(
+    run: Callable[[Any], object],
+    make: Callable[[int], Any],
+    largest: int,
+    *,
+    clock: Callable[[], float] = time.process_time,
+    floor: float | None = None,
+) -> float:
+    """How the CPU time of ``run(make(n))`` grows with ``n``: ~0 when constant,
+    ~1 when linear, ~2 when quadratic. Every caller asserts it is below 1.5.
 
-    def cost(arg: Any, reps: int) -> float:
-        best = float("inf")
-        for _ in range(5):
-            started = time.process_time()
-            for _ in range(reps):
-                run(arg)
-            best = min(best, time.process_time() - started)
-        return best
+    Read over an 8x span, so a linear operation costs 8x and a quadratic one
+    64x: one side has to be measured ~2.8x too slow to turn a linear pattern
+    red. Over a 2x span ~1.5x was enough, and a loaded CI host reached it.
+    A linear part hides a quadratic one up to ~2.8x its cost at ``largest``.
 
-    # Calibrate: enough repetitions that the SMALL input costs >= 20 ms and
-    # >= 10 clock steps, so the ratio is not timer granularity or a GC pause
-    # over sub-millisecond runs (which made a linear pattern read as 3x under
-    # coverage, and as 4x on a clock whose one step is 15.6 ms). The floor
-    # applies to the minimum the ratio divides by: a single timing on a loaded
-    # machine can reach it while the minimum is still 3 steps. No cap on the
+    Both inputs are built before any timing. A pattern with bounded repeats
+    answers in constant time, and timing ``make`` with it measures the string
+    allocation instead of the pattern.
+
+    ``clock`` and ``floor`` are for this helper's own tests."""
+    span = 8
+    inputs = (make(largest // span), make(largest))
+
+    def sample(arg: Any, reps: int) -> float:
+        started = clock()
+        for _ in range(reps):
+            run(arg)
+        return clock() - started
+
+    # Calibrate each side on its own: enough repetitions that every sample
+    # costs >= 20 ms and >= 10 clock steps, so the result is not timer
+    # granularity or a GC pause over sub-millisecond runs (which made a linear
+    # pattern read as 3x under coverage, and as 4x on a clock whose one step is
+    # 15.6 ms). Several samples must reach the floor: a single one on a loaded
+    # machine can, while the minimum is still 3 steps. No cap on the
     # repetitions: one that stopped short of the floor would bring that back.
-    floor = max(0.02, 10 * _process_time_step())
-    reps = 1
-    while (small_cost := cost(small, reps)) < floor:
-        reps *= 2
+    if floor is None:
+        floor = max(0.02, 10 * _process_time_step())
+    reps = [1, 1]
+    for side, arg in enumerate(inputs):
+        while any(sample(arg, reps[side]) < floor for _ in range(5)):
+            reps[side] *= 2
 
-    return cost(large, reps) / small_cost
+    # Interleaved, so a slow spell on the host falls on both sides, and the
+    # minimum of several samples drops the ones it does fall on.
+    best = [float("inf"), float("inf")]
+    for _ in range(5):
+        for side, arg in enumerate(inputs):
+            best[side] = min(best[side], sample(arg, reps[side]) / reps[side])
+
+    return math.log(best[1] / best[0]) / math.log(span)
+
+
+@pytest.mark.parametrize(
+    ("power", "slow_small", "slow_large", "expected"),
+    [
+        pytest.param(0, 1, 1, 0.0, id="constant"),
+        pytest.param(1, 1, 1, 1.0, id="linear"),
+        pytest.param(1, 1, 2, 4 / 3, id="linear, large side slowed 2x"),
+        pytest.param(2, 1, 1, 2.0, id="quadratic"),
+        pytest.param(2, 2, 1, 5 / 3, id="quadratic, small side slowed 2x"),
+    ],
+)
+def test_growth_exponent_reads_the_order_of_growth(
+    power: int, slow_small: int, slow_large: int, expected: float
+) -> None:
+    """On a clock only the operation advances. The callers' 1.5 bound has to
+    fall between the slowed linear reading and the slowed quadratic one."""
+    now = 0.0
+
+    def run(n: int) -> None:
+        nonlocal now
+        now += n**power * (slow_large if n == 64 else slow_small)
+
+    exponent = _growth_exponent(run, lambda n: n, 64, clock=lambda: now, floor=100.0)
+
+    assert exponent == pytest.approx(expected)
+    assert (exponent < 1.5) == (power < 2)
+
+
+def test_growth_exponent_does_not_time_building_the_input() -> None:
+    now = 0.0
+
+    def make(n: int) -> int:
+        nonlocal now
+        now += n
+        return n
+
+    def run(_: int) -> None:
+        nonlocal now
+        now += 1
+
+    assert _growth_exponent(run, make, 64, clock=lambda: now, floor=0.0) == 0
+
+
+def test_growth_exponent_survives_load_that_starts_halfway() -> None:
+    """A zero floor makes calibration one pass of 5 samples a side; the timed
+    samples are the 10 calls after it, and the last 5 of them run 4x slow."""
+    now = 0.0
+    calls = 0
+
+    def run(n: int) -> None:
+        nonlocal now, calls
+        calls += 1
+        now += n * (4 if calls > 15 else 1)
+
+    exponent = _growth_exponent(run, lambda n: n, 64, clock=lambda: now, floor=0.0)
+
+    assert calls == 20
+    assert exponent == pytest.approx(1)
 
 
 class TestRedos:
-    def test_a_huge_title_is_refused_without_scanning(self) -> None:
-        def run(n: int) -> list[str]:
+    def test_a_huge_title_is_refused_without_scanning(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def make(n: int) -> dict[str, Any]:
             doc = _document()
             doc["work_units"][0]["title"] = "Ship it" + " " * n + "now"
-            return build_record_violations(doc)
+            return doc
 
-        assert run(100_000) == ["work_units[0].title: longer than 512 characters"]
-        assert _scaling_ratio(run, 100_000, 200_000) < 3.0
+        # Every scan starts by normalising, so the longest string normalised is
+        # the longest one scanned. The timing below is only a coarse guard: the
+        # rest of the document is a fixed cost that hides a slow title.
+        normalize = unicodedata.normalize
+        lengths: list[int] = []
+
+        def recording(form: Any, text: str) -> str:
+            lengths.append(len(text))
+            return normalize(form, text)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(unicodedata, "normalize", recording)
+            assert build_record_violations(make(100_000)) == [
+                "work_units[0].title: longer than 512 characters"
+            ]
+        assert 0 < max(lengths) <= 512
+        assert _growth_exponent(build_record_violations, make, 200_000) < 1.5
 
     def test_an_oversized_document_is_refused_unwalked(self) -> None:
         from app.services.build_record_allowlist import MAX_DOCUMENT_BYTES
@@ -3757,25 +3859,23 @@ class TestRedos:
         module, _, name = pattern.rpartition(".")
         compiled = getattr(text_scan if module == "text_scan" else allowlist, name)
 
-        def run(n: int) -> None:
-            text = make(n)
+        def run(text: str) -> None:
             if full:
                 compiled.fullmatch(text)
             else:
                 for _ in compiled.finditer(text):
                     pass
 
-        assert _scaling_ratio(run, 20_000, 40_000) < 3.0, pattern
+        assert _growth_exponent(run, make, 60_000) < 1.5, pattern
 
     def test_normalisation_and_names_token_scale_linearly(self) -> None:
         from app.services.build_record_allowlist import names_token, normalize_for_scan
 
-        def run(n: int) -> None:
-            text = " " * n + "/"
+        def run(text: str) -> None:
             normalize_for_scan(text)
             names_token(text, "secret-engine")
 
-        assert _scaling_ratio(run, 20_000, 40_000) < 3.0
+        assert _growth_exponent(run, lambda n: " " * n + "/", 60_000) < 1.5
 
 
 # ===========================================================================
@@ -4092,11 +4192,14 @@ def test_spaced_slash_collapse_is_linear_and_per_slash() -> None:
     assert normalize_for_scan("a / / b") == "a//b"
     assert normalize_for_scan(" a / b ") == " a/b "
 
-    def run(n: int) -> None:
-        collapse_spaced_slashes(" " * n + "/" + " " * n)
-        collapse_spaced_slashes("/ " * n)
+    def make(n: int) -> tuple[str, str]:
+        return " " * n + "/" + " " * n, "/ " * n
 
-    assert _scaling_ratio(run, 20_000, 40_000) < 3.0
+    def run(texts: tuple[str, str]) -> None:
+        for text in texts:
+            collapse_spaced_slashes(text)
+
+    assert _growth_exponent(run, make, 60_000) < 1.5
 
 
 class TestExcludedNameExemptions:
