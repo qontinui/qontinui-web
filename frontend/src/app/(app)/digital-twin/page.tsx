@@ -176,7 +176,7 @@ export default function DigitalTwinPage() {
 
           {/* Keyed by tab: one scroll area serves all five, and would otherwise
               open each tab where the last one was scrolled to. */}
-          <ScrollArea key={tab} fitWidth className="min-h-0 flex-1">
+          <ScrollArea key={tab} className="min-h-0 flex-1">
             <TabsContent value="twin-map" className="mt-0">
               <div className="px-6 py-4">
                 <TwinMap />

@@ -339,8 +339,16 @@ export const DEFAULT_VARIABLES_STATE: VariablesPageState = {
   filterType: null,
 };
 
+/** The tabs of the analysis panel on the Dependencies page. */
+export const DEPENDENCIES_TABS: readonly string[] = [
+  "overview",
+  "circular",
+  "unused",
+  "critical",
+];
+
 export const DEFAULT_DEPENDENCIES_STATE: DependenciesPageState = {
-  activeTab: "workflows",
+  activeTab: "overview",
   searchQuery: "",
   filtersOpen: false,
   filters: {

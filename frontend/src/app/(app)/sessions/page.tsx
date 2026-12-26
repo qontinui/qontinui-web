@@ -109,7 +109,7 @@ export default function SessionsPage() {
         </div>
       </header>
 
-      <ScrollArea className="flex-1 min-h-0" fitWidth>
+      <ScrollArea className="flex-1 min-h-0">
         <div className="px-6 py-4 space-y-4">
           {/* Saved per-tab session lists, kept 14 days — collapsed by
               default; its count stays in its header (plan

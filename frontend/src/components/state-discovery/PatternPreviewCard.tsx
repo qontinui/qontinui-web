@@ -207,10 +207,10 @@ export function PatternPreviewCard({
                 <Badge
                   key={state}
                   variant="secondary"
-                  className="text-xs px-2 py-0.5 group cursor-pointer hover:bg-red-100"
+                  className="max-w-full text-xs px-2 py-0.5 group cursor-pointer hover:bg-red-100"
                   onClick={() => handleRemoveState(state)}
                 >
-                  {state}
+                  <span className="min-w-0 truncate">{state}</span>
                   <X className="h-3 w-3 ml-1 opacity-0 group-hover:opacity-100 transition-opacity" />
                 </Badge>
               ))

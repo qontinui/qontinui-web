@@ -90,7 +90,7 @@ export function StateMonitorList({
                       />
                     </div>
 
-                    <div className="flex-shrink-0 min-w-[120px]">
+                    <div className="min-w-[120px] flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-medium text-text-secondary truncate">
                           {state.name}
@@ -117,7 +117,7 @@ export function StateMonitorList({
                       </span>
                     </div>
 
-                    <div className="flex-1">
+                    <div className="flex-[3]">
                       <MonitorSelector
                         monitors={monitors}
                         onChange={(newMonitors) =>

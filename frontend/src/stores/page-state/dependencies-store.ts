@@ -12,6 +12,7 @@ import { pageStateDB, makePageKey } from "./page-state-db";
 import {
   type DependenciesPageState,
   DEFAULT_DEPENDENCIES_STATE,
+  DEPENDENCIES_TABS,
 } from "./types";
 
 // ===== Store State =====
@@ -95,7 +96,13 @@ export const useDependenciesStore = create<DependenciesStore>()(
 
             set((draft) => {
               // Restore all state
-              draft.activeTab = savedState.activeTab ?? "workflows";
+              // Browsers still hold "workflows", a former start value that
+              // names no tab.
+              const savedTab = savedState.activeTab;
+              draft.activeTab =
+                savedTab && DEPENDENCIES_TABS.includes(savedTab)
+                  ? savedTab
+                  : DEFAULT_DEPENDENCIES_STATE.activeTab;
               draft.searchQuery = savedState.searchQuery ?? "";
               draft.filtersOpen = savedState.filtersOpen ?? false;
               draft.filters = savedState.filters ?? {

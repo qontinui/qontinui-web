@@ -19,7 +19,7 @@ function SectionHeading({ level, title }: { level: number; title: string }) {
     React.JSX.IntrinsicElements,
     "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
   >;
-  return <Tag className="flex-1">{title}</Tag>;
+  return <Tag className="min-w-0 flex-1">{title}</Tag>;
 }
 
 function renderContentLine(line: string, idx: number): React.ReactNode {

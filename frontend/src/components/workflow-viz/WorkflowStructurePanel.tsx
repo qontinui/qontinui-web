@@ -72,7 +72,7 @@ function SequentialView({
             }}
             className={`w-full text-left p-3 rounded-lg border transition-all ${
               isCurrent
-                ? "border-primary bg-primary/10 shadow-md scale-105"
+                ? "border-primary bg-primary/10 shadow-md"
                 : isPast
                   ? "border-green-500/30 bg-green-500/5"
                   : "border-border hover:bg-accent"

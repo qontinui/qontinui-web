@@ -177,9 +177,9 @@ export function DocumentationDashboard({
                       }
                     }}
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
                       <FileCode className="size-4 text-muted-foreground" />
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-sm font-medium">{workflow.name}</p>
                         <p className="text-xs text-muted-foreground">
                           {workflow.category}

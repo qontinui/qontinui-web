@@ -253,9 +253,9 @@ const StateDetails: React.FC<StateDetailsProps> = ({
                           )}
 
                           {/* Info */}
-                          <div className="flex-1">
+                          <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between">
-                              <span className="text-sm font-medium">
+                              <span className="min-w-0 text-sm font-medium">
                                 {stateImage.name}
                               </span>
                               <Badge variant="outline" className="text-xs">

@@ -133,10 +133,10 @@ export function WorkflowInfoPanel({
                   <Badge
                     key={tag}
                     variant="outline"
-                    className="bg-background border-border text-muted-foreground"
+                    className="max-w-full bg-background border-border text-muted-foreground"
                   >
-                    <Tags className="size-3 mr-1" />
-                    {tag}
+                    <Tags className="size-3 mr-1 shrink-0" />
+                    <span className="min-w-0 truncate">{tag}</span>
                   </Badge>
                 ))}
               </div>

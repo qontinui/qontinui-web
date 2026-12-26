@@ -252,6 +252,8 @@ export interface DependencyReport {
 export class WorkflowDependencyAnalyzer {
   private static instance: WorkflowDependencyAnalyzer;
   private cache: DependencyGraph | null = null;
+  /** The list `cache` was built from; it answers for that list alone. */
+  private cachedWorkflows: Workflow[] | null = null;
   private cacheTimestamp = 0;
   private readonly CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
@@ -388,7 +390,12 @@ export class WorkflowDependencyAnalyzer {
   ): DependencyGraph {
     // Check cache
     const now = Date.now();
-    if (useCache && this.cache && now - this.cacheTimestamp < this.CACHE_TTL) {
+    if (
+      useCache &&
+      this.cache &&
+      this.cachedWorkflows === workflows &&
+      now - this.cacheTimestamp < this.CACHE_TTL
+    ) {
       return this.cache;
     }
 
@@ -507,6 +514,7 @@ export class WorkflowDependencyAnalyzer {
 
     // Update cache
     this.cache = graph;
+    this.cachedWorkflows = workflows;
     this.cacheTimestamp = now;
 
     return graph;
@@ -927,6 +935,7 @@ export class WorkflowDependencyAnalyzer {
    */
   invalidateCache(): void {
     this.cache = null;
+    this.cachedWorkflows = null;
     this.cacheTimestamp = 0;
   }
 
