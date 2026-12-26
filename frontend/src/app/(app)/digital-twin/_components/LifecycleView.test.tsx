@@ -343,6 +343,26 @@ describe("LifecycleView", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not say nothing was read there, while presenting", () => {
+    state.probe = {
+      data: probeAll({ deps: "blind", worktree: "served" }),
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    renderInPresentationMode(<LifecycleView />, {
+      uiBridge: {
+        unobservable: "LifecycleView.test.tsx mocks @qontinui/ui-bridge/react",
+      },
+    });
+    const stage = stageSection("implement");
+    expect(stage).toHaveTextContent("Read, not scored");
+    expect(stage).toHaveTextContent(
+      "No scored part at this stage gave a clear reading."
+    );
+    expect(stage.textContent).not.toMatch(/no part/i);
+  });
+
   it("counts a served report as its own segment, never as not answering", () => {
     state.probe = {
       data: probeAll({ worktree: "served" }),

@@ -30,16 +30,16 @@ export interface StatusKeyGroup {
 
 /** Every status, under the one heading it belongs to. */
 export const STATUS_KEY_GROUPS: readonly StatusKeyGroup[] = [
-  { heading: "Read live", statuses: ["implemented", "partial", "served"] },
+  { heading: "Gave a reading", statuses: ["implemented", "partial", "served"] },
   {
-    heading: "Should answer, but gives no reading",
+    heading: "Should answer, but gives no clear reading",
     statuses: ["blind", "error", "not-served"],
   },
   {
     heading: "Not known here",
     statuses: ["interactive", "unprobed", "restricted", "probing", "unknown"],
   },
-  { heading: "Not built yet", statuses: ["planned", "not-built"] },
+  { heading: "Cannot be read yet", statuses: ["planned", "not-built"] },
 ];
 
 /** The statuses only a live answer can give a part. */
