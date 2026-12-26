@@ -62,13 +62,7 @@ type DetailState =
   | { phase: "error"; message: string }
   | { phase: "ready"; artifact: SessionArtifactDetailResponse };
 
-function Field({
-  label,
-  value,
-}: {
-  label: string;
-  value: string | null;
-}) {
+function Field({ label, value }: { label: string; value: string | null }) {
   return (
     <div className="flex gap-2">
       <dt className="w-32 shrink-0 text-muted-foreground">{label}</dt>
@@ -174,7 +168,9 @@ export function SessionArtifactDetail({ artifactId }: { artifactId: string }) {
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Bot className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-          <h2 className="text-base font-semibold">{displayName(artifact)}</h2>
+          <h2 className="min-w-0 text-base font-semibold">
+            {displayName(artifact)}
+          </h2>
           <span className="text-[11px] text-muted-foreground">
             (name from: {displayNameSource(artifact)})
           </span>
@@ -239,7 +235,10 @@ export function SessionArtifactDetail({ artifactId }: { artifactId: string }) {
         <h3 className="text-sm font-semibold">Provenance</h3>
         <dl className="grid grid-cols-1 gap-x-8 gap-y-1 text-xs sm:grid-cols-2">
           <Field label="Account home" value={artifact.account_label} />
-          <Field label="Machine" value={artifact.machine_hostname ?? artifact.machine_id} />
+          <Field
+            label="Machine"
+            value={artifact.machine_hostname ?? artifact.machine_id}
+          />
           <Field label="Repo" value={artifact.repo} />
           <Field label="Branch" value={artifact.git_branch} />
           <Field label="Working dir" value={artifact.working_dir} />
@@ -290,10 +289,10 @@ export function SessionArtifactDetail({ artifactId }: { artifactId: string }) {
               <p className="max-w-3xl text-xs text-muted-foreground">
                 Coord still holds a row for this session, so the shipped live
                 surfaces work on it. Two things this view is not: coord&apos;s
-                transcript stream is <strong>redacted</strong> on the way in
-                and is a different copy from the archived body above, and its
-                rows are deleted 7 days after the session closes. Prefer the
-                archive for anything you need to keep.
+                transcript stream is <strong>redacted</strong> on the way in and
+                is a different copy from the archived body above, and its rows
+                are deleted 7 days after the session closes. Prefer the archive
+                for anything you need to keep.
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground">
                 <Link
