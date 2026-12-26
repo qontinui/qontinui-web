@@ -18,14 +18,33 @@ function serviceAnswering(status: number, body: string): ProjectService {
   return new ProjectService({ fetch } as unknown as HttpClient);
 }
 
+// Both bodies as `error_handler.py` serves them.
 const LOCKED = JSON.stringify({
+  lock_info: { locked_by: "user@example.com", resource_type: "project" },
   error: "RESOURCE_LOCKED",
   message: "Project is currently locked by another user",
-  lock_info: { locked_by: "user@example.com" },
+  timestamp: 1767268800.5,
+  path: `http://localhost:8000/api/v1/projects/${PROJECT_ID}`,
 });
 
 const DEPENDENTS =
   "Project was not deleted: rows in ai_prompt_templates still depend on it. Nothing was removed.";
+
+const BLOCKED = JSON.stringify({
+  error: "CONFLICT",
+  message: DEPENDENTS,
+  refusal: {
+    code: "conflict",
+    detail: DEPENDENTS,
+    discriminator: "delete_blocked_by_dependents",
+    glossary_terms: [],
+    next_action: { kind: "fix_request" },
+    observed_at: "2026-01-01T12:00:00+00:00",
+    source: "web_backend",
+  },
+  timestamp: 1767268800.5,
+  path: `http://localhost:8000/api/v1/projects/${PROJECT_ID}`,
+});
 
 describe("ProjectService refusals", () => {
   it("says a delete was refused because another user holds the lock", async () => {
@@ -37,10 +56,9 @@ describe("ProjectService refusals", () => {
   });
 
   it("says which rows block a delete", async () => {
-    const body = JSON.stringify({ error: "CONFLICT", message: DEPENDENTS });
     await expect(
-      serviceAnswering(409, body).deleteProject(PROJECT_ID)
-    ).rejects.toThrow(DEPENDENTS);
+      serviceAnswering(409, BLOCKED).deleteProject(PROJECT_ID)
+    ).rejects.toThrow(`Failed to delete project: ${DEPENDENTS}`);
   });
 
   it("says an update was refused because another user holds the lock", async () => {
@@ -51,11 +69,14 @@ describe("ProjectService refusals", () => {
     );
   });
 
-  it("names the status when the answer is not readable", async () => {
-    await expect(
-      serviceAnswering(502, "<html>Bad gateway</html>").deleteProject(
-        PROJECT_ID
-      )
-    ).rejects.toThrow("Failed to delete project: HTTP 502");
+  it("does not repeat what a server fault says about itself", async () => {
+    const body = JSON.stringify({
+      error: "INTERNAL_SERVER_ERROR",
+      message: "(DBAPIError) [SQL: UPDATE projects SET name=$1]",
+    });
+    const failure = serviceAnswering(500, body).updateProject(PROJECT_ID, {});
+    await expect(failure).rejects.toThrow(
+      /^Failed to update project: HTTP 500$/
+    );
   });
 });

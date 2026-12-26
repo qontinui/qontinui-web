@@ -969,6 +969,7 @@ async def test_a_failed_lock_check_updates_nothing(
     )
 
     assert response.status_code == 500, response.text
+    assert "lock check failed" not in response.text
     async with session_factory() as db:
         name = await db.scalar(select(Project.name).where(Project.id == project.id))
     assert name == project.name
