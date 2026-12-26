@@ -620,6 +620,19 @@ describe("the /admin/coord/prs health headline", () => {
     );
   });
 
+  it("abandoned checks are red and count for the author", () => {
+    const row = {
+      merge_status: "predicate-blocked",
+      block_reason_code: "ci-abandoned",
+    };
+    expect(derivePrStatus(row)).toMatchObject({
+      kind: "checks-abandoned",
+      label: "Checks were abandoned",
+      attention: "author",
+    });
+    expect(derivePrsHealthCounts([row])).toMatchObject({ author: 1, held: 0 });
+  });
+
   it("landed rows are neither waiting nor unknown", () => {
     const counts = derivePrsHealthCounts([{ merge_status: "merged" }]);
     expect(prsHealthLevel(counts)).toBe("green");
