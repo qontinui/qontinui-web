@@ -18,7 +18,6 @@ import type {
   SubspaceManifestEntry,
   TwinPlant,
 } from "./types";
-import { operatorWords } from "./words/operator";
 
 /** An existing console page that covers a stage. */
 export interface ConsoleLink {
@@ -31,8 +30,6 @@ export interface LifecycleStageInfo {
   label: string;
   /** The question the twin answers at this stage. */
   description: string;
-  /** The human touchpoint that remains at this stage, in operator words. */
-  humanTouchpoint: string;
   /**
    * Console pages that already cover the stage. Every href must resolve to a
    * `page.tsx` under `src/app` — `lifecycle.test.ts` checks it on disk.
@@ -46,7 +43,6 @@ export const LIFECYCLE_STAGES: readonly LifecycleStageInfo[] = [
     id: "intent",
     label: "Intent",
     description: "What are we building, for whom, and why?",
-    humanTouchpoint: operatorWords.lifecycle.touchpoints.intent,
     consoleLinks: [
       { href: "/admin/coord/prompt-documents", label: "Prompt documents" },
     ],
@@ -55,7 +51,6 @@ export const LIFECYCLE_STAGES: readonly LifecycleStageInfo[] = [
     id: "plan",
     label: "Plan",
     description: "What work exists, who owns it, and is it registered?",
-    humanTouchpoint: operatorWords.lifecycle.touchpoints.plan,
     consoleLinks: [
       { href: "/admin/coord/plans", label: "Plans" },
       { href: "/admin/coord/work-units", label: "Work units" },
@@ -65,14 +60,12 @@ export const LIFECYCLE_STAGES: readonly LifecycleStageInfo[] = [
     id: "implement",
     label: "Implement",
     description: "Who is changing what, where — and does the code agree?",
-    humanTouchpoint: operatorWords.lifecycle.touchpoints.implement,
     consoleLinks: [{ href: "/sessions", label: "Sessions" }],
   },
   {
     id: "verify",
     label: "Verify",
     description: "Is the change proven to work?",
-    humanTouchpoint: operatorWords.lifecycle.touchpoints.verify,
     consoleLinks: [
       { href: "/admin/coord/gates", label: "Gates" },
       { href: "/admin/coord/ci", label: "CI" },
@@ -82,14 +75,12 @@ export const LIFECYCLE_STAGES: readonly LifecycleStageInfo[] = [
     id: "integrate",
     label: "Integrate",
     description: "Will it land, when — and if not, why not?",
-    humanTouchpoint: operatorWords.lifecycle.touchpoints.integrate,
     consoleLinks: [{ href: "/admin/coord/prs", label: "Pull requests" }],
   },
   {
     id: "release",
     label: "Release",
     description: "Is it live where it should be?",
-    humanTouchpoint: operatorWords.lifecycle.touchpoints.release,
     consoleLinks: [
       { href: "/admin/coord/releases", label: "Releases" },
       { href: "/admin/coord/deploys", label: "Deploys" },
@@ -99,14 +90,12 @@ export const LIFECYCLE_STAGES: readonly LifecycleStageInfo[] = [
     id: "operate",
     label: "Operate",
     description: "Is it healthy and within budget?",
-    humanTouchpoint: operatorWords.lifecycle.touchpoints.operate,
     consoleLinks: [{ href: "/admin/coord/devops", label: "Dev Ops" }],
   },
   {
     id: "learn",
     label: "Learn",
     description: "Is the twin right, and what did we learn?",
-    humanTouchpoint: operatorWords.lifecycle.touchpoints.learn,
     consoleLinks: [
       { href: "/admin/coord/findings", label: "Findings" },
       { href: "/admin/coord/memory", label: "Memory" },
@@ -117,7 +106,6 @@ export const LIFECYCLE_STAGES: readonly LifecycleStageInfo[] = [
 export interface TwinPlantInfo {
   id: TwinPlant;
   label: string;
-  description: string;
 }
 
 /** The three coupled twins of the software-development process. */
@@ -125,17 +113,14 @@ export const TWIN_PLANTS: readonly TwinPlantInfo[] = [
   {
     id: "environment",
     label: "Environment twin",
-    description: operatorWords.lifecycle.twins.environment,
   },
   {
     id: "process",
     label: "Process twin",
-    description: operatorWords.lifecycle.twins.process,
   },
   {
     id: "intent",
     label: "Intent twin",
-    description: operatorWords.lifecycle.twins.intent,
   },
 ];
 

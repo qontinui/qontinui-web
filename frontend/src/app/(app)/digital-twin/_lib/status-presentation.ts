@@ -6,10 +6,8 @@
 
 import { UNKNOWN_AMBER } from "@/components/console/statusRow";
 import type { CellStatus, DoorShape, ResolvedSubspace } from "./types";
-import { CLASS_BUCKET, WORST_BUCKET, operatorWords } from "./words/operator";
+import { operatorWords } from "./words/operator";
 import type { PageAccess, TwinWords } from "./words/types";
-
-export { CLASS_BUCKET, WORST_BUCKET };
 
 /** A reason as the start of a sentence: its first letter capitalised. */
 export function upperFirst(text: string): string {
@@ -299,15 +297,12 @@ export function readingAge(
   return Number.isFinite(stalenessSeconds) ? stalenessSeconds : null;
 }
 
-/** Why a reading's age is UNKNOWN, as the sentences about it say. */
-export const UNSERVED_AGE = operatorWords.reading.ageUnserved;
-
 /**
  * Whether `age` dates only the worst bucket of an envelope door's answer —
  * the bucket its drift class comes from — rather than the reading as a whole
  * ({@link readingAge}). Every sentence that shows such an age names that
- * bucket ({@link WORST_BUCKET}, or {@link CLASS_BUCKET} beside the Twin map's
- * "oldest").
+ * bucket (`words/operator.ts` `WORST_BUCKET`, or `CLASS_BUCKET` beside the Twin
+ * map's "oldest").
  */
 export function datesWorstBucket(
   age: ReadingAge,

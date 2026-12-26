@@ -20,6 +20,8 @@ import type {
   TwinCatalogResponse,
   TwinPlant,
 } from "./types";
+import { operatorWords } from "./words/operator";
+import { presentedWords } from "./words/presented";
 
 const STAGE_IDS: LifecycleStage[] = LIFECYCLE_STAGES.map((s) => s.id);
 const TWIN_IDS: TwinPlant[] = TWIN_PLANTS.map((t) => t.id);
@@ -89,10 +91,12 @@ describe("lifecycle vocabulary", () => {
     expect(TWIN_IDS).toEqual(["environment", "process", "intent"]);
   });
 
-  it("gives every stage a description and a human touchpoint", () => {
+  it("gives every stage a description, and a human touchpoint in both views", () => {
     for (const stage of LIFECYCLE_STAGES) {
       expect(stage.description, stage.id).not.toBe("");
-      expect(stage.humanTouchpoint, stage.id).not.toBe("");
+      for (const words of [operatorWords, presentedWords]) {
+        expect(words.lifecycle.touchpoints[stage.id], stage.id).toMatch(/\w/);
+      }
     }
   });
 

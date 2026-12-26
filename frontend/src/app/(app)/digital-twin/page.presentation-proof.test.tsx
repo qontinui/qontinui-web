@@ -636,14 +636,16 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
     // its status.
     expect(
       screen.getByTestId("digital-twin-aspect-environment-fidelity-observed")
-    ).toHaveTextContent("the live reading could not be fetched (HTTP 502)");
+    ).toHaveTextContent(
+      "the live reading could not be fetched (the service reported an error)"
+    );
     expect(screen.getByTestId("digital-twin-plans-unknown")).toHaveTextContent(
-      "The plans could not be read: the list of work could not be read (HTTP 503)"
+      "The plans could not be read: the list of work could not be read (the service reported an error)"
     );
     expect(
       screen.getByTestId("digital-twin-aspect-ui-bridge-fidelity-observed")
     ).toHaveTextContent(
-      "the list of apps agents can operate could not be read (HTTP 502)"
+      "the list of apps agents can operate could not be read (the service reported an error)"
     );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
 
@@ -655,24 +657,26 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
     );
     expect(
       screen.getByTestId("digital-twin-aspect-detail-plans-unknown")
-    ).toHaveTextContent("the list of work could not be read (HTTP 503)");
+    ).toHaveTextContent(
+      "the list of work could not be read (the service reported an error)"
+    );
     expectDrillDownPartsUnknown(
       screen.getByTestId("digital-twin-aspect-detail-process"),
-      "The live reading could not be fetched (HTTP 502)"
+      "The live reading could not be fetched (the service reported an error)"
     );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
 
     // Neither the live gauge nor a twin's count is a "0/N" during it.
     await expectProbeViewsUnknown(
       user,
-      "The live reading could not be fetched (HTTP 502)."
+      "The live reading could not be fetched (the service reported an error)."
     );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
 
     await user.click(screen.getByRole("tab", { name: "Completeness" }));
     await screen.findByTestId("digital-twin-cell-schema");
     expect(screen.getByTestId("twin-catalog-error")).toHaveTextContent(
-      "The list could not be read (HTTP 502)."
+      "The list could not be read (the service reported an error)."
     );
     expect(
       screen.getByTestId("digital-twin-coord-unreachable")
@@ -683,7 +687,9 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
     await screen.findByRole("dialog");
     expect(
       screen.getByTestId("digital-twin-drawer-read-error")
-    ).toHaveTextContent("This panel's own reading failed (HTTP 502).");
+    ).toHaveTextContent(
+      "This panel's own reading failed (the service reported an error). The status below comes from another reading."
+    );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -700,7 +706,9 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
     await user.click(screen.getByRole("button", { name: /look up/i }));
     expect(
       await screen.findByTestId("delivery-verdict-error")
-    ).toHaveTextContent("The delivery record could not be read (HTTP 502).");
+    ).toHaveTextContent(
+      "The delivery record could not be read (the service reported an error)."
+    );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
 
     await user.click(screen.getByRole("tab", { name: "UI Bridge" }));
@@ -760,7 +768,7 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
       "INCOMPLETE — the list of work stopped answering after 2 pages"
     );
     expect(screen.getByTestId("digital-twin-plans-stale")).toHaveTextContent(
-      "The last refresh failed (the list of work could not be read (HTTP 503))"
+      "The last refresh failed (the list of work could not be read (the service reported an error))"
     );
     expectPresentationSafe(view, {
       forbidden: [...FAILURE_FORBIDDEN, ...PLAN_NAMES],
@@ -835,7 +843,7 @@ describe("/digital-twin in presentation mode, over a probe answer kept after its
     // intent row (nor did coord on 2026-10-27).
     const notice = screen.getByTestId("digital-twin-map-probe-held");
     expect(notice).toHaveTextContent(
-      "The latest live reading failed (HTTP 502), so the first three figures of the environment twin and the process twin, and the statuses of the parts meant to be read live below, are from the last answer, not a current reading."
+      "The latest live reading failed (the service reported an error), so the first three figures of the environment twin and the process twin, and the statuses of the parts meant to be read live below, are from the last answer, not a current reading."
     );
     expect(
       within(notice).getByTestId("digital-twin-map-probe-held-provenance")
@@ -870,7 +878,7 @@ describe("/digital-twin in presentation mode, over a probe answer kept after its
         await screen.findByTestId("digital-twin-coord-unreachable"),
         tab
       ).toHaveTextContent(
-        "The live reading could not be fetched (HTTP 502), so the live statuses below are not a current reading."
+        "The live reading could not be fetched (the service reported an error), so the live statuses below are not a current reading."
       );
       expect(screen.queryByTestId("digital-twin-map-probe-held")).toBeNull();
       expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });

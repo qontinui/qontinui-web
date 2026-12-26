@@ -247,7 +247,7 @@ describe("DeliveryVerdictCard — a failed lookup", () => {
     ).toHaveTextContent(HOST);
   });
 
-  it("says only its HTTP status in presentation mode", async () => {
+  it("says only the cause its HTTP status gives in presentation mode", async () => {
     state.error = LEAKY;
     const view = renderInPresentationMode(<DeliveryVerdictCard />, {
       scope: SCOPE,
@@ -256,7 +256,7 @@ describe("DeliveryVerdictCard — a failed lookup", () => {
     expect(
       await screen.findByTestId("delivery-verdict-error")
     ).toHaveTextContent(
-      /^The delivery record could not be read \(HTTP 502\)\.$/
+      /^The delivery record could not be read \(the service reported an error\)\.$/
     );
     expectPresentationSafe(view, { forbidden: [HOST, "acme"] });
   });
@@ -485,8 +485,13 @@ describe("DeliveryVerdictCard — the badge", () => {
     { drift: "ok", allMerged: true, ...landed },
     { drift: "in_sync", allMerged: true, ...landed },
     { drift: "none", allMerged: false, ...notLanded },
-    // Not said is not a landing.
-    { drift: "in_sync", ...notLanded },
+    // Not said is neither a landing nor the lack of one.
+    {
+      drift: "in_sync",
+      operator: "Unknown",
+      presented: "Unknown",
+      sentence: "Whether it landed is not known.",
+    },
     { drift: "pending", subclass: UNSTAMPED, allMerged: true, ...notRecorded },
     { drift: "in_flight", subclass: UNSTAMPED, ...notRecorded },
     { drift: "pending", allMerged: false, ...inFlight },

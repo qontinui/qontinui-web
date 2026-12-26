@@ -441,7 +441,8 @@ describe("planReadOf — the read, honest about what it did not see", () => {
       );
       expect(read).toEqual({
         kind: "error",
-        reason: "the list of work could not be read (HTTP 502)",
+        reason:
+          "the list of work could not be read (the service reported an error)",
         at: 5,
       });
       const noStatus = planReadOf(
@@ -486,7 +487,7 @@ describe("planReadOf — the read, honest about what it did not see", () => {
         presentedWords
       );
       expect(read.kind === "ready" && read.refreshError).toBe(
-        "the list of work could not be read (HTTP 502)"
+        "the list of work could not be read (the service reported an error)"
       );
     });
   });
