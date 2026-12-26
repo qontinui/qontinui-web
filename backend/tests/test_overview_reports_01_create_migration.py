@@ -11,9 +11,7 @@ what this file pins:
   partial unique indexes ``CONCURRENTLY IF NOT EXISTS`` inside
   ``autocommit_block`` — so the PR lands unattended (checked here statically,
   and by running the classifier itself before pushing);
-* no code outside ``downgrade`` removes anything, which is what lets coord's
-  alembic re-point move the revision onto a newer main head (its E6 clause) —
-  and why the parent is read from the revision rather than pinned here;
+* the upgrade removes nothing: no DROP, TRUNCATE or DELETE FROM;
 * every column arrives with the type, nullability and default the ORM models
   declare (the test database is built from the models, so a drift would pass
   every API test and fail in production), and the models carry the same
@@ -47,9 +45,11 @@ from tests._alembic_harness import (
     admin_url_or_skip,
     backend_root,
     declared_parent_revision_id,
+    drop_statements,
     ephemeral_database,
     index_exists,
     run_alembic,
+    statement_shape,
     table_exists,
     upgrade_execute_calls,
 )
@@ -207,55 +207,30 @@ def test_upgrade_is_shaped_for_the_migration_classifier() -> None:
     assert all(s.startswith("CREATE ") for s, _ in statements), statements
 
 
-#: The destructive tokens coord's alembic re-point refuses outside
-#: ``downgrade()`` (clause E6), copied from qontinui-coord
-#: ``crates/coord/src/alembic_repoint_plan.rs``. Not ``_e6_mirror``'s shared scan:
-#: that one is stricter and refuses this revision's ``ON DELETE CASCADE``.
-_E6_DESTRUCTIVE_TOKENS = re.compile(
-    r"\.drop_"
-    r"|\bdrop_(?:table|column|index|constraint|schema)\("
-    r"|\bdrop(?:table|index|constraint|schema|column|sequence)\b"
-    r"|\bdrop (?:materialized view|table|column|schema|index|constraint|type|view"
-    r"|sequence|function|procedure|trigger|extension|database)\b"
-    r"|\btruncate\b"
-    r"|\bdelete from\b"
-    r"|\bdelete ?\("
-    r"|\balter table\b[^;]{0,300}?\bdrop\b"
-)
+def test_upgrade_removes_nothing() -> None:
+    """No DROP, TRUNCATE or DELETE FROM in any ``upgrade()`` statement.
 
-
-def test_nothing_outside_downgrade_removes_anything() -> None:
+    Read from the source: ``recorded_sql`` cannot run this revision, which calls
+    ``op.get_context().autocommit_block()``. ``statement_shape`` fails on
+    anything but an ``op.execute`` of a literal, so an ``op.drop_column`` or a
+    formatted statement cannot pass unread.
+    """
     module = ast.parse(_revision_source())
-    # Docstrings are prose, which E6 does not read either.
-    for owner in ast.walk(module):
-        if isinstance(
-            owner, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-        ):
-            body = owner.body
-            if (
-                body
-                and isinstance(body[0], ast.Expr)
-                and isinstance(body[0].value, ast.Constant)
-                and isinstance(body[0].value.value, str)
-            ):
-                owner.body = body[1:] or [ast.Pass()]
-    code = " ".join(
-        ast.unparse(node)
+    upgrade = next(
+        node
         for node in module.body
-        if not (isinstance(node, ast.FunctionDef) and node.name == "downgrade")
+        if isinstance(node, ast.FunctionDef) and node.name == "upgrade"
     )
-    assert "def upgrade" in code and "CREATE TABLE IF NOT EXISTS" in code, (
-        "the scan did not read upgrade()"
-    )
-    for escape in (chr(92) + "n", chr(92) + "t"):
-        code = code.replace(escape, " ")
-    normalized = " ".join(code.lower().split())
-    removal = _E6_DESTRUCTIVE_TOKENS.search(normalized)
-    if removal is not None:
-        context = normalized[max(removal.start() - 60, 0) : removal.end() + 60]
-        pytest.fail(
-            f"{_REVISION_FILENAME} removes something outside downgrade(): {context!r}"
-        )
+    statements = list(statement_shape(upgrade))
+    assert statements
+    assert not drop_statements(statements), drop_statements(statements)
+    # drop_statements reads DROP only.
+    removals = [
+        sql
+        for sql in statements
+        if re.search(r"\bTRUNCATE\b|\bDELETE\s+FROM\b", sql, re.I)
+    ]
+    assert not removals, removals
 
 
 def test_the_models_declare_the_same_schema() -> None:
