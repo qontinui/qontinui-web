@@ -392,7 +392,8 @@ SPEC = ConnectorSpec(
     credential_help=(
         "In YOUR AWS account, create an IAM role named qontinui-spend-<anything> "
         'whose only permission is ce:GetCostAndUsage (Resource "*"), trusting '
-        "the qontinui web IAM user user/service/qontinui-prod-web with the "
+        "the qontinui web IAM user, "
+        "arn:aws:iam::047719635665:user/service/qontinui-prod-web, with the "
         "External ID shown here (qontinui "
         "issues it for your project; it cannot be chosen). Link its ARN. The "
         "hosting tenant needs no link: it is read with qontinui's own "
