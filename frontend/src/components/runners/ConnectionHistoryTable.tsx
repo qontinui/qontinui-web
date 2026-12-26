@@ -240,6 +240,7 @@ export function ConnectionHistoryTable() {
               <div className="flex items-center gap-2">
                 <span className="text-sm text-text-muted">Rows per page:</span>
                 <select
+                  aria-label="Rows per page"
                   value={pageSize}
                   onChange={(e) => handlePageSizeChange(Number(e.target.value))}
                   className="px-2 py-1 bg-surface-canvas border border-border-default rounded text-white text-sm"
@@ -260,6 +261,7 @@ export function ConnectionHistoryTable() {
                 variant="outline"
                 size="sm"
                 onClick={handlePrevPage}
+                aria-label="Previous page"
                 disabled={offset === 0}
                 className="border-border-default"
               >
@@ -269,6 +271,7 @@ export function ConnectionHistoryTable() {
                 variant="outline"
                 size="sm"
                 onClick={handleNextPage}
+                aria-label="Next page"
                 disabled={offset + limit >= data.total}
                 className="border-border-default"
               >

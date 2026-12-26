@@ -492,7 +492,7 @@ describe("RegisteredDevicesList credential panel", () => {
       expect(key).toHaveAttribute("data-machine-key-state", "expired")
     );
     expect(key).toHaveTextContent(
-      /Machine key: expired .+ — this runner can no longer renew itself; authenticate it again/
+      /Machine key: expired .+ — this runner cannot renew itself once its current token lapses; authenticate it again/
     );
     expect(key).not.toHaveTextContent(/renews automatically|expires expired/);
     expect(
@@ -520,5 +520,22 @@ describe("RegisteredDevicesList credential panel", () => {
     expect(
       within(panel).queryByTestId("device-authenticate-pending")
     ).toBeNull();
+  });
+
+  it("never calls an authorization lapsed when the server has none unredeemed", async () => {
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({ devices: [overviewRow(DEVICE_A)] });
+    authorizeMock.mockResolvedValue({
+      device_id: DEVICE_A,
+      expires_at: new Date(Date.now() - 1000).toISOString(),
+    });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    await userEvent.click(
+      within(panel).getByTestId("device-authenticate-button")
+    );
+    await waitFor(() => expect(overviewMock).toHaveBeenCalledTimes(2));
+    expect(within(panel).queryByText(/Authorization lapsed/)).toBeNull();
   });
 });

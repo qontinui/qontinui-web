@@ -40,6 +40,9 @@ const DEVICES = [
   tenant_bindings: null,
 }));
 
+/** What `GET /devices` answers; null makes it fail. */
+let served: typeof DEVICES | null = DEVICES;
+
 const HISTORY = {
   connections: [
     {
@@ -61,11 +64,16 @@ vi.mock("@/services/service-factory", async () => {
   const { RunnerService } = await import("@/services/runner-service");
   return {
     runnerService: new RunnerService({
-      fetch: async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url.includes("/devices/connections") ? HISTORY : DEVICES,
-      }),
+      fetch: async (url: string) => {
+        if (url.includes("/devices/connections"))
+          return { ok: true, json: async () => HISTORY };
+        return {
+          ok: served !== null,
+          status: served === null ? 500 : 200,
+          statusText: "",
+          json: async () => served,
+        };
+      },
     } as never),
     httpClient: { getWebSocketToken: async () => "token" },
   };
@@ -135,29 +143,68 @@ vi.mock("@/lib/api/device_credentials", () => ({
   revokeDeviceMachineCredential: vi.fn(),
 }));
 
+import { useRealtimeConnections } from "@/hooks/useRealtimeConnections";
 import AppLayout from "../layout";
 import RunnersPage from "./page";
+
+/** Any page that asks the layout which runners it can reach. */
+function ReachableRunners() {
+  const { runners } = useRealtimeConnections();
+  return (
+    <output aria-label="reachable">{`reachable: ${runners.map((r) => r.name).join()}`}</output>
+  );
+}
+
+function push(message: unknown) {
+  act(() => socket.onmessage?.({ data: JSON.stringify(message) }));
+}
 
 async function renderPage() {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <AppLayout>
         <RunnersPage />
+        <ReachableRunners />
       </AppLayout>
     </QueryClientProvider>
   );
   await waitFor(() => expect(socket.onmessage).not.toBeNull());
-  act(() =>
-    socket.onmessage?.({
-      data: JSON.stringify({ type: "initial_state", runners: DEVICES }),
-    })
-  );
+  push({ type: "initial_state", runners: DEVICES });
   await screen.findByText("box-4");
 }
 
 describe("RunnersPage", () => {
   beforeEach(() => {
     socket.onmessage = null;
+    served = DEVICES;
+  });
+
+  it("is given only the reachable runners by the layout", async () => {
+    await renderPage();
+
+    expect(screen.getByLabelText("reachable")).toHaveTextContent(
+      /^reachable: box-1,box-2$/
+    );
+  });
+
+  it("re-reads the devices when a runner disconnects, and drops the count when that fails", async () => {
+    await renderPage();
+    expect(screen.getByText("2 Online")).toBeInTheDocument();
+
+    served = DEVICES.map((d) =>
+      d.name === "box-1"
+        ? { ...d, derivedStatus: "offline", wsConnected: false }
+        : d
+    );
+    push({ type: "runner_disconnected", runner_id: DEVICES[0].id });
+    expect(await screen.findByText("1 Online")).toBeInTheDocument();
+
+    served = null;
+    push({ type: "runner_disconnected", runner_id: DEVICES[1].id });
+    expect(
+      await screen.findByText("Failed to Load Devices", {}, { timeout: 5000 })
+    ).toBeInTheDocument();
+    expect(screen.queryByText("1 Online")).toBeNull();
   });
 
   it("agrees on the online count in the header, the tab, the badges and the filter", async () => {
