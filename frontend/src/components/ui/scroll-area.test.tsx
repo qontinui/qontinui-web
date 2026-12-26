@@ -94,6 +94,33 @@ describe("ScrollArea", () => {
     await act(async () => rerender(rows("a third long name", "from React")));
     fireEvent.mouseLeave(viewportOf(container));
     expect(cut).toHaveAttribute("title", "from React");
+
+    // So does one that says the same as the one offered here.
+    await act(async () => rerender(rows("a third long name")));
+    fireEvent.mouseOver(cut);
+    await act(async () =>
+      rerender(rows("a third long name", "a third long name"))
+    );
+    fireEvent.mouseLeave(viewportOf(container));
+    expect(cut).toHaveAttribute("title", "a third long name");
+  });
+
+  it("takes its title back though a child's title changes meanwhile", async () => {
+    const row = (title: string) => (
+      <ScrollArea>
+        <div data-testid="cut" className="truncate">
+          a long name <b title={title}>and more</b>
+        </div>
+      </ScrollArea>
+    );
+    const { container, rerender } = render(row("one"));
+    const cut = screen.getByTestId("cut");
+    layOut(cut, 200, 100);
+    fireEvent.mouseOver(cut);
+    await act(async () => rerender(row("two")));
+    expect(cut).toHaveAttribute("title", "a long name and more");
+    fireEvent.mouseLeave(viewportOf(container));
+    expect(cut).not.toHaveAttribute("title");
   });
 
   it("takes nothing away that the title of a parent says", () => {
