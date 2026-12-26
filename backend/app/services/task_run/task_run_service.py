@@ -10,6 +10,8 @@ from datetime import UTC, date, datetime
 from uuid import UUID
 
 import structlog
+from fastapi import HTTPException, status
+from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.task_run import TaskRun, TaskRunStatus, TaskType
@@ -82,6 +84,12 @@ class TaskRunService:
     # Core Task Run CRUD
     # =========================================================================
 
+    async def get_task_run_owner(
+        self, db: AsyncSession, task_run_id: UUID
+    ) -> Row[tuple[UUID | None]] | None:
+        """The run's ``created_by_user_id`` alone, or None if there is no such run."""
+        return await self.task_run_repo.get_task_run_owner(db, task_run_id)
+
     async def create_task_run(
         self,
         db: AsyncSession,
@@ -89,7 +97,9 @@ class TaskRunService:
         user_id: UUID,
     ) -> TaskRunResponse:
         """
-        Create a new task run.
+        Create a new task run, or return the caller's run that has this id.
+
+        The runner posts a run again each time it syncs it.
 
         Args:
             db: Database session
@@ -99,8 +109,20 @@ class TaskRunService:
         Returns:
             Created TaskRunResponse
         """
+        if task_data.id:
+            existing = await db.get(TaskRun, str(task_data.id))
+            if existing is not None:
+                if existing.created_by_user_id != user_id:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"Task run {task_data.id} already exists",
+                    )
+                return model_to_task_run_response(existing)
+
         task_run = TaskRun(
-            id=task_data.id,  # Allow runner to specify ID
+            id=str(task_data.id)
+            if task_data.id
+            else None,  # Allow runner to specify ID
             project_id=task_data.project_id,
             created_by_user_id=user_id,
             runner_id=task_data.runner_id,
@@ -227,7 +249,7 @@ class TaskRunService:
         finding_summary = await self.finding_repo.get_finding_summary(db, task_run_id)
 
         return TaskRunDetail(
-            id=task_run.id,
+            id=UUID(task_run.id),
             project_id=task_run.project_id,
             created_by_user_id=task_run.created_by_user_id,
             runner_id=task_run.runner_id,
@@ -651,7 +673,7 @@ class TaskRunService:
         self,
         db: AsyncSession,
         task_run_id: UUID,
-        question_id: UUID,
+        question_id: str,
         update_data: DeferredQuestionUpdate,
     ) -> DeferredQuestionResponse | None:
         """Review a deferred question. Delegates to DeferredQuestionService."""
