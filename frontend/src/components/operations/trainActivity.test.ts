@@ -1416,8 +1416,8 @@ describe("slot-cap saturation", () => {
       (x) => x.code === "queued-behind-repo-cap"
     )!;
     expect(r).toBeDefined();
-    expect(r.label).toBe("Queued behind the per-repo cap");
-    expect(r.detail).toContain("3 of its 4 queued proposals");
+    expect(r.label).toBe("Held behind the per-repo cap");
+    expect(r.detail).toContain("3 of its 4 waiting proposals");
     expect(r.detail).toContain("COORD_MERGE_PER_REPO_CAP=2");
     // The point of the reason: free slots are not the remedy.
     expect(r.detail).toContain("Freeing a global slot does NOT release them");
@@ -1482,7 +1482,7 @@ describe("slot-cap saturation", () => {
     const r = rows[0]!.reasons.find(
       (x) => x.code === "queued-behind-repo-cap"
     )!;
-    expect(r.label).toBe("Queued behind a narrowed per-repo cap");
+    expect(r.label).toBe("Held behind a narrowed per-repo cap");
     expect(r.detail).toContain("narrowed from COORD_MERGE_PER_REPO_CAP=2");
     // A narrowed cap does not widen when in-flight work finishes.
     expect(r.detail).toContain("candidate CI recovers");
@@ -1661,7 +1661,7 @@ describe("slot-cap saturation", () => {
     const b = s.banners.find((x) => x.code === "repo-cap-starved");
     expect(b).toBeDefined();
     expect(b!.detail).toContain("2 slots are free");
-    expect(b!.detail).toContain("1 queued proposal across 1 repo (web)");
+    expect(b!.detail).toContain("1 waiting proposal across 1 repo (web)");
     // Number agreement follows the SUBJECT of each clause: the proposals for
     // "is skipped", the repos for "it is at or past".
     expect(b!.detail).toContain("is skipped by the dequeue: it is at or past");
@@ -1698,7 +1698,7 @@ describe("slot-cap saturation", () => {
     const b = s.banners.find((x) => x.code === "repo-cap-starved");
     expect(b!.detail).toContain("Every global merge slot is busy");
     expect(b!.detail).toContain("even once one frees");
-    expect(b!.detail).toContain("4 queued proposals");
+    expect(b!.detail).toContain("4 waiting proposals");
     // The saturated lead must NOT claim free slots it does not have.
     expect(b!.detail).not.toContain("slots are free");
   });

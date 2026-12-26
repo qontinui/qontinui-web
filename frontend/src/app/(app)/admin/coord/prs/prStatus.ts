@@ -228,19 +228,24 @@ export function derivePrStatus(pr: {
  * the rows render from. A promise-token row whose freshen reading is UNKNOWN
  * (no block served, or `unknown`) is counted on its own and NOT as waiting:
  * nothing observed says the train or coord will move it, so it must not be
- * folded into "nothing needs you". A PR that a merge rule or an open parent
- * holds is counted apart for the same reason: the train is not working on it.
+ * folded into "nothing needs you". A PR that something holds back, and one
+ * whose status is unknown, are counted apart for the same reason: the train is
+ * not working on them.
  */
 export interface PrsHealthCounts {
   author: number;
   waiting: number;
   held: number;
   freshenUnknown: number;
+  /** Rows whose status coord does not know, or this build does not. */
+  unknown: number;
 }
 
 const HELD_TOKENS: ReadonlySet<string> = new Set([
   "predicate-blocked",
   "terminal-proposal-held",
+  "ci-failed-infra-kill",
+  "awaiting-specialist-review",
 ]);
 
 export function derivePrsHealthCounts(
@@ -251,6 +256,7 @@ export function derivePrsHealthCounts(
     waiting: 0,
     held: 0,
     freshenUnknown: 0,
+    unknown: 0,
   };
   for (const p of prs) {
     const status = derivePrStatus(p);
@@ -263,6 +269,7 @@ export function derivePrsHealthCounts(
     else if (status.attention === "waiting") {
       if (waitsForParent(p) || HELD_TOKENS.has(p.merge_status ?? ""))
         counts.held += 1;
+      else if (status.kind === "unknown") counts.unknown += 1;
       else counts.waiting += 1;
     }
   }
@@ -275,14 +282,15 @@ export function prsHealthHeadline(
   total: number,
   tab: "open" | "merged" | string
 ): string {
-  const { author, waiting, held, freshenUnknown } = counts;
+  const { author, waiting, held, freshenUnknown, unknown } = counts;
   const plural = (n: number) => (n === 1 ? "" : "s");
   if (author > 0)
     return `${author} PR${plural(author)} need${author === 1 ? "s" : ""} a human now`;
-  if (freshenUnknown > 0 || held > 0)
+  if (freshenUnknown > 0 || held > 0 || unknown > 0)
     return [
       freshenUnknown > 0 &&
         `${freshenUnknown} PR${plural(freshenUnknown)} whose coord update is UNKNOWN`,
+      unknown > 0 && `${unknown} PR${plural(unknown)} whose status is UNKNOWN`,
       held > 0 && `${held} PR${plural(held)} held back`,
       waiting > 0 && `${waiting} waiting on the train`,
     ]

@@ -58,12 +58,14 @@ function attempt(prs: PrRow[], overrides: Partial<ProposalDetail> = {}) {
 const line = (
   prs: PrRow[],
   landedPrs: PrRow[] | null = [],
-  proposals: ProposalDetail[] = []
+  proposals: ProposalDetail[] = [],
+  landedReadAt: number | null = NOW
 ) =>
   mergeTrainLine({
     rows: buildPipelineRows(prs, proposals),
     prsReadAt: NOW,
     landed: landedPrs,
+    landedReadAt,
     now: NOW,
   });
 
@@ -100,6 +102,16 @@ describe("mergeTrainLine", () => {
     );
   });
 
+  it("gives no age from landed rows that are no longer being read", () => {
+    const at = (minutes: number) =>
+      line([pr("web")], [landed("web", 4)], [], NOW - minutes * 60_000);
+    expect(at(2)).toContain("Main last moved: web 4 h ago");
+    expect(at(180)).toContain("Main last moved: not read since 11:52");
+    expect(line([pr("web")], [], [], null)).toContain(
+      "Main last moved: not read ·"
+    );
+  });
+
   it("does not claim main stood still when a landing carries no usable time", () => {
     for (const odd of [{ merged_at: null }, { base_branch: "develop" }]) {
       expect(line([pr("web")], [landed("web", 1, odd)])).toContain(
@@ -110,7 +122,13 @@ describe("mergeTrainLine", () => {
 
   it("is unread before the first good read, and says when nothing waits", () => {
     expect(
-      mergeTrainLine({ rows: [], prsReadAt: null, landed: null, now: NOW })
+      mergeTrainLine({
+        rows: [],
+        prsReadAt: null,
+        landed: null,
+        landedReadAt: null,
+        now: NOW,
+      })
     ).toBe("Merge train: not read yet");
     expect(line([])).toBe(
       "Merge train: no finished changes waiting for main · read 14:52"
@@ -126,6 +144,8 @@ describe("mergeTrainLine", () => {
     for (const overrides of [
       { pr_state: "draft" },
       { merge_state_status: "DIRTY" },
+      { merge_state_status: "DRAFT" },
+      { merge_state_status: "UNKNOWN", mergeable: false },
       { merge_status: "conflicts" },
       red,
       { ci_lifecycle: "pending", ci_conclusion: null },
@@ -151,6 +171,13 @@ describe("mergeTrainLine", () => {
       finishedCount(
         [green],
         [attempt([green], { park_reason: "conflicting-head" })]
+      )
+    ).toBe(0);
+    const other = pr("coord");
+    expect(
+      finishedCount(
+        [green, other],
+        [attempt([green, other], { park_reason: "conflicting-head" })]
       )
     ).toBe(0);
   });

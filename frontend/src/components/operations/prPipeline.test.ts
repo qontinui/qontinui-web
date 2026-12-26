@@ -948,7 +948,7 @@ describe("statusFromGitHub — CI-duration-aware conflict severity", () => {
     };
     const row = conflictRow(WEB, econ);
     expect(row.status.kind).toBe("conflict-deferred");
-    // No queue_depth → "deep in queue" phrasing.
+    // No queue_depth → "far back in the merge train" phrasing.
     expect(row.status.reason).toBe(
       "conflict — resolve at merge (repo CI ~30m, far back in the merge train)"
     );
@@ -1724,6 +1724,13 @@ describe("ATTENTION_BY_KIND — the color/attention contract", () => {
         ],
         ["held (author)", { merge_status: "base-not-default" }],
         ["held (waiting)", { merge_status: "predicate-blocked" }],
+        [
+          "stacked",
+          {
+            merge_status: "base-not-default",
+            rebase_block: "stacked_on_open_parent",
+          },
+        ],
         [
           "held-stale",
           {
@@ -3620,7 +3627,7 @@ describe("a green, current PR that coord holds", () => {
       "ready-but-unlanded",
     ]) {
       expect(statusOf(pr({ merge_status, ...stacked }))).toMatchObject({
-        kind: "held-waiting",
+        kind: "waits-for-parent",
         label: "Waits for the change it is stacked on",
         attention: "waiting",
       });
@@ -3635,9 +3642,75 @@ describe("a green, current PR that coord holds", () => {
         })
       )
     ).toMatchObject({
+      kind: "waits-for-parent",
       label: "Waits for the change it is stacked on",
       attention: "waiting",
     });
+  });
+
+  it("names coord's hold in every merge state in which GitHub sees no failure", () => {
+    const held = { merge_status: "predicate-blocked" };
+    for (const merge_state_status of ["UNSTABLE", "UNKNOWN", "HAS_HOOKS"]) {
+      expect(
+        statusOf(pr({ ...held, merge_state_status, ci_conclusion: null }))
+          .label,
+        merge_state_status
+      ).toBe("Held by a merge rule");
+    }
+    expect(
+      statusOf(pr({ ...held, pending_contexts: ["optional"] })).label
+    ).toBe("Held by a merge rule");
+  });
+
+  it("while checks run, a token about those checks does not outrank them", () => {
+    for (const merge_status of [
+      "ci-pending",
+      "ci-failed",
+      "ci-failed-infra-kill",
+      "required-checks-missing",
+    ]) {
+      for (const merge_state_status of ["UNSTABLE", "CLEAN"]) {
+        expect(
+          statusOf(
+            pr({
+              merge_status,
+              merge_state_status,
+              pending_contexts: ["build"],
+            })
+          ).kind,
+          `${merge_status} ${merge_state_status}`
+        ).toBe("checks-pending");
+      }
+    }
+  });
+
+  it("a blocked stack waits for its parent, but a failing check still shows", () => {
+    const stacked = {
+      merge_status: "base-not-default",
+      rebase_block: "stacked_on_open_parent",
+      merge_state_status: "BLOCKED",
+    };
+    expect(statusOf(pr(stacked)).kind).toBe("waits-for-parent");
+    expect(
+      statusOf(pr({ ...stacked, failing_contexts: ["security"] })).kind
+    ).toBe("checks-failing");
+  });
+
+  it("a healthy stack has no time limit", () => {
+    const last_activity_secs = 9 * 24 * 60 * 60;
+    for (const merge_state_status of ["CLEAN", "BEHIND", "BLOCKED"]) {
+      expect(
+        statusOf(
+          pr({
+            merge_status: "base-not-default",
+            rebase_block: "stacked_on_open_parent",
+            merge_state_status,
+            last_activity_secs,
+          })
+        ),
+        merge_state_status
+      ).toMatchObject({ kind: "waits-for-parent", attention: "waiting" });
+    }
   });
 
   it("a wait past the limit reads Held (stalled); an author hold has no limit", () => {
@@ -3692,6 +3765,43 @@ describe("attempts the train passes over", () => {
     expect(s).toMatchObject({ kind: "conflict", attention: "author" });
   });
 
+  it("counts a skipped conflict in the health strip", () => {
+    const rows = buildPipelineRows(
+      [pr({ merge_status: "ready" })],
+      [parked("conflicting-head")]
+    );
+    expect(derivePipelineHealth(rows, NOW).conflicted).toBe(1);
+  });
+
+  it.each(["conflicting-head", "draft", "stack-blocked"])(
+    "a green member of a bundle parked for %s is not Ready and is not blamed",
+    (park_reason) => {
+      const coordRepo = "qontinui/qontinui-coord";
+      const rows = buildPipelineRows(
+        [
+          pr({ merge_status: "ready" }),
+          pr({ repo: coordRepo, pr_number: 9, merge_status: "ready" }),
+        ],
+        [
+          proposal({
+            status: "queued",
+            park_reason,
+            repos: [repoDetail(), repoDetail({ repo: coordRepo })],
+          }),
+        ]
+      );
+      const members = rows.filter((r) => r.pr);
+      expect(members).toHaveLength(2);
+      for (const m of members) {
+        expect(m.status).toMatchObject({
+          kind: "waits-for-parent",
+          label: "Waits for its bundle",
+          attention: "waiting",
+        });
+      }
+    }
+  );
+
   it.each([
     ["stack-member", "Waits for the change it is stacked on"],
     ["stack-blocked", "Waits for a stacked change in its bundle"],
@@ -3710,7 +3820,7 @@ describe("attempts the train passes over", () => {
     );
     const byBranch = (b: string) => rows.find((r) => r.branch === b)!.status;
     expect(byBranch("feat/thing")).toMatchObject({
-      kind: "held-waiting",
+      kind: "waits-for-parent",
       label,
     });
     expect(byBranch("feat/thing").reason).not.toContain("no action needed");
