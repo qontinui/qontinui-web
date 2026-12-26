@@ -3,7 +3,7 @@
 A driver quotes the values it was given: a unique violation's DETAIL names the
 key's value, a value asyncpg cannot encode is in its error and in its codec's,
 and PostgreSQL quotes a text it cannot cast. Those texts are logged
-(``request_failed``, uvicorn's own traceback) and reach Sentry, and a statement
+(``unhandled_exception`` and its traceback) and reach Sentry, and a statement
 can bind a credential (a pair code, a push token).
 
 :func:`install_driver_error_scrub` replaces the text on an engine's errors.
