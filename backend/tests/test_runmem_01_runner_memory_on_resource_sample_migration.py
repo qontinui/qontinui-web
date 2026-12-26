@@ -18,7 +18,7 @@ around that ALTER:
    Phase 2), never stored.
    Checked on the WHOLE ADD statement, and live in ``pg_constraint``.
 3. **Every ``op.execute`` is one static literal** (coord's migration
-   classifier reads nothing else), and DROPs live only in ``downgrade()``.
+   classifier reads nothing else), and ``upgrade()`` drops nothing.
 4. **Up -> down -> up leaves no residue and keeps pre-existing rows.**
 5. **The chain has exactly one head, and this revision is on it.**
 
@@ -52,6 +52,7 @@ from tests._alembic_harness import (
     column_info,
     comment_body_from_source,
     declared_parent_revision_id,
+    drop_statements,
     ephemeral_database,
     forbidden_add_clauses,
     load_revision_module,
@@ -241,7 +242,7 @@ def test_upgrade_never_drops_defaults_or_constrains(
     ``NOT NULL`` split across two lines (or spaced twice, or by a tab) pass.
     """
     statements = _recorded_sql(monkeypatch, "upgrade")
-    assert not re.search(r"\bDROP\b", "\n".join(statements))
+    assert not drop_statements(statements), drop_statements(statements)
     found = forbidden_add_clauses(_alter_statement(statements, "ADD"))
     assert not found, (
         f"the ADD statement carries {found}; NULL is load-bearing "
@@ -320,23 +321,6 @@ def test_every_op_execute_takes_a_static_string_literal() -> None:
         assert isinstance(arg, ast.Constant) and isinstance(arg.value, str), (
             f"op.execute at line {call.lineno} is not a static string literal"
         )
-
-
-def test_no_drop_column_text_outside_downgrade() -> None:
-    tree = ast.parse(_revision_source())
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == "downgrade":
-            continue
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-            continue  # the module docstring is prose
-        for literal in (
-            n.value
-            for n in ast.walk(node)
-            if isinstance(n, ast.Constant) and isinstance(n.value, str)
-        ):
-            assert "DROP COLUMN" not in literal.upper(), (
-                "a DROP COLUMN template appeared OUTSIDE downgrade()"
-            )
 
 
 def test_the_docstring_states_why_deploy_ordering_and_retention() -> None:

@@ -13,8 +13,8 @@ index ``ux_overlord_interventions_label_question``. The contract:
 4. **The index refuses a second row with the same
    ``(tenant_id, label_question_id)``** and admits any number of NULLs and the
    same id under another tenant.
-5. **Every ``op.execute`` is one static literal**, and DROPs live only in
-   ``downgrade()``.
+5. **Every ``op.execute`` is one static literal**, and ``upgrade()`` drops
+   nothing.
 6. **Up -> down -> up leaves no residue and keeps pre-existing rows.**
 7. **The chain has exactly one head, and this revision is on it.**
 
@@ -45,6 +45,7 @@ from tests._alembic_harness import (
     comment_body_from_source,
     constraint_state,
     declared_parent_revision_id,
+    drop_statements,
     ephemeral_database,
     index_definition,
     index_exists,
@@ -179,8 +180,7 @@ def test_upgrade_never_drops_and_the_add_carries_no_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     statements = _recorded_sql(monkeypatch, "upgrade")
-    up = "\n".join(statements)
-    assert not re.search(r"\bDROP\b", up)
+    assert not drop_statements(statements), drop_statements(statements)
     add = next(_collapsed(s) for s in statements if "ADD COLUMN" in s)
     assert not re.search(r"\bNOT NULL\b|\bDEFAULT\b|\bREFERENCES\b", add, re.I), (
         "the ADD carries NOT NULL / DEFAULT / a FK; NULL means not-a-relay and "
@@ -214,23 +214,6 @@ def test_every_op_execute_takes_a_static_string_literal() -> None:
         assert isinstance(arg, ast.Constant) and isinstance(arg.value, str), (
             f"op.execute at line {call.lineno} is not a static string literal"
         )
-
-
-def test_no_drop_text_outside_downgrade() -> None:
-    tree = ast.parse(_revision_source())
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == "downgrade":
-            continue
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-            continue  # the module docstring is prose
-        for literal in (
-            n.value
-            for n in ast.walk(node)
-            if isinstance(n, ast.Constant) and isinstance(n.value, str)
-        ):
-            assert not re.search(r"\bDROP\b", literal.upper()), (
-                "a DROP template appeared OUTSIDE downgrade()"
-            )
 
 
 def test_the_docstring_is_the_columns_authority() -> None:

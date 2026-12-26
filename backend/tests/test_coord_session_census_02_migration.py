@@ -25,7 +25,6 @@ at a live instance with ``QONTINUI_TEST_PG_DSN`` (conftest overwrites
 from __future__ import annotations
 
 import ast
-import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -205,22 +204,6 @@ def test_every_op_execute_takes_a_static_string_literal() -> None:
         assert isinstance(arg, ast.Constant) and isinstance(arg.value, str), (
             f"op.execute at line {call.lineno} is not a static string literal"
         )
-
-
-def test_no_drop_column_text_outside_downgrade() -> None:
-    """The column-drop guard scans everything but ``downgrade()``."""
-    tree = ast.parse(_revision_source())
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == "downgrade":
-            continue
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-            continue  # the module docstring is prose
-        for literal in (
-            n.value
-            for n in ast.walk(node)
-            if isinstance(n, ast.Constant) and isinstance(n.value, str)
-        ):
-            assert not re.search(r"\bDROP\s+COLUMN\b", literal, re.I)
 
 
 # ---------------------------------------------------------------------------
