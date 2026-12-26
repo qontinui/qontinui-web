@@ -39,7 +39,6 @@ export function useRAGDashboard(projectId: string) {
     queryKey: ragDashboardKeys.dashboard(projectId),
     queryFn: () => ragDashboardService.getDashboard(projectId),
     enabled: !!projectId,
-    retry: 1,
     refetchInterval: (query) => {
       // Auto-refresh every 5 seconds if there's an active job
       const data = query.state.data;
@@ -62,7 +61,6 @@ export function useRAGEmbeddings(
     queryKey: ragDashboardKeys.embeddings(projectId, params),
     queryFn: () => ragDashboardService.getEmbeddings(projectId, params),
     enabled: !!projectId,
-    retry: 1,
   });
 }
 
@@ -79,7 +77,6 @@ export function useRAGJobs(
     queryKey: ragDashboardKeys.jobs(projectId, params),
     queryFn: () => ragDashboardService.getJobs(projectId, params),
     enabled: !!projectId,
-    retry: 1,
     refetchInterval: (query) => {
       if (!autoRefresh) return false;
       // Auto-refresh every 5 seconds if any job is in progress
@@ -100,7 +97,6 @@ export function useRAGStates(projectId: string) {
     queryKey: ragDashboardKeys.states(projectId),
     queryFn: () => ragDashboardService.getStates(projectId),
     enabled: !!projectId,
-    retry: 1,
     staleTime: 60000, // Cache for 1 minute
   });
 }

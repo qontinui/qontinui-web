@@ -6,6 +6,7 @@ import {
   outcomeUnknownReason,
 } from "@/components/admin/coord/writeOutcome";
 import { UnreadableAnswerError } from "@/services/http-client";
+import { HttpError, markAlreadyRepeated } from "@/lib/errors/http-error";
 import {
   backendError,
   backendErrorMessage,
@@ -51,6 +52,26 @@ describe("readJson", () => {
     );
     expect(httpStatusOf(err)).toBe(403);
     expect(httpBodyOf(err)).toBe('{"detail":"nope"}');
+  });
+
+  it("rejects with the HTTP client's typed error and its facts", async () => {
+    const res = new Response("late", {
+      status: 504,
+      headers: {
+        "X-Request-ID": "req-9",
+        "X-Qontinui-Refusal-Origin": "web",
+      },
+    });
+    markAlreadyRepeated(res);
+    const err = await rejection(readJson(res, REQUEST));
+    expect(err).toBeInstanceOf(HttpError);
+    expect(err).toMatchObject({
+      message: "GET /api/v1/operations/coord/members failed: 504 - late",
+      status: 504,
+      requestId: "req-9",
+      answeredBy: "web",
+      alreadyRepeated: true,
+    });
   });
 
   it("words the rejection with the caller's method", async () => {
