@@ -97,6 +97,7 @@ from app.api.v1.endpoints import (
     presentation,
     project_files,
     project_images,
+    project_proposals,
     project_screenshots,
     project_sync,
     projects,
@@ -566,6 +567,13 @@ api_router.include_router(
 api_router.include_router(push_devices.router, prefix="/devices", tags=["push-devices"])
 # Clipboard sync relay (cross-device clipboard sharing)
 api_router.include_router(clipboard.router, prefix="/clipboard", tags=["clipboard"])
+# Project proposals: what visitors send in from the public sign-up page. POST
+# needs no account; GET is the superusers' list.
+api_router.include_router(
+    project_proposals.router,
+    prefix="/project-proposals",
+    tags=["project-proposals"],
+)
 # Client telemetry: the browser beacon's same-origin ingest and coord's window
 # read (plan 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry).
 # The ingest path is app.core.log_sanitizer.CLIENT_TELEMETRY_INGEST_PATH, which

@@ -19,7 +19,10 @@
 // Routes that anyone can reach without authentication.
 export const PUBLIC_PATHS = [
   "/",
+  "/work",
+  "/signup",
   "/login",
+  "/impressum",
   "/privacy",
   "/privacy-extension",
   "/terms",
@@ -34,7 +37,6 @@ export const PUBLIC_PATHS = [
 ];
 
 export const PUBLIC_PREFIXES = [
-  "/docs",
   "/runner", // marketing /runner/download landing
   "/demo",
   "/api",

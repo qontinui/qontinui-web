@@ -222,6 +222,14 @@ const nextConfig = {
         destination: 'https://qontinui.io/:path*',
         permanent: true,
       },
+      // The documentation pages described the earlier GUI automation product and
+      // were removed on 2026-12-27 (operator). Old links and search results
+      // land on the home page. Not permanent, so the address can be used again.
+      {
+        source: '/docs/:path*',
+        destination: '/',
+        permanent: false,
+      },
       // Phase 4B: /runners/fleet was folded into /runners (single page,
       // tabbed Online + Sessions + Auth Tokens).
       {
