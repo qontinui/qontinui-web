@@ -2,3 +2,4 @@
 # time	event	batch	stem	from	to	review_id	banner	tip	extra
 2026-12-26T04:24:51Z	open	1						36497a1965785983b8cc5835c2e23ad63690c487	base=main
 2026-12-26T04:29:45Z	acquire	1	2026-12-26-push-devices-route-shadowed-and-sentry-filter-drops-by-text					36497a1965785983b8cc5835c2e23ad63690c487	session=1f97866d-c603-4c1f-bd04-d29b6b57fd2a worktree=D:/qontinui-root/agent-worktrees/01a2b06b-88ab-74e0-86f5-d18e019b5148/qontinui-web
+2026-12-26T06:46:39Z	acquire	1	2026-12-26-push-devices-route-shadowed-and-sentry-filter-drops-by-text					36497a1965785983b8cc5835c2e23ad63690c487	session=6c8deab1-2434-485a-9534-7dc8fde31dbc worktree=D:/qontinui-root/agent-worktrees/01a2b06b-88ab-74e0-86f5-d18e019b5148/qontinui-web
