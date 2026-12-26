@@ -55,7 +55,10 @@ the part before the space is, and only when that part is long enough.
 
 Kept because it names or describes a secret: a word such as ``required``, a
 label under a quoted key (``"password": "Enter your password"``), a path under
-``pwd``, and a name with a provider's prefix but no random-looking part.
+``pwd``, and a name with a provider's prefix but no random-looking part. Under
+a quoted ``token``, ``secret`` or ``api_key`` and after a lone ``Pwd=``, only a
+value that looks random is hidden (:func:`_is_random`): a password made of
+words is kept there, and hidden under a quoted ``password``.
 
 Where a value ends. A password can hold any character, so a value runs to the
 next whitespace, except that it stops where the quoted string around it is
@@ -296,18 +299,13 @@ _DESCRIPTION = re.compile(
 # `pwd` also names the working directory.
 _PWD_NAME = re.compile(r"pwd\Z", re.IGNORECASE)
 _PLAIN_PATH = re.compile(r"(?:~|[A-Za-z]:)?(?:[\\/][\w. -]*+)++")
-_PATH_OR_VARIABLE = re.compile(r"[$/~<(\\]|[A-Za-z]:[\\/]")
-# Words without a digit, which after `pwd` are a relative path or prose.
-_WORDS = re.compile(r"[A-Za-z_.\\/-]+")
-_RELATIVE_PATH = re.compile(r"[A-Za-z_.-]+(?:[\\/][A-Za-z_.-]*)+")
-# `os.getcwd()`: code that reads a value, not the value.
-_CALL = re.compile(r"[A-Za-z_]+(?:\.[A-Za-z_]+)*\([^\s()]*\)")
-# What Markdown and code put around a value.
-_WRAPPING = "`*,;"
-# A name in lower case, such as a plan's file name or a route. Each part is
-# letters or digits only, which the parts of a random token are not.
-_SLUG = re.compile(r"[~/]?(?:[a-z]+|\d+)(?:[-_./]+(?:[a-z]+|\d+))++/?")
-_LONG_WORD = re.compile(r"[A-Za-z0-9]{6,}")
+# Any path, also a relative one. Only for `pwd`: a password can look like it.
+_ANY_PATH = re.compile(r"[\w.$~:@()\[\] -]*[\\/][\w.$~:@()\[\] \\/-]*")
+_PATH_OR_VARIABLE = re.compile(r"[`*\"']{0,4}(?:[$/~<(\\]|[A-Za-z]:[\\/])")
+# A part of a value with a digit, long enough to be from a random token. The
+# parts of names (`v2`, `2026`, `OPENAI_API_KEY`) are shorter or have none.
+_RANDOM_PART = re.compile(r"(?<![A-Za-z0-9])(?=[A-Za-z]*\d)[A-Za-z0-9]{6,}")
+_SYMBOL = re.compile(r"[!@#$%^&*+=?]")
 _LETTER = re.compile(r"[A-Za-z]")
 _DIGIT = re.compile(r"\d")
 
@@ -603,7 +601,9 @@ def _connection_values(
         limit = closer(key.start(), plain, end)
         if start < limit < end and not _ANY_QUOTE.search(text, plain, limit):
             end = limit
-        elif quoted_end is None and not _PLAIN_PATH.fullmatch(text, start, end):
+        elif quoted_end is None and not (
+            "pwd" in key.group().lower() and _PLAIN_PATH.fullmatch(text, start, end)
+        ):
             spaced = _CONN_SPACED_REST.match(text, end)
             if spaced is not None:
                 end = spaced.end()
@@ -638,33 +638,22 @@ def _provider_tokens(text: str) -> _Values:
             yield match.span()
 
 
-def _is_prose(value: str) -> bool:
-    """Whether ``value`` reads as words, such as a label or a description."""
-    return " " in value.strip() and not _DIGIT.search(value)
+def _is_random(value: str) -> bool:
+    """Whether ``value`` can be a random token: names, words, code and most
+    paths are not."""
+    return bool(
+        _RANDOM_PART.search(value)
+        or (" " not in value and _SYMBOL.search(value) and _is_mixed(value))
+    )
 
 
 def _is_description(value: str) -> bool:
     """Whether ``value`` talks about a password and holds nothing like one."""
-    return bool(_DESCRIPTION.search(value)) and not any(
-        map(_is_mixed, _LONG_WORD.findall(value))
-    )
+    return bool(_DESCRIPTION.search(value) and not _RANDOM_PART.search(value))
 
 
 def _is_working_directory(name: str, value: str) -> bool:
-    return bool(
-        _PWD_NAME.search(name)
-        and (_PLAIN_PATH.fullmatch(value) or _RELATIVE_PATH.fullmatch(value))
-    )
-
-
-def _is_lone_text(name: str, value: str) -> bool:
-    """Whether what follows a lone password key is a path, code or a word."""
-    value = value.strip(_WRAPPING)
-    return bool(
-        _PATH_OR_VARIABLE.match(value)
-        or _CALL.fullmatch(value)
-        or (_PWD_NAME.search(name) and _WORDS.fullmatch(value))
-    )
+    return bool(_PWD_NAME.search(name) and _ANY_PATH.fullmatch(value.strip("`*'\",;")))
 
 
 def _string_end(text: str, value: int, opener: str, line_end: int) -> int:
@@ -696,7 +685,7 @@ def _quoted_key_values(text: str) -> _Values:
             if _is_description(value) or _is_working_directory(key["name"], value):
                 continue
             shortest = 1
-        elif _is_prose(value) or _SLUG.fullmatch(value):
+        elif not _is_random(value):
             continue
         else:
             shortest = _KEYED_MIN_VALUE
@@ -720,9 +709,7 @@ def _is_prefixed_value(match: re.Match[str]) -> bool:
         return False
     if not match["opener"]:
         return _is_mixed(match["value"])
-    return bool(
-        _PASSWORD_NAME.search(match["name"]) or not _SLUG.fullmatch(match["value"])
-    )
+    return bool(_PASSWORD_NAME.search(match["name"])) or _is_random(match["value"])
 
 
 def _assigned_values(
@@ -759,14 +746,15 @@ def _lone_passwords(text: str) -> _Values:
         end = run_end(start)
         if (
             match.start("opener") in connected
+            or _PATH_OR_VARIABLE.match(text, start)
             or closer(match.start(), start, end) - start < _KEYED_MIN_VALUE
         ):
             continue
         pos = _value_limit(text, closer, match.start(), start, end)
-        if not (
-            _PLACEHOLDER.fullmatch(text, start, pos)
-            or _is_lone_text(match["name"], text[start:pos])
-        ):
+        # Going on from `pos` skips no secret: a key later in a value that is
+        # not random has no random value either, and a path holds no key.
+        value = text[start:pos]
+        if _is_random(value) and not _is_working_directory(match["name"], value):
             yield start, pos
 
 

@@ -13,8 +13,14 @@ import pytest
 
 from app.services.memory_redaction import redact_text, redact_texts_off_loop
 
+
 # Built from parts: a secret scanner reads a whole PEM marker in this file as a
 # real key, even around a placeholder.
+def _random(size: int) -> str:
+    """A random hex value of ``2 * size`` characters with a letter and a digit."""
+    return f"a1{secrets.token_hex(size)[2:]}"
+
+
 _PEM_BEGIN = "-----BEGIN " + "PRIVATE KEY-----"
 _PEM_END = "-----END " + "PRIVATE KEY-----"
 
@@ -106,7 +112,7 @@ def test_multiple_classes_counted() -> None:
 
 
 def _jwt() -> str:
-    return f"eyJ{secrets.token_hex(16)}.{secrets.token_hex(16)}"
+    return f"eyJ{_random(16)}.{_random(16)}"
 
 
 _USERINFO = "[REDACTED:url_userinfo]"
@@ -216,7 +222,7 @@ _KEYED = "[REDACTED:keyed_secret]"
 def test_a_url_password_is_redacted(
     template: str, password_bytes: int, expected: str
 ) -> None:
-    password = secrets.token_hex(password_bytes)
+    password = _random(password_bytes)
     result = redact_text(template.format(pw=password))
     assert password not in result.text
     assert result.text == expected
@@ -224,7 +230,7 @@ def test_a_url_password_is_redacted(
 
 
 def test_new_class_markers_survive_keyed_secret() -> None:
-    password = secrets.token_hex(12)
+    password = _random(12)
 
     query = redact_text(f"https://api.internal/login?password={password}&x=1")
     # `&x=1` could be the end of the password, so it goes too.
@@ -241,7 +247,7 @@ def test_new_class_markers_survive_keyed_secret() -> None:
 
 def test_a_key_before_a_whole_url_still_redacts_it() -> None:
     """The URL can carry a secret neither URL class knows about."""
-    password, other = secrets.token_hex(12), secrets.token_hex(12)
+    password, other = _random(12), _random(12)
     result = redact_text(
         f"password: postgresql://app:{password}@db.internal/app,{other}"
     )
@@ -275,7 +281,7 @@ def test_a_key_before_a_whole_url_still_redacts_it() -> None:
 def test_the_end_of_a_password_is_not_left_behind(template: str) -> None:
     """The whole value was redacted before the URL classes existed."""
     # The tail is under `keyed_secret`'s length threshold on purpose.
-    first, tail = secrets.token_hex(12), f"z{secrets.token_hex(2)}"
+    first, tail = _random(12), f"z{_random(2)}"
     result = redact_text(template.format(a=first, b=tail))
     assert first not in result.text
     assert tail not in result.text
@@ -309,18 +315,18 @@ def test_the_end_of_a_password_is_not_left_behind(template: str) -> None:
     ],
 )
 def test_a_password_is_found_whatever_surrounds_it(template: str) -> None:
-    password = secrets.token_hex(3)
+    password = _random(3)
     assert password not in redact_text(template.format(pw=password)).text
 
 
 def test_a_marker_in_the_user_position_stays_whole() -> None:
-    jwt = f"eyJ{secrets.token_hex(12)}.{secrets.token_hex(6)}"
+    jwt = f"eyJ{_random(12)}.{_random(6)}"
     result = redact_text(f"https://{jwt}@db.internal/x")
     assert result.text == "https://[REDACTED:jwt]@db.internal/x"
     assert result.counts == {"jwt": 1}
 
-    aws = f"AKIA{secrets.token_hex(8).upper()}"
-    result = redact_text(f"s3://{aws}:{secrets.token_hex(12)}@bucket/x")
+    aws = f"AKIA{_random(8).upper()}"
+    result = redact_text(f"s3://{aws}:{_random(12)}@bucket/x")
     assert result.text == f"s3://[REDACTED:aws_key]:{_USERINFO}@bucket/x"
 
 
@@ -332,7 +338,7 @@ def test_a_url_does_not_run_into_the_next_json_field() -> None:
 
 
 def test_a_url_password_in_compact_json_is_still_hidden() -> None:
-    password = secrets.token_hex(12)
+    password = _random(12)
     text = f'{{"repo":"https://github.com","dsn":"postgresql://app:{password}@db/x"}}'
     result = redact_text(text)
     assert password not in result.text
@@ -340,7 +346,7 @@ def test_a_url_password_in_compact_json_is_still_hidden() -> None:
 
 
 def test_an_unclosed_quote_ends_with_its_line() -> None:
-    result = redact_text(f'Server=d;Pwd="{secrets.token_hex(3)}\nsee "notes" below')
+    result = redact_text(f'Server=d;Pwd="{_random(3)}\nsee "notes" below')
     assert result.text == f'Server=d;Pwd={_PARAM}\nsee "notes" below'
 
 
@@ -373,7 +379,7 @@ def test_an_empty_password_is_not_a_redaction() -> None:
     ],
 )
 def test_redacting_twice_changes_nothing(template: str) -> None:
-    once = redact_text(template.format(pw=f"a1{secrets.token_hex(12)}"))
+    once = redact_text(template.format(pw=f"a1{_random(12)}"))
     assert once.redacted
     twice = redact_text(once.text)
     assert twice.text == once.text
@@ -452,8 +458,8 @@ def test_existing_behaviour_is_byte_identical(
     """Outputs recorded on the module as it was before the URL classes, except
     that a JWT after a key now counts once and keeps its class."""
     values = {
-        "s": secrets.token_hex(12),
-        "aws": f"AKIA{secrets.token_hex(8).upper()}",
+        "s": _random(12),
+        "aws": f"AKIA{_random(8).upper()}",
         "jwt": _jwt(),
     }
     result = redact_text(template.format(**values))
@@ -594,7 +600,7 @@ def test_compact_json_after_a_url_is_kept(text: str) -> None:
     ],
 )
 def test_compact_json_after_a_password_is_kept(template: str) -> None:
-    password = secrets.token_hex(12)
+    password = _random(12)
     result = redact_text(template.format(pw=password)).text
     assert password not in result
     assert result.endswith('","result":"kept"}')
@@ -606,7 +612,7 @@ def test_compact_json_after_a_password_is_kept(template: str) -> None:
     ['"', '",', '"}', '":', "',", '","', '"}}', '",1,', '"]', "`,"],
 )
 def test_a_password_holding_a_quote_is_hidden_whole(context: str, middle: str) -> None:
-    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    first, last = _random(6), _random(6)
     url = f"postgresql://u:{first}{middle}{last}@h"
     result = redact_text(context.format(url=url)).text
     assert first not in result
@@ -615,7 +621,7 @@ def test_a_password_holding_a_quote_is_hidden_whole(context: str, middle: str) -
 
 def test_an_at_sign_before_a_quote_does_not_end_the_password() -> None:
     """A host holds no quote, so that `@` was inside the password."""
-    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    first, last = _random(6), _random(6)
     result = redact_text(f'{{"d":"x://u:{first}@{last}"{last}","{last}@h"}}').text
     assert first not in result
     assert last not in result
@@ -626,19 +632,19 @@ def test_an_at_sign_before_a_quote_does_not_end_the_password() -> None:
     ['postgresql://"$U":{pw}@h/x', '"postgresql://"+u+":{pw}@h"'],
 )
 def test_a_password_after_a_quoted_or_joined_user_is_hidden(template: str) -> None:
-    password = secrets.token_hex(12)
+    password = _random(12)
     assert password not in redact_text(template.format(pw=password)).text
 
 
 def test_a_lone_password_rule_leaves_a_connection_string_alone() -> None:
-    password = secrets.token_hex(12)
+    password = _random(12)
     result = redact_text(f"Pwd={password};Server=db.internal")
     assert result.text == f"Pwd={_PARAM};Server=db.internal"
     assert result.counts == {"password_param": 1}
 
 
 def test_a_database_user_may_hold_a_slash() -> None:
-    password = secrets.token_hex(12)
+    password = _random(12)
     result = redact_text(f"postgresql://corp/app:{password}@h/x")
     assert result.text == f"postgresql://corp/app:{_USERINFO}@h/x"
     # In `http` the slash ends the host, so nothing here is a password.
@@ -674,7 +680,7 @@ def test_no_part_of_a_password_in_json_survives(value: str) -> None:
 
 def test_a_raw_quote_and_a_json_like_tail_are_a_known_limit() -> None:
     """Nothing in this text tells the password's end from the JSON after it."""
-    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    first, last = _random(6), _random(6)
     result = redact_text(f'{{"d":"x://u:{first}@{first}":{{"{last}@h"}}').text
     assert result == f'{{"d":"x://u:{_USERINFO}@{first}":{{"{last}@h"}}'
 
@@ -694,7 +700,7 @@ def test_a_second_pass_never_shows_what_the_first_hid() -> None:
         '{{"password":"{pw}"}} ',
     ]
     for _ in range(3000):
-        password = secrets.token_hex(12)
+        password = _random(12)
         text = "".join(
             rng.choice(shapes).format(pw=password) for _ in range(rng.randint(1, 4))
         )
@@ -717,14 +723,14 @@ def test_text_after_an_earlier_marker_is_still_hidden() -> None:
 
 
 def test_only_a_short_rest_after_a_marker_is_kept() -> None:
-    kept = f"password={_KEYED}{secrets.token_hex(3)}"
+    kept = f"password={_KEYED}{_random(3)}"
     assert redact_text(kept).text == kept
-    longer = secrets.token_hex(4)
+    longer = _random(4)
     assert longer not in redact_text(f"password={_KEYED}{longer}").text
 
 
 def test_every_lone_password_in_a_run_is_hidden() -> None:
-    first, second = secrets.token_hex(6), secrets.token_hex(6)
+    first, second = _random(6), _random(6)
     result = redact_text(f'{{"a":"Pwd={first}","b":"Pwd={second}"}}')
     assert result.text == f'{{"a":"Pwd={_KEYED}","b":"Pwd={_KEYED}"}}'
     result = redact_text(f'[{{"e":"PWD=/home/app"}},{{"e":"passwd={second}"}}]')
@@ -733,14 +739,14 @@ def test_every_lone_password_in_a_run_is_hidden() -> None:
 
 @pytest.mark.parametrize("tail", ["{rest", "[rest", "[[rest"])
 def test_a_bracket_without_json_content_does_not_end_a_value(tail: str) -> None:
-    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    first, last = _random(6), _random(6)
     result = redact_text(f'"token={first}",{tail}{last}').text
     assert first not in result
     assert last not in result
 
 
 def test_an_apostrophe_in_a_word_opens_no_string() -> None:
-    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    first, last = _random(6), _random(6)
     result = redact_text(f"don't use token={first}','{last} ok")
     assert result.text == f"don't use token={_KEYED} ok"
     result = redact_text(f'{{"a":"don\'t use token={first}","b":1}}')
@@ -748,7 +754,7 @@ def test_an_apostrophe_in_a_word_opens_no_string() -> None:
 
 
 def test_a_quote_before_the_closer_makes_a_value_run_on() -> None:
-    first, middle, last = (secrets.token_hex(6) for _ in range(3))
+    first, middle, last = (_random(6) for _ in range(3))
     result = redact_text(f'{{"a":"token={first}"{middle}","{last}"}}').text
     assert not [part for part in (first, middle, last) if part in result]
 
@@ -757,12 +763,12 @@ def test_a_quote_before_the_closer_makes_a_value_run_on() -> None:
 def test_text_after_a_value_in_nested_json_is_kept(escapes: str) -> None:
     quote = f'{escapes}"'
     text = f"{{{quote}a{quote}:{quote}token=%s{quote},{quote}b{quote}:1}}"
-    result = redact_text(text % secrets.token_hex(6))
+    result = redact_text(text % _random(6))
     assert result.text == text % _KEYED
 
 
 def test_an_escaped_opener_may_be_closed_by_a_bare_quote() -> None:
-    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    first, last = _random(6), _random(6)
     result = redact_text(f'Server=d;Pwd=\\"{first} ;{last}";P=1')
     assert result.text == f"Server=d;Pwd={_PARAM};P=1"
 
@@ -814,6 +820,28 @@ def test_an_escaped_opener_may_be_closed_by_a_bare_quote() -> None:
         "https://an-ordinary-name-of-words@h/x",
         "Bearer authentication-middleware-name",
         "ASIAAAAAAAAAAAAAAAAAAAAAAAA",
+        "pwd: qontinui-web/backend2",
+        "pwd: agent-worktrees/01a2b005/qontinui-web",
+        "pwd: `src/app/v2`",
+        "(pwd: src/app/services)",
+        'pwd = "qontinui-web/backend2"',
+        '{"pwd":"/d/app2024/(auth)/login"}',
+        '{"PWD":"$HOME/x"}',
+        "passwd = config.password",
+        "const passwd = process.env.DB_PASSWD;",
+        'passphrase = os.environ["SSH_PASSPHRASE"]',
+        "pwd = Path(__file__).parent",
+        "passwd = getpass.getpass('Password: ')",
+        '{"api_key":"OPENAI_API_KEY"}',
+        '{"token":"2026-08-24-ui-bridge-v2-x"}',
+        'plan_token = "2026-08-24-ui-bridge-v2"',
+        '"token": "colorTextPrimary"',
+        '{"token":"Use (2) keys + a name"}',
+        '{"token":"release-2026a-name"}',
+        '{"token":"first=second+third"}',
+        "passwd: Permission denied",
+        "sudo: passwd: Operation not permitted",
+        "passphrase: protects the SSH key",
     ],
 )
 def test_a_name_or_a_label_is_not_a_secret(text: str) -> None:
@@ -832,7 +860,7 @@ def test_a_name_or_a_label_is_not_a_secret(text: str) -> None:
     ],
 )
 def test_a_password_before_a_doubled_quote_is_hidden(template: str) -> None:
-    first, last = secrets.token_hex(3), secrets.token_hex(4)
+    first, last = _random(3), _random(4)
     result = redact_text(template.format(first=first, last=last)).text
     assert first not in result
     assert last not in result
@@ -846,42 +874,37 @@ def test_a_template_variable_does_not_hide_the_rest_of_the_line() -> None:
 
 def test_text_between_doubled_quotes_is_kept() -> None:
     text = 'c = "S=d;Pwd="%s"" and then ""kept"" here'
-    assert redact_text(text % secrets.token_hex(6)).text == (
+    assert redact_text(text % _random(6)).text == (
         f'c = "S=d;Pwd={_PARAM} and then ""kept"" here'
     )
 
 
 def test_text_after_a_doubled_quote_in_an_unclosed_value_is_hidden() -> None:
-    last = secrets.token_hex(6)
+    last = _random(6)
     assert last not in redact_text(f'S=d;Pwd="ab1;""{last}').text
 
 
 def test_a_backslash_may_end_a_quoted_connection_value() -> None:
-    result = redact_text(f'S=d;Pwd="{secrets.token_hex(6)};1\\" and \\"x\\"')
+    result = redact_text(f'S=d;Pwd="{_random(6)};1\\" and \\"x\\"')
     assert result.text == f'S=d;Pwd={_PARAM} and \\"x\\"'
 
 
 def test_a_second_pass_keeps_json_after_a_redacted_url() -> None:
-    url = f"https://x-access-token:{secrets.token_hex(12)}@github.com/o/r.git"
+    url = f"https://x-access-token:{_random(12)}@github.com/o/r.git"
     once = redact_text(f'{{"a":"{url}","b":"kept","email":"m@n.com"}}').text
     assert '"b":"kept","email":"m@n.com"' in once
     assert redact_text(once).text == once
 
 
 def test_a_closed_quote_before_a_key_opens_no_string() -> None:
-    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    first, last = _random(6), _random(6)
     result = redact_text(f'said "hi" then password={first}","{last} next').text
     assert result == f'said "hi" then password={_KEYED} next'
 
 
 def test_a_password_beside_a_describing_word_is_hidden() -> None:
-    result = redact_text(f'{{"password":"a1{secrets.token_hex(6)} required"}}')
+    result = redact_text(f'{{"password":"a1{_random(6)} required"}}')
     assert result.text == f'{{"password":"{_KEYED}"}}'
-
-
-def test_a_quoted_value_after_a_longer_name_needs_no_digit() -> None:
-    value = secrets.token_hex(12).translate(str.maketrans("0123456789", "ghijklmnop"))
-    assert redact_text(f'auth_token = "{value}"').text == f'auth_token = "{_KEYED}"'
 
 
 @pytest.mark.parametrize("key", ["db_password = ", '"password": '])
@@ -890,34 +913,54 @@ def test_a_password_of_plain_words_is_hidden(key: str) -> None:
 
 
 def test_a_token_with_dashes_is_hidden() -> None:
-    token = "-".join(f"a1{secrets.token_hex(3)}" for _ in range(4))
+    token = "-".join(f"a1{_random(3)}" for _ in range(4))
     assert redact_text(f'{{"token": "{token}"}}').text == f'{{"token": "{_KEYED}"}}'
 
 
 def test_a_quote_on_an_earlier_line_opens_no_string() -> None:
-    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    first, last = _random(6), _random(6)
     assert (
         redact_text(f'say "x\ntoken={first}","{last}').text == f'say "x\ntoken={_KEYED}'
     )
 
 
 def test_a_quoted_keyed_value_runs_past_its_inner_json() -> None:
-    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    first, last = _random(6), _random(6)
     assert last not in redact_text(f'"a password="{first}","{last}"').text
 
 
 def test_a_connection_value_is_searched_again_on_a_later_line() -> None:
-    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    first, last = _random(6), _random(6)
     text = f"S=d;Pwd={{x\nS=d;Pwd={{{first} ;{last}}}}}"
     assert last not in redact_text(text).text
 
 
-def test_a_lone_passphrase_of_words_is_hidden() -> None:
-    assert redact_text("passphrase: correct-horse").text == f"passphrase: {_KEYED}"
+@pytest.mark.parametrize("first", ["/home/app", "$HOME", "`/srv/app`"])
+def test_a_password_after_a_working_directory_is_hidden(first: str) -> None:
+    result = redact_text(f"PWD={first},passwd={_random(6)}")
+    assert result.text == f"PWD={first},passwd={_KEYED}"
+
+
+@pytest.mark.parametrize(
+    "template", ["Passwd=%s", '{"token":"%s"}', 'my_secret = "%s"']
+)
+def test_a_short_value_with_symbols_is_hidden(template: str) -> None:
+    value = f"a1!{secrets.token_hex(1)}#{secrets.token_hex(1)}"
+    assert redact_text(template % value).text == template % _KEYED
+
+
+def test_a_token_part_of_six_characters_is_hidden() -> None:
+    token = f"{_random(3)}-name-of"
+    assert redact_text(f'{{"token":"{token}"}}').text == f'{{"token":"{_KEYED}"}}'
+
+
+def test_a_connection_password_like_a_path_is_hidden_whole() -> None:
+    result = redact_text(f"Server=d;Password=/ab {_random(6)};User=x")
+    assert result.text == f"Server=d;Password={_PARAM};User=x"
 
 
 def test_a_short_part_before_a_closer_makes_a_value_run_on() -> None:
-    last = secrets.token_hex(6)
+    last = _random(6)
     assert last not in redact_text(f'"token=ab1","{last}"').text
 
 
@@ -927,18 +970,18 @@ def test_a_closing_bracket_after_a_marker_is_kept() -> None:
 
 
 def test_json_after_a_password_ending_in_a_backslash_is_kept() -> None:
-    text = json.dumps({"password": f"{secrets.token_hex(6)}\\", "n": "kept"})
+    text = json.dumps({"password": f"{_random(6)}\\", "n": "kept"})
     assert redact_text(text).text == f'{{"password": "{_KEYED}", "n": "kept"}}'
 
 
 def test_a_provider_token_keeps_its_class_in_a_url() -> None:
-    token = f"ghp_a1{secrets.token_hex(17)}"
+    token = f"ghp_a1{_random(17)}"
     result = redact_text(f"https://{token}@github.com/o/r.git")
     assert result.counts == {"provider_token": 1}
 
 
 def test_a_token_does_not_hide_the_key_after_it() -> None:
-    token, password = f"a1{secrets.token_hex(12)}", secrets.token_hex(8)
+    token, password = f"a1{_random(12)}", _random(8)
     for text in (
         f"glpat-{token}-db-password: {password}",
         f"xoxb-{token}postgresql://u:{password}@h/",
@@ -1003,7 +1046,7 @@ def test_a_password_key_starts_its_name(text: str) -> None:
     ],
 )
 def test_an_awkward_connection_string_password_is_hidden(template: str) -> None:
-    password = secrets.token_hex(3)
+    password = _random(3)
     result = redact_text(template.format(pw=password)).text
     assert password not in result
     # The rest of the string is kept.
@@ -1028,7 +1071,7 @@ def test_an_awkward_connection_string_password_is_hidden(template: str) -> None:
     ],
 )
 def test_a_quoted_key_hides_its_value(template: str) -> None:
-    password = secrets.token_hex(12)
+    password = _random(12)
     result = redact_text(template.format(pw=password))
     assert password not in result.text
     assert result.counts == {"keyed_secret": 1}
@@ -1044,7 +1087,7 @@ def test_a_quoted_password_key_hides_a_short_value() -> None:
 
 @pytest.mark.parametrize("depth", [1, 2, 3])
 def test_a_quote_inside_a_quoted_value_does_not_end_it(depth: int) -> None:
-    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    first, last = _random(6), _random(6)
     for middle in ('"', '\\"', '","', "\\", '\\\\"'):
         text = json.dumps({"password": f"{first}{middle}{last}", "n": "kept"})
         for _ in range(depth - 1):
@@ -1078,7 +1121,7 @@ def test_a_quote_inside_a_quoted_value_does_not_end_it(depth: int) -> None:
     ],
 )
 def test_a_covered_shape_is_hidden(template: str, marker: str) -> None:
-    token = f"a1{secrets.token_hex(16)}"
+    token = f"a1{_random(16)}"
     result = redact_text(template.format(t=token))
     assert token not in result.text
     assert marker in result.text
@@ -1092,7 +1135,7 @@ def test_a_short_password_in_a_keyword_dsn_is_hidden() -> None:
 
 @pytest.mark.parametrize("separator", [";", "&", "|", ")", "<"])
 def test_an_environment_value_is_hidden_past_a_separator(separator: str) -> None:
-    first, last = secrets.token_hex(6), secrets.token_hex(3)
+    first, last = _random(6), _random(3)
     for text in (
         f"DB_PASSWORD={first}{separator}{last}",
         f'DB_PASSWORD="{first}{separator} {last}"',
@@ -1119,7 +1162,7 @@ def test_an_environment_value_is_hidden_past_a_separator(separator: str) -> None
     ],
 )
 def test_a_provider_token_is_hidden(prefix: str, length: int) -> None:
-    token = prefix + f"A1{secrets.token_hex(32)}".upper()[:length]
+    token = prefix + f"A1{_random(32)}".upper()[:length]
     result = redact_text(f"it was {token} here")
     assert result.text == "it was [REDACTED:provider_token] here"
     assert result.counts == {"provider_token": 1}
