@@ -3,6 +3,7 @@
 import { RunnerOfflineState } from "@/components/runner/RunnerOfflineState";
 import { Button } from "@/components/ui/button";
 import { Loader2, RotateCcw } from "lucide-react";
+import { SettingsLoadAlert } from "../_components/SettingsLoadAlert";
 import { useAgenticSettings } from "./_hooks/useAgenticSettings";
 import { CompressionSection } from "./_components/CompressionSection";
 import { RetrySection } from "./_components/RetrySection";
@@ -13,6 +14,9 @@ export default function AgenticSettingsPage() {
     healthLoading,
     isOffline,
     loading,
+    loaded,
+    loadError,
+    retryLoad,
     saving,
     compression,
     setCompression,
@@ -46,23 +50,31 @@ export default function AgenticSettingsPage() {
         </p>
       </div>
 
-      <CompressionSection value={compression} onChange={setCompression} />
-      <RetrySection value={retry} onChange={setRetry} />
-      <RoutingSection value={routing} onChange={setRouting} />
+      <fieldset disabled={!loaded} className="min-w-0 space-y-6">
+        <CompressionSection value={compression} onChange={setCompression} />
+        <RetrySection value={retry} onChange={setRetry} />
+        <RoutingSection value={routing} onChange={setRouting} />
+      </fieldset>
 
-      <div className="flex justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Button
           variant="outline"
           onClick={handleResetDefaults}
+          disabled={!loaded}
           className="text-muted-foreground"
         >
           <RotateCcw className="size-4 mr-2" />
           Reset to Defaults
         </Button>
-        <Button onClick={handleSave} disabled={saving}>
-          {saving && <Loader2 className="size-4 animate-spin" />}
-          {saving ? "Saving..." : "Save Settings"}
-        </Button>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {!loaded && (
+            <SettingsLoadAlert error={loadError} onRetry={retryLoad} />
+          )}
+          <Button onClick={handleSave} disabled={saving || !loaded}>
+            {saving && <Loader2 className="size-4 animate-spin" />}
+            {saving ? "Saving..." : "Save Settings"}
+          </Button>
+        </div>
       </div>
     </div>
   );

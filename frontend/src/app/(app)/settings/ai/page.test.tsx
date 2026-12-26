@@ -3,10 +3,20 @@
  * roster keys, and a failed load leaves Save disabled with an inline message.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+} from "@testing-library/react";
 
 const getAiSettings = vi.fn();
 const saveAiSettings = vi.fn();
+// A second runner, selected by the runner-change tests.
+const getAiSettingsB = vi.fn();
+const saveAiSettingsB = vi.fn();
+const selected = vi.hoisted(() => ({ runner: "a" as "a" | "b" }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/runner-api", () => {
@@ -15,8 +25,13 @@ vi.mock("@/lib/runner-api", () => {
     saveAiSettings: (...a: unknown[]) => saveAiSettings(...a),
     hasAiApiKey: () => Promise.resolve({ has_key: false }),
   };
+  const apiB = {
+    ...api,
+    getAiSettings: (...a: unknown[]) => getAiSettingsB(...a),
+    saveAiSettings: (...a: unknown[]) => saveAiSettingsB(...a),
+  };
   return {
-    useRunnerApi: () => api,
+    useRunnerApi: () => (selected.runner === "a" ? api : apiB),
     useRunnerHealth: () => ({ isLoading: false, isOffline: false }),
     runnerFailureMessage: (_e: unknown, fallback: string) => fallback,
   };
@@ -74,6 +89,7 @@ const VIEW = {
 beforeEach(() => {
   vi.clearAllMocks();
   auth.isCoordAdmin = false;
+  selected.runner = "a";
   saveAiSettings.mockResolvedValue(undefined);
 });
 
@@ -111,6 +127,72 @@ describe("AiSettingsPage", () => {
     );
     fireEvent.click(save);
     expect(saveAiSettings).not.toHaveBeenCalled();
+  });
+
+  it("Retry after a failed load turns Save on", async () => {
+    getAiSettings.mockRejectedValueOnce(new Error("boom"));
+    render(<PageUnderTest />);
+    const saveButton = () =>
+      screen.findByRole("button", { name: /save settings/i });
+    expect(await saveButton()).toBeDisabled();
+    getAiSettings.mockResolvedValue(VIEW);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(async () => expect(await saveButton()).toBeEnabled());
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(await saveButton());
+    await waitFor(() => expect(saveAiSettings).toHaveBeenCalledTimes(1));
+  });
+
+  it("page save does not send the sections the page does not show", async () => {
+    const hidden = {
+      ollama: { model: "local" },
+      ai_path_prediction_enabled: false,
+    };
+    getAiSettings.mockResolvedValue({ ...VIEW, ...hidden });
+    render(<PageUnderTest />);
+    const save = await screen.findByRole("button", { name: /save settings/i });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(saveAiSettings).toHaveBeenCalledTimes(1));
+    // The PUT keeps what it is not sent; a copy read earlier would undo a
+    // change made on another page meanwhile.
+    const sent = saveAiSettings.mock.calls[0][0];
+    for (const key of Object.keys(hidden)) expect(sent).not.toHaveProperty(key);
+  });
+
+  it("after a change of runner whose load fails, nothing can be sent", async () => {
+    getAiSettings.mockResolvedValue(VIEW);
+    getAiSettingsB.mockRejectedValue(new Error("boom"));
+    const { rerender } = render(<PageUnderTest />);
+    const saveButton = () =>
+      screen.findByRole("button", { name: /save settings/i });
+    await waitFor(async () => expect(await saveButton()).toBeEnabled());
+
+    selected.runner = "b";
+    rerender(<PageUnderTest />);
+    await waitFor(() => expect(getAiSettingsB).toHaveBeenCalled());
+    await act(async () => {});
+    expect(await saveButton()).toBeDisabled();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.click(await saveButton());
+    expect(saveAiSettings).not.toHaveBeenCalled();
+    expect(saveAiSettingsB).not.toHaveBeenCalled();
+  });
+
+  it("a late answer from the previous runner does not count", async () => {
+    let answerA!: (view: unknown) => void;
+    getAiSettings.mockReturnValue(new Promise((r) => (answerA = r)));
+    getAiSettingsB.mockRejectedValue(new Error("boom"));
+    const { rerender } = render(<PageUnderTest />);
+    await waitFor(() => expect(getAiSettings).toHaveBeenCalled());
+
+    selected.runner = "b";
+    rerender(<PageUnderTest />);
+    await screen.findByRole("alert");
+    await act(async () => answerA(VIEW));
+    expect(
+      await screen.findByRole("button", { name: /save settings/i })
+    ).toBeDisabled();
   });
 
   it.each([

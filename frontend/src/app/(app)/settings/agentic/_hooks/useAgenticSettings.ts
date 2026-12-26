@@ -1,11 +1,12 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import {
-  useRunnerApi,
   runnerFailureMessage,
   useRunnerHealth,
   type AgenticSettings,
+  type RunnerApi,
 } from "@/lib/runner-api";
 import { toast } from "sonner";
+import { useRunnerDocument } from "../../_hooks/useRunnerDocument";
 import {
   DEFAULT_COMPRESSION,
   DEFAULT_RETRY,
@@ -15,42 +16,34 @@ import {
   type RoutingSettings,
 } from "../types";
 
-export function useAgenticSettings() {
-  const runnerApi = useRunnerApi();
-  const { isLoading: healthLoading, isOffline } = useRunnerHealth();
+const loadAgenticSettings = (api: RunnerApi) => api.getAgenticSettings();
 
-  const [loading, setLoading] = useState(true);
+export function useAgenticSettings() {
+  const { isLoading: healthLoading, isOffline } = useRunnerHealth();
+  const {
+    runnerApi,
+    document: settings,
+    error: loadError,
+    loading,
+    edit,
+    reload,
+  } = useRunnerDocument<AgenticSettings>(
+    loadAgenticSettings,
+    isOffline,
+    "Failed to load agentic settings"
+  );
   const [saving, setSaving] = useState(false);
 
-  const [compression, setCompression] =
-    useState<CompressionSettings>(DEFAULT_COMPRESSION);
-  const [retry, setRetry] = useState<RetrySettings>(DEFAULT_RETRY);
-  const [routing, setRouting] = useState<RoutingSettings>(DEFAULT_ROUTING);
-
-  const loadSettings = useCallback(async () => {
-    try {
-      setLoading(true);
-      const settings = await runnerApi.getAgenticSettings();
-      setCompression(settings.compression);
-      setRetry(settings.retry);
-      setRouting(settings.routing);
-    } catch (err) {
-      toast.error(runnerFailureMessage(err, "Failed to load agentic settings"));
-    } finally {
-      setLoading(false);
-    }
-  }, [runnerApi]);
-
-  useEffect(() => {
-    if (!isOffline) {
-      loadSettings();
-    }
-  }, [isOffline, loadSettings]);
+  const setCompression = (compression: CompressionSettings) =>
+    edit((doc) => ({ ...doc, compression }));
+  const setRetry = (retry: RetrySettings) => edit((doc) => ({ ...doc, retry }));
+  const setRouting = (routing: RoutingSettings) =>
+    edit((doc) => ({ ...doc, routing }));
 
   const handleSave = async () => {
+    if (!settings) return;
     try {
       setSaving(true);
-      const settings: AgenticSettings = { compression, retry, routing };
       await runnerApi.saveAgenticSettings(settings);
       toast.success("Agentic settings saved");
     } catch (err) {
@@ -61,9 +54,14 @@ export function useAgenticSettings() {
   };
 
   const handleResetDefaults = () => {
-    setCompression(DEFAULT_COMPRESSION);
-    setRetry(DEFAULT_RETRY);
-    setRouting(DEFAULT_ROUTING);
+    if (!settings) return;
+    // Over the loaded sections: a field without a default here is kept.
+    edit((doc) => ({
+      ...doc,
+      compression: { ...doc.compression, ...DEFAULT_COMPRESSION },
+      retry: { ...doc.retry, ...DEFAULT_RETRY },
+      routing: { ...doc.routing, ...DEFAULT_ROUTING },
+    }));
     toast.info("Settings reset to defaults (not saved yet)");
   };
 
@@ -71,12 +69,15 @@ export function useAgenticSettings() {
     healthLoading,
     isOffline,
     loading,
+    loaded: settings !== null,
+    loadError,
+    retryLoad: reload,
     saving,
-    compression,
+    compression: settings?.compression ?? DEFAULT_COMPRESSION,
     setCompression,
-    retry,
+    retry: settings?.retry ?? DEFAULT_RETRY,
     setRetry,
-    routing,
+    routing: settings?.routing ?? DEFAULT_ROUTING,
     setRouting,
     handleSave,
     handleResetDefaults,
