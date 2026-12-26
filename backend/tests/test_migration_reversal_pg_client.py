@@ -43,6 +43,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -261,10 +262,46 @@ def test_no_apt_psql_step_reaches_the_network_except_through_apt():
 
 BASH = shutil.which("bash")
 
+
+def _bash_path(path: Path) -> str:
+    """`path` as the bash under test spells it.
+
+    On Windows that is Git Bash's POSIX spelling: `/c/...`, or `/tmp/...` under
+    its temp mount, which is why its own `cygpath` is asked. A drive letter's
+    colon would split `PATH`, and a backslash would be an escape in the script.
+    """
+    if sys.platform != "win32":
+        return str(path)
+    assert BASH is not None
+    converted = subprocess.run(
+        [BASH, "-c", 'cygpath -u "$1"', "bash", str(path)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    return converted.stdout.strip()
+
+
+def _bash_is_usable() -> bool:
+    """A bash that can read this test's temp files.
+
+    `bash` on Windows may be the WSL launcher, which has no `cygpath` and sees
+    another filesystem.
+    """
+    if BASH is None:
+        return False
+    try:
+        _bash_path(Path(__file__))
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
 requires_bash = pytest.mark.skipif(
-    BASH is None,
+    not _bash_is_usable(),
     reason=(
-        "the step is bash and there is no bash here, so the arm matrix cannot "
+        "the step is bash and there is no usable bash here, so the arm matrix cannot "
         "run (it always runs on the ubuntu CI runner)"
     ),
 )
@@ -343,7 +380,7 @@ exit 0
 }
 
 
-def _rooted(body: str, root: Path) -> str:
+def _rooted(body: str, root: str) -> str:
     """The body with every absolute path it touches moved under `root`."""
     stray = sorted(
         {
@@ -368,6 +405,7 @@ class AptPsqlRun:
     calls: list[str]
     output: str
     root: Path
+    bash_root: str
 
     @property
     def pgdg_sources(self) -> Path:
@@ -432,15 +470,16 @@ def _run_apt_psql(
     # The rewritten body names the root unquoted (`. <root>/etc/os-release`, a
     # `for` over `<root>/etc/apt/...` globs), so a root that needs quoting
     # would test word-splitting instead of the step.
-    assert re.fullmatch(r"[\w./-]+", str(root)), (
-        f"temp root {root} needs shell quoting; run pytest with a plain --basetemp"
+    bash_root = _bash_path(root)
+    assert re.fullmatch(r"[\w./-]+", bash_root), (
+        f"temp root {bash_root} needs shell quoting; run pytest with a plain --basetemp"
     )
     (root / "etc/apt/sources.list.d").mkdir(parents=True)
     (root / "etc/apt/sources.list.d/ubuntu.sources").write_text(
-        UBUNTU_SOURCES, encoding="utf-8"
+        UBUNTU_SOURCES, encoding="utf-8", newline="\n"
     )
     if os_release is not None:
-        (root / "etc/os-release").write_text(os_release, encoding="utf-8")
+        (root / "etc/os-release").write_text(os_release, encoding="utf-8", newline="\n")
     if key_present:
         key = root / PGDG_KEY.lstrip("/")
         key.parent.mkdir(parents=True)
@@ -467,21 +506,21 @@ def _run_apt_psql(
     github_output = tmp_path / "github_output"
     script = tmp_path / "apt_psql.sh"
     script.write_text(
-        _rooted(_tested_step()["run"], root), encoding="utf-8", newline="\n"
+        _rooted(_tested_step()["run"], bash_root), encoding="utf-8", newline="\n"
     )
     env = {
-        "PATH": f"{stub_dir}:/usr/bin:/bin",
+        "PATH": f"{_bash_path(stub_dir)}:/usr/bin:/bin",
         "PG_MAJOR": "16",
-        "GITHUB_OUTPUT": str(github_output),
-        "STUB_LOG": str(log),
-        "STUB_ROOT": str(root),
+        "GITHUB_OUTPUT": _bash_path(github_output),
+        "STUB_LOG": _bash_path(log),
+        "STUB_ROOT": bash_root,
         "STUB_UPDATE_EXIT": str(update_exit),
         "STUB_COMMON_DROPS_KEY": "1" if common_drops_key else "0",
     }
     if candidate is not None:
         env["STUB_CANDIDATE"] = candidate
     proc = subprocess.run(
-        [BASH, "-e", str(script)],
+        [BASH, "-e", _bash_path(script)],
         env=env,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -498,6 +537,7 @@ def _run_apt_psql(
         if github_output.exists()
         else "",
         root=root,
+        bash_root=bash_root,
     )
 
 
@@ -507,7 +547,7 @@ def _pgdg_source_text(run: AptPsqlRun) -> str:
         "URIs: https://apt.postgresql.org/pub/repos/apt\n"
         "Suites: resolute-pgdg\n"
         "Components: main\n"
-        f"Signed-By: {run.root}/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc\n"
+        f"Signed-By: {run.bash_root}/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc\n"
     )
 
 
@@ -537,7 +577,7 @@ def test_apt_psql_installs_the_versioned_client_from_pgdg_after_the_last_update(
     assert run.returncode == 0, run.explain()
     assert run.pgdg_sources.read_text(encoding="utf-8") == _pgdg_source_text(run)
     assert run.calls == [
-        f"sudo tee {run.root}/etc/apt/sources.list.d/pgdg.sources",
+        f"sudo tee {run.bash_root}/etc/apt/sources.list.d/pgdg.sources",
         "sudo apt-get update",
         "apt-get update | pgdg.sources present",
         "apt-cache policy postgresql-client-16",
@@ -563,7 +603,7 @@ def test_apt_psql_without_the_key_installs_postgresql_client_common_first(tmp_pa
         "apt-get update | pgdg.sources absent",
         "sudo apt-get install -y postgresql-client-common",
         "apt-get install -y postgresql-client-common | pgdg.sources absent",
-        f"sudo tee {run.root}/etc/apt/sources.list.d/pgdg.sources",
+        f"sudo tee {run.bash_root}/etc/apt/sources.list.d/pgdg.sources",
         "sudo apt-get update",
         "apt-get update | pgdg.sources present",
         "apt-cache policy postgresql-client-16",
@@ -735,7 +775,7 @@ def test_apt_psql_uses_a_live_pgdg_entry_for_the_codename_suite_as_configured(
     run = _run_apt_psql(tmp_path, existing_source=(relative, content))
     assert run.returncode == 0, run.explain()
     assert (
-        f"{run.root}/{relative} already names apt.postgresql.org and "
+        f"{run.bash_root}/{relative} already names apt.postgresql.org and "
         "'resolute-pgdg'; using it as configured." in run.stdout
     ), run.explain()
     assert not run.pgdg_sources.exists(), run.explain()
@@ -882,7 +922,7 @@ def test_apt_psql_writes_its_own_source_when_no_live_entry_names_the_codename_su
     assert run.pgdg_sources.read_text(encoding="utf-8") == _pgdg_source_text(run)
     assert (run.root / relative).read_bytes() == content.encode("utf-8")
     assert run.calls == [
-        f"sudo tee {run.root}/etc/apt/sources.list.d/pgdg.sources",
+        f"sudo tee {run.bash_root}/etc/apt/sources.list.d/pgdg.sources",
         "sudo apt-get update",
         "apt-get update | pgdg.sources present",
         "apt-cache policy postgresql-client-16",
@@ -911,7 +951,7 @@ def test_apt_psql_uses_a_live_entry_without_acquiring_the_pgdg_key(tmp_path):
     assert run.returncode == 0, run.explain()
     assert "unavailable" not in run.output, run.explain()
     assert (
-        f"{run.root}/{relative} already names apt.postgresql.org and "
+        f"{run.bash_root}/{relative} already names apt.postgresql.org and "
         "'resolute-pgdg'; using it as configured." in run.stdout
     ), run.explain()
     assert not run.pgdg_sources.exists(), run.explain()
@@ -949,7 +989,7 @@ def test_apt_psql_does_not_count_a_disabled_deb822_stanza_as_configured(
     assert run.pgdg_sources.read_text(encoding="utf-8") == _pgdg_source_text(run)
     assert (run.root / relative).read_bytes() == content.encode("utf-8")
     assert run.calls == [
-        f"sudo tee {run.root}/etc/apt/sources.list.d/pgdg.sources",
+        f"sudo tee {run.bash_root}/etc/apt/sources.list.d/pgdg.sources",
         "sudo apt-get update",
         "apt-get update | pgdg.sources present",
         "apt-cache policy postgresql-client-16",

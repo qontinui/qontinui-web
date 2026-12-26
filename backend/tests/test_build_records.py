@@ -3683,7 +3683,17 @@ def _scaling_ratio(run: Any, small: Any, large: Any) -> float:
     while (small_cost := cost(small, reps)) < floor:
         reps *= 2
 
-    return cost(large, reps) / small_cost
+    # The two sizes are timed one after the other, so load that arrives in
+    # between can slow only the large one and make a linear pattern read above
+    # the bound. Load only ever adds time, so time both sizes again and keep
+    # the best of each before believing a high ratio.
+    large_cost = cost(large, reps)
+    for _ in range(4):
+        if large_cost / small_cost < 3.0:
+            break
+        small_cost = min(small_cost, cost(small, reps))
+        large_cost = min(large_cost, cost(large, reps))
+    return large_cost / small_cost
 
 
 class TestRedos:
