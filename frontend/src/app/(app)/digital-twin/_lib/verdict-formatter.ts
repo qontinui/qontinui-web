@@ -7,58 +7,17 @@
 
 import { citationCounts } from "./delivery-citations";
 import {
-  UNSERVED_AGE,
-  WORST_BUCKET,
   datesWorstBucket,
   formatRatio,
+  ratioOf,
   formatReadingAge,
   readingAge,
+  upperFirst,
   type ReadingAge,
 } from "./status-presentation";
 import type { DeliveryComponents, DoorShape, DriftVerdict } from "./types";
-
-/** Plain-language reading of the canonical drift_class. */
-function driftClassPhrase(driftClass: string | undefined): string {
-  switch (driftClass) {
-    case "none":
-    case "ok":
-    case "in_sync":
-      return "in sync — declared matches actual";
-    case "pending":
-    case "in_flight":
-      return "a change is in flight (declared moved, actual catching up)";
-    case "divergent":
-      return "diverged — declared and actual disagree";
-    case "in_place":
-    case "in_place_change":
-      return "changed in place outside the declared source";
-    case "active_negation":
-      return "an active negation — applying the declared state would strip live config";
-    case "benign_add":
-      return "a benign addition (extra live state, not a conflict)";
-    case "stale":
-      return "stale — the deployed artifact is behind";
-    case "rolled_back":
-      return "rolled back from the declared artifact";
-    case "degraded":
-      return "degraded — a soft SLO breach, still serving";
-    case "unavailable":
-      return "unavailable — a live serving element is gone";
-    case "unknown":
-      return "unknown — the observer could not read this for your tenant";
-    default:
-      return driftClass ? `classified “${driftClass}”` : "unclassified";
-  }
-}
-
-/** A confidence qualifier from credibility + coverage. */
-function trustPhrase(verdict: DriftVerdict): string {
-  const cov = verdict.coverage;
-  const cred = verdict.credibility;
-  const covPct = formatRatio(cov);
-  const credPct = formatRatio(cred);
-  return `Coverage ${covPct}, credibility ${credPct}`;
-}
+import { operatorWords } from "./words/operator";
+import type { TwinWords } from "./words/types";
 
 /** How a summary words what coord holds. */
 export interface SummaryOptions {
@@ -79,12 +38,18 @@ export interface SummaryOptions {
    * is UNKNOWN, never "live" (`status-presentation.ts` `readingAge`).
    */
   readonly doorShape?: DoorShape | null;
+  /**
+   * The first sentence, where the instance's own meaning of its drift class
+   * is not the general one (a delivery verdict, `delivery-badge.ts`).
+   */
+  readonly opening?: string | null;
 }
 
 /** One short instance-specific clause when the components shape is known. */
 function instanceClause(
   verdict: DriftVerdict,
-  { statusWord = (status) => status }: SummaryOptions
+  { statusWord = (status) => status }: SummaryOptions,
+  words: TwinWords
 ): string | null {
   const c = verdict.components;
   if (!c || typeof c !== "object") return null;
@@ -95,28 +60,27 @@ function instanceClause(
       const target = comp.target ?? comp.surface;
       const inSync = comp.in_sync;
       if (target !== undefined && typeof inSync === "boolean") {
-        return `${String(target)} is ${inSync ? "serving the declared artifact" : "NOT serving the declared artifact"}.`;
+        return words.verdict.release(String(target), inSync);
       }
       return null;
     }
     case "schema": {
       const head = comp.alembic_head ?? comp.stamped_head;
-      if (head !== undefined) return `Stamped alembic head: ${String(head)}.`;
+      if (head !== undefined) return words.verdict.schemaHead(String(head));
       return null;
     }
     case "dependency": {
       const eco = comp.ecosystem ?? comp.ecosystems;
-      if (eco !== undefined) return `Ecosystems observed: ${String(eco)}.`;
+      if (eco !== undefined) return words.verdict.ecosystems(String(eco));
       return null;
     }
     case "delivery": {
       // The anchor noun is generic over plan vs work-unit (coord generalized
       // delivery off the plan vocabulary). `anchor_kind` drives the wording; we
       // never decide rendering on an opaque status value.
-      const anchorKind = comp.anchor_kind;
-      const noun = anchorKind === "work_unit" ? "work unit" : "plan";
-      const statusLabel =
-        anchorKind === "work_unit" ? "Unit status" : "Plan status";
+      const anchorKind =
+        comp.anchor_kind === "work_unit" ? "work_unit" : "plan";
+      const statusLabel = words.delivery.statusLabel(anchorKind);
       const status =
         comp.status === undefined || comp.status === null
           ? null
@@ -136,11 +100,11 @@ function instanceClause(
       const delivered = comp.all_merged;
       if (counts.total === 0) {
         return status !== null
-          ? `${statusLabel} “${status}”; no cited PRs found.`
-          : `No cited PRs found for this ${noun}.`;
+          ? `${statusLabel} “${status}”; ${words.delivery.noneCitedClause}.`
+          : words.delivery.noneCited(anchorKind);
       }
       const retiredClause =
-        counts.retired > 0 ? `, ${counts.retired} closed without landing` : "";
+        counts.retired > 0 ? `, ${words.delivery.retired(counts.retired)}` : "";
       // Below the predicate, the clause states the LITERAL breakdown. "none
       // landed" is a claim about `landed_count`, so it is only made when that
       // count says so — the predicate being absent or false is not evidence
@@ -152,14 +116,14 @@ function instanceClause(
             ? `delivered${retiredClause}`
             : "all merged"
           : counts.blocking > 0
-            ? `${counts.blocking} still unmerged${retiredClause}`
+            ? `${words.delivery.unmerged(counts.blocking)}${retiredClause}`
             : counts.landed > 0
               ? `${counts.landed} landed${retiredClause}`
               : counts.retired > 0
                 ? `none landed${retiredClause}`
-                : "merge state mixed";
+                : words.delivery.mixed;
       const statusPart = status !== null ? `${statusLabel} “${status}”; ` : "";
-      return `${statusPart}${counts.total} cited PR${counts.total === 1 ? "" : "s"}, ${mergeClause}.`;
+      return `${statusPart}${words.delivery.cited(counts.total)}, ${mergeClause}.`;
     }
     default:
       return null;
@@ -194,59 +158,69 @@ export interface VerdictSummary {
 function trustSentence(
   verdict: DriftVerdict,
   age: ReadingAge,
-  doorShape: DoorShape | null | undefined
+  doorShape: DoorShape | null | undefined,
+  words: TwinWords
 ): string {
-  const trust = trustPhrase(verdict);
-  const provenance = verdict.provenance ?? "unknown source";
-  if (age === null) {
-    return `${trust}, from ${provenance}; ${UNSERVED_AGE}, so its freshness when read is UNKNOWN.`;
-  }
-  // An envelope door's age dates its worst bucket, not the whole answer.
-  const whose = datesWorstBucket(age, doorShape)
-    ? `its ${WORST_BUCKET}'s data`
-    : "its data";
-  return `${trust}; ${whose} was ${formatReadingAge(age)} when read, from ${provenance}.`;
+  return words.verdict.trust({
+    coverage: ratioOrNull(verdict.coverage),
+    credibility: ratioOrNull(verdict.credibility),
+    age: age === null ? null : formatReadingAge(age, words),
+    // An envelope door's age dates its worst bucket, not the whole answer.
+    bucket: datesWorstBucket(age, doorShape),
+    provenance: verdict.provenance ?? UNKNOWN_SOURCE,
+  });
+}
+
+const UNKNOWN_SOURCE = "unknown source";
+
+/** A ratio in words, or `null` for one the verdict did not carry. */
+function ratioOrNull(value: Parameters<typeof ratioOf>[0]): string | null {
+  return ratioOf(value) === null ? null : formatRatio(value);
+}
+
+/** A fact the reader is shown, or none where its label is withheld. */
+function fact(
+  label: string | null,
+  value: string,
+  unknownReason?: string
+): VerdictFact[] {
+  if (label === null) return [];
+  return [{ label, value, ...(unknownReason ? { unknownReason } : {}) }];
 }
 
 export function summarizeVerdict(
   subspaceId: string,
   verdict: DriftVerdict,
-  options: SummaryOptions = {}
+  options: SummaryOptions = {},
+  words: TwinWords = operatorWords
 ): VerdictSummary {
-  const name = subspaceId.replace(/_/g, " ");
-  const drift = driftClassPhrase(verdict.drift_class);
+  const name = upperFirst(words.parts.name(subspaceId));
   const age = readingAge(verdict.staleness_seconds, options.doorShape);
-  const provenance = verdict.provenance ?? "unknown source";
+  const ageText = formatReadingAge(age, words);
 
   const sentences = [
-    `${capitalize(name)} is ${drift}.`,
-    trustSentence(verdict, age, options.doorShape),
+    options.opening ??
+      words.verdict.headline(name, words.verdict.drift(verdict.drift_class)),
+    trustSentence(verdict, age, options.doorShape, words),
   ];
-  const extra = instanceClause(verdict, options);
+  const extra = instanceClause(verdict, options, words);
   if (extra) sentences.push(extra);
 
-  const facts: VerdictFact[] = [
-    { label: "Drift", value: verdict.drift_class ?? "—" },
-    { label: "Coverage", value: formatRatio(verdict.coverage) },
-    { label: "Credibility", value: formatRatio(verdict.credibility) },
-    {
-      label: "Freshness when read",
-      value: datesWorstBucket(age, options.doorShape)
-        ? `${formatReadingAge(age)} (${WORST_BUCKET})`
-        : formatReadingAge(age),
-      ...(age === null ? { unknownReason: UNSERVED_AGE } : {}),
-    },
-    // "Data source", not "Source": beside a provenance chip, whose own
-    // "source:" names who read it, one label names one thing.
-    { label: "Data source", value: provenance },
+  const labels = words.verdict.facts;
+  const facts = [
+    ...fact(labels.drift, verdict.drift_class ?? "—"),
+    ...fact("Coverage", formatRatio(verdict.coverage)),
+    ...fact(labels.credibility, formatRatio(verdict.credibility)),
+    ...fact(
+      labels.age,
+      datesWorstBucket(age, options.doorShape)
+        ? words.reading.bucketAgeFact(ageText)
+        : ageText,
+      age === null ? words.reading.ageUnserved : undefined
+    ),
+    ...fact(labels.source, verdict.provenance ?? UNKNOWN_SOURCE),
+    ...(verdict.d3_outcome ? fact(labels.effect, verdict.d3_outcome) : []),
   ];
-  if (verdict.d3_outcome) {
-    facts.push({ label: "Effect outcome", value: verdict.d3_outcome });
-  }
 
   return { prose: sentences.join(" "), facts };
-}
-
-function capitalize(s: string): string {
-  return s.length ? s[0]!.toUpperCase() + s.slice(1) : s;
 }

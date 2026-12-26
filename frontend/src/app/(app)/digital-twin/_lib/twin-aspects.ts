@@ -38,14 +38,8 @@
 import type { CaptionKey } from "@/components/presentation";
 import { statusSuffix } from "./failure-text";
 import { coverageOf, gradedOf } from "./lifecycle";
+import { probeUnread, type ProbeRead, type ProbeSilence } from "./probe-read";
 import {
-  RESTRICTED_REASON,
-  probeUnread,
-  type ProbeRead,
-  type ProbeSilence,
-} from "./probe-read";
-import {
-  CLASS_BUCKET,
   datesWorstBucket,
   formatAgeWhenRead,
   formatRatio,
@@ -64,6 +58,8 @@ import {
   type AppListResponse,
   type SpecGraphResponse,
 } from "./ui-bridge-types";
+import { operatorWords } from "./words/operator";
+import type { FigureKey, TwinWords } from "./words/types";
 
 // ---------------------------------------------------------------------------
 // The aspects.
@@ -139,9 +135,13 @@ export function twinAspect(id: TwinAspectId): TwinAspect {
   return aspect;
 }
 
-/** A part's name in words: its sub-space id with spaces (`merge_train` → `merge train`). */
+/**
+ * A part's name in the operator's words: its sub-space id with spaces
+ * (`merge_train` → `merge train`). Whatever a presenting viewer may see takes
+ * the name from its own words (`words.parts.name`).
+ */
 export function partName(id: string): string {
-  return id.replace(/_/g, " ");
+  return operatorWords.parts.name(id);
 }
 
 /** The rows that are this aspect's parts, in the order given. */
@@ -162,7 +162,7 @@ function listed(names: readonly string[]): string {
 // Fidelity figures.
 // ---------------------------------------------------------------------------
 
-export type FidelityKey = "observed" | "coverage" | "staleness" | "honesty";
+export type FidelityKey = FigureKey;
 
 export const FIDELITY_KEYS: readonly FidelityKey[] = [
   "observed",
@@ -171,20 +171,10 @@ export const FIDELITY_KEYS: readonly FidelityKey[] = [
   "honesty",
 ];
 
-export const FIDELITY_LABEL: Readonly<Record<FidelityKey, string>> = {
-  observed: "Observed",
-  coverage: "Coverage",
-  staleness: "Staleness",
-  honesty: "Honesty",
-};
+export const FIDELITY_LABEL = operatorWords.figures.labels;
 
 /** Where a figure comes from, in the reader's words (the provenance source). */
-export const FIDELITY_SOURCE = {
-  probe: "coord's live twin probe",
-  selfCheck: "coord's twin self-check",
-  appRegistry: "the runner's app registry",
-  appModels: "the runner's interface models",
-} as const;
+export const FIDELITY_SOURCE = operatorWords.sources;
 
 /**
  * The aspects whose Observed, Coverage and Staleness figures the live probe's
@@ -222,12 +212,13 @@ export function probeFedAspects(
  */
 export function probeFedContent(
   rows: readonly ResolvedSubspace[],
-  declared: boolean
+  declared: boolean,
+  words: TwinWords = operatorWords
 ): string | null {
   const fed = probeFedAspects(rows, declared);
   if (fed.length === 0) return null;
   const twins = listed(fed.map((aspect) => `the ${aspect.noun}`));
-  return `the ${FIDELITY_LABEL.observed}, ${FIDELITY_LABEL.coverage} and ${FIDELITY_LABEL.staleness} figures of ${twins}, and the statuses of the live-probed parts below`;
+  return words.figures.probeFed(twins);
 }
 
 export type FidelityFigure =
@@ -259,12 +250,10 @@ export type FidelityFigure =
  * The reason a twin with no live-probed part has no probe figure: there is
  * nothing in it to read live, whatever coord answers or refuses.
  */
-export const NOT_PROBED_REASON =
-  "nothing in this twin is probed live yet; its parts answer only when asked";
+export const NOT_PROBED_REASON = operatorWords.figures.notProbed;
 
 /** The reason the self-check is missing for a workspace coord does not show it to (a 403). */
-export const SELF_CHECK_INTERNAL_REASON =
-  "coord shares its twin self-check only with Qontinui's own workspace";
+export const SELF_CHECK_INTERNAL_REASON = operatorWords.selfCheck.internal;
 
 /** The twin-fidelity report query, with its timestamps. */
 export interface ReportRead extends FidelityQueryState {
@@ -301,22 +290,23 @@ function finite(value: number | null | undefined): value is number {
  */
 function probeSilence(
   rows: readonly ResolvedSubspace[],
-  probe: ProbeRead
+  probe: ProbeRead,
+  words: TwinWords
 ): ProbeSilence | "probing" | null {
   const counts = coverageOf(rows);
   if (counts.probed === 0) {
-    return { reason: NOT_PROBED_REASON, asOf: probe.asOf };
+    return { reason: words.figures.notProbed, asOf: probe.asOf };
   }
-  const unread = probeUnread(probe);
+  const unread = probeUnread(probe, words);
   if (unread) return unread;
-  if (probe.restricted) return { reason: RESTRICTED_REASON, asOf: probe.asOf };
+  if (probe.restricted) {
+    return { reason: words.probe.restricted, asOf: probe.asOf };
+  }
   if (counts.pending > 0) return "probing";
   if (gradedOf(counts) === 0) {
     return {
       reason:
-        counts.served > 0
-          ? "coord answered this twin's probes with reports rather than verdicts"
-          : "coord does not share this twin's live readings with this workspace",
+        counts.served > 0 ? words.figures.onlyReports : words.figures.notShared,
       asOf: probe.asOf,
     };
   }
@@ -325,10 +315,11 @@ function probeSilence(
 
 function observedFigure(
   rows: readonly ResolvedSubspace[],
-  probe: ProbeRead
+  probe: ProbeRead,
+  words: TwinWords
 ): FidelityFigure {
-  const source = FIDELITY_SOURCE.probe;
-  const silence = probeSilence(rows, probe);
+  const source = words.sources.probe;
+  const silence = probeSilence(rows, probe, words);
   if (silence === "probing")
     return { key: "observed", state: "loading", source };
   if (silence) return { key: "observed", state: "unknown", source, ...silence };
@@ -337,7 +328,7 @@ function observedFigure(
     key: "observed",
     state: "known",
     value: `${counts.live} of ${gradedOf(counts)}`,
-    detail: `live probes answering; ${counts.probed} of ${plural(counts.total, "part")} probed live`,
+    detail: words.figures.observed(counts.probed, counts.total),
     source,
     asOf: probe.asOf,
   };
@@ -345,10 +336,11 @@ function observedFigure(
 
 function coverageFigure(
   rows: readonly ResolvedSubspace[],
-  probe: ProbeRead
+  probe: ProbeRead,
+  words: TwinWords
 ): FidelityFigure {
-  const source = FIDELITY_SOURCE.probe;
-  const silence = probeSilence(rows, probe);
+  const source = words.sources.probe;
+  const silence = probeSilence(rows, probe, words);
   if (silence === "probing")
     return { key: "coverage", state: "loading", source };
   if (silence) return { key: "coverage", state: "unknown", source, ...silence };
@@ -357,7 +349,7 @@ function coverageFigure(
     return {
       key: "coverage",
       state: "unknown",
-      reason: "no live probe in this twin is answering",
+      reason: words.figures.noneAnswering,
       source,
       asOf: probe.asOf,
     };
@@ -367,7 +359,7 @@ function coverageFigure(
     return {
       key: "coverage",
       state: "unknown",
-      reason: "the answering probes report no coverage",
+      reason: words.figures.noCoverage,
       source,
       asOf: probe.asOf,
     };
@@ -377,7 +369,7 @@ function coverageFigure(
     key: "coverage",
     state: "known",
     value: formatRatio(mean),
-    detail: `average over ${plural(values.length, "answering probe")}`,
+    detail: words.figures.coverage(values.length),
     source,
     asOf: probe.asOf,
   };
@@ -385,10 +377,11 @@ function coverageFigure(
 
 function stalenessFigure(
   rows: readonly ResolvedSubspace[],
-  probe: ProbeRead
+  probe: ProbeRead,
+  words: TwinWords
 ): FidelityFigure {
-  const source = FIDELITY_SOURCE.probe;
-  const silence = probeSilence(rows, probe);
+  const source = words.sources.probe;
+  const silence = probeSilence(rows, probe, words);
   if (silence === "probing")
     return { key: "staleness", state: "loading", source };
   if (silence)
@@ -398,7 +391,7 @@ function stalenessFigure(
     return {
       key: "staleness",
       state: "unknown",
-      reason: "no live probe in this twin is answering",
+      reason: words.figures.noneAnswering,
       source,
       asOf: probe.asOf,
     };
@@ -418,13 +411,13 @@ function stalenessFigure(
   // The readings dated by one bucket rather than as a whole, named as such.
   const bucketDated = ages
     .filter((a) => datesWorstBucket(a.age, a.row.doorShape))
-    .map((a) => partName(a.row.id));
+    .map((a) => words.parts.name(a.row.id));
   if (undated.length > 0) {
     // Any reading of unknown age may be the oldest, so the oldest is unknown.
     return {
       key: "staleness",
       state: "unknown",
-      reason: undatedReason(undated, answering.length, dated),
+      reason: undatedReason(undated, answering.length, dated, words),
       source,
       asOf: probe.asOf,
     };
@@ -433,8 +426,8 @@ function stalenessFigure(
     return {
       key: "staleness",
       state: "known",
-      value: "read live",
-      detail: `all ${plural(answering.length, "answering probe")} read live`,
+      value: words.figures.allLive,
+      detail: words.figures.allLiveDetail(answering.length),
       source,
       asOf: probe.asOf,
     };
@@ -442,24 +435,15 @@ function stalenessFigure(
   return {
     key: "staleness",
     state: "known",
-    value: formatAgeWhenRead(Math.max(...dated)),
+    value: formatAgeWhenRead(Math.max(...dated), words),
     detail:
-      `the oldest of ${plural(answering.length, "answering reading")}` +
-      (bucketDated.length > 0 ? `; ${bucketDatedClause(bucketDated)}` : ""),
+      words.figures.oldestOf(answering.length) +
+      (bucketDated.length > 0
+        ? `; ${words.figures.bucketDated(listed(bucketDated), bucketDated.length)}`
+        : ""),
     source,
     asOf: probe.asOf,
   };
-}
-
-/**
- * Which readings are dated by one bucket, named by what makes it that bucket
- * ({@link CLASS_BUCKET}): beside "the oldest of N answering readings",
- * "worst" would read as "oldest", and another bucket may be older.
- */
-function bucketDatedClause(names: readonly string[]): string {
-  return names.length === 1
-    ? `${names[0]}'s reading is dated by ${CLASS_BUCKET}`
-    : `the readings of ${listed(names)} are each dated by ${CLASS_BUCKET}`;
 }
 
 /**
@@ -469,40 +453,28 @@ function bucketDatedClause(names: readonly string[]): string {
 function undatedReason(
   undated: readonly ResolvedSubspace[],
   answering: number,
-  dated: readonly number[]
+  dated: readonly number[],
+  words: TwinWords
 ): string {
-  const names = undated.map((row) => partName(row.id));
-  const whose =
-    names.length === 1
-      ? `${names[0]}'s reading`
-      : `the readings of ${listed(names)}`;
-  const others = answering - undated.length;
-  const oldest =
-    dated.length === 0 ? null : formatAgeWhenRead(Math.max(...dated));
-  let rest = "";
-  if (others === 1) {
-    rest =
-      oldest === null
-        ? "; the other answering probe read live"
-        : `; the other answering reading was ${oldest}`;
-  } else if (others > 1) {
-    rest =
-      oldest === null
-        ? `; the other ${others} answering probes read live`
-        : `; the oldest of the other ${others} answering readings was ${oldest}`;
-  }
-  return `no age was served for ${whose}${rest}`;
+  return words.figures.undated({
+    names: listed(undated.map((row) => words.parts.name(row.id))),
+    count: undated.length,
+    others: answering - undated.length,
+    oldest:
+      dated.length === 0 ? null : formatAgeWhenRead(Math.max(...dated), words),
+  });
 }
 
 function honestyFigure(
   rows: readonly ResolvedSubspace[],
   report: ReportRead,
-  renderNow: number
+  renderNow: number,
+  words: TwinWords
 ): FidelityFigure {
-  const source = FIDELITY_SOURCE.selfCheck;
+  const source = words.sources.selfCheck;
   // The report's ages are taken at its read, as the header takes them.
   const now = fidelityReadAt(report, renderNow);
-  const read = readFidelity(report, now);
+  const read = readFidelity(report, now, words);
   const failedAt = report.errorUpdatedAt > 0 ? report.errorUpdatedAt : null;
   if (read.kind === "loading")
     return { key: "honesty", state: "loading", source };
@@ -510,7 +482,7 @@ function honestyFigure(
     return {
       key: "honesty",
       state: "unknown",
-      reason: SELF_CHECK_INTERNAL_REASON,
+      reason: words.selfCheck.internal,
       source,
       asOf: failedAt,
     };
@@ -544,7 +516,7 @@ function honestyFigure(
     return {
       key: "honesty",
       state: "unknown",
-      reason: "coord's twin self-check does not measure this twin yet",
+      reason: words.figures.notSelfChecked,
       source,
       asOf,
     };
@@ -564,10 +536,8 @@ function honestyFigure(
   return {
     key: "honesty",
     state: "known",
-    value: violations === 0 ? "no violations" : plural(violations, "violation"),
-    detail:
-      `over ${plural(judged.length, "part")} the self-check judged` +
-      (unjudged > 0 ? `; ${unjudged} more it could not judge` : ""),
+    value: words.figures.violations(violations),
+    detail: words.figures.judged(judged.length, unjudged),
     source,
     asOf,
   };
@@ -578,13 +548,14 @@ export function plantFidelity(
   rows: readonly ResolvedSubspace[],
   probe: ProbeRead,
   report: ReportRead,
-  now: number
+  now: number,
+  words: TwinWords = operatorWords
 ): FidelityFigure[] {
   return [
-    observedFigure(rows, probe),
-    coverageFigure(rows, probe),
-    stalenessFigure(rows, probe),
-    honestyFigure(rows, report, now),
+    observedFigure(rows, probe, words),
+    coverageFigure(rows, probe, words),
+    stalenessFigure(rows, probe, words),
+    honestyFigure(rows, report, now, words),
   ];
 }
 
@@ -618,8 +589,7 @@ export interface AppTwinRead {
   readonly graph: RelayRead<SpecGraphResponse>;
 }
 
-export const NO_RUNNER_REASON =
-  "no runner is connected, so the app twin cannot be read";
+export const NO_RUNNER_REASON = operatorWords.figures.noRunner;
 
 const at = (ms: number): number | null => (ms > 0 ? ms : null);
 
@@ -659,22 +629,21 @@ type RunnerAnswer<T> =
 function runnerAnswer<T>(
   read: RelayRead<T>,
   what: string,
-  online: boolean
+  online: boolean,
+  words: TwinWords
 ): RunnerAnswer<T> {
   if (read.isLoading) return { kind: "loading" };
   if (read.isError) {
     return {
       kind: "unknown",
-      reason: `${what} could not be read${statusSuffix(read.error)}`,
+      reason: words.figures.runnerUnread(what, statusSuffix(read.error)),
       asOf: at(read.errorUpdatedAt),
     };
   }
   if (read.data === undefined) {
     return {
       kind: "unknown",
-      reason: online
-        ? `no read of ${what} has answered, and none is in flight`
-        : `no read of ${what} has answered: this browser is offline`,
+      reason: words.figures.runnerUnanswered(what, online),
       asOf: null,
     };
   }
@@ -685,22 +654,23 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function appsFigure(read: AppTwinRead): FidelityFigure {
+function appsFigure(read: AppTwinRead, words: TwinWords): FidelityFigure {
   const key: FidelityKey = "observed";
-  const source = FIDELITY_SOURCE.appRegistry;
+  const source = words.sources.appRegistry;
   if (!read.deviceId) {
     return {
       key,
       state: "unknown",
-      reason: NO_RUNNER_REASON,
+      reason: words.figures.noRunner,
       source,
       asOf: null,
     };
   }
   const answer = runnerAnswer(
     read.apps,
-    "the runner's app registry",
-    read.online
+    words.figures.appRegistry,
+    read.online,
+    words
   );
   if (answer.kind === "loading") return { key, state: "loading", source };
   if (answer.kind === "unknown") {
@@ -717,7 +687,7 @@ function appsFigure(read: AppTwinRead): FidelityFigure {
     return {
       key,
       state: "unknown",
-      reason: "the runner answered without listing its apps",
+      reason: words.figures.noAppList,
       source,
       asOf: answer.asOf,
     };
@@ -726,28 +696,29 @@ function appsFigure(read: AppTwinRead): FidelityFigure {
     key,
     state: "known",
     value: plural(apps.length, "app"),
-    detail: "registered with the runner's UI Bridge",
+    detail: words.figures.apps,
     source,
     asOf: answer.asOf,
   };
 }
 
-function modelsFigure(read: AppTwinRead): FidelityFigure {
+function modelsFigure(read: AppTwinRead, words: TwinWords): FidelityFigure {
   const key: FidelityKey = "coverage";
-  const source = FIDELITY_SOURCE.appModels;
+  const source = words.sources.appModels;
   if (!read.deviceId) {
     return {
       key,
       state: "unknown",
-      reason: NO_RUNNER_REASON,
+      reason: words.figures.noRunner,
       source,
       asOf: null,
     };
   }
   const answer = runnerAnswer(
     read.graph,
-    "the runner's model of its own interface",
-    read.online
+    words.figures.appModel,
+    read.online,
+    words
   );
   if (answer.kind === "loading") return { key, state: "loading", source };
   if (answer.kind === "unknown") {
@@ -763,7 +734,7 @@ function modelsFigure(read: AppTwinRead): FidelityFigure {
     return {
       key,
       state: "unknown",
-      reason: "the runner answered without a model of its own interface",
+      reason: words.figures.noAppModel,
       source,
       asOf: answer.asOf,
     };
@@ -773,7 +744,7 @@ function modelsFigure(read: AppTwinRead): FidelityFigure {
     return {
       key,
       state: "unknown",
-      reason: "the runner has no interface pages modelled yet",
+      reason: words.figures.noAppPages,
       source,
       asOf: answer.asOf,
     };
@@ -782,31 +753,34 @@ function modelsFigure(read: AppTwinRead): FidelityFigure {
     key,
     state: "known",
     value: `${summary.pages - summary.unreadablePages} of ${summary.pages}`,
-    detail: "pages of the runner's own interface with a readable model",
+    detail: words.figures.appPages,
     source,
     asOf: answer.asOf,
   };
 }
 
 /** The four figures of the UI Bridge app twin. */
-export function appTwinFidelity(read: AppTwinRead): FidelityFigure[] {
+export function appTwinFidelity(
+  read: AppTwinRead,
+  words: TwinWords = operatorWords
+): FidelityFigure[] {
   return [
-    appsFigure(read),
-    modelsFigure(read),
+    appsFigure(read, words),
+    modelsFigure(read, words),
     {
       key: "staleness",
       state: "unknown",
       reason: read.deviceId
-        ? "the runner's interface models carry no time they were made"
-        : NO_RUNNER_REASON,
-      source: FIDELITY_SOURCE.appModels,
+        ? words.figures.appModelsUndated
+        : words.figures.noRunner,
+      source: words.sources.appModels,
       asOf: null,
     },
     {
       key: "honesty",
       state: "unknown",
-      reason: "coord's twin self-check does not cover interface models yet",
-      source: FIDELITY_SOURCE.selfCheck,
+      reason: words.figures.modelsNotSelfChecked,
+      source: words.sources.selfCheck,
       asOf: null,
     },
   ];

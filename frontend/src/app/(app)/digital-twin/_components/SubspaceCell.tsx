@@ -13,6 +13,7 @@ import {
   readingAge,
   upperFirst,
 } from "../_lib/status-presentation";
+import { partName } from "../_lib/twin-aspects";
 import type { ResolvedSubspace } from "../_lib/types";
 import { UnknownBadge } from "./FidelityFigures";
 
@@ -101,7 +102,7 @@ export function SubspaceCell({
 
       <div className="flex flex-col">
         <span className="text-sm font-semibold capitalize">
-          {row.id.replace(/_/g, " ")}
+          {partName(row.id)}
         </span>
         <span className="text-[11px] text-muted-foreground">
           {row.twin} twin

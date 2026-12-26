@@ -32,7 +32,7 @@ import { drawerStatusAsOf, presentDrawerStatus } from "../_lib/drawer-status";
 import { inLifecycleOrder, stageInfo, twinPlantInfo } from "../_lib/lifecycle";
 import type { ProbeAttempt } from "../_lib/probe-read";
 import { pageAccessLabel, upperFirst } from "../_lib/status-presentation";
-import { FIDELITY_SOURCE } from "../_lib/twin-aspects";
+import { FIDELITY_SOURCE, partName } from "../_lib/twin-aspects";
 import { askTheTwinQuestion, useTwinNavigation } from "../_lib/twin-navigation";
 import { workUnitHref } from "../_lib/twin-plans";
 import type { ResolvedSubspace } from "../_lib/types";
@@ -234,7 +234,7 @@ export function SubspaceDetail({
               data-testid="digital-twin-drawer-status-dot"
               className={`size-2.5 rounded-full ${style.dot}`}
             />
-            <span className="capitalize">{row.id.replace(/_/g, " ")}</span>
+            <span className="capitalize">{partName(row.id)}</span>
             <span className="font-mono text-sm text-muted-foreground">
               {row.symbol}
             </span>

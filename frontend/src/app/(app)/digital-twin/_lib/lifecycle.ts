@@ -18,6 +18,7 @@ import type {
   SubspaceManifestEntry,
   TwinPlant,
 } from "./types";
+import { operatorWords } from "./words/operator";
 
 /** An existing console page that covers a stage. */
 export interface ConsoleLink {
@@ -30,7 +31,7 @@ export interface LifecycleStageInfo {
   label: string;
   /** The question the twin answers at this stage. */
   description: string;
-  /** The human touchpoint that remains at this stage, as plain text. */
+  /** The human touchpoint that remains at this stage, in operator words. */
   humanTouchpoint: string;
   /**
    * Console pages that already cover the stage. Every href must resolve to a
@@ -45,8 +46,7 @@ export const LIFECYCLE_STAGES: readonly LifecycleStageInfo[] = [
     id: "intent",
     label: "Intent",
     description: "What are we building, for whom, and why?",
-    humanTouchpoint:
-      "The operator authors or ratifies intent documents and rulings; an agent-drafted clause notifies the operator.",
+    humanTouchpoint: operatorWords.lifecycle.touchpoints.intent,
     consoleLinks: [
       { href: "/admin/coord/prompt-documents", label: "Prompt documents" },
     ],
@@ -55,8 +55,7 @@ export const LIFECYCLE_STAGES: readonly LifecycleStageInfo[] = [
     id: "plan",
     label: "Plan",
     description: "What work exists, who owns it, and is it registered?",
-    humanTouchpoint:
-      "Operator-only calls a plan cannot settle itself (closed-list escalations); agents author, vet and rank plans.",
+    humanTouchpoint: operatorWords.lifecycle.touchpoints.plan,
     consoleLinks: [
       { href: "/admin/coord/plans", label: "Plans" },
       { href: "/admin/coord/work-units", label: "Work units" },
@@ -66,16 +65,14 @@ export const LIFECYCLE_STAGES: readonly LifecycleStageInfo[] = [
     id: "implement",
     label: "Implement",
     description: "Who is changing what, where — and does the code agree?",
-    humanTouchpoint:
-      "Questions, permission prompts and sessions idle at a prompt — the touches coord's operator-touch write door records.",
+    humanTouchpoint: operatorWords.lifecycle.touchpoints.implement,
     consoleLinks: [{ href: "/sessions", label: "Sessions" }],
   },
   {
     id: "verify",
     label: "Verify",
     description: "Is the change proven to work?",
-    humanTouchpoint:
-      "Evidence an agent cannot gather itself; CI, gates and page-spec checks run without a human.",
+    humanTouchpoint: operatorWords.lifecycle.touchpoints.verify,
     consoleLinks: [
       { href: "/admin/coord/gates", label: "Gates" },
       { href: "/admin/coord/ci", label: "CI" },
@@ -85,16 +82,14 @@ export const LIFECYCLE_STAGES: readonly LifecycleStageInfo[] = [
     id: "integrate",
     label: "Integrate",
     description: "Will it land, when — and if not, why not?",
-    humanTouchpoint:
-      "A merge escalation on a diagnosed merge-train defect; agents never merge — the train lands PRs.",
+    humanTouchpoint: operatorWords.lifecycle.touchpoints.integrate,
     consoleLinks: [{ href: "/admin/coord/prs", label: "Pull requests" }],
   },
   {
     id: "release",
     label: "Release",
     description: "Is it live where it should be?",
-    humanTouchpoint:
-      "Only what a served policy clause reserves to the operator; the rollout itself is automated.",
+    humanTouchpoint: operatorWords.lifecycle.touchpoints.release,
     consoleLinks: [
       { href: "/admin/coord/releases", label: "Releases" },
       { href: "/admin/coord/deploys", label: "Deploys" },
@@ -104,16 +99,14 @@ export const LIFECYCLE_STAGES: readonly LifecycleStageInfo[] = [
     id: "operate",
     label: "Operate",
     description: "Is it healthy and within budget?",
-    humanTouchpoint:
-      "Alarms that email a human (CloudWatch alarms go to SNS email); the twin reads none of them yet.",
+    humanTouchpoint: operatorWords.lifecycle.touchpoints.operate,
     consoleLinks: [{ href: "/admin/coord/devops", label: "Dev Ops" }],
   },
   {
     id: "learn",
     label: "Learn",
     description: "Is the twin right, and what did we learn?",
-    humanTouchpoint:
-      "Labelling agent decisions — the operator's corrections are what measure the intent twin's fidelity.",
+    humanTouchpoint: operatorWords.lifecycle.touchpoints.learn,
     consoleLinks: [
       { href: "/admin/coord/findings", label: "Findings" },
       { href: "/admin/coord/memory", label: "Memory" },
@@ -132,20 +125,17 @@ export const TWIN_PLANTS: readonly TwinPlantInfo[] = [
   {
     id: "environment",
     label: "Environment twin",
-    description:
-      "The system being built and run — code, dependencies, schema, infrastructure, releases and runtime health.",
+    description: operatorWords.lifecycle.twins.environment,
   },
   {
     id: "process",
     label: "Process twin",
-    description:
-      "The work in flight — work units, gates, sessions, CI runs, the merge train, findings and the cost of the work.",
+    description: operatorWords.lifecycle.twins.process,
   },
   {
     id: "intent",
     label: "Intent twin",
-    description:
-      "What the operator wants — policy, intent documents, spec claims and operator touches.",
+    description: operatorWords.lifecycle.twins.intent,
   },
 ];
 

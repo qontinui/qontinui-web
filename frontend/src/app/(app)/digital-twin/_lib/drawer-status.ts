@@ -41,7 +41,6 @@ import { statusSuffix } from "./failure-text";
 import { probeUnread, type ProbeAttempt } from "./probe-read";
 import { probeAnswered } from "./resolve";
 import {
-  STATUS_STYLES,
   errorFinding,
   partialFinding,
   presentStatus,
@@ -49,6 +48,8 @@ import {
   type StatusStyle,
 } from "./status-presentation";
 import type { CellStatus, ResolvedSubspace } from "./types";
+import { operatorWords } from "./words/operator";
+import type { TwinWords } from "./words/types";
 
 /** The fields of a row the drawer's Status reads. */
 export type DrawerStatusRow = Pick<
@@ -63,39 +64,25 @@ export type DrawerStatusRow = Pick<
   Partial<Pick<ResolvedSubspace, "metrics">>;
 
 /**
- * What the probe found, for each answer that reads the observer or refuses
- * it: a predicate whose subject is the probe, in the past tense, so it reads
- * the same after "Coord's live probe" for a current answer and after "it"
- * for a last answer kept after a failed refresh.
+ * What the probe found for a row it answered ({@link probeAnswered}), in a
+ * form that reads the same for a current answer and for a last one kept after
+ * a failed refresh; `null` for a status listed as an answer later, before it
+ * has one here.
  */
-const PROBE_FINDINGS: Readonly<
-  Record<"implemented" | "blind" | "served" | "restricted", string>
-> = {
-  // `implemented` is coverage at or above the backend's full-coverage line.
-  implemented:
-    "found this observer answering with full coverage for this tenant",
-  blind:
-    "found this observer built but disabled or unconfigured for this tenant — not the same as unbuilt",
-  // No pointer at a report: the drawer shows one only in operator mode, and
-  // only once its own read of the observer has answered.
-  served:
-    "was answered with coord's own report rather than a verdict — served, not graded: neither healthy nor broken",
-  restricted:
-    "was refused this sub-space, which is Qontinui-internal (readable only by Qontinui's own operators) or, for the outbound budget, admin-only; your other sub-spaces are unaffected",
-};
-
-/**
- * The probe's finding for a row it answered ({@link probeAnswered}), as a
- * predicate of the probe; `null` for a status listed as an answer later,
- * before it has one here.
- */
-function probeFinding(row: DrawerStatusRow): string | null {
-  const status: CellStatus = row.cellStatus;
-  if (status === "error") return errorFinding(row.error);
-  if (status === "partial") return partialFinding(row);
-  return status in PROBE_FINDINGS
-    ? PROBE_FINDINGS[status as keyof typeof PROBE_FINDINGS]
-    : null;
+function probeFinding(row: DrawerStatusRow, words: TwinWords): string | null {
+  switch (row.cellStatus) {
+    case "error":
+      return errorFinding(row.error, words);
+    case "partial":
+      return partialFinding(row, words);
+    case "implemented":
+    case "blind":
+    case "served":
+    case "restricted":
+      return words.status.findings[row.cellStatus];
+    default:
+      return null;
+  }
 }
 
 /**
@@ -108,8 +95,7 @@ const NOT_A_READING: ReadonlySet<CellStatus> = new Set<CellStatus>([
 ]);
 
 /** The pointer from the Status to the drawer's own reading above it. */
-export const OWN_READ_POINTER =
-  "the Summary above is this drawer's own read of it.";
+export const OWN_READ_POINTER = operatorWords.status.ownReadPointer;
 
 /** What the Status field reads beside the drawer's own read. */
 export interface DrawerStatusContext {
@@ -132,18 +118,17 @@ export interface DrawerStatusContext {
  */
 export function presentDrawerStatus(
   row: DrawerStatusRow,
-  { probe, ownReadAnswered }: DrawerStatusContext
+  { probe, ownReadAnswered }: DrawerStatusContext,
+  words: TwinWords = operatorWords
 ): StatusStyle {
-  const style = presentStatus(row);
+  const style = presentStatus(row, words);
   // Only a live-probed row is ever `unknown`.
   if (row.cellStatus === "unknown") {
     if (!ownReadAnswered) return style;
-    const why = upperFirst(
-      row.unknownReason ?? "coord's live probe holds no reading"
-    );
+    const why = upperFirst(row.unknownReason ?? words.status.noReadingHeld);
     return {
       ...style,
-      meaning: `${why}, so this page has no status for this observer; ${OWN_READ_POINTER}`,
+      meaning: words.status.unknownBesideOwnRead(why),
     };
   }
   // A row the page does not probe, or a probe in flight: nothing answered.
@@ -151,25 +136,26 @@ export function presentDrawerStatus(
 
   const pointer =
     ownReadAnswered && NOT_A_READING.has(row.cellStatus)
-      ? ` ${upperFirst(OWN_READ_POINTER)}`
+      ? ` ${upperFirst(words.status.ownReadPointer)}`
       : "";
-  const predicate = probeFinding(row);
+  const finding = probeFinding(row, words);
+  // A status listed as an answer before it has a finding: what the cell says
+  // of it.
+  if (finding === null) return style;
   if (!probe.refreshFailed) {
-    // A status listed as an answer before it has a finding: what the cell
-    // says of it.
-    const finding = predicate
-      ? `Coord's live probe ${predicate}.`
-      : style.meaning;
-    return { ...style, meaning: `${finding}${pointer}` };
+    return {
+      ...style,
+      meaning: `${words.status.current(finding)}${pointer}`,
+    };
   }
-  const finding = predicate ? `it ${predicate}.` : style.meaning;
+  // What is true now is not known: the ignorance floor, never the last
+  // answer's own hue.
+  const { dot, border } = presentStatus({ cellStatus: "unknown" }, words);
   return {
     label: `Last answer: ${style.label}`,
-    // What is true now is not known: the ignorance floor, never the last
-    // answer's own hue.
-    dot: STATUS_STYLES.unknown.dot,
-    border: STATUS_STYLES.unknown.border,
-    meaning: `Coord's live probe's latest read failed${statusSuffix(probe.error)}, so this is its last answer, not a current status: ${finding}${pointer}`,
+    dot,
+    border,
+    meaning: `${words.status.lastAnswer(statusSuffix(probe.error), finding)}${pointer}`,
   };
 }
 
