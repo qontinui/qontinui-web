@@ -2,3 +2,4 @@
 # time	event	batch	stem	from	to	review_id	banner	tip	extra
 2026-12-26T02:48:08Z	open	1						36497a1965785983b8cc5835c2e23ad63690c487	base=main
 2026-12-26T02:48:13Z	acquire	1	2026-12-26-a-failed-personal-organization-insert-rolls-back-the-new-cognito-user-but-returns-it					36497a1965785983b8cc5835c2e23ad63690c487	session=ff5272f9-641c-4e9e-9762-ac3979ad5f2d worktree=/data/qontinui/agent-worktrees/01a2b03e-84bd-72e1-87dd-702c3aab6af4/qontinui-web
+2026-12-26T05:16:33Z	release	1	2026-12-26-a-failed-personal-organization-insert-rolls-back-the-new-cognito-user-but-returns-it	36497a1965785983b8cc5835c2e23ad63690c487	262929aa517d5330100bddec72676fc6cc61a63d	review-arm:ff5272f9-641c-4e9e-9762-ac3979ad5f2d@440ad78b44f55bac92badc8b84e1798069760a24	full backend suite in 11 file shards, every test file once, tree of head 262929aa5: tests_ran=16996	262929aa517d5330100bddec72676fc6cc61a63d	commits=1
