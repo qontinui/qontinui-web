@@ -2,14 +2,23 @@
  * RunnersPage — every "online" number on the page agrees, and the Session
  * History tab renders inside the page.
  *
- * The page is mounted as the app mounts it: under the real realtime provider,
- * whose `initial_state` frame carries every paired runner, offline ones too.
+ * The page is mounted as the app mounts it: inside the real authenticated
+ * layout, which supplies the realtime connections. Their `initial_state` frame
+ * carries every paired runner, offline ones too. The layout's other providers
+ * and its chrome are stand-ins.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+/** A provider faked to render its children and nothing else. */
+const passThrough = vi.hoisted(
+  () =>
+    ({ children }: { children?: unknown }) =>
+      children ?? null
+);
 
 const DEVICES = [
   ["1", "healthy"],
@@ -67,7 +76,52 @@ const socket: {
   close: () => void;
 } = { onmessage: null, close: () => {} };
 vi.mock("@/lib/ws-bearer", () => ({ openBearerWebSocket: () => socket }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/runners",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+// The layout around the page: signed in, with everything but the realtime
+// connections standing aside.
+vi.mock("@/contexts/auth-context", () => ({
+  useAuth: () => ({ user: { email: "owner@example.test" }, loading: false }),
+}));
+vi.mock("next/dynamic", () => ({ default: () => () => null }));
+vi.mock("@/components/CloudProviders", () => ({ CloudProviders: passThrough }));
+vi.mock("@/contexts/organization-context", () => ({
+  OrganizationProvider: passThrough,
+}));
+vi.mock("@/contexts/active-runner-context", () => ({
+  ActiveRunnerProvider: passThrough,
+}));
+vi.mock("@/contexts/tenant-context", () => ({ TenantProvider: passThrough }));
+vi.mock("@/contexts/sidebar-context", () => ({
+  SidebarProvider: passThrough,
+  useSidebar: () => ({ preferredCollapsed: false }),
+}));
+vi.mock("@/contexts/product-mode-context", () => ({
+  ProductModeProvider: passThrough,
+}));
+vi.mock("@/contexts/advanced-automation-context", () => ({
+  AdvancedAutomationProvider: passThrough,
+}));
+vi.mock("@/contexts/automation-context/AutomationProviderV2", () => ({
+  AutomationProvider: passThrough,
+}));
+vi.mock("@/contexts/tab-state-context", () => ({
+  TabStateProvider: passThrough,
+}));
+vi.mock("@/components/offline/AppInitializer", () => ({
+  AppInitializer: passThrough,
+}));
+vi.mock("@/components/helper-portal/HelperRedirectGate", () => ({
+  HelperRedirectGate: () => null,
+}));
+vi.mock("@/components/navigation/MobileTopBar", () => ({
+  MobileTopBar: () => null,
+}));
+
 vi.mock("@/hooks/usePageSpecs", () => ({ usePageSpecs: () => {} }));
 vi.mock("@/lib/ui-bridge/use-discovered-specs", () => ({
   useDiscoveredSpec: () => null,
@@ -81,15 +135,15 @@ vi.mock("@/lib/api/device_credentials", () => ({
   revokeDeviceMachineCredential: vi.fn(),
 }));
 
-import { RealtimeConnectionsProvider } from "@/contexts/realtime-connections-context";
+import AppLayout from "../layout";
 import RunnersPage from "./page";
 
 async function renderPage() {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <RealtimeConnectionsProvider>
+      <AppLayout>
         <RunnersPage />
-      </RealtimeConnectionsProvider>
+      </AppLayout>
     </QueryClientProvider>
   );
   await waitFor(() => expect(socket.onmessage).not.toBeNull());
