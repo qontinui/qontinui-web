@@ -32,16 +32,19 @@ tests pin it:
    provenance headers.
 4. Publish one ``http_request`` envelope on the runner's command channel and
    await the matching ``command_response``. When none arrives in time, the
-   outcome is :class:`Timeout`.
+   outcome is :class:`Timeout`. When Redis, the bus between the replicas,
+   fails, it is :class:`BusFailed`.
 5. Decode the reply: :class:`UndecodableReply`, :class:`ReplyTooLarge`, or
    :class:`Reply` with the runner's status, its non-hop-by-hop headers and its
    body.
 
-The device refusals (:class:`NotOwned`, :class:`NotConnected`,
-:class:`LookupFailed`) render through ONE function,
-:func:`relay_refusal_response`, so every caller serves the same 404 / 503 / 500
-body. Logging those refusals is the caller's job, because the log line names
-the caller's route.
+Every outcome but :class:`Reply` renders through :func:`relay_refusal_response`:
+the typed refusal, the ``request_id``, ``reached_runner`` (did the request reach
+the computer: ``yes``, ``no`` or ``unknown``) and the origin header ``web``,
+because the relay decided the answer and not the runner. The capture uses it
+for the device refusals (:class:`NotOwned`, :class:`NotConnected`,
+:class:`LookupFailed`) and words the others itself. Logging the device refusals
+is the caller's job, because the log line names the caller's route.
 """
 
 from __future__ import annotations
@@ -52,18 +55,22 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Any, Literal, NamedTuple, assert_never
 from uuid import UUID, uuid4
 
 import structlog
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
 
 from app.config.redis_config import get_redis
 from app.core.refusal import (
     REFUSAL_KEY,
+    REFUSAL_ORIGIN_HEADER,
+    REFUSAL_ORIGIN_WEB,
     GlossaryTerm,
     NextActionKind,
+    Refusal,
     RefusalCode,
     build_refusal,
     refusal_payload,
@@ -154,19 +161,47 @@ RELAY_EXCLUDED_REQUEST_HEADERS = (
     | AMBIENT_CREDENTIAL_REQUEST_HEADERS
 )
 
-# Hop-by-hop response headers stripped before returning the runner's reply.
+# Response headers stripped before returning the runner's reply: the hop-by-hop
+# ones, and the origin header, which only the proxy may set. Compared in lower
+# case.
 RELAY_EXCLUDED_RESPONSE_HEADERS = frozenset(
-    {"transfer-encoding", "connection", "keep-alive", "content-length"}
+    {
+        "transfer-encoding",
+        "connection",
+        "keep-alive",
+        "content-length",
+        REFUSAL_ORIGIN_HEADER.lower(),
+    }
 )
+
+#: Whether a request reached the runner. ``unknown`` is an answer: a request
+#: that may have arrived must not be repeated without a look.
+ReachedRunner = Literal["yes", "no", "unknown"]
+
+#: The top-level body key that carries it.
+REACHED_RUNNER_KEY = "reached_runner"
+
+_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def check_before_retry(method: str, reached_runner: ReachedRunner) -> str | None:
+    """The ``target`` of a ``retry_later``: what to look at first.
+
+    A write that may have reached the runner may have been applied, and a blind
+    repeat can apply it twice. ``None`` says a repeat is safe.
+    """
+    if reached_runner == "no" or method.upper() in _READ_METHODS:
+        return None
+    return "whether the change was applied"
 
 
 #: The ``next_action.target`` for a paired device whose runner has never
 #: opened the relay. ``Refusal::render`` reads: Set the "<target>" setting,
-#: then try again. "Web Integration" is the runner's own Settings section
-#: and toggle (``WebIntegrationSettings.tsx``); the relay starts at runner
-#: boot once it is on and the runner is signed in. The runner has no
-#: separate cloud-relay toggle any more.
-RELAY_SETTING_TARGET = "Web Integration"
+#: then try again. "Backend Connection" is the label of the runner's own
+#: Settings section (``settings-tabs.ts``, ``WebIntegrationSettings.tsx``);
+#: the relay starts at runner boot once it is on and the runner is signed in.
+#: The runner has no separate cloud-relay toggle any more.
+RELAY_SETTING_TARGET = "Backend Connection"
 
 #: The refusal sentence for the same case. The top-level ``detail`` keeps its
 #: prior value ("runner not connected") for older mobile builds.
@@ -231,6 +266,16 @@ class InvalidRequest:
 
     status_code: int
     detail: str
+    discriminator: str
+
+
+@dataclass(frozen=True, slots=True)
+class BusFailed:
+    """Redis failed under the relay. ``no`` up to and including the subscribe,
+    ``unknown`` from the publish on: a publish that failed may still have been
+    delivered."""
+
+    reached_runner: Literal["no", "unknown"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,21 +307,22 @@ class Reply:
     body: bytes
 
 
-#: The outcomes that are a refusal about the DEVICE, rendered by
-#: :func:`relay_refusal_response`.
+#: The outcomes that are a refusal about the DEVICE.
 DeviceRefusal = NotOwned | NotConnected | LookupFailed
 
-#: Every outcome :func:`relay_http` can return.
-RelayOutcome = (
-    NotOwned
-    | NotConnected
-    | LookupFailed
+#: Every outcome that is the relay's own answer, rendered by
+#: :func:`relay_refusal_response`.
+RelayRefusal = (
+    DeviceRefusal
     | InvalidRequest
+    | BusFailed
     | Timeout
     | UndecodableReply
     | ReplyTooLarge
-    | Reply
 )
+
+#: Every outcome :func:`relay_http` can return.
+RelayOutcome = RelayRefusal | Reply
 
 
 # ---------------------------------------------------------------------------
@@ -392,7 +438,7 @@ async def relay_http(
     the relay works across horizontally-scaled backend replicas.
     """
     # Lazy imports keep the module import graph light.
-    from app.services.runner import RunnerCommandTimeoutError
+    from app.services.runner import RunnerCommandTimeoutError, RunnerDispatchBusError
     from app.services.runner_websocket_manager import (
         get_runner_websocket_manager,
     )
@@ -441,12 +487,16 @@ async def relay_http(
     try:
         validate_proxy_path(path)
     except ValueError as exc:
-        return InvalidRequest(status_code=400, detail=str(exc))
+        return InvalidRequest(
+            status_code=400, detail=str(exc), discriminator="relay_path_invalid"
+        )
     if not isinstance(body, bytes):
         body = await body()
     if len(body) > RELAY_MAX_BODY_BYTES:
         return InvalidRequest(
-            status_code=413, detail="request body exceeds relay size cap"
+            status_code=413,
+            detail="request body exceeds relay size cap",
+            discriminator="request_body_too_large",
         )
 
     # 3. Build the filtered request headers (lowercased keys, drop hop-by-hop
@@ -470,16 +520,42 @@ async def relay_http(
         "body_b64": body_b64,
     }
 
-    request_id = str(uuid4())
-    redis_client = await get_redis()
-    manager = await get_runner_websocket_manager(redis_client)
+    # The id of this frame, not of the HTTP request: the runner echoes it. The
+    # lines below call it ``dispatch_id``, so the ``request_id`` they inherit
+    # stays the one the caller's answer carries (:func:`relay_request_id`).
+    dispatch_id = str(uuid4())
+
+    def bus_failed(
+        error: BaseException, reached_runner: Literal["no", "unknown"]
+    ) -> BusFailed:
+        # Typed, the failure no longer reaches the catch-all handler, which
+        # logged it; this line does so for every step of the relay.
+        logger.error(
+            "runner_proxy_relay_bus_failed",
+            caller=caller,
+            device_id=str(device_id),
+            path=path,
+            dispatch_id=dispatch_id,
+            error_type=type(error).__name__,
+            error=str(error),
+            reached_runner=reached_runner,
+            method=method,
+            exc_info=error,
+        )
+        return BusFailed(reached_runner=reached_runner)
+
+    try:
+        redis_client = await get_redis()
+        manager = await get_runner_websocket_manager(redis_client)
+    except (RedisError, OSError) as exc:
+        return bus_failed(exc, "no")
 
     started = time.monotonic()
     logger.info(
         "runner_proxy_relay_dispatch",
         caller=caller,
         device_id=str(device_id),
-        request_id=request_id,
+        dispatch_id=dispatch_id,
         method=method,
         path=path,
         timeout_s=timeout_s,
@@ -500,7 +576,7 @@ async def relay_http(
         reply = await manager.relay.dispatch_and_wait(
             str(device_id),
             envelope,
-            request_id=request_id,
+            request_id=dispatch_id,
             timeout_s=timeout_s,
             require_local_connection=False,
         )
@@ -510,11 +586,15 @@ async def relay_http(
             "runner_proxy_relay_timeout",
             caller=caller,
             device_id=str(device_id),
-            request_id=request_id,
+            dispatch_id=dispatch_id,
             path=path,
             elapsed_ms=round(elapsed_ms, 1),
         )
         return Timeout(elapsed_ms=elapsed_ms)
+    except RunnerDispatchBusError as exc:
+        return bus_failed(
+            exc.__cause__ or exc, "unknown" if exc.may_have_been_sent else "no"
+        )
 
     # 6. Translate the command_response reply.
     status_code = reply.get("status", 200)
@@ -531,7 +611,7 @@ async def relay_http(
             "runner_proxy_relay_bad_response_b64",
             caller=caller,
             device_id=str(device_id),
-            request_id=request_id,
+            dispatch_id=dispatch_id,
         )
         return UndecodableReply()
 
@@ -550,7 +630,7 @@ async def relay_http(
         "runner_proxy_relay",
         caller=caller,
         device_id=str(device_id),
-        request_id=request_id,
+        dispatch_id=dispatch_id,
         method=method,
         path=path,
         status=status_code,
@@ -561,7 +641,7 @@ async def relay_http(
 
 
 # ---------------------------------------------------------------------------
-# Rendering the device refusals
+# Rendering the relay's own answers
 # ---------------------------------------------------------------------------
 
 
@@ -620,15 +700,119 @@ def liveness_fields(liveness: DeviceLiveness) -> dict[str, object]:
     }
 
 
-def relay_refusal_response(outcome: DeviceRefusal, *, request_id: str) -> JSONResponse:
-    """The relay's refusal for a device it cannot reach, as an HTTP response.
+def proxy_answer(
+    status_code: int,
+    detail: str,
+    refusal: Refusal,
+    *,
+    request_id: str,
+    reached_runner: ReachedRunner | None,
+    fields: dict[str, Any] | None = None,
+) -> JSONResponse:
+    """An answer the runner proxy decided itself, on either of its arms.
+
+    ``detail`` is the sentence older mobile builds read; everything beside it
+    is additive. ``reached_runner=None`` leaves the key off.
+    """
+    content: dict[str, Any] = {
+        "detail": detail,
+        "request_id": request_id,
+        **(fields or {}),
+        REFUSAL_KEY: refusal_payload(refusal),
+    }
+    if reached_runner is not None:
+        content[REACHED_RUNNER_KEY] = reached_runner
+    return JSONResponse(
+        status_code=status_code,
+        content=content,
+        headers={REFUSAL_ORIGIN_HEADER: REFUSAL_ORIGIN_WEB},
+    )
+
+
+def relay_refusal_response(
+    outcome: RelayRefusal, *, request_id: str, method: str
+) -> JSONResponse:
+    """The relay's own answer for every outcome but a reply.
 
     One renderer for every caller, so the saved-session-lists capture serves
-    exactly the body ``runner_proxy`` always has: ``detail`` keeps its prior
-    value for older mobile builds and the rest is additive (``device_id``,
-    ``request_id``, the liveness clocks, and the typed ``refusal`` envelope).
-    ``request_id`` is the middleware's id (:func:`relay_request_id`).
+    exactly the device refusals ``runner_proxy`` does. ``request_id`` is the
+    middleware's id (:func:`relay_request_id`); ``method`` is the relayed
+    request's (:func:`check_before_retry`).
     """
+    if isinstance(outcome, NotOwned | NotConnected | LookupFailed):
+        return _device_refusal_response(outcome, request_id=request_id)
+
+    glossary = [GlossaryTerm.runner]
+    reached: ReachedRunner
+    if isinstance(outcome, InvalidRequest):
+        status_code, detail, reached = outcome.status_code, outcome.detail, "no"
+        refusal = build_refusal(
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            detail,
+            discriminator=outcome.discriminator,
+        )
+    elif isinstance(outcome, BusFailed):
+        # Not a 503: the relay's 503 has one cause, a runner that is not
+        # connected, and a reader relies on that.
+        status_code, reached = 502, outcome.reached_runner
+        detail = (
+            "the cloud relay could not send the request"
+            if reached == "no"
+            else "the cloud relay failed while the request was on its way"
+        )
+        refusal = build_refusal(
+            RefusalCode.upstream_unavailable,
+            NextActionKind.retry_later,
+            detail,
+            discriminator="relay_bus_unavailable",
+            target=check_before_retry(method, reached),
+            glossary_terms=glossary,
+        )
+    elif isinstance(outcome, Timeout):
+        status_code, reached = 504, "unknown"
+        detail = "runner did not respond in time"
+        refusal = build_refusal(
+            RefusalCode.upstream_timeout,
+            NextActionKind.retry_later,
+            detail,
+            discriminator="runner_reply_timeout",
+            target=check_before_retry(method, reached),
+            glossary_terms=glossary,
+        )
+    elif isinstance(outcome, UndecodableReply):
+        status_code, reached = 502, "yes"
+        detail = "runner returned an undecodable body"
+        refusal = build_refusal(
+            RefusalCode.upstream_unavailable,
+            NextActionKind.report_defect,
+            detail,
+            discriminator="runner_reply_undecodable",
+            glossary_terms=glossary,
+        )
+    elif isinstance(outcome, ReplyTooLarge):
+        status_code, reached = 413, "yes"
+        detail = "runner response exceeds relay size cap"
+        refusal = build_refusal(
+            RefusalCode.upstream_unavailable,
+            NextActionKind.report_defect,
+            detail,
+            discriminator="runner_reply_too_large",
+            glossary_terms=glossary,
+        )
+    else:
+        assert_never(outcome)
+    return proxy_answer(
+        status_code, detail, refusal, request_id=request_id, reached_runner=reached
+    )
+
+
+def _device_refusal_response(
+    outcome: DeviceRefusal, *, request_id: str
+) -> JSONResponse:
+    """The 404, 503 or 500 for a device the relay cannot reach. ``detail`` keeps
+    its prior value; the liveness clocks are on the 503 alone."""
+    device_id = {"device_id": str(outcome.device_id)}
     if isinstance(outcome, NotOwned):
         # A device this caller does not own becomes theirs by pairing it.
         refusal = build_refusal(
@@ -638,15 +822,14 @@ def relay_refusal_response(outcome: DeviceRefusal, *, request_id: str) -> JSONRe
             discriminator="device_not_owned",
             glossary_terms=[GlossaryTerm.device],
         )
-        return JSONResponse(
+        # No ``reached_runner``: a stranger learns nothing about that computer.
+        return proxy_answer(
             status_code=404,
-            # Additive, exactly as on the 503: ``detail`` keeps its prior value.
-            content={
-                "detail": "device not found or not owned by caller",
-                "device_id": str(outcome.device_id),
-                "request_id": request_id,
-                REFUSAL_KEY: refusal_payload(refusal),
-            },
+            detail="device not found or not owned by caller",
+            refusal=refusal,
+            request_id=request_id,
+            reached_runner=None,
+            fields=device_id,
         )
     if isinstance(outcome, NotConnected):
         # Both arms are reached only for a device row this caller OWNS, so the
@@ -681,17 +864,13 @@ def relay_refusal_response(outcome: DeviceRefusal, *, request_id: str) -> JSONRe
                 discriminator="runner_not_connected",
                 glossary_terms=[GlossaryTerm.runner, GlossaryTerm.device],
             )
-        # The extra fields are ADDITIVE and optional — ``detail`` keeps its
-        # exact prior value so an older mobile build is unaffected.
-        return JSONResponse(
+        return proxy_answer(
             status_code=503,
-            content={
-                "detail": "runner not connected",
-                "device_id": str(outcome.device_id),
-                "request_id": request_id,
-                **liveness_fields(liveness),
-                REFUSAL_KEY: refusal_payload(refusal),
-            },
+            detail="runner not connected",
+            refusal=refusal,
+            request_id=request_id,
+            reached_runner="no",
+            fields={**device_id, **liveness_fields(liveness)},
         )
     # LookupFailed: an unexpected lookup error is OUR fault — the 500 says so
     # (``report_defect``) rather than inviting a retry or a re-pair.
@@ -702,10 +881,11 @@ def relay_refusal_response(outcome: DeviceRefusal, *, request_id: str) -> JSONRe
         discriminator="device_lookup_failed",
         glossary_terms=[GlossaryTerm.device],
     )
-    return JSONResponse(
+    return proxy_answer(
         status_code=500,
-        content={
-            "detail": "device lookup failed",
-            REFUSAL_KEY: refusal_payload(refusal),
-        },
+        detail="device lookup failed",
+        refusal=refusal,
+        request_id=request_id,
+        reached_runner="no",
+        fields=device_id,
     )

@@ -34,10 +34,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.api.v1.endpoints import device_bridge_ws
+from app.core.refusal import RefusalHTTPException
 from app.services import runner_relay
-from app.services.runner import RunnerCommandTimeoutError
+from app.services.runner import RunnerCommandTimeoutError, RunnerDispatchBusError
 
 DEVICE_ID = "11111111-1111-1111-1111-111111111111"
 USER_ID = "22222222-2222-2222-2222-222222222222"
@@ -877,3 +881,412 @@ async def test_relay_log_lines_name_runner_proxy_as_their_caller(monkeypatch):
 
     assert rec.kw_for("runner_proxy_relay_dispatch")["caller"] == "runner_proxy"
     assert rec.kw_for("runner_proxy_relay")["caller"] == "runner_proxy"
+
+
+# ---------------------------------------------------------------------------
+# Who answered, and whether the request reached the runner
+# ---------------------------------------------------------------------------
+
+
+async def _relay(
+    monkeypatch,
+    *,
+    dispatch: AsyncMock | None = None,
+    path: str = "health",
+    device_id: str = DEVICE_ID,
+    row: dict | None = None,
+    **request_kwargs,
+):
+    """One relayed request whose device is connected unless ``row`` says not."""
+    _install_device_lookup(
+        monkeypatch, row or {"device_id": DEVICE_ID, "ws_session_id": 12345}
+    )
+    _install_manager(monkeypatch, dispatch=dispatch or AsyncMock())
+    request = _FakeRequest(
+        headers={"X-Qontinui-Device-Id": device_id},
+        request_id="req-http",
+        **request_kwargs,
+    )
+    return await device_bridge_ws.runner_proxy(
+        request, path, user=SimpleNamespace(id=USER_ID)
+    )
+
+
+def _origins(response) -> list[bytes]:
+    return [
+        value
+        for name, value in response.raw_headers
+        if name.lower() == b"x-qontinui-refusal-origin"
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [(200, []), (302, []), (400, [b"runner"]), (500, [b"runner"]), (504, [b"runner"])],
+)
+@pytest.mark.parametrize(
+    "spelling", ["X-Qontinui-Refusal-Origin", "x-qontinui-refusal-origin"]
+)
+async def test_relay_says_the_runner_answered_an_error(
+    monkeypatch, status, expected, spelling
+):
+    """The relay sets the origin, and drops the one the runner sent."""
+    response = await _relay(
+        monkeypatch,
+        dispatch=AsyncMock(
+            return_value={
+                "status": status,
+                "headers": {"content-type": "text/plain", spelling: "web"},
+                "body_b64": base64.b64encode(b"theirs").decode("ascii"),
+            }
+        ),
+    )
+    assert response.status_code == status
+    assert response.body == b"theirs"
+    assert _origins(response) == expected
+
+
+def _bus_error(*, may_have_been_sent: bool) -> RunnerDispatchBusError:
+    cause = RedisConnectionError("Too many connections")
+    error = RunnerDispatchBusError(
+        DEVICE_ID, "req-1", may_have_been_sent=may_have_been_sent, cause=cause
+    )
+    error.__cause__ = cause
+    return error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("dispatch", "status", "detail", "code", "action", "discriminator", "reached"),
+    [
+        (
+            AsyncMock(side_effect=_bus_error(may_have_been_sent=False)),
+            502,
+            "the cloud relay could not send the request",
+            "upstream_unavailable",
+            "retry_later",
+            "relay_bus_unavailable",
+            "no",
+        ),
+        (
+            AsyncMock(side_effect=_bus_error(may_have_been_sent=True)),
+            502,
+            "the cloud relay failed while the request was on its way",
+            "upstream_unavailable",
+            "retry_later",
+            "relay_bus_unavailable",
+            "unknown",
+        ),
+        (
+            AsyncMock(side_effect=RunnerCommandTimeoutError(DEVICE_ID, "req-1", 30.0)),
+            504,
+            "runner did not respond in time",
+            "upstream_timeout",
+            "retry_later",
+            "runner_reply_timeout",
+            "unknown",
+        ),
+        (
+            AsyncMock(return_value={"status": 200, "headers": {}, "body_b64": "a"}),
+            502,
+            "runner returned an undecodable body",
+            "upstream_unavailable",
+            "report_defect",
+            "runner_reply_undecodable",
+            "yes",
+        ),
+        (
+            AsyncMock(
+                return_value={
+                    "status": 200,
+                    "headers": {},
+                    "body_b64": base64.b64encode(
+                        b"x" * (runner_relay.RELAY_MAX_BODY_BYTES + 1)
+                    ).decode("ascii"),
+                }
+            ),
+            413,
+            "runner response exceeds relay size cap",
+            "upstream_unavailable",
+            "report_defect",
+            "runner_reply_too_large",
+            "yes",
+        ),
+    ],
+    ids=["bus-before", "bus-after", "timeout", "undecodable", "too-large"],
+)
+async def test_relay_failure_after_the_lookup_is_typed(
+    monkeypatch, dispatch, status, detail, code, action, discriminator, reached
+):
+    response = await _relay(monkeypatch, dispatch=dispatch)
+
+    assert response.status_code == status
+    body = _body(response)
+    assert body["detail"] == detail
+    assert body["request_id"] == "req-http"
+    assert body["reached_runner"] == reached
+    assert body["refusal"]["code"] == code
+    assert body["refusal"]["next_action"] == {"kind": action}
+    assert body["refusal"]["discriminator"] == discriminator
+    assert _origins(response) == [b"web"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("dispatch", "target"),
+    [
+        (_bus_error(may_have_been_sent=False), None),
+        (_bus_error(may_have_been_sent=True), "whether the change was applied"),
+        (
+            RunnerCommandTimeoutError(DEVICE_ID, "req-1", 30.0),
+            "whether the change was applied",
+        ),
+    ],
+    ids=["bus-before", "bus-after", "timeout"],
+)
+async def test_a_write_that_may_have_arrived_says_what_to_check_first(
+    monkeypatch, dispatch, target
+):
+    """A blind repeat could apply the write twice."""
+    response = await _relay(
+        monkeypatch, dispatch=AsyncMock(side_effect=dispatch), method="POST"
+    )
+    expected = {"kind": "retry_later"}
+    if target is not None:
+        expected["target"] = target
+    assert _body(response)["refusal"]["next_action"] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("request_kwargs", "status", "discriminator"),
+    [
+        ({"device_id": "not-a-uuid"}, 400, "device_id_invalid"),
+        ({"path": "a@b"}, 400, "relay_path_invalid"),
+        (
+            {
+                "method": "POST",
+                "body": b"x" * (runner_relay.RELAY_MAX_BODY_BYTES + 1),
+            },
+            413,
+            "request_body_too_large",
+        ),
+    ],
+    ids=["device-id", "path", "body"],
+)
+async def test_relay_request_refused_before_sending_is_typed(
+    monkeypatch, request_kwargs, status, discriminator
+):
+    response = await _relay(monkeypatch, **request_kwargs)
+
+    assert response.status_code == status
+    body = _body(response)
+    assert body["detail"] == body["refusal"]["detail"]
+    assert body["request_id"] == "req-http"
+    assert body["reached_runner"] == "no"
+    assert body["refusal"]["code"] == "invalid_request"
+    assert body["refusal"]["next_action"] == {"kind": "fix_request"}
+    assert body["refusal"]["discriminator"] == discriminator
+    assert _origins(response) == [b"web"]
+
+
+@pytest.mark.asyncio
+async def test_relay_not_connected_says_the_request_did_not_reach_the_runner(
+    monkeypatch,
+):
+    async def _owned(device_id, *, bearer, user_id):
+        return {"device_id": str(device_id)}
+
+    monkeypatch.setattr(
+        device_bridge_ws.coord_device,
+        "get_owned_device_with_bearer",
+        _owned,
+        raising=True,
+    )
+    response = await _relay(
+        monkeypatch, row={"device_id": DEVICE_ID, "ws_session_id": None}
+    )
+    assert response.status_code == 503
+    assert _body(response)["reached_runner"] == "no"
+    assert _origins(response) == [b"web"]
+
+
+@pytest.mark.asyncio
+async def test_relay_not_owned_says_nothing_about_that_computer(monkeypatch):
+    """A stranger learns nothing about a device, not even that the request did
+    not reach it."""
+    _install_device_lookup(monkeypatch, None)
+    _install_manager(monkeypatch, dispatch=AsyncMock())
+    response = await device_bridge_ws.runner_proxy(
+        _FakeRequest(headers={"X-Qontinui-Device-Id": DEVICE_ID}),
+        "health",
+        user=SimpleNamespace(id=USER_ID),
+    )
+    assert response.status_code == 404
+    assert "reached_runner" not in _body(response)
+    assert _origins(response) == [b"web"]
+
+
+@pytest.mark.asyncio
+async def test_relay_lookup_failure_carries_the_request_id(monkeypatch):
+    async def _boom(device_id, *, bearer, user_id):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(
+        device_bridge_ws.coord_device, "get_device_routing", _boom, raising=True
+    )
+    response = await device_bridge_ws.runner_proxy(
+        _FakeRequest(
+            headers={"X-Qontinui-Device-Id": DEVICE_ID}, request_id="req-http"
+        ),
+        "usage",
+        user=SimpleNamespace(id=USER_ID),
+    )
+    assert response.status_code == 500
+    assert _body(response)["request_id"] == "req-http"
+    assert _body(response)["reached_runner"] == "no"
+    assert _origins(response) == [b"web"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "detail", "code", "action"),
+    [
+        (
+            502,
+            "coord is not reachable",
+            "upstream_unavailable",
+            "retry_later",
+        ),
+        (504, "timeout waiting for coord", "upstream_timeout", "retry_later"),
+        (401, "expired", "credential_rejected", "sign_in"),
+        (403, "forbidden", "permission_denied", "request_access"),
+        (429, "slow down", "rate_limited", "retry_later"),
+        (400, "", "upstream_unavailable", "report_defect"),
+    ],
+)
+async def test_relay_device_lookup_that_coord_refused_is_typed(
+    monkeypatch, status, detail, code, action
+):
+    """Coord's own answer about the device keeps its status, text and headers,
+    and says that nothing reached the runner."""
+
+    async def _refused(device_id, *, bearer, user_id):
+        raise HTTPException(
+            status_code=status, detail=detail, headers={"Retry-After": "7"}
+        )
+
+    monkeypatch.setattr(
+        device_bridge_ws.coord_device, "get_device_routing", _refused, raising=True
+    )
+    request = _FakeRequest(
+        headers={"X-Qontinui-Device-Id": DEVICE_ID}, request_id="req-http"
+    )
+    with pytest.raises(RefusalHTTPException) as exc_info:
+        await device_bridge_ws.runner_proxy(
+            request, "health", user=SimpleNamespace(id=USER_ID)
+        )
+
+    exc = exc_info.value
+    assert exc.status_code == status
+    assert exc.headers == {"Retry-After": "7"}
+    body = exc.body()
+    assert body["message"] == (
+        detail or "the device lookup failed before anything was sent to the runner"
+    )
+    assert body["request_id"] == "req-http"
+    assert body["reached_runner"] == "no"
+    assert body["refusal"]["code"] == code
+    assert body["refusal"]["next_action"]["kind"] == action
+    assert body["refusal"]["discriminator"] == "device_lookup_upstream"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fails_in", ["get_redis", "dispatch"])
+async def test_relay_bus_failure_is_logged_with_its_cause(monkeypatch, fails_in):
+    """The failure no longer reaches the catch-all, so the relay logs it. The
+    line passes no ``request_id`` (the bound one is the HTTP request's) and
+    names the frame's id, which joins it to ``dispatch_publish_failed``."""
+    cause = RedisConnectionError("Too many connections")
+    dispatch = AsyncMock(side_effect=_bus_error(may_have_been_sent=True))
+    _install_device_lookup(
+        monkeypatch, {"device_id": DEVICE_ID, "ws_session_id": 12345}
+    )
+    _install_manager(monkeypatch, dispatch=dispatch)
+    if fails_in == "get_redis":
+        monkeypatch.setattr(runner_relay, "get_redis", AsyncMock(side_effect=cause))
+    rec = _RecordingLogger()
+    monkeypatch.setattr(runner_relay, "logger", rec, raising=True)
+
+    response = await device_bridge_ws.runner_proxy(
+        _FakeRequest(headers={"X-Qontinui-Device-Id": DEVICE_ID}),
+        "health",
+        user=SimpleNamespace(id=USER_ID),
+    )
+
+    reached = "no" if fails_in == "get_redis" else "unknown"
+    assert _body(response)["reached_runner"] == reached
+    line = dict(rec.kw_for("runner_proxy_relay_bus_failed"))
+    assert isinstance(line.pop("exc_info"), RedisConnectionError)
+    dispatch_id = line.pop("dispatch_id")
+    if fails_in == "dispatch":
+        assert dispatch_id == dispatch.await_args.kwargs["request_id"]
+    assert line == {
+        "caller": "runner_proxy",
+        "device_id": DEVICE_ID,
+        "path": "health",
+        "error_type": "ConnectionError",
+        "error": "Too many connections",
+        "reached_runner": reached,
+        "method": "GET",
+    }
+
+
+@pytest.mark.asyncio
+async def test_relay_log_lines_keep_the_id_of_the_http_request(monkeypatch):
+    """The answer carries the HTTP request's id, so a line that overrode the
+    bound ``request_id`` with the frame's id could not be found by it."""
+    rec = _RecordingLogger()
+    monkeypatch.setattr(runner_relay, "logger", rec, raising=True)
+    dispatch = AsyncMock(side_effect=RunnerCommandTimeoutError(DEVICE_ID, "x", 30.0))
+    await _relay(monkeypatch, dispatch=dispatch)
+
+    frame_id = dispatch.await_args.kwargs["request_id"]
+    for event in ("runner_proxy_relay_dispatch", "runner_proxy_relay_timeout"):
+        assert "request_id" not in rec.kw_for(event)
+        assert rec.kw_for(event)["dispatch_id"] == frame_id
+
+
+def test_a_refused_device_lookup_is_served_through_the_app(monkeypatch):
+    """The refusal is raised, so the exception handler renders it. This enters
+    by HTTP and reads what a caller gets."""
+    from app.api.deps import current_active_user
+    from app.main import app
+
+    async def _refused(device_id, *, bearer, user_id):
+        raise HTTPException(
+            status_code=502, detail="coord is down", headers={"Retry-After": "7"}
+        )
+
+    monkeypatch.setattr(
+        device_bridge_ws.coord_device, "get_device_routing", _refused, raising=True
+    )
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        current_active_user,
+        lambda: SimpleNamespace(id=USER_ID, is_superuser=False),
+    )
+    response = TestClient(app).get(
+        "/api/v1/device-bridge/runner-proxy/health",
+        headers={"X-Qontinui-Device-Id": DEVICE_ID},
+    )
+
+    assert response.status_code == 502
+    assert response.headers.get_list("x-qontinui-refusal-origin") == ["web"]
+    assert response.headers["retry-after"] == "7"
+    body = response.json()
+    assert body["message"] == "coord is down"
+    assert body["reached_runner"] == "no"
+    assert body["request_id"] == response.headers["x-request-id"]
+    assert body["refusal"]["discriminator"] == "device_lookup_upstream"

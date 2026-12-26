@@ -76,6 +76,7 @@ from app.core.error_codes import ErrorCode, get_default_error_code
 __all__ = [
     "REFUSAL_KEY",
     "REFUSAL_ORIGIN_HEADER",
+    "REFUSAL_ORIGIN_RUNNER",
     "REFUSAL_ORIGIN_WEB",
     "GlossaryTerm",
     "NextAction",
@@ -91,13 +92,19 @@ __all__ = [
 #: The one top-level key the envelope occupies.
 REFUSAL_KEY = "refusal"
 
-#: The response header on every refusal THIS backend raised, and on its 500 for
-#: an exception no handler names (value :data:`REFUSAL_ORIGIN_WEB`). A proxied
-#: upstream body may carry a ``refusal`` envelope too; this header is what tells
-#: a reader the web backend itself decided the answer. Only the exception
-#: handlers in ``app.middleware.error_handler`` set it, and the verbatim coord
-#: proxies echo no upstream header but ``Retry-After``, so a passed-through
-#: coord response can never carry it.
+#: The response header that says who decided an error answer:
+#:
+#: * :data:`REFUSAL_ORIGIN_WEB` on every refusal THIS backend raised, on its 500
+#:   for an exception no handler names, and on the runner proxy's own answers.
+#: * :data:`REFUSAL_ORIGIN_RUNNER` on an answer of 400 or higher that the runner
+#:   proxy passes on from a runner.
+#:
+#: No header means unknown. A proxied upstream body may carry a ``refusal``
+#: envelope too, so the body alone cannot say this. The exception handlers in
+#: ``app.middleware.error_handler`` and the runner proxy
+#: (``device_bridge_ws.runner_proxy``) set it; the proxy drops the one a runner
+#: sent, and the verbatim coord proxies echo no upstream header but
+#: ``Retry-After``, so no upstream can claim an origin.
 #:
 #: The frontend reads the same name as ``REFUSAL_ORIGIN_HEADER`` in
 #: ``frontend/src/lib/errors/response-headers.ts``; both sides are pinned to the
@@ -105,6 +112,7 @@ REFUSAL_KEY = "refusal"
 #: ``response-headers.test.ts``), so rename them together.
 REFUSAL_ORIGIN_HEADER = "X-Qontinui-Refusal-Origin"
 REFUSAL_ORIGIN_WEB = "web"
+REFUSAL_ORIGIN_RUNNER = "runner"
 
 #: Kinds that are READER-SIDE only. A producer that emits one is claiming not
 #: to know its own next action, so this module refuses to build it.

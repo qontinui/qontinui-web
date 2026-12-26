@@ -83,7 +83,7 @@ export interface OperatorLabelRecord {
  *   that says coord never took the write (`coord_unreachable`: coord was never
  *   reached; `coord_verification_label_credential_refused`: coord refused the
  *   bearer). "Own" is the {@link REFUSAL_ORIGIN_HEADER} header, which only the
- *   web's exception handler sets: a coord `502` passed through with the same
+ *   web backend sets, and never on a coord answer it passes through: a coord `502` passed through with the same
  *   discriminator is `unknown`;
  * - `unknown` — not known either way: no answer (`status: null`), a `504`,
  *   any other `5xx`, or a `201` whose body is not the requested row. Only
