@@ -202,7 +202,7 @@ describe("plantFidelity — from the live probe", () => {
     const f = figures("environment", probeRead());
     expect(f.observed).toMatchObject({ state: "known", value: "2 of 3" });
     expect(f.observed.state === "known" && f.observed.detail).toMatch(
-      /3 of 29 parts probed live/
+      /3 of 28 parts probed live/
     );
     expect(f.coverage).toMatchObject({ state: "known", value: "80%" });
     expect(f.staleness).toMatchObject({
