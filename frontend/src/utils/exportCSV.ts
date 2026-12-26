@@ -23,7 +23,7 @@ export function exportRunnerSessionsCSV(
     "Disconnected At",
     "Duration",
     "IP Address",
-    "Session ID",
+    "Connection ID",
   ];
 
   // Convert sessions to CSV rows

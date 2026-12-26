@@ -76,6 +76,7 @@ describe("ConnectionHistoryTable", () => {
   it.each([
     ["a bare array", [connection(1, DEVICE)], "connections, total"],
     ["an empty object", {}, "connections, total"],
+    ["a null row", { connections: [null], total: 1 }, "connections"],
     ["a body with no total", { connections: [] }, "total"],
   ])("shows the error card for %s", async (_name, body, missing) => {
     historyBody = body;

@@ -8,6 +8,7 @@
  * and its chrome are stand-ins.
  */
 
+import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -159,17 +160,18 @@ function push(message: unknown) {
   act(() => socket.onmessage?.({ data: JSON.stringify(message) }));
 }
 
-async function renderPage() {
+async function renderInLayout(page: ReactNode) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <AppLayout>
-        <RunnersPage />
-        <ReachableRunners />
-      </AppLayout>
+      <AppLayout>{page}</AppLayout>
     </QueryClientProvider>
   );
   await waitFor(() => expect(socket.onmessage).not.toBeNull());
   push({ type: "initial_state", runners: DEVICES });
+}
+
+async function renderPage() {
+  await renderInLayout(<RunnersPage />);
   await screen.findByText("box-4");
 }
 
@@ -179,28 +181,30 @@ describe("RunnersPage", () => {
     served = DEVICES;
   });
 
-  it("is given only the reachable runners by the layout", async () => {
-    await renderPage();
-
-    expect(screen.getByLabelText("reachable")).toHaveTextContent(
-      /^reachable: box-1,box-2$/
-    );
-  });
-
   it("re-reads the devices when a runner disconnects, and drops the count when that fails", async () => {
     await renderPage();
     expect(screen.getByText("2 Online")).toBeInTheDocument();
 
-    served = DEVICES.map((d) =>
-      d.name === "box-1"
-        ? { ...d, derivedStatus: "offline", wsConnected: false }
-        : d
-    );
+    // A closed socket beside a fresh heartbeat is served as `degraded`, which
+    // still counts as reachable; the box is offline once that heartbeat ages.
+    const degraded = screen.queryAllByText("Degraded").length;
+    const box1 = (derivedStatus: string) =>
+      DEVICES.map((d) =>
+        d.name === "box-1" ? { ...d, derivedStatus, wsConnected: false } : d
+      );
+    served = box1("degraded");
     push({ type: "runner_disconnected", runner_id: DEVICES[0].id });
+    await waitFor(() =>
+      expect(screen.getAllByText("Degraded")).toHaveLength(degraded + 1)
+    );
+    expect(screen.getByText("2 Online")).toBeInTheDocument();
+
+    served = box1("offline");
+    push({ type: "runner_disconnected", runner_id: DEVICES[1].id });
     expect(await screen.findByText("1 Online")).toBeInTheDocument();
 
     served = null;
-    push({ type: "runner_disconnected", runner_id: DEVICES[1].id });
+    push({ type: "initial_state", runners: DEVICES });
     expect(
       await screen.findByText("Failed to Load Devices", {}, { timeout: 5000 })
     ).toBeInTheDocument();
@@ -232,5 +236,17 @@ describe("RunnersPage", () => {
       await screen.findByText("1h", {}, { timeout: 5000 })
     ).toBeInTheDocument();
     expect(screen.getByText("box-1")).toBeInTheDocument();
+  });
+});
+
+describe("the layout every page sits in", () => {
+  it("offers a page only the reachable runners", async () => {
+    socket.onmessage = null;
+    served = DEVICES;
+    await renderInLayout(<ReachableRunners />);
+
+    expect(screen.getByLabelText("reachable")).toHaveTextContent(
+      /^reachable: box-1,box-2$/
+    );
   });
 });
