@@ -365,18 +365,22 @@ def _refuse_damaged(spec: SplitSpec, target_paths: Mapping[str, Path]) -> None:
 def _refuse_lost_comments(
     source: str, statements: list[_Statement], *, whole: bool
 ) -> None:
-    """The import block is re-rendered, so a comment inside it would vanish."""
+    """The header is re-rendered, so a comment inside it would vanish."""
     body = ast.parse(source).body
-    imports = [n for n in body if isinstance(n, ast.Import | ast.ImportFrom)]
-    if not imports:
+    header: list[ast.stmt] = [
+        n for n in body if isinstance(n, ast.Import | ast.ImportFrom)
+    ]
+    if whole and not header and _is_docstring(body[0]):
+        header = body[:1]
+    if not header:
         return
-    first, last = imports[0].lineno, imports[-1].end_lineno or imports[-1].lineno
+    first, last = header[0].lineno, header[-1].end_lineno or header[-1].lineno
     if whole:  # nothing above the imports is kept either, bar the docstring
         first = 1
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type == tokenize.COMMENT and first <= token.start[0] <= last:
             raise SplitRefused(
-                "a comment sits inside the source's import block: "
+                "a comment sits inside the source's import block or header: "
                 f"line {token.start[0]}"
             )
     if whole and any(st.comment for st in statements if st.names == ("logger",)):
@@ -467,6 +471,9 @@ def plan_split(spec: SplitSpec) -> dict[Path, str | None]:
     unlisted = defined - set(home) - {"logger"}
     if spec.whole and unlisted:
         raise SplitRefused(f"no destination for: {sorted(unlisted)}")
+    if not spec.whole and not unlisted and not logger:
+        # An emptied source is how a second run recognises lost code.
+        raise SplitRefused("every statement would move: use whole=True")
 
     code: dict[int, str] = {}
     pending = dict(spec.rewrites)
