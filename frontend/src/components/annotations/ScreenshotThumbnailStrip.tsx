@@ -50,13 +50,12 @@ export function ScreenshotThumbnailStrip({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const handleScroll = (direction: "left" | "right") => {
-    if (scrollRef.current) {
-      const scrollAmount = 150;
-      scrollRef.current.scrollBy({
-        left: direction === "left" ? -scrollAmount : scrollAmount,
-        behavior: "smooth",
-      });
-    }
+    const scrollAmount = 150;
+    // The pane scrolls, not the row of pictures inside it.
+    scrollRef.current?.closest('[data-slot="scroll-area-viewport"]')?.scrollBy({
+      left: direction === "left" ? -scrollAmount : scrollAmount,
+      behavior: "smooth",
+    });
   };
 
   if (screenshots.length === 0) {

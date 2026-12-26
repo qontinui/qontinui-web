@@ -260,8 +260,9 @@ console narrowed by the sidebar, a split pane or a dialog would keep it
 revealed and hand it the label's width. Text that can be cut yields first
 (`min-w-0 shrink-[999] truncate`, its whole value in a `title`). Inside a
 `ScrollArea` the pane offers the whole of a `truncate` or `line-clamp-*` text
-that has no `title`, while the pointer is on it. This is a safety net: a row
-still writes its own `title`. A chip or
+that has no `title`, while the pointer is on it. It does not do so for the value
+of a closed `Select`. This is a safety net: a row still writes its own `title`.
+A chip or
 badge hides whole rather than shrinking, since a clipped one misstates what it
 says. The exception is a badge whose value is free text or a name (`TreeRow`'s
 branch, `QuestionRow`'s plan phase): it gets a `max-w-[…ch]` cap and an inner
