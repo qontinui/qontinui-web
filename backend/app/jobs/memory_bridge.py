@@ -8,7 +8,7 @@ federated memories participate in the tenant's hybrid retrieval:
 
 * ``kind='reference'``, ``scope='tenant'``, ``title = memory name``,
 * ``source = {"bridge": "coord.memories", "memory_name": ..., "version": ...}``,
-* title + content pass through :func:`redact_text` BEFORE
+* title + content pass through ``memory_redaction`` BEFORE
   hashing/embedding/insert (same server-side pass as the API write
   path — bridged content must never land secrets in the store),
 * ``content_hash`` over the REDACTED memory content (re-runs dedup
@@ -58,7 +58,11 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.services import memory_store as store
-from app.services.memory_redaction import log_redactions, redact_text
+from app.services.memory_redaction import (
+    log_redactions,
+    merge_counts,
+    redact_texts_off_loop,
+)
 from app.services.memory_vectors import EMBEDDING_MODEL_TAG
 
 logger = structlog.get_logger(__name__)
@@ -127,17 +131,19 @@ async def bridge_sync_once(
         # write path, so bridged coord.memories content never lands
         # secrets in coord.memory_records, and the content_hash is over
         # the REDACTED text (dedup keys match API-written rows).
-        redaction_counts: dict[str, int] = {}
-        redacted: dict[str, tuple[int, str, str]] = {}
-        for name in ordered:
-            version, content = contents[name]
-            rt = redact_text(name)
-            rc = redact_text(content)
-            for counts in (rt.counts, rc.counts):
-                for cls, n in counts.items():
-                    redaction_counts[cls] = redaction_counts.get(cls, 0) + n
-            redacted[name] = (version, rt.text, rc.text)
-        log_redactions("memory_bridge", redaction_counts)
+        results = await redact_texts_off_loop(
+            [*ordered, *(contents[name][1] for name in ordered)]
+        )
+        redacted = {
+            name: (contents[name][0], rt.text, rc.text)
+            for name, rt, rc in zip(
+                ordered,
+                results[: len(ordered)],
+                results[len(ordered) :],
+                strict=True,
+            )
+        }
+        log_redactions("memory_bridge", merge_counts(results))
 
         # Bridged rows land UNVECTORIZED. This job loads no embedding
         # model — nothing in this backend does any more
