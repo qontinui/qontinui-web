@@ -27,7 +27,6 @@ export function SidebarFooter({
   isCollapsed,
   user,
   onLogout,
-  onDocs,
   onToggleCollapse,
   toggleLabel,
   toggleControlsDrawer,
@@ -40,12 +39,7 @@ export function SidebarFooter({
       )}
     >
       <OperatorOnly>
-        <UserMenu
-          isCollapsed={isCollapsed}
-          user={user}
-          onLogout={onLogout}
-          onDocs={onDocs}
-        />
+        <UserMenu isCollapsed={isCollapsed} user={user} onLogout={onLogout} />
       </OperatorOnly>
       <div
         data-ui-bridge-id="shell.sidebar-footer-status"

@@ -155,8 +155,8 @@ jobs:
 
       # Docs must not teach imports, methods, components or anchors that do
       # not exist. Plain Node with no dependencies, so it runs before
-      # `npm ci` and fails fast. Scans docs/, frontend/docs/ and
-      # frontend/public/docs/ against frontend/src.
+      # `npm ci` and fails fast. Scans docs/ and frontend/docs/
+      # against frontend/src.
       - name: Docs code references resolve
         working-directory: ./frontend
         run: npm run check:doc-refs

@@ -257,17 +257,12 @@ export function useSidebarNavigation() {
     [router, buildRoute]
   );
 
-  const handleDocs = useCallback(() => {
-    router.push("/docs");
-  }, [router]);
-
   return {
     mounted,
     visibleNavItems,
     isRouteActive,
     buildRoute,
     handleNavigation,
-    handleDocs,
     searchParams,
   };
 }

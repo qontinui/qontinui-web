@@ -46,12 +46,13 @@ import {
 // against the real production bundle.
 const PUBLIC_ROUTES = [
   "/",
+  "/work",
+  "/signup",
   "/login",
   "/privacy-extension",
   "/runner",
   "/how-it-works",
-  "/docs",
-  "/docs/getting-started",
+  "/terms",
 ];
 
 async function main(): Promise<number> {
@@ -64,7 +65,9 @@ async function main(): Promise<number> {
   try {
     baseOrigin = new URL(base).origin;
   } catch {
-    process.stderr.write(`[verify-deploy] SMOKE_BASE_URL is not a URL: ${base}\n`);
+    process.stderr.write(
+      `[verify-deploy] SMOKE_BASE_URL is not a URL: ${base}\n`
+    );
     return 2;
   }
 
@@ -140,7 +143,7 @@ async function main(): Promise<number> {
       // behavioral finding (could be a transient timeout). The gate is console +
       // 5xx; total unreachability is the harness case.
       process.stderr.write(
-        `[verify-deploy] ${route} NAV-FAIL: ${e instanceof Error ? e.message : String(e)}\n`,
+        `[verify-deploy] ${route} NAV-FAIL: ${e instanceof Error ? e.message : String(e)}\n`
       );
     }
   }
@@ -149,19 +152,19 @@ async function main(): Promise<number> {
 
   if (!reachedAny) {
     process.stderr.write(
-      "[verify-deploy] HARNESS: could not reach ANY public route on the new prod URL\n",
+      "[verify-deploy] HARNESS: could not reach ANY public route on the new prod URL\n"
     );
     return 2;
   }
 
   for (const e of consoleErrors) {
     process.stderr.write(
-      `[verify-deploy] CONSOLE ${e.specId}: [${e.level}] ${e.text}\n`,
+      `[verify-deploy] CONSOLE ${e.specId}: [${e.level}] ${e.text}\n`
     );
   }
   for (const e of serverErrors) {
     process.stderr.write(
-      `[verify-deploy] SERVER ${e.specId}: [${e.method} ${e.status}] ${e.url}\n`,
+      `[verify-deploy] SERVER ${e.specId}: [${e.method} ${e.status}] ${e.url}\n`
     );
   }
 
@@ -169,7 +172,7 @@ async function main(): Promise<number> {
   process.stderr.write(
     `[verify-deploy] result: ${clean ? "CLEAN" : "FAIL"} ` +
       `(${consoleErrors.length} console, ${serverErrors.length} same-origin 5xx across ` +
-      `${PUBLIC_ROUTES.length} public routes)\n`,
+      `${PUBLIC_ROUTES.length} public routes)\n`
   );
   return clean ? 0 : 1;
 }
@@ -180,7 +183,7 @@ main()
     // An unexpected throw in the harness itself is a HARNESS error (2), not a
     // behavioral finding — so it never triggers a rollback.
     process.stderr.write(
-      `[verify-deploy] fatal harness error: ${err instanceof Error ? err.message : String(err)}\n`,
+      `[verify-deploy] fatal harness error: ${err instanceof Error ? err.message : String(err)}\n`
     );
     process.exit(2);
   });
