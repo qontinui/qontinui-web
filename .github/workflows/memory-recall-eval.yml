@@ -27,6 +27,9 @@ on:
     branches: [main, develop]
     paths:
       - 'backend/app/services/memory_*'
+      # A package: `*` does not cross `/` in a paths filter, so the pattern
+      # above matches none of its files.
+      - 'backend/app/services/memory_store/**'
       - 'backend/app/jobs/memory_*'
       - 'backend/app/api/v1/endpoints/memory.py'
       # `get_async_db` — the session factory every arm's queries run on.
