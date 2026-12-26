@@ -21,6 +21,18 @@ class PushDeviceRegister(BaseSchema):
     push_token: str = Field(..., max_length=255)
     platform: str = Field("expo", max_length=50)
     device_name: str | None = Field(None, max_length=255)
+    client_build: int | None = Field(
+        None,
+        ge=1,
+        le=2_147_483_647,
+        description="Build number of the calling app (Android versionCode)",
+    )
+
+
+class PushDeviceUnregister(BaseSchema):
+    """Schema for deactivating a push device token."""
+
+    push_token: str = Field(..., max_length=255)
 
 
 class PushDeviceResponse(BaseORMSchema):

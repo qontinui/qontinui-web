@@ -1,7 +1,7 @@
 """Push device registration endpoints for mobile push notifications."""
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 import structlog
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -13,7 +13,11 @@ from app.api.deps import get_async_db, get_current_active_user_async
 from app.middleware.rate_limit import user_limiter
 from app.models.push_device import PushDevice
 from app.models.user import User
-from app.schemas.push_device import PushDeviceRegister, PushDeviceResponse
+from app.schemas.push_device import (
+    PushDeviceRegister,
+    PushDeviceResponse,
+    PushDeviceUnregister,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -66,6 +70,8 @@ async def register_push_device(
         "user_id": current_user.id,
         "platform": device_in.platform,
         "device_name": device_in.device_name,
+        # NULL included: a build that sends none must not keep an earlier one's.
+        "client_build": device_in.client_build,
         "is_active": True,
         "updated_at": now,
     }
@@ -127,8 +133,41 @@ async def list_push_devices(
     return [PushDeviceResponse.model_validate(d) for d in devices]
 
 
-@router.delete(
-    "/push-devices/{push_token}",
+async def _deactivate_push_device(
+    db: AsyncSession, user: User, push_token: str, via: Literal["path", "body"]
+) -> dict[str, str]:
+    """Deactivate ``user``'s registration of ``push_token``, if there is one.
+
+    The answer is the same either way, so it does not tell a caller whether a
+    token is registered to somebody else. The log line names no part of the
+    token.
+    """
+    result = await db.execute(
+        select(PushDevice).where(
+            PushDevice.push_token == push_token,
+            PushDevice.user_id == user.id,
+        )
+    )
+    device = result.scalar_one_or_none()
+
+    # A repeat keeps the time of the first one.
+    if device and device.is_active:
+        device.is_active = False  # type: ignore[assignment]
+        device.updated_at = datetime.now(UTC)  # type: ignore[assignment]
+        await db.commit()
+
+    logger.info(
+        "push_device_deactivated",
+        user_id=user.id,
+        matched=device is not None,
+        via=via,
+    )
+
+    return {"message": "Push device deactivated"}
+
+
+@router.post(
+    "/unregister-push",
     status_code=status.HTTP_200_OK,
     responses={
         200: {"description": "Push device deactivated"},
@@ -146,27 +185,47 @@ async def unregister_push_device(
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_async_db),
+    device_in: PushDeviceUnregister,
+    current_user: User = Depends(get_current_active_user_async),
+) -> Any:
+    """
+    Deactivate a push notification token of the authenticated user.
+
+    Mobile clients call this on logout. The token travels in the body, so no
+    proxy or access log records it. An unknown token answers 200 too.
+    """
+    return await _deactivate_push_device(
+        db, current_user, device_in.push_token, via="body"
+    )
+
+
+@router.delete(
+    "/push-devices/{push_token}",
+    status_code=status.HTTP_200_OK,
+    deprecated=True,
+    responses={
+        200: {"description": "Push device deactivated"},
+        401: {
+            "description": "Not authenticated",
+            "content": {
+                "application/json": {"example": {"detail": "Not authenticated"}}
+            },
+        },
+    },
+)
+@user_limiter.limit("20 per minute")
+async def unregister_push_device_by_path(
+    *,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_async_db),
     push_token: str,
     current_user: User = Depends(get_current_active_user_async),
 ) -> Any:
-    """Deactivate a push device (e.g., on logout)."""
-    result = await db.execute(
-        select(PushDevice).where(
-            PushDevice.push_token == push_token,
-            PushDevice.user_id == current_user.id,
-        )
-    )
-    device = result.scalar_one_or_none()
+    """
+    Deactivate a push device by a token in the path.
 
-    if device:
-        device.is_active = False  # type: ignore[assignment]
-        device.updated_at = datetime.now(UTC)  # type: ignore[assignment]
-        await db.commit()
-
-        logger.info(
-            "push_device_deactivated",
-            user_id=current_user.id,
-            push_token=push_token[:20] + "...",
-        )
-
-    return {"message": "Push device deactivated"}
+    Deprecated: the token reaches every log that records a URL. Use
+    ``POST /unregister-push``. Kept for app builds that predate it.
+    """
+    return await _deactivate_push_device(db, current_user, push_token, via="path")
