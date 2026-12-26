@@ -164,16 +164,14 @@ export function DeviceCredentialPanel({
   // have been spent since, so it says nothing about what is still waiting.
   const unredeemed =
     overviewState === "ok" ? (overview?.pending_redeem ?? null) : null;
+  const sinceOverview =
+    authorized && authorized.overview === overview ? authorized : null;
   const clicked =
-    authorized &&
-    authorized.overview === overview &&
-    authorized.kind === credential.kind
-      ? authorized
-      : null;
+    sinceOverview?.kind === credential.kind ? sinceOverview : null;
   const pending = clicked ?? unredeemed;
   // Authorizing lifts a revocation, so the click outranks the overview it was
-  // made against.
-  const revoked = isCredentialRevoked(overview) && !clicked;
+  // made against. A posture change does not bring the revocation back.
+  const revoked = isCredentialRevoked(overview) && !sinceOverview;
   // Offered with or without a machine key: the deny is what stops renewal, so a
   // device with no key still has something to revoke. With no overview row the
   // deny's state is unknown, so nothing is offered.
