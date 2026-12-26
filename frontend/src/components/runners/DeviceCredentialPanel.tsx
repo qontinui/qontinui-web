@@ -38,7 +38,6 @@ import {
 } from "@/lib/api/device_credentials";
 import {
   canAuthenticate,
-  canRevoke,
   holdsActiveMachineKey,
   isCredentialRevoked,
   isMachineKeyExpired,
@@ -165,12 +164,20 @@ export function DeviceCredentialPanel({
   // have been spent since, so it says nothing about what is still waiting.
   const unredeemed =
     overviewState === "ok" ? (overview?.pending_redeem ?? null) : null;
-  const pending =
+  const clicked =
     authorized &&
     authorized.overview === overview &&
     authorized.kind === credential.kind
       ? authorized
-      : unredeemed;
+      : null;
+  const pending = clicked ?? unredeemed;
+  // Authorizing lifts a revocation, so the click outranks the overview it was
+  // made against.
+  const revoked = isCredentialRevoked(overview) && !clicked;
+  // Offered with or without a machine key: the deny is what stops renewal, so a
+  // device with no key still has something to revoke. With no overview row the
+  // deny's state is unknown, so nothing is offered.
+  const offerRevoke = overview !== undefined && !revoked;
   const showPending = isPendingLive(pending, now);
   // The runner asks for a new credential only when its own cannot be used.
   const stillWorks =
@@ -179,7 +186,7 @@ export function DeviceCredentialPanel({
   // A revoke cancels it by expiring it, and the revoked line says that.
   const showLapsed =
     unredeemed !== null &&
-    !isCredentialRevoked(overview) &&
+    !revoked &&
     !isPendingLive(unredeemed, now) &&
     !showPending &&
     credential.kind !== "live";
@@ -256,7 +263,7 @@ export function DeviceCredentialPanel({
         now={now}
       />
 
-      {overview?.credential_revoked_at && (
+      {revoked && overview?.credential_revoked_at && (
         <p
           className="text-xs text-red-400"
           data-testid="device-credential-revoked"
@@ -313,7 +320,7 @@ export function DeviceCredentialPanel({
         </p>
       )}
 
-      {(offerAuthenticate || canRevoke(overview)) && (
+      {(offerAuthenticate || offerRevoke) && (
         <div className="flex flex-wrap gap-2 pt-1">
           {offerAuthenticate && (
             <Button
@@ -333,7 +340,7 @@ export function DeviceCredentialPanel({
               {showPending ? "Authenticate again" : "Authenticate"}
             </Button>
           )}
-          {canRevoke(overview) && (
+          {offerRevoke && (
             <Button
               variant="outline"
               size="sm"

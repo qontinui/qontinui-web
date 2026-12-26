@@ -144,8 +144,9 @@ export function RegisteredDevicesList({
   const overviewQuery = useQuery<DeviceCredentialOverview, Error>({
     queryKey: CREDENTIAL_OVERVIEW_KEY,
     queryFn: getDeviceCredentialOverview,
-    refetchInterval: (query) =>
-      query.state.error ? false : OVERVIEW_REFETCH_MS,
+    // Keeps polling after a failed read: the panel hides an authorization it
+    // cannot confirm, and only a good read brings it back.
+    refetchInterval: OVERVIEW_REFETCH_MS,
     refetchIntervalInBackground: false,
     retry: 1,
     retryDelay: 1000,

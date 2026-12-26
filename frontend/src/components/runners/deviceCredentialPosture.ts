@@ -119,18 +119,6 @@ export function isCredentialRevoked(
   );
 }
 
-/**
- * Revoke is offered whenever the device-scoped deny is NOT set, whether or
- * not a machine key is held: the deny is what stops the refresh chain, so a
- * device with no key still has something to revoke. With no overview row the
- * deny's state is unknown, so nothing is offered.
- */
-export function canRevoke(
-  overview: DeviceCredentialOverviewRow | undefined
-): boolean {
-  return overview !== undefined && !isCredentialRevoked(overview);
-}
-
 /** A machine key is held and not revoked — the only case Revoke withdraws one. */
 export function holdsActiveMachineKey(
   overview: DeviceCredentialOverviewRow | undefined
