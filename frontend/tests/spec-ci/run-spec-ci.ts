@@ -1065,18 +1065,14 @@ function routeForSpec(
     // (slug != spec id). Each ports a structural describe block from a
     // nightly-Playwright pages/*.spec.ts onto an IR spec so the structural
     // coverage survives the Phase-5 cutover. These are public/superuser-stable
-    // pages (marketing, runner marketing, docs hub + sub-pages); ids verified
+    // pages (marketing, runner marketing); ids verified
     // against a ci-bot CI element-dump.
     "marketing-home": "/",
     "runner-marketing": "/runner",
-    "docs-hub": "/docs",
-    "docs-getting-started": "/docs/getting-started",
-    "docs-web": "/docs/web",
-    "docs-runner": "/docs/runner",
     // The developer "Help & Documentation" page moved from /help to /help/docs
     // when the helper-task portal took over /help (helper-task-queue Phase
     // 1.4). The spec's content is unchanged — only its route moved, so the
-    // slug-to-route override re-points it (same pattern as the docs-* specs).
+    // slug-to-route override re-points it (same pattern as the specs above).
     help: "/help/docs",
     // Admin per-agent log view is a dynamic [agent_id] route. Like demo-detail,
     // we target a fixed sentinel id so the route resolves deterministically.

@@ -155,6 +155,13 @@ app.add_middleware(
             error="telemetry_event_too_large",
             message="A telemetry event can be at most 16 KiB.",
         ),
+        # The public sign-up page's proposals. The longest one the schema takes is
+        # 8000 characters, 96 KB when every one of them is an escaped emoji.
+        ("POST", f"{settings.API_V1_STR}/project-proposals"): BodyLimit(
+            max_bytes=128 * 1024,
+            error="project_proposal_too_large",
+            message="A project proposal can be at most 128 KiB.",
+        ),
     },
 )
 

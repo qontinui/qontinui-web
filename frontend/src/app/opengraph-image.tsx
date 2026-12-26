@@ -4,7 +4,7 @@
  */
 // Next names this route after this file's own source: the line below moves
 // with the card's look ("Cache-busting" in @/lib/server/social-card).
-// card-inputs: 12bcfd98c627f356
+// card-inputs: 6448a4850264ab80
 import {
   renderSocialCard,
   SOCIAL_CARD_ALT,

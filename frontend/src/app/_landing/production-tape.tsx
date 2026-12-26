@@ -32,7 +32,20 @@ export interface TapeData {
 const TAPE = tapeData as TapeData;
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const WEEKDAY_INITIAL = ["S", "M", "T", "W", "T", "F", "S"];
-const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 /** The logo gradient, as offsets along the chart and the colour tokens landing.css defines. */
 const GRADIENT_STOPS: Array<[number, string]> = [
   [0, "--ql-cyan"],
@@ -46,7 +59,9 @@ const DAILY_BELOW_PX = 640;
 
 /** The wall-clock date of an hour index, as a Date whose UTC fields read as Berlin time. */
 export function localHour(data: TapeData, hourIndex: number): Date {
-  return new Date((data.start_epoch + data.utc_offset_seconds + hourIndex * 3600) * 1000);
+  return new Date(
+    (data.start_epoch + data.utc_offset_seconds + hourIndex * 3600) * 1000
+  );
 }
 
 function pad(value: number): string {
@@ -70,7 +85,10 @@ export function dayLabel(data: TapeData, dayIndex: number): string {
 }
 
 /** Commits per day, and the first example subject of each day. */
-export function dailyBins(data: TapeData): { counts: number[]; samples: Array<string | undefined> } {
+export function dailyBins(data: TapeData): {
+  counts: number[];
+  samples: Array<string | undefined>;
+} {
   const days = Math.ceil(data.counts.length / 24);
   const counts = Array.from({ length: days }, (_, day) =>
     data.counts.slice(day * 24, day * 24 + 24).reduce((a, b) => a + b, 0)
@@ -98,7 +116,8 @@ interface Geometry {
 
 const F = TAPE_FIGURES;
 /** The chart's accessible name and resting value, built from the same data as the bars. */
-const TAPE_LABEL = "Commits to the B2B portal's main branch by the time they were written. Arrow keys step through the chart.";
+const TAPE_LABEL =
+  "Commits to the B2B portal's main branch by the time they were written. Arrow keys step through the chart.";
 const TAPE_SUMMARY = `${count(F.commits)} commits from ${longDate(F.firstCommit, false)} to ${longDate(F.lastCommit)}: commits on ${F.activeDays} of ${F.days} days, ${F.nightPercent}% of them between 22:00 and 06:00, up to ${F.maxPerHour} in one hour.`;
 
 export function ProductionTape() {
@@ -118,7 +137,8 @@ export function ProductionTape() {
     if (!canvas || !frame) return;
     const width = frame.clientWidth;
     if (!width) return;
-    const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+    const ctx =
+      typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
     if (!ctx) return;
     const mode: Mode = width < DAILY_BELOW_PX ? "day" : "hour";
     const values = mode === "day" ? daily.counts : TAPE.counts;
@@ -135,6 +155,10 @@ export function ProductionTape() {
 
     const css = getComputedStyle(canvas);
     const token = (name: string) => css.getPropertyValue(name).trim();
+    // Where the visitor sets the colours, the canvas's own text colour is theirs too; the rest follows it.
+    const forced = window.matchMedia("(forced-colors: active)").matches;
+    const ink = css.color;
+    const inkOfWeekend = forced ? ink : token("--ql-indigo-ink");
     const axisHeight = mode === "day" ? 26 : 40;
     const top = 6;
     const base = height - axisHeight;
@@ -143,20 +167,29 @@ export function ProductionTape() {
     const hoursPerBar = mode === "day" ? 24 : 1;
 
     // Shading: nights (22:00 to 06:00) by the hour, weekends by the day.
-    ctx.fillStyle = token("--ql-night");
+    ctx.fillStyle = forced ? ink : token("--ql-night");
+    ctx.globalAlpha = forced ? 0.2 : 1;
     if (mode === "hour") {
       ctx.fillRect(0, top, 6 * barWidth, base - top);
       for (let day = 0; day * 24 < n; day++) {
         const from = day * 24 + 22;
         const to = Math.min(n, day * 24 + 30);
-        if (from < n) ctx.fillRect(from * barWidth, top, (to - from) * barWidth, base - top);
+        if (from < n)
+          ctx.fillRect(
+            from * barWidth,
+            top,
+            (to - from) * barWidth,
+            base - top
+          );
       }
     } else {
       for (let day = 0; day < n; day++) {
         const wd = localHour(TAPE, day * 24).getUTCDay();
-        if (wd === 0 || wd === 6) ctx.fillRect(day * barWidth, top, barWidth, base - top);
+        if (wd === 0 || wd === 6)
+          ctx.fillRect(day * barWidth, top, barWidth, base - top);
       }
     }
+    ctx.globalAlpha = 1;
 
     const gradient = ctx.createLinearGradient(0, 0, width, 0);
     for (const [offset, name] of GRADIENT_STOPS) {
@@ -164,11 +197,17 @@ export function ProductionTape() {
       if (colour) gradient.addColorStop(offset, colour);
     }
     ctx.fillStyle = gradient;
-    const gap = mode === "day" ? Math.max(1, barWidth * 0.18) : barWidth > 2.2 ? 0.6 : 0;
+    const gap =
+      mode === "day" ? Math.max(1, barWidth * 0.18) : barWidth > 2.2 ? 0.6 : 0;
     values.forEach((count, i) => {
       if (!count) return;
       const h = Math.max(2, count * scale);
-      ctx.fillRect(i * barWidth + gap / 2, base - h, Math.max(0.8, barWidth - gap), h);
+      ctx.fillRect(
+        i * barWidth + gap / 2,
+        base - h,
+        Math.max(0.8, barWidth - gap),
+        h
+      );
     });
     ctx.fillRect(0, base, width, 2);
 
@@ -182,18 +221,29 @@ export function ProductionTape() {
       const d = localHour(TAPE, day * 24);
       const weekday = d.getUTCDay();
       const weekend = weekday === 0 || weekday === 6;
-      ctx.fillStyle = token("--ql-rule-2");
+      ctx.fillStyle = forced ? ink : token("--ql-rule-2");
       ctx.fillRect(Math.round(x), base + 2, 1, 6);
       if (!perDayLabels && day % 7 !== 0) continue;
       const showMonth = !perDayLabels || day === 0 || d.getUTCDate() === 1;
-      const label = showMonth ? `${d.getUTCDate()} ${MONTH[d.getUTCMonth()]}` : String(d.getUTCDate());
-      ctx.fillStyle = weekend ? token("--ql-indigo-ink") : token("--ql-ink-3");
-      ctx.textAlign = perDayLabels ? "center" : "left";
-      ctx.fillText(label, perDayLabels ? x + dayWidth / 2 : x + 2, base + 21);
+      const label = showMonth
+        ? `${d.getUTCDate()} ${MONTH[d.getUTCMonth()]}`
+        : String(d.getUTCDate());
+      ctx.fillStyle = weekend ? inkOfWeekend : ink;
       if (perDayLabels) {
-        ctx.fillStyle = weekend ? token("--ql-indigo-ink") : token("--ql-ink-3");
         ctx.textAlign = "center";
-        ctx.fillText(WEEKDAY_INITIAL[weekday] ?? "", x + dayWidth / 2, base + 35);
+        ctx.fillText(label, x + dayWidth / 2, base + 21);
+      } else {
+        // The last label ends at the chart's edge instead of running over it.
+        const fits = x + 2 + ctx.measureText(label).width <= width;
+        ctx.textAlign = fits ? "left" : "right";
+        ctx.fillText(label, fits ? x + 2 : width, base + 21);
+      }
+      if (perDayLabels) {
+        ctx.fillText(
+          WEEKDAY_INITIAL[weekday] ?? "",
+          x + dayWidth / 2,
+          base + 35
+        );
       }
     }
 
@@ -240,7 +290,8 @@ export function ProductionTape() {
               ? big
               : 0;
     let next: number | null = null;
-    if (step !== 0) next = Math.min(last, Math.max(0, (selected ?? last) + step));
+    if (step !== 0)
+      next = Math.min(last, Math.max(0, (selected ?? last) + step));
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = last;
     else if (event.key === "Escape") {
@@ -253,24 +304,40 @@ export function ProductionTape() {
     setHover(null);
   };
 
-  let tip: { x: number; y: number; when: string; count: number; sample?: string } | null = null;
+  let tip: {
+    x: number;
+    y: number;
+    when: string;
+    count: number;
+    sample?: string;
+  } | null = null;
   const shown = hover ?? selected;
-  const labelAt = (i: number) => (geometry?.mode === "day" ? dayLabel(TAPE, i) : hourLabel(TAPE, i));
-  const valueText =
-    selected === null
-      ? TAPE_SUMMARY
-      : `${labelAt(selected)}: ${(values[selected] ?? 0) === 1 ? "1 commit" : `${values[selected] ?? 0} commits`}`;
+  const labelAt = (i: number) =>
+    geometry?.mode === "day" ? dayLabel(TAPE, i) : hourLabel(TAPE, i);
+  const sampleAt = (i: number) =>
+    geometry?.mode === "day" ? daily.samples[i] : TAPE.samples[String(i)];
+  /** What the tooltip shows, for someone who hears it. */
+  const spoken = (i: number) => {
+    const commits = values[i] ?? 0;
+    const sample = sampleAt(i);
+    if (commits === 1)
+      return `${labelAt(i)}: 1 commit${sample ? `, ${sample}` : ""}`;
+    return `${labelAt(i)}: ${commits} commits${sample ? `, one of them ${sample}` : ""}`;
+  };
+  const valueText = selected === null ? TAPE_SUMMARY : spoken(selected);
   if (shown !== null && geometry) {
     const active = shown;
     const count = values[active] ?? 0;
-    const day = geometry.mode === "day";
     const barX = (active + 0.5) * geometry.barWidth;
     tip = {
-      x: geometry.width < 340 ? geometry.width / 2 : Math.min(geometry.width - 162, Math.max(162, barX)),
+      x:
+        geometry.width < 340
+          ? geometry.width / 2
+          : Math.min(geometry.width - 162, Math.max(162, barX)),
       y: geometry.base - (count ? Math.max(2, count * geometry.scale) : 0),
-      when: day ? dayLabel(TAPE, active) : hourLabel(TAPE, active),
+      when: labelAt(active),
       count,
-      sample: day ? daily.samples[active] : TAPE.samples[String(active)],
+      sample: sampleAt(active),
     };
   }
 
@@ -301,11 +368,20 @@ export function ProductionTape() {
         <>
           <div
             className="ql-tape-cursor"
-            style={{ left: ((shown ?? 0) + 0.5) * geometry.barWidth, height: geometry.base }}
+            style={{
+              left: ((shown ?? 0) + 0.5) * geometry.barWidth,
+              height: geometry.base,
+            }}
           />
-          <div className="ql-tape-tip" style={{ left: tip.x, top: tip.y }} aria-hidden="true">
+          <div
+            className="ql-tape-tip"
+            style={{ left: tip.x, top: tip.y }}
+            aria-hidden="true"
+          >
             <b>{tip.when}</b>
-            {tip.count ? ` · ${tip.count} ${tip.count === 1 ? "commit" : "commits"}` : " · no commits"}
+            {tip.count
+              ? ` · ${tip.count} ${tip.count === 1 ? "commit" : "commits"}`
+              : " · no commits"}
             {tip.count && tip.sample ? <q>{tip.sample}</q> : null}
           </div>
         </>
