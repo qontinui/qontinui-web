@@ -406,7 +406,7 @@ describe("D4 — the runner picker", () => {
       instanceText: null,
     });
     expect(b?.disabledReason).toMatch(/runner not connected/);
-    expect(b?.title).toMatch(/Web Integration/);
+    expect(b?.title).toMatch(/Backend Connection/);
   });
 
   it("lists connected devices first, then by name", () => {

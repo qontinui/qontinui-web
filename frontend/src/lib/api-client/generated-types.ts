@@ -99453,7 +99453,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The runner answered an error or an invalid layout. */
+            /** @description The runner answered an error or an invalid layout, or the cloud relay failed (relay_bus_unavailable). */
             502: {
                 headers: {
                     [name: string]: unknown;

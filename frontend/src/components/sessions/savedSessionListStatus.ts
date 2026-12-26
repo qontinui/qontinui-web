@@ -608,7 +608,7 @@ export function runnerPickerRows(
         selectable: false,
         disabledReason: `runner not connected to the relay (${runner.derivedStatus})`,
         title:
-          'The relay would refuse a save with "runner not connected": this device\'s runner has no open relay connection. Start the runner there with its Web Integration (cloud relay) setting on.',
+          'The relay would refuse a save with "runner not connected": this device\'s runner has no open relay connection. Start the runner there with its Backend Connection (cloud relay) setting on.',
         secondaries,
       };
     }

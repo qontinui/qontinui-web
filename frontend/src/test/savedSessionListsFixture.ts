@@ -360,6 +360,13 @@ export const CAPTURE_REFUSALS: Readonly<Record<string, FakeAnswer>> = {
     "report_defect",
     "the runner's reply body could not be decoded"
   ),
+  relay_bus_unavailable: webRefusal(
+    502,
+    "upstream_unavailable",
+    "relay_bus_unavailable",
+    "retry_later",
+    "the cloud relay failed before the runner answered the terminal-layout read"
+  ),
   runner_relay_timeout: webRefusal(
     504,
     "upstream_timeout",
@@ -390,7 +397,7 @@ export const CAPTURE_REFUSALS: Readonly<Record<string, FakeAnswer>> = {
     "set_setting",
     "this device is paired, but its runner has never connected to the cloud relay: start the runner on that device, sign it in, and turn its cloud relay on, then try again",
     "runner not connected",
-    "Web Integration"
+    "Backend Connection"
   ),
   device_lookup_failed: {
     status: 500,

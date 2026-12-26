@@ -63,7 +63,7 @@ from app.models.saved_session_list import (
 from app.models.user import User
 from app.schemas.saved_session_lists import SAVED_SESSION_LIST_TITLE_MAX_LENGTH
 from app.services import coord_session_status, runner_relay
-from app.services.runner import RunnerCommandTimeoutError
+from app.services.runner import RunnerCommandTimeoutError, RunnerDispatchBusError
 
 API = "/api/v1/saved-session-lists"
 WORK_STATUS_PATH = "/coord/sessions/work-status"
@@ -757,6 +757,25 @@ class TestCapture:
             h.dispatch.await_args.kwargs["timeout_s"]
             == endpoints.CAPTURE_RELAY_TIMEOUT_S
         )
+
+    @pytest.mark.parametrize("sent", [False, True], ids=["before", "after"])
+    async def test_a_redis_failure_in_the_relay_is_not_the_captures_own_fault(
+        self, h: Harness, sent: bool
+    ) -> None:
+        h.dispatch.side_effect = RunnerDispatchBusError(
+            str(DEVICE),
+            "req",
+            may_have_been_sent=sent,
+            cause=ConnectionError("Too many connections"),
+        )
+        resp = await _capture(h)
+        assert resp.status_code == 502
+        refusal = _refusal(resp)
+        assert refusal["code"] == "upstream_unavailable"
+        assert refusal["discriminator"] == "relay_bus_unavailable"
+        assert refusal["next_action"]["kind"] == "retry_later"
+        assert resp.json()["device_id"] == str(DEVICE)
+        assert await _rows(h) == []
 
     async def test_a_layout_over_the_relay_cap_is_refused(self, h: Harness) -> None:
         big = b"x" * (runner_relay.RELAY_MAX_BODY_BYTES + 1)

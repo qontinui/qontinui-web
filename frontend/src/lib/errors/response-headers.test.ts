@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   GATEWAY_STATUS_HEADER,
   REFUSAL_ORIGIN_HEADER,
+  REFUSAL_ORIGIN_RUNNER,
   REFUSAL_ORIGIN_WEB,
   restoreGatewayStatus,
 } from "./response-headers";
@@ -10,6 +11,7 @@ describe("header names", () => {
   it("are the literals the backend sets (test_operations_verification_label_proxy.py and test_gateway_status.py pin the same)", () => {
     expect(REFUSAL_ORIGIN_HEADER).toBe("X-Qontinui-Refusal-Origin");
     expect(REFUSAL_ORIGIN_WEB).toBe("web");
+    expect(REFUSAL_ORIGIN_RUNNER).toBe("runner");
     expect(GATEWAY_STATUS_HEADER).toBe("X-Qontinui-Status");
   });
 });

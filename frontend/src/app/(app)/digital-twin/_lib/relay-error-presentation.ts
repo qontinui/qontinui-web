@@ -92,7 +92,7 @@ function explainNotConnected(err: RunnerRelayError, now: Date): string {
     return (
       "The runner has never registered a relay session with the backend, so " +
       "there is nothing for the cloud relay to reach. This is the runner's " +
-      "web integration, not the app — check the runner itself." +
+      "Backend Connection setting, not the app — check the runner itself." +
       heartbeat(err, now)
     );
   }

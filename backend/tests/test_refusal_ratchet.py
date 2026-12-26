@@ -94,7 +94,11 @@ from pathlib import Path
 #: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``
 #: (1) and ``services/known_issue_service.py`` (4) left with their files. A
 #: deletion, not a conversion.
-BASELINE = 729
+#: The latest fall, plan ``web-pages-name-the-real-cause``: six bare answers
+#: of the runner proxy in ``device_bridge_ws.py`` (a bad device header, a bad
+#: port or path, a timeout, an undecodable or oversized reply, an unreachable
+#: co-located runner) now carry a ``refusal``. A conversion.
+BASELINE = 723
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

@@ -75,7 +75,7 @@ import asyncio
 import json
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, assert_never
+from typing import Annotated
 from uuid import UUID
 
 import httpx
@@ -83,6 +83,7 @@ import structlog
 from fastapi import (
     APIRouter,
     Depends,
+    HTTPException,
     Request,
     Response,
     WebSocket,
@@ -100,12 +101,14 @@ from app.api.deps import (
 from app.config.redis_config import get_redis
 from app.core.config import settings
 from app.core.refusal import (
-    REFUSAL_KEY,
+    REFUSAL_ORIGIN_HEADER,
+    REFUSAL_ORIGIN_RUNNER,
     GlossaryTerm,
     NextActionKind,
     RefusalCode,
+    RefusalHTTPException,
     build_refusal,
-    refusal_payload,
+    refusal_error,
 )
 from app.middleware.upstream_refusal import upstream_refusal_headers
 from app.models.user import User
@@ -120,9 +123,16 @@ from app.services.runner_relay import (
     AMBIENT_CREDENTIAL_REQUEST_HEADERS as _AMBIENT_CREDENTIAL_REQUEST_HEADERS,
 )
 from app.services.runner_relay import (
+    REACHED_RUNNER_KEY,
+    ReachedRunner,
+    check_before_retry,
+    proxy_answer,
+    relay_request_id,
+    validate_proxy_path,
+)
+from app.services.runner_relay import (
     is_browser_provenance_header as _is_browser_provenance_header,
 )
-from app.services.runner_relay import relay_request_id, validate_proxy_path
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject, safe_close
 
 router = APIRouter()
@@ -196,6 +206,8 @@ _LOCAL_PROXY_EXCLUDED_RESPONSE_HEADERS = frozenset(
         "keep-alive",
         "content-length",
         "content-encoding",
+        # Only this proxy says who decided the answer.
+        REFUSAL_ORIGIN_HEADER.lower(),
     }
 )
 
@@ -258,12 +270,76 @@ def _co_located_admin_only_refusal(
         target=_DEVICE_ID_HEADER,
         glossary_terms=[GlossaryTerm.runner, GlossaryTerm.device],
     )
-    return JSONResponse(
-        status_code=status.HTTP_403_FORBIDDEN,
-        content={
-            "detail": _CO_LOCATED_ADMIN_ONLY_SENTENCE,
-            "request_id": request_id,
-            REFUSAL_KEY: refusal_payload(refusal),
+    return proxy_answer(
+        status.HTTP_403_FORBIDDEN,
+        _CO_LOCATED_ADMIN_ONLY_SENTENCE,
+        refusal,
+        request_id=request_id,
+        reached_runner="no",
+    )
+
+
+def _co_located_runner_failure(
+    request: Request, detail: str, *, connected: bool
+) -> JSONResponse:
+    """The 502 for a co-located hop the runner did not answer. Without a
+    connection nothing was sent; after that nobody knows."""
+    reached: ReachedRunner = "unknown" if connected else "no"
+    return proxy_answer(
+        status.HTTP_502_BAD_GATEWAY,
+        detail,
+        build_refusal(
+            RefusalCode.upstream_unavailable,
+            NextActionKind.retry_later,
+            detail,
+            discriminator=(
+                "co_located_runner_failed"
+                if connected
+                else "co_located_runner_unreachable"
+            ),
+            target=check_before_retry(request.method, reached),
+            glossary_terms=[GlossaryTerm.runner],
+        ),
+        request_id=relay_request_id(request),
+        reached_runner=reached,
+    )
+
+
+#: What a coord answer to the device lookup means here, by status. The rest is
+#: another 4xx, which only a fix of this backend can change.
+_LOOKUP_REFUSALS = {
+    401: (RefusalCode.credential_rejected, NextActionKind.sign_in),
+    403: (RefusalCode.permission_denied, NextActionKind.request_access),
+    429: (RefusalCode.rate_limited, NextActionKind.retry_later),
+    502: (RefusalCode.upstream_unavailable, NextActionKind.retry_later),
+    504: (RefusalCode.upstream_timeout, NextActionKind.retry_later),
+}
+
+
+def _device_lookup_refusal(
+    exc: HTTPException, request: Request
+) -> RefusalHTTPException:
+    """Coord's own answer to the relay's device lookup, typed.
+
+    Status, headers and text stay. What is new says that the request never
+    reached the runner. The capture route keeps the untyped answer, so this is
+    here and not in ``relay_http``.
+    """
+    code, next_action = _LOOKUP_REFUSALS.get(
+        exc.status_code,
+        (RefusalCode.upstream_unavailable, NextActionKind.report_defect),
+    )
+    return refusal_error(
+        exc.status_code,
+        code,
+        next_action,
+        exc.detail or "the device lookup failed before anything was sent to the runner",
+        discriminator="device_lookup_upstream",
+        glossary_terms=[GlossaryTerm.device],
+        headers=exc.headers,
+        metadata={
+            "request_id": relay_request_id(request),
+            REACHED_RUNNER_KEY: "no",
         },
     )
 
@@ -901,7 +977,18 @@ async def runner_proxy(
         _validate_runner_port(runner_port)
         validate_proxy_path(path)
     except ValueError as exc:
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
+        return proxy_answer(
+            status.HTTP_400_BAD_REQUEST,
+            str(exc),
+            build_refusal(
+                RefusalCode.invalid_request,
+                NextActionKind.fix_request,
+                str(exc),
+                discriminator="proxy_target_invalid",
+            ),
+            request_id=relay_request_id(request),
+            reached_runner="no",
+        )
 
     target_url = f"http://127.0.0.1:{runner_port}/{path}"
     if request.url.query:
@@ -971,19 +1058,21 @@ async def runner_proxy(
             response.raw_headers.append(
                 (name.lower().encode("latin-1"), value.encode("latin-1"))
             )
+        if resp.status_code >= 400:
+            response.headers[REFUSAL_ORIGIN_HEADER] = REFUSAL_ORIGIN_RUNNER
         return response
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
         # Transport-level failure (connect refused, DNS, timeout, protocol
         # error) — the ``urllib.error.URLError`` equivalent.
-        return JSONResponse(
-            status_code=502,
-            content={"detail": f"Runner not reachable at port {runner_port}"},
+        return _co_located_runner_failure(
+            request,
+            f"Runner not reachable at port {runner_port}",
+            connected=not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout),
         )
     except Exception as e:
         logger.error("runner_proxy_error", error=str(e), path=path)
-        return JSONResponse(
-            status_code=502,
-            content={"detail": f"Proxy error: {str(e)}"},
+        return _co_located_runner_failure(
+            request, f"Proxy error: {str(e)}", connected=True
         )
 
 
@@ -1026,64 +1115,54 @@ async def _runner_proxy_relay(
     try:
         device_uuid = UUID(device_id_hdr)
     except (ValueError, AttributeError, TypeError):
-        return JSONResponse(
-            status_code=400,
-            content={"detail": "X-Qontinui-Device-Id is not a valid UUID"},
+        return runner_relay.relay_refusal_response(
+            runner_relay.InvalidRequest(
+                status_code=400,
+                detail="X-Qontinui-Device-Id is not a valid UUID",
+                discriminator="device_id_invalid",
+            ),
+            request_id=relay_request_id(request),
+            method=request.method,
         )
 
     # 2. Relay. Ownership, connectivity, the SSRF path guard, the body cap and
     #    the header strip all happen inside, in that order. The body is passed
     #    as its reader, so a request refused before the cap is never buffered.
-    outcome = await runner_relay.relay_http(
-        device_uuid,
-        user_id=user_id,
-        bearer=coord_device.extract_bearer(request),
-        method=request.method,
-        path=path,
-        query=request.url.query,
-        headers=request.headers.items(),
-        body=request.body,
-        timeout_s=_resolve_relay_timeout_s(request),
-        caller="runner_proxy",
-    )
+    try:
+        outcome = await runner_relay.relay_http(
+            device_uuid,
+            user_id=user_id,
+            bearer=coord_device.extract_bearer(request),
+            method=request.method,
+            path=path,
+            query=request.url.query,
+            headers=request.headers.items(),
+            body=request.body,
+            timeout_s=_resolve_relay_timeout_s(request),
+            caller="runner_proxy",
+        )
+    except HTTPException as exc:
+        raise _device_lookup_refusal(exc, request) from exc
 
-    # 3. Render the outcome.
-    match outcome:
-        case runner_relay.Reply():
-            return Response(
-                content=outcome.body,
-                status_code=outcome.status,
-                headers=outcome.headers,
-            )
-        case (
-            runner_relay.NotOwned()
-            | runner_relay.NotConnected()
-            | runner_relay.LookupFailed()
-        ):
-            request_id = relay_request_id(request)
-            _log_device_refusal(outcome, request, path, user_id, request_id)
-            return runner_relay.relay_refusal_response(outcome, request_id=request_id)
-        case runner_relay.InvalidRequest():
-            return JSONResponse(
-                status_code=outcome.status_code, content={"detail": outcome.detail}
-            )
-        case runner_relay.Timeout():
-            return JSONResponse(
-                status_code=504,
-                content={"detail": "runner did not respond in time"},
-            )
-        case runner_relay.UndecodableReply():
-            return JSONResponse(
-                status_code=502,
-                content={"detail": "runner returned an undecodable body"},
-            )
-        case runner_relay.ReplyTooLarge():
-            return JSONResponse(
-                status_code=413,
-                content={"detail": "runner response exceeds relay size cap"},
-            )
-        case _:
-            assert_never(outcome)
+    # 3. Render the outcome: the runner's own answer, or the relay's.
+    if isinstance(outcome, runner_relay.Reply):
+        response = Response(
+            content=outcome.body,
+            status_code=outcome.status,
+            headers=outcome.headers,
+        )
+        if outcome.status >= 400:
+            response.headers[REFUSAL_ORIGIN_HEADER] = REFUSAL_ORIGIN_RUNNER
+        return response
+    request_id = relay_request_id(request)
+    if isinstance(
+        outcome,
+        runner_relay.NotOwned | runner_relay.NotConnected | runner_relay.LookupFailed,
+    ):
+        _log_device_refusal(outcome, request, path, user_id, request_id)
+    return runner_relay.relay_refusal_response(
+        outcome, request_id=request_id, method=request.method
+    )
 
 
 def _log_device_refusal(

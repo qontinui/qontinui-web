@@ -145657,7 +145657,7 @@
             "description": "This backend's own fault: the device lookup failed (device_lookup_failed), or the relay refused the capture's own request (relay_request_rejected)."
           },
           "502": {
-            "description": "The runner answered an error or an invalid layout."
+            "description": "The runner answered an error or an invalid layout, or the cloud relay failed (relay_bus_unavailable)."
           },
           "503": {
             "description": "The device's runner is not connected to the relay."
