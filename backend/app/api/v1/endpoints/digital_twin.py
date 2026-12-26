@@ -528,11 +528,11 @@ async def get_twin_subspace_raw(
     agent's ``tools/call`` receives. Backs Phase 2's "show raw data" button; the
     contract is defined now so it is stable. Errors surface as coord's status
     (404 for a non-snapshot id, 502 for a tool failure) via ``_proxy_coord_get``.
-
-    It waits as long as the matrix's probe of the same door. The proxy's default
-    5 s equals coord's own live-read deadline, after which coord answers from its
-    last observation, so the default gave up just before that answer.
     """
+    # It waits as long as the matrix's probe of the same door. The proxy's default
+    # 5 s equals coord's own live-read deadline, after which coord answers from its
+    # last observation, so the default gave up just before that answer. (A comment,
+    # not docstring text: docstrings are published in the OpenAPI snapshots.)
     return await _proxy_coord_get(
         f"/coord/twin/{subspace_id}/verdict",
         tenant_id=tenant_id,
