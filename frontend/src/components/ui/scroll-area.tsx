@@ -29,21 +29,25 @@ function ScrollArea({
 }: React.ComponentProps<typeof ScrollAreaPrimitive.Root>) {
   const offered = React.useRef<{
     text: HTMLElement;
-    title: string;
     watch: MutationObserver;
   } | null>(null);
-  const takeBack = () => {
+  const takeBack = (seen: MutationRecord[] = []) => {
     const last = offered.current;
     offered.current = null;
-    last?.watch.disconnect();
+    if (!last) return;
+    const changes = [...seen, ...last.watch.takeRecords()];
+    last.watch.disconnect();
     // Only what was written here: a `title` that React has set since stays.
-    if (last && last.text.title === last.title)
+    if (!changes.some((c) => c.type === "attributes" && c.target === last.text))
       last.text.removeAttribute("title");
   };
-  const offerWholeText = (target: EventTarget | null) => {
+  const offerWholeText = (
+    target: EventTarget | null,
+    seen?: MutationRecord[]
+  ) => {
     const text =
       target instanceof Element ? target.closest<HTMLElement>(SHORTENED) : null;
-    takeBack();
+    takeBack(seen);
     if (!text || text.title) return;
     if (
       text.scrollWidth <= text.clientWidth &&
@@ -54,16 +58,16 @@ function ScrollArea({
     // The browser shows the nearest title only, so this one would hide it.
     const around = text.parentElement?.closest<HTMLElement>("[title]")?.title;
     if (around?.includes(whole)) return;
-    const title = around ? `${whole}\n${around}` : whole;
-    text.title = title;
+    text.title = around ? `${whole}\n${around}` : whole;
     // The text can change while the pointer rests on it, and no event says so.
-    const watch = new MutationObserver(() => offerWholeText(text));
+    const watch = new MutationObserver((seen) => offerWholeText(text, seen));
     watch.observe(text, {
+      attributeFilter: ["title"],
       characterData: true,
       childList: true,
       subtree: true,
     });
-    offered.current = { text, title, watch };
+    offered.current = { text, watch };
   };
 
   return (
