@@ -362,7 +362,7 @@ function VisualLandingContent() {
                   rel="noopener noreferrer"
                   className="block text-primary hover:underline"
                 >
-                  Docs: multistate (state machine)
+                  multistate (state machine)
                 </a>
               </div>
             </Card>

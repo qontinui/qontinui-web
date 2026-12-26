@@ -2,6 +2,7 @@ import React from "react";
 import type { Metadata } from "next";
 import { Header } from "@/components/marketing/header";
 import { Footer } from "@/components/marketing/footer";
+import { COMPANY } from "../_landing/company";
 import "./marketing.css";
 
 // Card images come from `opengraph-image.tsx` / `twitter-image.tsx` beside
@@ -42,6 +43,14 @@ export default function MarketingLayout({
     "@context": "https://schema.org",
     "@type": "Organization",
     name: "Qontinui",
+    legalName: COMPANY.name,
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: COMPANY.street,
+      postalCode: COMPANY.postcode,
+      addressLocality: COMPANY.city,
+      addressCountry: COMPANY.countryCode,
+    },
     url: "https://qontinui.io",
     logo: "https://qontinui.io/q-logo.png",
     description:
@@ -60,7 +69,7 @@ export default function MarketingLayout({
           into a `<div hidden id="S:n">` staging container, so the HTML this
           route actually serves carried an EMPTY `<main>` (measured: 48 bytes
           of boundary markers) and the content appeared only after the
-          client-side reveal. On public marketing and docs pages that is the
+          client-side reveal. On public marketing pages that is the
           content that most wants to be in the first response. It also opened
           a window in which the page was in the DOM twice — the client copy
           plus the staged one — which is what broke 20 Playwright assertions

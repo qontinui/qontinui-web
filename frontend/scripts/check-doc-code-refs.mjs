@@ -2,8 +2,8 @@
 /**
  * Docs-to-code reference checker.
  *
- * Scans the developer docs (`docs/**`, `frontend/docs/**`,
- * `frontend/public/docs/**`, relative to the repo root) and reports, per
+ * Scans the developer docs (`docs/**`, `frontend/docs/**`, relative to the
+ * repo root) and reports, per
  * file:line, every reference the docs make to code that does not exist:
  *
  *   unresolved-module  an `@/…` import in a code fence that resolves to no
@@ -56,10 +56,10 @@ const FRONTEND = path.resolve(__dirname, "..");
 const REPO = path.resolve(FRONTEND, "..");
 const SRC = path.join(FRONTEND, "src");
 
-const DOC_ROOTS = ["docs", "frontend/docs", "frontend/public/docs"];
+const DOC_ROOTS = ["docs", "frontend/docs"];
 const PROSE_SYMBOL_DIRS = [
   "docs/architecture",
-  "frontend/public/docs/architecture",
+  "frontend/docs/architecture",
 ];
 const MODULE_EXTS = [".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs"];
 const CATEGORIES = [

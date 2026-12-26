@@ -10,7 +10,6 @@ import {
   MonitorSmartphone,
   Loader2,
 } from "lucide-react";
-import Link from "next/link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { runnerUnavailableSentence } from "@/lib/runner-release";
@@ -310,13 +309,7 @@ export default function DownloadPage() {
             <AlertDescription className="text-muted-foreground">
               <strong>First time installation:</strong> You may see security
               warnings because the app is not yet code-signed. We&apos;re
-              working on this!{" "}
-              <Link
-                href="/docs/runner/installation"
-                className="underline text-primary hover:text-primary/80"
-              >
-                See installation guide →
-              </Link>
+              working on this!
             </AlertDescription>
           </Alert>
         </div>
@@ -427,15 +420,6 @@ export default function DownloadPage() {
               </a>
             </div>
           </div>
-
-          <div className="mt-8 text-center">
-            <Link
-              href="/docs/runner/installation"
-              className="text-primary hover:text-primary/80 font-semibold underline"
-            >
-              → Detailed Installation Guide with Screenshots
-            </Link>
-          </div>
         </div>
       </section>
 
@@ -486,16 +470,8 @@ export default function DownloadPage() {
           <h2 className="text-2xl font-bold mb-4 text-foreground">
             Need Help?
           </h2>
-          <p className="text-muted-foreground mb-6">
-            Check out our documentation or report issues on GitHub
-          </p>
+          <p className="text-muted-foreground mb-6">Report issues on GitHub</p>
           <div className="flex gap-4 justify-center flex-wrap">
-            <Link
-              href="/docs/runner"
-              className="bg-primary hover:bg-primary/90 text-primary-foreground px-6 py-2 rounded-lg font-semibold transition-colors"
-            >
-              Documentation
-            </Link>
             <a
               href="https://github.com/qontinui/qontinui-runner/issues"
               className="bg-muted hover:bg-muted/80 text-foreground px-6 py-2 rounded-lg font-semibold transition-colors"
@@ -504,12 +480,6 @@ export default function DownloadPage() {
             >
               Report an Issue
             </a>
-            <Link
-              href="/docs/getting-started"
-              className="bg-muted hover:bg-muted/80 text-foreground px-6 py-2 rounded-lg font-semibold transition-colors"
-            >
-              Getting Started
-            </Link>
           </div>
         </div>
       </section>

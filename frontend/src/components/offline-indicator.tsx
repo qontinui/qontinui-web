@@ -55,9 +55,8 @@ export function OfflineIndicator() {
 
   return (
     <div
-      className={`fixed bottom-4 left-1/2 transform -translate-x-1/2 z-50 transition-all duration-300 ${
-        !isOnline ? "animate-pulse" : ""
-      }`}
+      role="alert"
+      className="fixed bottom-4 left-1/2 transform -translate-x-1/2 z-50"
     >
       <div
         className={`flex items-center gap-2 px-4 py-2 rounded-lg shadow-lg ${
