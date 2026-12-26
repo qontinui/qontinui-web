@@ -54,6 +54,7 @@ from app.crud.work_artifact import (
     _keyset_cut,
     _org_scope,
     sql_predicate,
+    without_body,
 )
 from app.models.work_artifact import (
     FOLLOWUP_COMMIT_PATTERN,
@@ -650,6 +651,7 @@ async def match_followups(
     rows = (
         await db.execute(
             select(WorkArtifactEdge, WorkArtifact)
+            .options(without_body())
             .join(WorkArtifact, WorkArtifact.id == WorkArtifactEdge.from_id)
             .where(scope, matchable, on_paths)
             .order_by(WorkArtifactEdge.created_at.asc(), WorkArtifactEdge.id.asc())
