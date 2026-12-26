@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import random
 import secrets
 import time
 
 import pytest
 
-from app.services.memory_redaction import redact_text
+from app.services.memory_redaction import redact_text, redact_texts_off_loop
 
 # Built from parts: a secret scanner reads a whole PEM marker in this file as a
 # real key, even around a placeholder.
@@ -363,6 +366,10 @@ def test_an_empty_password_is_not_a_redaction() -> None:
         "Server=db.internal;Password={pw};Pooling=1",
         "Server=db.internal;Pwd={pw};Pooling=1",
         "api_key: {pw}",
+        "Server=d;Password=ab1;P=1",
+        "secret = eyJ{pw}.{pw}",
+        "Authorization: Bearer {pw}",
+        '{{"token": "Bearer {pw}"}}',
     ],
 )
 def test_redacting_twice_changes_nothing(template: str) -> None:
@@ -420,7 +427,7 @@ def test_urls_without_credentials_are_untouched(text: str) -> None:
         ("api-key={s}", f"api-key={_KEYED}", {"keyed_secret": 1}),
         ("apikey:{s}", f"apikey:{_KEYED}", {"keyed_secret": 1}),
         ("Password : {s}", f"Password : {_KEYED}", {"keyed_secret": 1}),
-        ("secret = {jwt}", f"secret = {_KEYED}", {"jwt": 1, "keyed_secret": 1}),
+        ("secret = {jwt}", "secret = [REDACTED:jwt]", {"jwt": 1}),
         (
             "token: https://api.internal/x?access_token={s}",
             f"token: {_KEYED}",
@@ -469,6 +476,34 @@ def test_existing_behaviour_is_byte_identical(
         ("", ";pwd={"),
         ("", ';pwd=\\"'),
         ("a://a:", "@token "),
+        ("", 'a://a:b"}'),
+        ("", '","'),
+        ("", "\\"),
+        ("", "postgres://a/"),
+        ("", '"a://a:b","'),
+        ("", '"?pwd=a",'),
+        ("", '"token=abcdefgh",'),
+        ("", "pwd='"),
+        ("", "pwd={}} "),
+        ("", '"password":"'),
+        ("", '"password":\\"'),
+        ("", '"password":\\\\\\"a\' '),
+        ("", "A_"),
+        ("", "A_TOKEN="),
+        ("", '"A_TOKEN=abcdefgh",'),
+        ("", 'A_TOKEN="abcdefgh '),
+        ("", "a_token='abcdefgh;"),
+        ("", "a_token=abcdefg1("),
+        ("", '"pwd:abcdefgh",'),
+        ("", "host=a "),
+        ("", "pwd=a host=a "),
+        ("", "?a_token="),
+        ("", "&key=aaaaaaaaaaaaaaaaaaaaaaa"),
+        ("", "a://aaaaaaaaaaaaaaaaaaaa1"),
+        ("", "Bearer "),
+        ("Bearer", " "),
+        ("", "sk-ant-"),
+        ("token=", "[REDACTED:jwt]"),
     ],
 )
 def test_redaction_is_linear_on_a_pathological_run(head: str, unit: str) -> None:
@@ -478,3 +513,387 @@ def test_redaction_is_linear_on_a_pathological_run(head: str, unit: str) -> None
     started = time.perf_counter()
     redact_text(text)
     assert time.perf_counter() - started < 5
+
+
+# ---------------------------------------------------------------------------
+# Where a value ends
+# ---------------------------------------------------------------------------
+
+
+def _random_password(rng: random.Random, length: int = 14) -> str:
+    """Punctuation, with a recognisable part at each end."""
+    middle = "".join(rng.choice("\"'`,:;{}[]()@/\\&=#?!%$ab19") for _ in range(length))
+    return f"a{rng.getrandbits(32):08x}{middle}z{rng.getrandbits(32):08x}"
+
+
+def _parts(password: str) -> tuple[str, str]:
+    return password[:9], password[-9:]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"url":"http://localhost:8000/x","n":1,"email":"a@example.com"}',
+        "{'repo':'https://github.com','o':'b@example.com'}",
+        r'{"b":"{\"url\":\"http://localhost:8000/x\",\"email\":\"a@example.com\"}"}',
+        '{"urls":[["http://localhost:8000/x"],["b"]],"email":"a@example.com"}',
+        '{"http://localhost:8000":{"email":"a@example.com"}}',
+        '{"log":"see-http://localhost:8000/x","email":"a@example.com"}',
+        "{`url`:`http://localhost:8000/x`,`email`:`a@example.com`}",
+        '{"url":"http://localhost:${PORT}/x","email":"a@example.com"}',
+        '{"url":"http://localhost:<port>","email":"a@example.com"}',
+        '{"url":"http://[::1]:8000/x","email":"a@example.com"}',
+    ],
+)
+def test_compact_json_after_a_url_is_kept(text: str) -> None:
+    result = redact_text(text)
+    assert result.text == text
+    assert result.counts == {}
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        '{{"log":"token={pw}","result":"kept"}}',
+        '{{"log":"https://h/x?password={pw}","result":"kept"}}',
+        '{{"log":"S=d;Pwd={pw}","result":"kept"}}',
+        '{{"log":"Pwd={pw}","result":"kept"}}',
+        '{{"log":"postgresql://app:{pw}@h/x","result":"kept"}}',
+        '{{"log":"DB_TOKEN={pw}","result":"kept"}}',
+    ],
+)
+def test_compact_json_after_a_password_is_kept(template: str) -> None:
+    password = secrets.token_hex(12)
+    result = redact_text(template.format(pw=password)).text
+    assert password not in result
+    assert result.endswith('","result":"kept"}')
+
+
+@pytest.mark.parametrize("context", ["{url}", '{{"d":"{url}"}}', "'{url}'"])
+@pytest.mark.parametrize(
+    "middle",
+    ['"', '",', '"}', '":', "',", '","', '"}}', '",1,', '"]', "`,"],
+)
+def test_a_password_holding_a_quote_is_hidden_whole(context: str, middle: str) -> None:
+    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    url = f"postgresql://u:{first}{middle}{last}@h"
+    result = redact_text(context.format(url=url)).text
+    assert first not in result
+    assert last not in result
+
+
+def test_an_at_sign_before_a_quote_does_not_end_the_password() -> None:
+    """A host holds no quote, so that `@` was inside the password."""
+    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    result = redact_text(f'{{"d":"x://u:{first}@{last}"{last}","{last}@h"}}').text
+    assert first not in result
+    assert last not in result
+
+
+@pytest.mark.parametrize(
+    "template",
+    ['postgresql://"$U":{pw}@h/x', '"postgresql://"+u+":{pw}@h"'],
+)
+def test_a_password_after_a_quoted_or_joined_user_is_hidden(template: str) -> None:
+    password = secrets.token_hex(12)
+    assert password not in redact_text(template.format(pw=password)).text
+
+
+def test_a_lone_password_rule_leaves_a_connection_string_alone() -> None:
+    password = secrets.token_hex(12)
+    result = redact_text(f"Pwd={password};Server=db.internal")
+    assert result.text == f"Pwd={_PARAM};Server=db.internal"
+    assert result.counts == {"password_param": 1}
+
+
+def test_a_database_user_may_hold_a_slash() -> None:
+    password = secrets.token_hex(12)
+    result = redact_text(f"postgresql://corp/app:{password}@h/x")
+    assert result.text == f"postgresql://corp/app:{_USERINFO}@h/x"
+    # In `http` the slash ends the host, so nothing here is a password.
+    path = "http://h/a:b@c"
+    assert redact_text(path).text == path
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "x://u:{pw}@h/p",
+        "token={pw}",
+        "https://h/x?password={pw}",
+        "S=d;Pwd={pw}",
+        "Pwd={pw}",
+    ],
+)
+def test_no_part_of_a_password_in_json_survives(value: str) -> None:
+    rng = random.Random(20261226)
+    for _ in range(1500):
+        password = _random_password(rng)
+        if "Pwd=" in value:
+            # Unquoted, a connection-string value ends at its `;`.
+            password = password.replace(";", ".")
+        inner = json.dumps(
+            {"d": value.replace("{pw}", password), "n": 1}, separators=(",", ":")
+        )
+        for text in (inner, json.dumps({"body": inner, "n": 2})):
+            result = redact_text(text).text
+            for part in _parts(password):
+                assert part not in result, text
+
+
+def test_a_raw_quote_and_a_whole_json_tail_are_a_known_limit() -> None:
+    """Nothing in this text tells the password's end from the JSON after it."""
+    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    result = redact_text(f'{{"d":"x://u:{first}@{first}":{{{last}@h"}}').text
+    assert result == f'{{"d":"x://u:{_USERINFO}@{first}":{{{last}@h"}}'
+
+
+# ---------------------------------------------------------------------------
+# A marker counts once
+# ---------------------------------------------------------------------------
+
+
+def test_a_second_pass_never_shows_what_the_first_hid() -> None:
+    rng = random.Random(20261226)
+    shapes = [
+        "x://u:{pw}@h ",
+        "token={pw} ",
+        "S=d;Pwd={pw};P=1 ",
+        "?password={pw}&x=1 ",
+        '{{"password":"{pw}"}} ',
+    ]
+    for _ in range(3000):
+        password = secrets.token_hex(12)
+        text = "".join(
+            rng.choice(shapes).format(pw=password) for _ in range(rng.randint(1, 4))
+        )
+        once = redact_text(text)
+        assert password not in once.text
+        twice = redact_text(once.text)
+        assert password not in twice.text
+        assert twice.text == once.text, text
+
+
+def test_text_after_an_earlier_marker_is_still_hidden() -> None:
+    """It may be the rest of the secret the earlier sweep found."""
+    result = redact_text(f"secret = {_jwt()}/rest")
+    assert result.text == f"secret = {_KEYED}"
+
+
+# ---------------------------------------------------------------------------
+# The constants
+# ---------------------------------------------------------------------------
+
+
+def test_a_keyed_value_needs_eight_characters() -> None:
+    assert redact_text("token = abcdefg").text == "token = abcdefg"
+    assert redact_text("token = abcdefgh").text == f"token = {_KEYED}"
+
+
+def test_a_jwt_header_needs_twenty_characters() -> None:
+    short, enough = f"eyJ{'a' * 19}.b", f"eyJ{'a' * 20}.b"
+    assert redact_text(short).text == short
+    assert redact_text(enough).text == "[REDACTED:jwt]"
+
+
+@pytest.mark.parametrize("text", ["xpassword=ab1;a=1", "-password=ab1;a=1"])
+def test_a_password_key_starts_its_name(text: str) -> None:
+    assert redact_text(text).text == text
+    assert redact_text(text[1:]).text == f"password={_PARAM};a=1"
+
+
+# ---------------------------------------------------------------------------
+# Connection-string values
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "S=d;Pwd={{" + "x}}}}" * 5 + ";{pw}}};P=1",
+        "S=d;Pwd={{" + "x}}}}" * 50 + ";{pw}}};P=1",
+        "S=d;Pwd={{" + "x;" * 150 + "{pw}}};P=1",
+        r"S=d;Pwd='x\';{pw}';P=1",
+        r"{{'dsn': 'S=d;Pwd=\'x;{pw}\';P=1'}}",
+        r'{{"dsn":"S=d;Pwd=\"x\"\";{pw}\";P=1"}}',
+        "pwd=\"x'y;z';{pw}\";S=d",
+        'S=d;Pwd="x;{pw}\\";P=1',
+        "S=d;Pwd=x {pw};P=1",
+        "Pwd={pw} ;Server=d",
+    ],
+    ids=[
+        "5-doubled-braces",
+        "50-doubled-braces",
+        "300-characters",
+        "escaped-quote",
+        "escaped-single-quotes",
+        "escaped-doubled-quote",
+        "string-in-string",
+        "last-is-backslash",
+        "space",
+        "space-before-semicolon",
+    ],
+)
+def test_an_awkward_connection_string_password_is_hidden(template: str) -> None:
+    password = secrets.token_hex(3)
+    result = redact_text(template.format(pw=password)).text
+    assert password not in result
+    # The rest of the string is kept.
+    assert "P=1" in result or "S=d" in result or "Server=d" in result
+
+
+# ---------------------------------------------------------------------------
+# Values named or shaped as secrets: one case per decision
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        '{{"password":"{pw}"}}',
+        '{{"api_key": "{pw}"}}',
+        "'token': '{pw}'",
+        '{{"db_password": "{pw}", "n": 1}}',
+        r'{{"body":"{{\"password\":\"{pw}\"}}"}}',
+        '{{"password":"{pw} {pw}"}}',
+        '{{"password":"{pw}',
+    ],
+)
+def test_a_quoted_key_hides_its_value(template: str) -> None:
+    password = secrets.token_hex(12)
+    result = redact_text(template.format(pw=password))
+    assert password not in result.text
+    assert result.counts == {"keyed_secret": 1}
+
+
+def test_a_quoted_password_key_hides_a_short_value() -> None:
+    assert redact_text('{"password":"ab1","n":1}').text == (
+        f'{{"password":"{_KEYED}","n":1}}'
+    )
+    # The other names are ordinary words too.
+    assert redact_text('{"token":"ab1"}').text == '{"token":"ab1"}'
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_a_quote_inside_a_quoted_value_does_not_end_it(depth: int) -> None:
+    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    for middle in ('"', '\\"', '","', "\\", '\\\\"'):
+        text = json.dumps({"password": f"{first}{middle}{last}", "n": "kept"})
+        for _ in range(depth - 1):
+            text = json.dumps({"body": text})
+        result = redact_text(text).text
+        assert first not in result
+        assert last not in result
+        assert "kept" in result
+
+
+@pytest.mark.parametrize(
+    ("template", "marker"),
+    [
+        ("https://{t}@github.com/o/r.git", _USERINFO),
+        ("https://{t}:@github.com/o/r.git", _USERINFO),
+        ("https://h/x?access_token={t}&n=1", _KEYED),
+        ("https://h/x?X-Amz-Signature={t}&n=1", _KEYED),
+        ("https://h/x?sig={t}", _KEYED),
+        ("https://h/x?key={t}", _KEYED),
+        ("host=db user=app password={t} dbname=x", _PARAM),
+        ("password={t} host=db", _PARAM),
+        ("Pwd={t}", _KEYED),
+        ("passwd: {t}", _KEYED),
+        ("DB_PASSWORD={t}", _KEYED),
+        ("AWS_SECRET_ACCESS_KEY={t}", _KEYED),
+        ('export GITHUB_TOKEN="{t}"', _KEYED),
+        ("auth_token = '{t}'", _KEYED),
+        ("auth_token = {t}", _KEYED),
+        ("Authorization: Bearer {t}", "[REDACTED:bearer_token]"),
+        ("Authorization: Basic {t}==", "[REDACTED:bearer_token]"),
+    ],
+)
+def test_a_covered_shape_is_hidden(template: str, marker: str) -> None:
+    token = f"a1{secrets.token_hex(16)}"
+    result = redact_text(template.format(t=token))
+    assert token not in result.text
+    assert marker in result.text
+    assert redact_text(result.text).text == result.text
+
+
+def test_a_short_password_in_a_keyword_dsn_is_hidden() -> None:
+    result = redact_text("host=db user=app password=ab1 dbname=x")
+    assert result.text == f"host=db user=app password={_PARAM} dbname=x"
+
+
+@pytest.mark.parametrize("separator", [";", "&", "|", ")", "<"])
+def test_an_environment_value_is_hidden_past_a_separator(separator: str) -> None:
+    first, last = secrets.token_hex(6), secrets.token_hex(3)
+    for text in (
+        f"DB_PASSWORD={first}{separator}{last}",
+        f'DB_PASSWORD="{first}{separator} {last}"',
+    ):
+        result = redact_text(text).text
+        assert first not in result
+        assert last not in result
+
+
+@pytest.mark.parametrize(
+    ("prefix", "length"),
+    [
+        ("ghp_", 36),
+        ("github_pat_", 40),
+        ("glpat-", 20),
+        ("xoxb-", 24),
+        ("sk-ant-", 40),
+        ("sk-proj-", 40),
+        ("sk_live_", 24),
+        ("AIza", 35),
+        ("npm_", 36),
+        ("pypi-", 40),
+        ("ASIA", 16),
+    ],
+)
+def test_a_provider_token_is_hidden(prefix: str, length: int) -> None:
+    token = prefix + secrets.token_hex(32).upper()[:length]
+    result = redact_text(f"it was {token} here")
+    assert result.text == "it was [REDACTED:provider_token] here"
+    assert result.counts == {"provider_token": 1}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("app:hunter2x1@db.internal", id="no-scheme-reads-as-ssh"),
+        pytest.param("Pwd=ab1", id="lone-short-password-is-mostly-a-placeholder"),
+        pytest.param("x://app:ab1 cd2@h/x", id="a-space-is-where-prose-starts"),
+        pytest.param("auth_token = get_token", id="no-digit-reads-as-code"),
+        pytest.param("auth_token = get_token1(request)", id="a-call-is-code"),
+        pytest.param("https://h/x?key=ordinary-word", id="key-is-a-word"),
+        pytest.param("a basic understanding", id="basic-is-a-word"),
+        pytest.param("PWD=/home/app/project", id="a-path"),
+        pytest.param("DB_PASSWORD=$OTHER_SECRET", id="a-variable"),
+        pytest.param('{"password": "<password>"}', id="a-placeholder"),
+        pytest.param('{"password": "string"}', id="a-type-name"),
+        pytest.param('{"token": "${GITHUB_TOKEN}"}', id="a-shell-variable"),
+    ],
+)
+def test_a_declined_shape_is_untouched(text: str) -> None:
+    result = redact_text(text)
+    assert result.text == text
+    assert result.counts == {}
+
+
+# ---------------------------------------------------------------------------
+# Off the event loop
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_event_loop_answers_while_a_batch_is_redacted() -> None:
+    unit = ";pwd={"
+    batch = [unit * (8_192 // len(unit))] * 100
+    pass_ = asyncio.create_task(redact_texts_off_loop(batch))
+    ticks = 0
+    while not pass_.done():
+        await asyncio.sleep(0.005)
+        ticks += 1
+    assert len(await pass_) == 100
+    # Run on the loop itself, the pass would finish within the first tick.
+    assert ticks >= 5

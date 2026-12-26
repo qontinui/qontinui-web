@@ -182,7 +182,11 @@ from app.services.coord_jwks import (
     describe_token_rejection,
     jwks_failure_log_fields,
 )
-from app.services.memory_redaction import log_redactions, redact_text
+from app.services.memory_redaction import (
+    log_redactions,
+    merge_counts,
+    redact_texts_off_loop,
+)
 from app.services.memory_retrieval import rrf_fuse
 from app.services.memory_vectors import EMBEDDING_MODEL_TAG
 
@@ -1116,18 +1120,13 @@ async def _write_records(
     """
 
     # 1. Redact (server-side pass; log counts only, never the secrets).
-    redaction_counts: dict[str, int] = {}
-    titles: list[str] = []
-    contents: list[str] = []
-    for rec in payload.records:
-        rt = redact_text(rec.title)
-        rc = redact_text(rec.content)
-        titles.append(rt.text)
-        contents.append(rc.text)
-        for counts in (rt.counts, rc.counts):
-            for cls, n in counts.items():
-                redaction_counts[cls] = redaction_counts.get(cls, 0) + n
-    log_redactions("memory_write", redaction_counts)
+    redacted = await redact_texts_off_loop(
+        [rec.title for rec in payload.records]
+        + [rec.content for rec in payload.records]
+    )
+    titles = [r.text for r in redacted[: len(payload.records)]]
+    contents = [r.text for r in redacted[len(payload.records) :]]
+    log_redactions("memory_write", merge_counts(redacted))
 
     # 2. Hash the stored (post-redaction) contents.
     hashes = [_content_hash(c) for c in contents]
@@ -2022,13 +2021,8 @@ async def supersede_record(
     )
     _require_agent_scope_ref(successor_scope, successor_scope_ref)
 
-    rt = redact_text(payload.title)
-    rc = redact_text(payload.content)
-    combined = {
-        cls: rt.counts.get(cls, 0) + rc.counts.get(cls, 0)
-        for cls in {*rt.counts, *rc.counts}
-    }
-    log_redactions("memory_supersede", combined)
+    rt, rc = await redact_texts_off_loop([payload.title, payload.content])
+    log_redactions("memory_supersede", merge_counts([rt, rc]))
 
     content_hash = _content_hash(rc.text)
 

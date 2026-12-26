@@ -1414,6 +1414,50 @@ class TestStorageEffects:
         assert "[REDACTED:url_userinfo]" in stored
         assert "@db.internal:5432/app" in stored
 
+    def test_json_after_a_url_is_stored_unchanged(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        contents = [
+            '{"url":"http://localhost:8000/x","n":1,"email":"a@example.com"}',
+            "{'repo':'https://github.com','o':'b@example.com'}",
+        ]
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(content) for content in contents]},
+        )
+        for record, content in zip(write.json()["records"], contents, strict=True):
+            stored = _scalar(
+                db,
+                "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+                m=record["memory_id"],
+            )
+            assert stored == content
+
+    def test_secret_shapes_are_redacted_before_storage(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        password = secrets.token_hex(12)
+        contents = [
+            f'Server=d;Pwd="x;{password}\\";P=1',
+            f'{{"password": "{password}"}}',
+            f"DB_PASSWORD={password}",
+            f"it was ghp_{password}{password}",
+        ]
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(content) for content in contents]},
+        )
+        records = write.json()["records"]
+        assert len(records) == len(contents)
+        for record in records:
+            stored = _scalar(
+                db,
+                "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+                m=record["memory_id"],
+            )
+            assert password not in stored
+            assert "[REDACTED:" in stored
+
     def test_supersede_redacts_before_storage(
         self, mc: MemoryClient, db: AsyncEngine
     ) -> None:
