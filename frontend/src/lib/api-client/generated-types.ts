@@ -6366,7 +6366,7 @@ export interface paths {
         };
         /**
          * List Connections
-         * @description Return the device-connection audit log for the current user.
+         * @description Return one page of the current user's device-connection audit log.
          */
         get: operations["api_v1_devices_connections_get"];
         put?: never;
@@ -36068,6 +36068,18 @@ export interface components {
          * @enum {string}
          */
         DetectionStrategyType: "edge_based" | "contour_based" | "color_segmentation" | "flood_fill" | "gradient_based" | "template_match" | "fixed_size";
+        /**
+         * DeviceConnectionHistoryResponse
+         * @description One page of the device connections audit log.
+         *
+         *     ``total`` counts every row matching the filters, not the rows in the page.
+         */
+        DeviceConnectionHistoryResponse: {
+            /** Connections */
+            connections: components["schemas"]["DeviceConnectionResponse"][];
+            /** Total */
+            total: number;
+        };
         /**
          * DeviceConnectionResponse
          * @description Slim response shape for one row in the device connections audit log.
@@ -73131,7 +73143,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeviceConnectionResponse"][];
+                    "application/json": components["schemas"]["DeviceConnectionHistoryResponse"];
                 };
             };
             /** @description Validation Error */

@@ -143,6 +143,19 @@ export function holdsActiveMachineKey(
 }
 
 /**
+ * The held machine key is past its expiry. Renewal slides the expiry forward,
+ * so a key that got here was not renewed and can no longer be used to renew.
+ */
+export function isMachineKeyExpired(
+  overview: DeviceCredentialOverviewRow | undefined,
+  now: number
+): boolean {
+  if (!overview || !holdsActiveMachineKey(overview)) return false;
+  const { expires_at } = overview.machine_key;
+  return expires_at !== null && Date.parse(expires_at) <= now;
+}
+
+/**
  * A pending authorization is shown only while it has not lapsed. An
  * unparseable timestamp is treated as still pending — the server said one
  * exists, and hiding it would hide the only record of the click.

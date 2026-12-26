@@ -16,6 +16,7 @@
  * 3. Revoke goes through a confirmation and calls the revoke route for that
  *    device; its copy says "renews automatically until revoked".
  * 4. An absent overview row reads the machine key as UNKNOWN, not "none".
+ * 5. A key past its expiry reads expired, never "held — renews automatically".
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -47,9 +48,6 @@ vi.mock("@/lib/api/device_credentials", () => ({
   revokeDeviceMachineCredential: (...a: unknown[]) => revokeMock(...a),
 }));
 
-vi.mock("@/hooks/useRealtimeConnections", () => ({
-  useRealtimeConnections: () => ({ runners: [] }),
-}));
 vi.mock("@/hooks/useRunners", async () => {
   const actual =
     await vi.importActual<typeof import("@/hooks/useRunners")>(
@@ -460,5 +458,67 @@ describe("RegisteredDevicesList credential panel", () => {
     expect(
       await within(panel).findByTestId("device-authenticate-button")
     ).toBeInTheDocument();
+  });
+
+  it("reads an expired machine key as expired and offers Authenticate, even while live", async () => {
+    statusRows = new Map([
+      [
+        "box-a",
+        statusRow(
+          DEVICE_A,
+          "box-a",
+          { ok: true, posture: "live" },
+          new Date().toISOString()
+        ),
+      ],
+    ]);
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({
+      devices: [
+        overviewRow(DEVICE_A, {
+          machine_key: {
+            present: true,
+            expires_at: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+            revoked_at: null,
+          },
+        }),
+      ],
+    });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    const key = within(panel).getByTestId("device-machine-key");
+    await waitFor(() =>
+      expect(key).toHaveAttribute("data-machine-key-state", "expired")
+    );
+    expect(key).toHaveTextContent(
+      /Machine key: expired .+ — this runner can no longer renew itself; authenticate it again/
+    );
+    expect(key).not.toHaveTextContent(/renews automatically|expires expired/);
+    expect(
+      within(panel).getByTestId("device-authenticate-button")
+    ).toBeInTheDocument();
+  });
+
+  it("says a past authorization lapsed, not that it is pending", async () => {
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({
+      devices: [
+        overviewRow(DEVICE_A, {
+          pending_redeem: {
+            expires_at: new Date(Date.now() - 20 * 60_000).toISOString(),
+          },
+        }),
+      ],
+    });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    expect(
+      await within(panel).findByTestId("device-authenticate-lapsed")
+    ).toHaveTextContent(/^Authorization lapsed .*20/);
+    expect(
+      within(panel).queryByTestId("device-authenticate-pending")
+    ).toBeNull();
   });
 });

@@ -14,7 +14,8 @@ import { ArrowLeft, Monitor, History, KeyRound } from "lucide-react";
 import { RegisteredDevicesList } from "@/components/runners/RegisteredDevicesList";
 import { ConnectionHistoryTable } from "@/components/runners/ConnectionHistoryTable";
 import { PairCodeMintCard } from "@/components/server-runners/PairCodeMintCard";
-import { useRealtimeConnections } from "@/hooks/useRealtimeConnections";
+import { useRegisteredDevices } from "@/hooks/useRunners";
+import { isReachable } from "@/lib/runners/reachability";
 
 export default function RunnersPage() {
   const discoveredSpec = useDiscoveredSpec("runners");
@@ -25,13 +26,14 @@ export default function RunnersPage() {
   const [activeTab, setActiveTab] = useState("devices");
   const [showOnlyOnline, setShowOnlyOnline] = useState(false);
 
-  const { runners: onlineRunners } = useRealtimeConnections();
+  // The same query the device cards render, so the counts match the badges.
+  const { data: devices } = useRegisteredDevices();
 
   const handleBackToDashboard = () => {
     router.push("/build/workflows");
   };
 
-  const onlineCount = onlineRunners?.length || 0;
+  const onlineCount = devices?.filter(isReachable).length ?? 0;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-surface-canvas via-surface-raised to-surface-canvas text-white">
