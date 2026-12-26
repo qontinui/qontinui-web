@@ -175,6 +175,9 @@ No query analysis or slow query logging
 **Recommendation:**
 
 **1. Add Query Timing Middleware**
+
+This middleware is implemented and is documented in `backend/app/middleware/DATABASE_TIMING_README.md`.
+
 ```python
 # backend/app/middleware/database_timing.py
 import time
