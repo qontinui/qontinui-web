@@ -93551,11 +93551,10 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "detail": {
-                     *         "current_version": 6,
-                     *         "expected_version": 5,
-                     *         "message": "Version conflict: project was modified"
-                     *       }
+                     *       "current_version": 6,
+                     *       "error": "CONFLICT",
+                     *       "expected_version": 5,
+                     *       "message": "Version conflict: project was modified"
                      *     }
                      */
                     "application/json": unknown;

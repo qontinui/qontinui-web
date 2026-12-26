@@ -367,11 +367,10 @@ _LOCKED_RESPONSE: dict[str, Any] = {
             "content": {
                 "application/json": {
                     "example": {
-                        "detail": {
-                            "message": "Version conflict: project was modified",
-                            "expected_version": 5,
-                            "current_version": 6,
-                        }
+                        "error": "CONFLICT",
+                        "message": "Version conflict: project was modified",
+                        "expected_version": 5,
+                        "current_version": 6,
                     }
                 }
             },
@@ -472,7 +471,7 @@ async def update_existing_project(
         )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update project: {str(e)}",
+            detail="Failed to update project",
         )
 
 
