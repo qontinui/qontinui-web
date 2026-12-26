@@ -425,11 +425,8 @@ class _PubSub:
     async def subscribe(self, channel: str) -> None:
         self._channel = channel
 
-    async def unsubscribe(self, channel: str) -> None:
+    async def aclose(self) -> None:
         self._channel = None
-
-    async def close(self) -> None:
-        return None
 
     async def listen(self) -> AsyncIterator[dict[str, Any]]:
         for channel, data in list(self._redis.published):

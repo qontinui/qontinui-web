@@ -13,6 +13,7 @@ import structlog
 from fastapi import WebSocket
 from redis import asyncio as aioredis
 
+from app.core.redis_pubsub import release_pubsub
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
@@ -245,8 +246,7 @@ class ChatRelayService:
                 error=str(e),
             )
         finally:
-            await pubsub.unsubscribe(channel)
-            await pubsub.close()
+            await release_pubsub(pubsub)
 
     async def _listen_for_responses(
         self, runner_id: str, mobile_websocket: WebSocket, listener_key: str
@@ -301,5 +301,4 @@ class ChatRelayService:
                 error=str(e),
             )
         finally:
-            await pubsub.unsubscribe(channel)
-            await pubsub.close()
+            await release_pubsub(pubsub)

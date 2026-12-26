@@ -37,6 +37,7 @@ import structlog
 from fastapi import WebSocket
 from redis import asyncio as aioredis
 
+from app.core.redis_pubsub import release_pubsub
 from app.services.runner.chat_relay import ChatRelayService
 from app.services.runner.command_relay import CommandRelayService
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
@@ -192,7 +193,7 @@ class RunnerWebSocketManager:
         # registration: ``save_connection_state`` / ``_save_user_runner_mapping``
         # issue pooled commands, and — critically — the inbound listener runs
         # ``pubsub.subscribe`` and holds a pooled connection until the task is
-        # cancelled and its ``finally`` runs ``pubsub.close()``.
+        # cancelled and its ``finally`` runs ``release_pubsub()``.
         #
         # The three runner-direction channels (commands / chat / terminal) are
         # multiplexed onto a SINGLE shared pubsub connection per runner via
@@ -274,7 +275,11 @@ class RunnerWebSocketManager:
         """
         pubsub = self._redis.pubsub()
         channels = list(self._inbound_channels(rid).keys())
-        await pubsub.subscribe(*channels)
+        try:
+            await pubsub.subscribe(*channels)
+        except BaseException:
+            await release_pubsub(pubsub)
+            raise
         task = asyncio.create_task(self._run_inbound_listener(rid, pubsub, send_fn))
         self._inbound_listeners[rid] = (pubsub, task)
         logger.info(
@@ -324,22 +329,8 @@ class RunnerWebSocketManager:
             )
         finally:
             # The connection is also closed by ``_stop_inbound_listener`` on the
-            # cancel path; closing twice is harmless. Shield so a cancellation
-            # delivered while we are mid-cleanup does not skip the close and leak
-            # the pooled connection.
-            await self._close_pubsub(pubsub)
-
-    @staticmethod
-    async def _close_pubsub(pubsub: Any) -> None:
-        """Unsubscribe + close a pubsub, tolerant of cancellation and errors."""
-        try:
-            await asyncio.shield(pubsub.unsubscribe())
-        except Exception:  # noqa: BLE001 - best effort cleanup
-            pass
-        try:
-            await asyncio.shield(pubsub.close())
-        except Exception:  # noqa: BLE001 - best effort cleanup
-            pass
+            # cancel path; closing twice is harmless.
+            await release_pubsub(pubsub)
 
     async def _stop_inbound_listener(self, rid: str) -> None:
         """Cancel the shared inbound listener and close its pubsub.
@@ -364,13 +355,13 @@ class RunnerWebSocketManager:
                 runner_id=rid,
                 error=str(exc),
             )
-        await self._close_pubsub(pubsub)
+        await release_pubsub(pubsub)
 
     async def _rollback_partial_registration(self, rid: str) -> None:
         """Tear down resources acquired by a ``register`` that failed midway.
 
         Cancels the shared inbound listener task (so its ``finally`` runs
-        ``pubsub.close()`` and the single pubsub connection returns to the
+        ``release_pubsub()`` and the single pubsub connection returns to the
         pool), drops the in-memory registry entry and send lock, and best-effort
         clears the Redis connection state. Each step is independently guarded so
         one failing teardown never masks another — the goal is to leak nothing

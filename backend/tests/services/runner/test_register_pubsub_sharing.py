@@ -27,6 +27,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.services import runner_websocket_manager
 from app.services.runner_websocket_manager import RunnerWebSocketManager
 
 pytestmark = pytest.mark.asyncio
@@ -38,16 +39,12 @@ class _FakePubSub:
     def __init__(self, queue: asyncio.Queue[dict[str, Any]]) -> None:
         self._queue = queue
         self.subscribed: list[str] = []
-        self.unsubscribed_called = False
         self.closed = False
 
     async def subscribe(self, *channels: str) -> None:
         self.subscribed.extend(channels)
 
-    async def unsubscribe(self, *channels: str) -> None:  # noqa: ARG002
-        self.unsubscribed_called = True
-
-    async def close(self) -> None:
+    async def aclose(self) -> None:
         self.closed = True
 
     async def listen(self):
@@ -122,7 +119,7 @@ async def test_unregister_cancels_and_closes_shared_pubsub() -> None:
     await manager.unregister(runner_id)
     # Listener entry gone immediately; the task is cancelled.
     assert runner_id not in manager._inbound_listeners  # type: ignore[attr-defined]
-    # Await the cancelled task so its ``finally`` runs pubsub.close(). The
+    # Await the cancelled task so its ``finally`` runs pubsub.aclose(). The
     # listener swallows CancelledError (logs + cleans up), so awaiting it
     # completes normally rather than re-raising.
     try:
@@ -130,7 +127,6 @@ async def test_unregister_cancels_and_closes_shared_pubsub() -> None:
     except asyncio.CancelledError:
         pass
     assert created[0].closed is True
-    assert created[0].unsubscribed_called is True
 
 
 @pytest.mark.parametrize("channel_kind", ["commands", "chat", "terminal"])
@@ -161,8 +157,23 @@ async def test_inbound_listener_forwards_any_channel(channel_kind: str) -> None:
         await manager.unregister(runner_id)
 
 
-async def test_rollback_on_register_failure_closes_pubsub() -> None:
+async def _refused(*_channels: str) -> None:
+    raise RuntimeError("Too many connections")
+
+
+async def _hangs(*_channels: str) -> None:
+    await asyncio.Event().wait()
+
+
+@pytest.mark.parametrize(
+    ("subscribe", "error"), [(_refused, RuntimeError), (_hangs, TimeoutError)]
+)
+async def test_rollback_on_register_failure_closes_pubsub(
+    subscribe: Any, error: type[Exception], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """If a post-listener step fails, the shared pubsub is torn down (no leak)."""
+    # The register deadline cancels a subscribe that hangs.
+    monkeypatch.setattr(runner_websocket_manager, "LOCKED_REDIS_TIMEOUT_SECONDS", 0.1)
     manager, created, redis = _make_manager()
     runner_id = str(uuid4())
     ws = MagicMock()
@@ -175,14 +186,15 @@ async def test_rollback_on_register_failure_closes_pubsub() -> None:
 
     def _boom_pubsub() -> _FakePubSub:
         ps = original_pubsub()
-        ps.subscribe = AsyncMock(side_effect=RuntimeError("Too many connections"))
+        ps.subscribe = AsyncMock(side_effect=subscribe)
         return ps
 
     redis.pubsub = MagicMock(side_effect=_boom_pubsub)
 
-    with pytest.raises(RuntimeError, match="Too many connections"):
+    with pytest.raises(error):
         await manager.register(runner_id, ws, uuid4())
 
+    assert [pubsub.closed for pubsub in created] == [True]
     # Nothing left registered after the all-or-nothing rollback.
     assert runner_id not in manager._inbound_listeners  # type: ignore[attr-defined]
     assert manager.is_connected(runner_id) is False

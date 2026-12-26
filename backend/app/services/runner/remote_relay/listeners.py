@@ -17,6 +17,7 @@ from typing import Any
 
 import structlog
 
+from app.core.redis_pubsub import release_pubsub
 from app.services.runner.remote_relay.core import RelayCore
 from app.services.runner.remote_relay.end import EndCoordinator
 from app.services.runner.remote_relay.protocol import CODE_LISTENER_LOST
@@ -69,8 +70,8 @@ class ListenerPool:
         ]
         try:
             await pubsub.subscribe(*channels)
-        except Exception:
-            await self._close_pubsub(pubsub)
+        except BaseException:
+            await release_pubsub(pubsub)
             raise
         task = asyncio.create_task(
             self._run_listener(session, target_device_id, pubsub)
@@ -137,19 +138,11 @@ class ListenerPool:
         # Wait for the task to actually leave ``pubsub.listen()`` before this
         # coroutine drives the same PubSub: two coroutines on one pubsub
         # connection desynchronise its reply stream.
-        await asyncio.gather(task, return_exceptions=True)
-        await self._close_pubsub(pubsub)
-        await self._unsubscribe_runner(session, target_device_id)
-
-    async def _close_pubsub(self, pubsub: Any) -> None:
         try:
-            await asyncio.shield(pubsub.unsubscribe())
-        except Exception:  # noqa: BLE001 - best effort cleanup
-            pass
-        try:
-            await asyncio.shield(pubsub.close())
-        except Exception:  # noqa: BLE001 - best effort cleanup
-            pass
+            await asyncio.gather(task, return_exceptions=True)
+        finally:
+            await release_pubsub(pubsub)
+            await self._unsubscribe_runner(session, target_device_id)
 
     async def _run_listener(
         self, session: _SourceSession, target_device_id: str, pubsub: Any
@@ -213,23 +206,25 @@ class ListenerPool:
         ``listener_lost``: their reply can no longer reach this socket, so
         waiting out the end TTL would only delay the same UNKNOWN verdict.
         """
-        await self.end._settle_pending_ends_on_target(
-            session,
-            target_device_id,
-            code=CODE_LISTENER_LOST,
-            message="return route to the target was lost; the end's outcome is unknown",
-        )
-        for att in list(session.grants.values()):
-            if att.target_device_id != target_device_id:
-                continue
-            await self.core._evict(
+        try:
+            await self.end._settle_pending_ends_on_target(
                 session,
-                att,
+                target_device_id,
                 code=CODE_LISTENER_LOST,
-                message="return route to the target was lost",
+                message="return route to the target was lost; the end's outcome is unknown",
             )
-        await self._close_pubsub(pubsub)
-        await self._unsubscribe_runner(session, target_device_id)
+            for att in list(session.grants.values()):
+                if att.target_device_id != target_device_id:
+                    continue
+                await self.core._evict(
+                    session,
+                    att,
+                    code=CODE_LISTENER_LOST,
+                    message="return route to the target was lost",
+                )
+        finally:
+            await release_pubsub(pubsub)
+            await self._unsubscribe_runner(session, target_device_id)
 
     async def _unsubscribe_runner(
         self, session: _SourceSession, target_device_id: str

@@ -19,11 +19,12 @@ Four cases, per the plan:
    visible), NOT swallowed into the benign arm.
 4. Relay no-leak (Finding A): a relay ``_listen_for_*`` loop whose send raises
    WebSocketDisconnect / RuntimeError must break AND still run
-   ``pubsub.unsubscribe`` + ``pubsub.close`` (no orphaned pubsub connection).
+   ``pubsub.aclose`` (no orphaned pubsub connection).
 """
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 
@@ -52,15 +53,14 @@ def test_benign_tuple_is_disconnect_and_runtimeerror() -> None:
 class _FakePubSub:
     """Minimal async pubsub double for the listen loops.
 
-    ``listen()`` yields the given frames; ``subscribe``/``unsubscribe``/``close``
+    ``listen()`` yields the given frames; ``subscribe``/``aclose``
     are AsyncMocks so the no-leak assertions can check them.
     """
 
     def __init__(self, messages: list[dict]) -> None:
         self._messages = messages
         self.subscribe = AsyncMock()
-        self.unsubscribe = AsyncMock()
-        self.close = AsyncMock()
+        self.aclose = AsyncMock()
 
     async def listen(self):  # noqa: ANN201 - async generator
         for msg in self._messages:
@@ -88,6 +88,8 @@ def _status_ws(send_exc: Exception | None) -> MagicMock:
     ws.application_state = WebSocketState.CONNECTED
     ws.accept = AsyncMock()
     ws.close = AsyncMock()
+    # The page stays open: the client never sends a disconnect.
+    ws.receive = AsyncMock(side_effect=asyncio.Event().wait)
     ws.query_params = {"token": "fake-token"}
     # First send_json is the initial-state snapshot (must succeed); the second
     # is the per-message forward under test (raises send_exc).
@@ -143,8 +145,7 @@ async def test_status_ws_client_gone_breaks_without_error_log(monkeypatch) -> No
     # initial_state send + the forward attempt = 2 awaited sends.
     assert ws.send_json.await_count == 2
     # Benign arm → pubsub cleaned up, no per-message ERROR-level log.
-    pubsub.unsubscribe.assert_awaited()
-    pubsub.close.assert_awaited()
+    pubsub.aclose.assert_awaited()
     assert "runner_status_ws_send_failed" not in error_events
     assert "runner_status_ws_error" not in error_events
 
@@ -159,7 +160,7 @@ async def test_status_ws_benign_runtimeerror_breaks_without_error_log(
     assert ws.send_json.await_count == 2
     assert "runner_status_ws_send_failed" not in error_events
     assert "runner_status_ws_error" not in error_events
-    pubsub.close.assert_awaited()
+    pubsub.aclose.assert_awaited()
 
 
 @pytest.mark.asyncio
@@ -174,7 +175,7 @@ async def test_status_ws_serialization_typeerror_logs_error(monkeypatch) -> None
     )
 
     assert "runner_status_ws_send_failed" in error_events
-    pubsub.close.assert_awaited()
+    pubsub.aclose.assert_awaited()
 
 
 # --- Case 4: relay no-leak (Finding A) ------------------------------------
@@ -207,8 +208,7 @@ async def test_command_relay_command_loop_no_leak_on_benign(
 
     runner_ws.send_json.assert_awaited_once()
     # finally: must have returned the pubsub connection — no orphan.
-    pubsub.unsubscribe.assert_awaited_once()
-    pubsub.close.assert_awaited_once()
+    pubsub.aclose.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -241,8 +241,7 @@ async def test_command_relay_response_loop_no_leak_on_benign(
     await svc._listen_for_responses("runner-1", frontend_ws, "key-1")
 
     frontend_ws.send_json.assert_awaited_once()
-    pubsub.unsubscribe.assert_awaited_once()
-    pubsub.close.assert_awaited_once()
+    pubsub.aclose.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -274,4 +273,4 @@ async def test_command_relay_response_loop_real_bug_logs_error_then_drains(
     await svc._listen_for_responses("runner-1", frontend_ws, "key-1")
 
     assert "response_forward_failed" in error_events
-    pubsub.close.assert_awaited_once()
+    pubsub.aclose.assert_awaited_once()

@@ -14,6 +14,7 @@ import structlog
 from fastapi import WebSocket
 from redis import asyncio as aioredis
 
+from app.core.redis_pubsub import release_pubsub
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
@@ -272,14 +273,7 @@ class CommandRelayService:
 
             raise RunnerCommandTimeoutError(runner_id, request_id, timeout_s)
         finally:
-            try:
-                await pubsub.unsubscribe(response_channel)
-            except Exception:  # noqa: BLE001 - best effort cleanup
-                pass
-            try:
-                await pubsub.close()
-            except Exception:  # noqa: BLE001 - best effort cleanup
-                pass
+            await release_pubsub(pubsub)
 
     async def start_runner_listener(
         self,
@@ -414,8 +408,7 @@ class CommandRelayService:
                 error=str(e),
             )
         finally:
-            await pubsub.unsubscribe(channel)
-            await pubsub.close()
+            await release_pubsub(pubsub)
 
     async def _listen_for_responses(
         self, runner_id: str, frontend_websocket: WebSocket, listener_key: str
@@ -469,5 +462,4 @@ class CommandRelayService:
                 error=str(e),
             )
         finally:
-            await pubsub.unsubscribe(channel)
-            await pubsub.close()
+            await release_pubsub(pubsub)

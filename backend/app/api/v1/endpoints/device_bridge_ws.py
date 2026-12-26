@@ -99,6 +99,7 @@ from app.api.deps import (
 )
 from app.config.redis_config import get_redis
 from app.core.config import settings
+from app.core.redis_pubsub import release_pubsub
 from app.core.refusal import (
     REFUSAL_KEY,
     GlossaryTerm,
@@ -498,13 +499,9 @@ async def device_bridge_device_endpoint(
             except asyncio.CancelledError:
                 pass
 
-        # Unsubscribe pub/sub
+        # Give the pub/sub connection back to the pool
         if pubsub:
-            try:
-                await pubsub.unsubscribe()
-                await pubsub.close()
-            except Exception:
-                pass
+            await release_pubsub(pubsub)
 
         # Remove device from Redis
         if service and user and device_id:
@@ -727,13 +724,9 @@ async def device_bridge_tunnel_endpoint(
             except asyncio.CancelledError:
                 pass
 
-        # Unsubscribe pub/sub
+        # Give the pub/sub connection back to the pool
         if pubsub:
-            try:
-                await pubsub.unsubscribe()
-                await pubsub.close()
-            except Exception:
-                pass
+            await release_pubsub(pubsub)
 
         # Remove tunnel entry from Redis
         if service and user:
