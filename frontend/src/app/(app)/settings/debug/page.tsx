@@ -1,12 +1,11 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import {
   useRunnerHealth,
-  useRunnerApi,
-  runnerFailureMessage,
   type DebugSettings,
   type DeviceInfo,
+  type RunnerApi,
 } from "@/lib/runner-api";
 import { RunnerOfflineState } from "@/components/runner/RunnerOfflineState";
 import { Button } from "@/components/ui/button";
@@ -23,53 +22,50 @@ import {
   Check,
   Info,
 } from "lucide-react";
+import { SettingsLoadAlert } from "../_components/SettingsLoadAlert";
+import { useRunnerDocument } from "../_hooks/useRunnerDocument";
+
+const loadDebugSettings = (api: RunnerApi) => api.getDebugSettings();
+const loadDeviceInfo = (api: RunnerApi) => api.getDeviceInfo();
 
 export default function DebugSettingsPage() {
-  const runnerApi = useRunnerApi();
   const { isOffline, isLoading: healthLoading } = useRunnerHealth();
-  const [loading, setLoading] = useState(true);
+  const {
+    runnerApi,
+    document: settings,
+    error: loadError,
+    loading,
+    edit,
+    reload: reloadSettings,
+  } = useRunnerDocument<DebugSettings>(
+    loadDebugSettings,
+    isOffline,
+    "Failed to load debug settings"
+  );
+  const loaded = settings !== null;
+  // Read on its own: Save needs the settings only.
+  const {
+    document: deviceInfo,
+    loading: deviceLoading,
+    reload: reloadDevice,
+  } = useRunnerDocument<DeviceInfo>(loadDeviceInfo, isOffline);
   const [saving, setSaving] = useState(false);
-
-  // Debug form state
-  const [enableImageDebug, setEnableImageDebug] = useState(false);
-  const [topMatchesCount, setTopMatchesCount] = useState(5);
-
-  // Device info state
-  const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [debugData, deviceData] = await Promise.all([
-        runnerApi.getDebugSettings(),
-        runnerApi.getDeviceInfo().catch(() => null),
-      ]);
-      setEnableImageDebug(debugData.enable_image_debug ?? false);
-      setTopMatchesCount(debugData.top_matches_count ?? 5);
-      setDeviceInfo(deviceData);
-    } catch (err) {
-      toast.error(runnerFailureMessage(err, "Failed to load debug settings"));
-    } finally {
-      setLoading(false);
-    }
-  }, [runnerApi]);
+  const topMatchesCount = settings?.top_matches_count ?? 5;
+  const setTopMatchesCount = (count: number) =>
+    edit((doc) => ({ ...doc, top_matches_count: count }));
 
-  useEffect(() => {
-    if (isOffline) {
-      setLoading(false);
-      return;
-    }
-    loadAll();
-  }, [isOffline, loadAll]);
+  const retryLoad = () => {
+    void reloadSettings();
+    void reloadDevice();
+  };
 
   const handleSave = async () => {
+    if (!settings) return;
     setSaving(true);
     try {
-      await runnerApi.saveDebugSettings({
-        enable_image_debug: enableImageDebug,
-        top_matches_count: topMatchesCount,
-      } satisfies DebugSettings);
+      await runnerApi.saveDebugSettings(settings);
       toast.success("Settings saved");
     } catch (err) {
       toast.error(
@@ -105,7 +101,7 @@ export default function DebugSettingsPage() {
   return (
     <div className="p-6 space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold flex items-center gap-2">
             <FlaskConical className="size-5" />
@@ -115,19 +111,24 @@ export default function DebugSettingsPage() {
             Diagnostics, debug modes, and device information
           </p>
         </div>
-        <Button
-          onClick={handleSave}
-          disabled={saving}
-          variant="brand-primary"
-          size="sm"
-        >
-          {saving ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Save className="size-4" />
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {!loaded && (
+            <SettingsLoadAlert error={loadError} onRetry={retryLoad} />
           )}
-          Save
-        </Button>
+          <Button
+            onClick={handleSave}
+            disabled={saving || !loaded}
+            variant="brand-primary"
+            size="sm"
+          >
+            {saving ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Save className="size-4" />
+            )}
+            Save
+          </Button>
+        </div>
       </div>
 
       {/* Debug Settings */}
@@ -154,8 +155,11 @@ export default function DebugSettingsPage() {
             </div>
             <Switch
               id="image-debug"
-              checked={enableImageDebug}
-              onCheckedChange={setEnableImageDebug}
+              checked={settings?.enable_image_debug ?? false}
+              onCheckedChange={(checked) =>
+                edit((doc) => ({ ...doc, enable_image_debug: checked }))
+              }
+              disabled={!loaded}
             />
           </div>
 
@@ -178,6 +182,7 @@ export default function DebugSettingsPage() {
                   setTopMatchesCount(val);
                 }
               }}
+              disabled={!loaded}
               className="w-24 bg-background border-border"
             />
             <input
@@ -186,7 +191,8 @@ export default function DebugSettingsPage() {
               max={10}
               value={topMatchesCount}
               onChange={(e) => setTopMatchesCount(parseInt(e.target.value))}
-              className="w-full h-2 bg-background rounded-lg appearance-none cursor-pointer accent-primary"
+              disabled={!loaded}
+              className="w-full h-2 bg-background rounded-lg appearance-none cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
             />
           </div>
 
@@ -245,7 +251,9 @@ export default function DebugSettingsPage() {
             </>
           ) : (
             <p className="text-sm text-muted-foreground">
-              Device information not available
+              {deviceLoading
+                ? "Loading device information..."
+                : "Device information not available"}
             </p>
           )}
         </div>

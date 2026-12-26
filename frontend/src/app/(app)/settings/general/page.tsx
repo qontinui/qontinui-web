@@ -1,11 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import {
   useRunnerHealth,
-  useRunnerApi,
-  runnerFailureMessage,
   type GeneralSettings,
+  type RunnerApi,
 } from "@/lib/runner-api";
 import { RunnerOfflineState } from "@/components/runner/RunnerOfflineState";
 import { Button } from "@/components/ui/button";
@@ -22,6 +21,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useAdvancedAutomation } from "@/contexts/advanced-automation-context";
+import { SettingsLoadAlert } from "../_components/SettingsLoadAlert";
+import { useRunnerDocument } from "../_hooks/useRunnerDocument";
+
+const loadGeneralSettings = (api: RunnerApi) => api.getGeneralSettings();
 
 /**
  * Client-only "Show advanced automation features" toggle.
@@ -74,45 +77,27 @@ function AdvancedAutomationSection() {
 }
 
 export default function GeneralSettingsPage() {
-  const runnerApi = useRunnerApi();
   const { isOffline, isLoading: healthLoading } = useRunnerHealth();
-  const [loading, setLoading] = useState(true);
+  const {
+    runnerApi,
+    document: settings,
+    error: loadError,
+    loading,
+    edit,
+    reload,
+  } = useRunnerDocument<GeneralSettings>(
+    loadGeneralSettings,
+    isOffline,
+    "Failed to load general settings"
+  );
+  const loaded = settings !== null;
   const [saving, setSaving] = useState(false);
 
-  // Form state
-  const [autoLoadLastConfig, setAutoLoadLastConfig] = useState(false);
-  const [includeSummaryStep, setIncludeSummaryStep] = useState(true);
-
-  const loadSettings = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await runnerApi.getGeneralSettings();
-      setAutoLoadLastConfig(data.auto_load_last_config ?? false);
-      setIncludeSummaryStep(data.include_summary_step_by_default ?? true);
-    } catch (err) {
-      toast.error(runnerFailureMessage(err, "Failed to load general settings"));
-    } finally {
-      setLoading(false);
-    }
-  }, [runnerApi]);
-
-  useEffect(() => {
-    if (isOffline) {
-      setLoading(false);
-      return;
-    }
-    loadSettings();
-  }, [isOffline, loadSettings]);
-
   const handleSave = async () => {
+    if (!settings) return;
     setSaving(true);
     try {
-      await runnerApi.saveGeneralSettings({
-        auto_load_last_config: autoLoadLastConfig,
-        include_summary_step_by_default: includeSummaryStep,
-        preflight_check_enabled: false,
-        session_auto_fix_on_failure: false,
-      } satisfies GeneralSettings);
+      await runnerApi.saveGeneralSettings(settings);
       toast.success("Settings saved");
     } catch (err) {
       toast.error(
@@ -145,7 +130,7 @@ export default function GeneralSettingsPage() {
   return (
     <div className="p-6 space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold flex items-center gap-2">
             <Settings className="size-5" />
@@ -155,19 +140,22 @@ export default function GeneralSettingsPage() {
             Application preferences and default behaviors
           </p>
         </div>
-        <Button
-          onClick={handleSave}
-          disabled={saving}
-          variant="brand-primary"
-          size="sm"
-        >
-          {saving ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Save className="size-4" />
-          )}
-          Save
-        </Button>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {!loaded && <SettingsLoadAlert error={loadError} onRetry={reload} />}
+          <Button
+            onClick={handleSave}
+            disabled={saving || !loaded}
+            variant="brand-primary"
+            size="sm"
+          >
+            {saving ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Save className="size-4" />
+            )}
+            Save
+          </Button>
+        </div>
       </div>
 
       {/* Advanced Features Section (client-only UI preference) */}
@@ -197,8 +185,11 @@ export default function GeneralSettingsPage() {
             </div>
             <Switch
               id="auto-load"
-              checked={autoLoadLastConfig}
-              onCheckedChange={setAutoLoadLastConfig}
+              checked={settings?.auto_load_last_config ?? false}
+              onCheckedChange={(checked) =>
+                edit((doc) => ({ ...doc, auto_load_last_config: checked }))
+              }
+              disabled={!loaded}
             />
           </div>
 
@@ -239,8 +230,14 @@ export default function GeneralSettingsPage() {
             </div>
             <Switch
               id="include-summary"
-              checked={includeSummaryStep}
-              onCheckedChange={setIncludeSummaryStep}
+              checked={settings?.include_summary_step_by_default ?? true}
+              onCheckedChange={(checked) =>
+                edit((doc) => ({
+                  ...doc,
+                  include_summary_step_by_default: checked,
+                }))
+              }
+              disabled={!loaded}
             />
           </div>
 
