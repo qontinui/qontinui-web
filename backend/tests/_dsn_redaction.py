@@ -107,6 +107,11 @@ _MIN_KNOWN_PIECE = 4
 
 # Matches the registered password, whole or cut. See `register_known_password`.
 _known_password: re.Pattern[str] | None = None
+# A password such as "dev_password" can also be a key's name, whole or cut, when
+# `_KEY_MARK` follows it: `...v_password=other`. Only word characters and
+# hyphens qualify: the patterns above would cut a password at a quote or a space.
+_KEY_NAME = re.compile(r"[\w-]*password", re.IGNORECASE)
+_KEY_MARK = re.compile(r"\\?['\"]?[ \t]{0,40}[=:]")
 
 
 def _known_password_pattern(url: str) -> re.Pattern[str] | None:
@@ -167,6 +172,13 @@ def redact_known_password(text: str) -> str:
     return text if result == text else result
 
 
+def _mask_unless_key(match: re.Match[str]) -> str:
+    is_key = _KEY_NAME.fullmatch(match[0]) and _KEY_MARK.match(
+        match.string, match.end()
+    )
+    return match[0] if is_key else _MASK
+
+
 def redact_dsn_passwords(text: str) -> str:
     """``text`` with every URL password and ``password=`` value masked.
 
@@ -190,7 +202,10 @@ def redact_dsn_passwords(text: str) -> str:
     ``http://localhost:3000","mail":"a@b.c"`` reads as a URL with a password,
     because a real password may hold a quote or a comma.
     """
-    result = redact_known_password(text)
+    result = text
+    if _known_password is not None:
+        # First, because a password may hold characters that end a pattern below.
+        result = _known_password.sub(_mask_unless_key, result)
     result = _URL_PASSWORD.sub(rf"\1{_MASK}\2", result)
     result = _CUT_AFTER_PASSWORD_START.sub(rf"\1{_MASK}\2", result)
     result = _CUT_BEFORE_PASSWORD_END.sub(rf"\1{_MASK}\2", result)
@@ -201,6 +216,8 @@ def redact_dsn_passwords(text: str) -> str:
     result = _CUT_BEFORE_QUERY_KEY.sub(rf"\1{_MASK}", result)
     result = _BARE_KEY.sub(rf"\1{_MASK}", result)
     result = _CUT_IN_KEY.sub(rf"\1{_MASK}", result)
+    # Now those that read as a key's name: the patterns have masked its value.
+    result = redact_known_password(result)
     return text if result == text else result
 
 
