@@ -23,6 +23,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { useState, type ReactNode } from "react";
+import { retryQuery } from "./query-retry";
 
 interface QueryProviderProps {
   children: ReactNode;
@@ -40,16 +41,13 @@ export function QueryProvider({ children }: QueryProviderProps) {
             // Don't refetch on window focus in development
             refetchOnWindowFocus: process.env.NODE_ENV === "production",
 
-            // Retry failed requests 3 times
-            retry: 3,
+            // Repeat only what no client below repeated already. Saves are
+            // never repeated automatically: that is React Query's default.
+            retry: retryQuery,
 
             // Exponential backoff
             retryDelay: (attemptIndex) =>
               Math.min(1000 * 2 ** attemptIndex, 30000),
-          },
-          mutations: {
-            // Retry failed mutations once
-            retry: 1,
           },
         },
       })

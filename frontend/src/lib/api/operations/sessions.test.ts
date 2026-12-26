@@ -206,4 +206,36 @@ describe("sessions client", () => {
       expect(init.cache).toBe("no-store");
     }
   );
+
+  it.each([
+    ["subscribeSessionEvents", subscribeSessionEvents],
+    ["subscribeSessionOutput", subscribeSessionOutput],
+  ] as const)(
+    "%s reports a 504 that arrived as a marked 500 with its real status",
+    async (_name, subscribe) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          async () =>
+            new Response("late", {
+              status: 500,
+              headers: { "X-Qontinui-Status": "504" },
+            })
+        )
+      );
+      const onError = vi.fn();
+      subscribe("s1", {
+        onEvent: vi.fn(),
+        onChunk: vi.fn(),
+        onError,
+      } as never);
+      await vi.waitFor(() => expect(onError).toHaveBeenCalled());
+      expect(onError.mock.calls[0]?.[0]).toMatchObject({
+        name: "SessionsApiError",
+        status: 504,
+        message:
+          "GET https://api.example.test/api/v1/operations/sessions/s1/events failed: 504",
+      });
+    }
+  );
 });

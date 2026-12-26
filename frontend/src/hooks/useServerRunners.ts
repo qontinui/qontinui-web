@@ -61,7 +61,6 @@ export function useRunners(refetchIntervalMs: number = 10000) {
       return refetchIntervalMs;
     },
     refetchIntervalInBackground: false,
-    retry: 1,
   });
 }
 
@@ -148,7 +147,6 @@ export function useScheduledRuns(workflowId?: string) {
   return useQuery({
     queryKey: serverRunnerKeys.scheduledRuns(workflowId),
     queryFn: () => listScheduledRuns(workflowId),
-    retry: 1,
   });
 }
 

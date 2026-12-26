@@ -139,8 +139,6 @@ export function RegisteredDevicesList({
     refetchInterval: (query) =>
       query.state.error ? false : REGISTERED_REFETCH_MS,
     refetchIntervalInBackground: false,
-    retry: 1,
-    retryDelay: 1000,
   });
 
   // Credential posture: coord's `GET /coord/status` stream, read exactly as
@@ -152,8 +150,6 @@ export function RegisteredDevicesList({
     refetchInterval: (query) =>
       query.state.error ? false : REGISTERED_REFETCH_MS,
     refetchIntervalInBackground: false,
-    retry: 1,
-    retryDelay: 1000,
   });
   const overviewById = useMemo(
     () => indexCredentialOverview(overviewQuery.data?.devices ?? []),

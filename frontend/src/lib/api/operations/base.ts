@@ -38,6 +38,7 @@
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { ApiConfig } from "@/services/api-config";
 import { readAnswerJson } from "@/services/http-client";
+import { httpErrorFrom } from "@/lib/errors/http-error";
 import {
   BackendError,
   type BackendErrorReading,
@@ -101,14 +102,14 @@ export interface ReadJsonOptions {
 /**
  * The shared response reader for the `/operations` client.
  *
- * A non-2xx rejects with an `Error` whose message is exactly
+ * A non-2xx rejects with an `HttpError` whose message is exactly
  * `<request> failed: <status> - <body>` — `request` being the call's
  * `<METHOD> <url>`, e.g. `GET /api/v1/operations/fleet/health`. That is the
- * shape `httpClient.get` / `post` / … throw (`services/http-client.ts`, one
- * line per verb, including its `"Unknown error"` stand-in for a body that
- * cannot be read), so `httpStatusOf` / `httpBodyOf` and
- * `describeCoordPollError` read a rejection from here exactly as they read
- * one from the helpers. A 2xx resolves the parsed JSON body.
+ * error `httpClient.get` / `post` / … throw (`httpErrorFrom`, including its
+ * `"Unknown error"` stand-in for a body that cannot be read), so
+ * `httpStatusOf` / `httpBodyOf` and `describeCoordPollError` read a rejection
+ * from here exactly as they read one from the helpers. A 2xx resolves the
+ * parsed JSON body.
  *
  * `request` only words the error; it is never fetched, so this is not a URL
  * wrapper and `route-walker.test.ts` resolves the caller's own
@@ -129,8 +130,7 @@ export async function readJson<T>(
   options?: ReadJsonOptions
 ): Promise<T | null> {
   if (!res.ok) {
-    const errorText = await res.text().catch(() => "Unknown error");
-    throw new Error(`${request} failed: ${res.status} - ${errorText}`);
+    throw await httpErrorFrom(res, request);
   }
   if (options?.unparseable === "null") {
     return (await res.json().catch(() => null)) as T | null;

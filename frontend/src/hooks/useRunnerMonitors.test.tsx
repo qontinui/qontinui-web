@@ -40,6 +40,7 @@ import {
   RUNNER_NEEDS_LOCAL,
   RunnerApiError,
 } from "@/lib/runner/api-client";
+import { retryQuery } from "@/lib/providers/query-retry";
 import { useRunnerMonitors } from "./useRunnerMonitors";
 
 const REQUESTED_MS = 2000;
@@ -58,7 +59,7 @@ async function advance(ms: number) {
 
 function render() {
   const client = new QueryClient({
-    defaultOptions: { queries: { retryDelay: 1 } },
+    defaultOptions: { queries: { retry: retryQuery, retryDelay: 1 } },
   });
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>

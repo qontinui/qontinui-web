@@ -18,6 +18,8 @@ import {
   REQUEST_TIMEOUT_MESSAGE,
   type HttpOptions,
 } from "./http-client";
+import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
+import { HttpError, wasAlreadyRepeated } from "@/lib/errors/http-error";
 import { csrfService } from "./csrf-service";
 import type { TokenManager } from "./auth/token-manager";
 import {
@@ -1613,5 +1615,190 @@ describe("HttpClient request bodies", () => {
       maxRetries: 0,
     });
     expect(stub.headers().get("content-type")).toBe("application/json");
+  });
+});
+
+describe("HttpClient typed HTTP error", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const URL = "https://api.test/api/v1/things?x=1";
+  const VERBS = {
+    GET: (c: HttpClient, o?: HttpOptions) => c.get(URL, o),
+    POST: (c: HttpClient, o?: HttpOptions) => c.post(URL, { a: 1 }, o),
+    PUT: (c: HttpClient, o?: HttpOptions) => c.put(URL, { a: 1 }, o),
+    PATCH: (c: HttpClient, o?: HttpOptions) => c.patch(URL, { a: 1 }, o),
+    DELETE: (c: HttpClient, o?: HttpOptions) => c.delete(URL, o),
+  } as const;
+  const ALL_VERBS = Object.keys(VERBS) as (keyof typeof VERBS)[];
+
+  const newClient = () =>
+    new HttpClient(makeTokenManager() as unknown as TokenManager);
+
+  /** Settle `request` under fake timers; what it rejected with. */
+  async function rejectionOf(request: () => Promise<unknown>) {
+    vi.useFakeTimers();
+    const settled = request().then(
+      () => {
+        throw new Error("expected a rejection");
+      },
+      (err: unknown) => err
+    );
+    await vi.advanceTimersByTimeAsync(300_000);
+    return settled;
+  }
+
+  it.each(ALL_VERBS)(
+    "%s rejects with HttpError, its text readable by httpStatusOf and httpBodyOf",
+    async (verb) => {
+      const body = '{"detail":"no: failed: 404 - x"}';
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          async () =>
+            new Response(body, {
+              status: 409,
+              headers: {
+                "X-Request-ID": "req-7",
+                "X-Qontinui-Refusal-Origin": "web",
+              },
+            })
+        )
+      );
+      const err = await rejectionOf(() => VERBS[verb](newClient()));
+      expect(err).toBeInstanceOf(HttpError);
+      expect((err as Error).message).toBe(
+        `${verb} ${URL} failed: 409 - ${body}`
+      );
+      expect(httpStatusOf(err)).toBe(409);
+      expect(httpBodyOf(err)).toBe(body);
+      expect(err).toMatchObject({
+        status: 409,
+        requestId: "req-7",
+        answeredBy: "web",
+        alreadyRepeated: false,
+      });
+    }
+  );
+
+  it("says unknown for an answer without the origin and request-id headers", async () => {
+    mockFetchOnce(404);
+    const err = await rejectionOf(() => newClient().get(URL));
+    expect(err).toMatchObject({ requestId: null, answeredBy: null });
+  });
+
+  it.each([
+    ["GET", 503, 5, true],
+    ["PUT", 503, 5, true],
+    ["DELETE", 503, 5, true],
+    ["POST", 503, 1, false],
+    ["PATCH", 503, 1, false],
+  ] as const)(
+    "%s -> %i costs %i request(s) and says whether it was repeated",
+    async (verb, status, requests, alreadyRepeated) => {
+      mockFetchOnce(status);
+      const err = await rejectionOf(() => VERBS[verb](newClient()));
+      expect(fetch).toHaveBeenCalledTimes(requests);
+      expect(err).toMatchObject({ status, alreadyRepeated });
+    }
+  );
+
+  it("does not call one request with maxRetries: 0 repeated", async () => {
+    mockFetchOnce(503);
+    const err = await rejectionOf(() =>
+      newClient().get(URL, { maxRetries: 0 })
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(err).toMatchObject({ alreadyRepeated: false });
+  });
+
+  it("marks a network failure that ends the retry chain as repeated", async () => {
+    const failure = new TypeError("Failed to fetch");
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response("", { status: 503 }))
+        .mockRejectedValue(failure)
+    );
+    const err = await rejectionOf(() => newClient().get(URL));
+    expect(err).toBe(failure);
+    expect(wasAlreadyRepeated(err)).toBe(true);
+  });
+
+  it("does not mark a network failure of the first request", async () => {
+    const failure = new TypeError("Failed to fetch");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(failure));
+    const err = await rejectionOf(() => newClient().get(URL));
+    expect(err).toBe(failure);
+    expect(wasAlreadyRepeated(err)).toBe(false);
+  });
+
+  /** A 504 the way the backend sends it to a browser. */
+  const hidden504 = () =>
+    new Response('{"detail":"late"}', {
+      status: 500,
+      headers: { "X-Qontinui-Status": "504", "X-Request-ID": "req-8" },
+    });
+
+  it("restores a 504 that arrived as a marked 500, for fetch and the verbs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => hidden504())
+    );
+    const response = await newClient().fetch(URL, { maxRetries: 0 });
+    expect(response.status).toBe(504);
+    expect(response.headers.get("X-Request-ID")).toBe("req-8");
+    await expect(response.json()).resolves.toEqual({ detail: "late" });
+
+    const err = await rejectionOf(() => newClient().post(URL, {}));
+    expect((err as Error).message).toBe(
+      `POST ${URL} failed: 504 - {"detail":"late"}`
+    );
+    expect(err).toMatchObject({ status: 504, requestId: "req-8" });
+  });
+
+  it("applies the retry rule to the restored status", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => hidden504())
+    );
+    // Opted out of 504, not of 500: one request only if the client sees a 504.
+    const err = await rejectionOf(() =>
+      newClient().get(URL, { noRetryStatuses: [504] })
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(err).toMatchObject({ status: 504 });
+  });
+
+  it("restores the status inside the retry chain too", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response("", { status: 503 }))
+        .mockImplementation(async () => hidden504())
+    );
+    const err = await rejectionOf(() =>
+      newClient().get(URL, { noRetryStatuses: [504] })
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(err).toMatchObject({ status: 504, alreadyRepeated: true });
+  });
+
+  it("does not re-send a POST answered with a hidden 504", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => hidden504())
+    );
+    const err = await rejectionOf(() => newClient().post(URL, {}));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(err).toMatchObject({ status: 504, alreadyRepeated: false });
   });
 });
