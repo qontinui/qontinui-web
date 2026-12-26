@@ -35,6 +35,13 @@ LOOP_WITH_CURL = re.compile(
     r"^[ ]*(?:for|while|until)\b(?:[^\n]*\n(?![ ]*done\b))*?[^\n]*\bcurl\b",
     re.MULTILINE,
 )
+requires_posix = pytest.mark.skipif(
+    os.name == "nt",
+    reason=(
+        "the helper is for the Linux CI runners: on Windows kill(pid, 0) does not "
+        "check whether a process lives"
+    ),
+)
 
 
 def _run(*args: str, **env: str) -> tuple[int, str, float]:
@@ -112,11 +119,13 @@ def test_a_server_that_is_not_ready_at_first_is_waited_for(
 
 
 def test_nothing_listening_exits_2_at_the_deadline(closed_url: str) -> None:
-    code, out, seconds = _run("--url", closed_url, "--deadline-s", "2")
+    # Windows takes 2 s to refuse a closed port.
+    deadline_s = 5 if os.name == "nt" else 2
+    code, out, seconds = _run("--url", closed_url, "--deadline-s", str(deadline_s))
     assert code == 2
-    assert re.search(r"not ready after \d+ ms \(deadline 2000 ms\)", out)
+    assert re.search(rf"not ready after \d+ ms \(deadline {deadline_s}000 ms\)", out)
     assert "ConnectionRefusedError" in out
-    assert 2 <= seconds < 10
+    assert deadline_s <= seconds < deadline_s + 8
 
 
 @pytest.mark.parametrize("drips", [False, True])
@@ -190,6 +199,7 @@ def test_the_last_real_answer_survives_a_probe_the_deadline_cut_short() -> None:
     assert "HTTP 503" in out
 
 
+@requires_posix
 def test_an_exited_process_exits_3_with_the_log_tail(
     closed_url: str, tmp_path: Path
 ) -> None:
@@ -229,6 +239,7 @@ def test_an_unreaped_dead_child_is_a_zombie_and_exits_3(closed_url: str) -> None
     assert seconds < 15
 
 
+@requires_posix
 def test_an_answer_from_another_process_is_not_ready(
     serve: Callable[..., str],
 ) -> None:
