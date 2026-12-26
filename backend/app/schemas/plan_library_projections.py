@@ -21,7 +21,7 @@ PROJECTIONS_MAX = 16
 
 #: Containers inside containers one projection may hold. Both ``json`` and
 #: Postgres store far deeper values than the response serializer can render
-#: (it fails near 255), so a deep one would be stored and then break every
+#: (it fails near 255, and near 100 on Windows), so a deep one would be stored and then break every
 #: page that contains it.
 PROJECTION_DEPTH_MAX = 64
 

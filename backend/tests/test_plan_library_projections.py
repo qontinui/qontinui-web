@@ -936,7 +936,7 @@ def _nested(depth: int) -> dict[str, Any]:
 async def test_a_projection_too_deep_to_serve_is_a_422(
     device_a: httpx.AsyncClient,
 ) -> None:
-    """Past ~255 levels a stored row would fail every page that holds it."""
+    """Past ~255 levels (~100 on Windows) a stored row would fail every page that holds it."""
     deepest = _nested(PROJECTION_DEPTH_MAX)
     await _post(device_a, _push(projections=[_entry(projection=deepest)]))
     page = await _read(device_a)
