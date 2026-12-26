@@ -28,8 +28,8 @@ export function TestCaseDetails({
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <div className="flex items-start justify-between">
-            <div className="flex-1">
+          <div className="flex min-w-0 items-start justify-between">
+            <div className="flex-1 min-w-0">
               <CardTitle>{testCase.name}</CardTitle>
               {testCase.description && (
                 <CardDescription>{testCase.description}</CardDescription>

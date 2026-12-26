@@ -26,7 +26,9 @@ export function OrgSkillsList({
         >
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-sm text-zinc-200">{skill.name}</span>
+              <span className="min-w-0 text-sm text-zinc-200">
+                {skill.name}
+              </span>
               <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-purple-900/30 text-purple-400">
                 Shared
               </span>

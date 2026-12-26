@@ -102,7 +102,9 @@ export function StateDetails({
                   >
                     <span
                       className={
-                        isOutgoing ? "text-brand-primary" : "text-text-muted"
+                        isOutgoing
+                          ? "min-w-0 text-brand-primary"
+                          : "min-w-0 text-text-muted"
                       }
                     >
                       {fromState?.name || t.fromStateId}
@@ -110,7 +112,9 @@ export function StateDetails({
                     <ArrowRight className="h-3 w-3 text-text-muted" />
                     <span
                       className={
-                        !isOutgoing ? "text-brand-primary" : "text-text-muted"
+                        !isOutgoing
+                          ? "min-w-0 text-brand-primary"
+                          : "min-w-0 text-text-muted"
                       }
                     >
                       {toState?.name || t.toStateId}
@@ -132,8 +136,12 @@ export function StateDetails({
             <h5 className="text-sm font-medium mb-2">Element IDs</h5>
             <div className="flex flex-wrap gap-1">
               {state.elementIds.slice(0, 10).map((id) => (
-                <Badge key={id} variant="outline" className="text-xs font-mono">
-                  {id}
+                <Badge
+                  key={id}
+                  variant="outline"
+                  className="max-w-full text-xs font-mono"
+                >
+                  <span className="min-w-0 truncate">{id}</span>
                 </Badge>
               ))}
               {state.elementIds.length > 10 && (

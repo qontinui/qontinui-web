@@ -241,7 +241,7 @@ export default function ImageRecognitionPage() {
                               <span
                                 data-content-role="label"
                                 data-content-label="template name"
-                                className="font-medium text-foreground text-sm"
+                                className="min-w-0 font-medium text-foreground text-sm"
                               >
                                 {templateName}
                               </span>

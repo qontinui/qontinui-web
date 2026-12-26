@@ -49,7 +49,7 @@ export function BatchMonitorSettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[700px] bg-surface-canvas border-border-subtle">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[700px] bg-surface-canvas border-border-subtle">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Monitor className="w-5 h-5 text-brand-primary" />
@@ -61,7 +61,7 @@ export function BatchMonitorSettingsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
+        <div className="min-w-0 space-y-4 py-4">
           <MonitorDistribution monitorDistribution={monitorDistribution} />
 
           <BatchOperationsPanel

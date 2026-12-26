@@ -38,7 +38,7 @@ export function CoverageTab({ stateCoverage }: CoverageTabProps) {
                   key={state.state_name}
                   className="flex items-center justify-between p-4 rounded-lg bg-background/50 border border-border"
                 >
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <div className="font-medium mb-2">{state.state_name}</div>
                     <div className="flex items-center gap-4 text-sm text-muted-foreground">
                       <span>Visited: {state.times_visited} times</span>

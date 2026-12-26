@@ -25,8 +25,8 @@ export function TestSuiteDetails({
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <div className="flex items-start justify-between">
-            <div>
+          <div className="min-w-0 flex items-start justify-between">
+            <div className="min-w-0">
               <CardTitle>{suite.name}</CardTitle>
               {suite.description && (
                 <CardDescription>{suite.description}</CardDescription>
@@ -65,7 +65,7 @@ export function TestSuiteDetails({
                     key={testCase.id}
                     className="text-sm p-3 border rounded-md flex items-center justify-between"
                   >
-                    <span>{testCase.name}</span>
+                    <span className="min-w-0">{testCase.name}</span>
                     {!testCase.enabled && (
                       <Badge variant="outline">Disabled</Badge>
                     )}

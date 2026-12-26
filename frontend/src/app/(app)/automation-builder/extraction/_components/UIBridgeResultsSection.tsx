@@ -141,7 +141,7 @@ export function UIBridgeResultsSection({
                   }}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-medium">{state.name}</span>
+                    <span className="min-w-0 font-medium">{state.name}</span>
                     <Badge variant="outline" className="text-xs">
                       {state.state_image_ids.length} elements
                     </Badge>
@@ -316,7 +316,7 @@ export function UIBridgeResultsSection({
                             >
                               {element.type}
                             </Badge>
-                            <span className="text-sm font-medium">
+                            <span className="min-w-0 text-sm font-medium">
                               {element.name}
                             </span>
                           </CollapsibleTrigger>

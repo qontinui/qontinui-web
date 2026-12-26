@@ -103,7 +103,7 @@ export function TestingContent() {
             </div>
 
             {/* Right Column - Test Details */}
-            <div className="flex-1 flex flex-col">
+            <div className="min-w-0 flex-1 flex flex-col">
               <ScrollArea className="h-full">
                 {state.selectedTestCase ? (
                   <TestCaseDetails
