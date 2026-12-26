@@ -178,7 +178,7 @@ def written(
     """What a request makes this backend write: ``log``, every line rendered by
     the formatter ``configure_logging`` installed; ``access``, uvicorn's own
     line; ``uvicorn``, its traceback of an exception; ``velocity``, each velocity
-    entry."""
+    entry; ``events``, the name of each line in ``log``."""
     root = logging.getLogger()
     formatter = next(
         h.formatter
@@ -196,6 +196,14 @@ def written(
     )
     access_logger = logging.getLogger("uvicorn.access")
     velocity: list[dict[str, Any]] = []
+    events: list[str] = []
+
+    def note_event(record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, dict):
+            events.append(record.msg["event"])
+        return True
+
+    log_handler.addFilter(note_event)
     monkeypatch.setattr(logging_middleware, "_write_velocity_entry", velocity.append)
     monkeypatch.setattr(access_logger, "level", logging.INFO)
     monkeypatch.setattr(access_logger, "disabled", False)
@@ -215,6 +223,7 @@ def written(
             "access": access,
             "uvicorn": uvicorn,
             "velocity": velocity,
+            "events": events,
         }
     finally:
         root.removeHandler(log_handler)
@@ -337,20 +346,22 @@ async def test_neither_route_writes_its_credential_to_any_line(
     log = written["log"].getvalue()
     # Each line that names the path was written ...
     expected = ["request_started", "http_request"]
-    if line == "unhandled_exception":
-        expected = ["request_started", "request_failed", "application_error", line]
-    elif line is not None:
+    if line is not None:
         expected.append(line)
-    assert [name for name in expected if name not in log] == []
+    events = written["events"]
+    assert [name for name in expected if events.count(name) != 1] == []
+    # The app answers its own failure, so no layer sees an exception pass.
+    assert not {"request_failed", "application_error"} & set(events)
     assert REDACTED_VALUE in log
     (access,) = written["access"].getvalue().splitlines()
     assert access.startswith(f'"{method} {path.partition("/devices")[0]}/devices/')
     (entry,) = written["velocity"]
     assert entry["attributes"]["http.route"] == template
-    uvicorn = written["uvicorn"].getvalue()
-    assert ("broke while serving" in uvicorn) == (line == "unhandled_exception")
-    # ... and none of them names the credential.
-    for text in (log, access, uvicorn, json.dumps(entry)):
+    if line == "unhandled_exception":
+        assert "broke while serving" in log
+    # ... none of them names the credential, and uvicorn has nothing to add.
+    assert written["uvicorn"].getvalue() == ""
+    for text in (log, access, json.dumps(entry)):
         assert credential not in text
 
 
