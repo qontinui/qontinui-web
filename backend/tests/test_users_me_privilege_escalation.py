@@ -447,6 +447,24 @@ async def test_put_me_cannot_change_the_email(async_db_session, audit_stub):
     assert (row.full_name, row.email) == ("New Name", own_email)
 
 
+@pytest.mark.asyncio
+async def test_put_me_cannot_change_the_username(async_db_session, audit_stub):
+    """The profile form says the username cannot be changed; the API agrees."""
+    db = async_db_session
+    caller = await _make_user(db)
+    own_username = caller.username
+
+    async with _client(_build_app(db, caller)) as client:
+        resp = await client.put(
+            "/api/v1/users/me",
+            json={"full_name": "New Name", "username": "someone_else"},
+        )
+
+    assert resp.status_code == 200, resp.text
+    row = await _reread(db, caller.id)
+    assert (row.full_name, row.username) == ("New Name", own_username)
+
+
 class TestFieldPolicy:
     """Pin the library contract the split now delegates to."""
 
@@ -486,6 +504,16 @@ class TestFieldPolicy:
         assert update.create_update_dict() == {"full_name": "X"}
         assert update.create_update_dict_superuser() == {
             "email": "new@example.com",
+            "full_name": "X",
+        }
+
+    def test_only_a_superuser_may_set_the_username(self):
+        from app.schemas.user import UserUpdate
+
+        update = UserUpdate(username="renamed", full_name="X")
+        assert update.create_update_dict() == {"full_name": "X"}
+        assert update.create_update_dict_superuser() == {
+            "username": "renamed",
             "full_name": "X",
         }
 
@@ -641,6 +669,20 @@ class TestFastAPIUsersPatchMe:
         resp = client.patch(
             "/api/v1/auth/users/me",
             json={"full_name": "Renamed", "email": "victim@example.com"},
+            headers={"Authorization": "Bearer caller-token"},
+        )
+
+        assert resp.status_code == 200, resp.text
+        assert applied == {"full_name": "Renamed"}
+
+    def test_patch_me_cannot_change_the_username(self):
+        user = _admin_like()
+        applied: dict = {}
+        client = self._client(user, applied)
+
+        resp = client.patch(
+            "/api/v1/auth/users/me",
+            json={"full_name": "Renamed", "username": "someone_else"},
             headers={"Authorization": "Bearer caller-token"},
         )
 

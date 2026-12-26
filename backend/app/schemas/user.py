@@ -82,6 +82,9 @@ class UserUpdate(schemas.BaseUserUpdate):
         # A superuser may still set it. A comment, not the docstring: that is
         # published in the OpenAPI spec.
         data.pop("email", None)
+        # The profile form says the username cannot be changed, so a self-service
+        # update must not change it either. A superuser may still set it.
+        data.pop("username", None)
         return data
 
     def create_update_dict_superuser(self) -> dict[str, Any]:
